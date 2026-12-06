@@ -30,6 +30,11 @@ from nora.domain.lineage import Lineage, message
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,
@@ -168,6 +173,28 @@ async def test_a_citation_that_cannot_be_resolved_is_unresolved_never_widened(en
     for part in ("what", "end"):
         [entry] = event.lineage.section(part)
         assert entry.kind == "unresolved" and entry.origin == "ga"
+
+
+async def test_event_citations_refuse_post_cut_revocations(engine):
+    store = SeededGatheringStore(engine)
+    held = await _message(engine, conversation_id="gb", ts=5000)
+    control = await _message(engine, conversation_id="ga", ts=1000)
+    overlay = RestoreRevocations(RevocationMark("synthetic", 1, T0), (("", "messages", str(held)),))
+    async with engine.begin() as conn:
+        await install_revocations_in(conn, overlay)
+    try:
+        event = await store.create(_event())
+        written = await store.update(event, evidence=EventEvidence(
+            parts=frozenset({"what", "place"}),
+            citations=(_msg("what", held), _msg("place", control)),
+        ))
+        [withheld] = written.lineage.section("what")
+        assert withheld.kind == "unresolved"
+        assert written.lineage.section("place") == (message(ROOM_A),)
+        assert written.as_of == 1000
+    finally:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("DELETE FROM graph_restore_revocation")
 
 
 async def test_a_tag_turn_s_event_rests_on_the_room_it_was_said_in(engine):

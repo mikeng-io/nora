@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol, TypeAlias
 
@@ -196,3 +196,4 @@ class ReplayItem:
 class ReplayCoverage:
     pending: tuple[tuple[ReplayItem, str], ...]
     not_observable: dict[str, NotObservable]
+    unavailable_inputs: dict[str, int] = field(default_factory=dict)

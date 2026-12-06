@@ -65,7 +65,7 @@ class PresenceReader(Protocol):
         self, *, circle_id: str, person_id: str
     ) -> PresenceFix | None: ...
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]: ...
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]: ...
 
     async def window(
         self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int
@@ -180,6 +180,7 @@ def _within_place(lat: float, lng: float, place: SavedPlace) -> bool:
 
 async def resolvable_places(
     *, room: Room, circles: tuple[Circle, ...], presence: PresenceReader,
+    unit: str | None = None,
     location_trusted: bool = False,
     content_checks: bool = True,
 ) -> tuple[SavedPlace, ...] | None:
@@ -211,7 +212,7 @@ async def resolvable_places(
         out: list[SavedPlace] = []
         for circle in circles:
             if not content_checks or location_trusted or DisclosureGuard(circle).permits(room_ids):
-                out.extend(await presence.places_for(circle_id=circle.circle_id))
+                out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
         return tuple(out)
     except Exception:
         log.exception("resolvable_places failed — cannot say whether names exist")
@@ -380,6 +381,7 @@ class Whereis:
         room: Room,
         circle: Circle,
         presence: PresenceReader,
+        unit: str | None = None,
         refresher: LocationRefresher | None = None,
         geocoder: ReverseGeocoder | None = None,
         location_trusted: bool = False,
@@ -390,6 +392,7 @@ class Whereis:
         self._room = room
         self._circle = circle
         self._presence = presence
+        self._unit = unit
         # Optional LIVE refresh (DEC-67): when wired, `where_is` asks the collector
         # to force a fresh reading before it reads the store. None: read-only,
         # the last stored fix.
@@ -570,12 +573,12 @@ class Whereis:
         # The household's own name for the spot, when the fix sits inside a saved
         # place's geofence: «喺屋企» is the answer a person wants, and carrying
         # place AND address together means the model never guesses between them.
-        # Geometry runs HERE, server-side; a failed places read just means no
-        # place name.
         place_name: str | None = None
         movement: dict[str, Any] = {}
         try:
-            places = await self._presence.places_for(circle_id=self._circle.circle_id)
+            places = await self._presence.places_for(
+                circle_id=self._circle.circle_id, unit=self._unit,
+            )
             for saved in places:
                 if _within_place(fix.lat, fix.lng, saved):
                     place_name = saved.name

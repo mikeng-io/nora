@@ -23,7 +23,12 @@ from nora.domain.record_query import RecordQuery
 from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
 from nora.infra.sql.audit import transcript_select
-from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_AGGREGATE_REVOCATION,
+    GRAPH_RESTORE_REVOCATION,
+    GRAPH_SEARCH,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
@@ -332,6 +337,48 @@ async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url,
             with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row"):
                 await evidence_at(subject, at=cut, outings=(held["id"],))
             assert (await evidence_at(subject, at=cut, window_days=1)).window_outings == ()
+    finally:
+        await engine.dispose()
+
+
+async def test_eval_evidence_rejects_an_outing_with_revoked_inputs(pg_url):
+    engine = create_sql_engine(pg_url)
+    affected, control = (ROWS["rollup_outing"](i)["id"] for i in (0, 1))
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(METADATA.tables["rollup_build"].insert().values(
+                {**ROWS["rollup_build"](0), "status": "current"},
+            ))
+            await conn.execute(REGISTRY.insert(), [
+                {"id": f"evidence-outing-{i}", "unit": UNIT,
+                 "kind": "aggregate", "table_name": "rollup_outing"}
+                for i in (0, 1)
+            ])
+            await conn.execute(METADATA.tables["rollup_outing"].insert(), [
+                {**ROWS["rollup_outing"](i), "unit": UNIT, "persons": [person, "shared"],
+                 "graph_id": f"evidence-outing-{i}",
+                 "valid_from_ms": CUT_MS - 1000, "valid_to_ms": CUT_MS}
+                for i, person in enumerate(("synthetic-withheld", "synthetic-visible"))
+            ])
+            await conn.execute(ROW_HISTORY.update().where(ROW_HISTORY.c.table_name.in_((
+                "rollup_outing", "rollup_build",
+            ))).values(recorded_at=cut - timedelta(seconds=1)))
+        before = await evidence_at(subject, at=cut, window_days=1)
+        assert [row.id for row in before.window_outings] == [affected, control]
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(GRAPH_AGGREGATE_REVOCATION).values(
+                unit=UNIT, family="rollup_outing", native_key=str(affected), build_id=1,
+                revoked_at=cut + timedelta(seconds=1), restored=True,
+            ))
+        with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row") as exc:
+            await evidence_at(subject, at=cut, outings=(affected,))
+        assert "synthetic-withheld" not in str(exc.value)
+        visible = await evidence_at(subject, at=cut, outings=(control,))
+        assert "synthetic-visible" in str(visible) and "synthetic-withheld" not in str(visible)
+        with pytest.raises(EvidenceUnavailableError, match="outing evidence window is incomplete"):
+            await evidence_at(subject, at=cut, window_days=1)
     finally:
         await engine.dispose()
 

@@ -1,0 +1,381 @@
+"""Routes and selected row versions for keyed graph operations."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from functools import lru_cache
+from typing import Any, cast
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
+from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
+from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
+from nora.infra.sql.schema import MESSAGES, METADATA, ROW_HISTORY
+from nora.memory.domain.graph import Kind
+from nora.memory.domain.query_engine import GraphReadTime
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+
+_KIND_TABLES = ("entity", "claim", "intention", "edge")
+ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
+_PLANES = (
+    "unit",
+    "kind",
+    "state",
+    "occurred_at",
+    "asserted_at",
+    "valid_to",
+    "replaces",
+    "exposure",
+    "origin_room",
+    "lineage",
+    "identities",
+    "excluded_identities",
+)
+_EXTRA_SCOPE = {
+    "messages": ("conversation_type", "hidden_at", "id"),
+    "social_item": ("person",),
+    "edge": ("src_id", "dst_id", "type"),
+    "entity": ("pointer_kind", "pointer_ref"),
+}
+
+
+class GraphReadError(Exception):
+    """A required graph fact or its route cannot be established."""
+
+
+@dataclass(frozen=True, slots=True)
+class RowRoute:
+    graph_id: str
+    source: str
+    kind: Kind
+    tombstoned: bool
+    revoked: bool
+    occurred_at: datetime | None
+    content_hash: str | None = None
+
+
+def _check_source(source: str | None, kind: str) -> str:
+    if source is None:
+        raise GraphReadError("registry_route_unavailable")
+    if kind == "item" and source in ITEM_SOURCES:
+        return source
+    if kind == "aggregate" and source in AGGREGATE_FAMILIES:
+        return source
+    if source in _KIND_TABLES and source == kind:
+        return source
+    raise GraphReadError("registry_route_unavailable")
+
+
+def _as_of(at: datetime, source: str, unit: str, ids: Iterable[str]) -> sa.Select[Any]:
+    history = ROW_HISTORY.c
+    image = history.image
+    # These literals match the expression keys in idx_q_history_graph_at.
+    unit_key = image.op("->>")(sa.literal_column("'unit'"))
+    id_key = sa.func.coalesce(
+        image.op("->>")(sa.literal_column("'graph_id'")),
+        image.op("->>")(sa.literal_column("'id'")),
+    )
+    return sa.select(id_key.label("graph_id"), image, history.op).where(
+        history.table_name == source,
+        unit_key == unit,
+        id_key.in_(tuple(ids)),
+        history.recorded_at <= at,
+        sa.or_(history.superseded_at.is_(None), history.superseded_at > at),
+    )
+
+
+async def _require_history_index(conn: AsyncConnection) -> None:
+    index_ready = await conn.scalar(
+        sa.text("""
+        SELECT indisvalid AND indisready FROM pg_index
+        WHERE indexrelid = to_regclass('idx_q_history_graph_at')
+    """)
+    )
+    if index_ready is not True:
+        raise GraphReadError("history_index_unavailable")
+
+
+async def read_routes(
+    conn: AsyncConnection,
+    unit: str,
+    ids: tuple[str, ...],
+    time: GraphReadTime,
+) -> dict[str, RowRoute]:
+    if not ids:
+        return {}
+    r = REGISTRY.c
+    revoked = sa.func.nora_graph_revoked(r.unit, r.id).label("revoked")
+    current = sa.select(
+        r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash, revoked,
+    ).where(
+        r.unit == unit,
+        r.id.in_(ids),
+    )
+    if time.system_at is not None:
+        await _require_history_index(conn)
+        past = _as_of(time.system_at, "registry", unit, ids).subquery()
+        # Routes assigned in the backfill describe immutable identity. A live
+        # route can fill an old image only after history proves the ID existed.
+        history = ROW_HISTORY.c
+        first_version_after_cut = sa.exists(
+            sa.select(1).where(
+                history.table_name == "registry",
+                history.image.op("->>")(sa.literal_column("'unit'")) == unit,
+                sa.func.coalesce(
+                    history.image.op("->>")(sa.literal_column("'graph_id'")),
+                    history.image.op("->>")(sa.literal_column("'id'")),
+                )
+                == r.id,
+                history.op == "insert",
+                history.recorded_at > time.system_at,
+            )
+        )
+        current = current.add_columns(
+            past.c.image.label("held"),
+            first_version_after_cut.label("created_later"),
+        ).outerjoin(past, (r.id == past.c.graph_id) & (past.c.op != "delete"))
+    routes = {}
+    for row in (await conn.execute(current)).mappings():
+        held = row.get("held")
+        if time.system_at is not None and held is None:
+            if row["created_later"]:
+                continue
+            raise GraphReadError("registry_history_unavailable")
+        source = _check_source((held or {}).get("table_name") or row["table_name"], row["kind"])
+        if row["id"] in routes:
+            raise GraphReadError("registry_history_ambiguous")
+        routes[row["id"]] = RowRoute(
+            row["id"],
+            source,
+            row["kind"],
+            row["state"] == "tombstoned" or (held or {}).get("state") == "tombstoned",
+            bool(row["revoked"]),
+            row["occurred_at"],
+            row["content_hash"] or (held or {}).get("content_hash"),
+        )
+    return routes
+
+
+def _row_revoked(
+    unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
+    claim: Any, message_id: Any,
+) -> Any:
+    revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
+    if source in {"claim_support", "lesson_tally"}:
+        revoked |= sa.func.nora_graph_revoked(unit, claim)
+    if source in {"message_edit", "message_reaction", "message_delete"}:
+        message = MESSAGES.c
+        revoked |= ~sa.exists(
+            sa.select(1).where(
+                message.id == message_id,
+                message.unit == unit,
+                visible_message_parent(),
+            )
+        )
+    return revoked
+
+
+def _live_rows(
+    source: str,
+    unit: str,
+    ids: tuple[str, ...] | sa.Select[Any] | sa.CompoundSelect[Any],
+    *,
+    content: bool,
+) -> sa.Select[Any]:
+    table = METADATA.tables[source]
+    c = table.c
+    key = c["graph_id"] if "graph_id" in c else c["id"]
+    image = _live_image(source, table, content=content)
+    native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
+    revoked = _row_revoked(unit, source, key, native, c.get("claim_id"), c.get("message_id"))
+    return sa.select(key.label("graph_id"), image.label("image"), revoked.label("revoked")).where(
+        c.unit == unit,
+        key.in_(ids),
+    )
+
+
+def _live_image(source: str, table: sa.Table, *, content: bool) -> Any:
+    if content:
+        return sa.func.to_jsonb(table.table_valued(), type_=JSONB)
+    fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
+    pairs: list[Any] = [
+        value for name in fields if name in table.c for value in (name, table.c[name])
+    ]
+    if source == "entity":
+        pairs.extend(("possible_successor", _entity_has_successor(table)))
+    if source in AGGREGATE_FAMILIES and "build_id" in table.c:
+        pairs.extend(("aggregate_unavailable", aggregate_unavailable(table)))
+    return sa.func.jsonb_build_object(*pairs, type_=JSONB)
+
+
+def _entity_has_successor(table: sa.Table) -> sa.ColumnElement[bool]:
+    newer = table.alias("entity_successor").c
+    edge = EDGE.c
+    return sa.or_(
+        sa.exists(sa.select(1).where(
+            newer.unit == table.c.unit, newer.replaces == table.c.id,
+        ).correlate(table)),
+        sa.exists(sa.select(1).where(
+            edge.unit == table.c.unit, edge.src_id == table.c.id,
+            edge.type == "merged_into", edge.state == "live",
+        ).correlate(table)),
+    )
+
+
+def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
+    table = METADATA.tables[source]
+    c = table.c
+    key = c["graph_id"] if "graph_id" in c else c["id"]
+    image = _live_image(source, table, content=False)
+    native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
+    revoked = _row_revoked(ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"))
+    return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
+        c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
+    ).correlate(REGISTRY).scalar_subquery()
+
+
+async def read_live_structure(
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...],
+) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
+    if not ids:
+        return {}, {}
+    selected = live_route_statement().where(REGISTRY.c.id.in_(ids))
+    return live_route_values(await conn.execute(selected, {ROUTE_UNIT.key: unit}))
+
+
+@lru_cache(maxsize=1)
+def live_route_statement() -> sa.Select[Any]:
+    """One immutable SQL template for all live routes, bound on execution."""
+    r = REGISTRY.c
+    paths = {source: _structure_at_route(source)
+             for source in (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)}
+    image_at_route = sa.case(paths, value=r.table_name)
+    # A native version already checks revocation of both keys. Only a route
+    # without a version needs a separate check of its registry key.
+    route_only = sa.func.jsonb_build_array(
+        sa.null(), sa.func.nora_graph_revoked(r.unit, r.id), type_=JSONB,
+    )
+    return sa.select(
+        r.id, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash,
+        sa.func.coalesce(sa.case((r.state != "tombstoned", image_at_route)), route_only),
+    ).where(r.unit == ROUTE_UNIT)
+
+
+def live_route_values(rows) -> tuple[
+    dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]],
+]:
+    routes = {}
+    versions = {}
+    for key, table_name, kind, state, occurred, digest, version, *_ in rows:
+        source = _check_source(table_name, kind)
+        image, revoked = version
+        routes[key] = RowRoute(
+            key, source, kind, state == "tombstoned", bool(revoked), occurred, digest,
+        )
+        if image is not None:
+            versions[key] = (image, bool(revoked))
+    return routes, versions
+
+
+async def read_known_live_rows(
+    conn: AsyncConnection,
+    unit: str,
+    source: str,
+    keys: sa.Select[Any] | sa.CompoundSelect[Any],
+) -> tuple[tuple[str, ...], dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
+    routed = keys.cte("known_graph_keys").prefix_with("MATERIALIZED", dialect="postgresql")
+    key = next(iter(routed.c))
+    rows = _live_rows(source, unit, sa.select(key), content=False).subquery()
+    r = REGISTRY.c
+    query = sa.select(
+        key, r.table_name, r.kind, r.state, r.occurred_at, r.content_hash, rows.c.image,
+        sa.func.coalesce(rows.c.revoked, sa.func.nora_graph_revoked(unit, key)).label("revoked"),
+    ).select_from(routed).outerjoin(
+        REGISTRY, (r.unit == unit) & (r.id == key),
+    ).outerjoin(rows, rows.c.graph_id == key)
+    ids = []
+    routes = {}
+    versions = {}
+    for graph_id, table_name, kind, state, occurred_at, digest, image, revoked in (
+        await conn.execute(query)
+    ):
+        if _check_source(table_name, kind) != source:
+            raise GraphReadError("registry_route_unavailable")
+        ids.append(graph_id)
+        routes[graph_id] = RowRoute(
+            graph_id, source, kind, state == "tombstoned", bool(revoked), occurred_at, digest,
+        )
+        if image is not None:
+            versions[graph_id] = (image, bool(revoked))
+    return tuple(sorted(ids)), routes, versions
+
+
+def _history_rows(
+    source: str,
+    unit: str,
+    ids: tuple[str, ...],
+    at: datetime,
+    *,
+    content: bool,
+) -> sa.Select[Any]:
+    versions = _as_of(at, source, unit, ids).subquery()
+    image: sa.ColumnElement[Any] = versions.c.image
+    id_key = image.op("->>")(sa.literal_column("'id'"))
+    claim_key = image.op("->>")(sa.literal_column("'claim_id'"))
+    message_id = image.op("->>")(sa.literal_column("'message_id'")).cast(sa.BigInteger)
+    revoked = _row_revoked(unit, source, versions.c.graph_id, id_key, claim_key, message_id)
+    if not content:
+        fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
+        pairs: list[Any] = [value for name in fields for value in (name, image[name])]
+        if source in AGGREGATE_FAMILIES and "build_id" in METADATA.tables[source].c:
+            native = id_key if source != "presence_place_rhythm" else sa.cast(
+                sa.func.jsonb_build_array(image["subject_id"], image["place_id"]), sa.Text,
+            )
+            pairs.extend(("aggregate_unavailable", sa.func.nora_aggregate_unavailable(
+                unit, source, native,
+            )))
+        image = sa.func.jsonb_build_object(*pairs, type_=JSONB)
+    return sa.select(versions.c.graph_id, image.label("image"), revoked.label("revoked")).where(
+        versions.c.op != "delete",
+    )
+
+
+async def read_versions(
+    conn: AsyncConnection,
+    unit: str,
+    routes: Iterable[RowRoute],
+    time: GraphReadTime,
+    *,
+    content: bool,
+) -> dict[str, tuple[Mapping[str, Any], bool]]:
+    by_source: dict[str, list[str]] = defaultdict(list)
+    for route in routes:
+        by_source[route.source].append(route.graph_id)
+    queries = []
+    for source, ids in by_source.items():
+        if time.system_at is not None and source in HISTORY_TABLES:
+            queries.append(_history_rows(source, unit, tuple(ids), time.system_at, content=content))
+        else:
+            live = _live_rows(source, unit, tuple(ids), content=content)
+            if time.system_at is not None:
+                recorded = APPEND_ONLY.get(source)
+                if recorded is None:
+                    raise GraphReadError("row_history_unavailable")
+                live = live.where(METADATA.tables[source].c[recorded] <= time.system_at)
+            queries.append(live)
+    if not queries:
+        return {}
+    query = queries[0] if len(queries) == 1 else sa.union_all(*queries)
+    rows = {}
+    for row in await conn.execute(query):
+        if row.graph_id in rows:
+            raise GraphReadError("row_version_ambiguous")
+        rows[row.graph_id] = (cast(Mapping[str, Any], row.image), bool(row.revoked))
+    return rows

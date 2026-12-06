@@ -152,6 +152,7 @@ _HELD = sa.text(
     "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
     "AND NOT nora_graph_revoked(:unit, image->>'graph_id', :t, "
     "coalesce(image->>'id', image->>'sha256')) "
+    "AND NOT nora_aggregate_unavailable(:unit, :t, image->>'id') "
     "ORDER BY recorded_at DESC, id DESC LIMIT 1"
 )
 #: Every version of a table open at `:at` whose image matches a predicate on
@@ -323,14 +324,19 @@ async def _window(conn: Any, *, unit: str, at: datetime, days: int) -> tuple[Hel
     build_id = await _current_build(conn, at=at)
     since = _ms(at) - days * _DAY_MS
     rows = (await conn.execute(sa.text(
-        _OPEN_VERSIONS + "image->>'unit' = :u AND (image->>'build_id')::bigint = :b "
+        "SELECT CASE WHEN nora_aggregate_unavailable(:u, :t, image->>'id') THEN NULL "
+        "ELSE image END FROM row_history WHERE table_name = :t AND recorded_at <= :at "
+        "AND (superseded_at IS NULL OR superseded_at > :at) AND op <> 'delete' "
+        "AND image->>'unit' = :u AND (image->>'build_id')::bigint = :b "
+        "AND (image->>'valid_to_ms')::bigint >= :since "
+        "AND (image->>'valid_from_ms')::bigint <= :until "
         "AND NOT nora_graph_revoked(:u, image->>'graph_id', :t, image->>'id')"
-    ), {"t": "rollup_outing", "at": at, "u": unit, "b": build_id})).scalars().all()
+    ), {"t": "rollup_outing", "at": at, "u": unit, "b": build_id,
+        "since": since, "until": _ms(at)})).scalars().all()
+    if any(row is None for row in rows):
+        raise EvidenceUnavailableError("the outing evidence window is incomplete")
     held = [_outing(dict(r)) for r in rows]
-    return tuple(sorted(
-        (o for o in held if o.valid_to_ms >= since and o.valid_from_ms <= _ms(at)),
-        key=lambda o: (o.valid_from_ms, o.id),
-    ))
+    return tuple(sorted(held, key=lambda o: (o.valid_from_ms, o.id)))
 
 
 def _ms(at: datetime) -> int:

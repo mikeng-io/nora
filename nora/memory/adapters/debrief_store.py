@@ -126,43 +126,58 @@ class SqlDebriefStore:
         return await self._acts.read_pass_items(row.unit, row.pass_id)
 
     async def room_messages(self, row: DebriefObligation) -> tuple[PassItem, ...]:
-        platform, _, room = row.room.partition(":")
-        m = MESSAGES.c
         async with self._engine.connect() as conn:
-            since = await conn.scalar(sa.select(sa.func.max(_C.settled)).where(
-                _C.unit == row.unit, _C.room == row.room, _C.settled < row.created,
-            ))
-            scope = (m.unit == row.unit, m.platform == platform, m.conversation_id == room)
-            window: sa.ColumnElement[bool]
-            if since is None:
-                if row.first_message_id is None or row.last_message_id is None:
-                    return ()
-                ends = (await conn.execute(sa.select(m.ts, m.id).where(
-                    *scope, m.id.in_((row.first_message_id, row.last_message_id)),
-                ).order_by(m.ts, m.id))).all()
-                if len(ends) != len({row.first_message_id, row.last_message_id}):
-                    raise LookupError("pass transcript bounds are unavailable")
-                window = sa.tuple_(m.ts, m.id).between(tuple(ends[0]), tuple(ends[-1]))
-            else:
-                window = m.ts > int(since.timestamp() * 1000)
-            transcript = transcript_select(
-                edits_before=int(row.created.timestamp() * 1000),
-            ).add_columns(MESSAGES.c.graph_id).where(
-                *scope, m.state == "live", m.exposure != "operator",
-                m.asserted_at <= row.created, window,
-            ).order_by(m.ts, m.id)
-            rows = (await conn.execute(transcript)).mappings()
-            return tuple(
-                PassItem(
-                    item["graph_id"] or f"message:{item['id']}", "message",
-                    datetime.fromtimestamp(item["ts"] / 1000, tz=row.created.tzinfo),
-                    "nora" if item["is_nora"] else item["person_id"] or "unidentified person",
-                    without_reasoning(item["edit_body"] if item["edit_ts"] is not None
-                                      else item["body"]),
-                    item["delivery_status"] if item["is_nora"] else None,
-                )
-                for item in rows
+            rows = (await conn.execute(_room_transcript(row))).mappings().all()
+        if any(item["missing_bound"] for item in rows):
+            raise LookupError("pass transcript bounds are unavailable")
+        return tuple(
+            PassItem(
+                item["graph_id"] or f"message:{item['id']}", "message",
+                datetime.fromtimestamp(item["ts"] / 1000, tz=row.created.tzinfo),
+                "nora" if item["is_nora"] else item["person_id"] or "unidentified person",
+                without_reasoning(item["edit_body"] if item["edit_ts"] is not None
+                                  else item["body"]),
+                item["delivery_status"] if item["is_nora"] else None,
             )
+            for item in rows if item["id"] is not None
+        )
+
+
+def _room_transcript(row: DebriefObligation) -> sa.Select:
+    platform, _, room = row.room.partition(":")
+    m = MESSAGES.c
+    scope = (m.unit == row.unit, m.platform == platform, m.conversation_id == room)
+    since = sa.select(sa.func.max(_C.settled).label("settled")).where(
+        _C.unit == row.unit, _C.room == row.room, _C.settled < row.created,
+    ).cte("previous_debrief")
+    ids = (row.first_message_id, row.last_message_id)
+    wanted = tuple(dict.fromkeys(ids)) if None not in ids else ()
+    # A revoked endpoint still locates the window. Only the transcript projects content.
+    ends = sa.select(
+        sa.func.count().label("size"),
+        sa.func.array_agg(m.ts).aggregate_order_by(m.ts, m.id).label("times"),
+        sa.func.array_agg(m.id).aggregate_order_by(m.ts, m.id).label("ids"),
+    ).where(*scope, m.id.in_(wanted)).cte("transcript_bounds")
+    initial = sa.and_(
+        since.c.settled.is_(None),
+        sa.literal(bool(wanted)),
+        ends.c.size == len(wanted),
+        sa.tuple_(m.ts, m.id).between(
+            sa.tuple_(ends.c.times[1], ends.c.ids[1]),
+            sa.tuple_(ends.c.times[len(wanted)], ends.c.ids[len(wanted)]),
+        ),
+    )
+    settled_ms = sa.cast(sa.func.trunc(sa.extract("epoch", since.c.settled) * 1000), sa.BigInteger)
+    floor = transcript_select(
+        edits_before=int(row.created.timestamp() * 1000),
+    ).add_columns(m.graph_id).where(
+        *scope, m.state == "live", m.exposure != "operator",
+        m.asserted_at <= row.created, sa.or_(m.ts > settled_ms, initial),
+    ).correlate(since, ends).lateral()
+    missing = sa.and_(since.c.settled.is_(None), ends.c.size != len(wanted)).label("missing_bound")
+    return sa.select(missing, *floor.c).select_from(
+        since.join(ends, sa.true()).outerjoin(floor, sa.true()),
+    ).order_by(floor.c.ts, floor.c.id)
 
 
 def _obligation(row: sa.RowMapping) -> DebriefObligation:

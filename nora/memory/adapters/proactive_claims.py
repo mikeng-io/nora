@@ -15,6 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.debrief_store import insert_pending
 from nora.memory.domain.debrief import DebriefObligation
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE, DueIntention, ProactiveClaim
@@ -54,7 +55,7 @@ def _available(now: datetime) -> sa.Select:
                 INTENTION, (_INTENTIONS.unit == S.unit) & (_INTENTIONS.id == S.graph_id),
             ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
             .where(S.kind == "intention_due", S.eligible_at <= now, _INTENTIONS.state == "open",
-                   sa.or_(C.state.is_(None), C.state == "released")))
+                   visible_to_reads(INTENTION), sa.or_(C.state.is_(None), C.state == "released")))
 
 
 class SqlProactiveClaims:

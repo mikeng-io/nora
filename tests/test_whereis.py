@@ -1,15 +1,7 @@
 """`whereis` and its R-21 fail-closed disclosure seam (DEC-54).
 
-The load-bearing test is `test_whereis_refuses_to_disclose_outside_the_circle`
-(R-31): a conversation that is NOT a subset of the circle gets a REFUSAL, not a
-position and not a silent omission. Revert `DisclosureGuard.permits` to «always
-true» and it goes red — presence would leak into a room containing an outsider,
-the inverse of R-21.
-
-The room fixtures mirror the live `Ridgeline` group (same shape as
-`tests/unit/test_agent_room.py`). The presence reader is the REAL `PresenceStore`
-against testcontainer Postgres, so degradation and age are read the way
-production reads them.
+`test_whereis_refuses_to_disclose_outside_the_circle` proves R-31 through
+the real `PresenceStore`: a room with an outsider receives a refusal.
 """
 
 from __future__ import annotations
@@ -23,10 +15,10 @@ from nora.agent.whereis import Circle, DisclosureGuard, Whereis, check_disclosur
 from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
-from nora.infra.sql.presence import PresenceStore
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
+from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -67,9 +59,10 @@ def persons(tmp_path):
 
 
 @pytest.fixture
-async def store(clean_pg_url):
+async def store(clean_pg_url, persons):
     run_migrations(clean_pg_url)
-    s = PresenceStore(create_sql_engine(clean_pg_url))
+    s = registered_place_store(create_sql_engine(clean_pg_url), persons, room=GROUP,
+                               person="miles_novak", circles=(CIRCLE_ID,))
     yield s
     await s.aclose()
 
@@ -91,7 +84,7 @@ def _whereis(persons, store, *, members, fail=False, tagger=None, metrics=None,
              refresher=None, geocoder=None, location_trusted=False):
     return Whereis(
         room=_room(persons, members=members, fail=fail, tagger=tagger),
-        circle=CIRCLE, presence=store, refresher=refresher, geocoder=geocoder,
+        circle=CIRCLE, presence=store, refresher=refresher, geocoder=geocoder, unit=PLACE_UNIT,
         location_trusted=location_trusted, metrics=metrics,
     )
 
@@ -503,7 +496,7 @@ def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
         metrics=metrics if metrics is not None else Metrics(),
         room=room, transit_source=None,
         presence_source=presence_source, presence_circles=presence_circles,
-        location_trusted=location_trusted,
+        location_trusted=location_trusted, supplied_unit=PLACE_UNIT,
     )
     return next(s for s in specs if s.name == "where_is")
 
@@ -751,7 +744,7 @@ async def test_whereis_outside_every_geofence_answers_without_a_place(persons, s
 async def test_resolvable_places_returns_the_subset_circles_places(persons, store):
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, GRANT, NORA))
-    places = await resolvable_places(room=room, circles=(CIRCLE,), presence=store)
+    places = await resolvable_places(room=room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT)
     assert [p.name for p in places] == ["Home"]
 
 
@@ -762,11 +755,11 @@ async def test_a_non_subset_room_resolves_no_saved_place(persons, store):
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     outsider_room = _room(persons, members=(MILES, GRANT, STRANGER, NORA))
     assert await resolvable_places(
-        room=outsider_room, circles=(CIRCLE,), presence=store,
+        room=outsider_room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT,
     ) == ()
     unmapped_room = _room(persons, members=(MILES, frozenset({"+85299999999"}), NORA))
     assert await resolvable_places(
-        room=unmapped_room, circles=(CIRCLE,), presence=store,
+        room=unmapped_room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT,
     ) == ()
 
 
@@ -774,7 +767,7 @@ async def test_an_unreadable_roster_resolves_no_saved_place(persons, store):
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, NORA), fail=True)
     assert await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=store,
+        room=room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT,
     ) == ()
 
 
@@ -790,7 +783,7 @@ async def test_a_location_trusted_room_resolves_saved_places_past_an_unmapped_ac
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA))
     places = await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=store, location_trusted=True,
+        room=room, circles=(CIRCLE,), presence=store, location_trusted=True, unit=PLACE_UNIT,
     )
     assert [p.name for p in places] == ["Home"]
 
@@ -805,7 +798,7 @@ async def test_a_location_trusted_room_still_resolves_nothing_on_an_unreadable_r
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, NORA), fail=True)
     assert await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=store, location_trusted=True,
+        room=room, circles=(CIRCLE,), presence=store, location_trusted=True, unit=PLACE_UNIT,
     ) == ()
 
 
@@ -991,7 +984,7 @@ def _route_tool(persons, store, *, members):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=members),
         transit_source=None, route_source=rec,
-        presence_source=store, presence_circles=(CIRCLE,),
+        presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
         question="點去", context_window=40,
     )
     return {t.tool_name: t for t in tools}["route"], rec
@@ -1030,7 +1023,7 @@ def _saved_places_tool(persons, store, *, members, location_trusted=False,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members),
         transit_source=None,
-        presence_source=store, presence_circles=(CIRCLE,),
+        presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
         location_trusted=location_trusted,
         question="", context_window=40,
     )

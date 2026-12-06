@@ -30,6 +30,7 @@ from nora.domain.gatherings import (
 )
 from nora.domain.lineage import Lineage
 from nora.domain.rollup import room_key
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
     MESSAGES,
@@ -56,7 +57,7 @@ async def _message_rooms(
     rows = (await conn.execute(
         sa.select(
             MESSAGES.c.id, MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.ts,
-        ).where(MESSAGES.c.id.in_(lookup), MESSAGES.c.hidden_at.is_(None))
+        ).where(MESSAGES.c.id.in_(lookup), MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     )).all()
     return (
         {r.id: room_key(r.platform, r.conversation_id) for r in rows},
@@ -70,6 +71,7 @@ async def _room_key_of(conn: AsyncConnection, conversation_id: str) -> str | Non
         .where(
             MESSAGES.c.conversation_id == conversation_id,
             MESSAGES.c.hidden_at.is_(None),
+            graph_visible(MESSAGES),
         )
         .order_by(MESSAGES.c.id.desc())
         .limit(1)
@@ -111,7 +113,7 @@ async def rollup_lineage(
             table.c.build_id == current_build_id(), table.c.subject_id == subject,
             within(table.c.started_ts, start), within(table.c.ended_ts, end),
         ]
-        stmt = sa.select(table.c.build_lineage).where(*where)
+        stmt = sa.select(table.c.build_lineage).where(*where, graph_visible(table, unit=unit))
     else:
         unit_part, _, members = subject.partition("|")
         if not unit or unit_part != unit or not members:
@@ -131,6 +133,7 @@ async def rollup_lineage(
         stmt = sa.select(table.c.build_lineage).where(
             table.c.build_id == current_build_id(), table.c.unit == unit, who,
             within(table.c.valid_from_ms, start), within(table.c.valid_to_ms, end),
+            graph_visible(table),
         )
     rows = (await conn.execute(stmt)).all()
     if not rows:

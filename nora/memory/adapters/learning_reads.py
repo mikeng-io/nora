@@ -45,7 +45,7 @@ class SqlLearningReads:
             _I.unit == unit, _I.form == "achieve", _I.state == "ended",
             _I.ended_at >= start, _I.ended_at < end, visible_to_reads(INTENTION),
         )
-        return await self._read(stmt, share)
+        return await _measure_counts(self._engine, stmt, share)
 
     async def loose_share(
         self, unit: str, start: datetime, end: datetime,
@@ -57,7 +57,7 @@ class SqlLearningReads:
             _I.unit == unit, _HEAD, _I.asserted_at >= start, _I.asserted_at < end,
             visible_to_reads(INTENTION),
         )
-        return await self._read(stmt, share)
+        return await _measure_counts(self._engine, stmt, share)
 
     async def declared_dependence(
         self, unit: str, start: datetime, end: datetime,
@@ -74,7 +74,7 @@ class SqlLearningReads:
             lineage.c.asserted_at >= start, lineage.c.asserted_at < end,
             visible_to_reads(INTENTION),
         )
-        return await self._read(stmt, share)
+        return await _measure_counts(self._engine, stmt, share)
 
     async def efficacy(self, unit: str, start: datetime, end: datetime) -> LearningResult[Efficacy]:
         rests = _rests_on_lesson(unit, _V.intention_id)
@@ -86,7 +86,7 @@ class SqlLearningReads:
             _V.unit == unit, _V.state == "live", _V.ended_at >= start, _V.ended_at < end,
             _V.ending != "unknown", visible_to_reads(INTENTION_VERDICT),
         )
-        return await self._read(stmt, efficacy)
+        return await _measure_counts(self._engine, stmt, efficacy)
 
     async def track_record(
         self, unit: str, start: datetime, end: datetime, intention_class: IntentionClass,
@@ -100,16 +100,18 @@ class SqlLearningReads:
             _V.condition_form.is_not_distinct_from(intention_class.condition_form),
             visible_to_reads(INTENTION_VERDICT),
         )
-        return await self._read(stmt, track_record)
+        return await _measure_counts(self._engine, stmt, track_record)
 
-    async def _read(self, stmt: sa.Select, measure: Callable[..., T | None]) -> LearningResult[T]:
-        try:
-            async with self._engine.connect() as conn:
-                counts = (await conn.execute(stmt)).one()
-        except (sa.exc.SQLAlchemyError, OSError, TimeoutError):
-            return LearningMissing("unavailable")
-        value = measure(*counts)
-        return LearningValue(value) if value is not None else LearningMissing("nothing_found")
+async def _measure_counts(
+    engine: AsyncEngine, stmt: sa.Select, measure: Callable[..., T | None],
+) -> LearningResult[T]:
+    try:
+        async with engine.connect() as conn:
+            counts = (await conn.execute(stmt)).one()
+    except (sa.exc.SQLAlchemyError, OSError, TimeoutError):
+        return LearningMissing("unavailable")
+    value = measure(*counts)
+    return LearningValue(value) if value is not None else LearningMissing("nothing_found")
 
 
 def _rests_on_lesson(unit: str, intention_id: sa.ColumnElement[str]) -> sa.ColumnElement[bool]:

@@ -144,6 +144,19 @@ def _viewer_circles(request: web.Request) -> tuple[Circle, ...] | None:
 _VIEWER_REQUIRED = {"status": "refused", "note": "a valid personId is required"}
 
 
+async def _presence_places(request: web.Request) -> web.Response:
+    circles = _viewer_circles(request)
+    if circles is None:
+        return web.json_response(_VIEWER_REQUIRED, status=400)
+    context = _ctx(request)
+    scopes = context["web_profile_scopes_of"]
+    units = tuple(unit for unit, _ in scopes(request.query["personId"])) if scopes else ()
+    body = await build_presence_places_payload(
+        presence=context["web_presence"], circles=circles, units=units,
+    )
+    return web.json_response(body)
+
+
 def _place_payload(place: dict[str, Any]) -> dict[str, Any]:
     return {
         "kind": place["kind"],
@@ -266,15 +279,6 @@ def register_web_routes(
         if circles is None:
             return web.json_response(_VIEWER_REQUIRED, status=400)
         body = await build_presence_payload(
-            presence=_ctx(request)["web_presence"], circles=circles,
-        )
-        return web.json_response(body)
-
-    async def presence_places(request: web.Request) -> web.Response:
-        circles = _viewer_circles(request)
-        if circles is None:
-            return web.json_response(_VIEWER_REQUIRED, status=400)
-        body = await build_presence_places_payload(
             presence=_ctx(request)["web_presence"], circles=circles,
         )
         return web.json_response(body)
@@ -568,7 +572,7 @@ def register_web_routes(
     app.router.add_get("/app/v1/persons", persons_roster)
     app.router.add_get("/app/v1/persons/{personId}", person_profile)
     app.router.add_get("/app/v1/presence", presence_positions)
-    app.router.add_get("/app/v1/presence/places", presence_places)
+    app.router.add_get("/app/v1/presence/places", _presence_places)
     app.router.add_get(
         "/app/v1/presence/analytics/places", _needs_a_build(presence_analytics_places),
     )

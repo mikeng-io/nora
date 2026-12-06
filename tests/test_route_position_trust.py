@@ -42,7 +42,7 @@ class _CannedPresence:
             recorded_at=FIX_TS, address=None,
         )
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]:
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
         return []
 
     async def window(self, *, circle_id, person_id, since_ts, until_ts):

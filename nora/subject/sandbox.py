@@ -251,13 +251,14 @@ async def _blank_template(source_url: str) -> str:
         return _private_blanks.get(source_url, name)
 
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
     try:
         async with admin.connect() as conn:
             exists = (await conn.execute(
                 sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name},
             )).scalar()
             if not exists:
-                await conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
+                await conn.execute(sa.text(f"CREATE DATABASE {quote(name)}"))
     finally:
         await admin.dispose()
 
@@ -295,7 +296,9 @@ async def _blank_template(source_url: str) -> str:
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = :t AND pid <> pg_backend_pid()"
             ), {"t": name})
-            await conn.execute(sa.text(f'CREATE DATABASE "{private_name}" TEMPLATE "{name}"'))
+            await conn.execute(sa.text(
+                f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)}"
+            ))
     finally:
         await admin.dispose()
     run_migrations(private_url)
@@ -319,6 +322,7 @@ async def close_private_blank_templates() -> None:
     """
     for source_url, private_name in list(_private_blanks.items()):
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        quote = admin.dialect.identifier_preparer.quote_identifier
         try:
             async with admin.connect() as conn:
                 with contextlib.suppress(Exception):
@@ -326,7 +330,7 @@ async def close_private_blank_templates() -> None:
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                         "WHERE datname = :t AND pid <> pg_backend_pid()"
                     ), {"t": private_name})
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{private_name}"'))
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(private_name)}"))
         finally:
             await admin.dispose()
         del _private_blanks[source_url]
@@ -406,6 +410,7 @@ async def sweep_stale_private_blank_templates(
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
     swept: list[str] = []
     try:
         async with admin.connect() as conn:
@@ -424,7 +429,7 @@ async def sweep_stale_private_blank_templates(
                 if active:
                     continue
                 with contextlib.suppress(Exception):
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}"'))
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
                     swept.append(name)
     finally:
         await admin.dispose()

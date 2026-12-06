@@ -10,6 +10,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.app.composition_wake_history import WakeHistoryRooms
 from nora.app.graph_replay import GraphReplay
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import room_key
 from nora.infra.sql import graph_replay_prepare
 from nora.infra.sql.cognitive_graph_schema import (
@@ -29,6 +30,7 @@ from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_STATE,
     GRAPH_REPLAY_RECEIPT_INPUT,
 )
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
@@ -37,8 +39,11 @@ from nora.infra.sql.schema import (
     SOURCE_HEALTH,
 )
 from nora.memory import wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, write_edge
+from tests.infra.test_item_registration import _registration
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, runner
 
@@ -143,6 +148,25 @@ async def test_replay_ready_index_bootstrap(scenario):
         result = await conn.scalars(sa.select(ready.c.graph_id).where(ready.c.unit == UNIT)
                                     .order_by(ready.c.event_time, ready.c.graph_id))
         assert result.all() == list(later)
+
+
+async def test_replay_ready_bootstrap_never_readmits_a_forgotten_item(scenario):
+    visible, denied = "ready-visible-control", "ready-forgotten"
+    for graph_id in (visible, denied):
+        await scenario.item(graph_id, at=AT)
+    graph, engine = scenario.graph, scenario.engine
+    ready = GRAPH_REPLAY_READY_INPUT.c
+    selected = sa.select(ready.graph_id).where(
+        ready.unit == UNIT, ready.graph_id.in_((visible, denied)),
+    )
+    await bootstrap_ready(engine)
+    async with engine.connect() as conn:
+        assert set(await conn.scalars(selected)) == {visible, denied}
+    intake = SqlMemoryIntake(engine, _registration(), graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=(denied,), at=AT)
+    await bootstrap_ready(engine)
+    async with engine.connect() as conn:
+        assert set(await conn.scalars(selected)) == {visible}
 
 
 async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
@@ -252,11 +276,104 @@ async def test_replay_readiness_records_unprovable_inputs_per_source(scenario):
         assert unavailable == {"message_reaction": 1, "message_delete": 1}
 
 
+async def test_replay_coverage_matches_live_stimulus_admission(scenario):
+    await scenario.item("seeded")
+    await bootstrap_ready(scenario.engine)
+    await scenario.item("new-stimulus", at=LATER)
+    await scenario.item("context-only", at=LATER)
+    await scenario.item("future-visible", at=LATER + timedelta(seconds=1))
+    stimuli = SqlGraphStimuli(scenario.engine)
+    await stimuli.append(GraphStimulus(UNIT, "new_item", "new-stimulus", LATER, "messages"))
+    await stimuli.append(GraphStimulus(UNIT, "dependency", "context-only", LATER, "messages"))
+    await stimuli.append(GraphStimulus(
+        UNIT, "new_item", "future-visible", LATER + timedelta(seconds=1), "messages",
+    ))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_REPLAY_READY_STATE).where(
+            GRAPH_REPLAY_READY_STATE.c.unit == UNIT,
+        ).values(unavailable_inputs={"watch_result": 2}))
+    coverage = await receipts(scenario).coverage(UNIT, LATER)
+    assert [item.graph_id for item, _ in coverage.pending] == ["seeded", "new-stimulus"]
+    assert coverage.unavailable_inputs == {"watch_result": 2}
+
+
+async def test_replay_coverage_resumes_exactly_once_at_cursor(scenario, monkeypatch):
+    ids = tuple(f"page-{index:03}" for index in range(258))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": key, "unit": UNIT, "kind": "item", "table_name": "messages"}
+            for key in ids
+        ])
+        await conn.execute(sa.insert(MESSAGES), [
+            {
+                "unit": UNIT, "graph_id": key, "occurred_at": LATER,
+                "origin_room": ROOM, "body": "Generated replay input",
+                "platform": "signal", "conversation_id": ROOM,
+                "conversation_type": "group", "sender_id": "generated", "ts": index + 1,
+            }
+            for index, key in enumerate(ids)
+        ])
+    await bootstrap_ready(scenario.engine)
+    page = SqlGraphRead.replay_page
+    cursors = []
+
+    async def arrival(read, after):
+        cursors.append(after)
+        result = await page(read, after)
+        if len(cursors) == 1:
+            await scenario.item("late-arrival", at=AT)
+            await SqlGraphStimuli(scenario.engine).append(
+                GraphStimulus(UNIT, "new_item", "late-arrival", AT, "messages")
+            )
+        return result
+
+    monkeypatch.setattr(SqlGraphRead, "replay_page", arrival)
+    store = receipts(scenario)
+    first = await store.coverage(UNIT, LATER)
+    assert cursors == [None, (LATER, ids[255])]
+    assert tuple(item.graph_id for item, _ in first.pending) == ids
+
+    await store.record(UNIT, "first-page", LATER, dict.fromkeys(ids[:256], "digest"))
+    resumed = await store.coverage(UNIT, LATER)
+    assert tuple(item.graph_id for item, _ in resumed.pending) == ("late-arrival", *ids[256:])
+
+
+async def test_replay_receipt_membership_is_atomic(scenario):
+    await scenario.item("eligible")
+    await bootstrap_ready(scenario.engine)
+    store = receipts(scenario)
+    engine = scenario.engine.sync_engine
+
+    def fail_removal(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("DELETE FROM graph_replay_ready_input"):
+            raise sa.exc.OperationalError(statement, parameters, RuntimeError("synthetic failure"))
+
+    sa.event.listen(engine, "before_cursor_execute", fail_removal)
+    try:
+        with pytest.raises(sa.exc.OperationalError, match="synthetic failure"):
+            await store.record(UNIT, "settlement", AT, {"eligible": "generated-digest"})
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", fail_removal)
+    assert await receipt_rows(scenario) == []
+    async with scenario.engine.connect() as conn:
+        assert (await conn.execute(sa.select(GRAPH_REPLAY_RECEIPT_INPUT))).all() == []
+    coverage = await store.coverage(UNIT, AT)
+    assert [item.graph_id for item, _ in coverage.pending] == ["eligible"]
+    await store.record(UNIT, "settlement", AT, {"eligible": "generated-digest"})
+    assert len(await receipt_rows(scenario)) == 1
+    async with scenario.engine.connect() as conn:
+        assert (await conn.execute(sa.select(GRAPH_REPLAY_RECEIPT_INPUT))).all() == [
+            (UNIT, "eligible", "settlement"),
+        ]
+    assert (await store.coverage(UNIT, AT)).pending == ()
+
+
 async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none(scenario):
     await scenario.item("first")
     await scenario.item("second", at=LATER)
     last = LATER + timedelta(seconds=1)
     await scenario.item("third", at=last)
+    await bootstrap_ready(scenario.engine)
     store = receipts(scenario)
     replay = GraphReplay(store, 1)
     refused_to_finish = ScriptedTurn(tool_calls=[("memory_read", {"id": "second"})])
@@ -296,6 +413,11 @@ async def test_operator_watch_result_is_counted_without_queueing_or_receipting_i
             watch_edge="edge:cites:claim:first", content_hash="generated-watch-hash",
             exposure="operator",
         ))
+        await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+            unit=UNIT, kind="watched_source_changed", graph_id="private-watch",
+            source="watch_result", eligible_at=AT,
+        ))
+    await bootstrap_ready(scenario.engine)
     model = ScriptedReplay(scenario, [([], 4)])
     report = await GraphReplay(receipts(scenario), 4).run(UNIT, AT, model)
     assert report.coverage.not_observable == {"private-watch": "operator_exposure"}
@@ -309,6 +431,7 @@ async def test_operator_watch_result_is_counted_without_queueing_or_receipting_i
 async def test_items_from_two_rooms_are_batched_and_read_in_their_respective_rooms(scenario):
     await scenario.item("first")
     await scenario.item("second", room=OTHER_ROOM, at=LATER)
+    await bootstrap_ready(scenario.engine)
     model = ScriptedReplay(scenario, [([], 4), ([], 4)])
     report = await GraphReplay(receipts(scenario), 4).run(UNIT, LATER, model)
     assert report.closed == 2 and report.failed is None
@@ -327,6 +450,7 @@ async def test_roomless_items_use_the_home_room_and_a_unit_without_one_counts_th
         await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "roomless").values(
             origin_room=None,
         ))
+    await bootstrap_ready(scenario.engine)
     report = await GraphReplay(receipts(scenario), 4).inspect(UNIT, AT)
     assert report.coverage.not_observable == {"roomless": "no_home_room"}
     assert report.batches == ()

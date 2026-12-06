@@ -169,9 +169,12 @@ def test_only_snapshot_copy_and_route_backfill_switch_capture_off() -> None:
         if "migrations" not in p.parts
         and ("CAPTURE_SETTING" in (t := p.read_text(encoding="utf-8")) or CAPTURE_SETTING in t)
     )
+    # The three online preparation fills write only NOT_RESTORED derived state:
+    # graph_search and the claim and Rollup revocation tables.
     assert users == [
+        "nora/infra/sql/aggregate_revocations.py", "nora/infra/sql/claim_revocation_prepare.py",
         "nora/infra/sql/history.py", "nora/infra/sql/registry_routes.py",
-        "nora/infra/sql/snapshot_at.py",
+        "nora/infra/sql/search_short_vector_prepare.py", "nora/infra/sql/snapshot_at.py",
     ]
 
 

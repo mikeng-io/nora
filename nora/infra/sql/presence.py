@@ -34,8 +34,10 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_registration import aggregate_graph_id
 from nora.domain.presence import PresenceFix, SavedPlace, WireState
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
 from nora.infra.sql.schema import PRESENCE_FIXES, PRESENCE_PLACES
 
@@ -252,28 +254,62 @@ class PresenceStore:
             set_={k: v for k, v in values.items() if k not in {"circle_id", "place_id", "unit"}},
         ))
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]:
-        """One circle's saved places, name-ordered for deterministic reads."""
-        stmt = (
-            sa.select(PRESENCE_PLACES).ext(distinct_on(PRESENCE_PLACES.c.place_id))
-            .where(PRESENCE_PLACES.c.circle_id == circle_id, PRESENCE_PLACES.c.state == "live")
-            .order_by(PRESENCE_PLACES.c.place_id, PRESENCE_PLACES.c.updated_ms.desc())
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
+        """Read the named unit's copy of each saved place."""
+        if not unit:
+            return []
+        places = PRESENCE_PLACES
+        heads = places.alias("unit_places").c
+        # Even an unavailable scoped copy displaces the unplaced legacy row.
+        has_copy = sa.exists().where(
+            heads.circle_id == places.c.circle_id, heads.place_id == places.c.place_id,
+            heads.unit == unit,
         )
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+        in_unit: sa.ColumnElement[bool] = places.c.unit == unit
+        if self._registration is not None:
+            in_unit = sa.or_(in_unit, sa.and_(places.c.unit.is_(None), ~has_copy))
+        stmt = (
+            sa.select(places)
+            .where(places.c.circle_id == circle_id, places.c.state == "live",
+                   in_unit, graph_visible(places, unit=unit))
+        )
+        async with self._engine.connect() as raw:
+            conn = await raw.execution_options(isolation_level="REPEATABLE READ")
+            rows = (await conn.execute(stmt)).mappings().all()
+            unplaced = [row["place_id"] for row in rows if row["unit"] is None]
+            legacy = await self._visible_unplaced_places(conn, circle_id, unit, unplaced)
         return [
             SavedPlace(
-                circle_id=r.circle_id,
-                place_id=r.place_id,
-                name=r.name,
-                lat=r.lat,
-                lng=r.lng,
-                radius_m=r.radius_m,
-                address=r.address,
-                updated_ms=r.updated_ms,
+                circle_id=r["circle_id"],
+                place_id=r["place_id"],
+                name=r["name"],
+                lat=r["lat"],
+                lng=r["lng"],
+                radius_m=r["radius_m"],
+                address=r["address"],
+                updated_ms=r["updated_ms"],
             )
-            for r in sorted(rows, key=lambda row: (row.name, row.place_id))
+            for r in sorted(rows, key=lambda row: (row["name"], row["place_id"]))
+            if r["unit"] == unit or r["place_id"] in legacy
         ]
+
+    async def _visible_unplaced_places(
+        self, conn: AsyncConnection, circle_id: str, unit: str, places: list[str],
+    ) -> set[str]:
+        if not places or self._registration is None:
+            return set()
+        placements = await self._registration.scope.circle_placements(circle_id)
+        if placements is None or set(placements) != {unit}:
+            return set()
+        # A later forget still applies when the restored row predates registration.
+        keys = sa.values(sa.column("place_id", sa.Text), sa.column("graph_id", sa.Text),
+                         name="unplaced_saved_places").data([
+            (place, aggregate_graph_id(PRESENCE_PLACES.name, (circle_id, place, unit), None))
+            for place in places
+        ]).c
+        return set(await conn.scalars(sa.select(keys.place_id).where(
+            ~sa.func.nora_graph_revoked(unit, keys.graph_id),
+        )))
 
     async def prune(self, *, now_ms: int) -> int:
         """Delete every fix older than the retention window and return the count.

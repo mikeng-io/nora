@@ -19,8 +19,8 @@ prefetch and read tools.
 
 ## Requests
 
-A request names a **read context** and composes **operations**. Its operations
-share one read snapshot.
+A request names a **read context** and may compose more than one **read**.
+A read is one engine session whose operations share one snapshot.
 
 | part | holds |
 |---|---|
@@ -70,7 +70,28 @@ revisions or sources unrelated to the request.
   before admitting it to a ranked slot, a frontier or a load. A search score
   orders candidates; it is not admission. A set of everything visible is never
   built first. One snapshot of policy and authority may be reused within a
-  request; rows never are.
+  request. Rows are read under one read's snapshot and are never carried
+  into another read.
+
+  A seed's event window narrows the scope before lexical or vector ranking.
+  Search reports the time-window limit if a bounded probe finds an admitted
+  match outside that window or cannot finish checking for one. The replay
+  ceiling also bounds that probe.
+
+  Lexical search ranks a scope exactly when it can examine the scope within
+  the read's budget. Otherwise it ranks the newest part of the scope it can
+  examine and answers partial.
+
+  Vector search orders a scope exactly by the indexed vector prefix when it
+  can examine the scope within the read's budget. The engine answers the
+  scope count from index keys. A larger scope uses an
+  approximate index with the scope applied inside the search. The engine
+  re-orders its shortlist by exact full-vector distance and confirms full scope
+  on each candidate. Approximate search does not claim the nearest match in
+  the unit. When scope, exclusions or forget requests reject candidates and
+  the search's breadth is reached before the request's slots are filled, the
+  answer is partial.
+
 - Every operation runs under its own work bound. Candidates left unexamined
   when a bound is reached make the answer partial, never a silent omission and
   never a scan of the unit. A count stopped by its bound is partial and a lower

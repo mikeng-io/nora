@@ -180,6 +180,7 @@ def _make_route(deps):
             metrics=deps.metrics,
             presence_circles=deps.presence_circles, circle_reader=reader_for(deps),
             presence_source=deps.presence_source,
+            unit=deps.read_unit(),
             room=deps.room,
             route_source=deps.route_source,
             _bound_places=deps._bound_places,
@@ -333,6 +334,7 @@ def _make_saved_places(deps):
             room=room,
             circles=circles,
             presence=presence_source,
+            unit=deps.read_unit(),
             location_trusted=location_trusted,
             content_checks=content_checks,
         )
@@ -523,6 +525,7 @@ async def _route__resolve_places(c):
             room=c.room,
             circles=c.presence_circles,
             presence=c.presence_source,
+            unit=c.unit,
             location_trusted=c.location_trusted,
             content_checks=c.content_checks,
         )

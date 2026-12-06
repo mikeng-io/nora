@@ -44,6 +44,7 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.register_stored import (
     MissingRegistrationGuildError as MissingRegistrationGuildError,
 )
@@ -86,6 +87,12 @@ from nora.policy import Policy
 
 def subject_claims(engine: AsyncEngine) -> SqlSubjectClaims:
     return SqlSubjectClaims(engine)
+
+
+def graph_query_engine(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlGraphQueryEngine:
+    return SqlGraphQueryEngine(engine, access, lineage)
 
 
 def tool_specs(deps):
@@ -200,7 +207,7 @@ def graph_read_tools(
     embedder: QueryEmbedder | None, embedding_model: str | None,
 ) -> GraphReadTools:
     return GraphReadTools(retrieval(engine, access, lineage, embedder, embedding_model),
-                          engine, access, lineage)
+                          graph_query_engine(engine, access, lineage), access, lineage)
 
 
 def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
@@ -209,8 +216,10 @@ def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
     ))
 
 
-def message_graph_ids(engine: AsyncEngine) -> SqlMessageGraphIds:
-    return SqlMessageGraphIds(engine)
+def message_graph_ids(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlMessageGraphIds:
+    return SqlMessageGraphIds(graph_query_engine(engine, access, lineage))
 
 
 def pass_assembler(

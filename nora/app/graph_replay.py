@@ -115,9 +115,14 @@ async def _entry(argv: Sequence[str] | None = None) -> int:
         "closed": report.closed,
         "pending": len(report.coverage.pending),
         "not_observable": dict(Counter(report.coverage.not_observable.values())),
+        "unavailable_inputs": report.coverage.unavailable_inputs,
         "failed": report.failed,
     }))
-    return int(report.failed is not None or (not args.inspect and bool(report.coverage.pending)))
+    return int(
+        report.failed is not None
+        or bool(report.coverage.unavailable_inputs)
+        or (not args.inspect and bool(report.coverage.pending))
+    )
 
 
 if __name__ == "__main__":

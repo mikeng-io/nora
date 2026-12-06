@@ -97,9 +97,9 @@ def test_a_real_test_file_mixed_with_a_helper_selects_all():
 def test_a_real_test_file_alone_still_selects_narrowly():
     """A genuine test-only change is itself plus the meta tests, never the whole
     suite."""
-    selected = select(["tests/test_whereis.py"])
+    selected = select(["tests/unit/test_blocks.py"])
     assert selected != ALL and len(selected) <= 4
-    assert {"tests/test_whereis.py", META} <= set(selected)
+    assert {"tests/unit/test_blocks.py", META} <= set(selected)
 
 
 @pytest.mark.parametrize("path", [
@@ -133,7 +133,7 @@ def test_every_stays_all_path_class_selects_all(path):
     (".gitignore", ["tests/unit/test_pii_scan.py",
                     "tests/architecture/test_doc_references_resolve.py"]),
     ("app/src/main.tsx", ["tests/test_boundaries.py"]),
-    ("evals/README.md", ["tests/architecture/test_doc_references_resolve.py"]),
+    ("voice-lab/README.md", ["tests/architecture/test_doc_references_resolve.py"]),
     (".github/ISSUE_TEMPLATE/config.yml",
      ["tests/architecture/test_contribution_conventions.py"]),
 ])

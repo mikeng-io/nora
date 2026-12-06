@@ -54,11 +54,13 @@ def _make_where_is(deps):
         # the seam's own behaviour. With several, a non-`refused` answer from a circle
         # the room IS a subset of outranks a `refused` from one it is not (the refusal
         results: list[dict] = []
+        unit = deps.read_unit()
         for circle in circles:
             out = await Whereis(
                 room=room,
                 circle=circle,
                 presence=presence_source,
+                unit=unit,
                 refresher=refresher,
                 geocoder=geocoder,
                 location_trusted=location_trusted,
