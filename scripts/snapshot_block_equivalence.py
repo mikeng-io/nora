@@ -93,6 +93,18 @@ def _value(text: str) -> object:
         return text
 
 
+# The configured revocation authority the restore needs, or None after refusing.
+def _authority() -> str | None:
+    from nora.subject.eval_evidence import EvidenceError
+    from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
+
+    try:
+        return require_revocation_authority(os.environ.get(REVOCATION_AUTHORITY_ENV))
+    except EvidenceError as exc:
+        print(f"refusing to restore: {exc}", file=sys.stderr)
+        return None
+
+
 async def _main(args: argparse.Namespace) -> int:
     at = datetime.fromisoformat(args.at)
     if at.tzinfo is None:
@@ -100,14 +112,7 @@ async def _main(args: argparse.Namespace) -> int:
         return 2
     recorded = blocks_of(args.prefill_text)
     workdir = Path(args.workdir)
-    from nora.subject.eval_evidence import EvidenceError
-    from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
-
-    # Refuse before any connection: the restore below needs the revocation authority.
-    try:
-        authority = require_revocation_authority(os.environ.get(REVOCATION_AUTHORITY_ENV))
-    except EvidenceError as exc:
-        print(f"refusing to restore: {exc}", file=sys.stderr)
+    if (authority := _authority()) is None:  # refuse before any connection
         return 2
     source = create_readonly_sql_engine(args.source)
     try:
