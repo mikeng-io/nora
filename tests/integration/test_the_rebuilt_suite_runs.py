@@ -46,6 +46,8 @@ def test_route_traces_stay_out_of_the_next_subject(monkeypatch, pytestconfig, ca
     manifest = tests / "fixtures" / "trace_export_isolation.replay"
     _, generation = pytestconfig.stash[pytest_gate._LEASE]
     monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+    # A full batch wakes the SDK worker when the route queues its first span.
+    monkeypatch.setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "1")
     monkeypatch.chdir(tests.parent)
     exit_code = pytest_gate.main(["--replay", str(manifest)])
     output = capfd.readouterr()
