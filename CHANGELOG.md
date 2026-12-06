@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.41](https://github.com/mikeng-io/nora/compare/v7.21.40...v7.21.41) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** require a margin for repeated test cost violations ([62d448f](https://github.com/mikeng-io/nora/commit/62d448fe60858436f79b5b15afe65ad9fc3418ac))
+
 ## [7.21.40](https://github.com/mikeng-io/nora/compare/v7.21.39...v7.21.40) (2026-12-06)
 
 
