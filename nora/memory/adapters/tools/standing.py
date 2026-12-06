@@ -200,6 +200,7 @@ async def _rollup_read__fetch(c):
     c.result: dict = {"status": status, "through": c.through, "rows": c.out}
     if c.unavailable:
         c.result["unavailable_windows"] = c.unavailable
+        c.notes.append(_ROLLUP_UNAVAILABLE)
     return (False, None, None)
 
 
