@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.21.36](https://github.com/mikeng-io/nora/compare/v7.21.35...v7.21.36) (2026-12-06)
+
+
+### Features
+
+* **ci:** run the affected tests of a ready pull request as one acceptance check ([c9f0d25](https://github.com/mikeng-io/nora/commit/c9f0d250935cc06e973362023addd1a16bae4cfc))
+
+
+### Bug Fixes
+
+* **ci:** keep the shard inventory plugin out of pytest runs a test starts ([9dad704](https://github.com/mikeng-io/nora/commit/9dad704e16962ab542d4a4b622c7f95f5fc255c6))
+
 ## [7.21.35](https://github.com/mikeng-io/nora/compare/v7.21.34...v7.21.35) (2026-12-06)
 
 
