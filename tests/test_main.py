@@ -2,11 +2,21 @@ import shutil
 import tomllib
 from pathlib import Path
 
+import anyio
 import pytest
+import sqlalchemy as sa
 import tomli_w
 from aiohttp import web
 
 from nora.__main__ import StartupError, build_app
+from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, fingerprint, model_file
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.memory import AmbientInput, AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
+from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
+from tests.infra.test_pass_anchors import NOW, SCOPE
+from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +77,131 @@ async def test_build_app_wires_everything(env):
         assert app.adapter.platform == "signal"
         assert app.account == "+85290000100"
         assert app.doctrine.sha256
+    finally:
+        await app.shutdown()
+
+
+@pytest.fixture
+async def embedder_env(env, scenario):
+    cfg = tomllib.loads(env.read_text())
+    cfg["memory"]["index"]["embed"] = True
+    cfg["participation"]["enabled"] = True
+    cfg["relevance_gate"]["enabled"] = True
+    cfg["relevance_gate"]["shadow"] = False
+    env.write_text(tomli_w.dumps(cfg))
+    await anyio.Path(cfg["policy_file"]).write_text(
+        'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
+        f'id = "{ROOM}"\nunit = "{UNIT}"\nlabel = "Fixture room"\npersons = "*"\n'
+        'relevance_gate = true\n'
+    )
+    await anyio.Path(cfg["identity_file"]).write_text(
+        f'[persons.{PERSON}]\nname = "Fixture reader"\n'
+        f'[[persons.{PERSON}.signal]]\nphone = "+852111"\n'
+    )
+    await scenario.item("exact-fixture", "Quasars")
+    await scenario.item("vector-fixture", "Lantern celebrations")
+    model = cfg["memory"]["index"]["embedder_model"]
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == "vector-fixture",
+        ).values(embedding=bag_of_words("Quasars"), embedding_model=fingerprint(model)))
+    return env
+
+
+@pytest.mark.parametrize("site", ("called", "ambient", "proactive", "live-wake"))
+async def test_live_pass_wiring_contributes_a_vector_only_row(embedder_env, monkeypatch, site):
+    embedder = FakeQueryEmbedder()
+    clients = []
+
+    def client(url, *, timeout_seconds, query_model_file):
+        clients.append((url, timeout_seconds, query_model_file))
+        return embedder
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", client)
+    app = await build_app(embedder_env)
+    try:
+        deps = app.deps
+        item = AnchorItem("exact-fixture", "Quasars")
+        if site == "ambient":
+            assembler = deps.fire_path._ambient.graph._assembler
+            occasion, data = "ambient", AmbientInput((item,))
+        elif site == "proactive":
+            assembler = deps.proactive_poller._proactive._assembler
+            occasion, data = "proactive", ProactiveInput(None, item)
+        else:
+            assembler = (deps.wake_poller._runner._assembler if site == "live-wake"
+                         else deps.engagement._graph._assembler)
+            # Wake uses graph IDs today. Run a query on its wired assembler.
+            occasion, data = "called", CalledInput(item)
+        context = await assembler.assemble(occasion, data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("ok", None)
+        assert {"exact-fixture", "vector-fixture"} <= context.shown
+        assert embedder.calls == ["Quasars"]
+        index = app.cfg.memory.index
+        assert clients == [(
+            index.embedder_url, QUERY_TIMEOUT_SECONDS, model_file(index.embedder_model),
+        )]
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize("failure", (OSError("offline"), TimeoutError()),
+                         ids=("unavailable", "timeout"))
+async def test_called_pass_keeps_its_context_when_query_embedding_fails(
+    embedder_env, monkeypatch, failure,
+):
+    embedder = FakeQueryEmbedder(fail=failure)
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    app = await build_app(embedder_env)
+    try:
+        assembler = app.deps.engagement._graph._assembler
+        data = CalledInput(AnchorItem("exact-fixture", "Quasars"))
+        context = await assembler.assemble("called", data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("partial", "query_embedding_failed")
+        assert 'cause="query_embedding_failed"' in context.render()
+        assert "exact-fixture" in context.shown and "vector-fixture" not in context.shown
+        assert embedder.calls == ["Quasars"]
+    finally:
+        await app.shutdown()
+
+
+async def test_disabled_pass_embedding_still_completes_lexical_retrieval(
+    embedder_env, monkeypatch,
+):
+    cfg = tomllib.loads(embedder_env.read_text())
+    cfg["memory"]["index"]["embed"] = False
+    embedder_env.write_text(tomli_w.dumps(cfg))
+
+    def unexpected_client(*args, **kwargs):
+        pytest.fail("A disabled embedder must not be constructed")
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", unexpected_client)
+    app = await build_app(embedder_env)
+    try:
+        assembler = app.deps.engagement._graph._assembler
+        data = CalledInput(AnchorItem(None, "Quasars"))
+        context = await assembler.assemble("called", data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("ok", None)
+        assert "exact-fixture" in context.shown and "vector-fixture" not in context.shown
+    finally:
+        await app.shutdown()
+
+
+async def test_debrief_assembles_standing_without_a_query_embedding(
+    embedder_env, scenario, monkeypatch,
+):
+    embedder = FakeQueryEmbedder(fail=TimeoutError())
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    await intention(scenario, "fixture-open-intention")
+    app = await build_app(embedder_env)
+    try:
+        debrief = app.deps.fire_path._ambient.debrief
+        context = await debrief.assembler.assemble(
+            "debrief", DebriefInput(("exact-fixture",)), (), SCOPE, NOW,
+        )
+        assert (context.status, context.cause) == ("ok", None)
+        assert "fixture-open-intention" in context.render()
+        assert embedder.calls == []
     finally:
         await app.shutdown()
 

@@ -68,9 +68,13 @@ class _Walk:
 
 
 class RetrievalService:
-    def __init__(self, reader: RetrievalReader, embedder: QueryEmbedder | None) -> None:
+    def __init__(
+        self, reader: RetrievalReader, embedder: QueryEmbedder | None, *,
+        vector_enabled: bool = True,
+    ) -> None:
         self._reader = reader
         self._embedder = embedder
+        self._vector_enabled = vector_enabled
 
     async def retrieve(
         self, room: ReadingRoom, anchors: RetrievalAnchors, bounds: RetrievalBounds,
@@ -138,6 +142,8 @@ class RetrievalService:
                 raise
             return str(exc)
         walk.collect(lexical, 0)
+        if not self._vector_enabled:
+            return None
         try:
             if self._embedder is None:
                 raise RetrievalUnavailableError("query_embedder_unavailable")

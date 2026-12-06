@@ -277,9 +277,10 @@ async def _drive(tmp_path: Path, engine: AsyncEngine) -> _Journey:
         transcript_limit=cfg.relevance_gate.transcript_rows,
     )
     debrief_client = _ScriptedDebriefClient()
+    lineage = lineage_policy(cfg, policy=policy, persons=persons, access=access)
     debrief_wiring = build_graph_debrief(
         memory_wire, shipped_objectives(), cfg, engine, access,
-        lineage_policy(cfg, policy=policy, persons=persons, access=access),
+        memory_wire.pass_assembler(engine, access, lineage, None, None),
         persons, policy, doctrine_store, cfg.content_checks.enabled,
         # Graph bounds compare against Postgres assertion time.
         lambda: datetime.now(UTC), metrics,

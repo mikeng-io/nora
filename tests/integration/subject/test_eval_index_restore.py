@@ -588,7 +588,7 @@ def _search_trial(source, template, tmp_path):
             }},
         ]}, {"signal": "up"}, {"signal": "generated-self"},
     )
-    model = GeneratedModel(first_tool=("memory_search", {"query": "generated telescope"}))
+    model = GeneratedModel(first_tool=("memory_search", {"query": "Quasars"}))
     run = runner(source, template, model, tmp_path, overrides={
         "memory.index.embed": True, "memory.index.embedder_model": MODEL,
     })
@@ -611,9 +611,10 @@ async def test_memory_search_finds_a_restored_row(clean_pg_url, pg_template, tmp
                for msg in body["messages"] if msg["role"] == "tool"]
     assert any(["item", GRAPH_ID] in result.get("keys", []) and BODY in result["rows"]
                for result in results), results
-    # One query embedding crosses S7a; the restored row's vector costs no request.
+    # Prefetch and the tool each embed a query with one shared model check.
+    # The restored row's vector costs no request.
     assert [(hit["method"], hit["path"]) for hit in row.world.http.request_log] == [
-        ("GET", "/props"), ("POST", "/embedding"),
+        ("GET", "/props"), ("POST", "/embedding"), ("POST", "/embedding"),
     ]
     summary, = [event["summary"] for event in events if event["kind"] == "index.restored"]
     assert summary.startswith("graph search index: 1 with a vector, 0 owed")

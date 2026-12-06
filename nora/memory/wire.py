@@ -186,20 +186,33 @@ def claim_support(engine: AsyncEngine) -> SqlClaimSupport:
 
 def retrieval(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
-    embedder: QueryEmbedder | None, embedding_model: str | None,
+    embedder: QueryEmbedder | None, embedding_model: str | None, *, vector_enabled: bool = True,
 ) -> RetrievalService:
     """Build the shared scoped graph reader for a pass."""
-    return RetrievalService(SqlRetrieval(engine, access, lineage, embedding_model), embedder)
+    return RetrievalService(
+        SqlRetrieval(engine, access, lineage, embedding_model), embedder,
+        vector_enabled=vector_enabled,
+    )
 
 
-def configured_graph_reads(cfg, engine, access, lineage) -> GraphReadTools:
-    index = cfg.memory.index
+def configured_graph_context(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
+    embed: bool, embedder_url: str, embedder_model: str,
+) -> tuple[PassAssembler, GraphReadTools]:
+    """Share the configured query embedder between live prefetch and read tools.
+
+    With ``index.embed`` off, vectors are not configured for prefetch. Exact
+    and text seeds still run, and skipping vectors does not make a read partial.
+    """
     embedder = LlamaEmbedder(
-        index.embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
-        query_model_file=model_file(index.embedder_model),
-    ) if index.embed else None
-    model = fingerprint(index.embedder_model) if index.embed else None
-    return graph_read_tools(engine, access, lineage, embedder, model)
+        embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
+        query_model_file=model_file(embedder_model),
+    ) if embed else None
+    model = fingerprint(embedder_model) if embed else None
+    return (
+        pass_assembler(engine, access, lineage, embedder, model, vector_enabled=embed),
+        graph_read_tools(engine, access, lineage, embedder, model),
+    )
 
 
 def graph_read_tools(
@@ -224,12 +237,14 @@ def message_graph_ids(
 
 def pass_assembler(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
-    embedder: QueryEmbedder | None, embedding_model: str | None,
+    embedder: QueryEmbedder | None, embedding_model: str | None, *, vector_enabled: bool = True,
 ) -> PassAssembler:
     """Build the graph context assembler for cognition passes."""
     return PassAssembler(
         SqlPassAnchors(engine, access, lineage),
-        retrieval(engine, access, lineage, embedder, embedding_model),
+        retrieval(
+            engine, access, lineage, embedder, embedding_model, vector_enabled=vector_enabled,
+        ),
     )
 
 
