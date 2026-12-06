@@ -14,6 +14,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION_VERDICT,
     LESSON_TALLY,
 )
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.domain.registration import ITEM_SOURCES
 
@@ -110,6 +111,7 @@ async def occurrence_counts(
         stimulus.unit == unit,
         stimulus.graph_id.in_(intentions),
         stimulus.kind == "intention_due",
+        visible_to_reads(GRAPH_STIMULUS),
     ).group_by(stimulus.graph_id)
     if ceiling is not None:
         statement = statement.where(stimulus.recorded_at <= ceiling)
