@@ -26,6 +26,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
 from nora.memory.domain.retrieval import (
+    RETRIEVAL_TIMEOUT_SECONDS,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
@@ -158,6 +159,13 @@ class PassAssembler:
         self, choice: PassDeclaration, data: PassInput, scope: PassScope,
         bounds: RetrievalBounds, now: datetime, clock: datetime | None,
     ) -> tuple[AnchorRead, RetrievalResult]:
+        started = asyncio.get_running_loop().time()
+        deadline = started + RETRIEVAL_TIMEOUT_SECONDS
+        if scope.read_deadline is not None:
+            deadline = min(scope.read_deadline, deadline)
+        # Anchors, lexical search and embedding share the first half of the remaining budget.
+        # Preserve the latter half for the walk and load when the embedder stalls.
+        embedding_deadline = started + (deadline - started) / 2
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
@@ -170,7 +178,7 @@ class PassAssembler:
                 result = await self._retrieval.retrieve(
                     scope.room, _render_anchors(choice, data, seeds), bounds,
                     concerns=scope.concerns if clock is not None else seeds.concerns,
-                    as_of=scope.as_of, now=now,
+                    as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
                 )
         except RetrievalUnavailableError as exc:
             failure = replace(scope, anchor_failure=str(exc))

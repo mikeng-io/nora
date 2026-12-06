@@ -768,16 +768,17 @@ async def _compose_dependencies(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service
     )
     subagent_desk = _agent_desk.subagent_desk
+    graph_assembler, graph_reads = _memory_wire.configured_graph_context(
+        engine, access, lineage, embed=cfg.memory.index.embed,
+        embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
     graph_debrief = build_graph_debrief(
-        _memory_wire, dreamer_instructions, cfg, engine, access, lineage, persons_view,
+        _memory_wire, dreamer_instructions, cfg, engine, access, graph_assembler, persons_view,
         allowlist, doctrine_store, content_checks, clock, metrics, slots, model_client_for,
     )
-    profile_reader = _memory_wire.pass_assembler(engine, access, lineage, None, None)
     engagement_graph = EngagementGraph(
-        access, _memory_wire.message_graph_ids(engine, access, lineage), profile_reader,
+        access, _memory_wire.message_graph_ids(engine, access, lineage), graph_assembler,
         timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )
-    graph_reads = _memory_wire.configured_graph_reads(cfg, engine, access, lineage)
     _agent_registry = build_registry(
         allowlist=allowlist, blobs=blobs,
         browser=browser, browser_manager=browser_manager,
@@ -788,7 +789,7 @@ async def _compose_dependencies(
         computer_exports=computer_exports, computer_leases=computer_leases,
         computer_sessions=computer_sessions, computer_settings=computer_settings,
         content_checks=content_checks,
-        discord_presence=discord_presence, profile_reader=profile_reader,
+        discord_presence=discord_presence, profile_reader=graph_assembler,
         document_service=document_service, engine=engine,
         fetch_client=fetch_client, geocoder=geocoder,
         giphy_client=giphy_client, image_generator=image_generator,
@@ -797,7 +798,6 @@ async def _compose_dependencies(
         media_descriptions=media_descriptions,
         media_join=media_join,
         media_objects=media_objects,
-
         graph_retrieval=graph_reads,
         engagement_graph_retrieval=graph_reads,
         intention_admission=graph_debrief.admission,
@@ -956,7 +956,7 @@ async def _compose_dependencies(
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
                   cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,
                   graph_debrief.revisions, tool_call_log_store, reasoning_strip_store),
-        graph_debrief, lineage,
+        graph_debrief, graph_assembler,
     )
     if cfg.heartbeat.enabled:
         background.spawn(proactive_poller.run())

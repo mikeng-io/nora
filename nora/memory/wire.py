@@ -192,14 +192,20 @@ def retrieval(
     return RetrievalService(SqlRetrieval(engine, access, lineage, embedding_model), embedder)
 
 
-def configured_graph_reads(cfg, engine, access, lineage) -> GraphReadTools:
-    index = cfg.memory.index
+def configured_graph_context(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
+    embed: bool, embedder_url: str, embedder_model: str,
+) -> tuple[PassAssembler, GraphReadTools]:
+    """Share the configured query embedder between live prefetch and read tools."""
     embedder = LlamaEmbedder(
-        index.embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
-        query_model_file=model_file(index.embedder_model),
-    ) if index.embed else None
-    model = fingerprint(index.embedder_model) if index.embed else None
-    return graph_read_tools(engine, access, lineage, embedder, model)
+        embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
+        query_model_file=model_file(embedder_model),
+    ) if embed else None
+    model = fingerprint(embedder_model) if embed else None
+    return (
+        pass_assembler(engine, access, lineage, embedder, model),
+        graph_read_tools(engine, access, lineage, embedder, model),
+    )
 
 
 def graph_read_tools(

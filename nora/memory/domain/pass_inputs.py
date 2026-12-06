@@ -20,6 +20,7 @@ class PassScope:
     unit_name: str | None = None
     anchor_failure: str | None = None
     show_nora_profile: bool = True
+    read_deadline: float | None = None  # Event-loop time of the enclosing graph read.
 
 
 @dataclass(frozen=True, slots=True)

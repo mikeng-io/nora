@@ -21,6 +21,7 @@ from nora.memory.domain.query_engine import (
     SeedWindow,
 )
 from nora.memory.domain.retrieval import (
+    RETRIEVAL_TIMEOUT_SECONDS,
     Candidates,
     FreshCandidates,
     ReadingRoom,
@@ -64,7 +65,7 @@ class SqlRetrieval:
             revision_hops=8,
             edges=2 * frontier * (bounds.fan_out + 1),
             rows=frontier,
-            seconds=12,
+            seconds=RETRIEVAL_TIMEOUT_SECONDS,
         )
         async with self._engine.open_audience(
             room, concerns, time, budget, consume_request_snapshot=True,

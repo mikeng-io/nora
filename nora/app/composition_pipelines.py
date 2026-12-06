@@ -13,6 +13,7 @@ from nora.app.dispatch import Dispatcher
 from nora.app.raw_clients import _DebriefModelClient
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.engagement.pipeline import EngagementPipeline
+from nora.engagement.stages.graph_debrief import Assembler as DebriefAssembler
 from nora.engagement.stages.graph_debrief import Wiring as GraphDebriefWiring
 from nora.infra.sql.record_query import SqlRecordQuery
 from nora.ingest.pipeline import IngestPipeline
@@ -136,7 +137,7 @@ def _debrief_client(cfg: Any) -> _DebriefModelClient:
 
 def build_graph_debrief(
     memory_wire: Any, objective: Any, cfg: Any, engine: Any,
-    access: Any, lineage: Any,
+    access: Any, assembler: DebriefAssembler,
     persons: Any, policy: Any, doctrine_store: Any, content_checks: bool, clock: Any,
     metrics: Any, slots: Any, model_client_for: Any,
 ) -> GraphDebriefWiring:
@@ -150,7 +151,7 @@ def build_graph_debrief(
                 cfg, doctrine_store, objective, model_client_for, metrics,
             ),
         ),
-        assembler=memory_wire.pass_assembler(engine, access, lineage, None, None),
+        assembler=assembler,
         client=_debrief_client(cfg), objective=objective, clock=clock,
         revisions=engine.get_execution_options()["item_registration"].revisions,
         metrics=metrics, timeout_seconds=cfg.standing.timeout_seconds,
