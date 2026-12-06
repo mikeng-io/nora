@@ -4,9 +4,9 @@ subject: the access model, its two stores, and the one management boundary that 
 owns:
   - admission
   - access model: "one set of statements, each allowing or denying a subject an action on a resource, evaluated the same way in both backends"
-  - access statement: "a subject, an action, a resource and an effect, allow or deny"
+  - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: speak, view, direct, manage members, manage grants, delegate"
-  - statement source: "who wrote a statement, the operator, a management operation or one roster, so retiring a source retracts only what it wrote"
+  - statement source: "who wrote a statement, the operator, a management operation or one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
   - management operation
   - operation outcomes
@@ -24,26 +24,29 @@ links:
 ## The access model
 
 Access is one model in both backends: a set of **statements**, each allowing or
-denying a subject an action on a [resource](resources.md). Every input to a
-verdict is a statement or expands into statements, so two stores that hold the
-same statements give the same answers.
+denying a subject an action on a [resource](resources.md). A verdict reads only the
+statements and the [resource registry](resources.md): the same statements over the
+same registry give the same answer in either store.
 
 | part | is |
 |---|---|
-| **subject** | an identity, or *anyone*: every sender, resolved or not |
+| **subject** | an identity; *anyone*, every sender resolved or not; or a platform role, whoever its roster currently reports holding it |
 | **action** | one of the closed set below |
 | **resource** | a registered workspace, unit, space or room |
 | **effect** | allow or deny |
-| **source** | who wrote it: the operator, a management operation, or one roster |
 
-| action | allows the subject to | held on |
-|---|---|---|
-| **speak** | be answered by Nora there | any resource |
-| **view** | see the resource and what is shared in it, and count among its audience | any resource |
-| **direct** | talk with Nora privately ([direct messages](direct-messages.md)) | the primary unit only |
-| **manage members** | add and remove members | any resource |
-| **manage grants** | allow and deny access actions to others | any resource |
-| **delegate** | give management actions to others | any resource |
+Each statement also carries its **source**: the operator, a management operation
+or one roster. The source is provenance, not meaning: it decides what a retraction
+removes and travels with the statement in a handoff, and it never changes a verdict.
+
+| action | allows the subject to | allowed on | denied on |
+|---|---|---|---|
+| **speak** | be answered by Nora there | any resource | any resource |
+| **view** | see the resource and what is shared in it, and count among its audience | any resource | any resource |
+| **direct** | talk with Nora privately ([direct messages](direct-messages.md)) | the primary unit only | the primary unit or its workspace |
+| **manage members** | add and remove members | any resource | any resource |
+| **manage grants** | allow and deny access actions to others | any resource | any resource |
+| **delegate** | give management actions to others | any resource | any resource |
 
 ### Evaluation
 
@@ -51,45 +54,48 @@ same statements give the same answers.
   refuses to start if the model allows nothing.
 - **Allows and denies reach down the tree.** A statement on a workspace, unit or
   space covers every resource beneath it; a whole Discord server is one statement
-  on its space. `direct` reaches nothing below the primary unit.
-- **Deny always wins**, at its resource and below, over any allow from any level,
-  and a workspace deny of `direct` reaches the primary unit.
-- **A room may close its allows.** A room declared with its own list of who may
-  speak takes allows only from its own statements; denies from above still reach
-  it. This is how one channel of an open server is narrowed.
+  on its space.
+- **Deny always wins**, at its resource and below, over any allow from any level.
+- **A closed room takes speak and view only from itself.** A room the registry
+  marks closed ([resources](resources.md#settings)) ignores speak and view allows
+  from above; management allows and every deny still reach it. This is how one
+  channel of an open server is narrowed to its own list.
 - ***Anyone* is bounded.** It may only be allowed speak or view, never denied, and
   never given `direct` or a management action. An identity's own deny, restriction
   or suspension overrides an *anyone* allow; an unresolved sender matches *anyone*
   statements and nothing else.
+- **A role is evaluated, not copied.** A statement for a platform role applies to
+  whoever the role's roster holds at the time of the check; an incomplete or stale
+  roster is unavailable, never empty.
 
 ### Shorthands
 
-Membership, restriction and administration are written as shorthands. Each expands
-into ordinary statements under its source, and nothing else feeds a verdict.
+The policy file and the management operations also write shorthands. Each is a
+fixed set of statements under its source; nothing but statements and the registry
+feeds a verdict.
 
-| shorthand | expands to |
+| shorthand | is |
 |---|---|
 | **member** of a room | allow speak and view on that room; a member of a unit, space or workspace gains nothing |
-| **restricted** on a resource | deny every action there |
+| **restricted** on a resource | deny every action that resource can carry |
 | **administrator** of a resource | allow the three management actions there, and speak and view when the resource is a room |
-| a room's or space's list of identities | allow speak and view on it to each |
+| a room's or space's list of identities | allow speak and view on it to each; a declared room with its own list is also marked closed |
 | a room or space open to any sender | allow speak and view on it to *anyone* |
 | the list of identities allowed private conversation | allow `direct` on the primary unit to each |
-| a delegation to a platform role | the role's statements for each identity its roster holds, under that roster's source |
 
 - **Subjects are identities, never platform ids**, so adding an account to an
   identity covers it everywhere the identity is already allowed. *Anyone* admits
   unresolved senders too, which widens neither what the room reads nor what it
   discloses.
 - **A platform's roles and rosters are observations.** Nora allows nothing for being
-  a server owner or platform administrator; a role carries only what an explicit
-  delegation gave it, and removing the role retracts it.
+  a server owner or platform administrator; a role carries only the statements
+  written for it, and removing the role from a person removes them.
 - **The model is closed.** A new action, subject, resource kind or shorthand is a
   change to the model in both stores at once, never a rule only one of them knows.
 
-A registered room needs **speak** for Nora to answer a sender there; a private
-conversation needs **direct**. Tool use, delivery, background work and web reads
-check current access, not only the inbound gate.
+A registered room needs **speak** for Nora to answer a sender there; a
+[direct conversation](direct-messages.md) needs **direct**. Tool use, delivery,
+background work and web reads check current access, not only the inbound gate.
 
 ## One model, two stores
 
@@ -112,15 +118,9 @@ check current access, not only the inbound gate.
   app, presence and the bridges' admission projection. Nothing reads grants from the
   policy file beside it.
 - **A handoff moves one statement set.** Moving either way exports the statements
-  with their sources, imports them and asks both evaluators the same questions
-  before the switch; a disagreement refuses the switch before anything changes.
-
-the policy
-  file beside it.
-- **A handoff moves one statement set.** Moving between backends exports the
-  statements, imports them and asks both evaluators the same questions before the
-  switch. A statement the target cannot hold refuses the handoff before anything
-  changes.
+  with their sources and the registry's closed marks, imports them and asks both
+  evaluators the same questions before the switch; a disagreement refuses the
+  switch before anything changes.
 
 ## Scoped authority
 

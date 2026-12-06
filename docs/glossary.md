@@ -10,7 +10,7 @@
 | accepted risk | a risk the operator has ruled out of scope, so a finding that only restates it is not a defect |  | [design/security/README.md](design/security/README.md) |
 | access action | one of the closed set of things a statement allows or denies: speak, view, direct, manage members, manage grants, delegate |  | [design/identity/access.md](design/identity/access.md) |
 | access model | one set of statements, each allowing or denying a subject an action on a resource, evaluated the same way in both backends |  | [design/identity/access.md](design/identity/access.md) |
-| access statement | a subject, an action, a resource and an effect, allow or deny |  | [design/identity/access.md](design/identity/access.md) |
+| access statement | a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
@@ -66,6 +66,7 @@
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | derived document |  |  | [engineering/documents.md](engineering/documents.md) |
 | digital activity |  |  | [design/presence/README.md](design/presence/README.md) |
+| direct conversation | a conversation between Nora and one identity, kept by the primary unit and admitted by the direct action; not a room and not a resource |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | discord bridge | the process that holds the Discord bot session, its command tree and its member, channel and presence reads |  | [design/platform/discord.md](design/platform/discord.md) |
 | display name | what an account's holder set on their own profile: descriptive and untrusted, shown but never matched, indexed or taken as proof of ownership |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -208,7 +209,7 @@
 | stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | Standing | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and where the conversation stands, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| statement source | who wrote a statement, the operator, a management operation or one roster, so retiring a source retracts only what it wrote |  | [design/identity/access.md](design/identity/access.md) |
+| statement source | who wrote a statement, the operator, a management operation or one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |

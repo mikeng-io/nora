@@ -266,4 +266,4 @@ owns:
 | R-103 | Every commit carries `Environment`, `Agent` and `Model` trailers as the last paragraph of its message. | [engineering/documents](../engineering/documents.md) | `tests/architecture/test_commit_body_rule.py::test_a_commit_ending_in_its_provenance_trailers_passes` | — |
 | R-104 | Every pull request lists each builder and reviewer in a `## Produced by` section with the same three fields. | [engineering/documents](../engineering/documents.md) | `tests/architecture/test_contribution_content.py::test_authored_by_is_required_for_a_human_pr` | — |
 | R-105 | A changed document follows `docs/engineering/documents.md`: its class, frontmatter, owner and links are checked. | [engineering/documents](../engineering/documents.md) | `tests/architecture/test_documents.py::test_each_rule_fails_by_name` | — |
-| R-106 | A DM is a room of the primary unit, with its own computer workspace. | [identity/direct-messages](identity/direct-messages.md) | NOT ENFORCED | — |
+| R-106 | A DM is a direct conversation of the primary unit, with its own computer workspace. | [identity/direct-messages](identity/direct-messages.md) | NOT ENFORCED | — |

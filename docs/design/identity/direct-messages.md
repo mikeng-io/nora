@@ -1,7 +1,10 @@
 ---
 class: design
 subject: a person's private conversation with Nora across their linked accounts
-owns: [direct message scope, DM admission]
+owns:
+  - direct message scope
+  - DM admission
+  - direct conversation: "a conversation between Nora and one identity, kept by the primary unit and admitted by the direct action; not a room and not a resource"
 area: identity
 links:
   - {to: docs/design/identity/rooms.md, rel: uses}
@@ -11,11 +14,11 @@ links:
 
 # Direct messages
 
-A direct message is a conversation between Nora and one person. It is a **room of
-the primary unit** for reading and keeping, but not a registered
-[resource](resources.md): no statement on a unit or workspace reaches it. What it
-reads, what it keeps and what may leave it are the rules in
-[boundaries](../cognition/boundaries.md). This file owns only how a DM is admitted
+A **direct conversation** is one between Nora and one identity. It belongs to the
+primary unit and reads under that unit's rules, but it is not a room and not a
+[resource](resources.md): it is admitted by `direct` alone, and no speak, view or
+management statement on the tree reaches it. What it reads, what it keeps and what
+may leave it are the rules in [boundaries](../cognition/boundaries.md). This file owns only how a DM is admitted
 and kept continuous across a person's accounts.
 
 ## Admission

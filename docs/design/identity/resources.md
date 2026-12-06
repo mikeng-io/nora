@@ -45,8 +45,8 @@ platform adapter   transport for a network: receives, sends, reports health.
 
 | kind | is | keyed on | comes from |
 |---|---|---|---|
-| workspace | an authority scope, never a read boundary | its name | declared |
-| unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its name | declared |
+| workspace | an authority scope, never a read boundary | its declared key | declared |
+| unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
 | room | one conversation on one platform ([rooms](rooms.md)) | platform and primary conversation id | declared, or discovered in a space |
 
@@ -62,9 +62,10 @@ platform adapter   transport for a network: receives, sends, reports health.
   never from a name a caller or a model passes. A channel of a declared space is a
   room of that space even when the operator also declares it, so one channel is
   never two resources.
-- **The primary unit** is a setting of exactly one unit. Its private conversations
-  are not registered resources: each is keyed by its identity, admitted by `direct`
-  alone, and no statement on the tree reaches it ([direct messages](direct-messages.md)).
+- **The primary unit** is a setting of exactly one unit. Its
+  [direct conversations](direct-messages.md) are not resources: each is keyed by its
+  identity and admitted by `direct` alone, and no speak, view or management
+  statement on the tree reaches one.
 
 ## Declared and discovered
 
@@ -95,19 +96,22 @@ channel.
 
 A resource carries settings that describe it. Settings are not grants: who may
 speak, view, talk privately or manage is always a statement in [access](access.md).
+The one setting a verdict reads is a room's **closed** mark.
 
 | setting | on | means |
 |---|---|---|
 | label and description | room, space | the room's address within its unit, and what it is for |
 | conversation ids | room | every platform id the room carries, of which one is primary |
-| attention | room, space | whether Nora reads every message or only those that address her; a space's rooms read only what addresses her unless named |
-| relevance gate | room, space | whether an unaddressed window may be judged for her attention |
+| closed | room | the room takes speak and view only from its own statements ([access](access.md#evaluation)); set when a declared room carries its own list |
+| ambient | room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)); a space's rooms are mention-only unless the space names them ambient. Every admitted message is recorded either way |
+| relevance gate | room, space | whether the optional relevance gate stands in front of the room's ambient offer ([loop](../cognition/loop.md)); it applies only where the room is ambient |
 | tools | room, space | the tool servers a room may use |
 | location disclosure | room, space | whether the room may hear where its people are |
 | home room, proactive | room | the room she acts from for the unit, and whether her own unprompted rows may fire there |
-| voice room, music room | space | the room the space's voice channels speak into, and the room music announcements go to |
+| voice | room | this room receives what is spoken in its server's voice channels; at most one per server |
+| music channel | room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
 | excluded channels | space | channels never registered |
-| primary | unit | the unit that holds private conversations |
+| primary | unit | the unit that holds direct conversations |
 
 A space's settings are the defaults of its discovered rooms; a declared room's
 settings are its own.
