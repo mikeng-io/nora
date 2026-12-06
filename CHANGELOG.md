@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.33](https://github.com/mikeng-io/nora/compare/v7.21.32...v7.21.33) (2026-12-06)
+
+
+### Maintenance
+
+* **ci:** record why tests rerun on every change ([79a27d5](https://github.com/mikeng-io/nora/commit/79a27d540b1acbdc57d6c3147bfc110b4f174c59))
+
 ## [7.21.32](https://github.com/mikeng-io/nora/compare/v7.21.31...v7.21.32) (2026-12-06)
 
 
