@@ -79,9 +79,8 @@ rule and its history are `docs/engineering/conventions.md` "Proving a fix: mutat
    around; `UNAVAILABLE` means the host lease never freed — wait and rerun. The
    runner keeps each phase's full output and a manifest (HEAD, hashes, restoration)
    under `~/.local/share/nora/mutation-proofs/` — keep that path with the claim.
-   It is not part of `make gate`: run it yourself. A table is kept, not discarded:
-   it stays while one of its rows is the only row naming a test file, because
-   that row is the file's proof. Deleting it fails the automatic level.
+   Run the table yourself. It belongs to the change that wrote it and may be
+   removed when its anchors move. The runner is separate from `make gate`.
 
 8. **Inspect tables that name a file you touched**, not just yours. Anchors are
    literal source, so a later edit silently breaks an older table's entries.

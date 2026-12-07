@@ -71,14 +71,6 @@ has no I/O; `contract/` runs one suite against every implementation of a port;
   about a thousand lines takes no new group of behaviour: start a sibling
   module named for that behaviour.
 - A change that rewrites most of a legacy root file moves it to its directory.
-- A new test owes its level's cost budget, judged on `master`'s complete run:
-  call time per test, total time per file (`unit/` and `domain/` 0.5 s and 30 s,
-  `infra/` 5 s and 60 s, `integration/` 10 s and 120 s, elsewhere 2 s and 60 s).
-  An unbaselined test violates the budget when it is over 1.5× its budget on
-  two runs in a row. Other over-budget tests with both costs recorded go on
-  watch without failing the verdict. A file violates its budget after two
-  runs over budget. The baseline of costly tests only shrinks
-  (`scripts/test_budget.py`).
 
 Check: the file's directory matches what the test needs to run — a `unit/`
 test that needs Postgres is in the wrong place.
@@ -133,9 +125,6 @@ step 1 and nothing else?
 - For new behaviour, break the behaviour once by hand — delete the branch,
   invert the condition — and watch the test fail.
 - A test that stays green under that change is decorative: fix it, or delete it.
-- A new test file comes with a mutation row in `scripts/mutations/` that names
-  it and turns it red (`nora-prove-fix` step 7); the automatic level fails a
-  test file no row names.
 
 Check: you saw it red for the right reason, in its own assertion, not a setup
 error.

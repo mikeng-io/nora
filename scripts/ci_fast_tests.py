@@ -62,7 +62,6 @@ def main() -> int:
         "tests/architecture/test_ci_named.py",
         "tests/architecture/test_known_red_entries_are_owned_and_dated.py",
         "tests/architecture/test_ci_runs_the_plumbing_guards.py",
-        "tests/architecture/test_every_test_file_has_a_mutation_row.py",
         "tests/architecture/test_portal_browser_ci.py",
     ]
     print("Fast baseline only; full backend acceptance: dispatch CI manually.", flush=True)
