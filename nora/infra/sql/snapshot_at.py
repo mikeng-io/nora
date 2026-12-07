@@ -598,15 +598,15 @@ async def _reset_sequences(
     for column in serials:
         # Catalog names are identifiers, not SQL: let the dialect escape them.
         maximum: sa.ColumnElement[int] = sa.func.max(sa.column(column))
-        sequence = sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c"))
-        value = maximum
         if preserve_position:
-            value = sa.func.greatest(maximum, sa.func.pg_sequence_last_value(
+            sequence = sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c"))
+            maximum = sa.func.greatest(maximum, sa.func.pg_sequence_last_value(
                 sa.cast(sequence, REGCLASS),
             ))
         await conn.execute(
             sa.select(sa.func.setval(
-                sequence, value,
+                sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")),
+                maximum,
             )).select_from(relation).having(maximum.is_not(None)),
             {"t": conn.dialect.identifier_preparer.format_table(relation), "c": column},
         )

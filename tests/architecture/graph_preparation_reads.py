@@ -247,9 +247,15 @@ serials = (await conn.execute(sa.text(
 relation = sa.table(table, schema="public")
 for column in serials:
     maximum: sa.ColumnElement[int] = sa.func.max(sa.column(column))
+    if preserve_position:
+        sequence = sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c"))
+        maximum = sa.func.greatest(maximum, sa.func.pg_sequence_last_value(
+            sa.cast(sequence, REGCLASS),
+        ))
     await conn.execute(
         sa.select(sa.func.setval(
-            sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")), maximum,
+            sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")),
+            maximum,
         )).select_from(relation).having(maximum.is_not(None)),
         {"t": conn.dialect.identifier_preparer.format_table(relation), "c": column},
     )
