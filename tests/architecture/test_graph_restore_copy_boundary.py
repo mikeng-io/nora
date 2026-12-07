@@ -51,7 +51,7 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
     _TRIM: "6bc2c9a487acd8e33900",
-    "nora.subject.sandbox_trial._trim": "35e4e7831a656ca3e8a4",
+    "nora.subject.sandbox_trial._trim": "ef927e4e00853a201eac",
     "evals.runner.Runner._restore": "27ddf8702b42e8127615",
     _AS_OF: "73fa7cf884c36325b090",
     _APPEND_ONLY: "c491b7fea926622bdea4",

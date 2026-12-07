@@ -10,7 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.history import APPEND_ONLY, CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
 from nora.infra.sql.schema import ROW_HISTORY
-from nora.infra.sql.snapshot_at import _insert_sql, _rebuild_derived, _target_columns, copied_tables
+from nora.infra.sql.snapshot_at import (
+    _insert_sql,
+    _rebuild_derived,
+    _reset_sequences,
+    _target_columns,
+    copied_tables,
+)
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox_restore import harness_engine
@@ -221,6 +227,7 @@ async def _trim(
     for table in copied_tables():
         if table in changed:
             await _restore(conn, table)
+            await _reset_sequences(conn, table, preserve_position=True)
     await _refresh_graph(conn)
     history = ROW_HISTORY.c
     await conn.execute(sa.delete(ROW_HISTORY).where(sa.or_(

@@ -52,13 +52,15 @@ async def registered_trial(
         async with source.begin() as conn:
             old = await _message(conn, T1, "earlier body")
             future = await _message(conn, LATER, "later stimulus")
+            deleted = await _message(conn, T1, "held at the trial cut")
+            await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == deleted))
             await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == old).values(
                 body="edited after the trial",
             ))
-            # Fix system time of the three actual trigger images in their write order.
+            # Fix system time of the trigger images in their write order.
             await conn.execute(sa.text("""
                 UPDATE row_history SET
-                    recorded_at = CASE WHEN op = 'update' OR row_key->>'id' = :future
+                    recorded_at = CASE WHEN op IN ('update', 'delete') OR row_key->>'id' = :future
                                        THEN CAST(:later AS timestamptz)
                                        ELSE CAST(:at AS timestamptz) END,
                     superseded_at = CASE WHEN superseded_by IS NOT NULL
@@ -94,7 +96,9 @@ async def test_rewind_removes_later_sources_and_restores_a_prior_image(registere
     url, trial, old_graph_id, future_graph_id = registered_trial
     await trim_trial(url, BEFORE_MS, T2)
     async with trial.connect() as conn:
-        assert (await conn.scalars(sa.select(MESSAGES.c.body))).all() == ["earlier body"]
+        assert set(await conn.scalars(sa.select(MESSAGES.c.body))) == {
+            "earlier body", "held at the trial cut",
+        }
         assert await conn.scalar(sa.text(
             "SELECT count(*) FROM registry WHERE id = :id"
         ), {"id": future_graph_id}) == 0
@@ -103,7 +107,7 @@ async def test_rewind_removes_later_sources_and_restores_a_prior_image(registere
         ), {"id": future_graph_id}) == 0
         assert await conn.scalar(sa.text(
             "SELECT count(*) FROM row_history WHERE table_name = 'messages'"
-        )) == 1
+        )) == 2
         assert (await conn.scalars(sa.select(CULTURE_REVISION.c.body))).all() == [
             "earlier revision",
         ]

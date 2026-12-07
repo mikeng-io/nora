@@ -73,6 +73,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import REGCLASS
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -585,7 +586,9 @@ def _self_referencing(table: str) -> bool:
     return any(fk.column.table.name == table for fk in METADATA.tables[table].foreign_keys)
 
 
-async def _reset_sequences(conn: AsyncConnection, table: str) -> None:
+async def _reset_sequences(
+    conn: AsyncConnection, table: str, *, preserve_position: bool = False,
+) -> None:
     serials = (await conn.execute(sa.text(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = 'public' AND table_name = :t "
@@ -595,10 +598,15 @@ async def _reset_sequences(conn: AsyncConnection, table: str) -> None:
     for column in serials:
         # Catalog names are identifiers, not SQL: let the dialect escape them.
         maximum: sa.ColumnElement[int] = sa.func.max(sa.column(column))
+        sequence = sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c"))
+        value = maximum
+        if preserve_position:
+            value = sa.func.greatest(maximum, sa.func.pg_sequence_last_value(
+                sa.cast(sequence, REGCLASS),
+            ))
         await conn.execute(
             sa.select(sa.func.setval(
-                sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")),
-                maximum,
+                sequence, value,
             )).select_from(relation).having(maximum.is_not(None)),
             {"t": conn.dialect.identifier_preparer.format_table(relation), "c": column},
         )
