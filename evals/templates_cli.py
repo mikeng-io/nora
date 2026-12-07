@@ -30,6 +30,7 @@ from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.obtain import (
     read_eval_credentials,
+    subject_analytics,
     subject_identity_backend,
     subject_memory_index,
 )
@@ -94,7 +95,9 @@ async def build(
                         model_id=subject_memory_index(subject).embedder_model,
                         before_build=pacing.before_build,
                     )
-                    chain = await templates.rewind_moments(args.source_url, registered, moments)
+                    chain = await templates.rewind_moments(
+                        args.source_url, registered, moments, analytics=subject_analytics(subject),
+                    )
                     return (registered, *chain)
 
             try:

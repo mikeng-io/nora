@@ -58,6 +58,7 @@ from nora.subject.obtain import (
     default_policy,
     moving_semantic_clock,
     obtain,
+    subject_analytics,
     subject_identity_backend,
     subject_memory_index,
     surface_tool_names,
@@ -335,7 +336,9 @@ class Runner:
             identity=self.spec.identity, channels=self._discord_channels,
             model_id=subject_memory_index(self.spec).embedder_model,
         )
-        chain = await templates.rewind_moments(self.source_url, root, moments)
+        chain = await templates.rewind_moments(
+            self.source_url, root, moments, analytics=subject_analytics(self.spec),
+        )
         return dict(zip(moments, chain, strict=True))
 
     async def run(self, case: Case) -> Trial:

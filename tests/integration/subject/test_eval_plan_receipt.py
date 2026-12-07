@@ -375,6 +375,7 @@ async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
     assert len(rewinds) == total["count"] == 2
     assert "root_indexes" in rewinds[0]["steps_seconds"]
     assert "root_indexes" not in rewinds[1]["steps_seconds"]
+    assert all(row["mobility_deleted"] == {} for row in rewinds)
     assert all({"clone", "stage", "sources", "history", "gate"} <= row["steps_seconds"].keys()
                for row in rewinds)
     assert total["trim_seconds"] == sum(row["trim_seconds"] for row in rewinds)

@@ -29,6 +29,8 @@ _INDEXES = "nora.subject.trial_time_gate.prepare_rewind_indexes"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 _FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
 _DELETE_ACTIONS = "nora.subject.trial_foreign_keys.apply_delete_actions"
+_MOBILITY_SCOPES = "nora.subject.sandbox_mobility.affected_scopes"
+_MOBILITY_REBUILD = "nora.subject.sandbox_mobility.rebuild_derived"
 _STAGED_KEY_PROBE = Site(
     "nora.subject.sandbox_trial", "_stage_clock_updates", "e932074220c9e0ecedfe",
 )
@@ -56,6 +58,8 @@ _REFERENCES = Counter({
     (_CUT_GATE, _GATE): 1,
     (_FK_GATE, _GATE): 1,
     (_DELETE_ACTIONS, "nora.subject.sandbox_trial._trim"): 1,
+    (_MOBILITY_SCOPES, "nora.subject.sandbox_trial._trim"): 1,
+    (_MOBILITY_REBUILD, "nora.subject.sandbox_trial._trim"): 1,
     (_SEED, "nora.app.cli.cmd_snapshot"): 1,
     (_SEED, "nora.subject.sandbox_restore.sandbox_as_of"): 1,
 })
@@ -64,13 +68,13 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "e180fa809ca4ce28a865",
+    _TRIM: "f8c5f73f872a8b0dd94e",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
-    _REWIND: "2d455e06976fe2640fbd",
-    "nora.subject.sandbox_trial._trim": "06aa48e238d26b385650",
+    _REWIND: "0d357bc2f999a9893ac9",
+    "nora.subject.sandbox_trial._trim": "6d6c9bd8d0d23a4759d8",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
-    "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
+    "evals.runner.Runner._moment_templates": "46d17134f6eef3b3f442",
     "evals.runner.Runner._restore": "8e5264359224a77a517d",
     _AS_OF: "73fa7cf884c36325b090",
     _APPEND_ONLY: "c491b7fea926622bdea4",
@@ -176,7 +180,7 @@ def require_trusted_restore_copy_boundary() -> None:
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
     assert site.module in {
         "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
-        "nora.subject.trial_foreign_keys",
+        "nora.subject.trial_foreign_keys", "nora.subject.sandbox_mobility",
     }, site
     count = 2 if site == _STAGED_KEY_PROBE else 1
     assert entry["guard"] == "excused" and entry["count"] == count, site

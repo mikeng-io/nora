@@ -14,6 +14,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.config import AnalyticsConfig
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_schema import _observed_tables, _registration_planes
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
@@ -27,6 +28,7 @@ from nora.infra.sql.snapshot_at import (
 )
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.sandbox_mobility import DERIVED_MOBILITY, affected_scopes, rebuild_derived
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.trial_foreign_keys import apply_delete_actions, require_no_orphans
 from nora.subject.trial_time_gate import (
@@ -67,7 +69,7 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
         history.recorded_at > at, history.recorded_at <= template_cut,
     ).distinct())
     for family in families:
-        if family not in HISTORY_TABLES:
+        if family not in HISTORY_TABLES or family in DERIVED_MOBILITY:
             continue
         prior = (
             _history_as_of(family, at)
@@ -95,6 +97,8 @@ async def _stage_clock_updates(
     """Find earlier images for retained rows with future clocks outside the history interval."""
     history = ROW_HISTORY.c
     for family, keys in HISTORY_TABLES.items():
+        if family in DERIVED_MOBILITY:
+            continue
         checks = clocks.get(("public", family))
         if checks is None or not checks.updates:
             continue
@@ -198,6 +202,8 @@ async def _prune_clock_rows(
     """Remove rows whose native creation clocks put their birth beyond the cut."""
     removed = set()
     for table in reversed(copied_tables()):
+        if table in DERIVED_MOBILITY:
+            continue
         checks = clocks.get(("public", table))
         if checks is None:
             continue
@@ -335,6 +341,7 @@ async def _trim_history(
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
     *, registration_cut: datetime, indexed: bool, steps: dict[str, float],
+    analytics: AnalyticsConfig, mobility_deleted: dict[str, int],
 ) -> None:
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
     through = template_cut if indexed and at < template_cut else None
@@ -357,6 +364,9 @@ async def _trim(
                 await _remember_graph_keys(conn, table)
         await _remember_search_updates(conn, clocks["public", "graph_search"], params,
                                        indexed=indexed)
+        mobility = await affected_scopes(
+            conn, clocks, params, indexed=indexed, at=at, template_cut=template_cut,
+        )
     with _timed(steps, "sources"):
         await _drop_registry_dependents(conn)
         tables = copied_tables()
@@ -368,6 +378,9 @@ async def _trim(
                 await _restore(conn, table)
                 await _reset_sequences(conn, table, preserve_position=True)
         removed = await _prune_clock_rows(conn, clocks, params, indexed=indexed)
+    with _timed(steps, "mobility"):
+        await rebuild_derived(conn, mobility, at, before_ms, analytics, mobility_deleted,
+                              clocks, params)
     with _timed(steps, "dependencies"):
         await apply_delete_actions(conn)
         await _prune_graph(conn)
@@ -439,6 +452,7 @@ def _pg_identifiers(exc: BaseException) -> dict[str, str]:
 async def trim_trial(
     url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
     indexed: bool = False, steps: dict[str, float] | None = None,
+    analytics: AnalyticsConfig | None = None, mobility_deleted: dict[str, int] | None = None,
 ) -> float:
     """Commit a verified rewind of a disposable clone and return trim seconds."""
     name = make_url(url).database or ""
@@ -453,12 +467,14 @@ async def trim_trial(
     engine = harness_engine(url)
     phase = "replication role"
     steps = {} if steps is None else steps
+    mobility_deleted = {} if mobility_deleted is None else mobility_deleted
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
             phase = "trim"
             await _trim(conn, at, template_cut, before_ms, registration_cut=registration_cut,
-                        indexed=indexed, steps=steps)
+                        indexed=indexed, steps=steps, analytics=analytics or AnalyticsConfig(),
+                        mobility_deleted=mobility_deleted)
             phase = "replication role"
             await conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             phase = "graph refresh"

@@ -15,7 +15,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.ports import PlaceArea
 from nora.domain.presence import haversine_distance_m
@@ -33,8 +33,9 @@ _M_PER_DEG_LAT = 111_320.0
 class SqlGeocodeCacheStore:
     """Satisfies `nora.domain.ports.GeocodeCacheStore`."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, connection: AsyncConnection | None = None) -> None:
         self._engine = engine
+        self._connection = connection
 
     async def get(self, *, lat_rounded: float, lng_rounded: float) -> str | None:
         stmt = sa.select(GEOCODE_CACHE.c.address).where(
@@ -137,10 +138,16 @@ class SqlGeocodeCacheStore:
             GEOCODE_CACHE.c.lng_rounded.between(lng - dlng, lng + dlng),
         )
         try:
-            async with self._engine.connect() as conn:
-                rows = (await conn.execute(stmt)).all()
-        except Exception:
-            log.exception("geocode_cache radius read failed; treating as a miss")
+            if self._connection is not None:
+                rows = (await self._connection.execute(stmt)).all()
+            else:
+                async with self._engine.connect() as conn:
+                    rows = (await conn.execute(stmt)).all()
+        except Exception as exc:
+            if self._connection is None:
+                log.exception("geocode_cache radius read failed; treating as a miss")
+            else:
+                log.warning("held geocode_cache radius read failed (%s)", type(exc).__name__)
             return []
         near = [
             (haversine_distance_m(lat, lng, r.lat_rounded, r.lng_rounded), i, r)

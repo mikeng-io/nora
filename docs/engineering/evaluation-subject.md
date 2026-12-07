@@ -74,7 +74,11 @@ for clock and history ranges once. After the root cut is normalized, the
 rewinds bound those ranges by both adjacent cuts. Creation clocks can remove
 rows. Source events and presence versions with missing birth history use their
 recorded observation clock. Search projections with later clocks refresh from
-their surviving source. Later update clocks require a prior history image.
+their surviving source. The rewind rebuilds affected mobility places,
+corridors, occupancy, and rhythm using the production derivation in each
+held build and unit. It records per-table counts of obsolete mobility rows
+removed during recomputation. Other later update clocks require a prior
+history image.
 Restoring that image keeps the cutover registration fields for the current
 placement. Unreverted updates fail the gate and are counted per table in
 evidence. Each rewind
