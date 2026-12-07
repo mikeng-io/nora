@@ -12,7 +12,7 @@ from nora.access import EmptyPersons
 from nora.app.composition_stores import managed_identity
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.memory.adapters.stored_row_registration import SqlStoredRows
+from nora.memory.adapters.stored_row_registration import Progress, SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows, TableRegistration
 from nora.persons import Persons, load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
@@ -63,9 +63,10 @@ def _registration_policy(policy_path: Path, channel_directory: Path | None) -> P
 
 
 async def register_rows(
-    engine: AsyncEngine, *, policy: Policy, persons: Persons,
+    engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
 ) -> dict[str, TableRegistration]:
-    return await RegisterStoredRows(SqlStoredRows(engine, RegistrationScope(policy, persons))).run()
+    store = SqlStoredRows(engine, RegistrationScope(policy, persons), progress=progress)
+    return await RegisterStoredRows(store).run()
 
 
 async def register_with_policy(
