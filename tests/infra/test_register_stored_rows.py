@@ -161,6 +161,18 @@ async def _probes(engine, number):
         """), {"circle": _CIRCLE, "n": number, "at": AT})
 
 
+async def test_progress_reports_each_step_and_every_n_rows(engine):
+    await _probes(engine, 5)
+    steps = []
+    store = SqlStoredRows(engine, _rollup_registration().scope,
+                          progress=lambda step, rows: steps.append((step, rows)), progress_every=2)
+    await RegisterStoredRows(store, batch_size=2).run()
+    starts = [step for step, rows in steps if rows == 0]
+    assert sorted(starts[:-2]) == sorted(TABLES)
+    assert starts[-2:] == ["presence_fixes", "validate_pairs"]
+    assert [rows for step, rows in steps if step == "source_health"] == [0, 2, 4]
+
+
 async def test_registration_skips_revoked_unregistered_probe(engine):
     await _probes(engine, 2)
     row = SOURCE_HEALTH.c

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -24,6 +24,7 @@ from nora.memory.app.register_stored_rows import TableRegistration
 from nora.memory.domain.registration import BACKFILL_AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES
 
 Rows = Sequence[RowData]
+Progress = Callable[[str, int], None]
 
 
 def _key(table: sa.Table) -> tuple[str, ...]:
@@ -88,9 +89,15 @@ async def _ids(conn: AsyncConnection, table: sa.Table, count: int) -> Iterator[A
 
 
 class SqlStoredRows:
-    def __init__(self, engine: AsyncEngine, scope: RegistrationScope) -> None:
+    def __init__(
+        self, engine: AsyncEngine, scope: RegistrationScope, *,
+        progress: Progress | None = None, progress_every: int = 50_000,
+    ) -> None:
         self._engine = engine
         self._scope = scope
+        # Reports each step's start, then every `progress_every` rows read.
+        self._progress = progress or (lambda step, rows: None)
+        self._progress_every = progress_every
         graph = SqlCognitiveGraph(engine)
         self._items = ItemPlanes(scope)
         self._aggregates = AggregatePlanes(AggregateWrites(graph, None), scope)
@@ -113,7 +120,8 @@ class SqlStoredRows:
                 MESSAGES.c.id == table.c.message_id, visible_message_parent(),
             ))
         cursor = None
-        registered = unscoped = 0
+        registered = unscoped = seen = 0
+        self._progress(name, seen)
         while True:
             async with self._engine.begin() as conn:
                 batch = (await conn.execute(
@@ -121,6 +129,7 @@ class SqlStoredRows:
                 )).mappings().all()
                 if not batch:
                     return TableRegistration(registered, unscoped)
+                seen = self._advance(name, seen, len(batch))
                 cursor = tuple(batch[-1][name] for name in keys)
                 if name in BACKFILL_ITEM_SOURCES:
                     n, outside = await self._register_items(conn, table, keys, batch)
@@ -197,7 +206,8 @@ class SqlStoredRows:
             .order_by(table.c.id).limit(batch_size).with_for_update()
         )
         cursor = None
-        registered = unscoped = covered = 0
+        registered = unscoped = covered = seen = 0
+        self._progress("presence_fixes", seen)
         while True:
             async with self._engine.begin() as conn:
                 batch = (await conn.execute(
@@ -205,6 +215,7 @@ class SqlStoredRows:
                 )).mappings().all()
                 if not batch:
                     return TableRegistration(registered, unscoped, covered)
+                seen = self._advance("presence_fixes", seen, len(batch))
                 cursor = batch[-1]["id"]
                 for row in batch:
                     units = tuple(sorted(await self._scope.person_units(row["person_id"])))
@@ -231,7 +242,13 @@ class SqlStoredRows:
                         await conn.execute(sa.insert(table).values(copy))
                         registered += 1
 
+    def _advance(self, step: str, seen: int, rows: int) -> int:
+        if (seen + rows) // self._progress_every > seen // self._progress_every:
+            self._progress(step, seen + rows)
+        return seen + rows
+
     async def validate_pairs(self) -> None:
+        self._progress("validate_pairs", 0)
         async with self._engine.begin() as conn:
             for name in (*BACKFILL_ITEM_SOURCES, *BACKFILL_AGGREGATE_FAMILIES):
                 ident = conn.dialect.identifier_preparer.quote_identifier

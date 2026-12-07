@@ -151,8 +151,15 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
     if evidence is None:
         raise EvidenceError("cutover registration requires a capturing run")
     engine = harness_engine(url)
+
+    def progress(step: str, rows: int) -> None:
+        evidence.record("build.progress", step=step, rows=rows,
+                        seconds=round(time.monotonic() - started, 1))
+
     try:
-        counts = await memory_area.wire.register_rows(engine, policy=policy, persons=persons)
+        counts = await memory_area.wire.register_rows(
+            engine, policy=policy, persons=persons, progress=progress)
+        progress("bootstrap_ready", 0)
         unavailable = await bootstrap_ready(engine)
         async with engine.connect() as conn:
             rows = await conn.execute(sa.select(
@@ -372,6 +379,9 @@ class RegisteredTemplates:
                             revocation_authority_url=self._revocation_authority_url,
                             migrated_source=source,
                         ))
+                if (evidence := current()) is not None:
+                    evidence.record("build.progress", step="restored", rows=0,
+                                    seconds=round(time.monotonic() - started, 1))
                 await _register(url, cut, policy, persons, started=started)
                 if kept is not None:
                     # The build's own drop then finds nothing; only a complete template is kept.
