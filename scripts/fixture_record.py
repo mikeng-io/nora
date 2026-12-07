@@ -43,6 +43,8 @@ _RUNNER_FILES = {
     ".testmondata-shm", ".testmondata-wal", ".testmondata-journal",
 }
 _GIT_INDEX = ("git", "ls-files", "--cached", "-z")
+# NOR-167 limits these programs' recorded reads to repository paths in their arguments.
+_ARGUMENT_READ_PROGRAMS = frozenset({"redis-server", "ffmpeg", "ffprobe"})
 
 
 def file_hash(path: Path) -> str:
@@ -302,6 +304,26 @@ class AuditReads:
         elif relative in self.directories and not _runner_directory_io(sys._getframe(3)):
             self._note(event, listed=relative)
 
+    def _note_program_arguments(self, event: str, args: tuple) -> None:
+        argv, cwd = _process_invocation(event, args)
+        if not isinstance(argv, (list, tuple)):
+            return
+        for raw in argv[1:]:
+            name = os.fsdecode(raw)
+            if name.startswith("--") and "=" in name:
+                name = name.partition("=")[2]
+            if not name or "\0" in name:
+                continue
+            path = os.path.realpath(os.path.join(cwd, name))
+            relative = self._relative(path)
+            if (relative is None or "\\" in relative
+                    or _RUNNER_DIRECTORIES.intersection(relative.split("/"))):
+                continue
+            if os.path.isdir(path):
+                self._note(event, listed=relative)
+            elif os.path.exists(path):
+                self._note(event, opened=relative)
+
     def audit(self, event: str, args: tuple) -> None:
         if not self.enabled or self.suspended.get():
             return
@@ -320,6 +342,16 @@ class AuditReads:
                 event, os.path.join(os.fsdecode(root) if root else "", prefix), descriptor=fd
             )
         elif event in ("subprocess.Popen", "os.system") or event.startswith(_PROCESS_PREFIXES):
+            if self.owner.get() is not None:
+                start_event, start_args = event, args
+                # Unix spawn* forks in os._spawnvef and execs after child auditing stops.
+                if (event == "os.fork"
+                        and _caller_site(frame := sys._getframe(2)) == ("os", "_spawnvef")):
+                    start_event = "os.spawn"
+                    start_args = (None, frame.f_locals["file"], frame.f_locals["args"])
+                if _program_name(start_event, start_args) in _ARGUMENT_READ_PROGRAMS:
+                    self._note_program_arguments(start_event, start_args)
+                    return
             if event == "subprocess.Popen":
                 command, argv, cwd, _ = args
                 if _runner_command(command, argv):
@@ -337,6 +369,8 @@ def _program_name(event: str, args: tuple) -> str:
     if event.startswith("os.fork"):
         return os.path.basename(sys.executable)
     program = args[1] if event == "os.spawn" else args[0]
+    if isinstance(program, int):
+        return ""
     return os.path.basename(os.fsdecode(program))
 
 
