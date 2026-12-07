@@ -67,7 +67,7 @@ _REFRESH_SQL = [
     "SELECT {} AS graph_id, '{}' AS table_name FROM {} WHERE unit = :unit",
 ]
 _RESTORE_SQL = (
-    'INSERT INTO "{}" ({}) SELECT {} FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image), '
+    'INSERT INTO "{}" ({}) SELECT {} FROM {}, '
     'jsonb_populate_record(NULL::"{}", j.image) AS r{}'
 )
 _PARENT_EXISTS = '(({}) OR EXISTS (SELECT 1 FROM "{}" p WHERE {}))'
@@ -209,7 +209,10 @@ def _restore_insert_returns_a_count(load: Callable[[str], str | None]) -> None:
                and node.id == "result" and isinstance(node.ctx, ast.Load)]
     assert counted and all(isinstance(read, ast.Attribute) and read.attr == "rowcount"
                            for read in counted)
-    _, _, _, statements = _owned(_SNAPSHOT, "_insert_sql", load)
+    _, insert, _, statements = _owned(_SNAPSHOT, "_insert_sql", load)
+    defaults = {arg.arg: _literal(value)
+                for arg, value in zip(insert.args.kwonlyargs, insert.args.kw_defaults, strict=True)}
+    assert defaults == {"images": "jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image)"}
     assert sorted(statements) == sorted([_RESTORE_SQL, _PARENT_EXISTS]), statements
     defaults = [node.value for node in tree.body if isinstance(node, ast.AnnAssign)
                 and node.value is not None and ast.unparse(node.target) == "BACKFILLED"]

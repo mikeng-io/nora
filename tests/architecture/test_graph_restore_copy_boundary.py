@@ -2,6 +2,7 @@
 
 import ast
 from collections import Counter
+from collections.abc import Callable
 from functools import cache
 from importlib.util import resolve_name
 from pathlib import Path
@@ -20,6 +21,8 @@ _APPEND_ONLY = f"{_HISTORY}.append_only_as_of"
 _BUILDER = f"{_HISTORY}._history_as_of"
 _IDENTITIES = f"{_HISTORY}.message_ids_as_of"
 _COPY_HISTORY = f"{_COPY}._copy_history"
+_TRIM = "nora.subject.sandbox_trial.trim_trial"
+_CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 
 TRUSTED_COPY_SITES = frozenset({
     Site(_HISTORY, "as_of", "e868e59758541bc1a232"),
@@ -36,6 +39,9 @@ _REFERENCES = Counter({
     (_COPY_HISTORY, _SEED): 1,
     (_BUILDER, _AS_OF): 1,
     (_BUILDER, _IDENTITIES): 1,
+    (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
+    (_TRIM, "evals.runner.Runner._restore"): 1,
+    (_CUT_GATE, _TRIM): 1,
     (_SEED, "nora.app.cli.cmd_snapshot"): 1,
     (_SEED, "nora.subject.sandbox_restore.sandbox_as_of"): 1,
 })
@@ -44,6 +50,9 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
+    _TRIM: "6bc2c9a487acd8e33900",
+    "nora.subject.sandbox_trial._trim": "35e4e7831a656ca3e8a4",
+    "evals.runner.Runner._restore": "27ddf8702b42e8127615",
     _AS_OF: "73fa7cf884c36325b090",
     _APPEND_ONLY: "c491b7fea926622bdea4",
     _BUILDER: "8a5d69022e8bec68cd83",
@@ -143,6 +152,26 @@ def require_trusted_restore_copy_boundary() -> None:
                 _check_identity_projection(node)
     assert references == _REFERENCES
     assert bodies == _COPY_BODIES
+
+
+def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
+    assert site.module in {"nora.subject.sandbox_trial", "nora.subject.trial_time_gate"}, site
+    assert entry["guard"] == "excused" and entry["count"] == 1, site
+    owners = {sym: _fingerprint(node) for node, sym in _symbols(ast.parse(load(site.module) or ""))}
+    assert owners.get(site.symbol) == entry["owner"], site
+    require_trusted_restore_copy_boundary()
+
+
+def trial_cut_discoveries(
+    rows: dict[Site, dict], old: dict[Site, dict], load: Callable[[str], str | None],
+) -> Counter[Site]:
+    found: Counter[Site] = Counter()
+    for site, entry in rows.items():
+        if entry.get("excuse") == "trusted-trial-cut" and site not in old:
+            require_trial_cut_proof(site, entry, load)
+            found[site] = entry["count"]
+    return found
+
 
 
 def test_trusted_restore_copier_has_exact_callers_and_an_isolated_sink():

@@ -70,8 +70,10 @@ records the cut, registered counts per family, item and aggregate counts,
 messages with a unit, and elapsed build seconds. The runner checks Discord
 guild coverage before restoring the database. Missing coverage or failed
 registration makes the trial ERROR with a named reason. Each trial clones
-the shared template, runs at its own moment through the existing time filter,
-and prepares its search index using vectors from the source. The run drops its
+the shared template and trims its copy to the case’s moment using the snapshot’s
+row history and append-only cutoffs. A catalog-driven gate checks for future
+rows before the subject composes. The trial records trim duration and gate
+counts by table, and the search index retains vectors for unchanged text. The run drops its
 template on exit unless it runs with `--keep-templates`. A kept template takes
 a name derived from its whole cache key once registration completes. A later
 run with the same key reuses it and records `registration.reused`. A changed

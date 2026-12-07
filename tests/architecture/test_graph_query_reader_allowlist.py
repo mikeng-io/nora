@@ -1,8 +1,4 @@
-"""Census static graph reads and refuse direct reflection on schema modules.
-
-Schema modules reached through a module object chosen at run time are
-outside this census.
-"""
+"""Census static graph reads and forbid direct reflection on schema modules."""
 
 from __future__ import annotations
 
@@ -69,7 +65,9 @@ from tests.architecture.test_graph_restore_copy_boundary import (
     HISTORY_SPLIT_SOURCE,
     IDENTITY_SITE,
     TRUSTED_COPY_SITES,
+    require_trial_cut_proof,
     require_trusted_restore_copy_boundary,
+    trial_cut_discoveries,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -82,7 +80,7 @@ _CENSUS_MERGE = "483f18ffc2f954240875c0a929290619e90bd394"
 _METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
-    "trusted-restore-copy", "blob-custody", "revocation-capture-keys",
+    "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
 }
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
@@ -399,6 +397,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     if spike:
         prove_spike_scope_discovery(spike, load)
     scope = spike | snapshot_launch_discoveries(rows, old, load)
+    scope.update(trial_cut_discoveries(rows, old, _current_module))
     if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
         return scope
     discovered = {site: row["count"] for site, row in rows.items()
@@ -454,6 +453,8 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
             assert guarded[site] == entry["count"], site
             continue
         if classification == "excused":
+            if entry.get("excuse") == "trusted-trial-cut":
+                require_trial_cut_proof(site, entry, _current_module)
             assert entry["excuse"] in _EXCUSES and entry["proof"], site
             if exact := {"trusted-restore-copy": TRUSTED_COPY_SITES,
                          "blob-custody": BLOB_CUSTODY_SITES}.get(entry["excuse"]):

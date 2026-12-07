@@ -6953,5 +6953,137 @@
       "reason": "The launched snapshot diagnostic selects only a currently visible held message.",
       "proof_kind": "shared-visibility"
     }
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_drop_registry_dependents",
+    "fingerprint": "6e218ad00b1b17bf6a58",
+    "count": 1,
+    "owner": "c94d14775749823038ef",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune",
+    "fingerprint": "a3a3121612a55d18549e",
+    "count": 1,
+    "owner": "00aaa4841b2006b56ba6",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune",
+    "fingerprint": "d01242a7cb12f9ff36fc",
+    "count": 1,
+    "owner": "00aaa4841b2006b56ba6",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune_backfilled_sources",
+    "fingerprint": "6c46a1403fb764305804",
+    "count": 1,
+    "owner": "12a0abdb9670f8d55f23",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_refresh_graph",
+    "fingerprint": "1dd2d06500f09eab0040",
+    "count": 1,
+    "owner": "a4eb2a9018d12f39a23d",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_refresh_graph",
+    "fingerprint": "e1f30710f0a11a9d23d2",
+    "count": 1,
+    "owner": "a4eb2a9018d12f39a23d",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_remember_graph_keys",
+    "fingerprint": "3ff78591f703f043154c",
+    "count": 1,
+    "owner": "0ede61767e9343a8d8e2",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_remember_graph_keys",
+    "fingerprint": "b722ed45562578ce4cec",
+    "count": 1,
+    "owner": "0ede61767e9343a8d8e2",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_restore",
+    "fingerprint": "a5a9494fdf6f7007cd6b",
+    "count": 1,
+    "owner": "5cfe6f50d60000db747d",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_stage",
+    "fingerprint": "73dd3f88bb9da488e3e8",
+    "count": 1,
+    "owner": "5ef0b102449ef31a4022",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_stage",
+    "fingerprint": "fc894ab5095d8ca72632",
+    "count": 1,
+    "owner": "5ef0b102449ef31a4022",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.trial_time_gate",
+    "symbol": "future_rows",
+    "fingerprint": "a671802d1065bea227ce",
+    "count": 1,
+    "owner": "953981c1823d72d238fa",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
   }
 ]

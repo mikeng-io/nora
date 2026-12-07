@@ -531,7 +531,10 @@ BACKFILLED: dict[tuple[str, str], str] = {
 }
 
 
-def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
+def _insert_sql(
+    table: str, columns: list[tuple[str, str | None, bool]], *,
+    images: str = "jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image)",
+) -> str:
     """`INSERT ... SELECT` from a JSON array of row images.
 
     A column with a default reads its default where the image has no key for
@@ -570,10 +573,10 @@ def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
         guards.append(
             f'(({nulls}) OR EXISTS (SELECT 1 FROM "{parent}" p WHERE {match}))'  # noqa: S608
         )
-    where = f" WHERE {' AND '.join(guards)}" if guards else ""
+    where = f" WHERE {' AND '.join(guards)}" if guards else " WHERE true"
     return (
         f'INSERT INTO "{table}" ({names}) SELECT {", ".join(exprs)} '  # noqa: S608 — table and column names are module constants, never input
-        f'FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image), '
+        f'FROM {images}, '
         f'jsonb_populate_record(NULL::"{table}", j.image) AS r{where}'
     )
 

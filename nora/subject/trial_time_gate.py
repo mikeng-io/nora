@@ -1,0 +1,144 @@
+"""Catalog-driven evidence gate for a rewound eval database."""
+
+from collections import defaultdict
+from datetime import datetime
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
+from nora.subject.eval_evidence import EvidenceError
+
+# Future dates in these fields were already knowable at the time of writing.
+_FUTURE_DATES = {
+    "artifacts": {"expires_at"},  # Published expiry.
+    "bridge_work": {"due_at", "leased_until"},  # Scheduled work and lease expiry.
+    "claim": {"window_end"},  # End of the claim's evidence window.
+    "computer_tasks": {"deadline_at"},  # Requested task deadline.
+    "event_revision": {"when", "end"},  # Scheduled event.
+    "events": {"when", "end"},  # Scheduled event.
+    "extraction": {"due_at"},  # Retry schedule.
+    "fetched_pages": {"expires_at"},  # Cache expiry.
+    "graph_stimulus": {"eligible_at"},  # Eligibility schedule.
+    "intention": {"deadline", "review_time"},  # Planned deadline and review.
+    "legacy_memory_work_item": {"due_at"},  # Work schedule.
+    "lesson_revision": {"relearn_after"},  # Scheduled reconsideration.
+    "note": {"revisit_at"},  # Scheduled revisit.
+    "otp_challenge": {"expires_at"},  # Issued expiry.
+    "profile_line": {"valid_until", "prediction_window_end"},  # Declared validity.
+    "reminders": {"due_at", "due_tick", "recurrence_until", "series_anchor_at"},  # Schedule.
+    "social_item": {"expires_at"},  # Platform expiry.
+    "standing_commitment": {"due_at"},  # Agreed deadline.
+    "standing_commitment_revision": {"due_at"},  # Agreed deadline.
+    "stimulus": {"due_ms", "due_tick"},  # Scheduled stimulus.
+}
+# These clocks date current privacy authority or derived machinery whose
+# membership/content is tied to the rewound sources in sandbox_trial.
+_MAINTENANCE_CLOCKS = {
+    "graph_aggregate_revocation": {"revoked_at"},  # Current deny overlay.
+    "graph_replay_ready_state": {"as_of"},  # Projection build time.
+    "graph_search": {"embedded_at"},  # Adopted vector for identical source text.
+    "stimulus_pending": {"recorded_at"},  # Rebuilt from trimmed wakes and stimuli.
+}
+# Declared validity can extend beyond a recorded assertion in these stores.
+_VALIDITY = (
+    ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
+    | {"claim", "edge", "entity", "intention", "graph_search", "fact", "legacy_relation",
+       "profile_line"}
+)
+_CLOCKLESS = {
+    "alembic_version",  # Migration bookkeeping.
+    "graph_claim_revocation", "graph_media_revocation", "graph_restore_revocation",  # Deny keys.
+    "graph_media_revocation_candidates",  # Derived candidate deny keys.
+    "graph_replay_receipt_input",  # Membership of a timestamped receipt.
+    "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
+    "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
+}
+# Numeric durations and counters whose names resemble epoch milliseconds.
+_NOT_CLOCKS = {
+    ("presence_occupancy", "dwell_ms"),
+    ("presence_place_rhythm", "duration_median_ms"),
+    ("presence_place_rhythm", "duration_mad_ms"),
+    ("rollup_daybook", "home_ms"), ("rollup_daybook", "stay_ms"),
+    ("rollup_daybook", "colocation_ms"), ("social_poll", "latency_ms"),
+}
+# Legacy clocks stored in text rather than a timestamp type.
+_TEXT_CLOCKS = {
+    ("messages", "created_at"), ("message_delete", "created_at"),
+    ("message_reaction", "created_at"),
+}
+_CATALOG = sa.text("""
+    SELECT c.table_schema, c.table_name, c.column_name, c.data_type
+      FROM information_schema.columns c
+      JOIN information_schema.tables t USING (table_schema, table_name)
+     WHERE t.table_type = 'BASE TABLE'
+       AND c.table_schema NOT IN ('pg_catalog', 'information_schema')
+       AND c.table_schema NOT LIKE 'pg_temp_%'
+     ORDER BY c.table_schema, c.table_name, c.ordinal_position
+""")
+
+
+def _predicate(schema: str, table: str, name: str, column: str, kind: str) -> str | None:
+    if schema == "public":
+        if name in _FUTURE_DATES.get(table, ()) or name in _MAINTENANCE_CLOCKS.get(table, ()):
+            return None
+        if table in _VALIDITY and name in {
+            "valid_from", "valid_to", "valid_from_ms", "valid_to_ms",
+        }:
+            return None
+        if (table, name) in _NOT_CLOCKS:
+            return None
+        if (table, name) in _TEXT_CLOCKS:
+            return f"CAST({column} AS timestamptz) > :at"
+        if name == "asserted_at" and table in ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys():
+            # Before registration the default graph clock dates no assertion.
+            return f"(graph_id IS NOT NULL AND {column} > :at)"
+        if table == "registry" and name == "registered_at":
+            # Physical registration performed after the template cut for backfilled
+            # sources. A future historical registration and every other kind is gated.
+            return (f"({column} > :at AND ({column} <= :template_cut "
+                    "OR kind NOT IN ('item', 'aggregate') OR table_name IS NULL "
+                    "OR NOT table_name = ANY(CAST(:registered_sources AS text[]))))")
+    if kind in {"timestamp without time zone", "date"}:
+        return f"{column} > (CAST(:at AS timestamptz) AT TIME ZONE 'UTC')"
+    if kind == "timestamp with time zone":
+        return f"{column} > :at"
+    if kind in {"bigint", "integer", "smallint", "numeric"} and (
+        name in {"ts", "as_of", "prediction_window_end"} or name.endswith(
+            ("_ms", "_at", "_before", "_after", "_since", "_until", "_ts", "_tick"),
+        )
+    ):
+        return f"{column} > :before_ms"
+    return None
+
+
+async def future_rows(
+    conn: AsyncConnection, at: datetime, before_ms: int, template_cut: datetime,
+) -> dict[str, int]:
+    """Count rows with a future observation, once per table."""
+    predicates: dict[tuple[str, str], list[str]] = defaultdict(list)
+    quote = conn.dialect.identifier_preparer.quote_identifier
+    for schema, table, name, kind in await conn.execute(_CATALOG):
+        checks = predicates[schema, table]
+        predicate = _predicate(schema, table, name, quote(name), kind)
+        if predicate is not None:
+            checks.append(predicate)
+    if ("public", "row_history") not in predicates:
+        raise EvidenceError("trial cut gate: SQL catalog is missing row_history")
+    counts: dict[str, int] = {}
+    params = {"at": at, "before_ms": before_ms, "template_cut": template_cut,
+              "registered_sources": sorted(ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys())}
+    for (schema, table), checks in predicates.items():
+        label = table if schema == "public" else f"{schema}.{table}"
+        if not checks:
+            if schema != "public" or (
+                table not in _CLOCKLESS and table not in _MAINTENANCE_CLOCKS
+            ):
+                raise EvidenceError(f"trial cut gate: unclassified clocks in {label}")
+            continue
+        count = await conn.scalar(sa.text(
+            f"SELECT count(*) FROM {quote(schema)}.{quote(table)} "  # noqa: S608
+            f"WHERE {' OR '.join(checks)}"
+        ), params)
+        counts[label] = int(count)
+    return counts

@@ -67,6 +67,7 @@ from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
 from nora.subject.sandbox_roster import RecordedRoster
+from nora.subject.sandbox_trial import trim_trial
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
 
@@ -372,6 +373,7 @@ class Runner:
                 sandbox_database(self.source_url, template=template,
                                  name=templates.database_name(self.source_url)))
             await templates.verify_trial(self.source_url, url)
+            await trim_trial(url, case.anchor.before_ms, self._template_cut)
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
             pins = SUBJECT_PINS.overrides()
             overrides = {key: value for key, value in (self.spec.overrides or {}).items()
