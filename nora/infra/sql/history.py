@@ -52,6 +52,7 @@ __all__ = [
     "NOT_RESTORED",
     "append_only_as_of",
     "as_of",
+    "message_ids_as_of",
 ]
 
 #: The session setting the trigger reads; `off` makes it record nothing. Set
@@ -309,6 +310,7 @@ NOT_RESTORED: dict[str, str] = {
     # it empty and `memory_index_state` reads `never` until a rebuild.
     "graph_search": "derived; rebuild_graph_search from the restored graph",
     "graph_restore_revocation": "current revocations, refreshed independently of the held cut",
+    "graph_media_revocation": "live digest revocations; restored authority is the current overlay",
     "graph_claim_revocation": "claim revision revocations, rebuilt from the held source rows",
     "graph_aggregate_revocation": "held Rollup availability, derived from current revocations",
     "graph_replay_receipt_input": "derived from the copied replay receipts",
@@ -376,6 +378,18 @@ async def as_of(
     result = await conn.stream(_history_as_of(table, at))
     async for part in result.partitions(batch):
         yield [row.image for row in part]
+
+
+async def message_ids_as_of(
+    conn: AsyncConnection, platform: str, room: str, at: datetime,
+) -> set[int]:
+    """Verify physical restore parity for one room using native IDs alone."""
+    image = ROW_HISTORY.c.image
+    stmt = _history_as_of("messages", at).with_only_columns(image["id"].as_integer()).where(
+        image["platform"].as_string() == platform,
+        image["conversation_id"].as_string() == room,
+    )
+    return set(await conn.scalars(stmt))
 
 
 async def append_only_as_of(

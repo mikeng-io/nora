@@ -67,6 +67,7 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: Columns that look like a key, or are JSON that could hold one under
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
+    ("graph_media_revocation", "sha256"): "denial digest records revocation without holding bytes",
     ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
     ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",
     ("graph_stimulus_claim", "graph_id"): "stimulus graph reference",

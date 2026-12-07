@@ -272,6 +272,9 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "operator_script",
         "The offline cognitive-loop state census reads the retained legacy head.",
     ),
+    ("graph_revocations.py", "revokes_native"): _Pin(
+        "operator_script", "Eval replay checks the message and quote against current forgets.",
+    ),
     ("observations.py", "resolve_targets"): _Pin(
         "deferred_consumer",
         "The port's standalone re-link of a retained observation to its "
@@ -369,6 +372,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",
+        "for_audience",  # The mobility and media stores have separate scoped callers.
         # `SqlComputerTaskStore` and `SqlBrowserTabStore` each read a scope's
         # open rows; their contract suites drive the two stores.
         "open_for_scope",
@@ -725,13 +729,9 @@ def test_every_pin_declares_a_known_shape() -> None:
 
 
 def _scripts_call_sites() -> dict[str, list[_Site]]:
-    """Call sites under `scripts/`, in the same shape as `_call_sites`'s
-    `calls` half. `_call_sites` deliberately never looks here (`scripts/` is
-    not the daemon), which is exactly why this scan exists: it verifies an
-    `operator_script` pin's claim — "a real caller exists, just not where this
-    file scans" — rather than leaving it unfalsifiable by the other tests."""
+    """Find real callers in the offline `scripts/` and `evals/` entry points."""
     calls: dict[str, list[_Site]] = defaultdict(list)
-    for path in sorted((ROOT / "scripts").rglob("*.py")):
+    for path in sorted(p for folder in ("scripts", "evals") for p in (ROOT / folder).rglob("*.py")):
         for node in ast.walk(_parse(path)):
             if (
                 isinstance(node, ast.Call)
@@ -758,11 +758,8 @@ def test_the_operator_recovery_pin_shape_cannot_grow_in_silence() -> None:
     assert actual == expected
 
 
-def test_every_operator_script_pin_has_a_caller_under_scripts() -> None:
-    """`operator_script` is not a rebadged `read_back_affordance` — it claims
-    a REAL caller exists, just outside `_call_sites`' `nora/`-only scan. A pin
-    with no `scripts/` caller at all would be a plain defect wearing this
-    shape's label instead of being fixed or reclassified."""
+def test_every_operator_script_pin_has_an_offline_caller() -> None:
+    """An operator-script pin requires an executable caller outside the daemon."""
     calls = _scripts_call_sites()
     missing = [
         f"{mod}::{name}"
@@ -770,7 +767,7 @@ def test_every_operator_script_pin_has_a_caller_under_scripts() -> None:
         if pin.shape == "operator_script" and name not in calls
     ]
     assert not missing, (
-        "operator_script pins with no call site anywhere under scripts/: "
+        "operator_script pins with no call site under scripts/ or evals/: "
         f"{missing} — either the caller moved, was renamed, or this pin is "
         "not actually this shape"
     )

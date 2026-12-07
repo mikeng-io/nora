@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.tension import SqlTensionStore
 from nora.memory import wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
@@ -24,6 +25,7 @@ from nora.memory.domain.pass_inputs import WakeInput
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_graph_propose import WAKE, about, claim_payload
 from tests.infra.test_intention_verdict import _tick, _verdicts
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
@@ -190,6 +192,18 @@ async def test_inventory_refuses_over_budget_and_echoed_lessons(scenario, lesson
     result = await admit(svc, ("correction",))
     assert result == Refusal(reason, "content")
     assert checker.calls == []
+
+
+async def test_lesson_inventory_does_not_compare_forgotten_lesson_text(scenario, lesson_setup):
+    svc, checker = lesson_setup
+    await correction(scenario)
+    await scenario.claim("held", part="lesson", content=BODY)
+    assert await admit(svc, ("correction",)) == Refusal("echoes_lesson", "content")
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=("held",), at=AT)
+
+    assert isinstance(await admit(svc, ("correction",)), Stored)
+    assert checker.calls == [BODY]
 
 
 async def test_called_pass_refuses_lesson_even_with_good_evidence(scenario, lesson_setup):

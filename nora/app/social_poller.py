@@ -418,17 +418,16 @@ class SocialPoller:
                 self._back_off = self._back_off_until = None
             elif row.outcome == "halted":
                 halted = True
-                if row.detail != "session":
+                if row.marker != "session":
                     self._halts.append(at)
             elif row.outcome == "locked":
                 self._locked_at_ms = row.at_ms
-            elif row.outcome == "backed_off":
-                step = _step_of(row.detail)
-                if step is not None:
-                    self._back_off, self._back_off_until = step, at + step
-            elif row.outcome == "up" and row.detail == "clean_probe":
+            elif row.outcome == "backed_off" and row.backoff_seconds is not None:
+                step = timedelta(seconds=row.backoff_seconds)
+                self._back_off, self._back_off_until = step, at + step
+            elif row.outcome == "up" and row.marker == "clean_probe":
                 self._back_off = self._back_off_until = None
-            elif row.outcome == "up" and row.detail == "session":
+            elif row.outcome == "up" and row.marker == "session":
                 halted = False
         if halted:
             self._halted = True
@@ -1164,12 +1163,3 @@ class SocialPoller:
 
     def _custody(self, outcome: CustodyOutcome) -> None:
         self._metrics.inc("nora_social_custody_total", network=self._network, outcome=outcome)
-
-
-def _step_of(detail: str) -> timedelta | None:
-    """The back-off step a `backed_off` transition's detail ends in
-    (`"<code> <seconds>s"`), or None when it carries none."""
-    last = detail.rsplit(" ", 1)[-1]
-    if not last.endswith("s") or not last[:-1].isdigit():
-        return None
-    return timedelta(seconds=int(last[:-1]))

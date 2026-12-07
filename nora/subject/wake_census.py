@@ -5,6 +5,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES
 from nora.subject.effects import frozen_reads
 
@@ -27,13 +28,14 @@ async def wake_census_read(
     claim = GRAPH_STIMULUS_CLAIM.alias("claim")
     stimulus = GRAPH_STIMULUS.alias("stimulus")
     key_match = sa.and_(*(stimulus.c[name] == claim.c[name] for name in _STIMULUS_KEY))
-    origin_match = ((MESSAGES.c.unit == claim.c.unit)
-                    & (MESSAGES.c.graph_id == claim.c.graph_id))
+    origin_match = sa.and_(MESSAGES.c.unit == claim.c.unit,
+                           MESSAGES.c.graph_id == claim.c.graph_id, visible_message_parent())
     stmt = (sa.select(
         claim.c.unit, claim.c.pass_id, claim.c.kind, claim.c.graph_id, claim.c.occurrence,
         claim.c.state, claim.c.attempts, claim.c.claimed, claim.c.settled,
         stimulus.c.source, stimulus.c.eligible_at, stimulus.c.recorded_at,
         MESSAGES.c.id.label("origin_row_id"), MESSAGES.c.platform_message_id,
+        graph_visible(stimulus).label("stimulus_visible"),
     ).select_from(claim.join(stimulus, key_match).outerjoin(MESSAGES, origin_match))
      .where(claim.c.claimant == "wake")
      .order_by(claim.c.claimed, claim.c.unit, claim.c.pass_id,
@@ -66,7 +68,8 @@ async def wake_census_read(
             "reason": "graph_wake",
         })
         stimuli = []
-        for row in pass_rows:
+        visible_rows = [row for row in pass_rows if row["stimulus_visible"]]
+        for row in visible_rows:
             stimulus_key = (unit, pass_id, row["kind"], row["graph_id"], row["occurrence"])
             candidates = origins.get(stimulus_key, set())
             origin = ("unavailable" if len(candidates) != 1 else {
@@ -88,8 +91,8 @@ async def wake_census_read(
         projections[(unit, pass_id)] = {
             "unit": unit,
             "pass_id": pass_id,
-            "claimed": _iso(claimed),
-            "settled": _iso(settled),
+            "claimed": _iso(min((row["claimed"] for row in visible_rows), default=None)),
+            "settled": _iso(_latest([row["settled"] for row in visible_rows])),
             "claim_states": sorted({row["state"] for row in pass_rows}),
             "attempts": sum(int(row["attempts"]) for row in pass_rows),
             "stimuli": stimuli,
@@ -116,7 +119,7 @@ async def _wait_diagnostic(engine: Any, unit: str) -> dict[str, Any]:
     stmt = (sa.select(stimulus.c.kind, stimulus.c.graph_id, stimulus.c.occurrence,
                       stimulus.c.source, stimulus.c.eligible_at, stimulus.c.recorded_at)
             .select_from(stimulus.outerjoin(claim, claimed))
-            .where(stimulus.c.unit == unit, claim.c.pass_id.is_(None))
+            .where(stimulus.c.unit == unit, claim.c.pass_id.is_(None), graph_visible(stimulus))
             .order_by(stimulus.c.eligible_at, stimulus.c.kind, stimulus.c.graph_id,
                       stimulus.c.occurrence))
     async with engine.connect() as conn:

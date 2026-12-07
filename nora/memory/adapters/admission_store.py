@@ -209,9 +209,11 @@ async def _lesson_inventory(
 ) -> LessonInventory:
     c = CLAIM.c
     at = semantic_at or sa.func.now()
-    rows = (await conn.execute(sa.select(c.id, c.content, c.state, c.asserted_at).where(
+    content = sa.case((c.state == "live", c.content)).label("content")
+    rows = (await conn.execute(sa.select(c.id, content, c.state, c.asserted_at).where(
         c.unit == unit, c.part == "lesson", sa.or_(
-            sa.and_(c.state == "live", sa.or_(c.valid_to.is_(None), c.valid_to > at)),
+            sa.and_(c.state == "live", sa.or_(c.valid_to.is_(None), c.valid_to > at),
+                    ~sa.func.nora_graph_revoked(c.unit, c.id)),
             sa.and_(c.state == "retired", c.writer == "operator", c.occasion == "operator"),
         ),
     ))).all()

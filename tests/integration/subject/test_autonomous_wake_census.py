@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,6 +33,11 @@ import evals.rebuilt.autonomous_journey as journey_mod
 from evals.rebuilt.autonomous_journey import autonomous_journey
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.schema import MESSAGES
 from nora.policy import load_policy
 from nora.subject.effects import graph_wake_passes, prepare_effect_reads
@@ -249,9 +255,27 @@ async def test_census_exact_population_passes(clean_pg_url, tmp_path,
 
     calls: list[str] = []
     _patch(monkeypatch, calls=calls, produce=produce)
+    script_calls: set[tuple[str, str]] = set()
+
+    def record_script_call(frame, event, _arg):
+        module = frame.f_globals.get("__name__", "")
+        if event == "call" and module.startswith("scripts."):
+            script_calls.add((module, frame.f_code.co_name))
+
     async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
-        outcome = await autonomous_journey(subject, _case(PLAN), now_ms=0)
+        previous_profile = sys.getprofile()
+        sys.setprofile(record_script_call)
+        try:
+            outcome = await autonomous_journey(subject, _case(PLAN), now_ms=0)
+        finally:
+            sys.setprofile(previous_profile)
     assert outcome.error is None
+    spike = "scripts.memory_graph_spike"
+    assert ("scripts.cognition_loop.state", "snapshot") in script_calls
+    assert (spike, "freeze") in script_calls
+    assert not script_calls & {(spike, name) for name in (
+        "rows", "acts", "cypher", "sql_answer", "age_comparison",
+    )}
     assert sorted(calls) == sorted([*MODELS, *MODELS])
     retained = _report(sdk_evidence, _case(PLAN))
     assert retained["status"] == "PASS"
@@ -398,7 +422,7 @@ async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
     prefix = "the expected graph wake claim did not close within 0.3s; wake diagnostic "
     assert message.startswith(prefix)
     diagnostic = json.loads(message.removeprefix(prefix))
-    assert diagnostic["expected"] == {"platform_message_id": "1201", "sent_ms": 1201}
+    assert diagnostic["expected"] == {"match": "platform_message_id"}
     assert diagnostic["unit"] == UNIT
     (open_pass,) = diagnostic["passes"]
     assert (open_pass["pass_id"], open_pass["claim_states"]) == ("wake-1", ["claimed"])
@@ -409,6 +433,50 @@ async def test_claim_wait_timeout_names_the_units_passes_and_unclaimed_stimuli(
         "recorded_at": "2020-01-01T00:00:03+00:00",
     }]
     assert "generated-body" not in message
+
+
+async def test_claim_wait_omits_revoked_stimulus_evidence(clean_pg_url, tmp_path, monkeypatch):
+    async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
+        driver = _Driver(subject)
+        try:
+            await _claim_rows(driver.engine, wake_id=1, state="claimed")
+            await _claim_rows(driver.engine, wake_id=2, state="closed")
+            revoked_time = AT + timedelta(days=1)
+            async with driver.engine.begin() as conn:
+                for graph_id in ("generated-revoked-queue", "generated-visible-queue"):
+                    await conn.execute(sa.insert(REGISTRY).values(
+                        id=graph_id, unit=UNIT, kind="item",
+                    ))
+                    when = revoked_time if graph_id == "generated-revoked-queue" else AT
+                    await conn.execute(sa.insert(GRAPH_STIMULUS).values(
+                        unit=UNIT, kind="new_item", graph_id=graph_id, occurrence="",
+                        eligible_at=when, recorded_at=when, source="generated", room="signal:g1",
+                    ))
+                await install_revocations_in(conn, RestoreRevocations(
+                    RevocationMark("generated", 2, AT),
+                    ((UNIT, "graph", "item-2"), (UNIT, "graph", "generated-revoked-queue")),
+                ))
+
+            async def wait(message_id):
+                return await driver.wait_graph_claim_closed(
+                    unit=UNIT, platform="signal", conversation_id="g1",
+                    platform_message_id=str(message_id), sent_ms=message_id, seconds=0.3,
+                )
+
+            with pytest.raises(TimeoutError) as pending:
+                await wait(1201)
+            diagnostic = str(pending.value)
+            assert "wake-1" in diagnostic and "item-1" in diagnostic
+            assert "generated-visible-queue" in diagnostic
+            assert all(value not in diagnostic for value in (
+                "item-2", "1202", "generated-revoked-queue", revoked_time.isoformat(),
+            ))
+            with pytest.raises(TimeoutError) as revoked:
+                await wait(1202)
+        finally:
+            await driver.engine.dispose()
+
+    assert "1202" not in str(revoked.value)
 
 
 async def test_a_reads_own_timeout_is_not_the_claim_waits_deadline(

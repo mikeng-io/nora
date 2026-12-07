@@ -185,6 +185,7 @@ from nora.domain.social_stream import Page as Page
 from nora.domain.social_stream import Probe as Probe
 from nora.domain.social_stream import SocialItem as SocialItem
 from nora.domain.social_stream import StorySnapshot as StorySnapshot
+from nora.domain.source_health import HealthTransition as HealthTransition
 from nora.domain.standing import Standing as Standing
 from nora.domain.stimuli import NewStimulus, NewWake, UnitView, WakeGuard, WakeRow
 from nora.domain.utf16 import utf16_len
@@ -848,8 +849,8 @@ class RecordStore(Protocol):
         message by the timestamp of the REVISION the replier saw, while the
         transcript keeps the message at its original `ts`; so a `ts` no
         message carries but one of its edits does resolves to that message's
-        own `ts`. Any other `ts` comes back unchanged — an exact message match
-        always wins."""
+        own `ts` when both are visible. Any other `ts` comes back unchanged.
+        An exact message match always wins."""
         ...
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
@@ -899,7 +900,7 @@ class RecordStore(Protocol):
         size and report a busy room as exactly as busy as the limit."""
         ...
 
-    async def stats(self) -> dict[str, Any]: ...
+    async def stats(self) -> dict[str, Any]: ...  # Physical counts and schema revision.
 
     async def aclose(self) -> None: ...
 
@@ -1212,7 +1213,7 @@ class SourceHealthLog(Protocol):
 
     async def transitions(
         self, *, source: str, since_ms: int,
-    ) -> tuple[HealthRow, ...] | None:
+    ) -> tuple[HealthTransition, ...] | None:
         """`source`'s `transition` rows at or after `since_ms`, oldest first:
         what a poller that has just started rebuilds its halt and back-off
         from. `None` when they could not be read (logged)."""
@@ -1272,14 +1273,14 @@ class MediaLookup:
     batches (an adoption scan, a Dreamer batch), and a sequential `get` per
     distinct blob is an unbounded number of round trips with no timeout.
 
-    `objects` holds only the rows that EXIST; a sha with no row is simply
-    absent, which is `nothing_found` for that blob and not a failure of the
-    lookup.
+    `objects` holds visible rows. `revoked` contains only requested keys and
+    distinguishes private custody withdrawal from ordinary absence.
     """
 
     available: bool
     objects: Mapping[str, MediaObject] = field(default_factory=dict)
     reason: str = ""
+    revoked: frozenset[str] = frozenset()
 
 
 @runtime_checkable

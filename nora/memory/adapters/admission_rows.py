@@ -12,6 +12,7 @@ from sqlalchemy.sql import FromClause
 
 from nora.domain.graph_registration import identities_column
 from nora.domain.lineage import Lineage
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -20,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
@@ -76,7 +78,8 @@ class SqlAdmissionRows:
             (
                 await conn.execute(
                     sa.select(REGISTRY.c.id, REGISTRY.c.kind).where(
-                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids)
+                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids),
+                        ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
                     )
                 )
             ).all()
@@ -172,6 +175,10 @@ class SqlAdmissionRows:
 
 
 def _select(table: sa.Table, id_column: str) -> sa.Select:
+    visibility = (graph_visible(table) if id_column == "graph_id"
+                  else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
+    if table.name in AGGREGATE_FAMILIES and "build_id" in table.c:
+        visibility &= ~aggregate_unavailable(table)
     needed = [table.c[id_column].label("id"), *(table.c[name] for name in _PLANES)]
     needed.append(table.c[identities_column(table.name)].label("identities"))
     needed.append(sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).label(
@@ -196,7 +203,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         ))
         needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
     if table.name not in _SPEECH:
-        return sa.select(*needed).select_from(source)
+        stmt = sa.select(*needed).select_from(source)
+        return stmt.where(visibility)
     parent = MESSAGES
     sender = parent if table.name == "message_edit" else table
     stmt = sa.select(
@@ -208,10 +216,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         (parent.c.is_nora if sender is parent else sa.literal(0)).label("source_is_nora"),
     )
     if table is parent:
-        return stmt.select_from(source)
+        return stmt.select_from(source).where(visibility)
     return stmt.select_from(
         source.outerjoin(
             parent,
             (parent.c.id == table.c.message_id) & (parent.c.unit == table.c.unit),
         )
-    )
+    ).where(visibility, visible_message_parent())

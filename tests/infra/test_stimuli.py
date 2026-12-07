@@ -12,7 +12,14 @@ from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
 from nora.domain.models import Quote
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, NORA_ACT_OUTCOME, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    GRAPH_STIMULUS,
+    NORA_ACT_OUTCOME,
+    REGISTRY,
+)
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.mobility import SqlMobilityStore
@@ -21,9 +28,11 @@ from nora.infra.sql.schema import (
     MESSAGES,
     PLATFORM_OBSERVATION,
     PRESENCE_STAYS,
+    PRESENCE_TRIPS,
     STIMULUS,
 )
 from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.acts import Outcome, Verdict
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
 from tests.infra.test_act_envelope import _act
@@ -189,6 +198,34 @@ async def test_crossing_references_the_registered_aggregate_without_an_intention
     async with engine.connect() as conn:
         assert await conn.scalar(sa.text("SELECT count(*) FROM intention")) == 0
         assert await conn.scalar(sa.text("SELECT count(*) FROM cognition_session")) == 0
+
+
+@pytest.mark.parametrize("forgotten", [PRESENCE_STAYS, PRESENCE_TRIPS], ids=["stay", "held-build"])
+async def test_crossing_publication_rechecks_a_stay_after_forget(engine, forgotten):
+    build = await SqlMobilityStore(engine)._seed_build_for_test(current=True)
+    registration = _rollup_registration()
+    await _build_mobility(engine, build, registration)
+    [target] = (await _rows(engine, PRESENCE_STAYS)).values()
+    [revoked] = (await _rows(engine, forgotten)).values()
+    mobility = SqlMobilityStore(engine, build_id=build)
+    stays = await mobility.stays_for_subject(subject_id=target["subject_id"])
+    assert len(stays) == 1
+    producer = SqlAggregateCrossings(engine)
+    stimuli = SqlGraphStimuli(engine)
+    await producer.publish_crossings(build, stays)
+    [published] = await stimuli.read(target["unit"])
+    assert (published.kind, published.graph_id) == ("aggregate_crossing", target["graph_id"])
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(GRAPH_STIMULUS).where(
+            GRAPH_STIMULUS.c.unit == published.unit, GRAPH_STIMULUS.c.kind == published.kind,
+            GRAPH_STIMULUS.c.graph_id == published.graph_id,
+        ))
+
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+        unit=target["unit"], author=target["subject_id"], targets=(revoked["graph_id"],), at=_AT,
+    )
+    await producer.publish_crossings(build, stays)
+    assert not any(s.kind == "aggregate_crossing" for s in await stimuli.read(target["unit"]))
 
 
 @pytest.mark.parametrize(

@@ -39,6 +39,7 @@ async def next_clock_publication(conn: AsyncConnection, unit: str) -> datetime |
     """The first scheduled tick Observe still needs to publish for this unit."""
     expiry = await conn.scalar(sa.select(sa.func.min(_C.valid_to)).where(
         _C.unit == unit, _C.state == "live", _unpublished_expiry(),
+        ~sa.func.nora_graph_revoked(_C.unit, _C.id),
     ))
     published: dict[tuple[str, str], set[str]] = {}
     for kind, graph_id, occurrence in await conn.execute(
@@ -53,7 +54,7 @@ async def next_clock_publication(conn: AsyncConnection, unit: str) -> datetime |
         sa.case((_I.drop_when_form == "deadline", _I.drop_when)).label("drop_when"),
         _I.delivery_mode,
         sa.case((_I.trigger["kind"].as_string() == "time", _I.trigger)).label("trigger"),
-    ).where(_I.unit == unit, _I.state == "open"))
+    ).where(_I.unit == unit, _I.state == "open", ~sa.func.nora_graph_revoked(_I.unit, _I.id)))
     for row in rows.mappings():
         times.update(at for at in _deadlines(row)
                      if _occurrence(at) not in published.get(("deadline", row["id"]), ()))
@@ -85,6 +86,7 @@ class SqlDueSchedules:
     async def _intentions(self, conn: AsyncConnection, tick: int, boundary: datetime) -> None:
         stmt = sa.select(INTENTION).where(
             _I.state == "open",
+            ~sa.func.nora_graph_revoked(_I.unit, _I.id),
             sa.or_(
                 _I.review_time <= boundary, _I.deadline <= boundary,
                 _I.drop_when_form == "deadline", _I.delivery_mode == "choose_moment",
@@ -110,9 +112,9 @@ class SqlDueSchedules:
             await _publish(conn, row, "intention_due", at)
 
     async def _expiries(self, conn: AsyncConnection, boundary: datetime) -> None:
-        stmt = sa.select(CLAIM).where(
+        stmt = sa.select(_C.unit, _C.id, _C.valid_to, _C.origin_room, _C.identities).where(
             _C.state == "live", _C.valid_to <= boundary,
-            _unpublished_expiry(),
+            _unpublished_expiry(), ~sa.func.nora_graph_revoked(_C.unit, _C.id),
         ).order_by(_C.unit, _C.id).with_for_update(read=True)
         for row in (await conn.execute(stmt)).mappings():
             await _publish(conn, row, "valid_to", row["valid_to"])

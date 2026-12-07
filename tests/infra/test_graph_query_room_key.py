@@ -45,6 +45,14 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
                 WHERE graph_id LIKE '%:concurrent:1'
             """)
         before_planes = revision == "0184_presence_fix_unit"
+
+        activated = revision.startswith(("0206", "0207"))
+
+        async def check_preparation_is_unvalidated(engine):
+            # The backfill never validates the key; a start past activation stays validated.
+            async with engine.connect() as conn:
+                assert await conn.scalar(ROOM_KEY_READY) == activated
+
         if before_planes:
             fill = registry_routes.backfill_search_planes
 
@@ -54,7 +62,9 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
                     assert await conn.scalar(sa.text("""
                         SELECT lineage_room FROM graph_search WHERE graph_id LIKE '%:concurrent:4'
                     """)) == ""
-                return await fill(engine)
+                changed = await fill(engine)
+                await check_preparation_is_unvalidated(engine)
+                return changed
 
             monkeypatch.setattr(registry_routes, "backfill_search_planes", fill_with_writer)
         else:
@@ -67,13 +77,15 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
                         WHERE graph_id LIKE '%:concurrent:1' RETURNING lineage_room
                     """)) == "signal:prior"
                 await forward_fill(engine)
+                await check_preparation_is_unvalidated(engine)
 
             monkeypatch.setattr(
                 search_room_key, "backfill_room_key", fill_with_embedding_writer,
             )
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
         async with db.connect() as conn:
-            assert await conn.scalar(ROOM_KEY_READY) == revision.startswith(("0206", "0207"))
+            # Media preparation advances through the room-key validation revision.
+            assert await conn.scalar(ROOM_KEY_READY)
             expected = [("", False)] * (2 if before_planes else 1) + [("signal:prior", True)]
             assert (await conn.execute(sa.text("""
                 SELECT lineage_room, embedding IS NOT NULL FROM graph_search ORDER BY lineage_room

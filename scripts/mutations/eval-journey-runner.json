@@ -79,8 +79,8 @@
   {
     "name": "A rescheduled intention has a changed trigger",
     "file": "evals/journey_graph.py",
-    "old": "and row[\"trigger_changed\"] is True",
-    "new": "and True",
+    "old": "return row[\"trigger_changed\"] is True",
+    "new": "return True",
     "target": "tests/integration/subject/test_eval_journey_graph.py::test_rescheduled_means_a_superseded_trigger_with_an_open_replacement"
   },
   {

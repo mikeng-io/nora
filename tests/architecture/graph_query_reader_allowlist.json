@@ -6,9 +6,17 @@
     "count": 1,
     "tables": "intention, nora_act, nora_act_outcome (raw SQL)",
     "purpose": "Settlement for selected intent/acts",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_failed_act_check_rejects_an_intention_that_ended."
+    "proof": "Exact unit and act outcome verdict plus the authority intention state.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact unit and act outcome verdict plus the authority intention state.",
+      "proof_kind": "structural-statement",
+      "owner": "253f4bb682ed7f54c477"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -17,9 +25,17 @@
     "count": 1,
     "tables": "claim, E, intention, nora_act, nora_act_outcome (raw SQL)",
     "purpose": "Whole sandbox unit baseline, grows with history",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_failed_act_check_rejects_an_intention_that_ended."
+    "proof": "Mechanical capture resolves only act IDs or witness IDs for the named unit and owned passes.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Mechanical capture resolves only act IDs or witness IDs for the named unit and owned passes.",
+      "proof_kind": "structural-statement",
+      "owner": "590ed4c1a52ecad29a67"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -44,13 +60,14 @@
   {
     "module": "evals.journey_graph",
     "symbol": "JourneyGraph._intention",
-    "fingerprint": "eb6948f2bdd32b80692a",
+    "fingerprint": "0b8770a2ea09ae9017f2",
     "count": 1,
     "tables": "intention, E (raw SQL)",
     "purpose": "Read declared intent and closure/witness",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness."
+    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_intention_ending_requires_the_expected_ending_and_witness.",
+    "replaces": "eb6948f2bdd32b80692a"
   },
   {
     "module": "evals.journey_graph",
@@ -69,9 +86,17 @@
     "count": 1,
     "tables": "E, intention (raw SQL)",
     "purpose": "Owner route and serves relation scoped at exact intention",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_open_intention_is_not_a_terminal_ending."
+    "proof": "Exact unit and intention lifecycle, ending time and closed-by edge for the journey receipt.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact unit and intention lifecycle, ending time and closed-by edge for the journey receipt.",
+      "proof_kind": "structural-statement",
+      "owner": "ecc099a1426310d65134"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -80,9 +105,17 @@
     "count": 1,
     "tables": "E, intention (raw SQL)",
     "purpose": "Owner route and serves relation scoped at exact intention",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_released_proactive_claim_keeps_waiting."
+    "proof": "Named unit and intention IDs resolve pass ownership, state and attempt coordinates.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Named unit and intention IDs resolve pass ownership, state and attempt coordinates.",
+      "proof_kind": "structural-statement",
+      "owner": "ecc099a1426310d65134"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -91,9 +124,17 @@
     "count": 1,
     "tables": "E, intention (raw SQL)",
     "purpose": "Owner route and serves relation scoped at exact intention",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_pending_debrief_waits_for_its_exact_obligation."
+    "proof": "Unit, pass and room resolve the debrief ownership lifecycle and attempt clocks.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Unit, pass and room resolve the debrief ownership lifecycle and attempt clocks.",
+      "proof_kind": "structural-statement",
+      "owner": "ecc099a1426310d65134"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -102,9 +143,17 @@
     "count": 1,
     "tables": "intention, nora_act, nora_act_outcome, nora_pass_output, H (raw SQL)",
     "purpose": "Exact settlement with history and receipts; change cursor semantics missing",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_released_proactive_claim_keeps_waiting."
+    "proof": "The owned pass lists act identity, act kind, verdict and witness edge, without the outcome result.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The owned pass lists act identity, act kind, verdict and witness edge, without the outcome result.",
+      "proof_kind": "structural-statement",
+      "owner": "dc283687c2aa06a7ad05"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -113,9 +162,17 @@
     "count": 1,
     "tables": "intention, nora_act, nora_act_outcome, nora_pass_output, H (raw SQL)",
     "purpose": "Exact settlement with history and receipts; change cursor semantics missing",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_released_proactive_claim_keeps_waiting."
+    "proof": "The owned pass reads only its runner-generated silence reason for lifecycle settlement.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The owned pass reads only its runner-generated silence reason for lifecycle settlement.",
+      "proof_kind": "structural-statement",
+      "owner": "dc283687c2aa06a7ad05"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -124,9 +181,17 @@
     "count": 1,
     "tables": "intention, nora_act, nora_act_outcome, nora_pass_output, H (raw SQL)",
     "purpose": "Exact settlement with history and receipts; change cursor semantics missing",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_released_proactive_claim_keeps_waiting."
+    "proof": "The row-history key binds the precise owner attempt and projects released pass identity only.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The row-history key binds the precise owner attempt and projects released pass identity only.",
+      "proof_kind": "structural-statement",
+      "owner": "dc283687c2aa06a7ad05"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -135,9 +200,17 @@
     "count": 1,
     "tables": "claim, intention (raw SQL)",
     "purpose": "Resolve writer/citation identity by graph keys",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_journey_graph.py::test_ambiguous_capture_errors_when_two_canonical_rows_share_a_cause."
+    "proof": "The known claim or intention ID and unit resolve writer pass ownership only.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The known claim or intention ID and unit resolve writer pass ownership only.",
+      "proof_kind": "structural-statement",
+      "owner": "88bfd6e1fba775c4f67b"
+    }
   },
   {
     "module": "evals.journey_graph",
@@ -162,23 +235,29 @@
   {
     "module": "evals.journey_graph",
     "symbol": "_rows",
-    "fingerprint": "98522d64dac75b3fd323",
+    "fingerprint": "dd02a770d20add729831",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "resolved",
     "tables": "claim, debrief_obligation, edge, graph_stimulus_claim, intention, lateral, messages, nora_act, nora_act_outcome, nora_pass_output, revisions, row_history, trigger",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
-    "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "guard": "guarded",
+    "proof": "Pass-through helper: each caller statement is its own pinned site, six guarded and nine proven structural; the call-boundary proof fails on any new or escaping call.",
+    "replaces": "98522d64dac75b3fd323"
   },
   {
     "module": "evals.replay_stimulus",
     "symbol": "_quote_author",
     "fingerprint": "ba677422012adbc6e84f",
     "count": 1,
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "The authoritative current overlay guards the native message and quote before any replay input can be released.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The authoritative current overlay guards the native message and quote before any replay input can be released.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "evals.replay_stimulus",
@@ -187,8 +266,15 @@
     "count": 1,
     "tables": "messages (raw SQL)",
     "purpose": "One named visible post-cut inbound source row plus recorded envelope check",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "The authoritative current overlay guards the native message and quote before any replay input can be released.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The authoritative current overlay guards the native message and quote before any replay input can be released.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.app.assess_dq",
@@ -198,7 +284,15 @@
     "tables": "rollup_outing",
     "purpose": "Report matching and missing outing labels across declared cohort",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.app.assess_dq",
@@ -228,7 +322,15 @@
     "tables": "presence_stays",
     "purpose": "Compare current-build stays across paired rebuilds by unit/range",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The check has a single call path through the operator-command parser and is absent from the real E6 entry trace.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.app.lessons_cli",
@@ -271,22 +373,27 @@
   {
     "module": "nora.infra.sql.act_item_planes",
     "symbol": "executor_item_planes",
-    "fingerprint": "0eb41d02214f817ed50c",
+    "fingerprint": "277daeea50ccef387bef",
     "count": 1,
     "tables": "nora_act",
     "purpose": "Reads parent act by executor/task key and inherits unit, room, identities and provenance into a different item. **Cross-unit workflow.** Route from trusted task/dispatch ownership. A coordinator with legitimate multi-unit authority makes separate exact seeks, requires one owner and copies only its planes.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "replaces": "0eb41d02214f817ed50c",
+    "replacement_reason": "The exact task key projects only its executor parent identity and registration provenance.",
+    "proof": "The exact task key projects only its executor parent identity and registration provenance.",
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.aggregate_crossings",
     "symbol": "SqlAggregateCrossings.publish_crossings",
-    "fingerprint": "119787c707d04b79e39c",
+    "fingerprint": "8041fbe1dbedb5bd6e68",
     "count": 1,
     "tables": "presence_stays",
     "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "replaces": "119787c707d04b79e39c"
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -505,9 +612,17 @@
     "count": 1,
     "tables": "messages",
     "purpose": "Reads an existing parent platform/room/sender/person/own-send to register a different edit row.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
+      "proof_kind": "structural-columns",
+      "owner": "e2e54018777e1283e5e5"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -516,9 +631,17 @@
     "count": 1,
     "tables": "messages via touch_planes, platform_observation, platform_object_state",
     "purpose": "Reads existing parent and reaction evidence to drive the head invalidation.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The reaction write checks an exact target key and a fixed tuple of native placement keys before invalidating its own head.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The reaction write checks an exact target key and a fixed tuple of native placement keys before invalidating its own head.",
+      "proof_kind": "structural-statement",
+      "owner": "3cb2e3b162d11058a985"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -541,13 +664,13 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.depth_to",
-    "fingerprint": "a54cc9cb42e1ed3527b8",
+    "fingerprint": "e8ea2b204e915337133c",
     "count": 1,
     "tables": "messages",
     "purpose": "Delivery reply depth by room and reply chain from anchor",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "Visible quote depth excludes currently revoked messages.",
+    "replaces": "a54cc9cb42e1ed3527b8"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -565,9 +688,17 @@
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Edited transcripts by time and room",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The edit timestamp array is used only to reject duplicate or stale incoming edits; a hidden parent is rejected before the stale check.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The edit timestamp array is used only to reject duplicate or stale incoming edits; a hidden parent is rejected before the stale check.",
+      "proof_kind": "structural-columns",
+      "owner": "145518e893aa7e3cd01b"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -576,9 +707,17 @@
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Edited transcripts by time and room",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "A request-supplied edit timestamp and exact parent key resolve write-side edit or deletion identity.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "A request-supplied edit timestamp and exact parent key resolve write-side edit or deletion identity.",
+      "proof_kind": "structural-columns",
+      "owner": "145518e893aa7e3cd01b"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -612,13 +751,13 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.quoted_ts_of",
-    "fingerprint": "0cb178cbad5c1f2b3063",
+    "fingerprint": "325272930469fbbfcb1e",
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Quote timestamp by native message reference",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "A quote only receives the canonical timestamp of a visible parent and edit.",
+    "replaces": "0cb178cbad5c1f2b3063"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -627,9 +766,17 @@
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Quote timestamp by native message reference",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "An exact room-local match of the caller's timestamp prevents remapping. The caller receives its own timestamp.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "An exact room-local match of the caller's timestamp prevents remapping. The caller receives its own timestamp.",
+      "proof_kind": "structural-columns",
+      "owner": "76db7725cf78e140625a"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -662,23 +809,28 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.stats",
-    "fingerprint": "08d00ade08e404c8b480",
+    "fingerprint": "8fb95571ccb9be50e8d6",
     "count": 1,
     "tables": "messages",
     "purpose": "Operator store counts by day/platform; inherently broad declared scope",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Physical status counts no longer project a latest message timestamp.",
+    "replaces": "08d00ade08e404c8b480",
+    "replacement_reason": "Physical status counts no longer project a latest message timestamp.",
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.audit",
     "symbol": "SqlRecordStore.unattributed",
-    "fingerprint": "2aaf53e09cd83c7cb140",
+    "fingerprint": "b3dc1707df792fc5e6c8",
     "count": 1,
     "tables": "messages",
     "purpose": "Identity enrichment input page; placed rows possible. **Cross-unit workflow.** Page registered identity-enrichment work per authorized unit and keep genuinely unplaced messages on the intake path.",
     "approved_rewrite": "observation-and-journey-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "2aaf53e09cd83c7cb140",
+    "replacement_reason": "The guarded adoption input carries its unit for the same scoped media decision.",
+    "proof": "The guarded adoption input carries its unit for the same scoped media decision."
   },
   {
     "module": "nora.infra.sql.audit",
@@ -782,11 +934,15 @@
   {
     "module": "nora.infra.sql.audit",
     "symbol": "transcript_select",
-    "fingerprint": "48b23b98b6a4df5d230e",
+    "fingerprint": "3a56719af32f556073d9",
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "E6 needs overlay-aware base and edit selection before projection, including unplaced native targets.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "reachable_from": null,
+    "replaces": "9c9770eedb3498afa539",
+    "replacement_reason": "The attachment kind match uses the shared current media revocation predicate.",
+    "proof": "The attachment kind match uses the shared current media revocation predicate."
   },
   {
     "module": "nora.infra.sql.audit",
@@ -795,18 +951,27 @@
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "E6 needs overlay-aware base and edit selection before projection, including unplaced native targets.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "The transcript kind match only counts attachments that pass the shared current media guard.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The transcript kind match only counts attachments that pass the shared current media guard.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.infra.sql.audit",
     "symbol": "transcript_select",
-    "fingerprint": "9c9770eedb3498afa539",
+    "fingerprint": "c1f97fff363c39c1841d",
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "E6 needs overlay-aware base and edit selection before projection, including unplaced native targets.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "replaces": "48b23b98b6a4df5d230e",
+    "replacement_reason": "The guarded transcript carries its existing unit so custody decisions use its own scope.",
+    "proof": "The guarded transcript carries its existing unit so custody decisions use its own scope."
   },
   {
     "module": "nora.infra.sql.blob_refs",
@@ -815,9 +980,16 @@
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+      "proof_kind": "blob-custody"
+    },
+    "excuse": "blob-custody"
   },
   {
     "module": "nora.infra.sql.blob_refs",
@@ -826,9 +998,16 @@
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+      "proof_kind": "blob-custody"
+    },
+    "excuse": "blob-custody"
   },
   {
     "module": "nora.infra.sql.blob_refs",
@@ -837,9 +1016,16 @@
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+      "proof_kind": "blob-custody"
+    },
+    "excuse": "blob-custody"
   },
   {
     "module": "nora.infra.sql.blob_refs",
@@ -848,9 +1034,16 @@
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+      "proof_kind": "blob-custody"
+    },
+    "excuse": "blob-custody"
   },
   {
     "module": "nora.infra.sql.blob_refs",
@@ -859,9 +1052,16 @@
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+      "proof_kind": "blob-custody"
+    },
+    "excuse": "blob-custody"
   },
   {
     "module": "nora.infra.sql.blob_refs",
@@ -870,9 +1070,16 @@
     "count": 1,
     "tables": "messages, fetched_pages, social_item via history/reference helpers",
     "purpose": "Blob-retention reference guard across sources and images; content must stay private. **Cross-unit workflow.** Check reference existence independently per authorized unit and combine only the boolean needed for conservative GC. Missing unit evidence keeps bytes held.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only reference existence checks over candidate digests feed the fetched-page and story expiry deletion decisions.",
+      "proof_kind": "blob-custody"
+    },
+    "excuse": "blob-custody"
   },
   {
     "module": "nora.infra.sql.claim_revocation_prepare",
@@ -880,8 +1087,17 @@
     "fingerprint": "b9c37fe00c71fc938ad1",
     "count": 1,
     "approved_rewrite": "claim-family-revocations",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The revocation initializer projects unit and claim ID for keys already hidden or in forget requests.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The revocation initializer projects unit and claim ID for keys already hidden or in forget requests.",
+      "proof_kind": "structural-statement",
+      "owner": "d39e01ee818778b716ea"
+    }
   },
   {
     "module": "nora.infra.sql.claim_revocation_prepare",
@@ -992,9 +1208,17 @@
     "count": 1,
     "tables": "E",
     "purpose": "Outgoing dependents of one base",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Exact unit and base graph identity select only the endpoints of live dependency edges for the graph mutation.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact unit and base graph identity select only the endpoints of live dependency edges for the graph mutation.",
+      "proof_kind": "structural-columns",
+      "owner": "8d9df2fc42f804569c7d"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.cognitive_graph_store",
@@ -1099,7 +1323,15 @@
     "tables": "messages",
     "purpose": "Visible source ancestry for citation IDs, even through legacy note surface",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.event_evidence",
@@ -1514,8 +1746,17 @@
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
     "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
+      "proof_kind": "structural-statement",
+      "owner": "b3bc6db7c3c9c24b4a36"
+    }
   },
   {
     "module": "nora.infra.sql.graph_stimuli",
@@ -1595,8 +1836,16 @@
     "count": 1,
     "tables": "H images, dynamic HISTORY_TABLES",
     "purpose": "Table-wide historical projection by interval",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-restore-copy",
+    "proof": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+      "proof_kind": "trusted-restore-copy"
+    }
   },
   {
     "module": "nora.infra.sql.history",
@@ -1605,8 +1854,16 @@
     "count": 1,
     "tables": "APPEND_ONLY graph sources via raw dynamic SQL",
     "purpose": "All eligible images, uses recorded-time cutoff",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-restore-copy",
+    "proof": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+      "proof_kind": "trusted-restore-copy"
+    }
   },
   {
     "module": "nora.infra.sql.history",
@@ -1614,24 +1871,42 @@
     "fingerprint": "e868e59758541bc1a232",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": [
       "eval-evidence"
     ],
-    "proof": "Sandbox restoration invokes this raw copy path before installing the overlay and exposing the cut."
+    "proof": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+    "excuse": "trusted-restore-copy",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+      "proof_kind": "trusted-restore-copy"
+    }
+  },
+  {
+    "module": "nora.infra.sql.history",
+    "symbol": "message_ids_as_of",
+    "fingerprint": "e5b8b185f174866c6f78",
+    "count": 1,
+    "guard": "excused",
+    "excuse": "operational-metadata",
+    "proof": "The restore parity split projects only native message IDs, with an exact platform and room bound.",
+    "split_from": "e868e59758541bc1a232"
   },
   {
     "module": "nora.infra.sql.item_registration",
     "symbol": "SqlItemRegistration.insert_once",
     "fingerprint": "66afc9660ceb3b24f091",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "<table argument table>",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "proof": "Registration inserts one source row and returns only its id.",
+    "excuse": "operational-metadata",
+    "scanner_proof": "structural-columns"
   },
   {
     "module": "nora.infra.sql.item_registration",
@@ -1647,24 +1922,24 @@
   {
     "module": "nora.infra.sql.item_registration",
     "symbol": "message_graph_cues",
-    "fingerprint": "090a9be0fbbc7979111d",
+    "fingerprint": "1499243042ed70ad5614",
     "count": 1,
     "tables": "messages",
     "purpose": "Checks whether a prior quoted message in the same room was Nora\u2019s; current intake message does not supply this evidence.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "The own-reply cue requires a visible exact parent.",
+    "replaces": "090a9be0fbbc7979111d"
   },
   {
     "module": "nora.infra.sql.item_registration",
     "symbol": "message_graph_cues",
-    "fingerprint": "7541d61b406f856795d2",
+    "fingerprint": "fdc3003ba10611bed530",
     "count": 1,
     "tables": "messages",
     "purpose": "Checks whether a prior quoted message in the same room was Nora\u2019s; current intake message does not supply this evidence.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "The own-reply cue requires a visible exact parent.",
+    "replaces": "7541d61b406f856795d2"
   },
   {
     "module": "nora.infra.sql.item_registration",
@@ -1728,9 +2003,17 @@
     "count": 1,
     "tables": "expired_coverage",
     "purpose": "Window/identity overlap; used by rollups and condition evaluation",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The expiry ledger returns one overlap bit for the requested unit and interval.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The expiry ledger returns one overlap bit for the requested unit and interval.",
+      "proof_kind": "structural-columns",
+      "owner": "8e9d749fde5dd18cb032"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.item_retention",
@@ -1759,13 +2042,19 @@
     "symbol": "SqlMemoryGraph.walk",
     "fingerprint": "1513a403e1d2bd6e4d34",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "Unresolved SQL boundary",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "unguarded",
-    "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "reachable_from": [],
+    "proof": "No production module binds or constructs the legacy memory graph store; only tests build it.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No production module binds or constructs the legacy memory graph store; only tests build it.",
+      "proof_kind": "off-e6-static",
+      "trace": "C real-entry cross-check, 114 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.memory_index",
@@ -1960,11 +2249,15 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore._build_scope",
-    "fingerprint": "3959d30c165b056de524",
+    "fingerprint": "96f1171861daeb59c087",
     "count": 1,
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "replaces": "3959d30c165b056de524",
+    "replacement_reason": "The placement-only witness considers just the requesting unit for legacy fallback and retains a revoked scoped copy as a blocker.",
+    "excuse": "operational-metadata",
+    "proof": "The aggregate alias projects only unit for one build and subject. A revoked scoped copy must still displace the unplaced aggregate."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -1982,8 +2275,17 @@
     "count": 1,
     "tables": "source_health",
     "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit\u2019s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The duplicate poll witness compares source identity, state transition and timestamps only.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The duplicate poll witness compares source identity, state transition and timestamps only.",
+      "proof_kind": "structural-statement",
+      "owner": "4b765579407f1095e1c3"
+    }
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -1998,12 +2300,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.place_by_id",
-    "fingerprint": "1b054f160a1d86c6b5ba",
+    "fingerprint": "7ee2cec29340348867a4",
     "count": 1,
     "tables": "presence_derived_places",
     "purpose": "Exact computed place and owner",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "1b054f160a1d86c6b5ba",
+    "replacement_reason": "An exact place can resolve only inside the room's unit or a uniquely eligible legacy placement."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -2053,12 +2357,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.stays_for_subject_window",
-    "fingerprint": "65fddffc19991e6c3c64",
+    "fingerprint": "e359ddfefeb969959c18",
     "count": 1,
     "tables": "presence_stays, presence_derived_places",
     "purpose": "Recent bounded spans and their parent places",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "65fddffc19991e6c3c64",
+    "replacement_reason": "A stay can carry a joined place only from the same unit and a visible held build."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -2082,12 +2388,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.trips_with_corridors",
-    "fingerprint": "a1e0265d895f258cd977",
+    "fingerprint": "d4cc84c675c3ff5059d0",
     "count": 1,
     "tables": "presence_trips, presence_corridors",
     "purpose": "Portal window and corridor join",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "a1e0265d895f258cd977",
+    "replacement_reason": "A trip can carry a joined corridor only from the same unit and a visible held build."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -2095,8 +2403,17 @@
     "fingerprint": "c7644bff89cec323ef07",
     "count": 1,
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The held overlap returns a boolean and the tools emit only the requesting person and requested boundaries.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The held overlap returns a boolean and the tools emit only the requesting person and requested boundaries.",
+      "proof_kind": "structural-statement",
+      "owner": "7488b688c735f939ed98"
+    }
   },
   {
     "module": "nora.infra.sql.mobility_writes",
@@ -2115,8 +2432,17 @@
     "count": 1,
     "tables": "presence_corridors",
     "purpose": "Selects old registered rows for retirement by output generation",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The write reads a sequence for the exact corridor IDs it retires.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The write reads a sequence for the exact corridor IDs it retires.",
+      "proof_kind": "structural-columns",
+      "owner": "d7d8c2311d5d78bc5ae7"
+    }
   },
   {
     "module": "nora.infra.sql.notes",
@@ -2126,7 +2452,15 @@
     "tables": "messages",
     "purpose": "Citation inputs for old note revision",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.notes",
@@ -2136,7 +2470,15 @@
     "tables": "messages",
     "purpose": "Resolve room from selected legacy evidence ID",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.observation_heads",
@@ -2145,8 +2487,17 @@
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Re-reads the stored observation to attach graph provenance to a distinct object head.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "write-base",
+    "proof": "The newly stored exact observation supplies its scope planes for the head write.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The newly stored exact observation supplies its scope planes for the head write.",
+      "proof_kind": "write-base",
+      "owner": "75cb986f62665bf834db"
+    }
   },
   {
     "module": "nora.infra.sql.observation_heads",
@@ -2155,8 +2506,17 @@
     "count": 1,
     "tables": "platform_object_state",
     "purpose": "Exact PLATFORM_OBJECT_STATE (source scope, unit, source kind, object ref) current row under UPDATE is the base for updating the same head, also on first-insert retry. Related observation read is separate.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "write-lock",
+    "proof": "Exact scoped object head locked and read as the base of its own update, including insert-race retry.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact scoped object head locked and read as the base of its own update, including insert-race retry.",
+      "proof_kind": "write-lock",
+      "owner": "2963875cf39e5cf2b0f3"
+    }
   },
   {
     "module": "nora.infra.sql.observation_heads",
@@ -2165,8 +2525,17 @@
     "count": 1,
     "tables": "platform_object_state",
     "purpose": "Discovers former live placements by room across units, then retires selected heads. **Cross-unit workflow.** Route former placements from the trusted room placement roster, seek heads within each former unit, and retire the exact rows under lock.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "write-lock",
+    "proof": "The prior live unit placements for this locked room are selected under lock and retired in the write.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The prior live unit placements for this locked room are selected under lock and retired in the write.",
+      "proof_kind": "write-lock",
+      "owner": "5b0ada533dc0f6c6b2d8"
+    }
   },
   {
     "module": "nora.infra.sql.observation_heads",
@@ -2185,8 +2554,15 @@
     "fingerprint": "112f697138059154831a",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "The fused reaction read guards its typed observations, legacy deltas and linked message sources before folding.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The fused reaction read guards its typed observations, legacy deltas and linked message sources before folding.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2204,8 +2580,15 @@
     "count": 1,
     "tables": "platform_observation, platform_object_state via helper statements",
     "purpose": "Source-fold proof at requested time and coverage scope",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "The fused reaction read guards its typed observations, legacy deltas and linked message sources before folding.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The fused reaction read guards its typed observations, legacy deltas and linked message sources before folding.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2291,9 +2674,17 @@
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Uses stored messages/edits to resolve one native target; registered rows can match.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Touch intake resolves one native message ID from placement and platform handle fields.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Touch intake resolves one native message ID from placement and platform handle fields.",
+      "proof_kind": "structural-columns",
+      "owner": "3bacb5d4c095c32a7e11"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2302,9 +2693,17 @@
     "count": 1,
     "tables": "messages, message_edit",
     "purpose": "Uses stored messages/edits to resolve one native target; registered rows can match.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Touch intake tests a supplied revision timestamp against its exact native parent key.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Touch intake tests a supplied revision timestamp against its exact native parent key.",
+      "proof_kind": "structural-columns",
+      "owner": "3bacb5d4c095c32a7e11"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2340,8 +2739,17 @@
     "count": 1,
     "tables": "message_reaction, platform_observation",
     "purpose": "Reaction history anchored to visible targets and cut",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The typed reaction union contributes only a count of matching exact recording anchors.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The typed reaction union contributes only a count of matching exact recording anchors.",
+      "proof_kind": "structural-statement",
+      "owner": "58b8d24e6d78e9d2d361"
+    }
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2359,8 +2767,17 @@
     "count": 1,
     "tables": "message_reaction, platform_observation",
     "purpose": "Reaction history anchored to visible targets and cut",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The exact as-of recording clock constrains visible legacy reactions without returning the anchor row.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact as-of recording clock constrains visible legacy reactions without returning the anchor row.",
+      "proof_kind": "structural-statement",
+      "owner": "58b8d24e6d78e9d2d361"
+    }
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2433,8 +2850,17 @@
     "count": 1,
     "tables": "message_reaction, platform_observation",
     "purpose": "Reaction history anchored to visible targets and cut",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The exact observation ID and scope supply only its as-of recording timestamp.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact observation ID and scope supply only its as-of recording timestamp.",
+      "proof_kind": "structural-columns",
+      "owner": "58b8d24e6d78e9d2d361"
+    }
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2479,9 +2905,17 @@
     "count": 1,
     "tables": "platform_observation, messages, message_edit via _resolve_target_row",
     "purpose": "Checks retained observations and distinct target sources before linking, including placed observations.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "A newly arrived native target checks only which exact account and object keys still need linking.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "A newly arrived native target checks only which exact account and object keys still need linking.",
+      "proof_kind": "structural-columns",
+      "owner": "e094dd0a26b6e871879b"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.observations",
@@ -2490,20 +2924,17 @@
     "count": 1,
     "tables": "platform_observation, messages, message_edit via _resolve_target_row",
     "purpose": "Checks retained observations and distinct target sources before linking, including placed observations.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
-  },
-  {
-    "module": "nora.infra.sql.participation_state",
-    "symbol": "SqlParticipationStateStore.read_cursors",
-    "fingerprint": "3259ce6bc33f858ffe4c",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Room participation cursor uses recorded messages and own sends",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The relink decision receives only a pending bit for the exact observed target.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The relink decision receives only a pending bit for the exact observed target.",
+      "proof_kind": "structural-columns",
+      "owner": "e094dd0a26b6e871879b"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.participation_state",
@@ -2512,9 +2943,26 @@
     "count": 1,
     "tables": "messages",
     "purpose": "Room participation cursor uses recorded messages and own sends",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "Every message anchor entering participation passes shared current visibility.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Every message anchor entering participation passes shared current visibility.",
+      "proof_kind": "shared-visibility"
+    }
+  },
+  {
+    "module": "nora.infra.sql.participation_state",
+    "symbol": "SqlParticipationStateStore.read_cursors",
+    "fingerprint": "765f71d067c82c8d1765",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Room participation cursor uses recorded messages and own sends",
+    "guard": "guarded",
+    "proof": "A revoked inbound message cannot anchor participation.",
+    "replaces": "3259ce6bc33f858ffe4c"
   },
   {
     "module": "nora.infra.sql.presence",
@@ -2543,8 +2991,17 @@
     "tables": "presence_places",
     "purpose": "Tagged places by circles, tool/services/compute boundary. **Cross-unit workflow.** Convert authorized circles to unit-scoped source requests. A multi-circle job iterates units and keeps outputs keyed by unit.",
     "approved_rewrite": "saved-place-unit-revocations",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "A placed copy still blocks legacy fallback when revoked. Only unit, circle and native place key are compared.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "A placed copy still blocks legacy fallback when revoked. Only unit, circle and native place key are compared.",
+      "proof_kind": "structural-statement",
+      "owner": "d9f4c029ddb47cf06fad"
+    }
   },
   {
     "module": "nora.infra.sql.presence",
@@ -2575,8 +3032,15 @@
     "tables": "source_health",
     "purpose": "Max event/recorded time by unit, scope, source and health state; historical growth",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.projection_time",
@@ -2586,8 +3050,15 @@
     "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.projection_time",
@@ -2597,8 +3068,15 @@
     "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.projection_time",
@@ -2608,8 +3086,15 @@
     "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.projection_time",
@@ -2619,8 +3104,15 @@
     "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.projection_time",
@@ -2630,8 +3122,15 @@
     "tables": "source_health plus unregistered presence_fixes",
     "purpose": "Fold registered health maximum separately from raw location fix maximum",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.record_query",
@@ -2809,9 +3308,25 @@
     "count": 1,
     "tables": "H (includes G)",
     "purpose": "Counts historical images by table; catalog-wide report",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The history scan returns only per-table physical row and byte totals to two operator gauges.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The history scan returns only per-table physical row and byte totals to two operator gauges.",
+      "proof_kind": "physical-size-aggregate",
+      "consumer": {
+        "module": "nora.app.revisions",
+        "symbol": "RevisionRecorder.measure_history",
+        "fingerprint": "41603d309600fbb26529",
+        "gauges": [
+          "nora_row_history_rows",
+          "nora_row_history_bytes"
+        ]
+      }
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.rollup_read",
@@ -2880,8 +3395,17 @@
     "count": 1,
     "tables": "expired_coverage and entity pointer via helpers",
     "purpose": "An overlapping expiry suppresses false absence",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "An overlap boolean keeps a write from synthesizing absence across an expiry in the named scope.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "An overlap boolean keeps a write from synthesizing absence across an expiry in the named scope.",
+      "proof_kind": "structural-statement",
+      "owner": "5d94192bd49f5971f5bc"
+    }
   },
   {
     "module": "nora.infra.sql.rollups",
@@ -2974,12 +3498,15 @@
   {
     "module": "nora.infra.sql.rollups",
     "symbol": "SqlRollupStore.stay_spans",
-    "fingerprint": "2dd0ec405a118c667b2f",
+    "fingerprint": "70491fd8ffeb98550304",
     "count": 1,
     "tables": "presence_stays, presence_derived_places",
     "purpose": "Person/time/build cohort. **Cross-unit workflow.** Scope registered stay and place outputs to their input placement unit; whole-build coordinator iterates eligible units.",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "2dd0ec405a118c667b2f",
+    "proof": "The unused raw place key only constrains the guarded derived-place join.",
+    "replacement_reason": "The unused raw place key only constrains the guarded derived-place join."
   },
   {
     "module": "nora.infra.sql.search_short_vector_prepare",
@@ -3007,11 +3534,18 @@
     "count": 1,
     "tables": "H of G and non-graph tables",
     "purpose": "All source images through cut; preservation needs trusted copier semantics",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": [
       "eval-evidence"
     ],
-    "proof": "Sandbox restoration invokes this raw copy path before installing the overlay and exposing the cut."
+    "proof": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+    "excuse": "trusted-restore-copy",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Full images flow only to private restore writes; report counts and reacquire the overlay before exposing the cut.",
+      "proof_kind": "trusted-restore-copy"
+    }
   },
   {
     "module": "nora.infra.sql.snapshot_at",
@@ -3030,9 +3564,17 @@
     "count": 1,
     "tables": "dynamic copied G and H, plus non-graph tables",
     "purpose": "Restore target emptiness scans tables of existing rows the job does not write if found.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The restore write checks the enumerated target tables for emptiness. The approved copier is its sole caller.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The restore write checks the enumerated target tables for emptiness. The approved copier is its sole caller.",
+      "proof_kind": "structural-statement",
+      "owner": "e8b7e3055090459c9345"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.snapshot_at",
@@ -3052,9 +3594,17 @@
     "count": 1,
     "tables": "H of G and other tables; APPEND_ONLY",
     "purpose": "Dynamic schema-sized counts by cut",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The restore planner counts live versions at its requested cut from the history lifecycle envelope.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The restore planner counts live versions at its requested cut from the history lifecycle envelope.",
+      "proof_kind": "structural-columns",
+      "owner": "3c0d6426c3d7b3e9aab6"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.snapshot_at",
@@ -3064,8 +3614,15 @@
     "tables": "H of G and other tables; APPEND_ONLY",
     "purpose": "Dynamic schema-sized counts by cut",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "proof": "Only the operator snapshot command reads the append-only plan counts.",
+    "reachable_from": [],
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "Only the operator snapshot command reads the append-only plan counts.",
+      "proof_kind": "off-e6-static",
+      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.snapshot_at",
@@ -3083,26 +3640,40 @@
     "symbol": "seed",
     "fingerprint": "db89bb79a4db1da9f0bc",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "Unresolved SQL boundary",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "proof": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
+      "proof_kind": "write-base",
+      "owner": "a0b30e8811c60ded6c93"
+    },
+    "excuse": "write-base"
   },
   {
     "module": "nora.infra.sql.snapshot_at",
     "symbol": "seed",
     "fingerprint": "df74ea054ba4b3ebdd16",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "Unresolved SQL boundary",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "proof": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
+      "proof_kind": "write-base",
+      "owner": "a0b30e8811c60ded6c93"
+    },
+    "excuse": "write-base"
   },
   {
     "module": "nora.infra.sql.social_item_writes",
@@ -3111,8 +3682,17 @@
     "count": 1,
     "tables": "social_item",
     "purpose": "Existing item read supplies unit/person placements for different state rows. **Cross-unit workflow.** Route native items through the authorized placement set and append each new state row in its parent unit.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "Exact network and item key resolve only source unit and person for the derived state write.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact network and item key resolve only source unit and person for the derived state write.",
+      "proof_kind": "structural-statement",
+      "owner": "d2883943d11cae133b06"
+    }
   },
   {
     "module": "nora.infra.sql.social_item_writes",
@@ -3121,8 +3701,17 @@
     "count": 1,
     "tables": "social_item, social_item_count via latest_counts",
     "purpose": "Reads placements and prior counters to append count rows. **Cross-unit workflow.** Resolve each parent placement and last counts inside its unit, then append units independently.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The exact native social item key resolves only unit and person for recording counts.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact native social item key resolves only unit and person for recording counts.",
+      "proof_kind": "structural-columns",
+      "owner": "c97e7e859c7b24cac27e"
+    }
   },
   {
     "module": "nora.infra.sql.social_item_writes",
@@ -3158,9 +3747,17 @@
     "fingerprint": "360087962650e18624e5",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Social duplicate admission compares native object keys and recording order before the separate visible payload read.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Social duplicate admission compares native object keys and recording order before the separate visible payload read.",
+      "proof_kind": "structural-columns",
+      "owner": "c4e802fb9f72a446b20c"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.social_stream",
@@ -3168,9 +3765,17 @@
     "fingerprint": "98382060a619131b8768",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Social duplicate admission checks source lifecycle state by exact object key.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Social duplicate admission checks source lifecycle state by exact object key.",
+      "proof_kind": "structural-columns",
+      "owner": "c4e802fb9f72a446b20c"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.social_stream",
@@ -3263,21 +3868,27 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "821a5d4e592fbc127e38",
+    "fingerprint": "0e272891ef0396f84ca7",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "821a5d4e592fbc127e38",
+    "replacement_reason": "The guarded social item carries its native unit for its media reading.",
+    "proof": "The guarded social item carries its native unit for its media reading."
   },
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "82e2678c3982b58d513c",
+    "fingerprint": "4864a3006fc507216b42",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
     "approved_rewrite": "social-source-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "82e2678c3982b58d513c",
+    "replacement_reason": "The social media join tests the shared visibility predicate for each requested unit and digest.",
+    "proof": "The social media join tests the shared visibility predicate for each requested unit and digest."
   },
   {
     "module": "nora.infra.sql.social_stream",
@@ -3528,12 +4139,16 @@
   {
     "module": "nora.infra.sql.source_health",
     "symbol": "SqlSourceHealthLog.transitions",
-    "fingerprint": "5e57d49137b24ef1ea0b",
+    "fingerprint": "1889ab9a0b520dc8e7b5",
     "count": 1,
     "tables": "source_health",
     "purpose": "Per source interval or recent health transitions. **Cross-unit workflow.** Evaluate each authorized unit\u2019s source interval separately. Operational collector deduplication works on approved source-event keys outside the read context.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "replaces": "5e57d49137b24ef1ea0b",
+    "replacement_reason": "The login restore projects only state, timestamp, the fixed session markers and numeric backoff.",
+    "proof": "The login restore projects only state, timestamp, the fixed session markers and numeric backoff.",
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.infra.sql.standing",
@@ -3543,7 +4158,15 @@
     "tables": "messages",
     "purpose": "Legacy standing evidence resolves graph-capable source rows",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "The only runtime store binding calls read_as_of. The legacy write helper is absent from the real E6 entry trace.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The only runtime store binding calls read_as_of. The legacy write helper is absent from the real E6 entry trace.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.standing_ledger",
@@ -3561,8 +4184,15 @@
     "tables": "messages",
     "purpose": "Legacy agenda evidence resolves source rows",
     "guard": "unguarded",
-    "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "reachable_from": [],
+    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.standing_ledger",
@@ -3572,8 +4202,15 @@
     "tables": "messages",
     "purpose": "Legacy agenda evidence resolves source rows",
     "guard": "unguarded",
-    "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "reachable_from": [],
+    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.standing_ledger",
@@ -3583,8 +4220,15 @@
     "tables": "messages",
     "purpose": "Legacy agenda evidence resolves source rows",
     "guard": "unguarded",
-    "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "reachable_from": [],
+    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.infra.sql.tool_call_log",
@@ -3594,18 +4238,29 @@
     "tables": "tool_call_log",
     "purpose": "Scope recent tool evidence with limit",
     "guard": "unguarded",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "No runtime call can bind the required since keyword on the tool-call log reader. The real E6 entry trace has no hits.",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "No runtime call can bind the required since keyword on the tool-call log reader. The real E6 entry trace has no hits.",
+      "proof_kind": "off-e6-static",
+      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
+    }
   },
   {
     "module": "nora.memory.adapters.act_store",
     "symbol": "SqlActStore._find",
-    "fingerprint": "3795c83b9883b896ff69",
+    "fingerprint": "39b6b014eac3c33c63df",
     "count": 1,
     "tables": "nora_act",
     "purpose": "Latest by executor/key or destination; duplicate check. **Cross-unit workflow.** Prefer trusted act/executor ownership unit. Where the caller legitimately coordinates units, seek the native key independently in each authorized unit and refuse ambiguous ownership.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "The exact act key projects only control identity, authority and destination for callback arbitration.",
+    "replaces": "3795c83b9883b896ff69",
+    "replacement_reason": "The exact act key projects only control identity, authority and destination for callback arbitration.",
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.act_store",
@@ -3701,24 +4356,31 @@
   {
     "module": "nora.memory.adapters.admission_rows",
     "symbol": "SqlAdmissionRows._batch",
-    "fingerprint": "8d1148b657040dc4f7c3",
-    "count": 1,
-    "tables": "R and dynamic G via _select",
-    "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "unguarded",
-    "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
-  },
-  {
-    "module": "nora.memory.adapters.admission_rows",
-    "symbol": "SqlAdmissionRows._batch",
     "fingerprint": "9dcd88b2563888559ab6",
     "count": 1,
     "tables": "R and dynamic G via _select",
     "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_graph_debrief.py::test_debrief_opens_a_finding_child_with_a_serves_edge."
+    "proof": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
+      "proof_kind": "shared-visibility"
+    }
+  },
+  {
+    "module": "nora.memory.adapters.admission_rows",
+    "symbol": "SqlAdmissionRows._batch",
+    "fingerprint": "f485fa17eac43e96ed1e",
+    "count": 1,
+    "tables": "R and dynamic G via _select",
+    "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "E6 port dispatch could not be ruled out by the source audit.",
+    "replaces": "8d1148b657040dc4f7c3"
   },
   {
     "module": "nora.memory.adapters.admission_rows",
@@ -3727,9 +4389,17 @@
     "count": 1,
     "tables": "E and endpoint G",
     "purpose": "Bounded by proposals plus dependency degree",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "In the admitted unit, exact source IDs resolve draws-on and rests-on graph linkage only.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "In the admitted unit, exact source IDs resolve draws-on and rests-on graph linkage only.",
+      "proof_kind": "structural-columns",
+      "owner": "072e37e435d78dca4d53"
+    }
   },
   {
     "module": "nora.memory.adapters.admission_rows",
@@ -3738,9 +4408,15 @@
     "count": 1,
     "tables": "Dynamic G, messages, graph_stimulus",
     "purpose": "Source-specific projection and witness information",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.admission_rows",
@@ -3749,9 +4425,15 @@
     "count": 1,
     "tables": "Dynamic G, messages, graph_stimulus",
     "purpose": "Source-specific projection and witness information",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.admission_store",
@@ -3771,20 +4453,29 @@
     "count": 1,
     "tables": "entity and derived source pointers",
     "purpose": "Pointer fan-out follows selected admitted row",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "The computed about-link reads only identity pointer keys and governance planes for the admitted source unit.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The computed about-link reads only identity pointer keys and governance planes for the admitted source unit.",
+      "proof_kind": "structural-statement",
+      "owner": "223892fe434f2366b3fe"
+    }
   },
   {
     "module": "nora.memory.adapters.admission_store",
     "symbol": "_lesson_inventory",
-    "fingerprint": "a6834e469c3aba9076eb",
+    "fingerprint": "fa52d8593194094ce2b6",
     "count": 1,
     "tables": "claim",
     "purpose": "All current lesson heads for law at admission",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "a6834e469c3aba9076eb"
   },
   {
     "module": "nora.memory.adapters.claim_support",
@@ -3830,9 +4521,17 @@
     "count": 1,
     "tables": "expired_coverage plus aggregate identity/window",
     "purpose": "Privacy/expiry evidence gap by relevant input range",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "An exact scope and interval produce only a coverage-gap bit used to refuse a negative conclusion.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "An exact scope and interval produce only a coverage-gap bit used to refuse a negative conclusion.",
+      "proof_kind": "structural-columns",
+      "owner": "f96df52c4a85373c5caf"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -3861,9 +4560,17 @@
     "count": 1,
     "tables": "messages, graph_stimulus, expired_coverage",
     "purpose": "Earliest matching message, expiry gap differs from negative",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Exact unit, intention and occurrence identity check whether the stimulus has already been published.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact unit, intention and occurrence identity check whether the stimulus has already been published.",
+      "proof_kind": "structural-columns",
+      "owner": "0ecb8e58bb1417689d18"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -3872,9 +4579,17 @@
     "count": 1,
     "tables": "messages, graph_stimulus, expired_coverage",
     "purpose": "Earliest matching message, expiry gap differs from negative",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The identity event condition receives only the exact unit and identity's expiry-gap bit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The identity event condition receives only the exact unit and identity's expiry-gap bit.",
+      "proof_kind": "structural-columns",
+      "owner": "0ecb8e58bb1417689d18"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -3883,9 +4598,17 @@
     "count": 1,
     "tables": "H of selected aggregate/source",
     "purpose": "Recorded change time by version key; missing time unknown",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The matcher reads the current revision's recording clock by exact version key without selecting the history image.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The matcher reads the current revision's recording clock by exact version key without selecting the history image.",
+      "proof_kind": "structural-columns",
+      "owner": "cd1013ac5cb74aa535b9"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -3894,9 +4617,17 @@
     "count": 1,
     "tables": "graph_stimulus",
     "purpose": "Scheduled/consumed occurrences by series",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The matcher counts published and closed occurrences keyed by the exact series, without returning a stimulus or claim timestamp.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The matcher counts published and closed occurrences keyed by the exact series, without returning a stimulus or claim timestamp.",
+      "proof_kind": "structural-columns",
+      "owner": "5714fc4d9da89b963607"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -3933,24 +4664,24 @@
   {
     "module": "nora.memory.adapters.condition_sources",
     "symbol": "ConditionSources.aggregate_sources",
-    "fingerprint": "40262c6fc1f3db82e0cd",
+    "fingerprint": "ceb34c78bb9e62cd8602",
     "count": 1,
     "tables": "presence_derived_places, social_item and aggregated source witnesses",
     "purpose": "Selected plan's underlying presence/social scopes; preserve unavailable",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "Resolves networks of currently visible social sources only.",
+    "replaces": "feaf1fb4b1db7f902bff"
   },
   {
     "module": "nora.memory.adapters.condition_sources",
     "symbol": "ConditionSources.aggregate_sources",
-    "fingerprint": "feaf1fb4b1db7f902bff",
+    "fingerprint": "f9ff3a446cbec1b47824",
     "count": 1,
     "tables": "presence_derived_places, social_item and aggregated source witnesses",
     "purpose": "Selected plan's underlying presence/social scopes; preserve unavailable",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "Resolves only a currently visible place of the acquired unit and build.",
+    "replaces": "40262c6fc1f3db82e0cd"
   },
   {
     "module": "nora.memory.adapters.condition_sources",
@@ -3969,9 +4700,17 @@
     "count": 1,
     "tables": "intention, E",
     "purpose": "Confirms recorded proposal IDs and closure evidence",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Commit confirmation checks caller-supplied intention IDs for the exact unit and owning debrief pass.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Commit confirmation checks caller-supplied intention IDs for the exact unit and owning debrief pass.",
+      "proof_kind": "structural-columns",
+      "owner": "07075fa8a56038a60b8d"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -3980,9 +4719,17 @@
     "count": 1,
     "tables": "intention, E",
     "purpose": "Confirms recorded proposal IDs and closure evidence",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Commit confirmation reads only exact closed-by edge endpoints for the expected pairs.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Commit confirmation reads only exact closed-by edge endpoints for the expected pairs.",
+      "proof_kind": "structural-columns",
+      "owner": "07075fa8a56038a60b8d"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -3990,9 +4737,17 @@
     "fingerprint": "a5f3b153602f8bfd0555",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The matched pending debrief projects the fixed obligation fields: scope, retry lifecycle and previously recorded graph references.",
+      "proof_kind": "structural-statement",
+      "owner": "7441c430a29d341cd600"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -4000,9 +4755,17 @@
     "fingerprint": "c3b2862696a9cd3fd427",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The exact unit and pass resolve only fixed obligation fields for the allowed retry state.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact unit and pass resolve only fixed obligation fields for the allowed retry state.",
+      "proof_kind": "structural-statement",
+      "owner": "f1488229550f9fb75f08"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -4020,9 +4783,17 @@
     "fingerprint": "797c7384d4a412f9ed9f",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Debrief readiness tests the exact owning wake's closed lifecycle flag.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Debrief readiness tests the exact owning wake's closed lifecycle flag.",
+      "proof_kind": "structural-columns",
+      "owner": "21d3ce1227e634a5e1b8"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -4030,9 +4801,17 @@
     "fingerprint": "81144e7b6b12b1e33b57",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The readiness witness returns a constant for the exact closed owning wake.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The readiness witness returns a constant for the exact closed owning wake.",
+      "proof_kind": "structural-columns",
+      "owner": "21d3ce1227e634a5e1b8"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -4040,9 +4819,17 @@
     "fingerprint": "9541a869d0dc601ca623",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "A scoped retry write finds the oldest eligible opaque pass identity and locks that obligation.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "A scoped retry write finds the oldest eligible opaque pass identity and locks that obligation.",
+      "proof_kind": "structural-columns",
+      "owner": "21d3ce1227e634a5e1b8"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -4050,17 +4837,28 @@
     "fingerprint": "079511f76b746022b3eb",
     "count": 1,
     "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Exact scoped endpoint keys and times are used only inside the range predicate. All projected message fields come from the guarded lateral reader.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Exact scoped endpoint keys and times are used only inside the range predicate. All projected message fields come from the guarded lateral reader.",
+      "proof_kind": "structural-statement",
+      "owner": "6a1281d18d310b845686"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.debrief_store",
     "symbol": "_room_transcript",
-    "fingerprint": "7166dcfc7f89a6774f88",
+    "fingerprint": "184e4f82d27a4555e4d5",
     "count": 1,
     "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "7166dcfc7f89a6774f88",
+    "replacement_reason": "The fused transcript includes scoped digest revocations in the existing floor statement.",
+    "proof": "The fused transcript includes scoped digest revocations in the existing floor statement."
   },
   {
     "module": "nora.memory.adapters.debrief_store",
@@ -4068,9 +4866,17 @@
     "fingerprint": "74d46275f8f8320ee807",
     "count": 1,
     "approved_rewrite": "debrief-transcript-fusion",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The previous settlement clock of the exact unit and room bounds the subsequent visible transcript read.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The previous settlement clock of the exact unit and room bounds the subsequent visible transcript read.",
+      "proof_kind": "structural-columns",
+      "owner": "6a1281d18d310b845686"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4101,9 +4907,17 @@
     "tables": "nora_act, nora_act_outcome, intention",
     "purpose": "Prior sends by authority/executor; unit-scale without semantic key path",
     "approved_rewrite": "delivery-arbitration-revocations",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Delivery arbitration combines authority identity, mechanical destination and outcome verdict/lifecycle with the revocation bit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Delivery arbitration combines authority identity, mechanical destination and outcome verdict/lifecycle with the revocation bit.",
+      "proof_kind": "structural-columns",
+      "owner": "1b7a0af83ac4630bc53d"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4112,9 +4926,17 @@
     "count": 1,
     "tables": "nora_act, nora_act_outcome, intention",
     "purpose": "Prior sends by authority/executor; unit-scale without semantic key path",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The lateral prior-outcome read selects only verdict and assertion lifecycle by exact act and unit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The lateral prior-outcome read selects only verdict and assertion lifecycle by exact act and unit.",
+      "proof_kind": "structural-columns",
+      "owner": "1b7a0af83ac4630bc53d"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4123,9 +4945,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Delivery arbitration produces only the current structural head, edge kind and lifecycle for each exact authority.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Delivery arbitration produces only the current structural head, edge kind and lifecycle for each exact authority.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4134,9 +4964,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The recursive walk advances using only the current edge and next structural identity.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The recursive walk advances using only the current edge and next structural identity.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4145,9 +4983,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The recursive walk seeds only live placement edges for the named authority set.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The recursive walk seeds only live placement edges for the named authority set.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4156,9 +5002,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The recursive walk starts from an exact edge and target identity.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The recursive walk starts from an exact edge and target identity.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4167,9 +5021,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The walk reads entity replacement identities in the exact unit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The walk reads entity replacement identities in the exact unit.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4178,9 +5040,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The walk reads live merged-into edge endpoints in the exact unit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The walk reads live merged-into edge endpoints in the exact unit.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4189,9 +5059,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The recursive walk selects one unique structural head per exact edge.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The recursive walk selects one unique structural head per exact edge.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4200,9 +5078,17 @@
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Current successor chain from referenced intentions",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The walk reads intention replacement identities in the exact unit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The walk reads intention replacement identities in the exact unit.",
+      "proof_kind": "structural-columns",
+      "owner": "149d7461e0ccebc89d36"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4211,9 +5097,17 @@
     "count": 1,
     "tables": "entity, E through typed/helper SQL",
     "purpose": "Resolve identities and merges across requested authority anchors",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The authority batch resolves synthetic identity links, pointer kind and graph assertion lifecycle.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The authority batch resolves synthetic identity links, pointer kind and graph assertion lifecycle.",
+      "proof_kind": "structural-columns",
+      "owner": "553e5ef909b1d502af9e"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4222,9 +5116,17 @@
     "count": 1,
     "tables": "intention",
     "purpose": "Load exact prior authority, including structural tombstones",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The named authority key resolves only recipient identity and assertion lifecycle for arbitration.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The named authority key resolves only recipient identity and assertion lifecycle for arbitration.",
+      "proof_kind": "structural-columns",
+      "owner": "de553bb238b0eda17844"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4233,9 +5135,17 @@
     "count": 1,
     "tables": "nora_act, graph_stimulus_claim",
     "purpose": "Same occurrence vs another recurring send",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The delivery gate uses a same-unit claim lifecycle and exact occurrence comparison; the SQL result is a bit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The delivery gate uses a same-unit claim lifecycle and exact occurrence comparison; the SQL result is a bit.",
+      "proof_kind": "structural-columns",
+      "owner": "bbaad9be6c3759ca8c9f"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4255,9 +5165,17 @@
     "count": 1,
     "tables": "intention",
     "purpose": "Backward replaces; bounded hop budget",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The recursive walk starts from the exact intention and its predecessor identity.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The recursive walk starts from the exact intention and its predecessor identity.",
+      "proof_kind": "structural-columns",
+      "owner": "6bd53494901545868baa"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.delivery_arbitration",
@@ -4287,31 +5205,41 @@
     "count": 1,
     "tables": "graph_stimulus",
     "purpose": "Published counts per intention/series",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Scheduling counts published occurrences of the exact unit and intention.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Scheduling counts published occurrences of the exact unit and intention.",
+      "proof_kind": "structural-columns",
+      "owner": "afbea4c0a0b1fe308e4d"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._expiries",
-    "fingerprint": "552818a8c7ab003b37dd",
+    "fingerprint": "3ea983eafb58f4c5612d",
     "count": 1,
     "tables": "claim, graph_stimulus",
     "purpose": "Due claim range and anti-join before publish. **Cross-unit workflow.** For each configured unit, check its own unpublished expiries and write their occurrences.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "552818a8c7ab003b37dd"
   },
   {
     "module": "nora.memory.adapters.graph_clock",
     "symbol": "SqlDueSchedules._intentions",
-    "fingerprint": "11fdfc40bf32c6755d77",
+    "fingerprint": "649956a16be861f7fd5d",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit\u2019s occurrences.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "11fdfc40bf32c6755d77"
   },
   {
     "module": "nora.memory.adapters.graph_clock",
@@ -4320,9 +5248,41 @@
     "count": 1,
     "tables": "graph_stimulus, claim",
     "purpose": "Per claim expiry anti-join by occurrence",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Expiry scheduling checks whether this exact unit and claim already has an expiry publication.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Expiry scheduling checks whether this exact unit and claim already has an expiry publication.",
+      "proof_kind": "structural-columns",
+      "owner": "312fa1b890e309aa31e2"
+    },
+    "excuse": "operational-metadata"
+  },
+  {
+    "module": "nora.memory.adapters.graph_clock",
+    "symbol": "next_clock_publication",
+    "fingerprint": "0444ed143998256c3a5c",
+    "count": 1,
+    "tables": "claim, intention, graph_stimulus",
+    "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_a_wait_that_never_settles_is_an_error.",
+    "replaces": "c5749f8b5a53bc607f76"
+  },
+  {
+    "module": "nora.memory.adapters.graph_clock",
+    "symbol": "next_clock_publication",
+    "fingerprint": "57d48a4023963779e645",
+    "count": 1,
+    "tables": "claim, intention, graph_stimulus",
+    "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
+    "guard": "guarded",
+    "proof": "Returns the minimum unpublished expiry time to advance the semantic clock.",
+    "replaces": "dfc9d9c252dccc58b8b0",
+    "replacement_reason": "The earliest pending claim expiry excludes revoked claims before advancing the trial."
   },
   {
     "module": "nora.memory.adapters.graph_clock",
@@ -4331,31 +5291,17 @@
     "count": 1,
     "tables": "claim, intention, graph_stimulus",
     "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
-  },
-  {
-    "module": "nora.memory.adapters.graph_clock",
-    "symbol": "next_clock_publication",
-    "fingerprint": "c5749f8b5a53bc607f76",
-    "count": 1,
-    "tables": "claim, intention, graph_stimulus",
-    "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
-    "guard": "unguarded",
+    "guard": "excused",
+    "proof": "The scheduler reads publication keys and occurrence identities for the named unit.",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_a_wait_that_never_settles_is_an_error."
-  },
-  {
-    "module": "nora.memory.adapters.graph_clock",
-    "symbol": "next_clock_publication",
-    "fingerprint": "dfc9d9c252dccc58b8b0",
-    "count": 1,
-    "tables": "claim, intention, graph_stimulus",
-    "purpose": "Minimum expiry plus unit occurrences and upcoming recurring heads",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The scheduler reads publication keys and occurrence identities for the named unit.",
+      "proof_kind": "structural-columns",
+      "owner": "d1829cd8613313f9de5a"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.graph_search",
@@ -4364,48 +5310,73 @@
     "count": 1,
     "tables": "SEARCHABLE_SOURCES via raw projection",
     "purpose": "Full projected unit for sandbox digest",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster."
+    "proof": "The shared SQL projector nulls text for revoked sources before the projection can emit a row.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The shared SQL projector nulls text for revoked sources before the projection can emit a row.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.graph_search",
     "symbol": "projected_graph_search_rows",
     "fingerprint": "f4268ff104f0cdc71c65",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "Unresolved SQL boundary",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "proof": "The projection text is the statement whose execution the pinned search projection composition proves guarded.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The projection text is the statement whose execution the pinned search projection composition proves guarded.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.graph_search",
     "symbol": "rebuild_graph_search",
     "fingerprint": "203ae58c8435af79c735",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "Unresolved SQL boundary",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "proof": "The search rebuild passes unit keys to the refresh, which deletes revoked search text; the statement returns nothing.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The search rebuild passes unit keys to the refresh, which deletes revoked search text; the statement returns nothing.",
+      "proof_kind": "write-base",
+      "owner": "251928bc1ca4b2df99da"
+    },
+    "excuse": "write-base"
   },
   {
     "module": "nora.memory.adapters.graph_search",
     "symbol": "rebuild_graph_search",
     "fingerprint": "9d6b8095e2307e3346a3",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "dynamic",
     "tables": "Unresolved SQL boundary",
     "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Conservatively reachable until the SQL and call boundary are proved."
+    "proof": "The search rebuild passes unit keys to the refresh, which deletes revoked search text; the statement returns nothing.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The search rebuild passes unit keys to the refresh, which deletes revoked search text; the statement returns nothing.",
+      "proof_kind": "write-base",
+      "owner": "251928bc1ca4b2df99da"
+    },
+    "excuse": "write-base"
   },
   {
     "module": "nora.memory.adapters.graph_search",
@@ -4447,9 +5418,17 @@
     "count": 1,
     "tables": "intention",
     "purpose": "Bulk lineage by requested intention IDs; preserve historic bases",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The exact intention lineage projects successor/predecessor identity and assertion lifecycle.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact intention lineage projects successor/predecessor identity and assertion lifecycle.",
+      "proof_kind": "structural-columns",
+      "owner": "56b64878a796937613e6"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.intention_verdicts",
@@ -4697,9 +5676,17 @@
     "count": 1,
     "tables": "claim",
     "purpose": "Exact target identifies requester eligibility; disclose structure only as allowed",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "proof": "The exact unit and claim key resolve subject authorization for the forget write.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact unit and claim key resolve subject authorization for the forget write.",
+      "proof_kind": "structural-columns",
+      "owner": "a6926dc115b4f6e2af3a"
+    }
   },
   {
     "module": "nora.memory.adapters.memory_intake",
@@ -4728,9 +5715,17 @@
     "count": 1,
     "tables": "graph_stimulus, intention, graph_stimulus_claim",
     "purpose": "Due-stimulus and intention reads feed claim ownership. Only the exact prior claim clock keyed by occurrence and claimant is an upsert base check.",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Claim arbitration reads the prior claim clock by exact unit, occurrence, intention and claimant.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Claim arbitration reads the prior claim clock by exact unit, occurrence, intention and claimant.",
+      "proof_kind": "structural-columns",
+      "owner": "f075a432e9ed387a9e3c"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -4780,9 +5775,17 @@
     "count": 1,
     "tables": "nora_pass_output",
     "purpose": "Pass-keyed persisted reply check, also in settle update",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Wake settlement reads the verdict of the exact owning act's latest outcome.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Wake settlement reads the verdict of the exact owning act's latest outcome.",
+      "proof_kind": "structural-columns",
+      "owner": "cbd49d8084667f03ca01"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -4791,9 +5794,17 @@
     "count": 1,
     "tables": "nora_pass_output",
     "purpose": "Pass-keyed persisted reply check, also in settle update",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Wake settlement projects a constant for an accepted outcome of the exact owning pass.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Wake settlement projects a constant for an accepted outcome of the exact owning pass.",
+      "proof_kind": "structural-columns",
+      "owner": "cbd49d8084667f03ca01"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -4802,9 +5813,17 @@
     "count": 1,
     "tables": "nora_pass_output",
     "purpose": "Pass-keyed persisted reply check, also in settle update",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Wake settlement tests only whether the exact owning pass has a nonfailed reply.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Wake settlement tests only whether the exact owning pass has a nonfailed reply.",
+      "proof_kind": "structural-columns",
+      "owner": "cbd49d8084667f03ca01"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -4812,9 +5831,17 @@
     "fingerprint": "587a6cf60f203cc6b2ae",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Wake settlement receives only the presence of a terminal silence disposition for its own pass.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Wake settlement receives only the presence of a terminal silence disposition for its own pass.",
+      "proof_kind": "structural-columns",
+      "owner": "c8879f185c2a99623540"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -4822,9 +5849,17 @@
     "fingerprint": "872c0d77bbd098b0416a",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The terminal silence witness projects a constant for the exact owning pass.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The terminal silence witness projects a constant for the exact owning pass.",
+      "proof_kind": "structural-columns",
+      "owner": "c8879f185c2a99623540"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.profile_snapshot",
@@ -4915,9 +5950,17 @@
     "count": 1,
     "tables": "claim, E, lesson_tally and evidence via helpers",
     "purpose": "Evidence checks before write; retain target lock separately",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The admission call receives only one grade existence bit. The lesson branch applies shared visibility before it contributes to the bit.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The admission call receives only one grade existence bit. The lesson branch applies shared visibility before it contributes to the bit.",
+      "proof_kind": "structural-statement",
+      "owner": "493792c57b86ea371b80"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.review_grades",
@@ -4935,9 +5978,17 @@
     "count": 1,
     "tables": "claim, E",
     "purpose": "At most matching grade for exact target",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_pass_anchors.py::test_review_anchors_past_guesses_and_explicit_lessons[lessons0]."
+    "proof": "Returns only existence of the exact live grades edge. The freshness arm separately guards edge and grade.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Returns only existence of the exact live grades edge. The freshness arm separately guards edge and grade.",
+      "proof_kind": "structural-statement",
+      "owner": "c6ff7a04fcb7b1254d60"
+    }
   },
   {
     "module": "nora.memory.adapters.review_grades",
@@ -4946,8 +5997,17 @@
     "count": 1,
     "tables": "claim, E",
     "purpose": "At most matching grade for exact target",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The baseline checks an exact grade-link existence without selecting the grade or edge content.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The baseline checks an exact grade-link existence without selecting the grade or edge content.",
+      "proof_kind": "structural-statement",
+      "owner": "c6ff7a04fcb7b1254d60"
+    }
   },
   {
     "module": "nora.memory.adapters.review_grades",
@@ -4961,13 +6021,16 @@
   {
     "module": "nora.memory.adapters.stored_aggregate_planes",
     "symbol": "AggregatePlanes._platform_head",
-    "fingerprint": "2fbfbfa13d8482a32061",
+    "fingerprint": "192c8dae7aa4ddc918e4",
     "count": 1,
     "tables": "platform_observation",
     "purpose": "Returns registered live observation evidence up to the head watermark for a different aggregate row.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "proof": "Restore registration reads only input identity and governance planes for the exact held platform head.",
+    "replaces": "2fbfbfa13d8482a32061",
+    "replacement_reason": "Restore registration reads only input identity and governance planes for the exact held platform head.",
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.stored_item_planes",
@@ -4976,9 +6039,17 @@
     "count": 1,
     "tables": "messages, social_item",
     "purpose": "Reads native-key parents with no unplaced constraint, to derive scope and identity for different rows. **Cross-unit workflow.** Group source dependencies by trusted parent placement from registration policy. Resolve each group in its unit and process unplaced intake separately.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "proof": "Native network and item keys resolve the person who placed a dependent graph item.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Native network and item keys resolve the person who placed a dependent graph item.",
+      "proof_kind": "structural-columns",
+      "owner": "bb383f5e38b0b9062612"
+    }
   },
   {
     "module": "nora.memory.adapters.stored_item_planes",
@@ -4987,9 +6058,17 @@
     "count": 1,
     "tables": "messages, social_item",
     "purpose": "Reads native-key parents with no unplaced constraint, to derive scope and identity for different rows. **Cross-unit workflow.** Group source dependencies by trusted parent placement from registration policy. Resolve each group in its unit and process unplaced intake separately.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "proof": "Native message keys resolve platform, room and person for registration of a touch.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Native message keys resolve platform, room and person for registration of a touch.",
+      "proof_kind": "structural-statement",
+      "owner": "bb383f5e38b0b9062612"
+    }
   },
   {
     "module": "nora.memory.adapters.stored_row_registration",
@@ -5059,22 +6138,20 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_citations",
-    "fingerprint": "37e3ab37f8f82f926099",
-    "count": 1,
-    "tables": "E, messages, message_delete, R, F",
-    "purpose": "Selected claims' citations, visible transcript vs removed/other room",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_citations",
     "fingerprint": "67e15503e945928b027f",
     "count": 1,
-    "tables": "E, messages, message_delete, R, F",
-    "purpose": "Selected claims' citations, visible transcript vs removed/other room",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Only the explicit profile portal subject reader reaches this helper. That portal is outside the six E6 paths. It guards message content, but can still emit a target ID even if that target was revoked."
+    "tables": "message_delete, messages",
+    "purpose": "Fold deletion lifecycle without emitting its marker or payload.",
+    "guard": "excused",
+    "proof": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+    "reclassification": {
+      "from": "off-e6",
+      "to": "excused",
+      "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+      "proof_kind": "structural-statement",
+      "owner": "0dd3e9b5c7cf214a8b93"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.subject_claims",
@@ -5090,11 +6167,30 @@
     "symbol": "_citations",
     "fingerprint": "d3f2217b8272e422445f",
     "count": 1,
+    "tables": "message_delete, messages",
+    "purpose": "Fold deletion lifecycle without emitting its marker or payload.",
+    "guard": "excused",
+    "proof": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+    "reclassification": {
+      "from": "off-e6",
+      "to": "excused",
+      "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
+      "proof_kind": "structural-statement",
+      "owner": "0dd3e9b5c7cf214a8b93"
+    },
+    "excuse": "operational-metadata"
+  },
+  {
+    "module": "nora.memory.adapters.subject_claims",
+    "symbol": "_citations",
+    "fingerprint": "ffb3912698e3e579efbf",
+    "count": 1,
     "tables": "E, messages, message_delete, R, F",
     "purpose": "Selected claims' citations, visible transcript vs removed/other room",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Only the explicit profile portal subject reader reaches this helper. That portal is outside the six E6 paths. It guards message content, but can still emit a target ID even if that target was revoked."
+    "guard": "guarded",
+    "replaces": "37e3ab37f8f82f926099",
+    "proof": "The portal citation CTE excludes revoked target IDs before its optional payload join.",
+    "replacement_reason": "The portal citation CTE excludes revoked target IDs before its optional payload join."
   },
   {
     "module": "nora.memory.adapters.subject_claims",
@@ -5108,35 +6204,36 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_is_dm_origin",
-    "fingerprint": "511613780f2acf5fa703",
+    "fingerprint": "21edaab65b289f763626",
     "count": 1,
     "tables": "claim, messages",
     "purpose": "DM origin confirmation scoped to viewer's own rooms",
-    "guard": "unguarded",
-    "proof": "The composed App registers the subject claims portal, including in trial startup.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "A private claim has a DM origin cue only if a currently visible message establishes it.",
+    "replaces": "511613780f2acf5fa703"
   },
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_is_dm_origin",
-    "fingerprint": "67f0c3313fe47efa87dc",
+    "fingerprint": "a09de449f28c7366a52a",
     "count": 1,
     "tables": "claim, messages",
     "purpose": "DM origin confirmation scoped to viewer's own rooms",
-    "guard": "unguarded",
-    "proof": "The composed App registers the subject claims portal, including in trial startup.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "A private claim has a DM origin cue only if a currently visible message establishes it.",
+    "replaces": "67f0c3313fe47efa87dc"
   },
   {
     "module": "nora.memory.adapters.verify",
     "symbol": "_Batch.due_intention_heads",
-    "fingerprint": "3930b098216e07653cca",
+    "fingerprint": "793308460a570886dbce",
     "count": 1,
     "tables": "intention, entity, E",
     "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit\u2019s due heads only.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "3930b098216e07653cca"
   },
   {
     "module": "nora.memory.adapters.verify",
@@ -5145,9 +6242,17 @@
     "count": 1,
     "tables": "intention",
     "purpose": "Recursive predecessor to opening instant",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Verification opens at the exact due intention and its structural predecessor.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Verification opens at the exact due intention and its structural predecessor.",
+      "proof_kind": "structural-columns",
+      "owner": "4d352d17f92e0ae85f69"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.verify",
@@ -5156,9 +6261,17 @@
     "count": 1,
     "tables": "intention",
     "purpose": "Recursive predecessor to opening instant",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "Verification uses only the first assertion clock of the exact intention family.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Verification uses only the first assertion clock of the exact intention family.",
+      "proof_kind": "structural-columns",
+      "owner": "4d352d17f92e0ae85f69"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5167,9 +6280,17 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Target owner and all pending observations for next scheduling decision. **Cross-unit workflow.** Owner and pending work stay in the named unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit."
+    "proof": "The exact unit and target project only original room and owner state for wake arbitration.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
+      "proof_kind": "structural-statement",
+      "owner": "ede5da391babcded04e5"
+    }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5178,9 +6299,15 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Target owner and all pending observations for next scheduling decision. **Cross-unit workflow.** Owner and pending work stay in the named unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_a_wait_that_never_settles_is_an_error."
+    "proof": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5189,9 +6316,15 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
+    "proof": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5200,9 +6333,15 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
+    "proof": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5211,20 +6350,27 @@
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligible room/unit groups and pending summaries. **Cross-unit workflow.** Read due groups in each configured unit and merge scalar scheduling keys for the existing global order.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
+    "proof": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_available",
-    "fingerprint": "04839537c98fe1fe7e60",
+    "fingerprint": "a8ef356e3c9ecba040cd",
     "count": 1,
     "tables": "graph_stimulus + graph_stimulus_claim",
     "purpose": "Pending join by unit and occurrence; age/attempt policies. **Cross-unit workflow.** Each mechanical wake caller supplies its current unit, including group discovery.",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "Reachable or conservatively retained through composed E6 call targets.",
+    "replaces": "04839537c98fe1fe7e60"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5233,9 +6379,17 @@
     "count": 1,
     "tables": "graph_stimulus_claim",
     "purpose": "In-flight distinct pass count and per-unit state maxima; historical growth. **Cross-unit workflow.** Count active claims per authorized unit under the global wake lock. Combine scheduler counts outside the engine and keep claimed/closed/settled maxima in the target unit.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
+    "proof": "The scheduler counts claimed passes for the global lifecycle brake.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
+      "proof_kind": "structural-statement",
+      "owner": "5987d4ce8588b3a94877"
+    }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -5244,9 +6398,17 @@
     "count": 1,
     "tables": "graph_stimulus_claim",
     "purpose": "In-flight distinct pass count and per-unit state maxima; historical growth. **Cross-unit workflow.** Count active claims per authorized unit under the global wake lock. Combine scheduler counts outside the engine and keep claimed/closed/settled maxima in the target unit.",
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/infra/test_wake_pass.py::test_a_closed_wake_closes_its_whole_set."
+    "proof": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
+      "proof_kind": "structural-statement",
+      "owner": "5987d4ce8588b3a94877"
+    }
   },
   {
     "module": "nora.memory.adapters.watch_results",
@@ -5276,8 +6438,17 @@
     "count": 1,
     "tables": "messages",
     "purpose": "Reads committed own-send pending status by room/tag/ID for delivery confirmation.",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "Only the exact own-send ID is projected for mechanical delivery confirmation.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "Only the exact own-send ID is projected for mechanical delivery confirmation.",
+      "proof_kind": "structural-columns",
+      "owner": "99697d5f3d2e6439f88b"
+    }
   },
   {
     "module": "nora.subject.effects",
@@ -5286,8 +6457,17 @@
     "count": 1,
     "tables": "H image fields and dynamic tables",
     "purpose": "Filter before/after scope using row image and related sources",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The legacy history scope checks the owner entity unit and key, without projecting entity content.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The legacy history scope checks the owner entity unit and key, without projecting entity content.",
+      "proof_kind": "structural-statement",
+      "owner": "f1db468eb85d1668fffc"
+    }
   },
   {
     "module": "nora.subject.effects",
@@ -5296,8 +6476,17 @@
     "count": 1,
     "tables": "H image fields and dynamic tables",
     "purpose": "Filter before/after scope using row image and related sources",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "The legacy history scope checks the owner relation unit and key, without projecting relation content.",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The legacy history scope checks the owner relation unit and key, without projecting relation content.",
+      "proof_kind": "structural-statement",
+      "owner": "f1db468eb85d1668fffc"
+    }
   },
   {
     "module": "nora.subject.effects",
@@ -5323,9 +6512,17 @@
     "fingerprint": "b607eb1b4cd6eddfbf02",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The opening effect boundary reads the maximum numeric primary key of each enumerated effect family, without fetching a source row.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The opening effect boundary reads the maximum numeric primary key of each enumerated effect family, without fetching a source row.",
+      "proof_kind": "structural-statement",
+      "owner": "bc99c1ab202a04c31bb6"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.subject.effects",
@@ -5334,9 +6531,17 @@
     "count": 1,
     "tables": "graph_stimulus_claim via SQL aliases",
     "purpose": "Claimed wake pass IDs by unit and stimulus",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The journey ledger reconciles opaque pass identity with its recorded claim and settlement lifecycle.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The journey ledger reconciles opaque pass identity with its recorded claim and settlement lifecycle.",
+      "proof_kind": "structural-columns",
+      "owner": "bf62dd004eaa887510e8"
+    },
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.subject.effects",
@@ -5346,8 +6551,15 @@
     "tables": "Dynamic messages, graph_stimulus_claim and operational/legacy receipt sources",
     "purpose": "Entire graph-relevant sandbox receipt population by source",
     "approved_rewrite": "delivery-evidence-revocations",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.subject.effects",
@@ -5356,9 +6568,15 @@
     "count": 1,
     "tables": "Dynamic effect sources, H",
     "purpose": "Deltas between effect boundaries include revisions, deletes and exact writes",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_canonical_effects.py::test_a_prior_delivery_action_completed_inside_the_boundary_is_retained."
+    "proof": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.subject.effects",
@@ -5367,8 +6585,15 @@
     "count": 1,
     "tables": "Dynamic effect sources, H",
     "purpose": "Deltas between effect boundaries include revisions, deletes and exact writes",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.subject.effects",
@@ -5383,20 +6608,25 @@
   {
     "module": "nora.subject.evidence",
     "symbol": "<module>",
-    "fingerprint": "2d5e42ab5d0a8e9c9bbb",
+    "fingerprint": "60505ead90d52e81ecbd",
     "count": 1,
     "approved_rewrite": "eval-outing-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "2d5e42ab5d0a8e9c9bbb",
+    "proof": "Held media applies shared current unit digest revocation before returning evidence.",
+    "replacement_reason": "Held media applies shared current unit digest revocation before returning evidence."
   },
   {
     "module": "nora.subject.evidence",
     "symbol": "_current_build",
-    "fingerprint": "7ada7aea428178ac338f",
+    "fingerprint": "89d6b344050dcd325ed3",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "excused",
+    "proof": "The held build lookup projects only the numeric build key and filters lifecycle status in SQL.",
+    "replaces": "7ada7aea428178ac338f",
+    "replacement_reason": "The held build lookup projects only the numeric build key and filters lifecycle status in SQL.",
+    "excuse": "operational-metadata"
   },
   {
     "module": "nora.subject.evidence",
@@ -5411,35 +6641,36 @@
   {
     "module": "nora.subject.evidence",
     "symbol": "evidence_at.held",
-    "fingerprint": "9d34fd1a522fce024681",
+    "fingerprint": "ba22a09f4f19e42e2a04",
     "count": 1,
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "resolved",
     "tables": "row_history",
     "purpose": "SQL execution site found by the round-one scanner expansion",
     "guard": "guarded",
-    "reachable_from": null,
-    "proof": "The statement applies shared revocation filtering."
+    "proof": "The folded held-evidence SQL still reads row_history and applies the current unit digest guard.",
+    "replaces": "9d34fd1a522fce024681",
+    "replacement_reason": "The folded held-evidence SQL still reads row_history and applies the current unit digest guard."
   },
   {
     "module": "nora.subject.evidence",
     "symbol": "evidence_at.resolve",
-    "fingerprint": "6d11b4295607049707f4",
+    "fingerprint": "ef2ec555fe2f0786fc34",
     "count": 1,
     "census_omission": true,
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "The evidence prefix resolves only currently visible open records in the requested scope.",
+    "replaces": "6d11b4295607049707f4"
   },
   {
     "module": "nora.subject.journey",
     "symbol": "JourneyDriver.wait_graph_claim_closed",
-    "fingerprint": "f9e7871f37696a65fc19",
+    "fingerprint": "798882243cc588cc27bd",
     "count": 1,
     "tables": "messages, graph_stimulus_claim via delegations",
     "purpose": "Exact graph message to settlement path in sandbox",
-    "guard": "unguarded",
-    "reachable_from": null
+    "guard": "guarded",
+    "replaces": "f9e7871f37696a65fc19",
+    "proof": "Claim completion requires a visible exact message anchor."
   },
   {
     "module": "nora.subject.journey_state",
@@ -5479,9 +6710,15 @@
     "count": 1,
     "tables": "S",
     "purpose": "Entire eligible source index ordered by exact text and model",
-    "guard": "unguarded",
+    "guard": "guarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster."
+    "proof": "The adoption read checks current source visibility and exact text already eligible under the restored overlay.",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The adoption read checks current source visibility and exact text already eligible under the restored overlay.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.subject.sandbox_index",
@@ -5501,9 +6738,15 @@
     "count": 1,
     "tables": "S",
     "purpose": "Entire eligible source index ordered by exact text and model",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "The adoption key query uses the same exact text and source visibility as guarded adoption.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The adoption key query uses the same exact text and source visibility as guarded adoption.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.subject.sandbox_index",
@@ -5512,18 +6755,32 @@
     "count": 1,
     "tables": "S",
     "purpose": "Three filtered totals over derived index",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "Coverage counts only rows passing the current source visibility predicate.",
+    "reachable_from": null,
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "Coverage counts only rows passing the current source visibility predicate.",
+      "proof_kind": "shared-visibility"
+    }
   },
   {
     "module": "nora.subject.sandbox_index",
     "symbol": "_source_visibility",
     "fingerprint": "7cf8145d126419b5c6b3",
     "count": 1,
-    "guard": "unguarded",
+    "guard": "excused",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets."
+    "proof": "The compatible old-source predicate checks revocation, hidden state and graph identity by existence only.",
+    "excuse": "operational-metadata",
+    "reclassification": {
+      "from": "open",
+      "to": "excused",
+      "reason": "The compatible old-source predicate checks revocation, hidden state and graph identity by existence only.",
+      "proof_kind": "structural-statement",
+      "owner": "87123d96dff4ce267134"
+    }
   },
   {
     "module": "nora.subject.sandbox_index",
@@ -5579,34 +6836,127 @@
   {
     "module": "nora.subject.source_cut",
     "symbol": "source_snapshot",
-    "fingerprint": "327a1ad76fc415856661",
+    "fingerprint": "7b37c2a1b745035135a9",
     "count": 1,
-    "tables": "messages (raw SQL)",
+    "tables": "messages; forget_request for pre-overlay graph sources",
     "purpose": "Max message watermark across source cut for provenance",
-    "guard": "unguarded",
-    "proof": "The eval plan and pre-launch freshness comparison call the source snapshot.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "The snapshot chooses the visibility predicate for the source schema and emits only the latest visible message time.",
+    "replaces": "327a1ad76fc415856661"
   },
   {
     "module": "nora.subject.wake_census",
     "symbol": "_wait_diagnostic",
-    "fingerprint": "73c1c861cf63b1bf97ee",
+    "fingerprint": "2cceb700ce66a040aa3e",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Exact candidate pending/settlement diagnosis",
-    "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "guard": "guarded",
+    "proof": "The timeout lists only visible unclaimed stimuli.",
+    "replaces": "73c1c861cf63b1bf97ee"
   },
   {
     "module": "nora.subject.wake_census",
     "symbol": "wake_census_read",
-    "fingerprint": "a35a27a3d4386e118386",
+    "fingerprint": "14e3124c0d575b4ee154",
     "count": 1,
     "tables": "messages, graph_stimulus, graph_stimulus_claim",
     "purpose": "Bounded observed message/claim cohort with exclusions",
+    "guard": "guarded",
+    "proof": "The guarded diagnostic omits revoked stimulus IDs, origin, event times and producer.",
+    "replaces": "a35a27a3d4386e118386"
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "acts",
+    "fingerprint": "25c6c239d2d610fd2de6",
+    "count": 1,
+    "tables": "legacy action tables",
+    "purpose": "Fingerprint the spike snapshot's action rows.",
     "guard": "unguarded",
-    "proof": "The structural dependency check cannot certify this former excuse.",
-    "reachable_from": null
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "acts",
+    "fingerprint": "a170cdef81a265b9d74c",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Count sends in the spike snapshot.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "cypher",
+    "fingerprint": "7e14a0329ef8269e866d",
+    "count": 1,
+    "tables": "Apache AGE graph",
+    "purpose": "Run the spike's AGE graph comparison.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "rows",
+    "fingerprint": "1513a403e1d2bd6e4d34",
+    "count": 1,
+    "tables": "legacy graph and action tables",
+    "purpose": "Execute a spike-only SQL statement.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.snapshot_block_equivalence",
+    "symbol": "_main",
+    "fingerprint": "9961d9d5165a913c34b2",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Read the restored tag input before rendering the diagnostic turn.",
+    "guard": "guarded",
+    "proof": "The launched snapshot diagnostic selects only a currently visible held message.",
+    "scanner_discovery": "84204f162ba1f9d291b9cdd2e9a14d690d6a48e5",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The launched snapshot diagnostic selects only a currently visible held message.",
+      "proof_kind": "shared-visibility"
+    }
   }
 ]

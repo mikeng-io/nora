@@ -14,6 +14,7 @@ from sqlalchemy.sql.selectable import NamedFromClause
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
 from nora.infra.sql.engine import create_readonly_sql_engine
+from nora.infra.sql.graph_revocation_schema import GRAPH_MEDIA_REVOCATION
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
@@ -71,6 +72,17 @@ class RestoreRevocations:
             ))
         data = json.dumps(readback, separators=(",", ":"))
         object.__setattr__(self, "digest", hashlib.sha256(data.encode()).hexdigest())
+
+    def revokes_native(
+        self, source: str, native: str | None, *, unit: str | None = None,
+        graph_id: str | None = None,
+    ) -> bool:
+        """Apply the current overlay to a native row acquired outside the restore database."""
+        return any(
+            (not scope or unit is None or scope == unit)
+            and ((kind == source and key == native) or (kind == "graph" and key == graph_id))
+            for scope, kind, key in self.keys
+        )
 
 
 async def capture_restore_revocations(
@@ -132,11 +144,27 @@ async def read_revocations_in(
             }))
         else:
             keys = await _legacy_message_keys(conn)
+    if modern:
+        keys = await _with_media_revocations(conn, keys)
     rollup_inputs = await _rollup_inputs(conn, modern=modern) if mark.count else ()
     rollup_inputs += tuple(
         (unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden_presence
     )
     return RestoreRevocations(mark, keys, rollup_inputs)
+
+
+async def _with_media_revocations(
+    conn: AsyncConnection, keys: tuple[tuple[str, str, str], ...],
+) -> tuple[tuple[str, str, str], ...]:
+    if not await conn.scalar(sa.text("SELECT to_regclass('graph_media_revocation') IS NOT NULL")):
+        return keys
+    media = GRAPH_MEDIA_REVOCATION.c
+    # An indexed hide can outlive the source row after physical pruning.
+    rows = await conn.execute(sa.select(media.unit, media.sha256).distinct().limit(_BOUND + 1))
+    combined = set(keys) | {(unit, "media_objects", sha) for unit, sha in rows}
+    if len(combined) > _BOUND:
+        raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
+    return tuple(sorted(combined))
 
 
 async def _hidden_presence_keys(
@@ -359,6 +387,30 @@ def visible_message_parent() -> sa.ColumnElement[bool]:
                    graph_visible(MESSAGES))
 
 
-def visible_media() -> sa.ColumnElement[bool]:
-    return ~sa.func.nora_graph_revoked(sa.null(), sa.null(), MEDIA_OBJECTS.name,
-                                      MEDIA_OBJECTS.c.sha256)
+def visible_media(sha256: Any = None, *, unit: Any = None) -> sa.ColumnElement[bool]:
+    key = MEDIA_OBJECTS.c.sha256 if sha256 is None else sha256
+    return ~_media_revoked(unit, key)
+
+
+def _media_revoked(unit: Any, digest: Any) -> sa.ColumnElement[bool]:
+    return sa.func.nora_media_revoked(unit, digest)
+
+
+def revoked_media_in(source: sa.FromClause, unit: str) -> sa.ColumnElement[Any]:
+    """Project revoked digests in the caller's transcript statement."""
+    digests = sa.func.nora_attachment_digests(source.c.media_json).column_valued("digest")
+    return sa.select(sa.func.array_agg(digests)).where(
+        _media_revoked(unit, digests),
+    ).correlate(source).scalar_subquery()
+
+
+async def revoked_media_digests(
+    conn: AsyncConnection, *, unit: str, digests: tuple[str, ...],
+) -> frozenset[str]:
+    if not digests:
+        return frozenset()
+    keys = sa.bindparam("digests", type_=sa.ARRAY(sa.Text))
+    digest = sa.func.unnest(keys).column_valued("digest")
+    rows = await conn.scalars(sa.select(digest).where(_media_revoked(unit, digest)),
+                              {"digests": list(digests)})
+    return frozenset(rows)

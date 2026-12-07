@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.ports import HealthRow, SourceHealthEvent
+from nora.domain.ports import HealthTransition, SourceHealthEvent
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
 from nora.infra.sql.schema import SOURCE_HEALTH
 
@@ -75,10 +75,18 @@ class SqlSourceHealthLog:
 
     async def transitions(
         self, *, source: str, since_ms: int,
-    ) -> tuple[HealthRow, ...] | None:
+    ) -> tuple[HealthTransition, ...] | None:
         h = SOURCE_HEALTH
+        # Old rows encode login state in detail. Extract only the markers and
+        # backoff that the poller needs, until the health schema can type them.
+        marker = sa.case((h.c.detail == "session", "session"),
+                         (h.c.detail == "clean_probe", "clean_probe"))
+        backoff = sa.case((h.c.outcome == "backed_off", sa.cast(
+            sa.func.substring(h.c.detail, r"(?:^| )([0-9]+)s\Z"), sa.BigInteger,
+        )))
         stmt = (
-            sa.select(h.c.source, h.c.scope, h.c.event, h.c.outcome, h.c.at_ms, h.c.detail)
+            sa.select(h.c.scope, h.c.outcome, h.c.at_ms, marker.label("marker"),
+                      backoff.label("backoff_seconds"))
             .where(h.c.source == source, h.c.event == "transition", h.c.at_ms >= since_ms)
             .order_by(h.c.at_ms, h.c.id)
         )
@@ -89,7 +97,6 @@ class SqlSourceHealthLog:
             log.exception("source health transitions not read (%s)", source)
             return None
         return tuple(
-            HealthRow(source=r.source, scope=r.scope, event=r.event, outcome=r.outcome,
-                      at_ms=r.at_ms, detail=r.detail)
+            HealthTransition(r.scope, r.outcome, r.at_ms, r.marker, r.backoff_seconds)
             for r in rows
         )

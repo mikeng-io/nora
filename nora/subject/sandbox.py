@@ -997,7 +997,7 @@ async def restored_room(
     the subject was composed. So the row map is the identity, and that is
     VERIFIED here rather than assumed: the room's message ids in the sandbox
     must be exactly the ids the source's own as-of read
-    (`nora.infra.sql.history.as_of`) holds for that room at the instant. A
+    (`nora.infra.sql.history.message_ids_as_of`) holds for that room at the instant. A
     restore that renumbered, dropped or added a row refuses the case.
 
     Refusals, each an ERROR rather than an empty room, the same three
@@ -1029,18 +1029,10 @@ async def restored_room(
     platform, conversation_id = subject.room
     at = datetime.fromtimestamp(before_ms / 1000, tz=UTC)
 
-    def in_room(image: dict[str, Any]) -> bool:
-        return (
-            image.get("platform") == platform
-            and image.get("conversation_id") == conversation_id
-        )
-
     source = create_readonly_sql_engine(source_url)
     try:
-        held: set[int] = set()
         async with source.connect() as conn:
-            async for batch in history.as_of(conn, "messages", at):
-                held |= {int(image["id"]) for image in batch if in_room(image)}
+            held = await history.message_ids_as_of(conn, platform, conversation_id, at)
     finally:
         await source.dispose()
     target = create_async_engine(subject.database_url)

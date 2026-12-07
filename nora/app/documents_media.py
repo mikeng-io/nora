@@ -89,7 +89,7 @@ async def sightings(
             # The one resolver the sandbox session shares (DEC-251): the recent window
             # plus the room's last 90 days of message rows, keyed by the message row.
             seen = await room_sightings(
-                records, conversation_id=cid, now_ms=now, window=window
+                records, conversation_id=cid, now_ms=now, window=window, media=media,
             )
             truncated = truncated or seen.truncated
             for sha, sighting in code_matches(seen.sightings, code).items():
@@ -125,9 +125,15 @@ async def resolve_media(
     platform: str,
     conversation_id: str,
     document: dict[str, Any],
+    room_unit: Callable[[str, str], str | None] | None = None,
 ) -> tuple[dict[str, Any], tuple[str, ...], list[Finding], bool]:
     """Rewrite every Image's code to its full sha256. Returns the rewritten
     document, the shas it names, the findings, and whether a store was down."""
+    scope_media = getattr(media, "for_audience", None)
+    if scope_media is not None and room_unit is not None:
+        unit = room_unit(platform, conversation_id)
+        if unit is not None:
+            media = scope_media(unit)
     rewritten = copy.deepcopy(document)
     findings: list[Finding] = []
     named: list[str] = []
@@ -154,7 +160,7 @@ async def resolve_media(
                 cache[code] = None
                 shown = ", ".join(sorted(s[:8] for s in seen)[:_HANDLES_SHOWN])
                 if not seen:
-                    message = f"no picture with code {code} in this room's recent messages"
+                    message = "no matching picture in this room's recent messages"
                     findings.append(Finding(path, "media_unknown", message))
                 else:
                     message = (

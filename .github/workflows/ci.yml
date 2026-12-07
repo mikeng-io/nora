@@ -74,15 +74,6 @@ jobs:
           python-version: '3.12'
           enable-cache: false
       - run: uv sync --frozen --extra evals
-      - name: Compare graph reader pins with the PR base
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          test -n "$GITHUB_BASE_REF"
-          base=$(git rev-parse --verify --end-of-options "$BASE_SHA^{commit}")
-          NORA_GRAPH_QUERY_BASE_REF="$base" uv run python -m scripts.pytest_gate \
-            tests/architecture/test_graph_query_reader_allowlist.py
       - name: Architecture and documentation contracts
         if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.readers != '"ALL"' && needs.classify.outputs.docs_only != 'true' && needs.classify.result == 'success'
         run: >-
@@ -112,6 +103,36 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         run: uv run python -m scripts.ci_fast_tests
 
+  graph-reader-pins:
+    needs: classify
+    if: ${{ always() && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    env:
+      NORA_TEST_MAX_WORKERS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.4'
+          python-version: '3.12'
+          enable-cache: false
+      - run: uv sync --frozen --extra evals
+      - name: Compare graph reader pins with the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test -n "$GITHUB_BASE_REF"
+          base=$(git rev-parse --verify --end-of-options "$BASE_SHA^{commit}")
+          NORA_GRAPH_QUERY_BASE_REF="$base" uv run python -m scripts.pytest_gate \
+            tests/architecture/test_graph_query_reader_allowlist.py
 
   portal:
     needs: classify
@@ -624,7 +645,7 @@ jobs:
   checks:
     timeout-minutes: 1
     if: always()
-    needs: [classify, python, contracts, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
+    needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

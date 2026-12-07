@@ -9,11 +9,13 @@ import sqlalchemy as sa
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.domain.wake import WakeClosed, WakeGroup, WakePolicy
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_proactive_claims import DUE, claim_rows, seed_due
-from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 ORIGIN = f"signal:{ROOM}"
@@ -102,6 +104,21 @@ async def test_batches_drain_oldest_eligible_stimuli_first(scenario):
     assert [s.graph_id for s in second.stimuli] == ["newest"]
     await store.settle(second, WakeClosed(), AT)
     assert await store.groups(AT) == ()
+
+
+async def test_wake_does_not_claim_a_revoked_item_or_block_its_visible_peer(scenario):
+    await stimulus(scenario, "forgotten", age=10)
+    await stimulus(scenario, "visible", age=5)
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
+
+    store = SqlWakeClaims(scenario.engine)
+    assert GROUP in await store.groups(AT)
+    claim = await store.claim(GROUP, ORIGIN, AT, replace(POLICY, batch_max=1))
+    assert claim is not None
+    assert [row.graph_id for row in claim.stimuli] == ["visible"]
+    await store.settle(claim, WakeClosed(), AT)
+    assert GROUP not in await store.groups(AT)
 
 
 async def test_a_parked_row_is_never_reclaimed(scenario):

@@ -47,7 +47,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
-from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
+from nora.infra.sql.graph_revocations import graph_visible, visible_media, visible_message_parent
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
@@ -133,7 +133,7 @@ def transcript_select(
             MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.is_nora,
             MESSAGES.c.delivery_status, MESSAGES.c.raw_json,
             MESSAGES.c.quoted_ts, MESSAGES.c.media_json, MESSAGES.c.person_id,
-            MESSAGES.c.external_files_json,
+            MESSAGES.c.external_files_json, MESSAGES.c.unit,
             turn_id.label("turn_id"),
             latest.c.ts.label("edit_ts"), latest.c.body.label("edit_body"),
             latest.c.raw_json.label("edit_raw_json"),
@@ -154,7 +154,10 @@ def transcript_select(
         return stmt
     attachments = sa.func.jsonb_array_elements(sa.cast(MESSAGES.c.media_json, pg.JSONB))
     blob = attachments.column_valued("attachment")
-    held = sa.select(1).where(sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string")
+    held = sa.select(1).where(
+        sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string",
+        visible_media(blob.op("->>")("sha256"), unit=MESSAGES.c.unit),
+    )
     if kind != "media":
         essence = sa.func.split_part(blob.op("->>")("media_type"), ";", 1)
         mime = sa.func.lower(sa.func.btrim(essence))
@@ -407,6 +410,7 @@ def transcript_row(r: Any) -> TranscriptRow:
         raw_json=r.raw_json,
         quoted_ts=r.quoted_ts,
         media_json=r.media_json,
+        unit=getattr(r, "unit", None),
         external_files_json=r.external_files_json,
         person_id=r.person_id,
         turn_id=r.turn_id,
@@ -642,8 +646,8 @@ class SqlRecordStore:
         """See `nora.domain.ports.RecordStore.depth_to`.
 
         One indexed query, `idx_messages_conv_ts (conversation_id, ts DESC)` —
-        the same index `recent` already seeks. `count(*) FILTER (WHERE ts >=
-        :ts)` is `recent`'s own `ts DESC, id DESC` depth to the OLDEST row
+        the same index `recent` already seeks. Count visible rows at or after
+        `ts` to match `recent`'s `ts DESC, id DESC` depth to the OLDEST row
         carrying this timestamp (a duplicated `ts` sorts its lowest-`id` row
         last within the tie, which is also `nora.agent.prefill._by_ts`'s
         tie-break — the two must agree, or this would size a window that
@@ -653,9 +657,10 @@ class SqlRecordStore:
         must not be handed back as though it does.
         """
         stmt = sa.select(
-            sa.func.count().filter(MESSAGES.c.ts >= ts).label("depth"),
+            sa.func.count().label("depth"),
             sa.func.count().filter(MESSAGES.c.ts == ts).label("matches"),
-        ).where(MESSAGES.c.conversation_id == conversation_id)
+        ).where(MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
+                MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return int(row.depth) if row.matches else None
@@ -809,12 +814,12 @@ class SqlRecordStore:
         )
 
     async def quoted_ts_of(self, *, conversation_id: str, ts: int) -> int:
-        """See `nora.domain.ports.RecordStore.quoted_ts_of`."""
         exact = sa.select(MESSAGES.c.ts).where(
             MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts == ts,
         ).limit(1)
         via_edit = (
-            sa.select(MESSAGES.c.ts)
+            sa.select(sa.case((visible_message_parent() & graph_visible(MESSAGE_EDIT),
+                               MESSAGES.c.ts)).label("ts"))
             .select_from(MESSAGES.join(MESSAGE_EDIT, MESSAGE_EDIT.c.message_id == MESSAGES.c.id))
             .where(MESSAGES.c.conversation_id == conversation_id, MESSAGE_EDIT.c.ts == ts)
             .order_by(MESSAGES.c.id.asc())
@@ -824,7 +829,7 @@ class SqlRecordStore:
             if (await conn.execute(exact)).first() is not None:
                 return ts
             row = (await conn.execute(via_edit)).first()
-        return int(row.ts) if row is not None else ts
+        return int(row.ts) if row is not None and row.ts is not None else ts
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
@@ -1005,7 +1010,7 @@ class SqlRecordStore:
                 MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.conversation_id,
                 MESSAGES.c.raw_json,
                 # The custody index a reader joins what a photo showed on.
-                MESSAGES.c.media_json,
+                MESSAGES.c.media_json, MESSAGES.c.unit,
             )
             .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0)
             # A withdrawn message stays out when its sender is first mapped.
@@ -1019,7 +1024,7 @@ class SqlRecordStore:
             UnattributedRow(
                 id=r.id, platform=r.platform, sender_id=r.sender_id, ts=r.ts,
                 body=r.body, conversation_id=r.conversation_id, raw_json=r.raw_json,
-                media_json=r.media_json,
+                media_json=r.media_json, unit=r.unit,
             )
             for r in rows
         ]
@@ -1100,15 +1105,13 @@ class SqlRecordStore:
             sa.func.count(),
             sa.func.count(sa.distinct(MESSAGES.c.conversation_id)),
             sa.func.coalesce(sa.func.sum(MESSAGES.c.is_nora), 0),
-            sa.func.coalesce(sa.func.max(MESSAGES.c.ts), 0),
         ).select_from(MESSAGES)
         async with self._engine.connect() as conn:
-            total, conversations, nora, latest = (await conn.execute(stmt)).one()
+            total, conversations, nora = (await conn.execute(stmt)).one()
         return {
             "messages": int(total),
             "conversations": int(conversations),
             "nora_messages": int(nora),
-            "latest_ts": int(latest),
             "schema_revision": head_revision(),
         }
 

@@ -86,8 +86,8 @@
   {
     "name": "8 store: items_of reads the place as first recorded",
     "file": "nora/infra/sql/social_stream.py",
-    "old": "                i.c.caption, current_place(i).label(\"location\"), i.c.media_ref,\n",
-    "new": "                i.c.caption, i.c.location, i.c.media_ref,\n",
+    "old": "                i.c.caption, current_place(i).label(\"location\"), i.c.media_ref, i.c.unit,\n",
+    "new": "                i.c.caption, i.c.location, i.c.media_ref, i.c.unit,\n",
     "target": "tests/infra/test_social_read.py::test_a_changed_tag_shows_the_new_place_and_a_removed_one_shows_none"
   },
   {
