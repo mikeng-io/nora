@@ -1,27 +1,8 @@
-"""`policy.toml` → the grant predicate.
-
-WHAT IS ALLOWED. Separate from `config.toml` (deploy cadence) and
-`identity.toml` (changes when a human joins) because policy changes when TRUST
-changes — the same argument DEC-8 used to split config from identity. An
-allowlist buried among port numbers is an allowlist nobody reviews.
-
-Everything here names people by `person_id`, never by a phone number or a
-platform id. Adding an account to `identity.toml` therefore grants it access
-everywhere that person is already allowed — one edit, not one per room — and
-this file stays readable without knowing anyone's phone number. Note the
-consequence: allowlisting `miles` grants EVERY account he holds.
-
-Deny by default, and an empty allowlist REFUSES TO START. Under R-5 Nora is
-silent when broken, so a silently-denied Nora is indistinguishable from a
-working one; a loud startup error is the only honest failure here. This
-codebase's own `.env` states the principle: "You get a loud error instead of a
-silent mute."
-"""
+"""Load the file policy and provide its registered resources and access answers."""
 
 from __future__ import annotations
 
 import logging
-import re
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -29,6 +10,18 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from nora._file_access import check_file_room
+from nora._policy_listings import (
+    EVERYONE,
+    NamedListing,
+    UnitEntry,
+    named_ids,
+    primary_settings,
+    role_listings,
+)
+from nora._policy_listings import PolicyError as PolicyError
+from nora.domain.access_contract import Statement, expand
+from nora.domain.managed import CheckResult, allowed, check_denied
 from nora.domain.ports import ChannelDirectory
 from nora.domain.resource_registry import (
     DEFAULT_WORKSPACE as DEFAULT_WORKSPACE,
@@ -45,16 +38,7 @@ from nora.domain.resource_registry import (
 )
 from nora.domain.self_presence import PLATFORM_NAMES
 
-# Not a person_id: the wildcard admitting anyone in a conversation.
-EVERYONE = "*"
-
 log = logging.getLogger("nora.policy")
-
-#: A Nora workspace name may be used verbatim as a Honcho workspace id (when
-#: `identity.toml` binds it to nothing), and Honcho refuses any resource id
-#: outside this alphabet with a 422 — at feed time, silently, off the reply
-#: path. Refused here, at startup, instead.
-_WORKSPACE_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 
 #: A Discord snowflake is a 64-bit id — 17-20 decimal digits in practice. The
@@ -81,13 +65,9 @@ def _is_snowflake(value: str) -> bool:
     )
 
 
-class PolicyError(Exception):
-    """A policy problem that must stop the process at startup."""
-
-
 @dataclass(frozen=True)
 class Policy:
-    """The resolved allowlists. `is_allowed` is the whole public surface."""
+    """The registered resources and expanded access statements for one file snapshot."""
 
     conversations: tuple[Conversation, ...]
     dm_persons: frozenset[str] = frozenset()
@@ -112,6 +92,9 @@ class Policy:
     _channels: ChannelDirectory | None = field(repr=False, compare=False, default=None)
     _discovery: DiscoveredRooms | None = field(repr=False, compare=False, default=None)
     _primary: str | None = field(repr=False, compare=False, default=None)
+    _admin_persons: frozenset[str] = field(repr=False, default=frozenset())
+    _direct_tools: frozenset[str] = field(repr=False, default=frozenset())
+    statements: frozenset[Statement] = field(repr=False, compare=False, init=False)
     registry: PolicyRegistry = field(repr=False, compare=False, init=False)
 
     def __post_init__(self) -> None:
@@ -120,7 +103,12 @@ class Policy:
             declared_ids=self._by_id, spaces=self._by_guild,
             voice_rooms=self._voice_by_guild, music_rooms=self._music_by_guild,
             channels=self._channels, discovery=self._discovery, primary=self._primary,
+            direct_tools=self._direct_tools,
         )
+        listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
+        statements = expand(listings, registry).statements
+        registry.register_direct_rooms(statements)
+        object.__setattr__(self, "statements", statements)
         object.__setattr__(self, "registry", registry)
 
     def conversation(self, platform: str, conversation_id: str) -> Conversation | None:
@@ -221,28 +209,17 @@ class Policy:
         convo = self.conversation(platform, conversation_id)
         return convo is not None and convo.proactive
 
+    def check_room(
+        self, platform: str, conversation_id: str, person_id: str | None, permit: str, *,
+        suspended: bool = False,
+    ) -> CheckResult:
+        return check_file_room(
+            self, platform, conversation_id, person_id, permit, suspended=suspended,
+        )
+
     def is_allowed(self, *, platform: str, conversation_id: str, person_id: str | None) -> bool:
-        """The grant predicate, in full.
-
-        Both gates must pass: the ROOM must be listed, and the SENDER must be
-        allowed within it.
-
-        `persons = "*"` admits an UNMAPPED sender too. The room is the trust
-        boundary the operator drew, and D6 already settled that an unmapped
-        sender is answered but never remembered (no `person_id`, so nothing is
-        fed to Honcho). Refusing them here would both reverse that and make
-        `"*"` almost pointless — it would then admit only people who are
-        already mapped, which is what an explicit list is for.
-
-        An explicit list still excludes them: `None` is not in `persons`, so
-        an unrecognised sender in a `persons = ["miles"]` room is refused.
-        """
-        convo = self.conversation(platform, conversation_id)
-        if convo is None:
-            return False                      # room not listed → deny
-        if convo.persons is None:
-            return True                       # "*" — anyone in this room
-        return person_id in convo.persons
+        """Whether the given sender may speak in this registered room."""
+        return self.check_room(platform, conversation_id, person_id, "speak").allowed
 
 
 def permissive_policy() -> Policy:
@@ -288,6 +265,15 @@ class _PermissivePolicy(Policy):
         )
         self._seen[key] = convo
         return convo
+
+    def check_room(
+        self, platform: str, conversation_id: str, person_id: str | None, permit: str, *,
+        suspended: bool = False,
+    ) -> CheckResult:
+        self.conversation(platform, conversation_id)
+        if suspended:
+            return check_denied()
+        return allowed() if person_id is None or permit in ("speak", "view") else check_denied()
 
     def is_allowed(self, *, platform: str, conversation_id: str, person_id: str | None) -> bool:
         return True
@@ -401,44 +387,20 @@ class _ConversationEntry(BaseModel):
                 f"persons must be a list of person_ids or the string "
                 f'"{EVERYONE}"; got {value!r}'
             )
-        return value
-
-
-class _UnitEntry(BaseModel):
-    """One `[units.<unit>]` table: which Nora workspace the unit belongs to.
-
-    Only the STRUCTURE lives here. Which Honcho workspace a Nora workspace is
-    bound to is an external binding and lives in `identity.toml`'s
-    `[workspaces.<name>]` (`nora.persons_file`), for DEC-8's reason: this file
-    changes when trust changes, and a Honcho id is not a trust answer."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    workspace: str
-    primary: bool = Field(default=False, strict=True)
-
-    @field_validator("workspace")
-    @classmethod
-    def _check_workspace(cls, value: str) -> str:
-        if not _WORKSPACE_NAME.match(value):
-            raise ValueError(
-                f"workspace {value!r} must match ^[a-zA-Z0-9_-]+$ — a workspace "
-                "with no binding in identity.toml is used verbatim as its "
-                "Honcho workspace id, and Honcho refuses any other character"
-            )
-        return value
+        return named_ids(value) if isinstance(value, list) else value
 
 
 class _PolicyFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     default: str = "deny"
-    dm: dict[str, list[str]] = Field(default_factory=dict)
+    dm: NamedListing = Field(default_factory=NamedListing)
+    admin: NamedListing = Field(default_factory=NamedListing)
     conversations: list[_ConversationEntry] = Field(default_factory=list)
     # `None` — the table is ABSENT — is the back-compat case: every unit
     # belongs to `DEFAULT_WORKSPACE`. Present, it must be complete; see
     # `load_policy`.
-    units: dict[str, _UnitEntry] | None = None
+    units: dict[str, UnitEntry] | None = None
 
     @field_validator("default")
     @classmethod
@@ -476,18 +438,7 @@ def load_policy(
     conversations, by_id, by_guild = _conversation_entries(parsed.conversations)
     _check_space_units(conversations, by_guild)
 
-    # EVERY ALLOWED ROOM CARRIES A LABEL. `UnitRoom.label`
-    # (`nora.app.composition._unit_rooms`) renders `label` or a floor —
-    # `UNNAMED_ROOM`, «a room with no name» — for a room left unlabelled, so a
-    # missing label never puts a raw `primary_id` on the model's wire (R-18).
-    # That floor is the right failure mode for OLD data a render meets after
-    # the fact; it is the wrong one for a room the operator is choosing to ADD
-    # to `policy.toml` — two unlabelled rooms then render identically,
-    # silently, and the
-    # operator who wrote neither label finds out from a confused reply
-    # instead of from this file. Refused here, in `policy.toml`'s own
-    # refuse-to-start shape (R-5), the same way a second home room already
-    # is — never left to the render-time floor to paper over.
+    # Labels keep raw conversation ids off model-facing room addresses.
     for convo in conversations:
         if not convo.label:
             raise PolicyError(
@@ -521,9 +472,10 @@ def load_policy(
 
     _refuse_ambiguous_room_names(conversations)
     unit_workspace = _unit_workspaces(parsed.units, conversations, path)
-    primary = sorted(unit for unit, entry in (parsed.units or {}).items() if entry.primary)
-    if len(primary) > 1:
-        raise PolicyError(f"multiple primary units: {', '.join(primary)}")
+    primary, direct_tools = primary_settings(
+        parsed.units, {convo.unit for convo in conversations},
+        parsed.dm.persons, parsed.admin.persons,
+    )
 
     if not conversations:
         raise PolicyError(
@@ -535,7 +487,7 @@ def load_policy(
         )
     return Policy(
         conversations=tuple(conversations),
-        dm_persons=frozenset(parsed.dm.get("persons", [])),
+        dm_persons=frozenset(parsed.dm.persons),
         _by_id=by_id,
         _voice_by_guild=voice_by_guild,
         _music_by_guild=music_by_guild,
@@ -544,7 +496,9 @@ def load_policy(
         _by_guild=by_guild,
         _channels=channels,
         _discovery=discovery,
-        _primary=next(iter(primary), None),
+        _primary=primary,
+        _admin_persons=frozenset(parsed.admin.persons),
+        _direct_tools=direct_tools,
     )
 
 
@@ -759,10 +713,19 @@ def _check_space_units(
             )
         for guild_id in guild_ids:
             space = spaces.get((room.platform, guild_id))
-            if space is not None and room.unit != space.unit:
+            if space is None:
+                continue
+            if room.unit != space.unit:
                 raise PolicyError(
                     f"channel {room.primary_id!r} ({room.label}) names unit {room.unit!r}, "
                     f"but its server names {space.unit!r}"
+                )
+            if room.persons is not None and (
+                space.persons is None or not space.persons <= room.persons
+            ):
+                raise PolicyError(
+                    f"channel {room.primary_id!r} ({room.label}) "
+                    "has a narrower persons listing than its server"
                 )
 
 
@@ -805,7 +768,7 @@ def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
 
 
 def _unit_workspaces(
-    units: Mapping[str, _UnitEntry] | None,
+    units: Mapping[str, UnitEntry] | None,
     conversations: list[Conversation],
     path: Path,
 ) -> dict[str, str]:

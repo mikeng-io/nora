@@ -8,7 +8,17 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from urllib.parse import quote, unquote
 
-from nora.domain.access_contract import Identity, RegisteredResource, ResourceAddress, ResourceKind
+from nora.domain.access_contract import (
+    Action,
+    Identity,
+    Question,
+    RegisteredResource,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    Verdict,
+    evaluate,
+)
 from nora.domain.ports import ChannelDirectory
 from nora.domain.self_presence import PLATFORM_NAMES
 
@@ -119,9 +129,13 @@ class DiscoveredRooms:
                 del self._pending_listings[guild_id]
 
 
-def _unit_address(unit: str) -> ResourceAddress:
+def unit_address(unit: str) -> ResourceAddress:
     # A slash encodes the empty key because quoting encodes literal slashes.
     return ResourceAddress(ResourceKind.UNIT, quote(unit, safe="") or "/")
+
+
+def workspace_address(workspace: str) -> ResourceAddress:
+    return ResourceAddress(ResourceKind.WORKSPACE, quote(workspace, safe=""))
 
 
 def space_address(platform: str, guild_id: str) -> ResourceAddress:
@@ -144,7 +158,7 @@ class PolicyRegistry:
         voice_rooms: Mapping[tuple[str, str], Conversation],
         music_rooms: Mapping[tuple[str, str], Conversation],
         channels: ChannelDirectory | None, discovery: DiscoveredRooms | None,
-        primary: str | None,
+        primary: str | None, direct_tools: frozenset[str] = frozenset(),
     ) -> None:
         self._declared = tuple(room for room in conversations if not room.guild)
         self._ids = declared_ids
@@ -165,9 +179,10 @@ class PolicyRegistry:
         self._voice = voice_rooms
         self._music = music_rooms
         self._primary = primary
+        self.direct_tools = direct_tools
         self._resources: dict[ResourceAddress, RegisteredResource] = {}
         self._workspace_addresses = frozenset(
-            ResourceAddress(ResourceKind.WORKSPACE, quote(workspace, safe=""))
+            workspace_address(workspace)
             for workspace in (
                 set(self._workspaces_by_unit.values()) if units_declared else {DEFAULT_WORKSPACE}
             )
@@ -175,13 +190,13 @@ class PolicyRegistry:
         for workspace in self._workspace_addresses:
             self._resources[workspace] = RegisteredResource(workspace, None)
         for unit, workspace_id in self._workspaces_by_unit.items():
-            address = _unit_address(unit)
-            parent = ResourceAddress(ResourceKind.WORKSPACE, quote(workspace_id, safe=""))
+            address = unit_address(unit)
+            parent = workspace_address(workspace_id)
             self._resources[address] = RegisteredResource(address, parent)
         for (platform, guild_id), space in self._spaces.items():
             address = space_address(platform, guild_id)
             self._resources[address] = RegisteredResource(
-                address, _unit_address(space.unit),
+                address, unit_address(space.unit),
             )
         for room in self._declared:
             primary_id = room.primary_id or min(room.ids, default="")
@@ -197,14 +212,30 @@ class PolicyRegistry:
             guild_id, separator, _ = cid.partition("/")
             if separator and (room.platform, guild_id) in self._spaces:
                 return space_address(room.platform, guild_id)
-        return _unit_address(room.unit)
+        return unit_address(room.unit)
 
     def primary_unit(self) -> ResourceAddress | None:
         if self._primary is None:
             return None
-        return _unit_address(self._primary)
+        return unit_address(self._primary)
+
+    def register_direct_rooms(self, statements: frozenset[Statement]) -> None:
+        primary = self.primary_unit()
+        if primary is None:
+            return
+        identities = {
+            statement.subject for statement in statements
+            if statement.action is Action.DIRECT and isinstance(statement.subject, Identity)
+        }
+        for identity in identities:
+            question = Question(identity, False, Action.DIRECT, primary)
+            if evaluate(question, statements, self) is Verdict.ALLOWED:
+                address = ResourceAddress(ResourceKind.DIRECT_ROOM, identity.id)
+                self._resources[address] = RegisteredResource(address, primary)
 
     def direct_room_identity(self, address: ResourceAddress) -> Identity | None:
+        if address.kind is ResourceKind.DIRECT_ROOM and self.lookup(address) is not None:
+            return Identity(address.key)
         return None
 
     def workspaces(self) -> frozenset[ResourceAddress]:

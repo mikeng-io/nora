@@ -52,6 +52,28 @@ load it; host precedence is process environment, then legacy `.env`, then secret
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
 
+## File access
+
+A room or server's `persons` lists its users. Use `"*"` to allow anyone to
+speak and view there. A declared channel can widen its server's listing.
+`[dm] persons` registers direct rooms in the primary unit. Incoming messages
+still use their listed platform rooms. `[admin] persons`
+grants speak, view and management across workspaces, plus private conversation.
+Both tables take named identity ids. File edits are the only way to write grants
+in file mode.
+
+Mark one unit with `primary = true` when the policy has several units and a
+private or admin listing. A single unit becomes primary when either listing has
+people and the unit is unmarked. With no mark and no such listing there is no
+primary unit. Only the effective primary unit accepts `direct_tools`, a list of
+tool-server names for its direct rooms. Changing the effective primary requires
+a restart. Listings and direct-room tools reload live when the primary stays
+the same.
+
+Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
+identity's access. The change reloads live. Its accounts still resolve, and
+file access and outbound direct-address allowlists refuse it.
+
 ## Managed identity and access
 
 `[identity] backend = "file"` is the default. Managed installations select
