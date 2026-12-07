@@ -1,28 +1,28 @@
 {
-  "version": "v7.21.45",
-  "commit": "d85a76c41dba3bf284a0e5406dbc77d46de993bf",
+  "version": "v7.21.46",
+  "commit": "2ba8bed7c4fa3268a714050fadd19d60f6f716cd",
   "channel": "release",
   "services": {
-    "http-egress": "ghcr.io/mikeng-io/nora-http-egress@sha256:123dd914264626e2e4467a305cdf63ad6bec07949ec7f32ea4fbff36c40a5c71",
-    "nora": "ghcr.io/mikeng-io/nora-nora@sha256:fa4e2854ee3ca3e0bbf9b616f0ce8e9856d298d58ac466e6a804830a32d4b1c5",
+    "http-egress": "ghcr.io/mikeng-io/nora-http-egress@sha256:4d7fa0a792e14114c361aadac807c5e40b95c1ce0f595d275115cf7c8ea0f4b2",
+    "nora": "ghcr.io/mikeng-io/nora-nora@sha256:42a47c3b72c55cbd9266499265f31aadb6c25a286e9b9315483eb03975412351",
     "app": "ghcr.io/mikeng-io/nora-app@sha256:50eeab5ca084961deeb9553d112cf315096694896adf359d7670388199ffc4df",
-    "stt": "ghcr.io/mikeng-io/nora-stt@sha256:f430674a7de0222b3b352cfe2a4682fbd03ef2e99925cf580e5b81f97ac767f0",
-    "voice-sidecar": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:3abc4c1cde1af9a303dedfd05ab82c1496fbf6de76c86ba035564c8c5a81d6c6",
+    "stt": "ghcr.io/mikeng-io/nora-stt@sha256:a296ccd31bc9d6cafe8d7d595da559cf4bf7ed0741f6d9b581cccbdd9774c2ce",
+    "voice-sidecar": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:0a7f73533319faafaaa5cd149e5e58fbfe152ee585e1ebbdb8708b3dd258a675",
     "voice-wake": "ghcr.io/mikeng-io/nora-voice-wake@sha256:d5ba60aede30fed4f6eb30c2fa6f7574a0e9ad2371ea17b0c23ab62fe338235a",
     "signal-bridge": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:bfa5f97cb1ff0fd9d3d3b9ddfaaf6ac59cc258854adfabb5ea238a7a4b6871b9",
     "discord-bridge": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:b8be1aa688ed214e2f507b4f6cfaab8a1748382ff9674a1e48ea5de4c866fe32",
     "whatsapp-bridge": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:9793b4f8b9bc4e6f691a3562c6e7804afa406cd8c7243f56174a61c5941c92ac",
-    "instagram-bridge": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:e6be267da057af1648fdef5b6bb14ca603a73ad19e979fec5be90130029ff1a3",
+    "instagram-bridge": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:1aea84fd8e0be7ed773e44782acf0fa47a1fa2b835fe5766239ceea952f61055",
     "bridge-projection": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:9d59e3d63a27b05c6fe09a502e5d6814fc76e87fce0836bb612192557e7aef08",
-    "presence": "ghcr.io/mikeng-io/nora-nora@sha256:fa4e2854ee3ca3e0bbf9b616f0ce8e9856d298d58ac466e6a804830a32d4b1c5",
-    "analytics": "ghcr.io/mikeng-io/nora-nora@sha256:fa4e2854ee3ca3e0bbf9b616f0ce8e9856d298d58ac466e6a804830a32d4b1c5"
+    "presence": "ghcr.io/mikeng-io/nora-nora@sha256:42a47c3b72c55cbd9266499265f31aadb6c25a286e9b9315483eb03975412351",
+    "analytics": "ghcr.io/mikeng-io/nora-nora@sha256:42a47c3b72c55cbd9266499265f31aadb6c25a286e9b9315483eb03975412351"
   },
   "artifacts": {
     "http-egress": {
       "name": "http-egress",
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:123dd914264626e2e4467a305cdf63ad6bec07949ec7f32ea4fbff36c40a5c71",
-      "commit": "d85a76c41dba3bf284a0e5406dbc77d46de993bf",
-      "version": "v7.21.45",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:4d7fa0a792e14114c361aadac807c5e40b95c1ce0f595d275115cf7c8ea0f4b2",
+      "commit": "2ba8bed7c4fa3268a714050fadd19d60f6f716cd",
+      "version": "v7.21.46",
       "channel": "release",
       "inputs": {
         "context": "e085ed536ae6f506d0f9955ccee0e83c59220723",
@@ -36,12 +36,12 @@
     },
     "nora": {
       "name": "nora",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:fa4e2854ee3ca3e0bbf9b616f0ce8e9856d298d58ac466e6a804830a32d4b1c5",
-      "commit": "d85a76c41dba3bf284a0e5406dbc77d46de993bf",
-      "version": "v7.21.45",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:42a47c3b72c55cbd9266499265f31aadb6c25a286e9b9315483eb03975412351",
+      "commit": "2ba8bed7c4fa3268a714050fadd19d60f6f716cd",
+      "version": "v7.21.46",
       "channel": "release",
       "inputs": {
-        "context": "4a69bf7f6c299f9b488e6979fe5940b54b737938",
+        "context": "f01f513517c3999fcf0d4052dc6d14e54975b514",
         "dockerfile": "191017e26e7ee14c6038aebc048f59e8ed3e5935de284b2107274028301ac134",
         "publisher": "73ad2c23895da7a217a69c5d2081a86c6db73688a1e662aa73dc994a19f3bb6e",
         "workflow": "cd15553ca6a10401fa816ffb5ec21f079bfcaeb1",
@@ -68,9 +68,9 @@
     },
     "stt": {
       "name": "stt",
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:f430674a7de0222b3b352cfe2a4682fbd03ef2e99925cf580e5b81f97ac767f0",
-      "commit": "d85a76c41dba3bf284a0e5406dbc77d46de993bf",
-      "version": "v7.21.45",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:a296ccd31bc9d6cafe8d7d595da559cf4bf7ed0741f6d9b581cccbdd9774c2ce",
+      "commit": "2ba8bed7c4fa3268a714050fadd19d60f6f716cd",
+      "version": "v7.21.46",
       "channel": "release",
       "inputs": {
         "context": "c242c011cca85628191f7526df69a956f36049e2",
@@ -84,9 +84,9 @@
     },
     "voice-sidecar": {
       "name": "voice-sidecar",
-      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:3abc4c1cde1af9a303dedfd05ab82c1496fbf6de76c86ba035564c8c5a81d6c6",
-      "commit": "d85a76c41dba3bf284a0e5406dbc77d46de993bf",
-      "version": "v7.21.45",
+      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:0a7f73533319faafaaa5cd149e5e58fbfe152ee585e1ebbdb8708b3dd258a675",
+      "commit": "2ba8bed7c4fa3268a714050fadd19d60f6f716cd",
+      "version": "v7.21.46",
       "channel": "release",
       "inputs": {
         "context": "8453af6f4ec2b48aea0779b09cbe326fb71ef9b3",
@@ -167,9 +167,9 @@
     },
     "instagram-bridge": {
       "name": "instagram-bridge",
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:e6be267da057af1648fdef5b6bb14ca603a73ad19e979fec5be90130029ff1a3",
-      "commit": "d85a76c41dba3bf284a0e5406dbc77d46de993bf",
-      "version": "v7.21.45",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:1aea84fd8e0be7ed773e44782acf0fa47a1fa2b835fe5766239ceea952f61055",
+      "commit": "2ba8bed7c4fa3268a714050fadd19d60f6f716cd",
+      "version": "v7.21.46",
       "channel": "release",
       "inputs": {
         "context": "7880c86764c4cf9de014c3c8c12882f923658c58",
