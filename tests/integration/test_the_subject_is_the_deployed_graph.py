@@ -178,6 +178,35 @@ async def test_database_alias_uses_only_addresses_resolved_before_isolation(monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("declare_authority", [True, False], ids=["declared", "absent"])
+async def test_trial_admits_only_declared_database_ports(declare_authority: bool) -> None:
+    with socket.socket() as trial, socket.socket() as authority, socket.socket() as unrelated:
+        for listener in (trial, authority, unrelated):
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+        trial_address = trial.getsockname()
+        authority_address = authority.getsockname()
+        authority_url = (
+            f"postgresql://127.0.0.1:{authority_address[1]}/authority"
+            if declare_authority else None
+        )
+        async with IsolatedServices(
+            database_url=f"postgresql://127.0.0.1:{trial_address[1]}/trial",
+            revocation_authority_url=authority_url,
+            applications={},
+        ):
+            with socket.socket() as trial_client, socket.socket() as authority_client:
+                trial_client.connect(trial_address)
+                if declare_authority:
+                    authority_client.connect(authority_address)
+                else:
+                    with pytest.raises(PermissionError, match="not isolated"):
+                        authority_client.connect(authority_address)
+            with socket.socket() as client, pytest.raises(PermissionError, match="not isolated"):
+                client.connect(unrelated.getsockname())
+
+
+@pytest.mark.asyncio
 async def test_unknown_tcp_and_dns_are_refused_and_cannot_be_a_valid_zero():
     original = socket.socket.connect
     async with IsolatedServices(database_url="sqlite:///generated", applications={}) as environment:

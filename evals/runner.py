@@ -400,7 +400,8 @@ class Runner:
         rubrics: dict[str, Rubric], cut: datetime,
     ) -> Trial:
         cfg = build_config(replace(spec, environment=IsolatedServices(
-            database_url=spec.database_url, applications={})))
+            database_url=spec.database_url, applications={},
+            revocation_authority_url=self._revocation_authority_url)))
         policy = (spec.workdir / "policy.toml").read_text(encoding="utf-8")
         gateway = self.model_gateway
         if self.embedder is not None:
@@ -416,6 +417,7 @@ class Runner:
             computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
+            revocation_authority_url=self._revocation_authority_url,
             model_gateway=gateway, embedder=self.embedder, computer=computer,
             url_world=playback.url_world)
         playback.bind(environment)

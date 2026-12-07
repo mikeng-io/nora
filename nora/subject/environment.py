@@ -118,12 +118,14 @@ class IsolatedServices:
 
     def __init__(self, *, database_url: str,
                  applications: Mapping[str, web.Application],
+                 revocation_authority_url: str | None = None,
                  redis: bool = False,
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
                  url_world: UrlWorld | None = None, computer: EvalComputer | None = None,
                  promote_denials: bool = False) -> None:
         self.database_url = database_url
+        self._revocation_authority_url = revocation_authority_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
@@ -144,8 +146,7 @@ class IsolatedServices:
         self._active = False
         self._loop: asyncio.AbstractEventLoop | None = None
         self._addresses: set[tuple[str, int]] = set()
-        self._database_alias: tuple[str, int] | None = None
-        self._database_addresses: set[str] = set()
+        self._database_addresses: dict[tuple[str, int], set[str]] = {}
         self._unix: set[str] = set()
         self._subjects: list[Any] = []
         self._before_tasks: set[asyncio.Task[Any]] = set()
@@ -388,19 +389,9 @@ class IsolatedServices:
                 self._addresses.add(("127.0.0.1", port))
             if self._redis:
                 await self._start_redis()
-            database = make_url(self.database_url)
-            if database.host:
-                if database.host.startswith("/"):
-                    self._unix.add(str(Path(database.host) /
-                                       f".s.PGSQL.{database.port or 5432}"))
-                else:
-                    port = database.port or 5432
-                    self._database_alias = (database.host, port)
-                    for item in socket.getaddrinfo(database.host, port,
-                                                   type=socket.SOCK_STREAM):
-                        address = str(item[4][0])
-                        self._database_addresses.add(address)
-                        self._addresses.add((address, port))
+            for url in (self.database_url, self._revocation_authority_url):
+                if url is not None:
+                    self._admit_database(url)
             if self._gateway is not None:
                 # Real resolution, before the guard installs: the declared
                 # upstream's addresses are pinned for the case's lifetime.
@@ -417,6 +408,21 @@ class IsolatedServices:
         except BaseException:
             await self.__aexit__(None, None, None)
             raise
+
+    def _admit_database(self, url: str) -> None:
+        database = make_url(url)
+        host, port = database.host, database.port or 5432
+        if not host:
+            return
+        if host.startswith("/"):
+            self._unix.add(str(Path(host) / f".s.PGSQL.{port}"))
+            return
+        endpoint = (host, port)
+        if endpoint not in self._database_addresses:
+            addresses = {str(item[4][0]) for item in socket.getaddrinfo(
+                host, port, type=socket.SOCK_STREAM)}
+            self._database_addresses[endpoint] = addresses
+            self._addresses.update((address, port) for address in addresses)
 
     def _coverage(self, service: str) -> Any:
         @web.middleware
@@ -501,9 +507,10 @@ class IsolatedServices:
         def lookup(host: Any, port: Any, *args: Any, **kwargs: Any) -> Any:
             if self._released():
                 return original_lookup(host, port, *args, **kwargs)
-            if self._database_alias == (host, port):
+            database_addresses = self._database_addresses.get((host, port))
+            if database_addresses is not None:
                 result = []
-                for address in sorted(self._database_addresses):
+                for address in sorted(database_addresses):
                     try:
                         result.extend(original_lookup(address, port, *args, **kwargs))
                     except socket.gaierror:
