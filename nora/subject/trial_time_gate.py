@@ -1,14 +1,14 @@
 """Catalog-driven evidence gate for a rewound eval database."""
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.history import APPEND_ONLY
+from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.snapshot_at import copied_tables
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError
@@ -94,6 +94,22 @@ _CREATION_CLOCKS = {
     "standing_thread": {"opened_at"},
     "version_announcements": {"announced_at"},
 }
+# The source writers date these observations or derived versions when recorded.
+# Use that clock as birth evidence only when earlier birth history is missing.
+_BIRTH_FALLBACK_CLOCKS = {
+    "presence_corridors": "recorded_at",
+    "presence_derived_places": "recorded_at",
+    "presence_occupancy": "recorded_at",
+    "presence_place_rhythm": "recorded_at",
+    "presence_places": "updated_ms",  # The wire observation is the only source clock.
+    "presence_stays": "recorded_at",
+    "presence_trips": "recorded_at",
+    "social_item": "recorded_at",
+    "social_item_count": "recorded_at",
+    "social_item_state": "recorded_at",
+    "social_poll": "recorded_at",
+    "source_health": "recorded_at",
+}
 _CATALOG = sa.text("""
     SELECT c.table_schema, c.table_name, c.column_name, c.data_type
       FROM information_schema.columns c
@@ -169,11 +185,19 @@ def _clock(schema: str, table: str, name: str, column: str, kind: str) -> Clock 
 class ClockChecks:
     creation: list[Clock] = field(default_factory=list)
     updates: list[Clock] = field(default_factory=list)
+    fallback_birth: Clock | None = None
+
+    def observed_sql(self, *, indexed: bool = False, bounded: bool = False) -> str:
+        return " OR ".join(
+            check.bounds(indexed=indexed, bounded=bounded)
+            for check in (*self.creation, *self.updates)
+        )
 
     def creation_sql(self, *, indexed: bool = False, bounded: bool = False) -> str:
-        return " OR ".join(
-            check.bounds(indexed=indexed, bounded=bounded) for check in self.creation
-        )
+        checks = [*self.creation]
+        if self.fallback_birth is not None:
+            checks.append(self.fallback_birth)
+        return " OR ".join(check.bounds(indexed=indexed, bounded=bounded) for check in checks)
 
     def update_only(self, *, indexed: bool = False, bounded: bool = False) -> str:
         updates = " OR ".join(
@@ -181,6 +205,16 @@ class ClockChecks:
         )
         creation = self.creation_sql(indexed=indexed)
         return f"({updates}) AND ({creation}) IS NOT TRUE" if creation else updates
+
+
+def _missing_birth(table: str) -> str:
+    # HISTORY_TABLES shares the recorder's JSON key shape, including nullable placement keys.
+    fields = ", ".join(f"""'{key}', "{table}"."{key}" """ for key in HISTORY_TABLES[table])
+    return (
+        "NOT EXISTS (SELECT 1 FROM public.row_history h "  # noqa: S608 -- static history names
+        f"WHERE h.table_name = '{table}' AND h.row_key = jsonb_build_object({fields}) "
+        "AND h.recorded_at <= :at AND h.op IN ('insert', 'backfill'))"
+    )
 
 
 async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], ClockChecks]:
@@ -192,6 +226,8 @@ async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], Cloc
         predicate = _clock(schema, table, name, quote(name), kind)
         if predicate is None:
             continue
+        if schema == "public" and name == _BIRTH_FALLBACK_CLOCKS.get(table):
+            checks.fallback_birth = replace(predicate, guard=_missing_birth(table))
         creation = schema == "public" and (
             name == "created_at" or name == APPEND_ONLY.get(table)
             or name in _CREATION_CLOCKS.get(table, ())
@@ -219,7 +255,7 @@ async def prepare_rewind_indexes(conn: AsyncConnection) -> None:
     """))
     clocks = await future_predicates(conn)
     quote = conn.dialect.identifier_preparer.quote_identifier
-    for table in (*copied_tables(), "row_history"):
+    for table in (*copied_tables(), "row_history", "graph_search"):
         checks = clocks["public", table]
         expressions = {clock.indexed_expression or clock.expression
                        for clock in (*checks.creation, *checks.updates)}
@@ -252,8 +288,8 @@ async def future_rows(
     params = cut_parameters(at, before_ms, template_cut)
     for (schema, table), checks in predicates.items():
         label = table if schema == "public" else f"{schema}.{table}"
-        predicates_for_table = [*checks.creation, *checks.updates]
-        if not predicates_for_table:
+        observed = checks.observed_sql()
+        if not observed:
             if schema != "public" or (
                 table not in _CLOCKLESS and table not in _MAINTENANCE_CLOCKS
             ):
@@ -262,7 +298,7 @@ async def future_rows(
         update_count = f"count(*) FILTER (WHERE {checks.update_only()})" if checks.updates else "0"
         count, updates = (await conn.execute(sa.text(
             f"SELECT count(*), {update_count} FROM {quote(schema)}.{quote(table)} "  # noqa: S608
-            f"WHERE {' OR '.join(clock.bounds() for clock in predicates_for_table)}"
+            f"WHERE {observed}"
         ), params)).one()
         counts[label] = int(count)
         if updates:

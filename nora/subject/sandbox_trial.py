@@ -199,9 +199,11 @@ async def _prune_clock_rows(
     removed = set()
     for table in reversed(copied_tables()):
         checks = clocks.get(("public", table))
-        if checks is None or not checks.creation:
+        if checks is None:
             continue
         predicate = checks.creation_sql(indexed=indexed, bounded="through_at" in params)
+        if not predicate:
+            continue
         if table in _GRAPH_SOURCES:
             key = "id" if table in _GRAPH_TYPES else "graph_id"
             result = await conn.execute(sa.text(
@@ -290,6 +292,18 @@ async def _refresh_graph(conn: AsyncConnection) -> None:
     """))
 
 
+async def _remember_search_updates(
+    conn: AsyncConnection, checks: ClockChecks, params: dict[str, object], *, indexed: bool,
+) -> None:
+    """Refresh future search observations from their surviving source rows."""
+    observed = checks.observed_sql(indexed=indexed, bounded="through_at" in params)
+    await conn.execute(sa.text(
+        "INSERT INTO trial_graph_delta (unit, id, source) "  # noqa: S608
+        "SELECT unit, graph_id, table_name FROM graph_search "
+        f"WHERE table_name IS NOT NULL AND ({observed}) ON CONFLICT DO NOTHING"
+    ), params)
+
+
 @contextmanager
 def _timed(steps: dict[str, float], name: str) -> Iterator[None]:
     started = time.monotonic()
@@ -341,6 +355,8 @@ async def _trim(
                 await _keep_registration(conn, table, registration_cut)
             if table in _GRAPH_SOURCES:
                 await _remember_graph_keys(conn, table)
+        await _remember_search_updates(conn, clocks["public", "graph_search"], params,
+                                       indexed=indexed)
     with _timed(steps, "sources"):
         await _drop_registry_dependents(conn)
         tables = copied_tables()

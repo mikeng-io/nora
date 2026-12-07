@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
     CULTURE_REVISION,
@@ -22,6 +23,7 @@ from nora.infra.sql.schema import (
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
     ROW_HISTORY,
+    SOURCE_HEALTH,
 )
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
@@ -269,6 +271,78 @@ async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
         assert states[0] == states[1]
         assert {row.body for row in states[0][0]} == {"earlier body", "held at the trial cut"}
         assert states[0][-1] == []
+
+
+async def test_chained_rewind_prunes_a_registered_birth_without_history(registered_trial):
+    source_url, root_engine, _, _ = registered_trial
+    root = make_url(source_url).database
+    assert root is not None
+    early_graph = "generated-earlier-probe"
+    later_graph = "generated-later-probe"
+    async with root_engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": key, "unit": UNIT, "kind": "item", "table_name": "source_health"}
+            for key in (early_graph, later_graph)
+        ])
+        ids = []
+        for at, key in ((T1, early_graph), (LATER, later_graph)):
+            ids.append(await conn.scalar(sa.insert(SOURCE_HEALTH).values(
+                source="presence", scope="generated", event="poll", outcome="ok",
+                recorded_at=at, at_ms=round(at.timestamp() * 1000),
+                asserted_at=at, occurred_at=at, graph_id=key, unit=UNIT,
+            ).returning(SOURCE_HEALTH.c.id)))
+        early_id, later_id = ids
+        history = ROW_HISTORY.c
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            history.table_name == "source_health", history.row_key["id"].as_integer() == early_id,
+        ).values(recorded_at=T1))
+        await conn.execute(sa.update(SOURCE_HEALTH).where(SOURCE_HEALTH.c.id == early_id).values(
+            recorded_at=LATER, detail="later write",
+        ))
+        projected_id = await _message(conn, T1, "generated projection source")
+    policy, persons = _registration_inputs(default_policy(ROOM, unit=UNIT), "", None)
+    await wire.register_rows(root_engine, policy=policy, persons=persons)
+    async with root_engine.begin() as conn:
+        projected = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(
+            MESSAGES.c.id == projected_id,
+        ))
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == projected,
+        ).values(asserted_at=LATER))
+
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
+        first, = await templates.rewind_moments(source_url, root, (T2,))
+        first_url = await stack.enter_async_context(sandbox_database(source_url, template=first))
+        engine = create_sql_engine(first_url)
+        stack.push_async_callback(engine.dispose)
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.select(SOURCE_HEALTH.c.graph_id).where(
+                SOURCE_HEALTH.c.id == later_id,
+            )) == later_graph
+            assert not await conn.scalar(sa.select(sa.exists().where(
+                history.table_name == "source_health",
+                history.row_key["id"].as_integer() == later_id,
+            )))
+            assert await conn.scalar(sa.select(GRAPH_SEARCH.c.asserted_at).where(
+                GRAPH_SEARCH.c.graph_id == projected,
+            )) == LATER
+
+        reused, earlier = await templates.rewind_moments(source_url, root, (T2, T1))
+        assert reused == first
+        earlier_url = await stack.enter_async_context(sandbox_database(
+            source_url, template=earlier,
+        ))
+        engine = create_sql_engine(earlier_url)
+        stack.push_async_callback(engine.dispose)
+        async with engine.connect() as conn:
+            assert (await conn.execute(sa.select(
+                SOURCE_HEALTH.c.graph_id, SOURCE_HEALTH.c.recorded_at, SOURCE_HEALTH.c.detail,
+            ))).one() == (early_graph, T1, "")
+            assert not await conn.scalar(sa.select(sa.exists().where(REGISTRY.c.id == later_graph)))
+            assert await conn.scalar(sa.select(GRAPH_SEARCH.c.asserted_at).where(
+                GRAPH_SEARCH.c.graph_id == projected,
+            )) == T1
 
 
 @pytest.mark.parametrize("has_history", [True, False], ids=["restored", "refused"])
