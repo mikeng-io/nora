@@ -20,11 +20,10 @@ from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
 from tests.architecture.graph_reader_composed_guards import apply_composed_guards, node_fingerprint
 from tests.architecture.graph_reader_off_e6 import (
-    F2_CLI_SITES,
-    F2_CLI_TRACE,
-    LEGACY_WALK_SITES,
-    LEGACY_WALK_TRACE,
+    SPIKE_SCOPE_REVIEW,
     is_off_e6,
+    off_path_trace,
+    prove_spike_scope_discovery,
 )
 from tests.architecture.graph_reader_scan import (
     Site,
@@ -385,18 +384,23 @@ def _metadata_corrections(prior: str) -> Counter[Site]:
 
 
 def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
-    if any("scanner_discovery" in row for row in _by_site(prior).values()):
-        return Counter()
+    old = _by_site(prior)
+    spike = Counter({site: row["count"] for site, row in _by_site(current).items()
+                     if row.get("scanner_discovery") == SPIKE_SCOPE_REVIEW and site not in old})
+    if spike:
+        prove_spike_scope_discovery(spike, lambda module: _module_at(ref, module))
+    if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
+        return spike
     discovered = {site: row["count"] for site, row in _by_site(current).items()
                   if row.get("scanner_discovery") == _METADATA_REVIEW}
     if not discovered:
-        return Counter()
+        return spike
     revision = _resolve_commit(ref)
     if revision != _METADATA_REVIEW and is_ancestor(_METADATA_REVIEW, revision, _ROOT):
-        return Counter()
+        return spike
     reviewed = _scan_revision(_METADATA_REVIEW)
     assert all(count <= reviewed[site] for site, count in discovered.items()), discovered
-    return Counter(discovered)
+    return Counter(discovered) | spike
 
 
 @pytest.fixture(scope="module")
@@ -677,11 +681,7 @@ def _require_reclassification(
     if kind == "off-e6-static":
         assert proof["to"] == "off-e6" and not guarded[site] and entry["reachable_from"] == [], site
         assert is_off_e6(site, _current_module), site
-        expected = F2_CLI_TRACE if site in F2_CLI_SITES else (
-            LEGACY_WALK_TRACE if site in LEGACY_WALK_SITES
-            else "B4 real-entry cross-check, 113 passed, zero site hits"
-        )
-        assert proof["trace"] == expected, site
+        assert proof["trace"] == off_path_trace(site), site
         return
     raise AssertionError((site, "unproved reclassification", proof))
 

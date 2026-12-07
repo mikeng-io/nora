@@ -6865,5 +6865,81 @@
     "guard": "guarded",
     "proof": "The guarded diagnostic omits revoked stimulus IDs, origin, event times and producer.",
     "replaces": "a35a27a3d4386e118386"
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "acts",
+    "fingerprint": "25c6c239d2d610fd2de6",
+    "count": 1,
+    "tables": "legacy action tables",
+    "purpose": "Fingerprint the spike snapshot's action rows.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "acts",
+    "fingerprint": "a170cdef81a265b9d74c",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Count sends in the spike snapshot.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "cypher",
+    "fingerprint": "7e14a0329ef8269e866d",
+    "count": 1,
+    "tables": "Apache AGE graph",
+    "purpose": "Run the spike's AGE graph comparison.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
+  },
+  {
+    "module": "scripts.memory_graph_spike",
+    "symbol": "rows",
+    "fingerprint": "1513a403e1d2bd6e4d34",
+    "count": 1,
+    "tables": "legacy graph and action tables",
+    "purpose": "Execute a spike-only SQL statement.",
+    "guard": "unguarded",
+    "reachable_from": [],
+    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
+    "reclassification": {
+      "from": "open",
+      "to": "off-e6",
+      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
+      "proof_kind": "off-e6-static",
+      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+    }
   }
 ]

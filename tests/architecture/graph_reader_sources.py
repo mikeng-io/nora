@@ -8,35 +8,71 @@ import subprocess
 import tarfile
 from collections import Counter
 from functools import cache
+from importlib.util import resolve_name
 from pathlib import Path
 
 from tests.architecture.graph_reader_scan import Site, _scan_modules
 
 _ROOT = Path(__file__).resolve().parents[2]
+_ROOTS = ("nora", "evals", "scripts")
+
+
+def _script_imports(module: str, tree: ast.Module) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(item.name for item in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            origin = node.module or ""
+            if node.level:
+                origin = resolve_name("." * node.level + origin, module.rpartition(".")[0])
+            names.add(origin)
+            names.update(f"{origin}.{item.name}" for item in node.names)
+    return {".".join(name.split(".")[:2]) for name in names if name.startswith("scripts.")}
+
+
+def _reader_modules(sources: dict[str, str]) -> dict[str, ast.Module]:
+    available = {name: ast.parse(source, filename=name.replace(".", "/") + ".py")
+                 for name, source in sources.items()}
+    selected = {name for name in available if not name.startswith("scripts.")
+                or name == "scripts.__init__"}
+    scripts = {name for name in available if name.startswith("scripts.")}
+    scanned = set()
+    while frontier := selected - scanned:
+        roots = set().union(*(_script_imports(name, available[name]) for name in frontier))
+        selected.update(name for name in scripts if ".".join(name.split(".")[:2]) in roots)
+        scanned.update(frontier)
+    return {name: tree for name, tree in available.items() if name in selected}
+
+
+@cache
+def reader_source_modules(root: Path) -> dict[str, tuple[str, ast.Module]]:
+    sources = {
+        ".".join(path.relative_to(root).with_suffix("").parts): path.read_text()
+        for package in _ROOTS
+        for path in sorted((root / package).rglob("*.py"))
+    }
+    return {name: (sources[name], tree) for name, tree in _reader_modules(sources).items()}
 
 
 def _scan_tree(
     root: Path, *, guarded: Counter[Site] | None = None,
     unresolved_sql: Counter[Site] | None = None,
 ) -> Counter[Site]:
-    modules = {}
-    for package in ("nora", "evals"):
-        for path in sorted((root / package).rglob("*.py")):
-            module = ".".join(path.relative_to(root).with_suffix("").parts)
-            modules[module] = ast.parse(path.read_text(), filename=str(path))
+    modules = {name: tree for name, (_, tree) in reader_source_modules(root).items()}
     return _scan_modules(modules, guarded=guarded, unresolved_sql=unresolved_sql)
 
 
 @cache
 def _scan_revision(revision: str) -> Counter[Site]:
     archive = subprocess.run(  # noqa: S603 — the revision is a verified Git commit.
-        ["git", "archive", revision, "nora", "evals"],
+        ["git", "archive", revision, *_ROOTS],
         cwd=_ROOT,
         check=True,
         capture_output=True,
         timeout=20,
     ).stdout
-    modules = {}
+    sources = {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:
         for member in files.getmembers():
             path = Path(member.name)
@@ -46,8 +82,8 @@ def _scan_revision(revision: str) -> Counter[Site]:
             assert stream is not None
             with stream:
                 module = ".".join(path.with_suffix("").parts)
-                modules[module] = ast.parse(stream.read(), filename=member.name)
-    return _scan_modules(modules)
+                sources[module] = stream.read().decode()
+    return _scan_modules(_reader_modules(sources))
 
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:

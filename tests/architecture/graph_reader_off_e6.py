@@ -23,6 +23,42 @@ _LEGACY_HELPERS = {
     "nora.infra.sql.memory_graph": (),
 }
 _STANDING_LEDGER_PINS = {"5dabc217e93af14cfdd3", "982dedfa44a4f0160c3b", "eaff938e5d3c04b33b06"}
+_STATE = "scripts.cognition_loop.state"
+_SNAPSHOT_READS = {
+    "nora.infra.sql.entries": {
+        "SqlEntryStore.held": "44721cd85cb294506157",
+        "_revision": "a2e1ba648bc43445981c",
+    },
+    "nora.infra.sql.notes": {
+        "SqlNoteStore.standing": "963a00c29c2a4fc371f4",
+        "_row_to_note": "a667a916dbf6f353ef30",
+    },
+    "nora.infra.sql.standing_ledger": {
+        "SqlStandingLedger.read": "1b7c3b2d8869e684b3b3",
+        "_entry": "90be3d5f2a55a4e4afdf",
+    },
+    "nora.infra.sql.standing": {
+        "SqlStandingStore.read_head": "25519e0d17d9d23667ac",
+        "SqlStandingStore.read": "5c17020f04ee3aebd677",
+        "_standing": "9e6c9d80b2f0e0674dd9",
+    },
+}
+_SPIKE = "scripts.memory_graph_spike"
+_SPIKE_SOURCE = "4150170ce8c307d52b67"
+SPIKE_SCOPE_REVIEW = "70ac3e92bfe583af7d47203638d62f4f667204d5"
+SPIKE_SITES = frozenset({
+    Site(_SPIKE, "cypher", "7e14a0329ef8269e866d"),
+    Site(_SPIKE, "acts", "25c6c239d2d610fd2de6"),
+    Site(_SPIKE, "acts", "a170cdef81a265b9d74c"),
+    Site(_SPIKE, "rows", "1513a403e1d2bd6e4d34"),
+})
+SPIKE_TRACE = "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
+
+
+def prove_spike_scope_discovery(sites: Counter[Site], load: Callable[[str], str | None]) -> None:
+    source = load(_SPIKE)
+    assert sites == Counter(dict.fromkeys(SPIKE_SITES, 1))
+    assert source and _fingerprint(ast.parse(source)) == _SPIKE_SOURCE
 _ASSESS_CLI = {
     ("nora.app.assess_dq.happened_place_mismatch", "nora.app.assess_dq.run_deterministic_checks"),
     ("nora.app.assess_dq.rollup_rebuild_divergence", "nora.app.assess_dq.run_deterministic_checks"),
@@ -55,15 +91,42 @@ LEGACY_WALK_SITES = frozenset({
 })
 
 
+def off_path_trace(site: Site) -> str:
+    if site in SPIKE_SITES:
+        return SPIKE_TRACE
+    if site in F2_CLI_SITES:
+        return F2_CLI_TRACE
+    if site in LEGACY_WALK_SITES:
+        return LEGACY_WALK_TRACE
+    return "B4 real-entry cross-check, 113 passed, zero site hits"
+
+
 @cache
-def _has_no_bound_reader(module: str) -> bool:
+def _snapshot_reads_only(module: str, load: Callable[[str], str | None]) -> bool:
+    return (
+        node_fingerprint(_STATE, "snapshot", load) == "b236c5e2d7eb6fa734e4"
+        and all(node_fingerprint(module, owner, load) == fingerprint
+                for owner, fingerprint in _SNAPSHOT_READS.get(module, {}).items())
+        and module in _SNAPSHOT_READS
+    )
+
+
+@cache
+def _legacy_reader_is_off_path(module: str, load: Callable[[str], str | None]) -> bool:
     implementation = _LEGACY_IMPLEMENTATIONS[module]
     origins = {module, "nora.infra.sql"}
     targets = {f"{origin}.{implementation}" for origin in origins}
     needles = (implementation, *_LEGACY_HELPERS[module], "import *", "getattr")
     for caller, package, tree in production_modules(needles):
         references = _references(caller, package, tree, targets)
-        if any(not owner.startswith(f"{module}.{implementation}.") for _, owner in references):
+        snapshot = (
+            caller == _STATE and references == {
+                (f"{module}.{implementation}", f"{_STATE}.snapshot"): 1,
+            } and _snapshot_reads_only(module, load)
+        )
+        if not snapshot and any(
+            not owner.startswith(f"{module}.{implementation}.") for _, owner in references
+        ):
             return False
         if caller != module and _references(caller, package, tree, {
             f"{module}.{name}" for name in _LEGACY_HELPERS[module]
@@ -78,6 +141,8 @@ def _has_no_bound_reader(module: str) -> bool:
             names = Counter(alias.name for alias in node.names)
             if caller == "nora.infra.sql" and module == "nora.infra.sql.entries":
                 names[implementation] -= 1  # The package export never creates an instance.
+            if snapshot and origin == module:
+                names[implementation] -= 1
             if names[implementation] > 0 or names["*"]:
                 return False
     return True
@@ -173,11 +238,15 @@ def _legacy_standing_read_only(load: Callable[[str], str | None]) -> bool:
     # exposes the instance or calls write, which is the only _derived path.
     return _reference_counts(frozenset({target, helper})) == {
         (target, "nora.infra.sql.snapshot.snapshot"): 1,
+        (target, f"{_STATE}.snapshot"): 1,
         (helper, "nora.infra.sql.standing.SqlStandingStore.write"): 2,
-    } and node_fingerprint("nora.infra.sql.snapshot", "snapshot", load) == "be66ab04f2fc1f105219"
+    } and (
+        node_fingerprint("nora.infra.sql.snapshot", "snapshot", load) == "be66ab04f2fc1f105219"
+        and _snapshot_reads_only("nora.infra.sql.standing", load)
+    )
 
 
-def is_uncomposed_legacy_reader(site: Site) -> bool:
+def is_uncomposed_legacy_reader(site: Site, load: Callable[[str], str | None]) -> bool:
     candidates = {
         Site("nora.infra.sql.entries", "_citation_lineages", "bdf4f13be46e2f325d9a"),
         Site("nora.infra.sql.notes", "_revision_lineage", "0302c76480f2b0f1ff4c"),
@@ -185,7 +254,22 @@ def is_uncomposed_legacy_reader(site: Site) -> bool:
         *(Site("nora.infra.sql.standing_ledger", "_evidence", fp) for fp in _STANDING_LEDGER_PINS),
         *LEGACY_WALK_SITES,
     }
-    return site in candidates and _has_no_bound_reader(site.module)
+    return site in candidates and _legacy_reader_is_off_path(site.module, load)
+
+
+@cache
+def _spike_graph_reads_are_disconnected(load: Callable[[str], str | None]) -> bool:
+    members = ("rows", "acts", "cypher", "sql_answer", "age_comparison")
+    refs = _reference_counts(frozenset(f"{_SPIKE}.{member}" for member in members))
+    # The two stratify references load the rows parameter.
+    return refs == {
+        (f"{_SPIKE}.cypher", f"{_SPIKE}.age_comparison"): 4,
+        (f"{_SPIKE}.sql_answer", f"{_SPIKE}.age_comparison"): 3,
+        (f"{_SPIKE}.rows", f"{_SPIKE}.stratify"): 2,
+        (f"{_SPIKE}.rows", f"{_SPIKE}.acts"): 2,
+        (f"{_SPIKE}.rows", f"{_SPIKE}.sql_answer"): 1,
+        (f"{_SPIKE}.rows", f"{_SPIKE}.age_comparison"): 1,
+    } and bool((source := load(_SPIKE)) and _fingerprint(ast.parse(source)) == _SPIKE_SOURCE)
 
 
 @cache
@@ -226,9 +310,11 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
 
 
 def is_off_e6(site: Site, load: Callable[[str], str | None]) -> bool:
+    if site in SPIKE_SITES:
+        return _spike_graph_reads_are_disconnected(load)
     if site in F2_CLI_SITES:
         return _snapshot_cli_only(load) if site == _SNAPSHOT_PLAN else _analytics_cli_only(load)
-    if is_uncomposed_legacy_reader(site):
+    if is_uncomposed_legacy_reader(site, load):
         return True
     if site in {
         Site("nora.app.assess_dq", "happened_place_mismatch", "17e730e7d3bc5bad68db"),

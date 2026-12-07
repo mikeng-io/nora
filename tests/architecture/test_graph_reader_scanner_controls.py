@@ -19,6 +19,7 @@ from tests.architecture.graph_reader_scan import (
     _statement_dependencies,
     _summaries,
 )
+from tests.architecture.graph_reader_sources import _reader_modules
 from tests.architecture.graph_revocation_capture import prove_revocation_capture
 from tests.architecture.test_graph_query_reader_allowlist import (
     _current_module,
@@ -28,6 +29,17 @@ from tests.architecture.test_graph_query_reader_allowlist import (
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_reader_scope_includes_imported_script_packages_and_their_dependencies():
+    sources = {
+        "evals.entry": "from scripts.cognition_loop import state",
+        "scripts.cognition_loop.state": "from .. import tool",
+        "scripts.cognition_loop.extra": "",
+        "scripts.tool": "",
+        "scripts.unused": "",
+    }
+    assert set(_reader_modules(sources)) == sources.keys() - {"scripts.unused"}
 
 
 def test_graph_reader_controls():

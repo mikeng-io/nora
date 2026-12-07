@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -254,9 +255,27 @@ async def test_census_exact_population_passes(clean_pg_url, tmp_path,
 
     calls: list[str] = []
     _patch(monkeypatch, calls=calls, produce=produce)
+    script_calls: set[tuple[str, str]] = set()
+
+    def record_script_call(frame, event, _arg):
+        module = frame.f_globals.get("__name__", "")
+        if event == "call" and module.startswith("scripts."):
+            script_calls.add((module, frame.f_code.co_name))
+
     async with _world(clean_pg_url, tmp_path, monkeypatch) as subject:
-        outcome = await autonomous_journey(subject, _case(PLAN), now_ms=0)
+        previous_profile = sys.getprofile()
+        sys.setprofile(record_script_call)
+        try:
+            outcome = await autonomous_journey(subject, _case(PLAN), now_ms=0)
+        finally:
+            sys.setprofile(previous_profile)
     assert outcome.error is None
+    spike = "scripts.memory_graph_spike"
+    assert ("scripts.cognition_loop.state", "snapshot") in script_calls
+    assert (spike, "freeze") in script_calls
+    assert not script_calls & {(spike, name) for name in (
+        "rows", "acts", "cypher", "sql_answer", "age_comparison",
+    )}
     assert sorted(calls) == sorted([*MODELS, *MODELS])
     retained = _report(sdk_evidence, _case(PLAN))
     assert retained["status"] == "PASS"

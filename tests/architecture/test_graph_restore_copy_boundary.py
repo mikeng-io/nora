@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
+from tests.architecture.graph_reader_sources import reader_source_modules
 
 _ROOT = Path(__file__).resolve().parents[2]
 _HISTORY = "nora.infra.sql.history"
@@ -118,16 +119,11 @@ def _check_identity_projection(node: ast.AST) -> None:
 @cache
 def production_modules(needles: tuple[str, ...]) -> list[tuple[str, str, ast.Module]]:
     modules = []
-    for package in ("nora", "evals"):
-        for path in (_ROOT / package).rglob("*.py"):
-            parts = path.relative_to(_ROOT).with_suffix("").parts
-            if parts[:2] == ("nora", "testing"):
-                continue
-            source = path.read_text()
-            if not any(needle in source for needle in needles):
-                continue
-            module = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
-            modules.append((module, ".".join(parts[:-1]), ast.parse(source)))
+    for module, (source, tree) in reader_source_modules(_ROOT).items():
+        if module.startswith("nora.testing.") or not any(needle in source for needle in needles):
+            continue
+        package = module.rpartition(".")[0]
+        modules.append((module.removesuffix(".__init__"), package, tree))
     return modules
 
 
