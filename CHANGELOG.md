@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.45](https://github.com/mikeng-io/nora/compare/v7.21.44...v7.21.45) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** classify tests by their collected node path ([612ffd2](https://github.com/mikeng-io/nora/commit/612ffd2e4001aecfb97e31fd793e0a1bbb0190d5))
+
 ## [7.21.44](https://github.com/mikeng-io/nora/compare/v7.21.43...v7.21.44) (2026-12-07)
 
 
