@@ -11,6 +11,7 @@ import sys
 import tomllib
 from argparse import Namespace
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -35,8 +36,10 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec
+from nora.subject.sandbox_registration import RegisteredTemplates
 from tests.infra.test_item_registration import _AT, _PERSON, _UNIT, _registration, _Writer
 from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
     IDENTITY,
     POLICY,
     ROUTED_JUDGE,
@@ -325,6 +328,7 @@ async def test_live_trial_is_error_when_subject_names_an_undeclared_model(
     configure_live_models(inputs.config, url)
     budget = RunBudget(max_requests=20, max_output_tokens=400_000)
     runner = Runner(
+        template_cut=datetime.fromtimestamp(CUT_MS / 1000, UTC),
         revocation_authority_url=clean_pg_url, source_url=clean_pg_url, subject=SubjectSpec(
             database_url="", workdir=tmp_path / "unused", config=inputs.config,
             policy=POLICY, identity=IDENTITY, overrides={"llm.model": "generated-undeclared"}),
@@ -339,6 +343,37 @@ async def test_live_trial_is_error_when_subject_names_an_undeclared_model(
         assert trial.verdict == ERROR
         assert "model_identity_undeclared" in (trial.error or "")
         assert not upstream.requests and budget.requests == 0
+
+
+async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
+    inputs_for, clean_pg_url, pg_template, monkeypatch,
+):
+    later_ms = CUT_MS + 3_600_000
+    earlier = declared_case("earlier", smoke=True)
+    later = declared_case("later")
+    later["anchor"]["before_ms"] = later_ms
+    inputs = inputs_for(earlier, later)
+    templates_used = []
+    get = RegisteredTemplates.get
+
+    async def record_template(templates, source_url, cut, **kwargs):
+        name = await get(templates, source_url, cut, **kwargs)
+        templates_used.append((cut, name))
+        return name
+
+    monkeypatch.setattr(RegisteredTemplates, "get", record_template)
+    rc, receipt, _, _, _ = await _run(inputs, clean_pg_url, pg_template)
+    assert rc == 0
+    assert [trial["behavior"] for trial in receipt["trials"]] == [PASS, PASS]
+    first, second = templates_used
+    assert first == second
+    assert first[0] == datetime.fromtimestamp(later_ms / 1000, UTC)
+
+    [events] = inputs.evidence.glob("run-*/*/events.jsonl")
+    early_ms, late_ms = (row["at_ms"] for row in read_events(events.parent)
+                         if row["kind"] == "stimulus.started")
+    assert CUT_MS <= early_ms < CUT_MS + 60_000
+    assert later_ms <= late_ms < later_ms + 60_000
 
 
 @pytest.mark.parametrize("smoke_fails", [False, True], ids=["passes", "fails"])

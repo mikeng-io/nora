@@ -9,7 +9,6 @@ import os
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
-from datetime import UTC, datetime
 from pathlib import Path
 
 from opentelemetry import trace
@@ -25,7 +24,7 @@ from evals.plan import (
     read_source_cut,
     source_option,
 )
-from evals.runner_cli import OfflineRun
+from evals.runner_cli import OfflineRun, latest_cut
 from evals.template_watchdog import CutPacing, ProductionWatchError, watch_build
 from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
@@ -76,14 +75,13 @@ async def build(
                     raise EvidenceError(
                         "cutover registration: invalid Discord channel snapshot",
                     ) from None
-                cuts = {datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
-                        for _, case, _ in trials}
+                cut = latest_cut(trials)
                 started = True
                 async with stack:
                     stack.push_async_callback(close_private_blank_templates)
                     await templates.sweep(args.source_url)
                     return await templates.prebuild(
-                        args.source_url, cuts, blank=template, policy=subject.policy or "",
+                        args.source_url, (cut,), blank=template, policy=subject.policy or "",
                         identity=subject.identity, channels=channels, parallel=args.parallel,
                         before_build=pacing.before_build,
                     )
@@ -104,7 +102,7 @@ async def build(
 def templates_main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals templates")
     actions = parser.add_subparsers(dest="action", required=True)
-    make = actions.add_parser("build", help="keep a registered template for every cut in a plan")
+    make = actions.add_parser("build", help="keep one registered template at the latest trial cut")
     make.add_argument("--plan", type=Path, required=True)
     config_option(make)
     make.add_argument("--identity", type=Path, default=Path("identity.toml"))

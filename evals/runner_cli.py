@@ -12,6 +12,7 @@ import tomllib
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
@@ -63,6 +64,12 @@ from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 
 Model = Callable[[web.Request], Awaitable[web.StreamResponse]]
 Diagnostic = Callable[[RestoreCheck, str, Path], bool]
+
+
+def latest_cut(trials: Sequence[tuple[str, Case, int]]) -> datetime:
+    """The latest trial moment, used to restore the shared template."""
+    before_ms = max(case.anchor.before_ms for _, case, _ in trials)
+    return datetime.fromtimestamp(before_ms / 1000, UTC)
 
 
 async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
@@ -177,7 +184,7 @@ class OfflineRun:
             trigger=trigger, names=names)}
         if set(corpora) != names or len(names) != len(plan.corpora):
             raise ValueError("plan names missing or duplicate corpora")
-        trials = []
+        trials: list[tuple[str, Case, int]] = []
         for row in plan.corpora:
             corpus = corpora[row.corpus]
             if (row.k, row.bind) != (corpus.defaults.k, corpus.defaults.bind):
@@ -205,7 +212,8 @@ class OfflineRun:
         # The restore diagnostic takes its own eval host lock in a subprocess.
         with eval_host_lock():
             directory.record_sweep(await templates.sweep(args.source_url))
-        restore_status, stopped, records = "not_run", None, []
+        restore_status, stopped = "not_run", None
+        records: list[RecordedTrial] = []
         # The runner records the named identity refusal without restoring a database.
         if plan.restore_check is not None and prepared.identity_backend != "managed":
             try:
@@ -256,6 +264,7 @@ class OfflineRun:
                         stack.push_async_callback(close_private_blank_templates)
                         runner = Runner(
                             source_url=source_url, subject=spec, model=self.model,
+                            template_cut=latest_cut(prepared.trials),
                             judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                             template=self.template, served_judge_model=lock.served_model,
                             model_gateway=gateway,

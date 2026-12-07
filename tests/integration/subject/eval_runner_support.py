@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -151,6 +152,7 @@ def runner(
     return Runner(
         revocation_authority_url=source_url,
         source_url=source_url,
+        template_cut=datetime.fromtimestamp(CUT_MS / 1000, UTC),
         subject=spec,
         model=model,
         judge_model=JUDGE,
@@ -225,10 +227,11 @@ def _run_inputs(tmp_path: Path, *cases: dict, config: Path, k: int, family_statu
         "judge_version": version, "calibration_set_digest": calibration_digest,
         "served_model": JUDGE + "-served", "families": {"controls": {"status": family_status}},
     }
-    payload["receipt_id"] = receipt_content_id(payload)
+    receipt_id = receipt_content_id(payload)
+    payload["receipt_id"] = receipt_id
     calibration_receipt = write_receipt(payload, tmp_path / "calibration-evidence")
     lock = JudgeLock(1, version, JUDGE, JUDGE + "-served", "generated-subject",
-                     calibration_digest, 256 * 1024, payload["receipt_id"], None)
+                     calibration_digest, 256 * 1024, receipt_id, None)
     lock = replace(lock, operator_approval=f"lock:{lock_hash(lock)}")
     lock_path = tmp_path / "judge.lock"
     write_lock(lock, lock_path)
@@ -254,7 +257,7 @@ def declared_case(
     name: str, *, outcome: str = "delivered", smoke: bool = False,
     judge: bool = False, sender: str = "miles_novak", mention: bool = True,
 ) -> dict[str, Any]:
-    row = {"id": name, "version": 1, "tags": ["smoke"] if smoke else [],
+    row: dict[str, Any] = {"id": name, "version": 1, "tags": ["smoke"] if smoke else [],
            "anchor": {"platform": ROOM[0], "conversation_id": ROOM[1], "before_ms": CUT_MS},
            "world": {"transports": dict(WORLD.transports), "handles": dict(WORLD.handles)},
            "stimuli": [{"id": "ask", "message": {

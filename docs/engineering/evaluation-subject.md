@@ -5,7 +5,7 @@ owns:
   - world response: "a non-model external response returned inside a trial's isolated dependency boundary"
   - evaluation settlement: "the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner"
   - sandboxed production subject: "Nora obtained through the production composition root and restored to the state she held at the case's moment"
-  - semantic clock: "the one domain clock that starts at the restore cut and can advance explicitly or with elapsed time"
+  - semantic clock: "the one domain clock that starts at the trial's cut and can advance explicitly or with elapsed time"
   - front door: "the production ingress paths through which every evaluation input enters Nora"
   - outage: "a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL"
   - unavailable world response: "a typed unavailable result for a declared response with unknown history or a URL fetch with no matching world response"
@@ -55,8 +55,8 @@ privately; teardown and cancellation run on every exit. For a
 [Cognitive Graph subject](../design/cognition/storage.md), its tables are the truth;
 third-party memory is neither fed nor read.
 
-For E6, the runner restores each historical cut into a private Postgres
-template and runs the cutover's stored-row registration with the subject's
+For E6, the run restores one private Postgres template at the plan's latest
+trial cut and runs the cutover's stored-row registration with the subject's
 policy and identity and the channel directory from `NORA_EVAL_DISCORD_CHANNELS`.
 
 Set `NORA_EVAL_REVOCATION_AUTHORITY_URL` privately for historical cuts.
@@ -64,20 +64,20 @@ It is required for template builds, restores, and indexing. The run plan and
 receipt record the authority's driver, host, port, and database. Build and run
 require the configured authority to match the plan.
 
-The run caches the template by source cut, historical cut, subject commit,
-and digests of policy, identity and the channel snapshot. A template build
+The run caches the template by source cut, the plan's latest trial cut, subject
+commit, and digests of policy, identity and the channel snapshot. A template build
 records the cut, registered counts per family, item and aggregate counts,
 messages with a unit, and elapsed build seconds. The runner checks Discord
 guild coverage before restoring the database. Missing coverage or failed
 registration makes the trial ERROR with a named reason. Each trial clones
-its registered template and prepares its search index using vectors from the
-source. The run drops its templates on exit unless it runs with
-`--keep-templates`. A kept template takes a name derived from its whole cache
-key once registration completes. A later run with the same key reuses it and
-records `registration.reused`; a changed commit, cut, digest or revocation
-overlay builds anew. `python -m evals templates build --plan …` keeps a
-template for every cut in a plan, running up to `--parallel` registrations at
-once while restores stay one at a time. Kept templates hold
+the shared template, runs at its own moment through the existing time filter,
+and prepares its search index using vectors from the source. The run drops its
+template on exit unless it runs with `--keep-templates`. A kept template takes
+a name derived from its whole cache key once registration completes. A later
+run with the same key reuses it and records `registration.reused`. A changed
+commit, cut, digest or revocation overlay triggers a new build.
+`python -m evals templates build --plan …` keeps one
+registered template at the plan's latest trial cut. Kept templates hold
 production-derived rows, so `python -m evals templates drop` removes them after
 the last run that needs them. `templates list` reads them back.
 Under the eval host lock, startup removes disconnected E6 databases owned by
@@ -85,8 +85,8 @@ earlier runs and records their names in `registration-sweep.json` before the
 restore diagnostic. The sweep leaves kept templates alone. Managed identity returns a named trial error before
 restoration.
 
-When the source is behind the migration head, cuts share one prepared source
-copy keyed by the source host, port and database, the source-cut JSON including
+When the source is behind the migration head, restoration uses one prepared
+source copy keyed by the source host, port and database, the source-cut JSON including
 its watermark, the subject commit and the migration head. A keeping run
 publishes it as `nora_e6_head_<src12>_<digest24>` after preparation and
 migration. It appears in `templates list` and `templates drop` removes it with
@@ -98,14 +98,13 @@ registration connections set `max_parallel_maintenance_workers=0`,
 `templates build` watches the running `nora` container by default and refuses
 to start if Docker or the watch is unavailable. A wake error or a bridge-queue
 transient failure cancels the build and cleans up its newly created databases.
-Before each new cut it waits for a 60-second host IO-wait sample at or below
-30%. The default is one registration at a time with 600 seconds between
-new cuts. `--pause-seconds` changes that interval, `--production-container`
-selects the container, and `--no-production-watch` disables log and IO monitoring.
+Before building it waits for a 60-second host IO-wait sample at or below
+30%. `--production-container` selects the container, and
+`--no-production-watch` disables log and IO monitoring.
 
 ## Time
 
-One moving semantic clock starts at the restore cut and progresses with elapsed
+One moving semantic clock starts at the trial's cut and progresses with elapsed
 time. The eval subject adapter can accept that clock from a journey so a declared
 advance moves the same clock forward. Production timers and graph readers still
 decide when work is due. The subject's graph admissions, acts and intention
