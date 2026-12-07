@@ -55,7 +55,7 @@ def _functions() -> None:
                            WHERE r.sha256 = p_sha AND (p_unit IS NULL OR r.unit = p_unit))
             OR EXISTS (SELECT FROM graph_restore_revocation r
                        WHERE r.key_kind = 'media_objects' AND r.key_value = p_sha
-                         AND (p_unit IS NULL OR r.unit = p_unit))
+                         AND (p_unit IS NULL OR r.unit = p_unit OR r.unit = ''))
         $$;
         CREATE VIEW graph_media_revocation_candidates AS
             SELECT m.unit, digest AS sha256, 'hide'::text AS owner_kind, m.id::text AS owner_id

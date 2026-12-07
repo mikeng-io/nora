@@ -17,6 +17,11 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.migrations_runner import (
@@ -219,5 +224,56 @@ async def test_media_activation_requires_the_old_hide_to_be_prepared(empty_pg_ur
             _REVOKED.sha256,
         }
         assert not (await scoped("other").lookup(sha256s=(_REVOKED.sha256,))).revoked
+    finally:
+        await engine.dispose()
+
+
+async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, persons):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        audit = SqlRecordStore(engine, registration=_registration(persons))
+        media = SqlMediaObjectStore(engine)
+        scoped = media.for_audience("friends")
+        digests = (_REVOKED.sha256, _VISIBLE.sha256)
+        for blob in (_REVOKED, _VISIBLE):
+            assert await media.save(obj=MediaObject(
+                sha256=blob.sha256, media_type=blob.media_type, size=blob.size,
+                source="generated", description="Overlay fixture", created_at_ms=100,
+            ))
+        message = await _append(audit, 1, "Keep this caption", (_REVOKED, _VISIBLE))
+        tools = _tools(persons, audit, media, FakeBlobStore(), CountingVision(), "g1")
+        assert set((await scoped.lookup(sha256s=digests)).objects) == set(digests)
+        assert _REVOKED.handle in str(await tools["load_transcript"](kind="all"))
+        async with engine.begin() as conn:
+            cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+            overlay = RestoreRevocations(
+                RevocationMark("legacy-fixture", 1, cut), (("", "media_objects", _REVOKED.sha256),),
+            )
+            await install_revocations_in(conn, overlay)
+
+        lookup = await scoped.lookup(sha256s=digests)
+        search = await scoped.lookup_search(query="Overlay fixture")
+        prefix = await scoped.lookup_prefix(handle=_REVOKED.handle)
+        transcript_result = await tools["load_transcript"](kind="all")
+        assert lookup.available and search.available and prefix.available
+        assert {
+            "lookup": set(lookup.objects),
+            "revoked": lookup.revoked,
+            "prefix": set(prefix.objects),
+            "search": set(search.objects),
+            "transcript": [row["body"] for row in transcript_result["messages"]],
+        } == {
+            "lookup": {_VISIBLE.sha256},
+            "revoked": {_REVOKED.sha256},
+            "prefix": set(),
+            "search": {_VISIBLE.sha256},
+            "transcript": [f"Keep this caption [image {_VISIBLE.handle}: Overlay fixture]"],
+        }
+
+        subject = SimpleNamespace(unit="friends", room=("signal", "g1"), database_url=clean_pg_url)
+        held = await evidence_at(subject, at=cut, messages=(message,), media=(_VISIBLE.sha256,))
+        assert held.messages[0].media == ((_VISIBLE.sha256, _VISIBLE.media_type),)
+        with pytest.raises(EvidenceUnavailableError):
+            await evidence_at(subject, at=cut, media=(_REVOKED.sha256,))
     finally:
         await engine.dispose()
