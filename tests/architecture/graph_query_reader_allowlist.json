@@ -7067,9 +7067,9 @@
   {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_stage",
-    "fingerprint": "73dd3f88bb9da488e3e8",
+    "fingerprint": "6d3dc5a0f2003b5bfa33",
     "count": 1,
-    "owner": "5ef0b102449ef31a4022",
+    "owner": "eb56be0c948223d1f88d",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7078,9 +7078,9 @@
   {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_stage",
-    "fingerprint": "fc894ab5095d8ca72632",
+    "fingerprint": "a01cc84d77cc93a72ae0",
     "count": 1,
-    "owner": "5ef0b102449ef31a4022",
+    "owner": "eb56be0c948223d1f88d",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

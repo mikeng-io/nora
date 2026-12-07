@@ -175,10 +175,22 @@ async def test_catalog_trim_rewinds_populated_tables_with_guards_active(
                         ts=clock, recorded_at=clock, lat=0, lng=0, wire_state="generated",
                     ).returning(PRESENCE_FIXES.c.id))
                     fixes.append(fix)
-                await conn.execute(sa.update(ROW_HISTORY).where(
+                await conn.execute(sa.update(PRESENCE_FIXES).where(
+                    PRESENCE_FIXES.c.id == fixes[0],
+                ).values(lat=1))
+                fix_history = sa.update(ROW_HISTORY).where(
                     ROW_HISTORY.c.table_name == "presence_fixes",
                     ROW_HISTORY.c.image["id"].as_integer().in_(fixes),
-                ).values(recorded_at=later + timedelta(seconds=1)))
+                )
+                await conn.execute(fix_history.where(ROW_HISTORY.c.op == "insert").values(
+                    recorded_at=later + timedelta(seconds=1),
+                    superseded_at=sa.case(
+                        (ROW_HISTORY.c.superseded_at.is_not(None), later + timedelta(seconds=2)),
+                    ),
+                ))
+                await conn.execute(fix_history.where(ROW_HISTORY.c.op == "update").values(
+                    recorded_at=later,
+                ))
             await trim_trial(url, at_ms, later)
             async with engine.connect() as conn:
                 for name, (early, late) in expected.items():

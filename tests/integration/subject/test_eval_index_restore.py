@@ -562,7 +562,7 @@ async def _source_message(url: str, *, later_edit: bool = False) -> None:
                 platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
                 ts=CUT_MS - 1_000, sender_id="+852111", person_id="miles_novak",
                 body=BODY, is_nora=0, sender_name="Miles", unit=UNIT, graph_id=GRAPH_ID,
-                origin_room=ROOM[1], identities=["miles_novak"],
+                origin_room=ROOM[1], identities=["miles_novak"], created_at=prior.isoformat(),
                 occurred_at=prior, asserted_at=prior, valid_from=prior,
             ))
             await conn.execute(ROW_HISTORY.update().where(

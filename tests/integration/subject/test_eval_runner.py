@@ -228,7 +228,7 @@ async def test_recall_judge_reads_one_rendered_snapshot_with_roster_masking_and_
             message_id = (await conn.execute(MESSAGES.insert().values(
                 platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group", ts=CUT_MS - 1,
                 sender_id="generated-account", person_id="ada", body=url,
-                is_nora=0, sender_name="Generated profile",
+                is_nora=0, sender_name="Generated profile", created_at=cut.isoformat(),
             ).returning(MESSAGES.c.id))).scalar_one()
             await conn.execute(ROLLUP_BUILD.insert().values(
                 code_version="generated", params_sha256="", status="current", created_at=cut,
@@ -380,17 +380,18 @@ async def test_group_members_reads_the_restored_signal_roster(
 ):
     import json
 
+    recorded = datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)
     engine = create_sql_engine(clean_pg_url)
     try:
         async with engine.begin() as conn:
             await conn.execute(MESSAGES.insert().values(
                 platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group", ts=CUT_MS - 1,
                 sender_id="+852222", person_id="ada", body="generated prior message",
-                is_nora=0, sender_name="Ada",
+                is_nora=0, sender_name="Ada", created_at=recorded.isoformat(),
             ))
             await conn.execute(ROW_HISTORY.update().where(
                 ROW_HISTORY.c.table_name == "messages",
-            ).values(recorded_at=datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)))
+            ).values(recorded_at=recorded))
     finally:
         await engine.dispose()
     model = GeneratedModel(first_tool=("group_members", {}))

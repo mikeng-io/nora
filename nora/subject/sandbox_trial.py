@@ -31,17 +31,20 @@ _GRAPH_SOURCES = _STORED_GRAPH_SOURCES | _GRAPH_TYPES
 
 
 async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) -> None:
-    """Stage only keys with a historical write after the trial's cut."""
+    """Stage prior images and known births for keys written in the rewind interval."""
     await conn.execute(sa.text("""
         CREATE TEMP TABLE trial_delta (
             table_name text, row_key jsonb, image jsonb, PRIMARY KEY (table_name, row_key)
         ) ON COMMIT DROP
     """))
     history = ROW_HISTORY.c
-    changed = sa.select(history.table_name, history.row_key).where(
+    changed = sa.select(
+        history.table_name, history.row_key,
+        sa.func.bool_or(history.op.in_(("insert", "backfill"))).label("born_in_gap"),
+    ).where(
         history.table_name == sa.bindparam("family"),
         history.recorded_at > at, history.recorded_at <= template_cut,
-    ).distinct().subquery()
+    ).group_by(history.table_name, history.row_key).subquery()
     delta = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"),
                      sa.column("image"))
     await conn.execute(sa.text("""
@@ -57,7 +60,7 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
             ("table_name", "row_key", "image"),
             sa.select(changed.c.table_name, changed.c.row_key, prior.c.image).select_from(
                 changed.outerjoin(prior, prior.c.row_key == changed.c.row_key),
-            ),
+            ).where(sa.or_(prior.c.image.is_not(None), changed.c.born_in_gap)),
         )
         await conn.execute(insert, {"family": family})
     await conn.execute(sa.text("ANALYZE trial_delta"))
