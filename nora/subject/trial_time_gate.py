@@ -2,12 +2,14 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
+from hashlib import sha256
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.history import APPEND_ONLY
+from nora.infra.sql.snapshot_at import copied_tables
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError
 
@@ -103,7 +105,29 @@ _CATALOG = sa.text("""
 """)
 
 
-def _predicate(schema: str, table: str, name: str, column: str, kind: str) -> str | None:
+@dataclass(frozen=True)
+class Clock:
+    expression: str
+    parameter: str
+    guard: str = ""
+    indexed_expression: str | None = None
+
+    def bounds(self, *, indexed: bool = False, bounded: bool = False) -> str:
+        expr = (self.indexed_expression or self.expression) if indexed else self.expression
+        if self.parameter == "naive":
+            lower = "(CAST(:at AS timestamptz) AT TIME ZONE 'UTC')"
+            upper = "(CAST(:through_at AS timestamptz) AT TIME ZONE 'UTC')"
+        else:
+            lower, upper = f":{self.parameter}", f":through_{self.parameter}"
+        conditions = [f"{expr} > {lower}"]
+        if bounded:
+            conditions.append(f"{expr} <= {upper}")
+        if self.guard:
+            conditions.append(self.guard)
+        return "(" + " AND ".join(conditions) + ")"
+
+
+def _clock(schema: str, table: str, name: str, column: str, kind: str) -> Clock | None:
     if schema == "public":
         if name in _FUTURE_DATES.get(table, ()) or name in _MAINTENANCE_CLOCKS.get(table, ()):
             return None
@@ -114,38 +138,49 @@ def _predicate(schema: str, table: str, name: str, column: str, kind: str) -> st
         if (table, name) in _NOT_CLOCKS:
             return None
         if (table, name) in _TEXT_CLOCKS:
-            return f"CAST({column} AS timestamptz) > :at"
-        if name == "asserted_at" and table in ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys():
+            return Clock(f"CAST({column} AS timestamptz)", "at",
+                         indexed_expression=f"public.nora_e6_rewind_timestamp({column})")
+        if (name == "asserted_at" and name != APPEND_ONLY.get(table)
+                and table in ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()):
             # Before registration the default graph clock dates no assertion.
-            return f"(graph_id IS NOT NULL AND {column} > :at)"
+            return Clock(column, "at", "graph_id IS NOT NULL")
         if table == "registry" and name == "registered_at":
             # Physical registration performed after the template cut for backfilled
             # sources. A future historical registration and every other kind is gated.
-            return (f"({column} > :at AND ({column} <= :template_cut "
-                    "OR kind NOT IN ('item', 'aggregate') OR table_name IS NULL "
-                    "OR NOT table_name = ANY(CAST(:registered_sources AS text[]))))")
+            return Clock(
+                column, "at", f"({column} <= :template_cut OR kind NOT IN ('item', 'aggregate') "
+                "OR table_name IS NULL OR NOT table_name = "
+                "ANY(CAST(:registered_sources AS text[])))",
+            )
     if kind in {"timestamp without time zone", "date"}:
-        return f"{column} > (CAST(:at AS timestamptz) AT TIME ZONE 'UTC')"
+        return Clock(column, "naive")
     if kind == "timestamp with time zone":
-        return f"{column} > :at"
+        return Clock(column, "at")
     if kind in {"bigint", "integer", "smallint", "numeric"} and (
         name in {"ts", "as_of", "prediction_window_end"} or name.endswith(
             ("_ms", "_at", "_before", "_after", "_since", "_until", "_ts", "_tick"),
         )
     ):
-        return f"{column} > :before_ms"
+        return Clock(column, "before_ms")
     return None
 
 
 @dataclass
 class ClockChecks:
-    creation: list[str] = field(default_factory=list)
-    updates: list[str] = field(default_factory=list)
+    creation: list[Clock] = field(default_factory=list)
+    updates: list[Clock] = field(default_factory=list)
 
-    def update_only(self) -> str:
-        if not self.creation:
-            return " OR ".join(self.updates)
-        return f"({' OR '.join(self.updates)}) AND ({' OR '.join(self.creation)}) IS NOT TRUE"
+    def creation_sql(self, *, indexed: bool = False, bounded: bool = False) -> str:
+        return " OR ".join(
+            check.bounds(indexed=indexed, bounded=bounded) for check in self.creation
+        )
+
+    def update_only(self, *, indexed: bool = False, bounded: bool = False) -> str:
+        updates = " OR ".join(
+            check.bounds(indexed=indexed, bounded=bounded) for check in self.updates
+        )
+        creation = self.creation_sql(indexed=indexed)
+        return f"({updates}) AND ({creation}) IS NOT TRUE" if creation else updates
 
 
 async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], ClockChecks]:
@@ -154,7 +189,7 @@ async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], Cloc
     quote = conn.dialect.identifier_preparer.quote_identifier
     for schema, table, name, kind in await conn.execute(_CATALOG):
         checks = predicates[schema, table]
-        predicate = _predicate(schema, table, name, quote(name), kind)
+        predicate = _clock(schema, table, name, quote(name), kind)
         if predicate is None:
             continue
         creation = schema == "public" and (
@@ -172,6 +207,38 @@ def cut_parameters(
 ) -> dict[str, object]:
     return {"at": at, "before_ms": before_ms, "template_cut": template_cut,
             "registered_sources": sorted(ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys())}
+
+
+async def prepare_rewind_indexes(conn: AsyncConnection) -> None:
+    """Index the clock ranges once on a disposable registered root."""
+    await conn.execute(sa.text("""
+        CREATE OR REPLACE FUNCTION public.nora_e6_rewind_timestamp(value text)
+        RETURNS timestamptz LANGUAGE sql IMMUTABLE STRICT
+        SET TimeZone TO 'UTC' SET DateStyle TO 'ISO, YMD'
+        AS $$ SELECT value::timestamptz $$
+    """))
+    clocks = await future_predicates(conn)
+    quote = conn.dialect.identifier_preparer.quote_identifier
+    for table in (*copied_tables(), "row_history"):
+        checks = clocks["public", table]
+        expressions = {clock.indexed_expression or clock.expression
+                       for clock in (*checks.creation, *checks.updates)}
+        for expr in sorted(expressions):
+            digest = sha256(f"{table}:{expr}".encode()).hexdigest()[:20]
+            await conn.execute(sa.text(
+                f"CREATE INDEX IF NOT EXISTS nora_e6_cut_{digest} "
+                f"ON public.{quote(table)} (({expr})) WHERE ({expr}) IS NOT NULL"
+            ))
+    await conn.execute(sa.text("""
+        CREATE INDEX IF NOT EXISTS nora_e6_cut_message_history ON public.row_history
+            ((CAST(image->>'ts' AS bigint))) WHERE table_name = 'messages'
+    """))
+
+
+def end_parameters(through: datetime) -> dict[str, datetime | int]:
+    return {"through_at": through, "through_before_ms": (
+        through - datetime(1970, 1, 1, tzinfo=UTC)
+    ) // datetime.resolution // 1000}
 
 
 async def future_rows(
@@ -195,7 +262,7 @@ async def future_rows(
         update_count = f"count(*) FILTER (WHERE {checks.update_only()})" if checks.updates else "0"
         count, updates = (await conn.execute(sa.text(
             f"SELECT count(*), {update_count} FROM {quote(schema)}.{quote(table)} "  # noqa: S608
-            f"WHERE {' OR '.join(predicates_for_table)}"
+            f"WHERE {' OR '.join(clock.bounds() for clock in predicates_for_table)}"
         ), params)).one()
         counts[label] = int(count)
         if updates:

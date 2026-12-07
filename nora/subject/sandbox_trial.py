@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.history import APPEND_ONLY, CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
-from nora.infra.sql.schema import ROW_HISTORY
+from nora.domain.graph_registration import identities_column
+from nora.infra.sql.cognitive_graph_schema import _observed_tables, _registration_planes
+from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
+from nora.infra.sql.schema import METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import (
     _insert_sql,
     _rebuild_derived,
@@ -24,7 +29,13 @@ from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.trial_foreign_keys import apply_delete_actions, require_no_orphans
-from nora.subject.trial_time_gate import ClockChecks, cut_parameters, future_predicates, future_rows
+from nora.subject.trial_time_gate import (
+    ClockChecks,
+    cut_parameters,
+    end_parameters,
+    future_predicates,
+    future_rows,
+)
 
 _GRAPH_TYPES = frozenset({"entity", "claim", "intention", "edge"})
 _STORED_GRAPH_SOURCES = ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
@@ -52,14 +63,26 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
             unit text, id text, source text, PRIMARY KEY (unit, id, source)
         ) ON COMMIT DROP
     """))
-    for family in HISTORY_TABLES:
-        prior = _history_as_of(family, at).order_by(None).with_only_columns(
-            history.row_key, history.image,
-        ).subquery()
+    families = await conn.scalars(sa.select(history.table_name).where(
+        history.recorded_at > at, history.recorded_at <= template_cut,
+    ).distinct())
+    for family in families:
+        if family not in HISTORY_TABLES:
+            continue
+        prior = (
+            _history_as_of(family, at)
+            .with_only_columns(history.image)
+            .where(history.row_key == changed.c.row_key)
+            .correlate(changed)
+            .order_by(None)
+            .order_by(history.recorded_at.desc(), history.id.desc())
+            .limit(1)
+            .lateral()
+        )
         insert = sa.insert(_DELTA).from_select(
             ("table_name", "row_key", "image"),
             sa.select(changed.c.table_name, changed.c.row_key, prior.c.image).select_from(
-                changed.outerjoin(prior, prior.c.row_key == changed.c.row_key),
+                changed.outerjoin(prior, sa.true()),
             ).where(sa.or_(prior.c.image.is_not(None), changed.c.born_in_gap)),
         )
         await conn.execute(insert, {"family": family})
@@ -67,7 +90,7 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
 
 async def _stage_clock_updates(
     conn: AsyncConnection, clocks: dict[tuple[str, str], ClockChecks],
-    at: datetime, params: dict[str, object],
+    at: datetime, params: dict[str, object], *, indexed: bool,
 ) -> None:
     """Find earlier images for retained rows with future clocks outside the history interval."""
     history = ROW_HISTORY.c
@@ -82,7 +105,7 @@ async def _stage_clock_updates(
             _DELTA.c.table_name == family, _DELTA.c.row_key == row_key,
         ).exists()
         candidates = sa.select(row_key.label("row_key")).where(
-            sa.text(checks.update_only()), ~staged,
+            sa.text(checks.update_only(indexed=indexed, bounded="through_at" in params)), ~staged,
         ).subquery()
         prior = (
             _history_as_of(family, at)
@@ -102,23 +125,46 @@ async def _stage_clock_updates(
         ).on_conflict_do_nothing(), params)
 
 
-async def _keep_message_registration(conn: AsyncConnection, template_cut: datetime) -> None:
-    """Reuse a backfill placement when all of its inputs match the prior message."""
-    await conn.execute(sa.text("""
-        UPDATE trial_delta d SET image = d.image || jsonb_build_object(
-            'graph_id', m.graph_id, 'unit', m.unit, 'origin_room', m.origin_room,
-            'identities', m.identities, 'occurred_at', m.occurred_at,
-            'asserted_at', m.asserted_at, 'valid_from', m.valid_from
+def _registration_columns(table: str) -> set[str]:
+    """Use the deployed source planes and the columns reused by registration."""
+    for name, *definition in _observed_tables():
+        if name == table:
+            return {
+                "unit", identities_column(table),
+                *(field.name for field in _registration_planes(name, *definition)
+                  if isinstance(field, sa.Column)),
+            }
+    raise EvidenceError("trial cut: missing graph registration planes")
+
+
+async def _keep_registration(
+    conn: AsyncConnection, table: str, registration_cut: datetime,
+) -> None:
+    """Retain the template's cutover placement while rewinding source-owned data."""
+    if table == "presence_fixes":
+        # Raw fixes get a unit via SqlStoredRows.backfill_presence_fix_units.
+        columns = {"unit"}
+        placed = "t.unit IS NOT NULL AND delta.image->>'unit' IS NULL"
+    elif table in _STORED_GRAPH_SOURCES:
+        columns = _registration_columns(table)
+        # AggregatePlanes relinks these foreign keys when it chooses a unit copy.
+        if table.startswith("presence_"):
+            columns.update(set(METADATA.tables[table].c.keys()) & {"place_id", "corridor_id"})
+        placed = (
+            "EXISTS (SELECT FROM registry r WHERE (r.id, r.unit) = (t.graph_id, t.unit) "
+            "AND r.table_name = :family AND r.registered_at > :registration_cut)"
         )
-          FROM messages m JOIN registry r ON (r.id, r.unit) = (m.graph_id, m.unit)
-         WHERE d.table_name = 'messages' AND m.id = CAST(d.row_key->>'id' AS integer)
-           AND d.image IS NOT NULL AND d.image->>'graph_id' IS NULL
-           AND r.registered_at > :template_cut AND r.state = 'live'
-           AND (d.image->>'platform', d.image->>'conversation_id', d.image->>'ts',
-                d.image->>'created_at', d.image->>'person_id')
-               IS NOT DISTINCT FROM
-               (m.platform, m.conversation_id, CAST(m.ts AS text), m.created_at, m.person_id)
-    """), {"template_cut": template_cut})
+    else:
+        return
+    overlay = ", ".join(f"""'{name}', t."{name}" """ for name in sorted(columns))
+    await conn.execute(sa.text(
+        "UPDATE trial_delta d SET image = d.image || placed.planes FROM ("  # noqa: S608
+        f"SELECT delta.row_key, jsonb_build_object({overlay}) AS planes "
+        f'FROM trial_delta delta, jsonb_populate_record(NULL::"{table}", delta.row_key) k '
+        f'JOIN "{table}" t ON {_key_match(table)} '
+        f"WHERE delta.table_name = :family AND delta.image IS NOT NULL AND {placed}"
+        ") placed WHERE d.table_name = :family AND d.row_key = placed.row_key"
+    ), {"family": table, "registration_cut": registration_cut})
 
 
 def _key_match(table: str) -> str:
@@ -129,15 +175,8 @@ def _key_match(table: str) -> str:
     return " AND ".join(keys)
 
 
-async def _prune(conn: AsyncConnection, table: str, at: datetime, before_ms: int) -> None:
-    """Delete after-cut inserts in reverse foreign-key order."""
-    if table in APPEND_ONLY:
-        column = APPEND_ONLY[table]
-        await conn.execute(sa.text(
-            f'DELETE FROM "{table}" WHERE "{column}" > :at'  # noqa: S608
-        ), {"at": at})
-        return
-
+async def _prune(conn: AsyncConnection, table: str, before_ms: int) -> None:
+    """Delete births discovered in the history interval."""
     if table == "messages":
         # The transcript cut also bounds the platform timestamp (snapshot._transcript).
         await conn.execute(sa.text(
@@ -150,23 +189,22 @@ async def _prune(conn: AsyncConnection, table: str, at: datetime, before_ms: int
         f'jsonb_populate_record(NULL::"{table}", d.row_key) k '
         f'WHERE d.table_name = :family AND d.image IS NULL AND {matches}'
     ), {"family": table})
-    if table == "messages":
-        await conn.execute(sa.text("DELETE FROM messages WHERE ts > :before_ms"),
-                           {"before_ms": before_ms})
 
 
 async def _prune_clock_rows(
     conn: AsyncConnection, clocks: dict[tuple[str, str], ClockChecks], params: dict[str, object],
-) -> None:
+    *, indexed: bool,
+) -> set[str]:
     """Remove rows whose native creation clocks put their birth beyond the cut."""
+    removed = set()
     for table in reversed(copied_tables()):
         checks = clocks.get(("public", table))
         if checks is None or not checks.creation:
             continue
-        predicate = " OR ".join(checks.creation)
+        predicate = checks.creation_sql(indexed=indexed, bounded="through_at" in params)
         if table in _GRAPH_SOURCES:
             key = "id" if table in _GRAPH_TYPES else "graph_id"
-            await conn.execute(sa.text(
+            result = await conn.execute(sa.text(
                 f'WITH removed AS (DELETE FROM "{table}" WHERE {predicate} '  # noqa: S608
                 f'RETURNING {key} AS id, unit) '
                 'INSERT INTO trial_graph_delta (id, unit, source) '
@@ -174,9 +212,12 @@ async def _prune_clock_rows(
                 'ON CONFLICT DO NOTHING'
             ), params | {"family": table})
         else:
-            await conn.execute(sa.text(
+            result = await conn.execute(sa.text(
                 f'DELETE FROM "{table}" WHERE {predicate}'  # noqa: S608
             ), params)
+        if result.rowcount:
+            removed.add(table)
+    return removed
 
 
 async def _restore(conn: AsyncConnection, table: str) -> None:
@@ -193,23 +234,10 @@ async def _restore(conn: AsyncConnection, table: str) -> None:
     ), {"family": table})
 
 
-async def _remember_graph_keys(
-    conn: AsyncConnection, table: str, at: datetime, before_ms: int,
-) -> None:
+async def _remember_graph_keys(conn: AsyncConnection, table: str) -> None:
     """Capture changed graph keys from both sides so stale projections can be refreshed."""
     identity = "id" if table in _GRAPH_TYPES else "graph_id"
-    if table in APPEND_ONLY:
-        clock = APPEND_ONLY[table]
-        await conn.execute(sa.text(
-            "INSERT INTO trial_graph_delta (unit, id, source) "  # noqa: S608
-            f'SELECT unit, graph_id, :family FROM "{table}" '
-            f'WHERE "{clock}" > :at AND graph_id IS NOT NULL ON CONFLICT DO NOTHING'
-        ), {"family": table, "at": at})
-        return
     matches = _key_match(table)
-    extra = " UNION SELECT unit, graph_id FROM messages WHERE ts > :before_ms" if (
-        table == "messages"
-    ) else ""
     await conn.execute(sa.text(
         "INSERT INTO trial_graph_delta (unit, id, source) "  # noqa: S608
         "SELECT unit, id, :family FROM ("
@@ -217,9 +245,9 @@ async def _remember_graph_keys(
         f'jsonb_populate_record(NULL::"{table}", d.row_key) k JOIN "{table}" t ON {matches} '
         "WHERE d.table_name = :family "
         f'UNION SELECT d.image->>\'unit\', d.image->>\'{identity}\' FROM trial_delta d '
-        f"WHERE d.table_name = :family{extra}"
+        "WHERE d.table_name = :family"
         ") keys WHERE unit IS NOT NULL AND id IS NOT NULL ON CONFLICT DO NOTHING"
-    ), {"family": table, "before_ms": before_ms})
+    ), {"family": table})
 
 
 async def _drop_registry_dependents(conn: AsyncConnection) -> None:
@@ -262,46 +290,79 @@ async def _refresh_graph(conn: AsyncConnection) -> None:
     """))
 
 
+@contextmanager
+def _timed(steps: dict[str, float], name: str) -> Iterator[None]:
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        steps[name] = time.monotonic() - started
+
+
+async def _trim_history(
+    conn: AsyncConnection, at: datetime, before_ms: int, through: datetime | None,
+) -> None:
+    history = ROW_HISTORY.c
+    recorded = sa.delete(ROW_HISTORY).where(history.recorded_at > at)
+    superseded = sa.update(ROW_HISTORY).where(history.superseded_at > at)
+    message_ts = sa.cast(history.image.op("->>")(sa.literal_column("'ts'")), sa.BigInteger)
+    messages = sa.delete(ROW_HISTORY).where(
+        history.table_name == sa.literal_column("'messages'"), message_ts > before_ms,
+    )
+    if through is not None:
+        recorded = recorded.where(history.recorded_at <= through)
+        superseded = superseded.where(history.superseded_at <= through)
+        messages = messages.where(message_ts <= end_parameters(through)["through_before_ms"])
+    await conn.execute(recorded)
+    await conn.execute(messages)
+    await conn.execute(superseded.values(superseded_at=None, superseded_by=None))
+
+
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
-    *, registration_cut: datetime | None = None,
+    *, registration_cut: datetime, indexed: bool, steps: dict[str, float],
 ) -> None:
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
-    registration_cut = registration_cut or template_cut
-    clocks = await future_predicates(conn)
-    params = cut_parameters(at, before_ms, registration_cut)
-    await _stage(conn, at, template_cut)
-    await _stage_clock_updates(conn, clocks, at, params)
-    await conn.execute(sa.text("ANALYZE trial_delta"))
-    await _keep_message_registration(conn, registration_cut)
-    for table in sorted(_GRAPH_SOURCES):
-        await _remember_graph_keys(conn, table, at, before_ms)
-    await _drop_registry_dependents(conn)
-    await conn.execute(sa.text("DELETE FROM stimulus_pending"))
-    for table in reversed(copied_tables()):
-        await _prune(conn, table, at, before_ms)
-    changed = set(await conn.scalars(sa.text(
-        "SELECT DISTINCT table_name FROM trial_delta WHERE image IS NOT NULL"
-    )))
-    for table in copied_tables():
-        if table in changed:
-            await _restore(conn, table)
-            await _reset_sequences(conn, table, preserve_position=True)
-    await _prune_clock_rows(conn, clocks, params)
-    await apply_delete_actions(conn)
-    await _prune_graph(conn)
-    history = ROW_HISTORY.c
-    await conn.execute(sa.delete(ROW_HISTORY).where(sa.or_(
-        history.recorded_at > at,
-        sa.and_(
-            history.table_name == "messages",
-            sa.cast(history.image["ts"].as_string(), sa.BigInteger) > before_ms,
-        ),
-    )))
-    await conn.execute(sa.update(ROW_HISTORY).where(ROW_HISTORY.c.superseded_at > at).values(
-        superseded_at=None, superseded_by=None,
-    ))
-    await _rebuild_derived(conn)
+    through = template_cut if indexed and at < template_cut else None
+    with _timed(steps, "stage"):
+        clocks = await future_predicates(conn)
+        params = cut_parameters(at, before_ms, registration_cut)
+        if through is not None:
+            params.update(end_parameters(through))
+        await _stage(conn, at, template_cut)
+        await conn.execute(sa.text("ANALYZE trial_delta"))
+        await _stage_clock_updates(conn, clocks, at, params, indexed=indexed)
+        await conn.execute(sa.text("ANALYZE trial_delta"))
+        families: dict[str, bool] = dict((await conn.execute(sa.text(
+            "SELECT table_name, bool_or(image IS NOT NULL) FROM trial_delta GROUP BY table_name"
+        ))).all())
+        for table in sorted(families):
+            if families[table]:
+                await _keep_registration(conn, table, registration_cut)
+            if table in _GRAPH_SOURCES:
+                await _remember_graph_keys(conn, table)
+    with _timed(steps, "sources"):
+        await _drop_registry_dependents(conn)
+        tables = copied_tables()
+        for table in reversed(tables):
+            if table in families:
+                await _prune(conn, table, before_ms)
+        for table in tables:
+            if families.get(table):
+                await _restore(conn, table)
+                await _reset_sequences(conn, table, preserve_position=True)
+        removed = await _prune_clock_rows(conn, clocks, params, indexed=indexed)
+    with _timed(steps, "dependencies"):
+        await apply_delete_actions(conn)
+        await _prune_graph(conn)
+    with _timed(steps, "history"):
+        await _trim_history(conn, at, before_ms, through)
+    with _timed(steps, "derived"):
+        pending_inputs = {"stimulus", "stimulus_retraction", "stimulus_claim",
+                          "cognition_wake", "cognition_wake_outcome"}
+        if through is None or pending_inputs & (families.keys() | removed):
+            await conn.execute(sa.text("DELETE FROM stimulus_pending"))
+            await _rebuild_derived(conn)
 
 
 def _moment(before_ms: int) -> datetime:
@@ -346,8 +407,22 @@ async def verify_trial_cut(url: str, before_ms: int, registration_cut: datetime)
         evidence.record("trial.cut", status="PASS", future_rows=counts, fk_orphans=0)
 
 
+def _pg_identifiers(exc: BaseException) -> dict[str, str]:
+    if not isinstance(exc, DBAPIError):
+        return {}
+    driver = getattr(exc.orig, "__cause__", None) or exc.orig
+    diag = getattr(driver, "diag", driver)
+    fields = {}
+    for name in ("table_name", "constraint_name"):
+        value = getattr(diag, name, None)
+        if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_]+", value):
+            fields[name] = value
+    return fields
+
+
 async def trim_trial(
     url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
+    indexed: bool = False, steps: dict[str, float] | None = None,
 ) -> float:
     """Commit a verified rewind of a disposable clone and return trim seconds."""
     name = make_url(url).database or ""
@@ -361,23 +436,31 @@ async def trim_trial(
     started = time.monotonic()
     engine = harness_engine(url)
     phase = "replication role"
+    steps = {} if steps is None else steps
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
             phase = "trim"
-            await _trim(conn, at, template_cut, before_ms, registration_cut=registration_cut)
+            await _trim(conn, at, template_cut, before_ms, registration_cut=registration_cut,
+                        indexed=indexed, steps=steps)
             phase = "replication role"
             await conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             phase = "graph refresh"
-            await _refresh_graph(conn)
+            with _timed(steps, "graph_refresh"):
+                await _refresh_graph(conn)
             elapsed = time.monotonic() - started
             phase = "gate"
-            counts = await _gate(conn, at, before_ms, registration_cut)
+            with _timed(steps, "gate"):
+                counts = await _gate(conn, at, before_ms, registration_cut)
     except (sa.exc.SQLAlchemyError, OSError, TimeoutError) as exc:
+        identifiers = _pg_identifiers(exc)
         if (evidence := current()) is not None:
             evidence.record("trial.cut", status="ERROR", phase=phase,
-                            seconds=time.monotonic() - started)
-        raise EvidenceError(f"trial cut {phase} unavailable ({type(exc).__name__})") from None
+                            seconds=time.monotonic() - started, steps_seconds=steps, **identifiers)
+        details = "".join(f" {key}={value}" for key, value in identifiers.items())
+        raise EvidenceError(
+            f"trial cut {phase} unavailable ({type(exc).__name__}){details}"
+        ) from None
     finally:
         await engine.dispose()
     if (evidence := current()) is not None:

@@ -19,6 +19,8 @@ from nora.infra.sql.schema import (
     EXTRACTION_ATTEMPT,
     MESSAGES,
     PRESENCE_FIXES,
+    ROLLUP_BUILD,
+    ROLLUP_COLOCATION,
     ROW_HISTORY,
 )
 from nora.infra.sql.snapshot_at import seed
@@ -239,6 +241,13 @@ async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
         middle_engine = create_sql_engine(middle_url)
         stack.push_async_callback(middle_engine.dispose)
         async with middle_engine.connect() as conn:
+            assert await conn.scalar(sa.text("""
+                SELECT EXISTS (
+                    SELECT FROM pg_indexes WHERE schemaname = 'public'
+                    AND tablename = 'presence_fixes' AND indexname LIKE 'nora_e6_cut_%'
+                    AND indexdef LIKE '%USING btree (ts)%'
+                )
+            """))
             fixes = await conn.scalars(sa.select(PRESENCE_FIXES.c.ts))
             assert fixes.all() == [BEFORE_MS + 5]
         chained = await stack.enter_async_context(sandbox_database(source_url, template=names[-1]))
@@ -321,6 +330,67 @@ async def test_rewind_applies_fk_delete_actions_in_replica_mode(registered_trial
         assert await conn.scalar(sa.text("SELECT count(*) FROM generated_cascade")) == 0
         null_ref, = (await conn.execute(sa.text("SELECT message_id FROM generated_null"))).one()
         assert null_ref is None
+
+
+async def test_rewind_keeps_registered_rollup_pair_and_restores_content(registered_trial):
+    url, trial, _, _ = registered_trial
+    async with trial.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="", status="current", created_at=T1,
+        ).returning(ROLLUP_BUILD.c.id))
+        # Reproduce a row carried through the cutover's NOT VALID constraint.
+        await conn.execute(sa.text(
+            "ALTER TABLE rollup_colocation DROP CONSTRAINT ck_rollup_colocation_graph_pair"
+        ))
+        row = await conn.scalar(sa.insert(ROLLUP_COLOCATION).values(
+            build_id=build, unit=UNIT, build_lineage={}, valid_from_ms=BEFORE_MS - 1000,
+            valid_to_ms=BEFORE_MS, as_of_ms=BEFORE_MS, recorded_at=T1,
+            persons=[], lat=0, lng=0, radius_m=4, stay_count=1, place_label="held",
+        ).returning(ROLLUP_COLOCATION.c.id))
+        await conn.execute(sa.text(
+            "ALTER TABLE rollup_colocation ADD CONSTRAINT ck_rollup_colocation_graph_pair "
+            "CHECK ((unit IS NULL) = (graph_id IS NULL)) NOT VALID"
+        ))
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            ROW_HISTORY.c.table_name.in_(("rollup_build", "rollup_colocation")),
+        ).values(recorded_at=T1))
+    policy, persons = _registration_inputs(default_policy(ROOM, unit=UNIT), "", None)
+    report = await wire.register_rows(trial, policy=policy, persons=persons)
+    assert report["rollup_colocation"].registered == 1
+    async with trial.begin() as conn:
+        graph = await conn.scalar(sa.select(ROLLUP_COLOCATION.c.graph_id))
+        assert graph is not None
+        await conn.execute(sa.update(ROLLUP_COLOCATION).where(
+            ROLLUP_COLOCATION.c.id == row,
+        ).values(place_label="later"))
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            ROW_HISTORY.c.table_name == "rollup_colocation", ROW_HISTORY.c.op == "update",
+            ROW_HISTORY.c.superseded_at.is_(None),
+        ).values(recorded_at=LATER))
+    await trim_trial(url, BEFORE_MS, T2)
+    async with trial.connect() as conn:
+        assert (await conn.execute(sa.select(
+            ROLLUP_COLOCATION.c.unit, ROLLUP_COLOCATION.c.graph_id, ROLLUP_COLOCATION.c.place_label,
+        ))).one() == (UNIT, graph, "held")
+
+
+async def test_rewind_reports_constraint_identifiers_without_row_detail(registered_trial, tmp_path):
+    url, trial, _, _ = registered_trial
+    async with trial.begin() as conn:
+        await conn.execute(sa.text(
+            "ALTER TABLE messages ADD CONSTRAINT ck_generated_rewind "
+            "CHECK (body <> 'earlier body') NOT VALID"
+        ))
+    with (
+        evidence_run(tmp_path) as evidence,
+        pytest.raises(
+            EvidenceError, match=r"table_name=messages constraint_name=ck_generated_rewind",
+        ) as failure,
+    ):
+        await trim_trial(url, BEFORE_MS, T2)
+    [gate] = [row for row in read_events(evidence.path) if row["kind"] == "trial.cut"]
+    assert (gate["table_name"], gate["constraint_name"]) == ("messages", "ck_generated_rewind")
+    assert "earlier body" not in str(failure.value) + str(gate)
 
 
 @pytest.mark.fresh_database

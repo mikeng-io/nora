@@ -373,6 +373,10 @@ async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
     rewinds = [row for row in rows if row["kind"] == "moment.rewound"]
     total, = [row for row in rows if row["kind"] == "moments.finished"]
     assert len(rewinds) == total["count"] == 2
+    assert "root_indexes" in rewinds[0]["steps_seconds"]
+    assert "root_indexes" not in rewinds[1]["steps_seconds"]
+    assert all({"clone", "stage", "sources", "history", "gate"} <= row["steps_seconds"].keys()
+               for row in rewinds)
     assert total["trim_seconds"] == sum(row["trim_seconds"] for row in rewinds)
     assert total["order"] < min(row["order"] for row in rows if row["kind"] == "case_started")
     gates = [row for row in rows if row["kind"] == "trial.cut" and row["case_id"] is not None]

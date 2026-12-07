@@ -25,6 +25,7 @@ _TRIM = "nora.subject.sandbox_trial.trim_trial"
 _VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
 _GATE = "nora.subject.sandbox_trial._gate"
 _REWIND = "nora.subject.sandbox_registration.RegisteredTemplates._rewind_one"
+_INDEXES = "nora.subject.trial_time_gate.prepare_rewind_indexes"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 _FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
 _DELETE_ACTIONS = "nora.subject.trial_foreign_keys.apply_delete_actions"
@@ -50,6 +51,7 @@ _REFERENCES = Counter({
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
     (_BUILDER, "nora.subject.sandbox_trial._stage_clock_updates"): 1,
     (_TRIM, _REWIND): 1,
+    (_INDEXES, _REWIND): 1,
     (_VERIFY, "evals.runner.Runner._restore"): 1,
     (_CUT_GATE, _GATE): 1,
     (_FK_GATE, _GATE): 1,
@@ -62,11 +64,11 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "15169f696e93dc1a52e0",
+    _TRIM: "e180fa809ca4ce28a865",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
-    _REWIND: "cf08e97c3ca628bd3d08",
-    "nora.subject.sandbox_trial._trim": "62b6058bc6c7611763bd",
+    _REWIND: "2d455e06976fe2640fbd",
+    "nora.subject.sandbox_trial._trim": "4f4509d5ba0d323375bd",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     "evals.runner.Runner._restore": "8e5264359224a77a517d",
