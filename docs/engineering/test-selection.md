@@ -6,12 +6,10 @@ owns: []
 
 # Test selection
 
-Automatic validation targets three minutes and has a five-minute ceiling.
-The automatic backend baseline runs unit/domain tests plus the cheap CI plumbing guards, excluding the measured
-slow modules in `scripts/ci_fast_tests.py`. It has a 170-second interrupt deadline
-and a further ten seconds for teardown. Timing contracts stay on the manual
-path; the automatic baseline must leave headroom for process startup and cleanup.
-Timeout fails the check.
+The automatic backend job has a five-minute timeout. It runs unit and domain
+tests recorded under 0.1 seconds of JUnit time on master's latest complete
+run, tests at those levels without a record, and the plumbing guards. The
+job fails if the record is unavailable or fast-test collection falls below 90%.
 
 Complete acceptance is on demand: dispatch the **CI** workflow at the desired
 branch/ref. It runs every backend test, including SQL contracts, integration,
@@ -20,7 +18,7 @@ run successfully on master. Release PRs use the automatic baseline and never
 wait for a full run. Automatic success does not attest to complete acceptance.
 
 The component classifier still selects Python, frontend, Go and security checks.
-Automatic component jobs are limited to four minutes; classification and the
+Other automatic component jobs are limited to four minutes; classification and the
 final join are short overhead. Hosted elapsed time must be read back before
 claiming the five-minute overall target is met. If a component cannot fit, move
 that expensive validation to the manual path rather than increasing the budget.

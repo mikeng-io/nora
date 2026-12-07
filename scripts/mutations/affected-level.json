@@ -245,13 +245,6 @@
     "target": "tests/architecture/test_affected_workflow.py::test_a_shard_uploads_its_report_and_then_fails_on_failed_tests"
   },
   {
-    "name": "the automatic level runs the affected guards",
-    "file": "scripts/ci_fast_tests.py",
-    "old": "        \"tests/architecture/test_affected_workflow.py\",\n",
-    "new": "",
-    "target": "tests/architecture/test_affected_workflow.py::test_the_automatic_level_runs_the_affected_level_guards"
-  },
-  {
     "name": "a pytest a test starts inherits no inventory",
     "file": "scripts/ci_shards.py",
     "old": "        os.environ.pop(INVENTORY_ENV, None)\n",

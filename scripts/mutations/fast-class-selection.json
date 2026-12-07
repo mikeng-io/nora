@@ -1,0 +1,93 @@
+[
+  {
+    "name": "run creation orders record producers",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "key=ci_ledger._run_order",
+    "new": "key=lambda run: run.get(\"updated_at\", run[\"created_at\"])",
+    "target": "tests/unit/test_ci_fast_tests.py::test_newest_qualifying_run_wins_over_an_older_rerun"
+  },
+  {
+    "name": "unavailable records fail before pytest starts",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "print(f\"Fast-class record unavailable: {exc}\", file=sys.stderr)\n        return 1",
+    "new": "print(f\"Fast-class record unavailable: {exc}\", file=sys.stderr)\n        return 0",
+    "target": "tests/unit/test_ci_fast_tests.py::test_unavailable_record_fails_before_running_pytest"
+  },
+  {
+    "name": "recorded slow IDs deselect only exact items",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "if item.nodeid in slow",
+    "new": "if any(item.nodeid.startswith(node) for node in slow)",
+    "target": "tests/unit/test_ci_fast_tests.py::test_gate_runs_exact_fast_and_new_ids_and_full_plumbing_guards"
+  },
+  {
+    "name": "unrecorded nodes run even in files with only slow recorded nodes",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "slow = record.recorded - record.fast",
+    "new": "slow = {item.nodeid for item in items} - record.fast",
+    "target": "tests/unit/test_ci_fast_tests.py::test_gate_runs_exact_fast_and_new_ids_and_full_plumbing_guards"
+  },
+  {
+    "name": "plumbing guards run in full",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "and _service_free(item.nodeid) and item.nodeid.partition(\"::\")[0] not in PLUMBING_GUARDS",
+    "new": "and (_service_free(item.nodeid) or item.nodeid.partition(\"::\")[0] in PLUMBING_GUARDS)",
+    "target": "tests/unit/test_ci_fast_tests.py::test_gate_runs_exact_fast_and_new_ids_and_full_plumbing_guards"
+  },
+  {
+    "name": "an emptied phase can coexist with actual execution",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "if rc == pytest.ExitCode.NO_TESTS_COLLECTED and last_phase_emptied and ran:",
+    "new": "if rc == pytest.ExitCode.NO_TESTS_COLLECTED and last_phase_emptied and not ran:",
+    "target": "tests/unit/test_ci_fast_tests.py::test_an_emptied_phase_requires_execution_in_the_other_phase[one]"
+  },
+  {
+    "name": "two emptied phases fail the automatic job",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "    if rc:\n        return rc\n",
+    "new": "    if not ran:\n        return 0\n    if rc:\n        return rc\n",
+    "target": "tests/unit/test_ci_fast_tests.py::test_an_emptied_phase_requires_execution_in_the_other_phase[neither]"
+  },
+  {
+    "name": "successful execution cannot compensate for collection below 90 percent",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "(len(record.fast) - len(missing)) * 10 < len(record.fast) * 9",
+    "new": "(len(record.fast) - len(missing)) * 10 < len(record.fast) * 8",
+    "target": "tests/unit/test_ci_fast_tests.py::test_coverage_below_ninety_percent_fails_even_when_selected_tests_pass"
+  },
+  {
+    "name": "the automatic workflow pins the baseline command",
+    "file": ".github/workflows/ci.yml",
+    "old": "        run: uv run python -m scripts.ci_fast_tests",
+    "new": "        run: uv run python -m scripts.ci_shards",
+    "target": "tests/architecture/test_ci_backend_acceptance.py::test_automatic_backend_is_bounded_and_full_acceptance_is_manual"
+  },
+  {
+    "name": "the runner reads the fast-class record",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "return run_id, FastClass.read(data)",
+    "new": "return run_id, FastClass(set(), set())",
+    "target": "tests/architecture/test_ci_backend_acceptance.py::test_fast_backend_reads_the_record_without_hand_listing_test_files"
+  },
+  {
+    "name": "the runner does not hand-list a test file",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "_TEST_LEVELS = (\"tests/unit\", \"tests/domain\")",
+    "new": "_TEST_LEVELS = (\"tests/unit\", \"tests/domain\", \"tests/architecture/test_ci_plan.py\")",
+    "target": "tests/architecture/test_ci_backend_acceptance.py::test_fast_backend_reads_the_record_without_hand_listing_test_files"
+  },
+  {
+    "name": "the automatic level takes guards from the shared plumbing inventory",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "\"--fast-class\", str(source), *_TEST_LEVELS, *PLUMBING_GUARDS",
+    "new": "\"--fast-class\", str(source), *_TEST_LEVELS",
+    "target": "tests/architecture/test_affected_workflow.py::test_the_automatic_level_takes_its_guards_from_the_plumbing_inventory"
+  },
+  {
+    "name": "an emptied serial phase preserves a prior test failure",
+    "file": "scripts/pytest_gate.py",
+    "old": "                        if args.fast_class is not None and rc == 5 and failed:\n                            return int(pytest.ExitCode.TESTS_FAILED)\n",
+    "new": "",
+    "target": "tests/unit/test_ci_fast_tests.py::test_an_emptied_phase_requires_execution_in_the_other_phase[failed]"
+  }
+]

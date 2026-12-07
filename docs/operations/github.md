@@ -54,16 +54,13 @@ artifact build. Portal runs npm check/build; the Go bridge
 runs vet/test with its module toolchain. Manifest changes also require dependency
 review, blocking high/critical vulnerable dependency introductions on PRs.
 
-Automatic hosted backend validation runs the bounded fast baseline in
-`scripts/ci_fast_tests.py`. It targets three minutes; automatic component jobs
-have a four-minute limit to leave room inside the five-minute overall target.
-Failure, cancellation or a missing result fails checks. Complete backend
-acceptance runs in Complete on code-changing pushes to `master`, nightly,
-and by manually dispatching Complete on `master`. Its verdict uses the
-known-red ledger and the shard reports. The CI default manual dispatch still
-runs unsharded backend acceptance at the selected ref. Release PRs do not
-wait for a complete run. Fast-baseline green is not full-suite acceptance.
-JUnit reports and per-file durations remain attached to the actual run.
+The five-minute automatic backend job runs the recorded fast unit and domain
+tests, unrecorded tests at those levels, and the plumbing guards. It reads
+master's latest complete run and uploads JUnit reports with its selection counts.
+Complete runs after code-changing pushes to master, nightly, and on manual
+dispatch on master. Its verdict uses the known-red ledger and shard reports.
+The CI default manual dispatch runs unsharded acceptance at the selected ref.
+Failure, cancellation or a missing result fails checks.
 
 CodeQL advanced setup runs JS/TS, Go and Actions analysis automatically for selected
 inputs. Python analysis is on demand through manual CI dispatch because its hosted
