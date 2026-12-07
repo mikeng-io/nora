@@ -222,17 +222,17 @@ def _node_durations(shard: Path) -> dict[str, Decimal]:
     durations: dict[str, Decimal] = {}
     for report in reports:
         for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
-            file = case.get("file", "")
-            if not file.startswith(("tests/unit/", "tests/domain/")):
-                continue
             property_ = case.find("properties/property[@name='nora_node']")
             node = property_.get("value") if property_ is not None else None
+            file, _, test = (node or case.get("file", "")).partition("::")
+            if not file.startswith(("tests/unit/", "tests/domain/")):
+                continue
             if (
                 node is None and case.get("classname") == ""
                 and case.find("skipped[@message='collection skipped']") is not None
             ):
                 continue
-            if not node or not node.startswith(f"{file}::"):
+            if not node or not test:
                 raise ValueError(f"Missing or invalid nora_node for {file} in {report}")
             seconds = Decimal(case.attrib["time"])
             if not seconds.is_finite() or seconds < 0:

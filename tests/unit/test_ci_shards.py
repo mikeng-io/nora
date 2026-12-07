@@ -16,11 +16,15 @@ from scripts import ci_ledger, ci_shards, pytest_gate
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def _shard(shard: Path, *cases: tuple[str, str]) -> Path:
+def _shard(
+    shard: Path, *cases: tuple[str, str], locations: dict[str, str] | None = None,
+) -> Path:
     shard.mkdir()
     suite = ET.Element("testsuite")
+    locations = locations or {}
     for node, seconds in cases:
-        case = ET.SubElement(suite, "testcase", file=node.split("::", 1)[0], time=seconds)
+        file = locations.get(node, node.split("::", 1)[0])
+        case = ET.SubElement(suite, "testcase", file=file, time=seconds)
         properties = ET.SubElement(case, "properties")
         ET.SubElement(properties, "property", name="nora_node", value=node)
     ET.ElementTree(suite).write(shard / "phase-0.xml")
@@ -48,10 +52,14 @@ def test_fast_class_keeps_exact_ids_only_from_unit_and_domain(tmp_path):
     second = "tests/unit/nested/test_cases.py::TestSecond::test_it[a::b]"
     other = "tests/unit/nested/test_cases.py::TestFirst::test_it[c]"
     domain = "tests/domain/test_cases.py::test_rule"
+    architecture = "tests/architecture/test_cases.py::test_rule"
     shard = _shard(
         tmp_path / "shard", (second, "0.02"), (domain, "0.02"), (first, "0.2"), (other, "0.02"),
-        ("tests/architecture/test_cases.py::test_rule", "0.02"),
-        ("tests/unitish/test_cases.py::test_rule", "0.02"),
+        (architecture, "0.02"), ("tests/unitish/test_cases.py::test_rule", "0.02"),
+        locations={
+            domain: "tests/architecture/test_cases.py",
+            architecture: "tests/unit/test_cases.py",
+        },
     )
 
     assert ci_shards.fast_class([shard]) == {

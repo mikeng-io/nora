@@ -28,6 +28,13 @@
     "target": "tests/unit/test_ci_shards.py::test_fast_class_keeps_exact_ids_only_from_unit_and_domain"
   },
   {
+    "name": "directories come from the collected node rather than source location",
+    "file": "scripts/ci_shards.py",
+    "old": "            if not file.startswith((\"tests/unit/\", \"tests/domain/\")):",
+    "new": "            if not case.get(\"file\", \"\").startswith((\"tests/unit/\", \"tests/domain/\")):",
+    "target": "tests/unit/test_ci_shards.py::test_fast_class_keeps_exact_ids_only_from_unit_and_domain"
+  },
+  {
     "name": "method names shared by two classes keep their own IDs",
     "file": "scripts/ci_shards.py",
     "old": "            durations[node] = durations.get(node, Decimal(0)) + seconds",
