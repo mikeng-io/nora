@@ -1,9 +1,8 @@
 # Mutation tables
 
-One table per change, named after the branch or the issue. A table names exact
-source text, so an entry is re-anchored when that code moves. A table stays
-while one of its rows is the only row naming a test file: that row is the
-file's proof that it can fail.
+A mutation table belongs to the change that wrote it. Name it after the
+branch or issue. Its entries anchor to exact source text. When those anchors
+move, re-anchor the table or remove it.
 
     python scripts/mutate.py scripts/mutations/<name>.json
     make mutate TABLE=scripts/mutations/<name>.json

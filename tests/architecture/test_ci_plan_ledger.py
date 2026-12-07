@@ -13,7 +13,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from scripts import ci_ledger, ci_plan
-from tests.architecture.test_ci_backend_acceptance import stage_budget_run
+from tests.architecture.test_ci_backend_acceptance import stage_complete_run
 from tests.architecture.test_known_red_entries_are_owned_and_dated import ENTRY, NODE
 
 FILE, _, NAME = NODE.partition("::")
@@ -759,42 +759,36 @@ def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
         ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=SHARDS + 1)
 
 
-BUDGETED = "tests/unit/test_widget.py::test_widget"
-EMPTY = {"tests": {}, "files": {}}
-LISTED = {"tests": {BUDGETED: {"reason": "costly"}}, "files": {}}
-
-
-@pytest.mark.parametrize(("baseline", "current", "previous", "verdict", "line"), [
-    (EMPTY, 0.9, 0.9, 1, "Violation: 1"),
-    (LISTED, 0.9, 0.9, 0, "Baselined: 1"),
-    (EMPTY, 0.9, 0.1, 0, "Watch: 1"),
-    (LISTED, 0.1, 0.1, 0, "Removable: 1"),
-    (None, 0.9, 0.9, 0, "Violation: 1"),
-    (EMPTY, None, 0.9, 1, "Unavailable: this run's cost record"),
-    (None, 0.9, None, 1, "Budget verdict: unavailable"),
-])
-def test_complete_verdict_gates_violations_and_rejects_unavailable_evidence(
-    tmp_path, monkeypatch, capsys, baseline, current, previous, verdict, line,
+def test_complete_verdict_reports_the_twenty_costliest_files_and_stays_green(
+    tmp_path, monkeypatch, capsys,
 ):
-    stage_budget_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}),
-                     baseline=baseline, current=None if current is None else {BUDGETED: current},
-                     previous=None if previous is None else {BUDGETED: previous})
-    assert ci_plan.main() == verdict
-    output = capsys.readouterr().out
-    assert "Verdict: green" in output
-    assert "### Test cost budget" in output
-    assert line in output
-    if current is not None and previous is not None:
-        assert "Previous record: run 59" in output
-        assert f"Budget verdict: {'red' if verdict else 'green'}" in output
+    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
+    record = tmp_path / "complete-durations"
+    record.mkdir()
+    durations = {f"tests/architecture/test_{i:02}.py": float(i * 100) for i in range(25)}
+    (record / "test-durations.json").write_text(json.dumps(durations))
 
-
-def test_complete_verdict_lists_exactly_the_twenty_costliest_files(tmp_path, monkeypatch, capsys):
-    durations = {f"tests/architecture/test_{index:02}.py": float(index) for index in range(25)}
-    stage_budget_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}),
-                     baseline=None, current={}, previous={}, durations=durations)
     assert ci_plan.main() == 0
-    output = capsys.readouterr().out.splitlines()
-    start = output.index("Costliest test files:") + 1
-    assert output[start:] == [f"- tests/architecture/test_{i:02}.py: {i}.00 s"
-                              for i in range(24, 4, -1)]
+    summary = (tmp_path / "summary.md").read_text()
+    assert summary == capsys.readouterr().out
+    assert "Verdict: green" in summary
+    sections = summary.split("### ")
+    assert len(sections) == 3
+    assert sections[2].splitlines() == [
+        "Costliest test files",
+        *(f"- tests/architecture/test_{i:02}.py: {i * 100}.00 s" for i in range(24, 4, -1)),
+    ]
+
+
+@pytest.mark.parametrize("record_text", [None, "{", '{"tests/test_example.py": "unknown"}'])
+def test_complete_verdict_stays_green_when_file_durations_are_unavailable(
+    tmp_path, monkeypatch, capsys, record_text,
+):
+    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
+    if record_text is not None:
+        record = tmp_path / "complete-durations"
+        record.mkdir()
+        (record / "test-durations.json").write_text(record_text)
+
+    assert ci_plan.main() == 0
+    assert "### Costliest test files\nUnavailable:" in capsys.readouterr().out

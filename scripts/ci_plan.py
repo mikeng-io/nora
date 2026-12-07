@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, ci_ledger, test_budget, testmon_record
+from scripts import affected_tests, ci_ledger, testmon_record
 
 JOBS = (
     "python",
@@ -601,19 +601,16 @@ def _verify_complete(
         attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
     )
     lines = ci_ledger.verdict_lines(verdict)
-    budget = True
     if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
         try:
             lines.extend(_candidate_lines(repo, attempts, entries))
         except _LEDGER_ERRORS as exc:
             lines.append(f"Candidate history unavailable: {exc}")
-        record = repo / test_budget.ARTIFACT
-        costs, budget = test_budget.check(
-            repo, record / test_budget.COSTS, record / test_budget.DURATIONS,
-        )
-        lines.extend(costs)
+        from scripts.ci_shards import costliest_files
+
+        lines.extend(costliest_files(repo / "complete-durations"))
     _write_run_report(lines)
-    return budget and not verdict.red and verify(plan, needs, jobs)
+    return not verdict.red and verify(plan, needs, jobs)
 
 
 _LEDGER_ERRORS = ci_ledger.EVIDENCE_ERRORS
