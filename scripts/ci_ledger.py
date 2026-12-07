@@ -419,6 +419,25 @@ def _run_order(run: dict) -> tuple[datetime, int]:
     return datetime.fromisoformat(run["created_at"]), run["id"]
 
 
+def _plan_ran(job: dict) -> bool:
+    return job.get("status") == "in_progress" or job.get("conclusion") not in (None, "skipped")
+
+
+def _complete_push_state(run: dict, jobs: list[dict]) -> str:
+    by_name = {job["name"]: job for job in jobs}
+    classify = by_name.get("classify", {}).get("conclusion")
+    plan = by_name.get("complete-plan", {})
+    if classify in ("failure", "cancelled", "timed_out"):
+        return "failure"
+    if _plan_ran(plan) and (plan.get("conclusion") != "cancelled" or plan.get("started_at")):
+        return "executed"
+    if run["status"] != "completed":
+        return "undecided"
+    if run["conclusion"] == classify == "success" and plan.get("conclusion") == "skipped":
+        return "intentional skip"
+    return "failure"
+
+
 class GitHubReports:
     """Read run metadata and reports from the current repository."""
 
@@ -536,14 +555,11 @@ class GitHubReports:
                 failed.setdefault(node, set()).update(signatures)
         return failed
 
+    def _jobs(self, run_id: int) -> list[dict]:
+        return self._api(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+
     def shards_requested(self, run_id: int) -> bool:
-        listing = self._api(f"actions/runs/{run_id}/jobs?per_page=100")
-        return any(
-            job["name"] == "complete-plan" and (
-                job.get("status") == "in_progress" or job["conclusion"] not in (None, "skipped")
-            )
-            for job in listing["jobs"]
-        )
+        return any(job["name"] == "complete-plan" and _plan_ran(job) for job in self._jobs(run_id))
 
     def base_push_runs(self, sha: str) -> dict[str, dict]:
         query = urlencode({"branch": "master", "event": "push", "head_sha": sha, "per_page": 1})
@@ -555,13 +571,10 @@ class GitHubReports:
                 run = listing[0]
                 if run.get("head_sha") == sha and self.matches_run(run, "master", ("push",), path):
                     runs[path] = run
-        if len(runs) == len(WORKFLOWS) and all(
-            run.get("status") == "completed" and run.get("conclusion") == "success"
-            for run in runs.values()
-        ):
-            complete = runs[COMPLETE_WORKFLOW]
+        if complete := runs.get(COMPLETE_WORKFLOW):
+            state = _complete_push_state(complete, self._jobs(complete["id"]))
             runs[COMPLETE_WORKFLOW] = {
-                **complete, "shards_requested": self.shards_requested(complete["id"]),
+                **complete, "state": state, "shards_requested": state == "executed",
             }
         return runs
 

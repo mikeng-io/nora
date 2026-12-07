@@ -132,8 +132,9 @@ breaking declarations remain visible. Generated metadata is
 excluded to avoid loops. Internal types can stay hidden in the changelog.
 Existing tags and version history remain unchanged.
 
-Every releasable master push ships a PATCH; no commit type or footer selects
-minor. Minor and major are owner milestones, selected by owner dispatch at an
+Every releasable master push prepares a patch after the Complete verdict passes
+on the newest executed run at or before the release source. Minor and major
+are owner milestones, selected by owner dispatch at an
 exact full master SHA. `!` / `BREAKING CHANGE:` markers list a host change under
 ⚠ BREAKING CHANGES and never stop automatic processing; the deploy refuses a
 host that is not ready (`nora-release` «The version convention»).
@@ -144,13 +145,16 @@ The repository has native auto-merge enabled. Only the generated release PR on
 required checks and an up-to-date base. The contribution check binds one metadata
 commit to its recorded full `Release-Candidate` and current base. Never use Update
 branch: another master push re-prepares the range in the same PR. Actions
-concurrency serializes work; a coalesced run reads latest master, so concurrent
-merges may collect but cannot disappear. A merged-but-unpublished PR is resumed
-before another version can be planned; a remaining manifest/tag mismatch fails
+concurrency serializes work. A coalesced run reads latest master and checks that
+source's verdict, so concurrent merges may collect into one release. If master
+advances during the wait, the newer push owns auto-merge. The workflow resumes
+a merged-but-unpublished PR before planning another version. A manifest/tag mismatch fails
 closed. Never merge application/implementation PRs through this authority.
 
-Only owner dispatches/reruns can select a break's bump or recover publication;
-both actor identities and the exact full current master candidate are checked:
+Owner prepare dispatch skips the Complete wait and can recover from a red
+verdict caused by a flaky test. Owner dispatch also selects milestones and
+recovers publication. Both actor identities and the exact current master SHA
+are checked:
 
 ```bash
 gh workflow run release-please.yml --ref master -f action=prepare -f bump=<patch|minor|major> -f candidate=<full-master-sha>

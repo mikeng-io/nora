@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from scripts import ci_plan
+from tests.architecture.test_ci_plan_ledger import REPO, _master_run
 from tests.architecture.test_ci_release_eligibility import _RELEASE_BUMP, _release_repo
 
 
@@ -718,3 +719,82 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
                                     durations=lambda repo: RECORDED),
     )
     assert not reused and replanned["shards"] == []
+@pytest.mark.parametrize(("timeline", "prior", "judged", "result"), [
+    ("success success success", "failure", "tip", "executed success"),
+    ("success success skipped", "failure", "parent", "executed failure"),
+    ("success success skipped", "success", "parent", "executed success"),
+    ("in_progress success in_progress/success success success", "success",
+     "tip", "executed success"),
+    ("in_progress in_progress queued", "success", "tip", "undecided pending"),
+    ("in_progress failure skipped", "success", "tip", "failure failure"),
+    ("in_progress cancelled skipped", "success", "tip", "failure failure"),
+    ("cancelled queued cancelled", "success", "tip", "failure failure"),
+    ("missing", "success", "tip", "undecided pending"),
+    ("success success skipped", "failure", "parent", "executed failure"),
+    ("failure success success", "success", "tip", "executed failure"),
+    ("in_progress success queued", "success", "tip", "undecided pending"),
+    ("in_progress success skipped/success success skipped", "success",
+     "parent", "executed success"),
+    ("unreadable", "success", "tip", "error unavailable"),
+], ids=[
+    "tip-green", "docs-over-red", "docs-over-green", "executed-waits", "classify-running",
+    "classify-failed", "classify-cancelled", "run-cancelled", "no-complete-run", "first-parent",
+    "tip-red", "plan-queued", "skip-awaits-run-success", "api-error",
+])
+def test_release_verdict_follows_complete_push_evidence(
+    tmp_path, monkeypatch, capsys, request, timeline, prior, judged, result,
+):
+    event = _release_repo(tmp_path, {"docs/note.md": "# Docs"})["pull_request"]
+    parent, topic = event["base"]["sha"], event["head"]["sha"]
+    tip = topic if request.node.callspec.id != "first-parent" else ci_plan._git(
+        tmp_path, "commit-tree", f"{topic}^{{tree}}", "-p", parent, "-p", topic, "-m", "merge",
+    ).strip()
+    snapshots, (state, verdict) = timeline.split("/"), result.split()
+    waits = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setattr("sys.argv", ["ci_plan", "release-verdict", tip])
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) >= len(snapshots):
+            ci_plan.signal.raise_signal(ci_plan.signal.SIGALRM)
+    def gh(_repo, _command, endpoint):
+        snapshot = snapshots[len(waits)]
+        if snapshot == "unreadable":
+            raise RuntimeError("GitHub API denied access")
+        path = endpoint.removeprefix(f"repos/{REPO}/actions/")
+        if path.startswith("runs/"):
+            assert path in ("runs/22/jobs?per_page=100", "runs/12/jobs?per_page=100")
+            outcomes = snapshot.split()[1:] if path.startswith("runs/22/") else ["success"] * 2
+            return json.dumps({"jobs": [
+                {"name": name, "status": value if pending else "completed",
+                 "conclusion": None if pending else value}
+                for name, value in zip(("classify", "complete-plan"), outcomes, strict=True)
+                for pending in [value in ("queued", "in_progress")]
+            ]})
+        workflow, query = path.removeprefix("workflows/").split("/runs?")
+        sha = query.removeprefix("branch=master&event=push&head_sha=").removesuffix("&per_page=1")
+        assert sha in (tip, parent, topic) and workflow in ("ci.yml", "complete.yml")
+        complete = workflow == "complete.yml"
+        outcome = (snapshot.split()[0] if sha == tip else prior if sha == parent else "success")
+        if not complete:
+            outcome = "queued" if outcome == "failure" and sha == tip else "success"
+        status = outcome if outcome in ("queued", "in_progress") else "completed"
+        run = _master_run(id=(20 if sha == tip else 10) + 1 + complete, event="push",
+                          path=f".github/workflows/{workflow}", head_sha=sha, status=status,
+                          conclusion=outcome if status == "completed" else None)
+        return json.dumps({"workflow_runs": [] if outcome == "missing" else [run]})
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
+    monkeypatch.setattr(ci_plan.time, "sleep", sleep)
+    assert ci_plan.main() == (0 if verdict == "success" else 1)
+    assert waits == [60] * (len(snapshots) - 1 + (verdict == "pending"))
+    output = capsys.readouterr()
+    if verdict == "unavailable":
+        assert f"on {tip} unavailable: GitHub API denied access" in output.err
+        return
+    line = output.out.splitlines()[-1]
+    sha, ids = (parent, "11 Complete=12") if judged == "parent" else (tip, "21 Complete=")
+    assert f"on {sha}: CI={ids}" in line and line.endswith(f"state={state} verdict={verdict}")
+    assert ("25-minute wait bound reached" in output.err) == (verdict == "pending")
+    if len(snapshots) == 2:
+        assert ("executed" if judged == "tip" else "undecided") + " verdict=pending" in output.out
