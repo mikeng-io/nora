@@ -5,7 +5,10 @@ import json
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -14,6 +17,7 @@ from scripts import ci_fast_tests, ci_ledger, pytest_gate, testmon_record
 _REPO = "example/nora"
 _ROOT = Path(__file__).resolve().parents[2]
 _UNIT = "tests/unit/test_examples.py"
+_GUARD = f"{ci_fast_tests.PLUMBING_GUARDS[0]}::test_guard"
 
 
 def _run(run_id, created="2026-12-01T12:00:00Z", **overrides):
@@ -31,12 +35,17 @@ class _GitHub:
         self.runs = runs
         self.records = records
         self.failure = failure
+        self.created_filter = []
 
     def gh(self, repo, subcommand, path, *options, binary=False):
         assert subcommand == "api" and path.startswith(f"repos/{_REPO}/actions/")
         endpoint = path.removeprefix(f"repos/{_REPO}/actions/")
-        if endpoint == "workflows/complete.yml/runs?branch=master&status=completed&per_page=100":
+        resource, _, query = endpoint.partition("?")
+        if resource == "workflows/complete.yml/runs":
             assert options == ("--paginate", "--slurp")
+            params = parse_qs(query)
+            assert params["branch"] == ["master"] and params["status"] == ["completed"]
+            self.created_filter = params.get("created", [])
             if self.failure == "listing":
                 raise RuntimeError("run listing failed")
             return json.dumps([{"workflow_runs": self.runs}])
@@ -82,15 +91,17 @@ def test_newest_qualifying_run_wins_over_an_older_rerun(tmp_path, monkeypatch):
         _run(6, "2026-12-01T15:00:00Z"),
         _run(7, "2026-12-01T16:00:00Z"),
     ]
-    empty = '{"fast": [], "recorded": []}'
-    records = dict.fromkeys(range(1, 7), empty)
-    records[3] = json.dumps({"fast": [fast], "recorded": [fast]})
+    valid = json.dumps({"fast": [fast], "recorded": [fast]})
+    records = dict.fromkeys(range(1, 7), valid)
     records[6] = None
-    reports = _reports(tmp_path, monkeypatch, _GitHub(runs, records))
+    github = _GitHub(runs, records)
+    reports = _reports(tmp_path, monkeypatch, github)
+    monkeypatch.setattr(ci_fast_tests, "date", SimpleNamespace(today=lambda: date(2026, 12, 7)))
 
     run_id, result = ci_fast_tests._fetch_record(reports)
 
     assert run_id == 3
+    assert github.created_filter == [">=2026-11-06"]
     assert result == ci_fast_tests.FastClass({fast}, {fast})
 
 
@@ -101,6 +112,18 @@ def test_newest_qualifying_run_wins_over_an_older_rerun(tmp_path, monkeypatch):
         ("download", "{}", "artifact download failed"),
         (None, "not json", "Expecting value"),
         (None, None, "no qualifying master complete run published fast-class.json"),
+        pytest.param(
+            None,
+            json.dumps({"fast": [], "recorded": [f"{_UNIT}::test_slow"]}),
+            "record has no fast unit or domain test IDs",
+            id="empty-fast",
+        ),
+        pytest.param(
+            None,
+            json.dumps({"fast": [_GUARD], "recorded": [_GUARD, f"{_UNIT}::test_slow"]}),
+            "record has no fast unit or domain test IDs",
+            id="guards-only-fast",
+        ),
     ],
 )
 def test_unavailable_record_fails_before_running_pytest(
@@ -111,6 +134,10 @@ def test_unavailable_record_fails_before_running_pytest(
 
     def run(command, **kwargs):
         commands.append(command)
+        assert all(guard in command for guard in ci_fast_tests.PLUMBING_GUARDS)
+        directory = Path(command[command.index("--junit-dir") + 1])
+        slow = f"{_UNIT}::test_slow"
+        _phase(directory, 0, [slow, _GUARD], [slow], [_GUARD])
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", run)

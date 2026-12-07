@@ -89,5 +89,19 @@
     "old": "                        if args.fast_class is not None and rc == 5 and failed:\n                            return int(pytest.ExitCode.TESTS_FAILED)\n",
     "new": "",
     "target": "tests/unit/test_ci_fast_tests.py::test_an_emptied_phase_requires_execution_in_the_other_phase[failed]"
+  },
+  {
+    "name": "records need at least one fast unit or domain id",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "        if not any(map(_service_free, fast)):\n            raise ValueError(\"record has no fast unit or domain test IDs\")\n",
+    "new": "",
+    "target": "tests/unit/test_ci_fast_tests.py::test_unavailable_record_fails_before_running_pytest"
+  },
+  {
+    "name": "complete run listing is limited to the artifact retention window",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "        f\"&created=%3E%3D{since}&per_page=100\",",
+    "new": "        \"&per_page=100\",",
+    "target": "tests/unit/test_ci_fast_tests.py::test_newest_qualifying_run_wins_over_an_older_rerun"
   }
 ]

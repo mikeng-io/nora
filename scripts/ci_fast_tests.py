@@ -10,6 +10,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterator
+from datetime import date, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -45,12 +46,16 @@ class FastClass(NamedTuple):
         fast, recorded = nodes(record["fast"]), nodes(record["recorded"])
         if not fast <= recorded:
             raise ValueError("fast IDs are missing from the recorded inventory")
+        if not any(map(_service_free, fast)):
+            raise ValueError("record has no fast unit or domain test IDs")
         return cls(fast, recorded)
 
 
 def _fetch_record(reports: ci_ledger.GitHubReports) -> tuple[int, FastClass]:
+    since = date.today() - timedelta(days=31)
     pages = reports._api(
-        "actions/workflows/complete.yml/runs?branch=master&status=completed&per_page=100",
+        "actions/workflows/complete.yml/runs?branch=master&status=completed"
+        f"&created=%3E%3D{since}&per_page=100",
         paginate=True,
     )
     runs = (
