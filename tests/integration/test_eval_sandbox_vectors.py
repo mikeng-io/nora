@@ -28,6 +28,7 @@ from nora.subject.sandbox_index import (
     COVERAGE_FLOOR,
     Coverage,
     GraphIndexRefusedError,
+    _adopt_worker_state,
     index_sandbox,
     refuse_low_coverage,
     source_coverage,
@@ -171,6 +172,31 @@ async def test_another_models_vector_is_never_adopted(source, sandbox):
     )
     assert (await _states(sandbox[1]))["bring the board game"][:2] == (None, None)
     assert (await _states(sandbox[1]))["dinner on friday at the noodle place"][:2] == (1, MODEL)
+
+
+async def test_adoption_releases_source_visibility_locks_between_batches(source, sandbox):
+    lock_counts = []
+    source_engine = source[1].sync_engine
+
+    def count_locks(conn, _cursor, statement, *_):
+        if statement.startswith("SELECT nora_graph_visibility_lock("):
+            lock_counts.append(conn.exec_driver_sql(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+                "AND pid = pg_backend_pid() AND granted"
+            ).scalar_one())
+
+    sa.event.listen(source_engine, "after_cursor_execute", count_locks)
+    try:
+        async with source[1].connect() as src, sandbox[1].begin() as dst:
+            await _adopt_worker_state(src, dst, model=MODEL, batch=2)
+    finally:
+        sa.event.remove(source_engine, "after_cursor_execute", count_locks)
+
+    assert lock_counts == [2, 1]
+    states = await _states(sandbox[1])
+    assert states["dinner on friday at the noodle place"][:2] == (1, MODEL)
+    assert states["bring the board game"][:2] == (3, MODEL)
+    assert states["a generated input the worker cannot embed"][3] == EMBED_MAX_ATTEMPTS
 
 
 async def test_a_pending_inputs_backoff_is_adopted_for_the_same_text(source, sandbox):

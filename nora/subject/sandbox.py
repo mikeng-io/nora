@@ -297,7 +297,7 @@ async def _blank_template(
                 "WHERE datname = :t AND pid <> pg_backend_pid()"
             ), {"t": name})
             await conn.execute(sa.text(
-                f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)}"
+                f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)} STRATEGY = FILE_COPY"
             ))
     finally:
         await admin.dispose()
@@ -613,7 +613,9 @@ async def sandbox_database(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                     "WHERE datname = :t AND pid <> pg_backend_pid()"
                 ), {"t": template})
-            await conn.execute(sa.text(f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)}"))
+            await conn.execute(sa.text(
+                f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)} STRATEGY = FILE_COPY"
+            ))
             created = True
         yield _sibling(source_url, name)
     finally:

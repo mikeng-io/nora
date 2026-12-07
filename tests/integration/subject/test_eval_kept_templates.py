@@ -11,21 +11,38 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from sqlalchemy import event, text
 from sqlalchemy.engine import URL, Engine, make_url
 
 from evals import template_watchdog, templates_cli
 from evals.plan import SUBJECT_PINS, Plan, RevocationAuthority, read_source_cut
+from nora.infra.embedder import fingerprint
 from nora.infra.sql import create_sql_engine, snapshot_at
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.migrations_runner import alembic_config, current_revision
+from nora.infra.sql.schema import MESSAGES
 from nora.subject import sandbox_registration
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import sandbox_database
+from nora.subject.sandbox_index import index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates, drop_kept, kept_templates
-from tests.integration.subject.eval_runner_support import CUT_MS, IDENTITY, POLICY, evidence_run
-from tests.integration.subject.test_eval_index_restore import _cut_before_registration
+from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
+    IDENTITY,
+    POLICY,
+    ROOM,
+    evidence_run,
+)
+from tests.integration.subject.test_eval_index_restore import (
+    BODY,
+    GRAPH_ID,
+    MODEL,
+    UNIT,
+    _cut_before_registration,
+)
 
 pytestmark = pytest.mark.fresh_database
 CUT = datetime.fromtimestamp(CUT_MS / 1000, UTC)
@@ -115,6 +132,53 @@ async def test_a_kept_template_outlives_its_run_and_only_its_key_reuses_it(
     ]
     assert await drop_kept(clean_pg_url) == tuple(sorted((first, changed)))
     assert await kept_templates(clean_pg_url) == ()
+
+
+async def test_registered_template_adopts_history_before_the_trial_seed(
+    clean_pg_url, pg_template, tmp_path,
+):
+    await _cut_before_registration(clean_pg_url, tmp_path)
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack, keep=True, revocation_authority_url=clean_pg_url)
+        stack.push_async_callback(drop_kept, clean_pg_url)
+        with evidence_run(tmp_path):
+            template = await templates.get(
+                clean_pg_url, CUT, blank=pg_template, policy=POLICY, identity=IDENTITY,
+                channels=None, model_id=MODEL,
+            )
+        url = await stack.enter_async_context(sandbox_database(clean_pg_url, template=template))
+        await templates.verify_trial(clean_pg_url, url)
+        engine = create_sql_engine(url)
+        row = GRAPH_SEARCH.c
+        state = sa.select(
+            row.graph_id, row.embedding_model, row.embedded_at, sa.literal_column("xmin::text"),
+        )
+        try:
+            async with engine.begin() as conn:
+                inherited, = (await conn.execute(state)).all()
+                assert tuple(inherited)[:3] == (GRAPH_ID, fingerprint(MODEL), CUT_MS)
+                # Give the trial one fresh search input matching the source's worker state.
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id="trial-seed", unit=UNIT, kind="item",
+                ))
+                await conn.execute(sa.insert(MESSAGES).values(
+                    platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                    ts=CUT_MS, body=BODY, sender_id="generated-seed", sender_name="Generated",
+                    graph_id="trial-seed", unit=UNIT, origin_room=ROOM[1],
+                ))
+                assert await conn.scalar(sa.select(row.graph_id).where(
+                    row.embedding.is_(None), row.embed_attempts == 0,
+                )) == "trial-seed"
+            await index_sandbox(
+                url, source_url=clean_pg_url, model_id=MODEL, projection="inherit",
+                revocation_authority_url=clean_pg_url,
+            )
+            async with engine.connect() as conn:
+                results = {row.graph_id: tuple(row) for row in await conn.execute(state)}
+                assert results[GRAPH_ID] == tuple(inherited)
+                assert results["trial-seed"][:3] == ("trial-seed", fingerprint(MODEL), CUT_MS)
+        finally:
+            await engine.dispose()
 
 
 async def test_prebuild_keeps_a_registered_template_for_later_reuse(

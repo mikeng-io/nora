@@ -9,8 +9,6 @@ Every refusal is an ERROR trial, never a skip and never a guess.
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
@@ -61,11 +59,12 @@ from nora.subject.obtain import (
     moving_semantic_clock,
     obtain,
     subject_identity_backend,
+    subject_memory_index,
     surface_tool_names,
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_database
-from nora.subject.sandbox_index import IndexCache, index_sandbox
+from nora.subject.sandbox_index import index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.seed import seed_compute_job, seed_document
@@ -296,7 +295,6 @@ class Runner:
         self.wait_seconds = wait_seconds
         self.template = template
         self._registered_templates = registered_templates
-        self._index_cache = IndexCache()
 
     @cached_property
     def _discord_channels(self) -> GuildChannels | None:
@@ -368,6 +366,7 @@ class Runner:
                 self.source_url, self._template_cut, blank=self.template,
                 policy=self.spec.policy or default_policy(room),
                 identity=self.spec.identity, channels=channels,
+                model_id=subject_memory_index(self.spec).embedder_model,
             )
             url = await stack.enter_async_context(
                 sandbox_database(self.source_url, template=template,
@@ -384,16 +383,11 @@ class Runner:
             )
             return await self._compose(case, spec, bridge, rubrics, cut)
 
-    async def _index_restored(
-        self, case: Case, subject: Subject,
-    ) -> None:
-        seed = asdict(case.seed) if case.seed is not None else None
-        serialized = json.dumps(seed, sort_keys=True, separators=(",", ":"), default=str)
-        seed_digest = hashlib.sha256(serialized.encode()).hexdigest()
+    async def _index_restored(self, subject: Subject) -> None:
         index = subject.cfg.memory.index
         built = await index_sandbox(
             subject.database_url, source_url=self.source_url, model_id=index.embedder_model,
-            cache=self._index_cache, key=(subject.room, case.anchor.before_ms, seed_digest),
+            projection="inherit",
             revocation_authority_url=self._revocation_authority_url,
             require_vectors=index.embed,
         )
@@ -432,7 +426,7 @@ class Runner:
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
             seed_cursor = await _write_seed(case, subject, cut)
-            await self._index_restored(case, subject)
+            await self._index_restored(subject)
             driver = JourneyDriver(subject)
             bridge.wire_actions(
                 driver.runtime, driver.semantic_now_ms, case.world.actions.get("signal", {}))
