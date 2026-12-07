@@ -68,8 +68,13 @@ Diagnostic = Callable[[RestoreCheck, str, Path], bool]
 
 def latest_cut(trials: Sequence[tuple[str, Case, int]]) -> datetime:
     """The latest trial moment, used to restore the shared template."""
-    before_ms = max(case.anchor.before_ms for _, case, _ in trials)
-    return datetime.fromtimestamp(before_ms / 1000, UTC)
+    return trial_moments(trials)[0]
+
+
+def trial_moments(trials: Sequence[tuple[str, Case, int]]) -> tuple[datetime, ...]:
+    return tuple(datetime.fromtimestamp(ms / 1000, UTC) for ms in sorted(
+        {case.anchor.before_ms for _, case, _ in trials}, reverse=True,
+    ))
 
 
 async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
@@ -140,10 +145,7 @@ class OfflineRun:
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
         live = plan.model_gateway is not None
-        if getattr(args, "reuse_template", None) is not None and (
-            live or (plan.embedder is not None and plan.embedder.upstream is not None)
-        ):
-            raise ValueError("--reuse-template requires an offline plan with stubbed models")
+        require_offline_reuse(plan, getattr(args, "reuse_template", None))
         cfg = read_eval_model_config(args.config, lock.subject_model)
         if live and live_gateway(cfg, lock) != plan.model_gateway:
             raise ValueError("model gateway changed")
@@ -210,7 +212,7 @@ class OfflineRun:
         directory = ReceiptDirectory(args.evidence_root)
         stack = AsyncExitStack()
         reuse = getattr(args, "reuse_template", None)
-        commits = await asyncio.to_thread(_template_commits, self.root) if reuse else ()
+        commits = await asyncio.to_thread(template_commits, self.root) if reuse else ()
         templates = RegisteredTemplates(
             stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha,
             reuse_template=reuse, reuse_commits=commits,
@@ -277,6 +279,7 @@ class OfflineRun:
                         runner = Runner(
                             source_url=source_url, subject=spec, model=self.model,
                             template_cut=latest_cut(prepared.trials),
+                            moments=trial_moments(prepared.trials),
                             judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                             template=self.template, served_judge_model=lock.served_model,
                             model_gateway=gateway,
@@ -315,7 +318,14 @@ async def _execute(
     return records, None
 
 
-def _template_commits(root: Path) -> tuple[str, ...]:
+def require_offline_reuse(plan: Plan, reuse: str | None) -> None:
+    if reuse is not None and (
+        plan.model_gateway is not None or (plan.embedder is not None and plan.embedder.upstream)
+    ):
+        raise ValueError("--reuse-template requires an offline plan with stubbed models")
+
+
+def template_commits(root: Path) -> tuple[str, ...]:
     # Legacy kept names are hashes of the full key. Try commits available locally
     # against the exact approved inputs so reuse needs no new template metadata.
     try:

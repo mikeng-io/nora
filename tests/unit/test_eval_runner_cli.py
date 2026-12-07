@@ -305,7 +305,7 @@ def test_run_and_build_refuse_a_changed_authority(inputs_for, capsys, monkeypatc
     assert not list(inputs.evidence.glob("run-*"))
 
 
-def test_templates_build_requests_only_the_latest_trial_cut(inputs_for, monkeypatch, capsys):
+def test_templates_build_requests_each_distinct_moment(inputs_for, monkeypatch, capsys):
     first, latest, last = (declared_case(name) for name in ("a", "b", "c"))
     latest_ms = CUT_MS + 7_200_000
     latest["anchor"]["before_ms"] = latest_ms
@@ -315,11 +315,17 @@ def test_templates_build_requests_only_the_latest_trial_cut(inputs_for, monkeypa
     capsys.readouterr()
     requested = []
 
-    async def prebuild(_templates, _source, cuts, **_kwargs):
-        requested.append(tuple(cuts))
-        return ("generated-template",)
+    async def register(_templates, _source, cut, **_kwargs):
+        requested.append(cut)
+        return "generated-template"
 
-    monkeypatch.setattr(templates_cli.RegisteredTemplates, "prebuild", prebuild)
+    async def rewind(_templates, _source, root, cuts):
+        assert root == "generated-template"
+        requested.append(tuple(cuts))
+        return tuple(f"generated-cut-{index}" for index, _ in enumerate(cuts))
+
+    monkeypatch.setattr(templates_cli.RegisteredTemplates, "get", register)
+    monkeypatch.setattr(templates_cli.RegisteredTemplates, "rewind_moments", rewind)
     monkeypatch.setattr(templates_cli, "OfflineRun",
                         partial(runner_cli.OfflineRun, corpora=inputs.corpora))
     monkeypatch.setattr(templates_cli, "build",
@@ -331,8 +337,10 @@ def test_templates_build_requests_only_the_latest_trial_cut(inputs_for, monkeypa
         "--policy", str(inputs.policy), "--evidence-root", str(inputs.evidence),
         "--no-production-watch",
     ]) == 0
-    assert requested == [(datetime.fromtimestamp(latest_ms / 1000, UTC),)]
-    assert "build: 1 kept template(s)" in capsys.readouterr().out
+    moments = tuple(datetime.fromtimestamp(ms / 1000, UTC)
+                    for ms in (latest_ms, CUT_MS + 3_600_000, CUT_MS))
+    assert requested == [moments[0], moments]
+    assert "build: 4 kept template(s)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("options", "enabled", "container"), [

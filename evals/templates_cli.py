@@ -24,7 +24,7 @@ from evals.plan import (
     read_source_cut,
     source_option,
 )
-from evals.runner_cli import OfflineRun, latest_cut
+from evals.runner_cli import OfflineRun, require_offline_reuse, template_commits, trial_moments
 from evals.template_watchdog import CutPacing, ProductionWatchError, watch_build
 from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
@@ -48,6 +48,9 @@ async def build(
     template: str | None = None,
 ) -> tuple[str, ...]:
     plan = Plan.read(args.plan.read_bytes())
+    reuse = getattr(args, "reuse_template", None)
+    require_offline_reuse(plan, reuse)
+    commits = await asyncio.to_thread(template_commits, root) if reuse else ()
     if clean_head(root) != plan.subject_sha:
         raise ValueError("subject SHA changed")
     authority = plan.verify_revocation_authority(args.revocation_authority_url)
@@ -62,7 +65,8 @@ async def build(
             stack = AsyncExitStack()
             templates = RegisteredTemplates(
                 stack, source_cut=plan.source_cut.model_dump_json(),
-                code_sha=plan.subject_sha, keep=True, revocation_authority_url=authority)
+                code_sha=plan.subject_sha, keep=True, revocation_authority_url=authority,
+                reuse_template=reuse, reuse_commits=commits)
             pacing = CutPacing(evidence=evidence, pause_seconds=args.pause_seconds,
                                watch_io=args.production_watch)
             started = False
@@ -79,17 +83,19 @@ async def build(
                     raise EvidenceError(
                         "cutover registration: invalid Discord channel snapshot",
                     ) from None
-                cut = latest_cut(trials)
+                moments = trial_moments(trials)
                 started = True
                 async with stack:
                     stack.push_async_callback(close_private_blank_templates)
                     await templates.sweep(args.source_url)
-                    return await templates.prebuild(
-                        args.source_url, (cut,), blank=template, policy=subject.policy or "",
-                        identity=subject.identity, channels=channels, parallel=args.parallel,
+                    registered = await templates.get(
+                        args.source_url, moments[0], blank=template, policy=subject.policy or "",
+                        identity=subject.identity, channels=channels,
                         model_id=subject_memory_index(subject).embedder_model,
                         before_build=pacing.before_build,
                     )
+                    chain = await templates.rewind_moments(args.source_url, registered, moments)
+                    return (registered, *chain)
 
             try:
                 if args.production_watch:
@@ -107,15 +113,19 @@ async def build(
 def templates_main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals templates")
     actions = parser.add_subparsers(dest="action", required=True)
-    make = actions.add_parser("build", help="keep one registered template at the latest trial cut")
+    make = actions.add_parser(
+        "build", help="keep the registered root and a rewound template per trial moment",
+    )
     make.add_argument("--plan", type=Path, required=True)
+    make.add_argument("--reuse-template", metavar="NAME",
+                      help="reuse the compatible kept root of an offline plan")
     config_option(make)
     make.add_argument("--identity", type=Path, default=Path("identity.toml"))
     make.add_argument("--policy", type=Path, default=Path("policy.toml"))
     make.add_argument("--evidence-root", type=Path, default=Path(
         os.environ.get("NORA_EVAL_EXCHANGES", str(trusted_path().parent))))
     make.add_argument("--parallel", type=int, default=1,
-                      help="registrations at once; restores stay one at a time")
+                      help="accepted for compatibility; moment rewinds are sequential")
     make.add_argument("--pause-seconds", type=float, default=600,
                       help="seconds between builds of new cuts (default: 600)")
     make.add_argument("--no-production-watch", dest="production_watch", action="store_false",
@@ -129,6 +139,8 @@ def templates_main(argv: Sequence[str]) -> int:
     args = parser.parse_args(argv)
     if args.action == "build" and (not math.isfinite(args.pause_seconds) or args.pause_seconds < 0):
         parser.error("--pause-seconds must be finite and non-negative")
+    if args.action == "build" and args.parallel < 1:
+        parser.error("--parallel must be positive")
     if not args.source_url:
         print("refusing: a source URL is required", file=sys.stderr)
         return 2

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.history import APPEND_ONLY, CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
@@ -20,8 +22,8 @@ from nora.infra.sql.snapshot_at import (
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox_restore import harness_engine
-from nora.subject.trial_refusal_triggers import trial_refusal_triggers
-from nora.subject.trial_time_gate import future_rows
+from nora.subject.trial_foreign_keys import apply_delete_actions, require_no_orphans
+from nora.subject.trial_time_gate import cut_parameters, future_predicates, future_rows
 
 _GRAPH_TYPES = frozenset({"entity", "claim", "intention", "edge"})
 _STORED_GRAPH_SOURCES = ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
@@ -114,19 +116,30 @@ async def _prune(conn: AsyncConnection, table: str, at: datetime, before_ms: int
                            {"before_ms": before_ms})
 
 
-async def _prune_backfilled_sources(
-    conn: AsyncConnection, table: str, at: datetime, template_cut: datetime,
+async def _prune_clock_rows(
+    conn: AsyncConnection, at: datetime, before_ms: int, registration_cut: datetime,
 ) -> None:
-    """Bound synthesis copies by the assertion time inherited from their source."""
-    await conn.execute(sa.text(
-        "WITH removed AS ("  # noqa: S608
-        f'DELETE FROM "{table}" t USING registry r '
-        "WHERE (t.graph_id, t.unit) = (r.id, r.unit) AND r.table_name = :family "
-        "AND r.registered_at > :template_cut AND t.asserted_at > :at "
-        "RETURNING t.graph_id, t.unit) "
-        "INSERT INTO trial_graph_delta (id, unit, source) "
-        "SELECT graph_id, unit, :family FROM removed ON CONFLICT DO NOTHING"
-    ), {"family": table, "at": at, "template_cut": template_cut})
+    """Bound retained rows by their clocks, including rows without usable birth history."""
+    clocks = await future_predicates(conn)
+    params = cut_parameters(at, before_ms, registration_cut)
+    for table in reversed(copied_tables()):
+        checks = clocks.get(("public", table))
+        if not checks:
+            continue
+        predicate = " OR ".join(checks)
+        if table in _GRAPH_SOURCES:
+            key = "id" if table in _GRAPH_TYPES else "graph_id"
+            await conn.execute(sa.text(
+                f'WITH removed AS (DELETE FROM "{table}" WHERE {predicate} '  # noqa: S608
+                f'RETURNING {key} AS id, unit) '
+                'INSERT INTO trial_graph_delta (id, unit, source) '
+                'SELECT id, unit, :family FROM removed WHERE id IS NOT NULL AND unit IS NOT NULL '
+                'ON CONFLICT DO NOTHING'
+            ), params | {"family": table})
+        else:
+            await conn.execute(sa.text(
+                f'DELETE FROM "{table}" WHERE {predicate}'  # noqa: S608
+            ), params)
 
 
 async def _restore(conn: AsyncConnection, table: str) -> None:
@@ -182,8 +195,8 @@ async def _drop_registry_dependents(conn: AsyncConnection) -> None:
         ))
 
 
-async def _refresh_graph(conn: AsyncConnection) -> None:
-    """Evict orphaned projections and reconcile search for changed source images."""
+async def _prune_graph(conn: AsyncConnection) -> None:
+    """Evict registry and projection entries for removed source rows."""
     for table in sorted(_STORED_GRAPH_SOURCES):
         # Backfill registry rows were written during template build. An orphan of
         # a trimmed source has no independent historical fact to preserve.
@@ -202,6 +215,10 @@ async def _refresh_graph(conn: AsyncConnection) -> None:
         WHERE d.table_name = 'registry' AND d.image IS NULL
           AND (r.id, r.unit) = (d.row_key->>'id', d.row_key->>'unit')
     """))
+
+
+async def _refresh_graph(conn: AsyncConnection) -> None:
+    # The search writer uses an origin trigger to fill denormalized lineage.
     await conn.execute(sa.text("""
         SELECT nora_graph_search_refresh(d.unit, d.id, d.source)
           FROM trial_graph_delta d JOIN registry r ON (r.unit, r.id) = (d.unit, d.id)
@@ -210,17 +227,17 @@ async def _refresh_graph(conn: AsyncConnection) -> None:
 
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
+    *, registration_cut: datetime | None = None,
 ) -> None:
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
     await _stage(conn, at, template_cut)
-    await _keep_message_registration(conn, template_cut)
+    registration_cut = registration_cut or template_cut
+    await _keep_message_registration(conn, registration_cut)
     for table in sorted(_GRAPH_SOURCES):
         await _remember_graph_keys(conn, table, at, before_ms)
     await _drop_registry_dependents(conn)
     await conn.execute(sa.text("DELETE FROM stimulus_pending"))
     for table in reversed(copied_tables()):
-        if table in _STORED_GRAPH_SOURCES and table in HISTORY_TABLES:
-            await _prune_backfilled_sources(conn, table, at, template_cut)
         await _prune(conn, table, at, before_ms)
     changed = set(await conn.scalars(sa.text(
         "SELECT DISTINCT table_name FROM trial_delta WHERE image IS NOT NULL"
@@ -229,7 +246,9 @@ async def _trim(
         if table in changed:
             await _restore(conn, table)
             await _reset_sequences(conn, table, preserve_position=True)
-    await _refresh_graph(conn)
+    await _prune_clock_rows(conn, at, before_ms, registration_cut)
+    await apply_delete_actions(conn)
+    await _prune_graph(conn)
     history = ROW_HISTORY.c
     await conn.execute(sa.delete(ROW_HISTORY).where(sa.or_(
         history.recorded_at > at,
@@ -244,40 +263,79 @@ async def _trim(
     await _rebuild_derived(conn)
 
 
-async def trim_trial(url: str, before_ms: int, template_cut: datetime) -> None:
-    """Commit a verified rewind before composing against the registered clone."""
-    at = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=before_ms)
-    started = time.monotonic()
-    engine = harness_engine(url)
-    phase = "trim"
-    evidence = current()
+def _moment(before_ms: int) -> datetime:
+    return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=before_ms)
+
+
+async def _gate(
+    conn: AsyncConnection, at: datetime, before_ms: int, registration_cut: datetime,
+) -> dict[str, int]:
     counts: dict[str, int] = {}
-    elapsed: float | None = None
     try:
-        if at > template_cut:
-            raise EvidenceError("trial cut trim: case is later than its registered template")
-        async with engine.begin() as conn:
-            async with trial_refusal_triggers(conn):
-                await _trim(conn, at, template_cut, before_ms)
-            elapsed = time.monotonic() - started
-            phase = "gate"
-            counts = await future_rows(conn, at, before_ms, template_cut)
-            violations = {table: count for table, count in counts.items() if count}
-            if violations:
-                tables = ", ".join(f"{table}={count}" for table, count in violations.items())
-                raise EvidenceError(f"trial cut gate: future rows ({tables})")
+        counts = await future_rows(conn, at, before_ms, registration_cut)
+        failures = [f"{table}={count}" for table, count in counts.items() if count]
+        if failures:
+            raise EvidenceError(f"trial cut gate: future rows ({', '.join(failures)})")
+        await require_no_orphans(conn)
     except EvidenceError:
-        if evidence is not None:
-            evidence.record("trial.cut", status="ERROR", phase=phase, future_rows=counts,
-                            seconds=elapsed if elapsed is not None else time.monotonic() - started)
+        if (evidence := current()) is not None:
+            evidence.record("trial.cut", status="ERROR", phase="gate", future_rows=counts)
         raise
+    return counts
+
+
+async def verify_trial_cut(url: str, before_ms: int, registration_cut: datetime) -> None:
+    """Read-only temporal and relational checks before subject composition."""
+    engine = harness_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("SET TRANSACTION READ ONLY"))
+            counts = await _gate(conn, _moment(before_ms), before_ms, registration_cut)
     except (sa.exc.SQLAlchemyError, OSError, TimeoutError) as exc:
-        if evidence is not None:
-            evidence.record("trial.cut", status="ERROR", phase=phase, future_rows=counts,
-                            seconds=elapsed if elapsed is not None else time.monotonic() - started)
-        raise EvidenceError(f"trial cut {phase} unavailable ({type(exc).__name__})") from None
-    else:
-        if evidence is not None:
-            evidence.record("trial.cut", status="PASS", seconds=elapsed, future_rows=counts)
+        if (evidence := current()) is not None:
+            evidence.record("trial.cut", status="ERROR", phase="gate")
+        raise EvidenceError(f"trial cut gate unavailable ({type(exc).__name__})") from None
     finally:
         await engine.dispose()
+    if (evidence := current()) is not None:
+        evidence.record("trial.cut", status="PASS", future_rows=counts, fk_orphans=0)
+
+
+async def trim_trial(
+    url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
+) -> float:
+    """Commit a verified rewind of a disposable clone and return trim seconds."""
+    name = make_url(url).database or ""
+    if not re.fullmatch(r"(?:nora_e6_(?:trial|template)_(?:[0-9a-f]{12}_){2}|.+_sb_)[0-9a-f]{12}",
+                        name):
+        raise EvidenceError("trial cut trim requires a disposable eval clone")
+    at = _moment(before_ms)
+    if at > template_cut:
+        raise EvidenceError("trial cut trim: case is later than its template")
+    registration_cut = registration_cut or template_cut
+    started = time.monotonic()
+    engine = harness_engine(url)
+    phase = "replication role"
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            phase = "trim"
+            await _trim(conn, at, template_cut, before_ms, registration_cut=registration_cut)
+            phase = "replication role"
+            await conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
+            phase = "graph refresh"
+            await _refresh_graph(conn)
+            elapsed = time.monotonic() - started
+            phase = "gate"
+            counts = await _gate(conn, at, before_ms, registration_cut)
+    except (sa.exc.SQLAlchemyError, OSError, TimeoutError) as exc:
+        if (evidence := current()) is not None:
+            evidence.record("trial.cut", status="ERROR", phase=phase,
+                            seconds=time.monotonic() - started)
+        raise EvidenceError(f"trial cut {phase} unavailable ({type(exc).__name__})") from None
+    finally:
+        await engine.dispose()
+    if (evidence := current()) is not None:
+        evidence.record("trial.cut", status="PASS", seconds=elapsed,
+                        future_rows=counts, fk_orphans=0)
+    return elapsed

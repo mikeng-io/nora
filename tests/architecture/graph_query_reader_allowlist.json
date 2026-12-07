@@ -457,7 +457,7 @@
     "fingerprint": "8154e2ca68646924a8fb",
     "count": 1,
     "tables": "Dynamic aggregate families",
-    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit\u2019s selected rows.",
+    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
@@ -468,7 +468,7 @@
     "fingerprint": "f515fa85836ad5765eaf",
     "count": 1,
     "tables": "Dynamic aggregate families",
-    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit\u2019s selected rows.",
+    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
@@ -492,7 +492,7 @@
     "fingerprint": "1ae3160e91edfa9c54b3",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -502,7 +502,7 @@
     "fingerprint": "8af1161f7d1c56ed15b9",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -512,7 +512,7 @@
     "fingerprint": "9d2c1a0cb02513d64862",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -522,7 +522,7 @@
     "fingerprint": "9e072003f7c650cbb750",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -532,7 +532,7 @@
     "fingerprint": "a6a0d0bfd19e37695dd1",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -542,7 +542,7 @@
     "fingerprint": "c432c69715f6b6b0011f",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -1279,7 +1279,7 @@
     "fingerprint": "9b15434e6312d76cd802",
     "count": 1,
     "tables": "computer_events",
-    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit\u2019s orphaned operations.",
+    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit’s orphaned operations.",
     "guard": "unguarded",
     "reachable_from": [],
     "proof": "Only the recovery surface defines this reader and no current runtime caller invokes it. Computer audit uses the guarded recent event seam."
@@ -1290,7 +1290,7 @@
     "fingerprint": "fd354d6159a342c085aa",
     "count": 1,
     "tables": "computer_events",
-    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit\u2019s orphaned operations.",
+    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit’s orphaned operations.",
     "guard": "unguarded",
     "reachable_from": [],
     "proof": "Only the recovery surface defines this reader and no current runtime caller invokes it. Computer audit uses the guarded recent event seam."
@@ -1727,7 +1727,7 @@
     "fingerprint": "49704e0624858fa12870",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
-    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
+    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result’s unit custody.",
     "guard": "guarded"
   },
   {
@@ -1736,7 +1736,7 @@
     "fingerprint": "79265c2788484ea7d4db",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
-    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
+    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result’s unit custody.",
     "guard": "guarded"
   },
   {
@@ -1745,7 +1745,7 @@
     "fingerprint": "b719e64832d4f9c3f477",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
-    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
+    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result’s unit custody.",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "operational-metadata",
@@ -1925,7 +1925,7 @@
     "fingerprint": "1499243042ed70ad5614",
     "count": 1,
     "tables": "messages",
-    "purpose": "Checks whether a prior quoted message in the same room was Nora\u2019s; current intake message does not supply this evidence.",
+    "purpose": "Checks whether a prior quoted message in the same room was Nora’s; current intake message does not supply this evidence.",
     "guard": "guarded",
     "proof": "The own-reply cue requires a visible exact parent.",
     "replaces": "090a9be0fbbc7979111d"
@@ -1936,7 +1936,7 @@
     "fingerprint": "fdc3003ba10611bed530",
     "count": 1,
     "tables": "messages",
-    "purpose": "Checks whether a prior quoted message in the same room was Nora\u2019s; current intake message does not supply this evidence.",
+    "purpose": "Checks whether a prior quoted message in the same room was Nora’s; current intake message does not supply this evidence.",
     "guard": "guarded",
     "proof": "The own-reply cue requires a visible exact parent.",
     "replaces": "7541d61b406f856795d2"
@@ -2274,7 +2274,7 @@
     "fingerprint": "4e70ea999bf9d785dc2c",
     "count": 1,
     "tables": "source_health",
-    "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit\u2019s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
+    "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit’s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "operational-metadata",
@@ -2293,7 +2293,7 @@
     "fingerprint": "806f1d0f92a1f9207fdc",
     "count": 1,
     "tables": "source_health",
-    "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit\u2019s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
+    "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit’s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3451,7 +3451,7 @@
     "fingerprint": "34c36c9fe3b28bfbff9a",
     "count": 1,
     "tables": "messages, message_edit, message_reaction",
-    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope\u2019s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
+    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope’s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3461,7 +3461,7 @@
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages, message_edit, message_reaction",
-    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope\u2019s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
+    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope’s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3471,7 +3471,7 @@
     "fingerprint": "d319f4b1d9bf03c71642",
     "count": 1,
     "tables": "messages, message_edit, message_reaction",
-    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope\u2019s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
+    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope’s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3719,7 +3719,7 @@
     "fingerprint": "21c1dc8a0c4a301a1189",
     "count": 1,
     "tables": "social_item_state",
-    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item\u2019s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
+    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item’s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
     "guard": "guarded"
   },
   {
@@ -3728,7 +3728,7 @@
     "fingerprint": "88265479a5172484d960",
     "count": 1,
     "tables": "social_item_state",
-    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item\u2019s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
+    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item’s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
     "guard": "guarded"
   },
   {
@@ -4142,7 +4142,7 @@
     "fingerprint": "1889ab9a0b520dc8e7b5",
     "count": 1,
     "tables": "source_health",
-    "purpose": "Per source interval or recent health transitions. **Cross-unit workflow.** Evaluate each authorized unit\u2019s source interval separately. Operational collector deduplication works on approved source-event keys outside the read context.",
+    "purpose": "Per source interval or recent health transitions. **Cross-unit workflow.** Evaluate each authorized unit’s source interval separately. Operational collector deduplication works on approved source-event keys outside the read context.",
     "guard": "excused",
     "reachable_from": null,
     "replaces": "5e57d49137b24ef1ea0b",
@@ -5235,7 +5235,7 @@
     "fingerprint": "649956a16be861f7fd5d",
     "count": 1,
     "tables": "intention",
-    "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit\u2019s occurrences.",
+    "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit’s occurrences.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
@@ -5742,7 +5742,7 @@
     "fingerprint": "7ce4582b4a3be74bac53",
     "count": 1,
     "tables": "graph_stimulus_claim, nora_act, nora_act_outcome via _settle_claims",
-    "purpose": "Discovers aged claims and settled delivery evidence; exact claim locks remain in the write path. **Cross-unit workflow.** Work unit by unit on due claims and that unit\u2019s resulting settlement effects.",
+    "purpose": "Discovers aged claims and settled delivery evidence; exact claim locks remain in the write path. **Cross-unit workflow.** Work unit by unit on due claims and that unit’s resulting settlement effects.",
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the expired proactive claim keys the recovery transaction can settle or release."
@@ -6229,7 +6229,7 @@
     "fingerprint": "793308460a570886dbce",
     "count": 1,
     "tables": "intention, entity, E",
-    "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit\u2019s due heads only.",
+    "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit’s due heads only.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
@@ -6963,7 +6963,7 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -6974,7 +6974,7 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -6985,40 +6985,51 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
-    "symbol": "_prune_backfilled_sources",
-    "fingerprint": "6c46a1403fb764305804",
+    "symbol": "_prune_clock_rows",
+    "fingerprint": "0d5dcbf128fe999f8c69",
     "count": 1,
-    "owner": "12a0abdb9670f8d55f23",
+    "owner": "bec501f91754bd4c6ddb",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune_clock_rows",
+    "fingerprint": "a03965302d0ce537b708",
+    "count": 1,
+    "owner": "bec501f91754bd4c6ddb",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune_graph",
+    "fingerprint": "e1f30710f0a11a9d23d2",
+    "count": 1,
+    "owner": "8d0687ac652ca7dd1ad4",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_refresh_graph",
     "fingerprint": "1dd2d06500f09eab0040",
     "count": 1,
-    "owner": "a4eb2a9018d12f39a23d",
+    "owner": "931b2fce92f017c50e97",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
-  },
-  {
-    "module": "nora.subject.sandbox_trial",
-    "symbol": "_refresh_graph",
-    "fingerprint": "e1f30710f0a11a9d23d2",
-    "count": 1,
-    "owner": "a4eb2a9018d12f39a23d",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -7029,7 +7040,7 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -7040,7 +7051,7 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -7051,7 +7062,7 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -7062,7 +7073,7 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -7073,39 +7084,61 @@
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.trial_foreign_keys",
+    "symbol": "apply_delete_actions",
+    "fingerprint": "0df0ccd2ad99c7012719",
+    "count": 1,
+    "owner": "0da19b3110e73e1894df",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.trial_foreign_keys",
+    "symbol": "apply_delete_actions",
+    "fingerprint": "43d11fa0f89f771fd8b0",
+    "count": 1,
+    "owner": "0da19b3110e73e1894df",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.trial_foreign_keys",
+    "symbol": "apply_delete_actions",
+    "fingerprint": "b8f21305ffbfe08c99d2",
+    "count": 1,
+    "owner": "0da19b3110e73e1894df",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
+  },
+  {
+    "module": "nora.subject.trial_foreign_keys",
+    "symbol": "require_no_orphans",
+    "fingerprint": "9044006e1b1548a06725",
+    "count": 1,
+    "owner": "6d4c4830222705068a49",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   },
   {
     "module": "nora.subject.trial_time_gate",
     "symbol": "future_rows",
     "fingerprint": "a671802d1065bea227ce",
     "count": 1,
-    "owner": "953981c1823d72d238fa",
+    "owner": "f6d22729231fa18999f5",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
-  },
-  {
-    "module": "nora.subject.trial_refusal_triggers",
-    "symbol": "trial_refusal_triggers",
-    "fingerprint": "555abf74932f2e3ccdb2",
-    "count": 1,
-    "owner": "32c33e27f60211199c5e",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Transactional trigger-mode DDL on the disposable trial clone returns no row data."
-  },
-  {
-    "module": "nora.subject.trial_refusal_triggers",
-    "symbol": "trial_refusal_triggers",
-    "fingerprint": "9c5b283b12ad171049a5",
-    "count": 1,
-    "owner": "32c33e27f60211199c5e",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Transactional trigger-mode DDL on the disposable trial clone returns no row data."
+    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
   }
 ]

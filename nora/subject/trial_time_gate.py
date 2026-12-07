@@ -112,10 +112,8 @@ def _predicate(schema: str, table: str, name: str, column: str, kind: str) -> st
     return None
 
 
-async def future_rows(
-    conn: AsyncConnection, at: datetime, before_ms: int, template_cut: datetime,
-) -> dict[str, int]:
-    """Count rows with a future observation, once per table."""
+async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], list[str]]:
+    """Discover the temporal checks shared by trimming and verification."""
     predicates: dict[tuple[str, str], list[str]] = defaultdict(list)
     quote = conn.dialect.identifier_preparer.quote_identifier
     for schema, table, name, kind in await conn.execute(_CATALOG):
@@ -125,9 +123,24 @@ async def future_rows(
             checks.append(predicate)
     if ("public", "row_history") not in predicates:
         raise EvidenceError("trial cut gate: SQL catalog is missing row_history")
+    return dict(predicates)
+
+
+def cut_parameters(
+    at: datetime, before_ms: int, template_cut: datetime,
+) -> dict[str, object]:
+    return {"at": at, "before_ms": before_ms, "template_cut": template_cut,
+            "registered_sources": sorted(ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys())}
+
+
+async def future_rows(
+    conn: AsyncConnection, at: datetime, before_ms: int, template_cut: datetime,
+) -> dict[str, int]:
+    """Count rows with a future observation, once per table."""
+    predicates = await future_predicates(conn)
+    quote = conn.dialect.identifier_preparer.quote_identifier
     counts: dict[str, int] = {}
-    params = {"at": at, "before_ms": before_ms, "template_cut": template_cut,
-              "registered_sources": sorted(ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys())}
+    params = cut_parameters(at, before_ms, template_cut)
     for (schema, table), checks in predicates.items():
         label = table if schema == "public" else f"{schema}.{table}"
         if not checks:

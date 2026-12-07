@@ -41,7 +41,7 @@ from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
-from nora.subject.sandbox import _maintenance, _sibling, sandbox_as_of
+from nora.subject.sandbox import _maintenance, _sibling, sandbox_as_of, sandbox_database
 from nora.subject.sandbox_index import index_sandbox
 from nora.subject.sandbox_restore import (
     _same_schema_copy,
@@ -49,6 +49,7 @@ from nora.subject.sandbox_restore import (
     require_revocation_authority,
     verify_restored_cut,
 )
+from nora.subject.sandbox_trial import trim_trial
 
 _LOG = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -65,7 +66,7 @@ def _source_tag(source_url: str) -> str:
 
 
 def _kept_pattern(source_url: str) -> str:
-    return f"^nora_e6_(kept|head)_{_source_tag(source_url)}_[0-9a-f]{{24}}$"
+    return f"^nora_e6_(kept|head|moment)_{_source_tag(source_url)}_[0-9a-f]{{24}}$"
 
 
 async def _admin(source_url: str, statements: Callable[[AsyncConnection], Awaitable[T]]) -> T:
@@ -208,6 +209,7 @@ class RegisteredTemplates:
         self._owner = uuid4().hex[:12]
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
         self._sources: dict[str, str] = {}
+        self._moments: dict[tuple[str, str, datetime], str] = {}
         self._published: set[str] = set()
         self._revocations: dict[str, RestoreRevocations] = {}
         self._lock = asyncio.Lock()
@@ -301,6 +303,7 @@ class RegisteredTemplates:
     async def get(
         self, source_url: str, cut: datetime, *, blank: str | None,
         policy: str, identity: str, channels: GuildChannels | None, model_id: str = _DEFAULT_MODEL,
+        before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> str:
         async with self._lock:
             loaded_policy, persons = _registration_inputs(policy, identity, channels)
@@ -311,8 +314,67 @@ class RegisteredTemplates:
                     await self._reuse(source_url, key, self.reuse_template)
                 else:
                     await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
-                                      model_id=model_id)
+                                      model_id=model_id, before_build=before_build)
             return self._templates[key][0]
+
+    async def rewind_moments(
+        self, source_url: str, root: str, cuts: Iterable[datetime],
+    ) -> tuple[str, ...]:
+        """Clone and rewind the plan's distinct moments from newest to oldest."""
+        previous = root
+        ordered = sorted(set(cuts), reverse=True)
+        if not ordered:
+            raise ValueError("moment templates require at least one cut")
+        registration_cut = previous_cut = ordered[0]
+        populated = 0
+        trim_seconds = 0.0
+        started = time.monotonic()
+        async with self._lock:
+            for cut in ordered:
+                key = (source_url, root, cut)
+                if key not in self._moments:
+                    name, elapsed = await self._rewind_one(
+                        source_url, root, previous, cut, previous_cut, registration_cut,
+                    )
+                    self._moments[key] = name
+                    populated += 1
+                    trim_seconds += elapsed
+                previous, previous_cut = self._moments[key], cut
+        if populated and (evidence := current()) is not None:
+            evidence.record("moments.finished", count=len(ordered), trim_seconds=trim_seconds,
+                            seconds=time.monotonic() - started)
+        return tuple(self._moments[source_url, root, cut] for cut in ordered)
+
+    async def _rewind_one(
+        self, source_url: str, root: str, previous: str, cut: datetime,
+        previous_cut: datetime, registration_cut: datetime,
+    ) -> tuple[str, float]:
+        # The rewind implementation is part of the derived key when reusing
+        # an older registered root across implementation commits.
+        digest = _digest(json.dumps((root, cut.isoformat(), self._code_sha)))[:24]
+        kept = f"nora_e6_moment_{_source_tag(source_url)}_{digest}"
+        evidence = current()
+        retain = self._keep or self.reuse_template is not None
+        if await _exists(source_url, kept):
+            if evidence is not None:
+                evidence.record("moment.reused", cut=cut.isoformat(), template=kept)
+            return kept, 0.0
+        name = self.database_name(source_url, registered=True)
+        async with AsyncExitStack() as pending:
+            url = await pending.enter_async_context(
+                sandbox_database(source_url, template=previous, name=name))
+            seconds = await trim_trial(
+                url, round(cut.timestamp() * 1000), previous_cut, registration_cut=registration_cut,
+            )
+            if retain:
+                await self._publish(source_url, name, kept)
+            else:
+                self._stack.push_async_callback(pending.pop_all().aclose)
+        result = kept if retain else name
+        if evidence is not None:
+            evidence.record("moment.rewound", cut=cut.isoformat(), template=result,
+                            trim_seconds=seconds)
+        return result, seconds
 
     async def _reuse(self, source_url: str, key: _Key, name: str) -> None:
         """Resolve the original commit from the unchanged kept-template key."""
@@ -394,12 +456,13 @@ class RegisteredTemplates:
         *, model_id: str, restore: asyncio.Lock | None = None,
         before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
-        kept = self.kept_name(source_url, key) if self._keep else None
-        if kept is not None and await _exists(source_url, kept):
-            self._templates[key] = (kept, None)
+        candidate = self.kept_name(source_url, key)
+        if await _exists(source_url, candidate):
+            self._templates[key] = (candidate, None)
             if (evidence := current()) is not None:
-                evidence.record("registration.reused", cut=cut.isoformat(), template=kept)
+                evidence.record("registration.reused", cut=cut.isoformat(), template=candidate)
             return
+        kept = candidate if self._keep else None
         try:
             started = time.monotonic()
             name = self.database_name(source_url, registered=True)
@@ -451,6 +514,9 @@ class RegisteredTemplates:
 
     async def _evict(self, source_url: str, *, changed: bool = True) -> None:
         # A kept template's key carries its overlay, so only a changed overlay drops it.
+        for moment_key in tuple(self._moments):
+            if moment_key[0] == source_url:
+                self._moments.pop(moment_key)
         for key in tuple(self._templates):
             if key[0] == source_url:
                 name, owner = self._templates.pop(key)

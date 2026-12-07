@@ -64,30 +64,29 @@ It is required for template builds, restores, and indexing. The run plan and
 receipt record the authority's driver, host, port, and database. Build and run
 require the configured authority to match the plan.
 
-The run caches the template by source cut, the plan's latest trial cut, subject
-commit, and digests of policy, identity and the channel snapshot. A template build
-records the cut, registered counts per family, item and aggregate counts,
-messages with a unit, and elapsed build seconds. The runner checks Discord
-guild coverage before restoring the database. Missing coverage or failed
-registration makes the trial ERROR with a named reason. Each trial clones
-the shared template and trims its copy to the case’s moment using the snapshot’s
-row history and append-only cutoffs. A catalog-driven gate checks for future
-rows before the subject composes. The trial records trim duration and gate
-counts by table, and the search index retains vectors for unchanged text. The run drops its
-template on exit unless it runs with `--keep-templates`. A kept template takes
-a name derived from its whole cache key once registration completes. A later
-run with the same key reuses it and records `registration.reused`. A changed
-commit, cut, digest or revocation overlay triggers a new build.
-`python -m evals templates build --plan …` keeps one
-registered template at the plan's latest trial cut. Kept templates hold
-production-derived rows, so `python -m evals templates drop` removes them after
-the last run that needs them. `templates list` reads them back.
-For an offline run, `python -m evals run --reuse-template NAME …` reuses a
-kept template built by a commit available in the local checkout history.
-The template must match the approved source cut, latest case moment, scope
-inputs, current revocations, embedder fingerprint and schema. The receipt
-records the build commit and explicit reuse. A live model or embedder upstream
-makes this option unavailable.
+The registered root is keyed by the source cut, latest case moment, subject
+commit, policy, identity, channels, revocations and embedder fingerprint.
+`python -m evals templates build --plan …` builds that root, then uses PostgreSQL
+file-copy clones to rewind each distinct case moment in descending order.
+Each rewind starts at the preceding cut, using row history and the same
+temporal predicates that verify the result. The build records each rewind and
+the total trim seconds. The replica role is transaction-local to the
+disposable clone. An anti-join for every public foreign key and the temporal
+gate must pass after the normal role returns.
+
+Each trial clones its moment's template and verifies clocks and foreign keys
+before composing the subject. The search projection retains vectors for
+unchanged text. Runs without kept templates drop their temporary copies on
+exit. `templates list` and `templates drop` cover kept roots, moment templates
+and migrated source copies.
+
+For an offline run, `evals run --reuse-template NAME …` or
+`evals templates build --reuse-template NAME …` selects a compatible kept
+root. Its build commit must be available in the local checkout history.
+The source cut, latest case moment, scope inputs, revocations, embedder
+fingerprint and schema must match. The offline run receipt records the build
+commit and explicit reuse. Live model and embedder upstreams refuse the
+option.
 
 `python -m evals.leak_scan EVIDENCE_DIR` counts future timestamps in captured
 model requests against each case's moving clock. It prints counts and exits

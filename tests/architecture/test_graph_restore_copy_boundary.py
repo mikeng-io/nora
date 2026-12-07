@@ -22,8 +22,12 @@ _BUILDER = f"{_HISTORY}._history_as_of"
 _IDENTITIES = f"{_HISTORY}.message_ids_as_of"
 _COPY_HISTORY = f"{_COPY}._copy_history"
 _TRIM = "nora.subject.sandbox_trial.trim_trial"
+_VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
+_GATE = "nora.subject.sandbox_trial._gate"
+_REWIND = "nora.subject.sandbox_registration.RegisteredTemplates._rewind_one"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
-_REFUSAL_GUARDS = "nora.subject.trial_refusal_triggers.trial_refusal_triggers"
+_FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
+_DELETE_ACTIONS = "nora.subject.trial_foreign_keys.apply_delete_actions"
 
 TRUSTED_COPY_SITES = frozenset({
     Site(_HISTORY, "as_of", "e868e59758541bc1a232"),
@@ -41,9 +45,11 @@ _REFERENCES = Counter({
     (_BUILDER, _AS_OF): 1,
     (_BUILDER, _IDENTITIES): 1,
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
-    (_TRIM, "evals.runner.Runner._restore"): 1,
-    (_CUT_GATE, _TRIM): 1,
-    (_REFUSAL_GUARDS, _TRIM): 1,
+    (_TRIM, _REWIND): 1,
+    (_VERIFY, "evals.runner.Runner._restore"): 1,
+    (_CUT_GATE, _GATE): 1,
+    (_FK_GATE, _GATE): 1,
+    (_DELETE_ACTIONS, "nora.subject.sandbox_trial._trim"): 1,
     (_SEED, "nora.app.cli.cmd_snapshot"): 1,
     (_SEED, "nora.subject.sandbox_restore.sandbox_as_of"): 1,
 })
@@ -52,9 +58,12 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "8cc841f7439a6e031d81",
-    "nora.subject.sandbox_trial._trim": "ef927e4e00853a201eac",
-    "evals.runner.Runner._restore": "27ddf8702b42e8127615",
+    _TRIM: "15169f696e93dc1a52e0",
+    _VERIFY: "533aea74d8e8ad2ec230",
+    _GATE: "4ba560d3cc1465434573",
+    _REWIND: "cf08e97c3ca628bd3d08",
+    "nora.subject.sandbox_trial._trim": "422f033f2b6f2ae302ad",
+    "evals.runner.Runner._restore": "c7d257991457a310a85c",
     _AS_OF: "73fa7cf884c36325b090",
     _APPEND_ONLY: "c491b7fea926622bdea4",
     _BUILDER: "8a5d69022e8bec68cd83",
@@ -159,7 +168,7 @@ def require_trusted_restore_copy_boundary() -> None:
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
     assert site.module in {
         "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
-        "nora.subject.trial_refusal_triggers",
+        "nora.subject.trial_foreign_keys",
     }, site
     assert entry["guard"] == "excused" and entry["count"] == 1, site
     owners = {sym: _fingerprint(node) for node, sym in _symbols(ast.parse(load(site.module) or ""))}

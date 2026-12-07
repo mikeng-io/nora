@@ -7,20 +7,21 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import CULTURE_REVISION, MESSAGES
+from nora.infra.sql.schema import CULTURE_REVISION, MESSAGES, PRESENCE_FIXES, ROW_HISTORY
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
 from nora.subject.obtain import default_policy
 from nora.subject.sandbox import sandbox_database
-from nora.subject.sandbox_registration import _registration_inputs
-from nora.subject.sandbox_trial import trim_trial
+from nora.subject.sandbox_registration import RegisteredTemplates, _registration_inputs
+from nora.subject.sandbox_trial import trim_trial, verify_trial_cut
 from tests.integration.trial_catalog_rows import seed_catalog_cut
 
 ROOM = ("signal", "generated-room")
@@ -151,7 +152,7 @@ async def test_cut_gate_refuses_a_future_row_in_a_new_catalog_table(clean_pg_url
         with pytest.raises(
             EvidenceError, match=r"trial cut gate: future rows \(generated_clock_probe=1\)",
         ):
-            await trim_trial(clean_pg_url, BEFORE_MS, T2)
+            await verify_trial_cut(clean_pg_url, BEFORE_MS, T2)
     finally:
         await engine.dispose()
 
@@ -166,14 +167,97 @@ async def test_catalog_trim_rewinds_populated_tables_with_guards_active(
         try:
             async with engine.begin() as conn:
                 expected = await seed_catalog_cut(conn, at - timedelta(seconds=1), later)
-            await trim_trial(url, int(at.timestamp() * 1000), later)
+                at_ms = int(at.timestamp() * 1000)
+                fixes = []
+                for clock in (at_ms - 1, at_ms + 1):
+                    fix = await conn.scalar(sa.insert(PRESENCE_FIXES).values(
+                        circle_id="generated-circle", person_id="generated-probe",
+                        ts=clock, recorded_at=clock, lat=0, lng=0, wire_state="generated",
+                    ).returning(PRESENCE_FIXES.c.id))
+                    fixes.append(fix)
+                await conn.execute(sa.update(ROW_HISTORY).where(
+                    ROW_HISTORY.c.table_name == "presence_fixes",
+                    ROW_HISTORY.c.image["id"].as_integer().in_(fixes),
+                ).values(recorded_at=later + timedelta(seconds=1)))
+            await trim_trial(url, at_ms, later)
             async with engine.connect() as conn:
                 for name, (early, late) in expected.items():
                     relation = sa.table(name, *(sa.column(key) for key in early), schema="public")
                     rows = (await conn.execute(sa.select(relation))).mappings().all()
                     assert early in rows, name
                     assert late not in rows, name
+                survived = (await conn.scalars(sa.select(PRESENCE_FIXES.c.id).where(
+                    PRESENCE_FIXES.c.id.in_(fixes),
+                ))).all()
+                assert survived == fixes[:1]
+                assert await conn.scalar(sa.text("SHOW session_replication_role")) == "origin"
                 with pytest.raises(sa.exc.DBAPIError, match="computer_events is append-only"):
                     await conn.execute(sa.text("DELETE FROM computer_events"))
         finally:
             await engine.dispose()
+
+async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
+    source_url, root_engine, _, _ = registered_trial
+    root = make_url(source_url).database
+    assert root is not None
+    middle = T1 + timedelta(milliseconds=10)
+    async with root_engine.begin() as conn:
+        for offset in (5, 15):
+            clock = BEFORE_MS + offset
+            await conn.execute(sa.insert(PRESENCE_FIXES).values(
+                circle_id="generated-circle", person_id="generated-probe", ts=clock,
+                recorded_at=clock, lat=0, lng=0, wire_state="generated",
+            ))
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack)
+        names = await templates.rewind_moments(source_url, root, (T1, T2, middle, T1))
+        assert len(names) == 3 and len(set(names)) == 3
+        assert await templates.rewind_moments(source_url, root, (T2, middle, T1)) == names
+        middle_url = await stack.enter_async_context(sandbox_database(
+            source_url, template=names[1],
+        ))
+        middle_engine = create_sql_engine(middle_url)
+        stack.push_async_callback(middle_engine.dispose)
+        async with middle_engine.connect() as conn:
+            fixes = await conn.scalars(sa.select(PRESENCE_FIXES.c.ts))
+            assert fixes.all() == [BEFORE_MS + 5]
+        chained = await stack.enter_async_context(sandbox_database(source_url, template=names[-1]))
+        direct = await stack.enter_async_context(sandbox_database(source_url, template=root))
+        await trim_trial(direct, BEFORE_MS, T2)
+        await verify_trial_cut(chained, BEFORE_MS, T2)
+        states = []
+        for url in (chained, direct):
+            engine = create_sql_engine(url)
+            stack.push_async_callback(engine.dispose)
+            async with engine.connect() as conn:
+                states.append([(await conn.execute(sa.text(sql))).all() for sql in (
+                    "SELECT id, ts, body, graph_id, unit FROM messages ORDER BY id",
+                    "SELECT id, unit, kind FROM registry ORDER BY id, unit",
+                    "SELECT graph_id, unit, text FROM graph_search ORDER BY graph_id, unit",
+                    "SELECT culture_key, body FROM culture_revision ORDER BY id",
+                    "SELECT ts FROM presence_fixes ORDER BY ts",
+                )])
+        assert states[0] == states[1]
+        assert {row.body for row in states[0][0]} == {"earlier body", "held at the trial cut"}
+        assert states[0][-1] == []
+
+
+@pytest.mark.fresh_database
+async def test_trial_fk_gate_refuses_an_orphan(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "CREATE TABLE generated_parent (id integer PRIMARY KEY, observed_at timestamptz)"
+            ))
+            await conn.execute(sa.text(
+                "CREATE TABLE generated_child (parent_id integer, observed_at timestamptz, "
+                "CONSTRAINT generated_parent_fk FOREIGN KEY (parent_id) "
+                "REFERENCES generated_parent (id))"
+            ))
+            await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            await conn.execute(sa.text("INSERT INTO generated_child VALUES (1, :at)"), {"at": T1})
+        with pytest.raises(EvidenceError, match=r"generated_child.generated_parent_fk=1"):
+            await verify_trial_cut(clean_pg_url, BEFORE_MS, T2)
+    finally:
+        await engine.dispose()
