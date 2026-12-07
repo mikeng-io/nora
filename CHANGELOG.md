@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.47](https://github.com/mikeng-io/nora/compare/v7.21.46...v7.21.47) (2026-12-07)
+
+
+### Maintenance
+
+* **release:** wait for a green verdict before preparing a patch ([9ea9965](https://github.com/mikeng-io/nora/commit/9ea9965573f33e3355c17aa6d897f127feb40af3))
+
 ## [7.21.46](https://github.com/mikeng-io/nora/compare/v7.21.45...v7.21.46) (2026-12-07)
 
 
