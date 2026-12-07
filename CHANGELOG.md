@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.44](https://github.com/mikeng-io/nora/compare/v7.21.43...v7.21.44) (2026-12-07)
+
+
+### Maintenance
+
+* **ci:** remove the cost and mutation-row gates ([7844cc8](https://github.com/mikeng-io/nora/commit/7844cc86a52ee691a4c20dc1d4e9068ef4507014))
+
 ## [7.21.43](https://github.com/mikeng-io/nora/compare/v7.21.42...v7.21.43) (2026-12-07)
 
 
