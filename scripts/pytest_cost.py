@@ -89,8 +89,6 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     report = (yield).get_result()
-    if report.when == "call" and item.config.option.xmlpath:
-        item.user_properties.append(("nora_node", report.nodeid))
     if report.when == "call" or report.failed or report.skipped:
         outcomes = cost(item.config)["outcomes"]
         if outcomes.get(report.nodeid) != "failed":

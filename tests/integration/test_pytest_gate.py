@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import pytest_cost
+from scripts import ci_ledger, ci_shards, pytest_cost
 from scripts import pytest_gate as gate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -639,6 +639,60 @@ def test_junit_records_real_worker_ids_and_worker_local_order(tmp_path):
     assert first[0] in {"gw0", "gw1"}
     assert [first, second] == [(first[0], "1"), (first[0], "2")]
     assert workers["test_second"] == ({"gw0": "gw1", "gw1": "gw0"}[first[0]], "1")
+
+
+def test_gate_report_records_setup_skip_and_slow_setup_failure(tmp_path, monkeypatch, capfd):
+    root, lock = _project(tmp_path)
+    with (root / "conftest.py").open("a") as conftest:
+        conftest.write(textwrap.dedent("""
+
+            import pytest
+
+            @pytest.hookimpl(wrapper=True)
+            def pytest_runtest_makereport(item, call):
+                report = yield
+                report.duration = 0.250 if report.when == "setup" and report.failed else 0.0
+                return report
+        """))
+    source = root / "tests/unit/test_setup.py"
+    source.parent.mkdir(parents=True)
+    collection_skip = source.with_name("test_collection_skip.py")
+    collection_skip.write_text(
+        'import pytest\npytest.skip("collection only", allow_module_level=True)\n'
+    )
+    source.write_text(textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture
+        def skip_setup():
+            pytest.skip("collection skipped")
+
+        @pytest.fixture
+        def fail_setup():
+            raise RuntimeError("failed in setup")
+
+        def test_skip(skip_setup):
+            pytest.fail("the call phase must not run")
+
+        def test_error(fail_setup):
+            pytest.fail("the call phase must not run")
+    """))
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    reports = tmp_path / "reports"
+
+    result = gate.main(["--junit-dir", str(reports), str(source.parent)])
+    captured = capfd.readouterr()
+    assert result == 1, captured.out + captured.err
+    cases = ci_ledger.junit_cases((reports / "phase-0.xml").read_bytes())
+    skipped = "tests/unit/test_setup.py::test_skip"
+    failed = "tests/unit/test_setup.py::test_error"
+    assert {(case.properties.get("nora_node"), case.outcome) for case in cases} == {
+        (skipped, "skipped"), (failed, "failed"), (None, "skipped"),
+    }
+    assert ci_shards.fast_class([reports]) == {"fast": [skipped], "recorded": [failed, skipped]}
 
 
 def test_gate_replay_executes_exact_nodes_in_manifest_order(tmp_path, monkeypatch):

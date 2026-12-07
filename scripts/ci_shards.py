@@ -11,7 +11,9 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
+from collections.abc import Iterable
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +24,8 @@ if TYPE_CHECKING:
 
 SHARDS = 12
 DURATIONS = "test-durations.json"
+FAST_CLASS = "fast-class.json"
+_FAST_SECONDS = Decimal("0.1")
 AFFECTED_RESULT = "affected-result"
 # A pytest process given this directory writes which files it selected and deselected.
 INVENTORY_ENV = "NORA_SHARD_INVENTORY"
@@ -211,6 +215,47 @@ def run_affected_shard(index: int, planned: list[str]) -> int:
     return 0
 
 
+def _node_durations(shard: Path) -> dict[str, Decimal]:
+    reports = sorted(shard.glob("phase-*.xml"))
+    if not reports:
+        raise ValueError(f"Missing JUnit reports in {shard.name}")
+    durations: dict[str, Decimal] = {}
+    for report in reports:
+        for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
+            file = case.get("file", "")
+            if not file.startswith(("tests/unit/", "tests/domain/")):
+                continue
+            property_ = case.find("properties/property[@name='nora_node']")
+            node = property_.get("value") if property_ is not None else None
+            if (
+                node is None and case.get("classname") == ""
+                and case.find("skipped[@message='collection skipped']") is not None
+            ):
+                continue
+            if not node or not node.startswith(f"{file}::"):
+                raise ValueError(f"Missing or invalid nora_node for {file} in {report}")
+            seconds = Decimal(case.attrib["time"])
+            if not seconds.is_finite() or seconds < 0:
+                raise ValueError(f"Invalid JUnit time for {node} in {report}")
+            durations[node] = durations.get(node, Decimal(0)) + seconds
+    return durations
+
+
+def fast_class(shards: Iterable[Path]) -> dict[str, list[str]]:
+    """Classify exact node IDs by total JUnit time in the selected shards."""
+    durations: dict[str, Decimal] = {}
+    for shard in shards:
+        costs = _node_durations(shard)
+        if durations.keys() & costs.keys():
+            raise ValueError(f"Overlapping pytest node IDs in {shard.name}")
+        durations.update(costs)
+    recorded = sorted(durations)
+    return {
+        "fast": [node for node in recorded if durations[node] < _FAST_SECONDS],
+        "recorded": recorded,
+    }
+
+
 def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
     """Merge the newest completed attempt of each shard in this run."""
     from scripts import fixture_record
@@ -227,7 +272,8 @@ def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
         raise ValueError("Complete record requires every shard")
     records, codes = [], []
     durations: dict[str, float] = {}
-    for _, path in sorted(bundles.values(), key=lambda entry: entry[1].name):
+    shards = sorted(path for _, path in bundles.values())
+    for path in shards:
         costs = json.loads((path / DURATIONS).read_text())
         if not costs or durations.keys() & costs.keys():
             raise ValueError(f"Missing or overlapping test durations in {path.name}")
@@ -236,12 +282,14 @@ def merge_shards(directory: Path, repo: Path, count: int = SHARDS) -> None:
         codes.append(int((path / "pytest-exit").read_text()))
     if any(code not in (0, 1) for code in codes):
         raise ValueError("Complete record requires finished pytest phases")
+    classification = fast_class(shards)
     testmon_record.merge(repo, records)
     fixture_record.merge_records(
         (path.with_name(fixture_record.RECORD_NAME) for path in records),
         repo / fixture_record.RECORD_NAME, testmon_record.dep_hash(repo),
     )
     (repo / DURATIONS).write_text(json.dumps(durations, indent=1, sort_keys=True))
+    (repo / FAST_CLASS).write_text(json.dumps(classification))
 
 
 def costliest_files(record: Path) -> list[str]:

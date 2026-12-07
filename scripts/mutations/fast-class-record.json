@@ -1,0 +1,58 @@
+[
+  {
+    "name": "time is summed across both testcase elements",
+    "file": "scripts/ci_shards.py",
+    "old": "            durations[node] = durations.get(node, Decimal(0)) + seconds",
+    "new": "            durations[node] = seconds",
+    "target": "tests/unit/test_ci_shards.py::test_fast_class_sums_a_nodes_junit_elements"
+  },
+  {
+    "name": "the fast threshold is exclusive",
+    "file": "scripts/ci_shards.py",
+    "old": "durations[node] < _FAST_SECONDS",
+    "new": "durations[node] <= _FAST_SECONDS",
+    "target": "tests/unit/test_ci_shards.py::test_fast_class_sums_a_nodes_junit_elements"
+  },
+  {
+    "name": "a node cannot appear in two shards",
+    "file": "scripts/ci_shards.py",
+    "old": "        if durations.keys() & costs.keys():\n            raise ValueError(f\"Overlapping pytest node IDs in {shard.name}\")\n",
+    "new": "",
+    "target": "tests/unit/test_ci_shards.py::test_fast_class_rejects_a_node_in_two_shards"
+  },
+  {
+    "name": "only the unit and domain directories contribute nodes",
+    "file": "scripts/ci_shards.py",
+    "old": "            if not file.startswith((\"tests/unit/\", \"tests/domain/\")):\n                continue\n",
+    "new": "",
+    "target": "tests/unit/test_ci_shards.py::test_fast_class_keeps_exact_ids_only_from_unit_and_domain"
+  },
+  {
+    "name": "method names shared by two classes keep their own IDs",
+    "file": "scripts/ci_shards.py",
+    "old": "            durations[node] = durations.get(node, Decimal(0)) + seconds",
+    "new": "            node = f\"{file}::{node.split('::', 2)[-1]}\" if '::Test' in node else node\n            durations[node] = durations.get(node, Decimal(0)) + seconds",
+    "target": "tests/unit/test_ci_shards.py::test_fast_class_keeps_exact_ids_only_from_unit_and_domain"
+  },
+  {
+    "name": "setup skips and errors carry their exact node ID",
+    "file": "scripts/pytest_gate.py",
+    "old": "        (\"nora_node\", item.nodeid),\n",
+    "new": "",
+    "target": "tests/integration/test_pytest_gate.py::test_gate_report_records_setup_skip_and_slow_setup_failure"
+  },
+  {
+    "name": "collection skips have no executed node to record",
+    "file": "scripts/ci_shards.py",
+    "old": "            if (\n                node is None and case.get(\"classname\") == \"\"\n                and case.find(\"skipped[@message='collection skipped']\") is not None\n            ):\n                continue\n",
+    "new": "",
+    "target": "tests/integration/test_pytest_gate.py::test_gate_report_records_setup_skip_and_slow_setup_failure"
+  },
+  {
+    "name": "the complete duration artifact carries the fast class",
+    "file": ".github/workflows/complete.yml",
+    "old": "          path: |\n            test-durations.json\n            fast-class.json",
+    "new": "          path: test-durations.json",
+    "target": "tests/architecture/test_ci_backend_acceptance.py::test_complete_durations_reach_the_report_without_gating_the_verdict"
+  }
+]
