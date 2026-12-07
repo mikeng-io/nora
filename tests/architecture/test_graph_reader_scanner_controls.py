@@ -104,6 +104,32 @@ def lock_intention(conn, unit, key):
         _require_shrink(added, detected)
 
 
+@pytest.mark.parametrize("table", [
+    'getattr(gs, "CLAIM")',
+    'vars(gs)["CLAIM"]',
+    'gs.__dict__["CLAIM"]',
+    'alias.__dict__["CLAIM"]',
+    'load("nora.infra.sql.cognitive_graph_schema").CLAIM',
+    '__import__("nora.infra.sql", fromlist=["cognitive_graph_schema"])'
+    '.cognitive_graph_schema.CLAIM',
+])
+def test_graph_reader_refuses_reflective_schema_access(table):
+    source = """
+import sqlalchemy as sa
+from importlib import import_module as load
+from nora.infra.sql import cognitive_graph_schema as gs
+
+def read():
+    alias = gs
+    table = {table}
+    return sa.select(table.c.content)
+"""
+    direct = ast.parse(source.format(table="alias.CLAIM"))
+    assert {site.symbol for site in _scan("nora.control", direct, set())} == {"read"}
+    with pytest.raises(AssertionError, match="reflective graph schema access"):
+        _scan("nora.control", ast.parse(source.format(table=table)), set())
+
+
 def test_graph_reader_controls_follow_an_exported_builder():
     provider = ast.parse("""
 from nora.infra.sql.schema import MESSAGES
