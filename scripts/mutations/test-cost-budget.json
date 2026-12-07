@@ -49,9 +49,9 @@
     "target": "tests/unit/test_test_budget.py::test_each_directory_has_its_level_budget"
   },
   {
-    "name": "over budget in the previous record too is a violation",
+    "name": "files over budget in both records violate the budget",
     "file": "scripts/test_budget.py",
-    "old": "label = \"violation\" if before.get(key, 0.0) > limit else \"new\"",
+    "old": "label = \"violation\" if prior is not None and prior > limit else \"new\"",
     "new": "label = \"new\"",
     "target": "tests/unit/test_test_budget.py::test_each_over_budget_entry_and_baseline_entry_takes_one_class"
   },
@@ -114,8 +114,8 @@
   {
     "name": "with no history nothing is a violation",
     "file": "scripts/test_budget.py",
-    "old": "label = \"violation\" if before.get(key, 0.0) > limit else \"new\"",
-    "new": "label = \"violation\" if before.get(key, 1e9) > limit else \"new\"",
+    "old": "label = \"violation\" if prior is not None and prior > limit else \"new\"",
+    "new": "label = \"violation\" if prior is None or prior > limit else \"new\"",
     "target": "tests/unit/test_test_budget.py::test_no_qualifying_previous_run_reports_no_history_and_stays_green"
   },
   {

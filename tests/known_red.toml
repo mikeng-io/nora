@@ -76,3 +76,12 @@ owner = "https://linear.app/mikeng-io/issue/NOR-140"
 added = 2026-12-05
 expires = 2026-12-19
 source_run = 47491521946
+
+[entries."tests/integration/test_latency.py::test_overhead_stays_within_the_budget"]
+kind = "flaky"
+signatures = ["AssertionError tests/integration/test_latency.py:39"]
+cause = "hosted median overhead intermittently exceeds 300 ms: master runs 47674407655 at 02de4b5 and 47697183115 at 0f15a8e, and NOR-148 evidence run 47610833898 at a9e734d on 2026-12-06"
+owner = "https://linear.app/mikeng-io/issue/NOR-131"
+added = 2026-12-07
+expires = 2026-12-21
+source_run = 47697183115

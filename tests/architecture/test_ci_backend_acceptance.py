@@ -190,7 +190,7 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     assert fast['if'] == "github.event_name != 'workflow_dispatch'"
     assert fast['run'] == 'uv run python -m scripts.ci_fast_tests'
     assert not any(s.get('run') == 'uv run python -m scripts.ci_plan release' for s in steps)
-    assert workflow['jobs']['contracts']['timeout-minutes'] == 4
+    assert workflow['jobs']['contracts']['timeout-minutes'] == 5
     assert not any(s.get('continue-on-error', False) for s in steps)
 
 
