@@ -418,8 +418,14 @@ async def test_watchdog_stops_in_progress_build(
     try:
         if trigger is None:
             names = await templates_cli.build(args, template=pg_template)
-            assert len(names) == 1 and not cancelled
-            assert len(await kept_templates(behind_source)) == 2
+            root, moment = names
+            assert root.startswith("nora_e6_kept_")
+            assert moment.startswith("nora_e6_moment_")
+            assert not cancelled
+            kept = set(await kept_templates(behind_source))
+            assert {root, moment} <= kept
+            source_copy, = kept - {root, moment}
+            assert source_copy.startswith("nora_e6_head_")
         else:
             with pytest.raises(EvidenceError, match=trigger):
                 await templates_cli.build(args, template=pg_template)
@@ -433,6 +439,7 @@ async def test_watchdog_stops_in_progress_build(
         assert all(row["timestamp"] and message not in json.dumps(row) for row in stopped)
     finally:
         await drop_kept(behind_source)
+    assert await kept_templates(behind_source) == ()
 
 
 async def test_explicit_reuse_recovers_a_kept_template_build_commit(
