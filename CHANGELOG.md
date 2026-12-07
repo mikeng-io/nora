@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.46](https://github.com/mikeng-io/nora/compare/v7.21.45...v7.21.46) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** reject fast-class records without fast unit or domain tests ([3b04de1](https://github.com/mikeng-io/nora/commit/3b04de164936d538a7dc6effd99268534c720703))
+
 ## [7.21.45](https://github.com/mikeng-io/nora/compare/v7.21.44...v7.21.45) (2026-12-07)
 
 
