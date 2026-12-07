@@ -81,16 +81,13 @@ validation by impact on the final candidate; complete acceptance is hosted on
 demand, never an automatic local pre-PR gate. `make full-gate` remains an explicit serial full-suite
 command (`AGENTS.md`, *Gate commands*).
 
-Automatic CI runs a bounded fast baseline on PRs and master pushes. Backend tests
-have a three-minute process budget; automatic jobs have a four-minute limit,
-leaving time for classification and the final join within the five-minute target.
-A timeout is a failure. The baseline covers unit/domain tests plus CI plumbing guards, except the measured
-slow modules listed in `scripts/ci_fast_tests.py`; SQL contracts, integration,
-source-wide architecture tests and the complete suite are manual validation.
-Dispatch the **CI** workflow at the desired ref to run complete acceptance,
-including timing tests and dependency recording. Timing tests are excluded from
-the automatic baseline to preserve teardown headroom. Release PRs use the fast checks
-and do not wait for a complete run. A green automatic run is not full acceptance.
+On PRs and master pushes, the automatic backend job has a five-minute timeout.
+It runs unit and domain tests recorded under 0.1 seconds on master's latest
+complete run, tests at those levels without a record, and the plumbing guards.
+The bound uses total JUnit time, including setup. The job fails if the record
+is unavailable or fewer than 90% of recorded fast tests are collected. The
+affected and complete levels cover slow tests and fast tests at other levels.
+Release PRs use the automatic baseline.
 
 Python CodeQL is on demand through manual CI dispatch; its hosted analysis exceeded
 the automatic budget. Other selected security scans remain automatic. A skipped

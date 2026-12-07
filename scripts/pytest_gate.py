@@ -349,6 +349,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, choices=range(MAX_WORKERS + 1), default=MAX_WORKERS)
     parser.add_argument("--junit-dir", type=Path)
+    parser.add_argument(
+        "--fast-class", type=Path, help="filter by exact IDs from a fast-class record",
+    )
     parser.add_argument("--fixture-usage", type=Path)
     parser.add_argument(
         "--replay", type=Path, help="run a target manifest in order, in one process",
@@ -361,6 +364,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.replay is not None and (args.targets or args.testmon):
         parser.error("--replay requires its own selection without testmon")
+    if args.fast_class is not None and (args.junit_dir is None or args.replay or args.testmon):
+        parser.error("--fast-class requires JUnit output without replay or testmon")
     generation = os.environ.pop(_GENERATION_ENV, None)
     env = dict(os.environ)
     if args.replay is None:
@@ -383,6 +388,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             env[_GENERATION_ENV] = token
             if args.testmon:
                 commands = [[*command, "--testmon"] for command in commands]
+            if args.fast_class is not None:
+                for command in commands:
+                    command.extend(["-p", "scripts.ci_fast_tests",
+                                    f"--fast-class-record={args.fast_class.resolve()}"])
             if args.fixture_usage is not None:
                 for command in commands:
                     command.extend([
@@ -403,6 +412,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if rc == pytest.ExitCode.TESTS_FAILED:
                         failed = True
                     elif rc != 0 and not (rc == 5 and len(commands) > 1 and command is commands[0]):
+                        if args.fast_class is not None and rc == 5 and failed:
+                            return int(pytest.ExitCode.TESTS_FAILED)
                         return rc if rc > 0 else 128 - rc
             finally:
                 pytest_cost.attach_vm(

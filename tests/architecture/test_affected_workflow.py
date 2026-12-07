@@ -138,16 +138,12 @@ def test_it_writes_no_record_and_uploads_only_reports_and_the_plan():
                 if name.startswith(("testmon-data", "fixture-usage", "complete-durations"))]
 
 
-def test_the_automatic_level_runs_the_affected_level_guards():
+def test_the_automatic_level_takes_its_guards_from_the_plumbing_inventory():
     from scripts import ci_fast_tests
 
     source = Path(ci_fast_tests.__file__).read_text()
-    for guard in (
-        "tests/architecture/test_affected_workflow.py",
-        "tests/architecture/test_runs_report_their_selection.py",
-        "tests/architecture/test_ci_named.py",
-    ):
-        assert f'"{guard}"' in source, guard
+    assert "*_TEST_LEVELS, *PLUMBING_GUARDS" in source
+    assert ci_fast_tests._TEST_LEVELS == ("tests/unit", "tests/domain")
 
 
 def test_the_inventory_comes_from_pytests_own_deselection_in_that_run(tmp_path):

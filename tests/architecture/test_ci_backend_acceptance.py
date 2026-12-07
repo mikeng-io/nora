@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
 import sys
@@ -189,6 +190,15 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     assert full['if'] == "github.event_name == 'workflow_dispatch'"
     assert fast['if'] == "github.event_name != 'workflow_dispatch'"
     assert fast['run'] == 'uv run python -m scripts.ci_fast_tests'
+    assert fast['env'] == {"GH_TOKEN": "${{ github.token }}"}
+    upload = next(
+        step for step in steps if step.get("name") == "Upload fast backend baseline results"
+    )
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    assert upload["with"] == {
+        "name": "fast-backend-baseline-${{ github.run_attempt }}",
+        "path": "backend-results/",
+    }
     assert not any(s.get('run') == 'uv run python -m scripts.ci_plan release' for s in steps)
     assert workflow['jobs']['contracts']['timeout-minutes'] == 5
     assert not any(s.get('continue-on-error', False) for s in steps)
@@ -213,24 +223,18 @@ def test_every_pr_runs_the_read_only_ledger_check_in_contracts():
     assert contracts["permissions"] == {"contents": "read", "actions": "read"}
 
 
-def test_fast_backend_baseline_collects_the_ledger_guards(monkeypatch, tmp_path):
+def test_fast_backend_reads_the_record_without_hand_listing_test_files():
     from scripts import ci_fast_tests
 
-    unit = tmp_path / "tests" / "unit"
-    unit.mkdir(parents=True)
-    (unit / "test_example.py").touch()
-    monkeypatch.chdir(tmp_path)
-    calls = []
-
-    def run(command):
-        calls.append(command)
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    assert ci_fast_tests.main() == 0
-    assert len(calls) == 1
-    assert "tests/architecture/test_known_red_entries_are_owned_and_dated.py" in calls[0]
-    assert "tests/architecture/test_ci_plan_ledger.py" in calls[0]
+    source = Path(ci_fast_tests.__file__).read_text()
+    assert '"fast-class.json"' in source
+    assert "FastClass.read(data)" in source
+    file_literals = [
+        node.value for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and node.value.endswith(".py")
+    ]
+    assert not file_literals, file_literals
 
 
 def test_checks_downloads_attempt_reports_for_the_default_dispatch():
