@@ -1,4 +1,8 @@
-"""One graph access boundary, with individually pinned legacy read sites."""
+"""Census static graph reads and refuse direct reflection on schema modules.
+
+Schema modules reached through a module object chosen at run time are
+outside this census.
+"""
 
 from __future__ import annotations
 
@@ -39,6 +43,7 @@ from tests.architecture.graph_reader_sources import (
     _scan_tree,
     bootstrap_fallback,
     is_ancestor,
+    snapshot_launch_discoveries,
 )
 from tests.architecture.graph_revocation_capture import (
     CAPTURE_SITES,
@@ -384,23 +389,28 @@ def _metadata_corrections(prior: str) -> Counter[Site]:
 
 
 def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
-    old = _by_site(prior)
-    spike = Counter({site: row["count"] for site, row in _by_site(current).items()
+    rows, old = _by_site(current), _by_site(prior)
+
+    def load(module: str) -> str | None:
+        return _module_at(ref, module)
+
+    spike = Counter({site: row["count"] for site, row in rows.items()
                      if row.get("scanner_discovery") == SPIKE_SCOPE_REVIEW and site not in old})
     if spike:
-        prove_spike_scope_discovery(spike, lambda module: _module_at(ref, module))
+        prove_spike_scope_discovery(spike, load)
+    scope = spike | snapshot_launch_discoveries(rows, old, load)
     if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
-        return spike
-    discovered = {site: row["count"] for site, row in _by_site(current).items()
+        return scope
+    discovered = {site: row["count"] for site, row in rows.items()
                   if row.get("scanner_discovery") == _METADATA_REVIEW}
     if not discovered:
-        return spike
+        return scope
     revision = _resolve_commit(ref)
     if revision != _METADATA_REVIEW and is_ancestor(_METADATA_REVIEW, revision, _ROOT):
-        return spike
+        return scope
     reviewed = _scan_revision(_METADATA_REVIEW)
     assert all(count <= reviewed[site] for site, count in discovered.items()), discovered
-    return Counter(discovered) | spike
+    return Counter(discovered) | scope
 
 
 @pytest.fixture(scope="module")

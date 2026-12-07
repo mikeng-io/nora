@@ -16,6 +16,7 @@ from tests.architecture.graph_reader_scan import (
     Site,
     _guarded_builders,
     _scan,
+    _scan_modules,
     _statement_dependencies,
     _summaries,
 )
@@ -40,6 +41,35 @@ def test_reader_scope_includes_imported_script_packages_and_their_dependencies()
         "scripts.unused": "",
     }
     assert set(_reader_modules(sources)) == sources.keys() - {"scripts.unused"}
+
+
+def test_literal_python_module_launch_makes_its_reads_part_of_the_census():
+    sources = {
+        "evals.entry": "",
+        "scripts.diagnostic": """
+from sqlalchemy import select
+from nora.infra.sql.schema import MESSAGES
+from scripts import helpers
+
+def diagnose():
+    return select(MESSAGES.c.body)
+""",
+        "scripts.helpers": "",
+    }
+    previous = _scan_modules(_reader_modules(sources))
+    assert not previous
+    sources["evals.entry"] = """
+import subprocess
+import sys
+argv = [sys.executable, "-s", "-m", "scripts.diagnostic"]
+subprocess.run(argv, check=True)
+"""
+    modules = _reader_modules(sources)
+    observed = _scan_modules(modules)
+    with pytest.raises(AssertionError):
+        _require_equal(observed, previous)
+    assert set(modules) == set(sources)
+    assert {(site.module, site.symbol) for site in observed} == {("scripts.diagnostic", "diagnose")}
 
 
 def test_graph_reader_controls():

@@ -6941,5 +6941,22 @@
       "proof_kind": "off-e6-static",
       "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
     }
+  },
+  {
+    "module": "scripts.snapshot_block_equivalence",
+    "symbol": "_main",
+    "fingerprint": "9961d9d5165a913c34b2",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Read the restored tag input before rendering the diagnostic turn.",
+    "guard": "guarded",
+    "proof": "The launched snapshot diagnostic selects only a currently visible held message.",
+    "scanner_discovery": "84204f162ba1f9d291b9cdd2e9a14d690d6a48e5",
+    "reclassification": {
+      "from": "open",
+      "to": "guarded",
+      "reason": "The launched snapshot diagnostic selects only a currently visible held message.",
+      "proof_kind": "shared-visibility"
+    }
   }
 ]

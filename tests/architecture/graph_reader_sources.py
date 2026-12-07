@@ -1,4 +1,4 @@
-"""Where the reader census reads its modules from: the working tree or a Git revision."""
+"""Load reader sources and follow script imports and literal `-m` launches."""
 
 from __future__ import annotations
 
@@ -7,18 +7,33 @@ import io
 import subprocess
 import tarfile
 from collections import Counter
+from collections.abc import Callable
 from functools import cache
 from importlib.util import resolve_name
+from itertools import pairwise
 from pathlib import Path
 
 from tests.architecture.graph_reader_scan import Site, _scan_modules
 
 _ROOT = Path(__file__).resolve().parents[2]
 _ROOTS = ("nora", "evals", "scripts")
+SNAPSHOT_LAUNCH_REVIEW = "84204f162ba1f9d291b9cdd2e9a14d690d6a48e5"
+_SNAPSHOT = "scripts.snapshot_block_equivalence"
+SNAPSHOT_READ = Site(_SNAPSHOT, "_main", "9961d9d5165a913c34b2")
 
 
-def _script_imports(module: str, tree: ast.Module) -> set[str]:
-    names: set[str] = set()
+def _literal_module_launches(tree: ast.Module) -> set[str]:
+    return {
+        argument.value
+        for node in ast.walk(tree) if isinstance(node, (ast.List, ast.Tuple))
+        for flag, argument in pairwise(node.elts)
+        if isinstance(flag, ast.Constant) and flag.value == "-m"
+        and isinstance(argument, ast.Constant) and isinstance(argument.value, str)
+    }
+
+
+def _script_dependencies(module: str, tree: ast.Module) -> set[str]:
+    names = _literal_module_launches(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             names.update(item.name for item in node.names)
@@ -31,6 +46,20 @@ def _script_imports(module: str, tree: ast.Module) -> set[str]:
     return {".".join(name.split(".")[:2]) for name in names if name.startswith("scripts.")}
 
 
+def snapshot_launch_discoveries(
+    current: dict[Site, dict], old: dict[Site, dict], load: Callable[[str], str | None],
+) -> Counter[Site]:
+    sites = Counter({site: row["count"] for site, row in current.items()
+                     if row.get("scanner_discovery") == SNAPSHOT_LAUNCH_REVIEW and site not in old})
+    if sites:
+        assert sites == Counter({SNAPSHOT_READ: 1})
+        runner, snapshot = load("evals.runner_cli"), load(_SNAPSHOT)
+        assert runner and _SNAPSHOT in _literal_module_launches(ast.parse(runner))
+        prior = Site(_SNAPSHOT, "_main", "080816a0bed0d8ad7e6c")
+        assert snapshot and _scan_modules({_SNAPSHOT: ast.parse(snapshot)}) == Counter({prior: 1})
+    return sites
+
+
 def _reader_modules(sources: dict[str, str]) -> dict[str, ast.Module]:
     available = {name: ast.parse(source, filename=name.replace(".", "/") + ".py")
                  for name, source in sources.items()}
@@ -39,7 +68,7 @@ def _reader_modules(sources: dict[str, str]) -> dict[str, ast.Module]:
     scripts = {name for name in available if name.startswith("scripts.")}
     scanned = set()
     while frontier := selected - scanned:
-        roots = set().union(*(_script_imports(name, available[name]) for name in frontier))
+        roots = set().union(*(_script_dependencies(name, available[name]) for name in frontier))
         selected.update(name for name in scripts if ".".join(name.split(".")[:2]) in roots)
         scanned.update(frontier)
     return {name: tree for name, tree in available.items() if name in selected}
