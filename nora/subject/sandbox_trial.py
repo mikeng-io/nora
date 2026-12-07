@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -23,11 +24,12 @@ from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.trial_foreign_keys import apply_delete_actions, require_no_orphans
-from nora.subject.trial_time_gate import cut_parameters, future_predicates, future_rows
+from nora.subject.trial_time_gate import ClockChecks, cut_parameters, future_predicates, future_rows
 
 _GRAPH_TYPES = frozenset({"entity", "claim", "intention", "edge"})
 _STORED_GRAPH_SOURCES = ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
 _GRAPH_SOURCES = _STORED_GRAPH_SOURCES | _GRAPH_TYPES
+_DELTA = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"), sa.column("image"))
 
 
 async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) -> None:
@@ -45,8 +47,6 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
         history.table_name == sa.bindparam("family"),
         history.recorded_at > at, history.recorded_at <= template_cut,
     ).group_by(history.table_name, history.row_key).subquery()
-    delta = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"),
-                     sa.column("image"))
     await conn.execute(sa.text("""
         CREATE TEMP TABLE trial_graph_delta (
             unit text, id text, source text, PRIMARY KEY (unit, id, source)
@@ -56,14 +56,50 @@ async def _stage(conn: AsyncConnection, at: datetime, template_cut: datetime) ->
         prior = _history_as_of(family, at).order_by(None).with_only_columns(
             history.row_key, history.image,
         ).subquery()
-        insert = sa.insert(delta).from_select(
+        insert = sa.insert(_DELTA).from_select(
             ("table_name", "row_key", "image"),
             sa.select(changed.c.table_name, changed.c.row_key, prior.c.image).select_from(
                 changed.outerjoin(prior, prior.c.row_key == changed.c.row_key),
             ).where(sa.or_(prior.c.image.is_not(None), changed.c.born_in_gap)),
         )
         await conn.execute(insert, {"family": family})
-    await conn.execute(sa.text("ANALYZE trial_delta"))
+
+
+async def _stage_clock_updates(
+    conn: AsyncConnection, clocks: dict[tuple[str, str], ClockChecks],
+    at: datetime, params: dict[str, object],
+) -> None:
+    """Find earlier images for retained rows with future clocks outside the history interval."""
+    history = ROW_HISTORY.c
+    for family, keys in HISTORY_TABLES.items():
+        checks = clocks.get(("public", family))
+        if checks is None or not checks.updates:
+            continue
+        table = sa.table(family, *(sa.column(key) for key in keys))
+        fields = [field for key in keys for field in (sa.literal_column(f"'{key}'"), table.c[key])]
+        row_key = sa.func.jsonb_build_object(*fields)
+        staged = sa.select(_DELTA.c.row_key).where(
+            _DELTA.c.table_name == family, _DELTA.c.row_key == row_key,
+        ).exists()
+        candidates = sa.select(row_key.label("row_key")).where(
+            sa.text(checks.update_only()), ~staged,
+        ).subquery()
+        prior = (
+            _history_as_of(family, at)
+            .with_only_columns(history.image)
+            .where(history.row_key == candidates.c.row_key)
+            .correlate(candidates)
+            .order_by(None)
+            .order_by(history.recorded_at.desc(), history.id.desc())
+            .limit(1)
+            .lateral()
+        )
+        images = sa.select(sa.literal(family), candidates.c.row_key, prior.c.image).select_from(
+            candidates.join(prior, sa.true()),
+        )
+        await conn.execute(pg_insert(_DELTA).from_select(
+            ("table_name", "row_key", "image"), images,
+        ).on_conflict_do_nothing(), params)
 
 
 async def _keep_message_registration(conn: AsyncConnection, template_cut: datetime) -> None:
@@ -120,16 +156,14 @@ async def _prune(conn: AsyncConnection, table: str, at: datetime, before_ms: int
 
 
 async def _prune_clock_rows(
-    conn: AsyncConnection, at: datetime, before_ms: int, registration_cut: datetime,
+    conn: AsyncConnection, clocks: dict[tuple[str, str], ClockChecks], params: dict[str, object],
 ) -> None:
-    """Bound retained rows by their clocks, including rows without usable birth history."""
-    clocks = await future_predicates(conn)
-    params = cut_parameters(at, before_ms, registration_cut)
+    """Remove rows whose native creation clocks put their birth beyond the cut."""
     for table in reversed(copied_tables()):
         checks = clocks.get(("public", table))
-        if not checks:
+        if checks is None or not checks.creation:
             continue
-        predicate = " OR ".join(checks)
+        predicate = " OR ".join(checks.creation)
         if table in _GRAPH_SOURCES:
             key = "id" if table in _GRAPH_TYPES else "graph_id"
             await conn.execute(sa.text(
@@ -233,8 +267,12 @@ async def _trim(
     *, registration_cut: datetime | None = None,
 ) -> None:
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
-    await _stage(conn, at, template_cut)
     registration_cut = registration_cut or template_cut
+    clocks = await future_predicates(conn)
+    params = cut_parameters(at, before_ms, registration_cut)
+    await _stage(conn, at, template_cut)
+    await _stage_clock_updates(conn, clocks, at, params)
+    await conn.execute(sa.text("ANALYZE trial_delta"))
     await _keep_message_registration(conn, registration_cut)
     for table in sorted(_GRAPH_SOURCES):
         await _remember_graph_keys(conn, table, at, before_ms)
@@ -249,7 +287,7 @@ async def _trim(
         if table in changed:
             await _restore(conn, table)
             await _reset_sequences(conn, table, preserve_position=True)
-    await _prune_clock_rows(conn, at, before_ms, registration_cut)
+    await _prune_clock_rows(conn, clocks, params)
     await apply_delete_actions(conn)
     await _prune_graph(conn)
     history = ROW_HISTORY.c
@@ -274,15 +312,19 @@ async def _gate(
     conn: AsyncConnection, at: datetime, before_ms: int, registration_cut: datetime,
 ) -> dict[str, int]:
     counts: dict[str, int] = {}
+    unreverted: dict[str, int] = {}
     try:
-        counts = await future_rows(conn, at, before_ms, registration_cut)
+        counts, unreverted = await future_rows(conn, at, before_ms, registration_cut)
         failures = [f"{table}={count}" for table, count in counts.items() if count]
         if failures:
-            raise EvidenceError(f"trial cut gate: future rows ({', '.join(failures)})")
+            detail = ", ".join(f"{table}={count}" for table, count in unreverted.items())
+            suffix = f"; unreverted updates ({detail})" if detail else ""
+            raise EvidenceError(f"trial cut gate: future rows ({', '.join(failures)}){suffix}")
         await require_no_orphans(conn)
     except EvidenceError:
         if (evidence := current()) is not None:
-            evidence.record("trial.cut", status="ERROR", phase="gate", future_rows=counts)
+            evidence.record("trial.cut", status="ERROR", phase="gate", future_rows=counts,
+                            unreverted_updates=unreverted)
         raise
     return counts
 

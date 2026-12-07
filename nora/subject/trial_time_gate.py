@@ -1,11 +1,13 @@
 """Catalog-driven evidence gate for a rewound eval database."""
 
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.infra.sql.history import APPEND_ONLY
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError
 
@@ -67,6 +69,29 @@ _TEXT_CLOCKS = {
     ("messages", "created_at"), ("message_delete", "created_at"),
     ("message_reaction", "created_at"),
 }
+# Clocks that establish existence when there is no trusted birth image.
+# Other observed clocks may change in place, so they can only force a revert.
+_CREATION_CLOCKS = {
+    "debrief_obligation": {"created"},
+    "extraction_attempt": {"started_at"},
+    "extraction_claim": {"built_at"},
+    "extraction_queue": {"queued_at"},
+    "graph_stimulus_claim": {"claimed"},
+    "legacy_graph_arrival": {"queued_at"},
+    "media_objects": {"created_at_ms"},
+    "message_delete": {"ts", "created_at"},
+    "message_reaction": {"ts", "created_at"},
+    "messages": {"ts", "created_at"},
+    "music_queue": {"added_at"},
+    "platform_observation": {"recorded_at"},
+    "presence_fixes": {"ts", "recorded_at"},
+    "registry": {"registered_at"},
+    "row_history": {"recorded_at"},
+    "standing_commitment": {"made_at"},
+    "standing_decision": {"opened_at"},
+    "standing_thread": {"opened_at"},
+    "version_announcements": {"announced_at"},
+}
 _CATALOG = sa.text("""
     SELECT c.table_schema, c.table_name, c.column_name, c.data_type
       FROM information_schema.columns c
@@ -112,15 +137,31 @@ def _predicate(schema: str, table: str, name: str, column: str, kind: str) -> st
     return None
 
 
-async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], list[str]]:
+@dataclass
+class ClockChecks:
+    creation: list[str] = field(default_factory=list)
+    updates: list[str] = field(default_factory=list)
+
+    def update_only(self) -> str:
+        if not self.creation:
+            return " OR ".join(self.updates)
+        return f"({' OR '.join(self.updates)}) AND ({' OR '.join(self.creation)}) IS NOT TRUE"
+
+
+async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], ClockChecks]:
     """Discover the temporal checks shared by trimming and verification."""
-    predicates: dict[tuple[str, str], list[str]] = defaultdict(list)
+    predicates: dict[tuple[str, str], ClockChecks] = defaultdict(ClockChecks)
     quote = conn.dialect.identifier_preparer.quote_identifier
     for schema, table, name, kind in await conn.execute(_CATALOG):
         checks = predicates[schema, table]
         predicate = _predicate(schema, table, name, quote(name), kind)
-        if predicate is not None:
-            checks.append(predicate)
+        if predicate is None:
+            continue
+        creation = schema == "public" and (
+            name == "created_at" or name == APPEND_ONLY.get(table)
+            or name in _CREATION_CLOCKS.get(table, ())
+        )
+        (checks.creation if creation else checks.updates).append(predicate)
     if ("public", "row_history") not in predicates:
         raise EvidenceError("trial cut gate: SQL catalog is missing row_history")
     return dict(predicates)
@@ -135,23 +176,28 @@ def cut_parameters(
 
 async def future_rows(
     conn: AsyncConnection, at: datetime, before_ms: int, template_cut: datetime,
-) -> dict[str, int]:
-    """Count rows with a future observation, once per table."""
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Count future rows and surviving future updates by table."""
     predicates = await future_predicates(conn)
     quote = conn.dialect.identifier_preparer.quote_identifier
     counts: dict[str, int] = {}
+    unreverted: dict[str, int] = {}
     params = cut_parameters(at, before_ms, template_cut)
     for (schema, table), checks in predicates.items():
         label = table if schema == "public" else f"{schema}.{table}"
-        if not checks:
+        predicates_for_table = [*checks.creation, *checks.updates]
+        if not predicates_for_table:
             if schema != "public" or (
                 table not in _CLOCKLESS and table not in _MAINTENANCE_CLOCKS
             ):
                 raise EvidenceError(f"trial cut gate: unclassified clocks in {label}")
             continue
-        count = await conn.scalar(sa.text(
-            f"SELECT count(*) FROM {quote(schema)}.{quote(table)} "  # noqa: S608
-            f"WHERE {' OR '.join(checks)}"
-        ), params)
+        update_count = f"count(*) FILTER (WHERE {checks.update_only()})" if checks.updates else "0"
+        count, updates = (await conn.execute(sa.text(
+            f"SELECT count(*), {update_count} FROM {quote(schema)}.{quote(table)} "  # noqa: S608
+            f"WHERE {' OR '.join(predicates_for_table)}"
+        ), params)).one()
         counts[label] = int(count)
-    return counts
+        if updates:
+            unreverted[label] = int(updates)
+    return counts, unreverted

@@ -13,15 +13,23 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import CULTURE_REVISION, MESSAGES, PRESENCE_FIXES, ROW_HISTORY
+from nora.infra.sql.schema import (
+    CULTURE_REVISION,
+    EXTRACTION,
+    EXTRACTION_ATTEMPT,
+    MESSAGES,
+    PRESENCE_FIXES,
+    ROW_HISTORY,
+)
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
-from nora.subject.eval_evidence import EvidenceError
+from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.journey import envelope
 from nora.subject.obtain import default_policy
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates, _registration_inputs
 from nora.subject.sandbox_trial import trim_trial, verify_trial_cut
+from tests.integration.subject.eval_runner_support import evidence_run
 from tests.integration.trial_catalog_rows import seed_catalog_cut
 
 ROOM = ("signal", "generated-room")
@@ -252,6 +260,67 @@ async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
         assert states[0] == states[1]
         assert {row.body for row in states[0][0]} == {"earlier body", "held at the trial cut"}
         assert states[0][-1] == []
+
+
+@pytest.mark.parametrize("has_history", [True, False], ids=["restored", "refused"])
+async def test_rewind_restores_retired_extraction_and_keeps_its_attempt(
+    registered_trial, tmp_path, has_history,
+):
+    url, trial, _, _ = registered_trial
+    async with trial.begin() as conn:
+        parent = await conn.scalar(sa.insert(EXTRACTION).values(
+            unit=UNIT, platform=ROOM[0], origin_room=ROOM[1], source_ids=[], context_ids=[],
+            snapshot={}, version=1, model="generated", created_at=T1, due_at=T1,
+        ).returning(EXTRACTION.c.id))
+        attempt = await conn.scalar(sa.insert(EXTRACTION_ATTEMPT).values(
+            extraction_id=parent, attempt=1, model="generated", started_at=T1,
+        ).returning(EXTRACTION_ATTEMPT.c.id))
+        if has_history:
+            await conn.execute(sa.update(ROW_HISTORY).where(
+                ROW_HISTORY.c.table_name.in_(("extraction", "extraction_attempt")),
+            ).values(recorded_at=T1))
+        await conn.execute(sa.update(EXTRACTION).where(EXTRACTION.c.id == parent).values(
+            retired_at=LATER, state="retired",
+        ))
+
+    if has_history:
+        await trim_trial(url, BEFORE_MS, T2)
+        expected = (None, "pending")
+    else:
+        with (
+            evidence_run(tmp_path) as evidence,
+            pytest.raises(EvidenceError, match=r"unreverted updates \(extraction=1\)"),
+        ):
+            await trim_trial(url, BEFORE_MS, T2)
+        [gate] = [row for row in read_events(evidence.path) if row["kind"] == "trial.cut"]
+        assert gate["status"] == "ERROR"
+        assert gate["unreverted_updates"] == {"extraction": 1}
+        expected = (LATER, "retired")
+    async with trial.connect() as conn:
+        assert (await conn.execute(sa.select(
+            EXTRACTION.c.retired_at, EXTRACTION.c.state,
+        ).where(EXTRACTION.c.id == parent))).one() == expected
+        assert await conn.scalar(sa.select(EXTRACTION_ATTEMPT.c.extraction_id).where(
+            EXTRACTION_ATTEMPT.c.id == attempt,
+        )) == parent
+
+
+async def test_rewind_applies_fk_delete_actions_in_replica_mode(registered_trial):
+    url, trial, _, _ = registered_trial
+    async with trial.begin() as conn:
+        for name, action in (("generated_cascade", "CASCADE"), ("generated_null", "SET NULL")):
+            await conn.execute(sa.text(
+                f"CREATE TABLE {name} (message_id integer REFERENCES messages(id) "
+                f"ON DELETE {action}, created_at timestamptz)"
+            ))
+            await conn.execute(sa.text(
+                f"INSERT INTO {name} SELECT id, :at FROM messages WHERE ts > :cut"  # noqa: S608
+            ), {"at": T1, "cut": BEFORE_MS})
+    await trim_trial(url, BEFORE_MS, T2)
+    async with trial.connect() as conn:
+        assert await conn.scalar(sa.text("SELECT count(*) FROM generated_cascade")) == 0
+        null_ref, = (await conn.execute(sa.text("SELECT message_id FROM generated_null"))).one()
+        assert null_ref is None
 
 
 @pytest.mark.fresh_database

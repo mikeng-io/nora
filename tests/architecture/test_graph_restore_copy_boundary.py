@@ -28,6 +28,9 @@ _REWIND = "nora.subject.sandbox_registration.RegisteredTemplates._rewind_one"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 _FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
 _DELETE_ACTIONS = "nora.subject.trial_foreign_keys.apply_delete_actions"
+_STAGED_KEY_PROBE = Site(
+    "nora.subject.sandbox_trial", "_stage_clock_updates", "e932074220c9e0ecedfe",
+)
 
 TRUSTED_COPY_SITES = frozenset({
     Site(_HISTORY, "as_of", "e868e59758541bc1a232"),
@@ -45,6 +48,7 @@ _REFERENCES = Counter({
     (_BUILDER, _AS_OF): 1,
     (_BUILDER, _IDENTITIES): 1,
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
+    (_BUILDER, "nora.subject.sandbox_trial._stage_clock_updates"): 1,
     (_TRIM, _REWIND): 1,
     (_VERIFY, "evals.runner.Runner._restore"): 1,
     (_CUT_GATE, _GATE): 1,
@@ -60,9 +64,9 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 _COPY_BODIES = {
     _TRIM: "15169f696e93dc1a52e0",
     _VERIFY: "533aea74d8e8ad2ec230",
-    _GATE: "4ba560d3cc1465434573",
+    _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "cf08e97c3ca628bd3d08",
-    "nora.subject.sandbox_trial._trim": "422f033f2b6f2ae302ad",
+    "nora.subject.sandbox_trial._trim": "62b6058bc6c7611763bd",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     "evals.runner.Runner._restore": "8e5264359224a77a517d",
@@ -172,7 +176,8 @@ def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str |
         "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
         "nora.subject.trial_foreign_keys",
     }, site
-    assert entry["guard"] == "excused" and entry["count"] == 1, site
+    count = 2 if site == _STAGED_KEY_PROBE else 1
+    assert entry["guard"] == "excused" and entry["count"] == count, site
     owners = {sym: _fingerprint(node) for node, sym in _symbols(ast.parse(load(site.module) or ""))}
     assert owners.get(site.symbol) == entry["owner"], site
     require_trusted_restore_copy_boundary()

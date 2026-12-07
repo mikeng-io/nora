@@ -69,7 +69,9 @@ commit, policy, identity, channels, revocations and embedder fingerprint.
 `python -m evals templates build --plan …` builds that root, then uses PostgreSQL
 file-copy clones to rewind each distinct case moment in descending order.
 Each rewind starts at the preceding cut, using row history and the same
-temporal predicates that verify the result. The build records each rewind and
+temporal predicates that verify the result. Creation clocks can remove rows.
+Later update clocks require a prior history image. Unreverted updates fail
+the gate and are counted per table in evidence. The build records each rewind and
 the total trim seconds. The replica role is transaction-local to the
 disposable clone. An anti-join for every public foreign key and the temporal
 gate must pass after the normal role returns.
