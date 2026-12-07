@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.43](https://github.com/mikeng-io/nora/compare/v7.21.42...v7.21.43) (2026-12-07)
+
+
+### Features
+
+* **identity:** evaluate file access from role listings ([4c5ba14](https://github.com/mikeng-io/nora/commit/4c5ba14cfb8abae2572822ef5af5ba10be8b3911))
+
 ## [7.21.42](https://github.com/mikeng-io/nora/compare/v7.21.41...v7.21.42) (2026-12-07)
 
 
