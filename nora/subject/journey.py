@@ -32,6 +32,7 @@ from nora.app.wake_poller import wake_policy
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     BRIDGE_EVENT,
@@ -499,14 +500,14 @@ class JourneyDriver:
         message_identity = (MESSAGES.c.platform_message_id == platform_message_id
                             if platform_message_id is not None
                             else MESSAGES.c.ts == sent_ms)
-        stmt = sa.select(claim).join_from(
+        stmt = sa.select(claim.pass_id, claim.graph_id, claim.state).join_from(
             GRAPH_STIMULUS_CLAIM, MESSAGES,
             (claim.graph_id == MESSAGES.c.graph_id)
             & (claim.unit == MESSAGES.c.unit),
         ).where(claim.claimant == "wake", claim.unit == unit,
                 MESSAGES.c.platform == platform,
                 MESSAGES.c.conversation_id == conversation_id,
-                message_identity)
+                message_identity, visible_message_parent())
         deadline = asyncio.timeout(seconds)
         try:
             async with deadline:
@@ -516,8 +517,7 @@ class JourneyDriver:
                         rows = [dict(row) for row in
                                 (await conn.execute(stmt)).mappings().all()]
                     if any(row["state"] in {"parked", "released"} for row in rows):
-                        raise EvidenceError(
-                            f"the expected graph wake claim released or parked: {rows!r}")
+                        raise EvidenceError("the expected graph wake claim released or parked")
                     closed = [row for row in rows if row["state"] == "closed"]
                     if closed:
                         return closed[0]
@@ -526,18 +526,17 @@ class JourneyDriver:
             if not deadline.expired():
                 raise  # a read's own timeout, not this wait's deadline
             raise TimeoutError(await self._claim_wait_timeout(
-                unit=unit, platform_message_id=platform_message_id, sent_ms=sent_ms,
+                unit=unit,
+                match="platform_message_id" if platform_message_id is not None else "sent_ms",
                 seconds=seconds)) from exc
 
-    async def _claim_wait_timeout(self, *, unit: str, platform_message_id: str | None,
-                                  sent_ms: int, seconds: float) -> str:
-        expected = {"platform_message_id": platform_message_id, "sent_ms": sent_ms}
+    async def _claim_wait_timeout(self, *, unit: str, match: str, seconds: float) -> str:
         try:
             census = await asyncio.wait_for(
                 wake_wait_diagnostic(self.engine, unit), _DIAGNOSTIC_SECONDS)
         except Exception as exc:  # noqa: BLE001 -- the read that explains a timeout never hides it
             census = {"unit": unit, "census": f"unavailable: {type(exc).__name__}"}
-        diagnostic = {"expected": expected, **census}
+        diagnostic = {"expected": {"match": match}, **census}
         return (f"the expected graph wake claim did not close within {seconds:g}s; "
                 f"wake diagnostic {json.dumps(diagnostic, sort_keys=True, separators=(',', ':'))}")
 

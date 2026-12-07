@@ -30,6 +30,7 @@ import nora.app.composition_social as composition_social
 from nora.app.social_expiry import EmbeddedFrames, StoryMediaExpiry
 from nora.domain.social_stream import SocialItem
 from nora.infra.embedder import fingerprint
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
@@ -391,13 +392,13 @@ async def test_posts_and_reels_are_never_deleted(world) -> None:
 # ---- shared bytes ----------------------------------------------------------------
 
 
-async def _message_naming(world: World, sha: str) -> None:
+async def _message_naming(world: World, sha: str) -> int:
     async with world.engine.begin() as conn:
-        await conn.execute(sa.insert(MESSAGES).values(
+        return (await conn.execute(sa.insert(MESSAGES).values(
             platform="signal", conversation_id="room", conversation_type="group",
             sender_id="u1", ts=0, body="[image]",
             media_json=json.dumps([{"sha256": sha, "media_type": "image/jpeg", "size": 1}]),
-        ))
+        ).returning(MESSAGES.c.id))).scalar_one()
 
 
 async def _generated_first(world: World, sha: str) -> None:
@@ -423,6 +424,25 @@ async def test_bytes_another_row_names_are_never_deleted(world, holder) -> None:
     assert world.held(sha), "another row still names these bytes"
     assert not world.held(alone), "the control: bytes only the frame names go"
     assert [t[0] for t in await world.tombstones()] == [alone]
+
+
+async def test_hidden_message_holds_story_bytes_until_its_physical_reference_is_removed(world):
+    sha = await world.seed("shared-story")
+    message_id = await _message_naming(world, sha)
+    record = SqlRecordStore(world.engine)
+    assert await record.hide_message(message_id=message_id, now_ms=1)
+    assert await record.recent(conversation_id="room", limit=1) == []
+
+    world.clock.days(1 + MAX)
+    await world.expiry().tick()
+    assert world.held(sha)
+    assert await world.tombstones() == []
+
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == message_id))
+    await world.expiry().tick()
+    assert not world.held(sha)
+    assert await world.tombstones() == [(sha, "story_frame", "hard_limit")]
 
 
 async def test_bytes_shared_with_a_frame_not_yet_due_wait_for_it(world) -> None:

@@ -1,5 +1,6 @@
 """Direct restored readers obey the installed native-identity overlay."""
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -21,6 +22,8 @@ from nora.testing import FakeSandboxRuntime
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import APPEND, MS0, ROWS
 from tests.unit import test_computer_sessions_tools as computer_tools
+from tests.unit import test_transcript_before as transcript_tools
+from tests.unit.test_transcript_before import persons as persons
 
 computer_people = computer_tools.persons
 
@@ -130,6 +133,31 @@ async def test_restored_media_reads_deny_a_revoked_attachment(engine, lookup):
         await _deny(conn, "media_objects", sha)
     after = await method(**args)
     assert not getattr(after, "objects", after)
+
+
+@pytest.mark.parametrize("kind", ["media", "image"])
+async def test_transcript_kind_ignores_a_revoked_attachment(engine, persons, kind):
+    store = SqlRecordStore(engine)
+    sha = "c0" * 32
+    target = {**ROWS["messages"](0), "body": "Revoked attachment caption",
+              "ts": transcript_tools._at(24, 18, 0), "media_json": json.dumps([
+        {"sha256": sha, "media_type": "image/png", "size": 1},
+    ])}
+    control = {**ROWS["messages"](1), "body": "Visible attachment caption",
+               "ts": transcript_tools._at(24, 18, 1), "media_json": json.dumps([
+        {"sha256": "c1" * 32, "media_type": "image/png", "size": 1},
+    ])}
+    async with engine.begin() as conn:
+        await _insert(conn, "messages", target)
+        await _insert(conn, "messages", control)
+    tool = transcript_tools._load_transcript(persons, store)
+    before = await transcript_tools._call(tool, kind=kind)
+    assert [row["body"] for row in before["messages"]] == [target["body"], control["body"]]
+    async with engine.begin() as conn:
+        await _deny(conn, "media_objects", sha)
+    after = await transcript_tools._call(tool, kind=kind)
+    assert [row["body"] for row in after["messages"]] == [control["body"]]
+    assert sha not in str(after)
 
 
 async def test_restored_pass_items_deny_revoked_output_act_and_outcome(engine):

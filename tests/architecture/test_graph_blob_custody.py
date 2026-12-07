@@ -1,0 +1,107 @@
+"""Blob reference reads return supplied keys to physical deletion only."""
+
+import ast
+from collections import Counter
+from functools import cache
+
+import pytest
+
+from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nodes, _symbols
+from tests.architecture.test_graph_restore_copy_boundary import _references, production_modules
+
+_MODULE = "nora.infra.sql.blob_refs"
+_READER = f"{_MODULE}.held_elsewhere"
+BLOB_CUSTODY_SITES = frozenset(Site(_MODULE, "held_elsewhere", digest) for digest in (
+    "5edddf2884a657881c3a", "8b81b7e70233cf0ef2ed", "8f22dcf20da5d03cc186",
+    "d543c8c71e7376e242cd", "d5c6ca86f60765db76ba", "ea67585ca902a0be5bff",
+))
+
+_PHYSICAL_SINKS = {
+    _READER: "fae6c03541dafe86eb2a",
+    "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "06324b03da6e60ee3fb8",
+    "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
+    "nora.app.social_expiry.StoryMediaExpiry._delete": "6c2079bfcc7f144df429",
+    "nora.social.adapters.tools.web._web_fetch__guards": "4c13fa2fe2fb981f0937",
+}
+_DIRECT = Counter({
+    (_READER, "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere"): 1,
+    (_READER, "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired"): 1,
+})
+_PORTS = Counter({
+    ("held_elsewhere", "nora.app.social_expiry.StoryMediaExpiry._delete"): 1,
+    ("purge_expired", "nora.social.adapters.tools.web._web_fetch__guards"): 1,
+})
+
+
+def _port_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr" and len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)):
+        return node.args[1].value
+    return None
+
+
+def _require_supplied_key(reader: ast.AST) -> None:
+    nodes = _scoped_nodes(reader)
+    assignments = {target.id: node.value for node in nodes if isinstance(node, ast.Assign)
+                   for target in node.targets if isinstance(target, ast.Name)}
+    expected = {
+        "wanted": "sorted(set(shas))",
+        "keys": 'sa.func.unnest(sa.literal(wanted, type_=pg.ARRAY(sa.Text)))'
+                '.table_valued("k").render_derived()',
+        "k": "keys.c.k",
+        "rows": "await conn.execute(sa.select(k).select_from(keys).where(held))",
+    }
+    for name, shape in expected.items():
+        assert _fingerprint(assignments[name]) == _fingerprint(ast.parse(shape, mode="eval").body)
+    calls = Counter(_fingerprint(node) for node in nodes if isinstance(node, ast.Call))
+    assert all(calls[site.fingerprint] == 1 for site in BLOB_CUSTODY_SITES)
+
+
+def _require_boundary(modules: list[tuple[str, str, ast.Module]]) -> None:
+    direct: Counter[tuple[str, str]] = Counter()
+    ports: Counter[tuple[str, str]] = Counter()
+    bodies = {}
+    for module, package, tree in modules:
+        direct.update(_references(module, package, tree, {_READER}))
+        for owner, symbol in [(tree, "<module>"), *_symbols(tree)]:
+            name = f"{module}.{symbol}"
+            if name in _PHYSICAL_SINKS:
+                bodies[name] = _fingerprint(owner)
+            if name == _READER:
+                _require_supplied_key(owner)
+            for node in _scoped_nodes(owner):
+                if (port := _port_name(node)) in ("held_elsewhere", "purge_expired"):
+                    ports[port, name] += 1
+    assert direct == _DIRECT
+    assert ports == _PORTS
+    assert bodies == _PHYSICAL_SINKS
+
+
+@cache
+def require_blob_custody_boundary() -> None:
+    _require_boundary(production_modules(("held_elsewhere", "purge_expired", "getattr")))
+
+
+def test_blob_custody_returns_supplied_keys_to_deletion_only():
+    require_blob_custody_boundary()
+
+
+def test_blob_custody_refuses_extra_payload_or_caller():
+    modules = production_modules(("held_elsewhere", "purge_expired", "getattr"))
+    modified = []
+    for module, package, tree in modules:
+        if module == _MODULE:
+            source = ast.unparse(tree)
+            changed = source.replace("sa.select(k)", "sa.select(k, MESSAGES.c.body)")
+            assert changed != source
+            tree = ast.parse(changed)
+        modified.append((module, package, tree))
+    with pytest.raises(AssertionError):
+        _require_boundary(modified)
+    caller = ast.parse("from nora.infra.sql.blob_refs import held_elsewhere\n"
+                       "read_keys = held_elsewhere")
+    with pytest.raises(AssertionError):
+        _require_boundary([*modules, ("nora.synthetic", "nora", caller)])

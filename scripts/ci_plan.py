@@ -19,6 +19,7 @@ from scripts import affected_tests, testmon_record
 JOBS = (
     "python",
     "contracts",
+    "graph-reader-pins",
     "ory",
     "ory-journey",
     "portal",
@@ -86,7 +87,8 @@ def classify(
         if (
             path.startswith(".github/") and not affected_tests._is_doc_or_data(path, repo)
         ) or path in {"Makefile", "scripts/ci_plan.py"}:
-            return dict.fromkeys(JOBS, True)
+            plan = dict.fromkeys(JOBS, True)
+            break
         dependency = name in {
             "pyproject.toml",
             "uv.lock",
@@ -123,7 +125,9 @@ def classify(
             if suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}:
                 plan["codeql-javascript"] = True
         else:
-            return dict.fromkeys(JOBS, True)
+            plan = dict.fromkeys(JOBS, True)
+            break
+    plan["graph-reader-pins"] = pull_request
     if pull_request:
         # NOR-1 acceptance: the managed-identity Ory gate runs on every PR
         # head, so the join never sees the named item-1 job skipped. Item 5
@@ -558,8 +562,8 @@ def main() -> int:
     paths: list[str] = []
     docs: list[str] = []
     eligible = False
+    is_pr = "pull_request" in event
     try:
-        is_pr = "pull_request" in event
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
         plan = classify(paths, repo, pull_request=True) if is_pr else dict.fromkeys(JOBS, True)
@@ -574,6 +578,8 @@ def main() -> int:
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
+    if not is_pr:
+        plan["graph-reader-pins"] = False
     # Python CodeQL exceeded the automatic feedback budget in hosted CI.
     # Keep complete analysis available through explicit manual validation.
     if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":

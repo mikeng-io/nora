@@ -117,7 +117,7 @@ _NOT_A_BUILDER = {
 #: it starts joining (limitation closed — delete it).
 _UNJOINED_BY_OWN_SQL = {
     "nora/memory/adapters/debrief_store.py": (
-        "returns room message text and attachment handles. Cached image or video "
+        "returns room message text and visible attachment handles. Cached image or video "
         "descriptions are absent unless the pass recorded them in a tool result."
     ),
     "nora/infra/sql/snapshot.py": (
@@ -139,6 +139,10 @@ _UNJOINED_BY_OWN_SQL = {
 #: reader added later and never listed here passes both gates silently — the
 #: exact failure this file exists to catch, one AST shape further down.
 _NOT_A_RAW_READER = {
+    "nora/memory/adapters/condition_matcher.py": (
+        "matches a visible message against an exact condition and passes its witness to the "
+        "intention lifecycle; renders no transcript"
+    ),
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),
@@ -204,23 +208,12 @@ def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str
         # INSIDE `audit.py`, so a module building a transcript through it reads
         # bodies with its own SQL while naming no `body` column at all; without
         # this clause such a module would silently fall out of the set.
-        hit = any(
-            (
-                isinstance(node, ast.Attribute)
-                and node.attr == "body"
-                and isinstance(node.value, ast.Attribute)
-                and isinstance(node.value.value, ast.Name)
-                and node.value.value.id == "MESSAGES"
-                and node.value.attr == "c"
-            )
-            or (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "transcript_select"
-            )
+        if _reads_messages(tree) or any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "transcript_select"
             for node in ast.walk(tree)
-        )
-        if hit:
+        ):
             found.add(rel)
     return found
 
@@ -419,12 +412,12 @@ def _messages_columns(node: ast.AST) -> bool:
 
 
 def _reads_messages(tree: ast.Module) -> bool:
-    """`MESSAGES.c.<column>`, or a column read through a bound alias (`m = MESSAGES.c`)."""
+    """Read the message body directly or through an alias of the column collection."""
     aliases = {target.id for node in ast.walk(tree)
                if isinstance(node, ast.Assign) and _messages_columns(node.value)
                for target in node.targets if isinstance(target, ast.Name)}
     return any(
-        isinstance(node, ast.Attribute) and (
+        isinstance(node, ast.Attribute) and node.attr == "body" and (
             _messages_columns(node.value)
             or (isinstance(node.value, ast.Name) and node.value.id in aliases)
         )
@@ -435,6 +428,7 @@ def _reads_messages(tree: ast.Module) -> bool:
 def test_a_messages_alias_counts_only_when_a_column_is_read_through_it() -> None:
     bound = "m = MESSAGES.c\n"
     assert not _reads_messages(ast.parse(bound))
+    assert not _reads_messages(ast.parse(bound + "stmt = select(m.id)\n"))
     assert _reads_messages(ast.parse(bound + "stmt = select(m.body)\n"))
     assert _reads_messages(ast.parse("stmt = select(MESSAGES.c.body)\n"))
 
@@ -468,7 +462,7 @@ def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     source = _source(rel)
     tree = ast.parse(source)
 
-    assert _reads_messages(tree), (
+    assert rel in _discovered_raw_message_readers(), (
         f"{rel} no longer selects from MESSAGES — delete its "
         f"_UNJOINED_BY_OWN_SQL entry rather than leaving a module the gate "
         f"silently checks nothing about"

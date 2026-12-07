@@ -399,8 +399,8 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
 
         for evidence, why in (
             ({"messages": [seed["other_room"]]}, "own room"),
-            ({"events": [events["outside"][:8]]}, "neither in the case's room"),
-            ({"events": ["e4e4e4e4"]}, "2 events rows"),
+            ({"events": [events["outside"][:8]]}, "no unique held events record"),
+            ({"events": ["e4e4e4e4"]}, "no unique held events record"),
             ({"rollup_outings": [seed["stale"]]}, "build"),
         ):
             with pytest.raises(EvidenceUnavailableError, match=why):

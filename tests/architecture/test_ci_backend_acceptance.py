@@ -161,3 +161,25 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
     assert not any(s.get('run') == 'uv run python -m scripts.ci_plan release' for s in steps)
     assert workflow['jobs']['contracts']['timeout-minutes'] == 5
     assert not any(s.get('continue-on-error', False) for s in steps)
+
+
+def test_graph_reader_comparison_has_its_own_pull_request_budget():
+    root = Path(__file__).resolve().parents[2]
+    jobs = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())['jobs']
+    contracts = jobs['contracts']
+    comparison = jobs['graph-reader-pins']
+    assert comparison['needs'] == contracts['needs'] == 'classify'
+    assert comparison['permissions'] == contracts['permissions']
+    assert comparison['env'] == contracts['env']
+    assert comparison['timeout-minutes'] == 5
+    assert comparison['if'] == (
+        "${{ always() && github.event_name == 'pull_request' && "
+        "(needs.classify.result != 'success' || "
+        "fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}"
+    )
+    step_name = 'Compare graph reader pins with the PR base'
+    assert comparison['steps'][-1]['name'] == step_name
+    assert comparison['steps'][-1]['env'] == {
+        'BASE_SHA': '${{ github.event.pull_request.base.sha }}',
+    }
+    assert not any(step.get('name') == step_name for step in contracts['steps'])

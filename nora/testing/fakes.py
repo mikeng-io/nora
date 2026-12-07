@@ -329,7 +329,7 @@ class FakeRecordStore:
             return ts
         for r in sorted(rows, key=lambda r: r["id"]):
             if any(e["message_id"] == r["id"] and e["ts"] == ts for e in self.edits):
-                return int(r["ts"])
+                return ts if r["id"] in self.hidden_ids else int(r["ts"])
         return ts
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
@@ -488,10 +488,9 @@ class FakeRecordStore:
         return rows[::-1]
 
     async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
-        """Mirrors `SqlRecordStore.depth_to`: `None` when no row in this
-        conversation carries `ts`, otherwise the `recent(limit=...)` size that
-        would just reach it."""
-        matching = [r for r in self.rows if r["conversation_id"] == conversation_id]
+        """The visible depth `recent(limit=...)` needs, or None if the timestamp is absent."""
+        matching = [r for r in self.rows if r["conversation_id"] == conversation_id
+                    and r["id"] not in self.hidden_ids]
         if not any(r["ts"] == ts for r in matching):
             return None
         return sum(1 for r in matching if r["ts"] >= ts)
@@ -650,7 +649,6 @@ class FakeRecordStore:
             "messages": len(self.rows),
             "conversations": len({r["conversation_id"] for r in self.rows}),
             "nora_messages": sum(1 for r in self.rows if r["is_nora"]),
-            "latest_ts": max((r["ts"] for r in self.rows), default=0),
             "schema_revision": "fake",
         }
 

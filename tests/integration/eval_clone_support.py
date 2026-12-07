@@ -1,8 +1,14 @@
 """The generated eval clone, its policy and identity, and one finite recorded world."""
+import json
 from contextlib import contextmanager
 
 import psycopg
+import sqlalchemy as sa
+from alembic import command
 
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import alembic_config
+from nora.infra.sql.schema import MESSAGES
 from nora.subject.recorded_services import RecordedServices
 
 POLICY = ('default = "deny"\n[[conversations]]\nplatform = "signal"\n'
@@ -11,6 +17,22 @@ POLICY = ('default = "deny"\n[[conversations]]\nplatform = "signal"\n'
 IDENTITY = ('[persons.miles_novak]\nname = "Miles"\n'
             '[[persons.miles_novak.signal]]\nphone = "+852111"\n')
 ROOM = ("signal", "generated-room")
+
+
+async def seed_legacy_hidden_message(
+    database_url: str, message_id: int, *, attachment: str | None = None,
+) -> None:
+    command.upgrade(alembic_config(database_url), "0165_graph_registration")
+    engine = create_sql_engine(database_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(MESSAGES).values(
+                id=message_id, platform=ROOM[0], conversation_id=ROOM[1],
+                conversation_type="group", sender_id="generated", ts=1, hidden_at=2,
+                media_json=json.dumps([{"sha256": attachment}]) if attachment else None,
+            ))
+    finally:
+        await engine.dispose()
 
 
 @contextmanager

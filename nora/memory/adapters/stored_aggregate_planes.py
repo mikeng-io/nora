@@ -14,8 +14,6 @@ from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
 )
 
-_HEAD_KEY = ("platform", "account_key", "conversation_id", "thread", "source_kind", "object_ref")
-
 
 class AggregatePlanes:
     def __init__(self, writes: AggregateWrites, scope: RegistrationScope) -> None:
@@ -82,10 +80,14 @@ class AggregatePlanes:
         self, conn: AsyncConnection, table: sa.Table, row: RowData, unit: str,
     ) -> dict[str, Any]:
         obs = PLATFORM_OBSERVATION
-        key = tuple(row[name] for name in _HEAD_KEY)
+        columns = (obs.c.platform, obs.c.account_key, obs.c.conversation_id,
+                   obs.c.thread, obs.c.source_kind, obs.c.object_ref)
+        key = tuple(row[column.name] for column in columns)
         inputs = (await conn.execute(
-            sa.select(obs).where(
-                *(obs.c[name] == row[name] for name in _HEAD_KEY),
+            sa.select(
+                obs.c.identities, obs.c.excluded_identities, obs.c.exposure, obs.c.lineage,
+            ).where(
+                sa.tuple_(*columns) == key,
                 obs.c.unit == unit, obs.c.state == "live",
                 obs.c.id <= (row["head_observation_id"] or 0),
             )

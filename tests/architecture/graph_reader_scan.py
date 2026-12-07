@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from nora.infra.sql import cognitive_graph_schema, schema
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+from tests.architecture.graph_schema_access import require_static_schema_access
 from tests.architecture.graph_sql_catalogs import _Catalog, catalog_parameters, imported_catalogs
 from tests.architecture.graph_sql_literal_bindings import (
     SQL_EXECUTES,
@@ -355,6 +356,7 @@ def _scan(
 ) -> Counter[Site]:
     nodes = list(ast.walk(tree))
     parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+    require_static_schema_access(module, parents)
     module_nodes, scopes = _binding_scopes(module, tree, summaries)
     symbols = dict(_symbols(tree))
     imports = function_sql_imports(module, symbols.items(), imported_sql or {})

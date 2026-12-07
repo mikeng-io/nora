@@ -220,7 +220,7 @@ def clean_head(root: Path) -> str:
 
 
 async def read_source_cut(source_url: str) -> SourceCut:
-    """Read the database name, sole Alembic revision and latest message time in one cut."""
+    """Read the database name, sole Alembic revision and latest visible message time."""
     try:
         async with asyncio.timeout(10):
             return SourceCut.model_validate(await source_snapshot(source_url))

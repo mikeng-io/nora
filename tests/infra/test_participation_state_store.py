@@ -22,10 +22,15 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.participation_state import SqlParticipationStateStore
 from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from tests.infra.test_item_registration import _AT, _PERSON, _UNIT, _registration
 
 T0 = 1_757_000_000_000
 PLATFORM = "signal"
@@ -102,6 +107,30 @@ async def test_a_room_with_no_row_is_absent_not_zero(
     """The distinction this whole table rests on: a room that has never had a
     window judged produces NO cursor, not one dated 1970."""
     assert await store.read_cursors() == []
+
+
+async def test_forgotten_inbound_message_cannot_anchor_a_participation_cursor(engine, store):
+    await store.record_window_end(platform=PLATFORM, conversation_id=ROOM, at_ms=T0 - 1)
+    await _message(engine, ts=T0)
+    target = "generated-participation-anchor"
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            unit=_UNIT, id=target, kind="item", table_name="messages",
+        ))
+        await conn.execute(sa.insert(MESSAGES).values(
+            unit=_UNIT, graph_id=target, platform=PLATFORM, conversation_id=ROOM,
+            conversation_type="group", sender_id="generated", ts=T0 + 1, body="Synthetic",
+        ))
+    assert (await store.read_cursors())[0].last_message_at == T0 + 1
+    await SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine)).forget(
+        unit=_UNIT, author=_PERSON, targets=(target,), at=_AT,
+    )
+    cursor, = await store.read_cursors()
+    assert cursor.last_window_end_at == T0 - 1
+    assert cursor.last_message_at == T0
+    audit = SqlRecordStore(engine)
+    assert await audit.depth_to(conversation_id=ROOM, ts=T0) == 1
+    assert await audit.depth_to(conversation_id=ROOM, ts=T0 + 1) is None
 
 
 async def test_a_window_end_round_trips(store: SqlParticipationStateStore) -> None:

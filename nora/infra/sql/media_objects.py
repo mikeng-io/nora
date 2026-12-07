@@ -32,18 +32,21 @@ from nora.infra.sql.schema import MEDIA_OBJECTS
 log = logging.getLogger("nora.infra.sql.media_objects")
 
 
-def _readable_media() -> sa.Select[Any]:
-    return sa.select(MEDIA_OBJECTS).where(visible_media())
-
-
 class SqlMediaObjectStore:
     """Satisfies `nora.domain.ports.MediaObjectStore`."""
 
-    def __init__(self, engine: AsyncEngine, *, metrics: Any = None) -> None:
-        """`metrics` is injected for `SqlRecordStore.__init__`'s reason; it
-        counts the memory index's projection of a reading."""
+    def __init__(
+        self, engine: AsyncEngine, *, metrics: Any = None, unit: str | None = None,
+    ) -> None:
         self._engine = engine
         self._metrics = metrics
+        self._unit = unit
+
+    def for_audience(self, unit: str) -> SqlMediaObjectStore:
+        return SqlMediaObjectStore(self._engine, metrics=self._metrics, unit=unit)
+
+    def _readable_media(self) -> sa.Select[Any]:
+        return sa.select(MEDIA_OBJECTS).where(visible_media(unit=self._unit))
 
     async def save(self, *, obj: MediaObject) -> bool:
         insert = pg_insert(MEDIA_OBJECTS).values(
@@ -246,7 +249,7 @@ class SqlMediaObjectStore:
             conditions.append(MEDIA_OBJECTS.c.source.in_(sources))
         if since_ms > 0:
             conditions.append(MEDIA_OBJECTS.c.created_at_ms >= since_ms)
-        stmt = _readable_media()
+        stmt = self._readable_media()
         if conditions:
             stmt = stmt.where(sa.and_(*conditions))
         stmt = stmt.order_by(MEDIA_OBJECTS.c.created_at_ms.desc()).limit(limit)
@@ -261,7 +264,7 @@ class SqlMediaObjectStore:
         )
 
     async def get(self, *, sha256: str) -> MediaObject | None:
-        stmt = _readable_media().where(
+        stmt = self._readable_media().where(
             MEDIA_OBJECTS.c.sha256 == sha256
         )
         try:
@@ -288,18 +291,26 @@ class SqlMediaObjectStore:
         caller would render as complete."""
         if not sha256s:
             return MediaLookup(available=True, objects={})
-        stmt = _readable_media().where(
-            MEDIA_OBJECTS.c.sha256.in_(sha256s)
+        keyed = sa.select(sa.func.unnest(sa.bindparam("keys", type_=sa.ARRAY(sa.Text)))
+                          .label("requested")).subquery()
+        decisions = sa.select(
+            keyed.c.requested, visible_media(keyed.c.requested, unit=self._unit).label("visible"),
+        ).cte("media_decisions").prefix_with("MATERIALIZED", dialect="postgresql")
+        stmt = sa.select(decisions.c.requested, decisions.c.visible, MEDIA_OBJECTS).select_from(
+            decisions.outerjoin(MEDIA_OBJECTS, sa.and_(
+                decisions.c.visible, MEDIA_OBJECTS.c.sha256 == decisions.c.requested,
+            )),
         )
         try:
             async with self._engine.connect() as conn:
-                rows = (await conn.execute(stmt)).all()
+                rows = (await conn.execute(stmt, {"keys": list(dict.fromkeys(sha256s))})).all()
         except Exception:
             log.exception("media_objects lookup failed; the join cannot read")
             return MediaLookup(available=False, reason="store")
         return MediaLookup(
             available=True,
-            objects={r.sha256: _row_to_object(r) for r in rows},
+            objects={r.sha256: _row_to_object(r) for r in rows if r.sha256 is not None},
+            revoked=frozenset(r.requested for r in rows if not r.visible),
         )
 
     async def by_prefix(
@@ -314,7 +325,7 @@ class SqlMediaObjectStore:
         rows sharing the handle, so a window cut short would turn a real
         collision into a silent default."""
         stmt = (
-            _readable_media()
+            self._readable_media()
             .where(MEDIA_OBJECTS.c.sha256.like(handle + "%"))
             .order_by(MEDIA_OBJECTS.c.created_at_ms.desc())
             .limit(limit)
@@ -331,7 +342,7 @@ class SqlMediaObjectStore:
         """`by_prefix`'s read with the axis it lacks: `available=False` when
         the index could not be read, never an empty answer."""
         stmt = (
-            _readable_media()
+            self._readable_media()
             .where(MEDIA_OBJECTS.c.sha256.like(handle + "%"))
             .order_by(MEDIA_OBJECTS.c.created_at_ms.desc())
             .limit(limit)

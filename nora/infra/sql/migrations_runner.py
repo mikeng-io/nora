@@ -422,6 +422,7 @@ def prepare_graph_query_schema(
     from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
     from nora.infra.sql.engine import create_sql_engine
     from nora.infra.sql.graph_replay_prepare import backfill_receipt_inputs, bootstrap_ready
+    from nora.infra.sql.media_revocation_prepare import backfill_media_revocations
     from nora.infra.sql.migrations.search_room_key import ROOM_KEY_MISSING, backfill_room_key
     from nora.infra.sql.registry_routes import backfill_routes, backfill_search_planes
     from nora.infra.sql.search_short_vector_prepare import backfill_search_short_vector
@@ -504,6 +505,11 @@ def prepare_graph_query_schema(
     if reader_indexes:
         _retry_online_ddl("vacuum graph_search", lambda: _vacuum_search_room_key(sync_url))
     analyze_seconds = time.monotonic() - analyze_started
+    if reader_indexes:
+        media_start = time.monotonic()
+        advance("0209_media_revocation_keys")
+        asyncio.run(repair(backfill_media_revocations))
+        revocation_seconds += time.monotonic() - media_start
     return (
         expanded - started + replay_expanded - search_backfilled,
         (backfilled - access_indexed + search_backfilled - scope_indexed

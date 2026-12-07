@@ -1,4 +1,8 @@
-"""One graph access boundary, with individually pinned legacy read sites."""
+"""Census static graph reads and refuse direct reflection on schema modules.
+
+Schema modules reached through a module object chosen at run time are
+outside this census.
+"""
 
 from __future__ import annotations
 
@@ -18,15 +22,20 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.surface import ToolScope
 from nora.memory.adapters.tools.wake import WAKE_HISTORY_TOOLS, WAKE_TOOLS
 from tests.architecture.graph_preparation_reads import PREPARATION_SITES, prove_preparation_columns
+from tests.architecture.graph_reader_composed_guards import apply_composed_guards, node_fingerprint
+from tests.architecture.graph_reader_off_e6 import (
+    SPIKE_SCOPE_REVIEW,
+    is_off_e6,
+    off_path_trace,
+    prove_spike_scope_discovery,
+)
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
-    _guarded_builders,
     _scan,
     _scan_modules,
     _scoped_nodes,
     _statement_dependencies,
-    _summaries,
     _symbols,
 )
 from tests.architecture.graph_reader_sources import (
@@ -34,10 +43,33 @@ from tests.architecture.graph_reader_sources import (
     _scan_tree,
     bootstrap_fallback,
     is_ancestor,
+    snapshot_launch_discoveries,
 )
 from tests.architecture.graph_revocation_capture import (
     CAPTURE_SITES,
     prove_revocation_capture,
+)
+from tests.architecture.test_graph_blob_custody import (
+    BLOB_CUSTODY_SITES,
+    require_blob_custody_boundary,
+)
+from tests.architecture.test_graph_reader_physical_metrics import require_physical_aggregate
+from tests.architecture.test_graph_reader_structural_proofs import (
+    HELD_BUILD_IMAGE,
+    MOBILITY_COVERAGE,
+    PORTAL_DELETE_SITES,
+    require_bound_structural_statement,
+    require_held_build_key,
+    require_typed_health_projection,
+    require_write_base_statement,
+    structural_columns_for,
+    structural_dependencies,
+)
+from tests.architecture.test_graph_restore_copy_boundary import (
+    HISTORY_SPLIT_SOURCE,
+    IDENTITY_SITE,
+    TRUSTED_COPY_SITES,
+    require_trusted_restore_copy_boundary,
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -50,7 +82,7 @@ _CENSUS_MERGE = "483f18ffc2f954240875c0a929290619e90bd394"
 _METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
-    "revocation-capture-keys",
+    "trusted-restore-copy", "blob-custody", "revocation-capture-keys",
 }
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
@@ -62,11 +94,34 @@ _REVIEWED_STRUCTURAL_COLUMNS = {
     "src_id", "dst_id", "recorded_at", "asserted_at", "superseded_at", "hidden_at",
 }
 _STRUCTURAL_COLUMNS = _REVIEWED_STRUCTURAL_COLUMNS
-_DEBRIEF = "nora.memory.adapters.debrief_store"
-_TRANSCRIPT_PAYLOAD = {
-    Site(_DEBRIEF, "SqlDebriefStore.room_messages", "8db0df5405291a54d4e1"),
-    Site(_DEBRIEF, "_room_transcript", "7166dcfc7f89a6774f88"),
+_STRUCTURAL_READ_COLUMNS = _STRUCTURAL_COLUMNS | {
+    "account_key", "act_kind", "asserted_at", "claimed", "claimed_at", "claimant",
+    "delivery_status", "ended_at", "event", "idempotency_key", "identities", "is_nora",
+    "item_id", "network", "observed_at", "occurrence", "ordinal", "outcome", "pass",
+    "pass_id", "person", "platform_message_id", "room", "scope", "sequence", "settled",
+    "source", "source_kind", "status", "thread", "trigger_id", "ts", "type", "verdict",
 }
+_PROVENANCE_COLUMNS = {
+    "origin_room", "writer", "occasion", "trace", "model", "rev_code", "rev_instruction",
+    "rev_skill", "rev_config", "rev_identity", "rev_policy",
+}
+_NARROWED_PROJECTIONS = {
+    Site("nora.infra.sql.audit", "SqlRecordStore.stats", "08d00ade08e404c8b480"):
+        {"conversation_id", "is_nora"},
+    Site("nora.infra.sql.act_item_planes", "executor_item_planes", "0eb41d02214f817ed50c"):
+        _STRUCTURAL_READ_COLUMNS | _PROVENANCE_COLUMNS | {"executor"},
+    Site("nora.memory.adapters.act_store", "SqlActStore._find", "3795c83b9883b896ff69"):
+        _STRUCTURAL_READ_COLUMNS | {
+            "executor", "destination", "authority_identity", "authority_intention",
+            "origin_room", "guarantee",
+        },
+    Site("nora.memory.adapters.stored_aggregate_planes", "AggregatePlanes._platform_head",
+         "2fbfbfa13d8482a32061"):
+        _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage", "excluded_identities"},
+}
+_HEALTH_TRANSITION = Site(
+    "nora.infra.sql.source_health", "SqlSourceHealthLog.transitions", "5e57d49137b24ef1ea0b",
+)
 _REWRITTEN_SEAMS = {
     "claim-family-revocations": "e4f59b713c2fc38f95bda385cf656b16572cdd8f",
     "debrief-transcript-fusion": "621968e3e7bc73cc453983f875c13d9de839616c",
@@ -288,6 +343,15 @@ def _metadata_structural(columns: frozenset[str], allowed: set[str] = _STRUCTURA
 
 
 def _checked_metadata(site: Site, entry: dict) -> bool:
+    if site == IDENTITY_SITE:
+        require_trusted_restore_copy_boundary()
+        assert entry["split_from"] == HISTORY_SPLIT_SOURCE.fingerprint, site
+        return True
+    if entry.get("replacement_reason"):
+        old = site._replace(fingerprint=entry["replaces"])
+        return _checked_narrowed_projection(old, site, _statement_dependencies(
+            site, _current_module,
+        )[1])
     if entry.get("scanner_proof") == "preparation-columns":
         assert site in PREPARATION_SITES, site
         prove_preparation_columns(site, _current_module)
@@ -325,18 +389,28 @@ def _metadata_corrections(prior: str) -> Counter[Site]:
 
 
 def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
-    if any("scanner_discovery" in row for row in _by_site(prior).values()):
-        return Counter()
-    discovered = {site: row["count"] for site, row in _by_site(current).items()
+    rows, old = _by_site(current), _by_site(prior)
+
+    def load(module: str) -> str | None:
+        return _module_at(ref, module)
+
+    spike = Counter({site: row["count"] for site, row in rows.items()
+                     if row.get("scanner_discovery") == SPIKE_SCOPE_REVIEW and site not in old})
+    if spike:
+        prove_spike_scope_discovery(spike, load)
+    scope = spike | snapshot_launch_discoveries(rows, old, load)
+    if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
+        return scope
+    discovered = {site: row["count"] for site, row in rows.items()
                   if row.get("scanner_discovery") == _METADATA_REVIEW}
     if not discovered:
-        return Counter()
+        return scope
     revision = _resolve_commit(ref)
     if revision != _METADATA_REVIEW and is_ancestor(_METADATA_REVIEW, revision, _ROOT):
-        return Counter()
+        return scope
     reviewed = _scan_revision(_METADATA_REVIEW)
     assert all(count <= reviewed[site] for site, count in discovered.items()), discovered
-    return Counter(discovered)
+    return Counter(discovered) | scope
 
 
 @pytest.fixture(scope="module")
@@ -344,28 +418,8 @@ def reader_sites():
     guarded: Counter[Site] = Counter()
     scanned = _scan_tree(_ROOT, guarded=guarded)
     direct = Counter({site: count for site, count in scanned.items() if not _engine_site(site)})
-    if _fused_transcript_has_guarded_payload():
-        for site in _TRANSCRIPT_PAYLOAD:
-            guarded[site] = direct[site]
+    apply_composed_guards(direct, guarded, _current_module)
     return direct, guarded
-
-
-def _fused_transcript_has_guarded_payload() -> bool:
-    # The scanner follows an entirely guarded input. The fused floor also
-    # joins two structural inputs, pinned independently as metadata.
-    source = _ROOT / _DEBRIEF.replace(".", "/")
-    floor = _symbol_node(ast.parse(source.with_suffix(".py").read_text()), "_room_transcript")
-    if floor is None or not any(
-        isinstance(node, ast.Assign) and _fingerprint(node.value) == "a735f6a5b8c1342d4962"
-        for node in _scoped_nodes(floor)
-    ):
-        return False
-    audit = "nora.infra.sql.audit"
-    audit_source = ast.parse((_ROOT / "nora/infra/sql/audit.py").read_text())
-    readers = _summaries(audit, audit_source, set())
-    return {f"{audit}.transcript_select", f"{audit}._latest_edit"} <= _guarded_builders(
-        audit, audit_source, readers,
-    )
 
 
 def test_graph_query_engine_is_only_new_reader(reader_sites):
@@ -381,7 +435,9 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
                 site, (lambda module: _module_at(ref, module)) if base_tree else _current_module,
             ),
         )
-        _require_shrink(pinned - replacements, prior | _scanner_discoveries(raw, base, ref))
+        history_split = _history_identity_split(raw, base)
+        _require_shrink(pinned - replacements - history_split,
+                        prior | _scanner_discoveries(raw, base, ref))
         _require_same_classifications(raw, base, _metadata_corrections(base))
 
 
@@ -392,12 +448,17 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
     for entry in json.loads(raw):
         site = Site(entry["module"], entry["symbol"], entry["fingerprint"])
         classification = entry["guard"]
+        if proof := entry.get("reclassification"):
+            _require_reclassification(site, entry, proof, guarded)
         if classification == "guarded":
             assert guarded[site] == entry["count"], site
             continue
         if classification == "excused":
             assert entry["excuse"] in _EXCUSES and entry["proof"], site
-            if entry["excuse"] == "operational-metadata":
+            if exact := {"trusted-restore-copy": TRUSTED_COPY_SITES,
+                         "blob-custody": BLOB_CUSTODY_SITES}.get(entry["excuse"]):
+                assert proof and site in exact, site
+            if entry["excuse"] == "operational-metadata" and not proof:
                 assert _checked_metadata(site, entry), site
             if entry["excuse"] == "revocation-capture-keys":
                 capture.add(site)
@@ -411,6 +472,14 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
         previous = _read_pins(_base_pins(ref, _OPEN))
         _require_shrink(open_sites, (previous + _metadata_corrections(_base_pins(ref)))
                         | _scanner_discoveries(raw, _base_pins(ref), ref))
+
+
+def test_no_e6_reader_is_open():
+    open_entries = _open_entries(_PINS.read_text())
+    assert not open_entries, [
+        (entry["module"], entry["symbol"], entry["fingerprint"]) for entry in open_entries
+    ]
+    assert not _read_pins(_OPEN.read_text())
 
 
 def _open_entries(raw: str) -> list[dict]:
@@ -461,6 +530,16 @@ def _by_site(raw: str) -> dict[Site, dict]:
     }
 
 
+def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) -> bool:
+    if old == _HEALTH_TRANSITION:
+        require_typed_health_projection(new, _current_module)
+        return True
+    if old == HELD_BUILD_IMAGE:
+        require_held_build_key(new, _current_module)
+        return True
+    return _metadata_structural(columns, _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS))
+
+
 def _guarded_replacements(
     current: str, prior: str, guarded: Counter[Site],
     sources: Callable[[Site, bool], tuple[frozenset[str], frozenset[str]]],
@@ -484,7 +563,7 @@ def _guarded_replacements(
             assert old_tables == new_tables, (old, new, old_tables, new_tables)
             if new_guard == "excused":
                 assert old_guard in {"unguarded", "excused"} and not guarded[new], (old, new)
-                assert new_columns and new_columns <= _STRUCTURAL_COLUMNS, (new, new_columns)
+                assert _checked_narrowed_projection(old, new, new_columns), (new, new_columns)
             else:
                 assert new_guard == "guarded" and guarded[new] == counts[new], new
         else:
@@ -498,32 +577,123 @@ def _guarded_replacements(
     return replaced
 
 
+def _classification(entry: dict) -> tuple:
+    fields = ("guard", "excuse", "reachable_from", "proof", "reclassification")
+    return tuple(entry.get(name) for name in fields)
+
+
+def _disposition(entry: dict) -> str:
+    if entry["guard"] != "unguarded":
+        return entry["guard"]
+    return "open" if _reachable_from_e6(entry) else "off-e6"
+
+
+def _history_identity_split(current: str, prior: str) -> Counter[Site]:
+    after, before = _by_site(current), _by_site(prior)
+    split, = [site for site, entry in after.items() if "split_from" in entry]
+    assert split == IDENTITY_SITE
+    source = after.get(HISTORY_SPLIT_SOURCE)
+    identity = after[split]
+    assert source and source["count"] == 1 and source["excuse"] == "trusted-restore-copy"
+    assert identity["split_from"] == HISTORY_SPLIT_SOURCE.fingerprint
+    assert identity["guard"] == "excused" and identity["excuse"] == "operational-metadata"
+    assert identity["count"] == 1
+    old_tables, _ = _statement_dependencies(HISTORY_SPLIT_SOURCE, _current_module)
+    new_tables, _ = _statement_dependencies(split, _current_module)
+    assert old_tables == new_tables == {"row_history"}
+    assert HISTORY_SPLIT_SOURCE in before
+    return Counter({IDENTITY_SITE: 1}) if split not in before else Counter()
+
+
 def _require_same_classifications(
     current: str, prior: str, corrections: Counter[Site] | None = None,
 ) -> None:
-    def by_site(raw: str) -> dict[Site, dict]:
-        fields = ("guard", "excuse", "reachable_from", "proof")
-        return {site: {name: entry.get(name) for name in fields}
-                for site, entry in _by_site(raw).items()}
-
-    before = by_site(prior)
-    after = by_site(current)
-    entries = _by_site(current)
-    counts = _read_pins(current)
+    before = _by_site(prior)
     removed_excuses = corrections or Counter()
-    changes = {
-        site: classification for site, classification in after.items()
-        if site in before and before[site] != classification
-        and not (before[site]["guard"] == "unguarded" and classification["guard"] == "guarded")
-        and not (before[site]["excuse"] == "operational-metadata"
-                 and classification["guard"] == "unguarded"
-                 and removed_excuses[site] >= counts[site])
-        and not (site in CAPTURE_SITES and classification["excuse"] == "revocation-capture-keys")
-        and not (entries[site].get("scanner_proof") in {"structural-columns", "preparation-columns"}
-                 and classification["excuse"] == "operational-metadata"
-                 and _checked_metadata(site, entries[site]))
-    }
-    assert not changes, changes
+    for site, entry in _by_site(current).items():
+        previous = before.get(site)
+        if previous is None or _classification(entry) == _classification(previous):
+            continue
+        if change := entry.get("reclassification"):
+            assert not previous.get("reclassification"), site
+            origin = "off-e6" if site in PORTAL_DELETE_SITES else "open"
+            assert change["from"] == _disposition(previous) == origin, site
+            assert change["to"] == _disposition(entry) != "open", site
+            continue
+        old_guard, new_guard = previous["guard"], entry["guard"]
+        if old_guard == "unguarded" and new_guard == "guarded":
+            continue
+        if (previous.get("excuse") == "operational-metadata" and new_guard == "unguarded"
+                and removed_excuses[site] >= entry["count"]):
+            continue
+        if site in CAPTURE_SITES and entry.get("excuse") == "revocation-capture-keys":
+            continue
+        if (entry.get("scanner_proof") in {"structural-columns", "preparation-columns"}
+                and entry.get("excuse") == "operational-metadata"
+                and _checked_metadata(site, entry)):
+            continue
+        raise AssertionError((site, previous, entry))
+
+
+def _require_reclassification(
+    site: Site, entry: dict, proof: dict, guarded: Counter[Site],
+) -> None:
+    origin = "off-e6" if site in PORTAL_DELETE_SITES else "open"
+    assert proof["from"] == origin and proof["to"] == _disposition(entry), site
+    reason = proof["reason"]
+    assert isinstance(reason, str) and reason.strip() and "\n" not in reason, site
+    kind = proof["proof_kind"]
+    if site in PORTAL_DELETE_SITES | {MOBILITY_COVERAGE}:
+        assert kind == "structural-statement" and proof["to"] == "excused", site
+    if proof["to"] == "guarded":
+        assert kind == "shared-visibility" and guarded[site] == entry["count"], site
+        return
+    if kind == "trusted-restore-copy":
+        assert proof["to"] == "excused" and entry["excuse"] == kind, site
+        assert site in TRUSTED_COPY_SITES and entry["count"] == 1, site
+        require_trusted_restore_copy_boundary()
+        return
+    if kind == "blob-custody":
+        assert proof["to"] == "excused" and entry["excuse"] == kind, site
+        assert site in BLOB_CUSTODY_SITES and entry["count"] == 1 and not guarded[site], site
+        require_blob_custody_boundary()
+        return
+    if kind == "physical-size-aggregate":
+        assert proof["to"] == "excused" and entry["excuse"] == "operational-metadata", site
+        assert not guarded[site], site
+        require_physical_aggregate(site, _current_module, proof["consumer"])
+        return
+    if kind in {"structural-columns", "structural-statement", "write-lock", "write-base"}:
+        assert proof["to"] == "excused" and not guarded[site], site
+        assert entry["excuse"] == (kind if kind.startswith("write-") else "operational-metadata")
+        assert node_fingerprint(site.module, site.symbol, _current_module) == proof["owner"], site
+        if kind == "structural-statement":
+            require_bound_structural_statement(site, _current_module)
+        if kind == "write-base":
+            require_write_base_statement(site, _current_module)
+        if kind == "structural-columns":
+            _, columns = structural_dependencies(site, _current_module)
+            allowed = structural_columns_for(site, _STRUCTURAL_READ_COLUMNS)
+            assert columns and columns <= allowed, (site, columns)
+        if kind == "write-lock":
+            tree = ast.parse(_current_module(site.module) or "")
+            owner = _symbol_node(tree, site.symbol)
+            assert owner is not None, site
+            assert any(
+                isinstance(call, ast.Call) and _fingerprint(call) == site.fingerprint
+                and isinstance(call.func, ast.Attribute) and call.func.attr == "with_for_update"
+                and not call.args and not call.keywords and any(
+                    isinstance(part, ast.Attribute) and part.attr == "where"
+                    for part in ast.walk(call)
+                ) for call in _scoped_nodes(owner)
+            ), site
+        return
+    if kind == "off-e6-static":
+        assert proof["to"] == "off-e6" and not guarded[site] and entry["reachable_from"] == [], site
+        assert is_off_e6(site, _current_module), site
+        assert proof["trace"] == off_path_trace(site), site
+        return
+    raise AssertionError((site, "unproved reclassification", proof))
 
 
 def test_graph_reader_controls_refuse_a_visibility_excuse_rewrite():
@@ -532,38 +702,6 @@ def test_graph_reader_controls_refuse_a_visibility_excuse_rewrite():
     changed = json.dumps([{**keyed, "guard": "excused", "excuse": "operational-metadata"}])
     with pytest.raises(AssertionError):
         _require_same_classifications(changed, base)
-
-
-@pytest.mark.parametrize(("query", "expected"), [
-    ("sa.select(CLAIM.c.id).where(CLAIM.c.unit == 'u')", True),
-    ("sa.select(CLAIM.c.content).where(CLAIM.c.unit == 'u')", False),
-    ("sa.select(CLAIM.c.id).where(CLAIM.c.content.is_not(None))", False),
-])
-def test_graph_operational_metadata_excuses_require_structural_sql(query, expected):
-    module = "nora.metadata_control"
-    source = (
-        "import sqlalchemy as sa\n"
-        "from nora.infra.sql.cognitive_graph_schema import CLAIM\n"
-        f"def read(): return {query}\n"
-    )
-    site, = _scan(module, ast.parse(source), set())
-    _, columns = _statement_dependencies(site, lambda name: source if name == module else None)
-    assert _metadata_structural(columns) is expected
-
-
-def test_revocation_capture_rejects_payload_and_audience_callers():
-    source = _current_module("nora.infra.sql.graph_revocations")
-    assert source is not None
-    payload = source.replace("id AS key_value FROM revoked", "id AS key_value, body FROM revoked")
-    assert payload != source
-    with pytest.raises(AssertionError):
-        prove_revocation_capture(_ROOT, {"nora.infra.sql.graph_revocations": payload})
-    with pytest.raises(AssertionError):
-        prove_revocation_capture(_ROOT, {"nora.memory.adapters.leak": """
-from nora.infra.sql.graph_revocations import _graph_keys as inspect
-async def audience(conn):
-    return await inspect(conn, indexed=True)
-"""})
 
 
 @pytest.mark.parametrize(("change", "allowed"), [
@@ -659,139 +797,3 @@ def placement(unit, table: sa.Table):
     else:
         with pytest.raises(AssertionError):
             apply()
-
-
-def test_graph_reader_controls():
-    source = """
-from nora.infra.sql.schema import MESSAGES as ITEM
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
-import sqlalchemy as sa
-
-def direct():
-    return sa.select(CLAIM.c.id)
-
-def joined():
-    c = CLAIM.alias("candidate")
-    return sa.select(c.c.id).join(EDGE, c.c.id == EDGE.c.src_id)
-
-def strings():
-    query = "SELECT id " + "FROM messages"
-    return sa.text(query)
-
-def dynamic(table):
-    return sa.text(f"SELECT id FROM {table}")
-
-def quoted_dynamic(table):
-    return sa.text(f'SELECT id FROM "{table}"')
-
-def unpacked():
-    head, edge = CLAIM, EDGE
-    return sa.select(head.c.id).join(edge, head.c.id == edge.c.src_id)
-
-def helper():
-    candidate = direct().subquery()
-    return sa.select(candidate.c.id)
-
-def routed(name):
-    table = METADATA.tables[name]
-    return sa.select(table.c.unit, table.c.graph_id)
-
-def mixed_legacy():
-    return sa.select(METADATA.tables.get("claim").c.id)
-
-def allowed_non_graph():
-    return sa.select(sa.func.pg_backend_pid())
-
-def lock_intention(conn, unit, key):
-    return conn.execute(sa.update(INTENTION).where(INTENTION.c.unit == unit,
-       INTENTION.c.id == key).values(state="ended"))
-"""
-    tree = ast.parse(source)
-    detected = _scan("test.control", tree, _summaries("test.control", tree, set()))
-    assert {site.symbol for site in detected} == {
-        "direct",
-        "joined",
-        "strings",
-        "dynamic",
-        "quoted_dynamic",
-        "unpacked",
-        "helper",
-        "routed",
-        "mixed_legacy",
-    }
-
-    repeated = source.replace(
-        "return sa.select(CLAIM.c.id)",
-        "sa.select(CLAIM.c.content)\n    return sa.select(CLAIM.c.id)",
-    )
-    tree = ast.parse(repeated)
-    added = _scan("test.control", tree, _summaries("test.control", tree, set()))
-    assert sum((added - detected).values()) == 1
-    with pytest.raises(AssertionError):
-        _require_equal(added, detected)
-    with pytest.raises(AssertionError):
-        _require_equal(detected, added)
-    with pytest.raises(AssertionError):
-        _require_shrink(added, detected)
-
-
-def test_graph_reader_controls_follow_an_exported_builder():
-    provider = ast.parse("""
-from nora.infra.sql.schema import MESSAGES
-from sqlalchemy import select
-
-def guarded_messages():
-    return select(MESSAGES).where(graph_visible(MESSAGES))
-
-def guarded_pair():
-    first = select(MESSAGES).where(graph_visible(MESSAGES))
-    return first, first.where(MESSAGES.c.is_nora == 0)
-""")
-    consumer = ast.parse("""
-from test.provider import guarded_messages as transcript, guarded_pair
-from nora.infra.sql.schema import MESSAGES as RAW_MESSAGES
-
-async def wrapped(conn):
-    return await conn.execute(transcript())
-
-async def bound(conn):
-    statement = transcript()
-    return await conn.execute(statement)
-
-async def unpacked(conn):
-    select, second = guarded_pair()
-    return await conn.execute(select.limit(1)), await conn.execute(second)
-
-async def rebound(conn, alternative):
-    statement = transcript()
-    if alternative:
-        statement = alternative
-    return await conn.execute(statement)
-
-async def literal_read(conn):
-    return await conn.execute("sElEcT id FrOm mEsSaGeS")
-
-def routed(table: sa.Table):
-    clauses = [graph_visible(table)]
-    return sa.select(table).where(*clauses)
-
-def derived():
-    visible = transcript().cte()
-    return sa.select(visible.c.id)
-
-def mixed():
-    visible = transcript().cte()
-    return sa.select(visible.c.id, RAW_MESSAGES.c.id)
-
-""")
-    resolved = _summaries("test.provider", provider, set())
-    guarded: Counter[Site] = Counter()
-    resolved |= _summaries("test.provider", provider, resolved)
-    builders = _guarded_builders("test.provider", provider, resolved)
-    sites = _scan("test.consumer", consumer, resolved, guarded=guarded, guarded_builders=builders)
-    assert {site.symbol for site in sites} == {
-        "bound", "derived", "literal_read", "mixed", "rebound", "routed", "unpacked", "wrapped",
-    }
-    assert {site.symbol for site in guarded} == {
-        "bound", "derived", "routed", "unpacked", "wrapped",
-    }

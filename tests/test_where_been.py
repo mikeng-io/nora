@@ -211,7 +211,7 @@ class _FakeFixes:
 
 def _where_been(
     persons, mobility, *, members, fail=False, location_trusted=False,
-    now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None,
+    now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
 ):
     """The built `where_been` closure, through `build_tool_specs` — the same
     wiring the tag path uses (registry -> specs -> call), with the registry's
@@ -221,7 +221,7 @@ def _where_been(
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
-        transit_source=None,
+        transit_source=None, supplied_unit=supplied_unit,
         presence_circles=(_circle(persons, with_pat=with_pat),),
         location_trusted=location_trusted,
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
@@ -911,22 +911,20 @@ async def test_the_day_names_a_saved_place_by_its_name_and_an_unsaved_one_near_i
 
 
 async def test_no_rollup_build_yet_is_unavailable_not_nothing_found(persons, clean_pg_url):
-    """A fresh database has no current Rollup build until the analytics
-    process's first rebuild switches one in: `where_been` then answers
-    `unavailable`, never an empty `nothing_found` («no places») about data
-    nobody derived (R-27). The real SQL store, on a real fresh database; the
-    same store with a build is the positive control."""
+    """A fresh SQL store without a build is unavailable (R-27).
+    A current empty build is the positive control for `nothing_found`."""
     from nora.infra.sql import create_sql_engine
     from nora.infra.sql.mobility import SqlMobilityStore
 
     engine = create_sql_engine(clean_pg_url)
     try:
         mobility = SqlMobilityStore(engine)
+        where_been = _where_been(persons, mobility, members=(MILES,), supplied_unit="generated")
         for what in ("places", "rhythm", "routes"):
-            out = await _where_been(persons, mobility, members=(MILES,))(what, name="Miles")
+            out = await where_been(what, name="Miles")
             assert out["status"] == "unavailable", what
         await mobility._seed_build_for_test(current=True)
-        out = await _where_been(persons, mobility, members=(MILES,))("places", name="Miles")
+        out = await where_been("places", name="Miles")
         assert out["status"] == "nothing_found"
     finally:
         await engine.dispose()

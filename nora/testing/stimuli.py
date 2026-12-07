@@ -12,17 +12,18 @@ has, not a copy of it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Literal
 
 from nora.domain.ports import (
     CARRY_STATES,
+    HealthTransition,
     NewCarry,
     NewWakeOutcome,
     RecordedOutcome,
 )
-from nora.domain.ports import HealthRow as DomainHealthRow
 from nora.domain.stimuli import (
     NO_CAUSE,
     OUTCOME_CAUSES,
@@ -359,15 +360,23 @@ class InMemorySourceHealthLog:
 
     async def transitions(
         self, *, source: str, since_ms: int,
-    ) -> tuple[DomainHealthRow, ...] | None:
+    ) -> tuple[HealthTransition, ...] | None:
         if self.fail:
             return None
-        return tuple(
-            DomainHealthRow(source=r.source, scope=r.scope, event=r.event,
-                            outcome=r.outcome, at_ms=r.at_ms, detail=r.detail)
-            for r in sorted(self.rows, key=lambda r: r.at_ms)
-            if r.source == source and r.event == "transition" and r.at_ms >= since_ms
-        )
+        rows = []
+        markers: dict[str, Literal["session", "clean_probe"]] = {
+            "session": "session", "clean_probe": "clean_probe",
+        }
+        for row in sorted(self.rows, key=lambda row: row.at_ms):
+            if row.source != source or row.event != "transition" or row.at_ms < since_ms:
+                continue
+            marker = markers.get(row.detail)
+            backoff = (re.search(r"(?:^| )([0-9]+)s\Z", row.detail)
+                       if row.outcome == "backed_off" else None)
+            rows.append(HealthTransition(
+                row.scope, row.outcome, row.at_ms, marker, int(backoff[1]) if backoff else None,
+            ))
+        return tuple(rows)
 
     def outcomes(self, source: str) -> list[str]:
         return [r.outcome for r in self.rows if r.source == source]

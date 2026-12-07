@@ -52,11 +52,8 @@ async def _journal(conn: AsyncConnection, row: Any) -> Envelope | None:
 
 
 def _require_visible(row: Any, overlay: RestoreRevocations) -> None:
-    if row["hidden_at"] is not None or any(
-        (not unit or row["unit"] is None or unit == row["unit"]) and (
-            (kind == "messages" and key == str(row["id"]))
-            or (kind == "graph" and key == row["graph_id"])
-        ) for unit, kind, key in overlay.keys
+    if row["hidden_at"] is not None or overlay.revokes_native(
+        "messages", str(row["id"]), unit=row["unit"], graph_id=row["graph_id"],
     ):
         raise EvidenceError("replay message or quote is revoked")
 
@@ -122,8 +119,8 @@ async def read_replay(
                        else await _stored_message(conn, row, overlay))
             if original and message.quote is not None:
                 await _quote_author(conn, row, message.quote.quoted_ts, overlay)
-            denied_media = {key for _, kind, key in overlay.keys if kind == "media_objects"}
-            if denied_media.intersection(a.get("sha256") for a in attachments):
+            if any(overlay.revokes_native("media_objects", a.get("sha256"), unit=row["unit"])
+                   for a in attachments):
                 raise EvidenceError("replay attachment is revoked")
             source = row["platform"], row["conversation_id"], row["sender_id"], row["ts"]
             if (message.platform, message.conversation_id, message.sender_id, message.timestamp

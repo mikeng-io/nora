@@ -46,19 +46,17 @@ def build_needs_rebuild(build: Any) -> sa.ColumnElement[bool]:
     return sa.func.nora_aggregate_unavailable("", "rollup_build", native)
 
 
-def held_mobility_windows(
+def held_mobility_overlap(
     scope: Callable[[sa.Table], sa.ColumnElement[bool]],
     subject: str, arm: str, start: int, end: int,
-) -> sa.Select[tuple[int, int]]:
+) -> sa.Select[tuple[bool]]:
     statements = []
     for table, start_key, end_key in _MOBILITY_WINDOWS[arm]:
         lo, hi = table.c[start_key], table.c[end_key]
-        statements.append(sa.select(lo.label("lo"), hi.label("hi")).where(
+        statements.append(sa.exists().where(
             scope(table), table.c.subject_id == subject, lo < end, hi >= start,
-            aggregate_unavailable(table),
         ))
-    windows = sa.union(*statements).subquery()
-    return sa.select(windows.c.lo, windows.c.hi).order_by(windows.c.lo, windows.c.hi).limit(40)
+    return sa.select(sa.or_(*statements))
 
 
 async def lock_aggregate_inputs(conn: AsyncConnection) -> None:

@@ -68,7 +68,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evals.backbone import _close, _prefill_capture
 from evals.subject_config import CutoverError, cutover_restored_files
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql import create_readonly_sql_engine
+from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.snapshot_at import materialise
 from nora.subject import SubjectSpec, obtain, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
@@ -173,15 +175,15 @@ async def _main(args: argparse.Namespace) -> int:
             ) as (url, report):
                 print(f"restored {sum(report.copied.values())} rows "
                       f"as of {at.isoformat()}")
-                from nora.infra.sql import create_sql_engine
                 eng = create_sql_engine(url)
                 try:
                     async with eng.connect() as conn:
-                        row = (await conn.execute(sa.text(
-                            "SELECT platform, conversation_id, conversation_type, "
-                            "sender_id, sender_name, ts, body FROM messages "
-                            "WHERE id = :i"
-                        ), {"i": args.message_id})).one_or_none()
+                        message = MESSAGES.c
+                        row = (await conn.execute(sa.select(
+                            message.platform, message.conversation_id, message.conversation_type,
+                            message.sender_id, message.sender_name, message.ts, message.body,
+                        ).where(message.id == args.message_id,
+                                visible_message_parent()))).one_or_none()
                 finally:
                     await eng.dispose()
                 if row is None:

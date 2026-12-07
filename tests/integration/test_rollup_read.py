@@ -145,6 +145,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
         metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
         clock=lambda: now,
         mobility=SqlMobilityStore(engine) if name == "where_been" else None,
+        supplied_unit="friends" if name == "where_been" else None,
         presence_circles=(circle,) if name == "where_been" else (),
         location_trusted=True,
         rollup=SqlRollupRead(engine) if rollup else None,

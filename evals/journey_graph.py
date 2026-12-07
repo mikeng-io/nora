@@ -392,20 +392,28 @@ class JourneyGraph:
         row = _unique(await _rows(conn, """
             SELECT intention.state, intention.ending, edge.dst_id AS witness,
                    replacement.state AS replacement_state,
-                   replacement.trigger IS DISTINCT FROM intention.trigger AS trigger_changed
+                   CASE WHEN :compare_trigger
+                         AND NOT nora_graph_revoked(intention.unit, intention.id)
+                         AND NOT nora_graph_revoked(replacement.unit, replacement.id)
+                        THEN replacement.trigger IS DISTINCT FROM intention.trigger
+                   END AS trigger_changed
             FROM intention LEFT JOIN edge
               ON edge.unit = intention.unit AND edge.src_id = intention.id
               AND edge.type = 'closed_by' AND edge.state = 'live'
             LEFT JOIN intention AS replacement ON replacement.unit = intention.unit
               AND replacement.replaces = intention.id
             WHERE intention.unit = :unit AND intention.id = :id
-            """, unit=self.unit, id=intention_id), "intention state")
+            """, unit=self.unit, id=intention_id,
+            compare_trigger=spec["state"] == "rescheduled"), "intention state")
         if row is None:
             return False
         state = spec["state"]
         if state == "rescheduled":
-            return (row["state"] == "superseded" and row["replacement_state"] == "open"
-                    and row["trigger_changed"] is True)
+            if row["state"] != "superseded" or row["replacement_state"] != "open":
+                return False
+            if row["trigger_changed"] is None:
+                raise EvidenceError("reschedule evidence is unavailable")
+            return row["trigger_changed"] is True
         ending = spec.get("ending")
         ending_matches = (row["witness"] is not None if ending == "closed_by"
                           else ending is None or row["ending"] == ending)

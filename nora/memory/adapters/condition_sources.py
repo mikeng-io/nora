@@ -83,11 +83,14 @@ class ConditionSources:
             return {(row["platform"], "")}
         if table.name.startswith("presence_"):
             circle = row.get("circle_id")
-            if circle is None and "place_id" in row:
-                p = PRESENCE_DERIVED_PLACES.c
-                circle = await self._conn.scalar(sa.select(p.circle_id).where(
-                    p.unit == row["unit"], p.id == row["place_id"],
+            if circle is None and (place_id := row.get("place_id")) is not None:
+                place = PRESENCE_DERIVED_PLACES
+                circle = await self._conn.scalar(sa.select(place.c.circle_id).where(
+                    place.c.unit == row["unit"], place.c.id == place_id,
+                    place.c.state == "live", place.c.build_id == row["build_id"],
+                    graph_visible(place), ~aggregate_unavailable(place),
                 ))
+                return {("presence", circle)} if circle else set()
             if circle:
                 return {("presence", circle)}
             subject = row.get("subject_id")
@@ -109,6 +112,7 @@ class ConditionSources:
                 s = SOCIAL_ITEM.c
                 networks = set(await self._conn.scalars(sa.select(s.network).where(
                     s.unit == row["unit"], s.person == entry.subject, s.state == "live",
+                    graph_visible(SOCIAL_ITEM),
                 ).distinct()))
                 if not networks:
                     return set()
