@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
+from nora.analytics.rollup import MobilityRollup
 from nora.config import AnalyticsConfig
 from nora.domain.mobility import hour_of_week_bins
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
@@ -40,6 +41,7 @@ from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.journey import envelope
 from nora.subject.obtain import default_policy
 from nora.subject.sandbox import sandbox_database
+from nora.subject.sandbox_mobility import MobilityRewind
 from nora.subject.sandbox_registration import RegisteredTemplates, _registration_inputs
 from nora.subject.sandbox_trial import trim_trial, verify_trial_cut
 from tests.integration.subject.eval_runner_support import evidence_run
@@ -419,10 +421,10 @@ async def test_rewind_recomputes_occupancy_from_held_stays(registered_trial):
             for offset in (0, 120_000, 240_000, week)
         ])
 
-    deleted: dict[str, int] = {}
+    mobility = MobilityRewind()
     await trim_trial(url, BEFORE_MS, T2 + timedelta(days=7),
-                     analytics=AnalyticsConfig(cluster_min_samples=1), mobility_deleted=deleted)
-    assert deleted == {"presence_occupancy": 1}
+                     analytics=AnalyticsConfig(cluster_min_samples=1), mobility=mobility)
+    assert mobility.deleted == {"presence_occupancy": 1}
     async with trial.connect() as conn:
         bins = PRESENCE_OCCUPANCY.c
         assert dict((await conn.execute(sa.select(
@@ -441,6 +443,80 @@ async def test_rewind_recomputes_occupancy_from_held_stays(registered_trial):
         assert (await conn.execute(sa.select(routes.sample_count, routes.last_seen_ts))).one() == (
             3, start + 240_000,
         )
+
+
+async def test_chained_rewind_rebuilds_only_subjects_with_changed_sources(
+    registered_trial, tmp_path, monkeypatch,
+):
+    source_url, root_engine, _, _ = registered_trial
+    root = make_url(source_url).database
+    assert root is not None
+    affected, untouched = "generated-changed", "generated-untouched"
+    start, end = BEFORE_MS - 60_000, BEFORE_MS - 1_000
+    async with root_engine.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="", status="current", created_at=T1,
+        ).returning(ROLLUP_BUILD.c.id))
+        for subject in (affected, untouched):
+            place = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+                subject_id=subject, circle_id="generated-circle", build_id=build,
+                build_lineage={}, lat=0, lng=0, radius_m=5, source_kind="unlabeled",
+                place_confidence=0, first_seen_ts=start, last_seen_ts=end, recorded_at=T1,
+            ).returning(PRESENCE_DERIVED_PLACES.c.id))
+            windows = [(start, end, T1)]
+            if subject == affected:
+                windows.append((BEFORE_MS + 1, BEFORE_MS + 5, LATER))
+            await conn.execute(sa.insert(PRESENCE_STAYS), [
+                {"subject_id": subject, "person_id": subject, "circle_id": "generated-circle",
+                 "build_id": build, "build_lineage": {}, "place_id": place,
+                 "started_ts": lo, "ended_ts": hi, "recorded_at": at,
+                 "lat": 0, "lng": 0, "radius_m": 5, "fix_count": 3}
+                for lo, hi, at in windows
+            ])
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            ROW_HISTORY.c.table_name == "presence_derived_places",
+            ROW_HISTORY.c.image["subject_id"].as_string() == untouched,
+        ).values(recorded_at=LATER))
+
+    touched = []
+    reconcile = MobilityRollup._reconcile_places
+
+    async def record(self, **kwargs):
+        touched.append(kwargs["subject_id"])
+        return await reconcile(self, **kwargs)
+
+    monkeypatch.setattr(MobilityRollup, "_reconcile_places", record)
+    with evidence_run(tmp_path) as evidence:
+        async with AsyncExitStack() as stack:
+            templates = RegisteredTemplates(stack)
+            analytics = AnalyticsConfig(cluster_min_samples=1)
+            await templates.rewind_moments(source_url, root, (T2,), analytics=analytics)
+            assert touched == []
+            await templates.rewind_moments(source_url, root, (T2, T1), analytics=analytics)
+    assert touched == [affected]
+    cuts = [event for event in read_events(evidence.path) if event["kind"] == "moment.rewound"]
+    assert [event["mobility_subjects"] for event in cuts] == [0, 1]
+    assert cuts[0]["mobility_seconds"] == 0
+    assert cuts[1]["mobility_seconds"] > 0
+
+
+async def test_rewind_gate_refuses_future_mobility_without_changed_inputs(registered_trial):
+    url, trial, _, _ = registered_trial
+    async with trial.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="", status="current", created_at=T1,
+        ).returning(ROLLUP_BUILD.c.id))
+        await conn.execute(sa.insert(PRESENCE_DERIVED_PLACES).values(
+            subject_id="generated-untouched", circle_id="generated-circle", build_id=build,
+            build_lineage={}, lat=0, lng=0, radius_m=5, source_kind="unlabeled",
+            place_confidence=0, first_seen_ts=BEFORE_MS - 1000, last_seen_ts=BEFORE_MS + 1,
+            recorded_at=T1,
+        ))
+    mobility = MobilityRewind()
+    with pytest.raises(EvidenceError, match=r"unreverted updates \(presence_derived_places=1\)"):
+        await trim_trial(url, BEFORE_MS, T2, mobility=mobility)
+    assert mobility.subjects == 0
+    assert mobility.deleted == {}
 
 
 @pytest.mark.parametrize("has_history", [True, False], ids=["restored", "refused"])

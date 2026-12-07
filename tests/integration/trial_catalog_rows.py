@@ -24,7 +24,6 @@ _VALUES: dict[str, dict[str, object]] = {
     "cognition_wake": {"mode": "live"},
     "computer_sessions": {"actor": "operator", "status": "open"},
     "notebook_entry": {"kind": "topic"},
-    "presence_occupancy": {"hour_of_week": 1},
     "self_tension": {"source": "lesson"},
     "standing_thread": {"status": "open"},
     "standing_thread_revision": {"status": "open"},
@@ -65,12 +64,16 @@ OMITTED = {
     "fetched_pages": "live page requires a coherent captured payload",
     "platform_object_state": "live head requires its observation payload",
     "platform_observation": "live observation requires a typed event payload",
-    "presence_corridors": "live corridor requires a path and endpoints",
-    "presence_derived_places": "live place requires a cluster payload",
     "presence_places": "live placement requires coordinates and labels",
     "presence_stays": "live stay requires a consistent observed interval",
     "presence_trips": "live trip requires a consistent observed route",
     "social_item": "media variant requires matching expiry and media fields",
+    # Mobility outputs need correlated source changes to schedule derivation.
+    # test_rewind_recomputes_occupancy_from_held_stays exercises all four.
+    "presence_corridors": "requires a held and a removed trip in the same lane",
+    "presence_derived_places": "requires a held and a removed stay in the same lane",
+    "presence_occupancy": "requires stays linked to a derived place",
+    "presence_place_rhythm": "requires stays linked to a derived place",
 }
 
 

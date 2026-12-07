@@ -7034,101 +7034,46 @@
   {
     "module": "nora.subject.sandbox_mobility",
     "symbol": "affected_scopes",
-    "fingerprint": "216bcfab617aa9176875",
+    "fingerprint": "781a6a4b6af486cf6b0f",
     "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
+    "owner": "7b86486566db030d61a7",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
+    "proof": "Runs only inside a disposable trial rewind. Input images stay inside the transaction and evidence records counts and timings."
   },
   {
     "module": "nora.subject.sandbox_mobility",
     "symbol": "affected_scopes",
-    "fingerprint": "29d0f8a25cf7f89aaa19",
+    "fingerprint": "bc3d5077af49161be2b4",
     "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
+    "owner": "7b86486566db030d61a7",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
+    "proof": "Runs only inside a disposable trial rewind. Input images stay inside the transaction and evidence records counts and timings."
   },
   {
     "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "39dc22f4439d79d09694",
+    "symbol": "capture_inputs",
+    "fingerprint": "3226333b3debc94e3a3d",
     "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
+    "owner": "0319a70352731daedb2e",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
+    "proof": "Runs only inside a disposable trial rewind. Input images stay inside the transaction and evidence records counts and timings."
   },
   {
     "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "4a3c5db7f0557495adca",
+    "symbol": "capture_inputs",
+    "fingerprint": "94039a2550b16f224b56",
     "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
+    "owner": "0319a70352731daedb2e",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
-  },
-  {
-    "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "78e32bef020d63b53b47",
-    "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
-  },
-  {
-    "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "a37020eebbf9db136c36",
-    "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
-  },
-  {
-    "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "ae53cab46eaf0bdbd4df",
-    "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
-  },
-  {
-    "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "b5619bf13b360d1a3d31",
-    "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
-  },
-  {
-    "module": "nora.subject.sandbox_mobility",
-    "symbol": "affected_scopes",
-    "fingerprint": "d59631a4ae30b992d7ac",
-    "count": 1,
-    "owner": "5e2737aa418dbbfc8a5d",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs only inside a disposable trial rewind. The affected scopes and held rows stay inside the transaction and evidence records deletion counts."
+    "proof": "Runs only inside a disposable trial rewind. Input images stay inside the transaction and evidence records counts and timings."
   },
   {
     "module": "nora.subject.sandbox_trial",

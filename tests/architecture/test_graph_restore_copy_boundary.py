@@ -29,6 +29,7 @@ _INDEXES = "nora.subject.trial_time_gate.prepare_rewind_indexes"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 _FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
 _DELETE_ACTIONS = "nora.subject.trial_foreign_keys.apply_delete_actions"
+_MOBILITY_CAPTURE = "nora.subject.sandbox_mobility.capture_inputs"
 _MOBILITY_SCOPES = "nora.subject.sandbox_mobility.affected_scopes"
 _MOBILITY_REBUILD = "nora.subject.sandbox_mobility.rebuild_derived"
 _STAGED_KEY_PROBE = Site(
@@ -58,6 +59,7 @@ _REFERENCES = Counter({
     (_CUT_GATE, _GATE): 1,
     (_FK_GATE, _GATE): 1,
     (_DELETE_ACTIONS, "nora.subject.sandbox_trial._trim"): 1,
+    (_MOBILITY_CAPTURE, "nora.subject.sandbox_trial._trim"): 1,
     (_MOBILITY_SCOPES, "nora.subject.sandbox_trial._trim"): 1,
     (_MOBILITY_REBUILD, "nora.subject.sandbox_trial._trim"): 1,
     (_SEED, "nora.app.cli.cmd_snapshot"): 1,
@@ -68,11 +70,11 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "f8c5f73f872a8b0dd94e",
+    _TRIM: "2732648747f183f0d446",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
-    _REWIND: "0d357bc2f999a9893ac9",
-    "nora.subject.sandbox_trial._trim": "6d6c9bd8d0d23a4759d8",
+    _REWIND: "aa6abaa7b315a6a47fe3",
+    "nora.subject.sandbox_trial._trim": "e883920684bd8ce841a2",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "46d17134f6eef3b3f442",
     "evals.runner.Runner._restore": "8e5264359224a77a517d",
