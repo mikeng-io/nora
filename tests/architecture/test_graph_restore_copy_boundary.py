@@ -23,6 +23,7 @@ _IDENTITIES = f"{_HISTORY}.message_ids_as_of"
 _COPY_HISTORY = f"{_COPY}._copy_history"
 _TRIM = "nora.subject.sandbox_trial.trim_trial"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
+_REFUSAL_GUARDS = "nora.subject.trial_refusal_triggers.trial_refusal_triggers"
 
 TRUSTED_COPY_SITES = frozenset({
     Site(_HISTORY, "as_of", "e868e59758541bc1a232"),
@@ -42,6 +43,7 @@ _REFERENCES = Counter({
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
     (_TRIM, "evals.runner.Runner._restore"): 1,
     (_CUT_GATE, _TRIM): 1,
+    (_REFUSAL_GUARDS, _TRIM): 1,
     (_SEED, "nora.app.cli.cmd_snapshot"): 1,
     (_SEED, "nora.subject.sandbox_restore.sandbox_as_of"): 1,
 })
@@ -155,7 +157,10 @@ def require_trusted_restore_copy_boundary() -> None:
 
 
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
-    assert site.module in {"nora.subject.sandbox_trial", "nora.subject.trial_time_gate"}, site
+    assert site.module in {
+        "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
+        "nora.subject.trial_refusal_triggers",
+    }, site
     assert entry["guard"] == "excused" and entry["count"] == 1, site
     owners = {sym: _fingerprint(node) for node, sym in _symbols(ast.parse(load(site.module) or ""))}
     assert owners.get(site.symbol) == entry["owner"], site

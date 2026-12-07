@@ -7085,5 +7085,27 @@
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
     "proof": "Runs against the disposable eval clone before composition. SQL writes remain inside that clone and the time gate exposes only counts."
+  },
+  {
+    "module": "nora.subject.trial_refusal_triggers",
+    "symbol": "trial_refusal_triggers",
+    "fingerprint": "555abf74932f2e3ccdb2",
+    "count": 1,
+    "owner": "32c33e27f60211199c5e",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Transactional trigger-mode DDL on the disposable trial clone returns no row data."
+  },
+  {
+    "module": "nora.subject.trial_refusal_triggers",
+    "symbol": "trial_refusal_triggers",
+    "fingerprint": "9c5b283b12ad171049a5",
+    "count": 1,
+    "owner": "32c33e27f60211199c5e",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Transactional trigger-mode DDL on the disposable trial clone returns no row data."
   }
 ]
