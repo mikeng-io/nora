@@ -8,11 +8,15 @@ from sqlalchemy.engine import make_url
 
 from evals.case import Anchor, Replay
 from evals.replay_stimulus import read_replay
+from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.graph_revocations import capture_restore_revocations
+from nora.infra.sql.schema import BRIDGE_EVENT, MESSAGES
 from nora.subject.eval_evidence import EvidenceError
+from nora.subject.journey import Envelope, message_to_dict
 from nora.subject.sandbox import sandbox_database
+from tests.integration.eval_clone_support import seed_legacy_hidden_message
 from tests.integration.subject.eval_runner_support import CUT_MS, ROOM
 from tests.integration.subject.test_eval_index_restore import UNIT, _deferred_forget
 
@@ -51,3 +55,49 @@ async def test_replay_reads_current_authority_before_releasing_input(pg_url, ref
             await _deferred_forget(pg_url, refuse)
         with pytest.raises(EvidenceError, match=r"revoked|unavailable"):
             await read_replay(clone, anchor, replay, revocation_authority_url=authority)
+
+
+async def test_replay_refuses_an_empty_unit_legacy_attachment_key(pg_url, empty_pg_url):
+    digest = "b" * 64
+    ts = CUT_MS + 1
+    message = NormalizedMessage(
+        *ROOM, "group", "generated", "Generated", ts, "fixture attachment", {},
+    )
+    envelope = Envelope(
+        platform=ROOM[0], account_key="generated", kind="message", source_key="generated-source",
+        event_id="generated-event", conversation_id=ROOM[1], conversation_type="group",
+        sender_id=message.sender_id, sender_name=message.sender_name, sent_ms=ts,
+        received_ms=ts, queued_ms=ts, time_quality="upstream",
+        message=message_to_dict(message), attachments=({"sha256": digest},),
+    )
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(REGISTRY).values(
+                unit=UNIT, id="replay", kind="item", table_name="messages",
+            ))
+            await conn.execute(sa.insert(MESSAGES).values(
+                id=2, unit=UNIT, graph_id="replay", platform=ROOM[0],
+                conversation_id=ROOM[1], conversation_type="group", sender_id=message.sender_id,
+                sender_name=message.sender_name, body=message.body, ts=ts,
+            ))
+            await conn.execute(sa.insert(BRIDGE_EVENT).values(
+                id=envelope.event_id, platform=envelope.platform, account_key=envelope.account_key,
+                source_key=envelope.source_key, source_digest="generated-digest",
+                kind="message", stream="generated-stream", stream_id="1-0", state="done",
+                conversation_id=ROOM[1], conversation_type="group", sender_id=message.sender_id,
+                received_ms=ts, queued_ms=ts, time_quality="upstream",
+                payload={"envelope": envelope.to_fields()},
+            ))
+    finally:
+        await engine.dispose()
+
+    anchor, replay = Anchor(*ROOM, CUT_MS), Replay(2)
+    before = await read_replay(pg_url, anchor, replay, revocation_authority_url=pg_url)
+    assert before.attachments == ({"sha256": digest},)
+    await seed_legacy_hidden_message(empty_pg_url, 1, attachment=digest)
+    overlay = await capture_restore_revocations(empty_pg_url)
+    assert ("", "media_objects", digest) in overlay.keys
+    assert not overlay.revokes_native("messages", "2", unit=UNIT)
+    with pytest.raises(EvidenceError, match="replay attachment is revoked"):
+        await read_replay(pg_url, anchor, replay, revocation_authority_url=empty_pg_url)

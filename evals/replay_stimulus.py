@@ -119,9 +119,8 @@ async def read_replay(
                        else await _stored_message(conn, row, overlay))
             if original and message.quote is not None:
                 await _quote_author(conn, row, message.quote.quoted_ts, overlay)
-            denied_media = {key for unit, kind, key in overlay.keys if kind == "media_objects"
-                            and (row["unit"] is None or unit == row["unit"])}
-            if denied_media.intersection(a.get("sha256") for a in attachments):
+            if any(overlay.revokes_native("media_objects", a.get("sha256"), unit=row["unit"])
+                   for a in attachments):
                 raise EvidenceError("replay attachment is revoked")
             source = row["platform"], row["conversation_id"], row["sender_id"], row["ts"]
             if (message.platform, message.conversation_id, message.sender_id, message.timestamp
