@@ -21,6 +21,7 @@ from nora.subject.obtain import default_policy
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import _registration_inputs
 from nora.subject.sandbox_trial import trim_trial
+from tests.integration.trial_catalog_rows import seed_catalog_cut
 
 ROOM = ("signal", "generated-room")
 UNIT = "generated-unit"
@@ -153,3 +154,26 @@ async def test_cut_gate_refuses_a_future_row_in_a_new_catalog_table(clean_pg_url
             await trim_trial(clean_pg_url, BEFORE_MS, T2)
     finally:
         await engine.dispose()
+
+
+async def test_catalog_trim_rewinds_populated_tables_with_guards_active(
+    clean_pg_url, pg_template,
+):
+    at = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
+    later = at + timedelta(seconds=1)
+    async with sandbox_database(clean_pg_url, template=pg_template) as url:
+        engine = create_sql_engine(url)
+        try:
+            async with engine.begin() as conn:
+                expected = await seed_catalog_cut(conn, at, later)
+            await trim_trial(url, int(at.timestamp() * 1000), later)
+            async with engine.connect() as conn:
+                for name, (early, late) in expected.items():
+                    relation = sa.table(name, *(sa.column(key) for key in early), schema="public")
+                    rows = (await conn.execute(sa.select(relation))).mappings().all()
+                    assert early in rows, name
+                    assert late not in rows, name
+                with pytest.raises(sa.exc.DBAPIError, match="computer_events is append-only"):
+                    await conn.execute(sa.text("DELETE FROM computer_events"))
+        finally:
+            await engine.dispose()

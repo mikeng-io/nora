@@ -82,6 +82,17 @@ commit, cut, digest or revocation overlay triggers a new build.
 registered template at the plan's latest trial cut. Kept templates hold
 production-derived rows, so `python -m evals templates drop` removes them after
 the last run that needs them. `templates list` reads them back.
+For an offline run, `python -m evals run --reuse-template NAME …` reuses a
+kept template built by a commit available in the local checkout history.
+The template must match the approved source cut, latest case moment, scope
+inputs, current revocations, embedder fingerprint and schema. The receipt
+records the build commit and explicit reuse. A live model or embedder upstream
+makes this option unavailable.
+
+`python -m evals.leak_scan EVIDENCE_DIR` counts future timestamps in captured
+model requests against each case's moving clock. It prints counts and exits
+nonzero for any leak, unavailable measurement, or zero captured requests.
+
 Under the eval host lock, startup removes disconnected E6 databases owned by
 earlier runs and records their names in `registration-sweep.json` before the
 restore diagnostic. The sweep leaves kept templates alone. Managed identity returns a named trial error before

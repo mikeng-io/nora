@@ -433,3 +433,43 @@ async def test_watchdog_stops_in_progress_build(
         assert all(row["timestamp"] and message not in json.dumps(row) for row in stopped)
     finally:
         await drop_kept(behind_source)
+
+
+async def test_explicit_reuse_recovers_a_kept_template_build_commit(
+    clean_pg_url, pg_template, tmp_path,
+):
+    await _cut_before_registration(clean_pg_url, tmp_path)
+    source_cut = (await read_source_cut(clean_pg_url)).model_dump_json()
+    older, current = "a" * 40, "b" * 40
+    with evidence_run(tmp_path) as evidence:
+        try:
+            async with AsyncExitStack() as stack:
+                builder = RegisteredTemplates(
+                    stack, source_cut=source_cut, code_sha=older, keep=True,
+                    revocation_authority_url=clean_pg_url,
+                )
+                built, = await builder.prebuild(
+                    clean_pg_url, (CUT,), blank=pg_template, policy=POLICY,
+                    identity=IDENTITY, channels=None,
+                )
+                reader = RegisteredTemplates(
+                    stack, source_cut=source_cut, code_sha=current, reuse_template=built,
+                    reuse_commits=(current, older), revocation_authority_url=clean_pg_url,
+                )
+                with pytest.raises(EvidenceError, match="reuse-template: existing kept template"):
+                    await reader.get(
+                        clean_pg_url, CUT, blank=pg_template, policy=POLICY + "\n",
+                        identity=IDENTITY, channels=None,
+                    )
+                reused = await reader.get(
+                    clean_pg_url, CUT, blank=pg_template, policy=POLICY,
+                    identity=IDENTITY, channels=None,
+                )
+            assert reused == built
+            assert reader.reused_template_commit == older
+            receipts = [row for row in read_events(evidence.path)
+                        if row["kind"] == "registration.reused"]
+            assert [row["template_commit"] for row in receipts] == [older]
+            assert await kept_templates(clean_pg_url) == (built,)
+        finally:
+            await drop_kept(clean_pg_url)

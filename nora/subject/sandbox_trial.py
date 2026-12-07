@@ -20,6 +20,7 @@ from nora.infra.sql.snapshot_at import (
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox_restore import harness_engine
+from nora.subject.trial_refusal_triggers import trial_refusal_triggers
 from nora.subject.trial_time_gate import future_rows
 
 _GRAPH_TYPES = frozenset({"entity", "claim", "intention", "edge"})
@@ -256,7 +257,8 @@ async def trim_trial(url: str, before_ms: int, template_cut: datetime) -> None:
         if at > template_cut:
             raise EvidenceError("trial cut trim: case is later than its registered template")
         async with engine.begin() as conn:
-            await _trim(conn, at, template_cut, before_ms)
+            async with trial_refusal_triggers(conn):
+                await _trim(conn, at, template_cut, before_ms)
             elapsed = time.monotonic() - started
             phase = "gate"
             counts = await future_rows(conn, at, before_ms, template_cut)

@@ -86,7 +86,7 @@ def approved(inputs, **changes):
                     path=inputs.approvals)
 
 
-def run(inputs, *, model=None, source=SOURCE, **collaborators):
+def run(inputs, *, model=None, source=SOURCE, options=(), **collaborators):
     model = model or GeneratedModel()
     offline = runner_cli.OfflineRun(
         root=inputs.root, corpora=inputs.corpora, lock_path=inputs.lock_path,
@@ -95,7 +95,7 @@ def run(inputs, *, model=None, source=SOURCE, **collaborators):
     return runner_cli.run_main(
         ["--plan", str(inputs.plan), "--source-url", source, "--config", str(inputs.config),
          "--identity", str(inputs.identity), "--policy", str(inputs.policy),
-         "--evidence-root", str(inputs.evidence)], offline=offline)
+         "--evidence-root", str(inputs.evidence), *options], offline=offline)
 
 
 def declare_restore(tmp_path):
@@ -696,3 +696,31 @@ def test_keep_templates_is_an_explicit_run_option():
     assert runner_cli.run_main(["--plan", "p.json"], offline=Recording()) == 0
     assert runner_cli.run_main(["--plan", "p.json", "--keep-templates"], offline=Recording()) == 0
     assert seen == [False, True]
+
+
+def test_live_run_refuses_explicit_template_reuse(inputs_for, capsys):
+    inputs = inputs_for(declared_case("a"))
+    configure_live_models(inputs.config)
+    assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 0
+    approved(inputs)
+    assert run(inputs, options=("--reuse-template", "generated-kept")) == 2
+    assert "--reuse-template requires an offline plan" in capsys.readouterr().err
+    assert not list(inputs.evidence.glob("run-*"))
+
+
+def test_offline_receipt_names_the_reused_template_build(inputs_for, monkeypatch):
+    inputs = inputs_for(declared_case("a"))
+    assert prepare(inputs) == 0
+    approved(inputs)
+
+    async def run_trials(_offline, _prepared, _source, _directory, _stack, templates, _scope):
+        assert templates.reuse_template == "generated-kept"
+        templates.reused_template_commit = "a" * 40
+        return [], None
+
+    monkeypatch.setattr(runner_cli.OfflineRun, "_run_trials", run_trials)
+    run(inputs, options=("--reuse-template", "generated-kept"))
+    receipt_path, = inputs.evidence.glob("run-*/receipt.json")
+    assert json.loads(receipt_path.read_bytes())["template_reuse"] == {
+        "name": "generated-kept", "commit": "a" * 40, "reused": True,
+    }

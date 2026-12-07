@@ -16,6 +16,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 from evals.case import Stimulus, World, load_corpus
+from evals.leak_scan import scan_requests
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.recall import render
 from evals.runner_sdk import run_experiment
@@ -447,3 +448,38 @@ async def test_each_declared_world_serves_its_case_and_is_required(
     assert row.world.http.request_log
     assert denied.verdict == ERROR
     assert denied.error is not None and "external_dependency_not_isolated" in denied.error
+
+
+async def test_stubbed_model_receives_no_future_timestamps_from_a_later_template(
+    clean_pg_url, pg_template, tmp_path,
+):
+    later_ms = CUT_MS + 300_000
+    later = datetime.fromtimestamp(later_ms / 1000, UTC)
+    earlier = datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            for at, body in ((earlier, "generated held transcript"),
+                             (later, "generated later transcript")):
+                key = await conn.scalar(MESSAGES.insert().values(
+                    platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
+                    sender_id="+852222", person_id="ada", ts=int(at.timestamp() * 1000),
+                    created_at=at.isoformat(), asserted_at=at, body=body, is_nora=0,
+                ).returning(MESSAGES.c.id))
+                await conn.execute(ROW_HISTORY.update().where(
+                    ROW_HISTORY.c.table_name == "messages",
+                    ROW_HISTORY.c.image["id"].as_integer() == key,
+                ).values(recorded_at=at))
+    finally:
+        await engine.dispose()
+    model = GeneratedModel()
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path, template_cut=later).run(
+            case((say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),)),
+        )
+    assert trial.verdict == PASS, trial
+    assert any("generated held transcript" in str(body) for body in model.requests)
+    counts = scan_requests(read_events(evidence.path))
+    assert counts.requests > 0
+    assert counts.unavailable == 0
+    assert counts.leaks == 0, counts

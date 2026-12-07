@@ -203,6 +203,7 @@ class ReceiptDirectory:
     def write(
         self, plan: Plan, records: Sequence[RecordedTrial], *,
         restore_check: str, stopped: dict[str, str] | None,
+        template_reuse: dict[str, str | bool] | None = None,
     ) -> dict[str, Any]:
         plan_data = plan.canonical()
         trials = [_trial_row(record) for record in records]
@@ -219,6 +220,8 @@ class ReceiptDirectory:
         }
         if plan.revocation_authority is not None:
             receipt["revocation_authority"] = plan.revocation_authority.model_dump()
+        if template_reuse is not None:
+            receipt["template_reuse"] = template_reuse
         receipt["receipt_id"] = receipt_content_id(receipt)
         for name, data in (("plan.json", plan_data), ("receipt.json", canonical_bytes(receipt))):
             self._write(name, data)

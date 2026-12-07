@@ -139,8 +139,12 @@ class OfflineRun:
             raise ValueError("judge lock hash changed")
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
-        cfg = read_eval_model_config(args.config, lock.subject_model)
         live = plan.model_gateway is not None
+        if getattr(args, "reuse_template", None) is not None and (
+            live or (plan.embedder is not None and plan.embedder.upstream is not None)
+        ):
+            raise ValueError("--reuse-template requires an offline plan with stubbed models")
+        cfg = read_eval_model_config(args.config, lock.subject_model)
         if live and live_gateway(cfg, lock) != plan.model_gateway:
             raise ValueError("model gateway changed")
         if EmbedderDependency.configured(cfg.memory.index, live=live) != plan.embedder:
@@ -205,8 +209,11 @@ class OfflineRun:
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
         stack = AsyncExitStack()
+        reuse = getattr(args, "reuse_template", None)
+        commits = await asyncio.to_thread(_template_commits, self.root) if reuse else ()
         templates = RegisteredTemplates(
             stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha,
+            reuse_template=reuse, reuse_commits=commits,
             keep=getattr(args, "keep_templates", False),
             revocation_authority_url=prepared.revocation_authority_url)
         # The restore diagnostic takes its own eval host lock in a subprocess.
@@ -231,7 +238,12 @@ class OfflineRun:
             records, stopped = await self._run_trials(
                 prepared, args.source_url, directory.path, stack, templates,
                 getattr(args, "computer_scope", None))
-        receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped)
+        reuse_receipt: dict[str, str | bool] | None = None
+        if reuse is not None and templates.reused_template_commit is not None:
+            reuse_receipt = {"name": reuse, "commit": templates.reused_template_commit,
+                             "reused": True}
+        receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped,
+                                  template_reuse=reuse_receipt)
         print(f"receipt: {directory.path / 'receipt.json'}")
         return int(stopped is not None
                    or any(row.result.verdict == ERROR for row in records)
@@ -303,6 +315,20 @@ async def _execute(
     return records, None
 
 
+def _template_commits(root: Path) -> tuple[str, ...]:
+    # Legacy kept names are hashes of the full key. Try commits available locally
+    # against the exact approved inputs so reuse needs no new template metadata.
+    try:
+        output = subprocess.check_output(  # noqa: S603
+            ["git", "-C", str(root), "rev-list", "--all", "HEAD"],  # noqa: S607
+            stderr=subprocess.DEVNULL, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("reuse-template: checkout history unavailable") from None
+    return tuple(output.splitlines())
+
+
+
 def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals run")
     parser.add_argument("--plan", type=Path, required=True)
@@ -310,6 +336,8 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser.add_argument("--keep-templates", action="store_true",
                         help="keep registered templates for a later run; "
                              "`python -m evals templates drop` removes them")
+    parser.add_argument("--reuse-template", metavar="NAME",
+                        help="reuse a compatible kept template for an offline stubbed run")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))

@@ -140,7 +140,7 @@ def runner(
     source_url: str, template: str, model: GeneratedModel, tmp_path: Path, *,
     budget: RunBudget | None = None, wait_seconds: float = 30,
     overrides: dict[str, Any] | None = None, gates: str = "[controls]",
-    config: Path | None = None,
+    config: Path | None = None, template_cut: datetime | None = None,
     registered_templates: RegisteredTemplates | None = None,
 ) -> Runner:
     spec = SubjectSpec(
@@ -152,7 +152,7 @@ def runner(
     return Runner(
         revocation_authority_url=source_url,
         source_url=source_url,
-        template_cut=datetime.fromtimestamp(CUT_MS / 1000, UTC),
+        template_cut=template_cut or datetime.fromtimestamp(CUT_MS / 1000, UTC),
         subject=spec,
         model=model,
         judge_model=JUDGE,

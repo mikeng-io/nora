@@ -34,7 +34,7 @@ from nora.infra.sql.graph_revocations import (
     RevocationsUnavailableError,
     capture_restore_revocations,
 )
-from nora.infra.sql.migrations_runner import head_revision
+from nora.infra.sql.migrations_runner import current_revision, head_revision
 from nora.infra.sql.schema import MESSAGES
 from nora.persons import Persons, load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
@@ -195,11 +195,15 @@ class RegisteredTemplates:
     def __init__(
         self, stack: AsyncExitStack, *, source_cut: str = "", code_sha: str = "",
         keep: bool = False, revocation_authority_url: str | None = None,
+        reuse_template: str | None = None, reuse_commits: tuple[str, ...] = (),
     ) -> None:
         self._stack = stack
         self._source_cut = source_cut
         self._code_sha = code_sha
         self._keep = keep
+        self.reuse_template = reuse_template
+        self._reuse_commits = reuse_commits
+        self.reused_template_commit: str | None = None
         self._revocation_authority_url = revocation_authority_url
         self._owner = uuid4().hex[:12]
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
@@ -303,9 +307,33 @@ class RegisteredTemplates:
             overlay = await self._overlay(source_url)
             key = self._key(source_url, cut, policy, identity, channels, overlay, model_id)
             if key not in self._templates:
-                await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
-                                  model_id=model_id)
+                if self.reuse_template is not None:
+                    await self._reuse(source_url, key, self.reuse_template)
+                else:
+                    await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
+                                      model_id=model_id)
             return self._templates[key][0]
+
+    async def _reuse(self, source_url: str, key: _Key, name: str) -> None:
+        """Resolve the original commit from the unchanged kept-template key."""
+        source, source_cut, cut, _, policy, identity, channels, overlay, embedding = key
+        matches = [
+            sha for sha in self._reuse_commits
+            if self.kept_name(source_url, (
+                source, source_cut, cut, sha, policy, identity, channels, overlay, embedding,
+            )) == name
+        ]
+        if len(matches) != 1 or not await _exists(source_url, name):
+            raise EvidenceError("reuse-template: existing kept template does not match run inputs")
+        url = _sibling(source_url, name)
+        if await asyncio.to_thread(current_revision, url) != head_revision():
+            raise EvidenceError("reuse-template: kept template schema differs from checkout")
+        commit, = matches
+        self.reused_template_commit = commit
+        self._templates[key] = (name, None)
+        if (evidence := current()) is not None:
+            evidence.record("registration.reused", template=name, template_commit=commit,
+                            cut=cut.isoformat(), explicit=True)
 
     async def prebuild(
         self, source_url: str, cuts: Iterable[datetime], *, blank: str | None,
@@ -428,5 +456,5 @@ class RegisteredTemplates:
                 name, owner = self._templates.pop(key)
                 if owner is not None:
                     await owner.aclose()
-                elif changed:
+                elif changed and name != self.reuse_template:
                     await _drop(source_url, name)

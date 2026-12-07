@@ -50,7 +50,7 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "6bc2c9a487acd8e33900",
+    _TRIM: "8cc841f7439a6e031d81",
     "nora.subject.sandbox_trial._trim": "ef927e4e00853a201eac",
     "evals.runner.Runner._restore": "27ddf8702b42e8127615",
     _AS_OF: "73fa7cf884c36325b090",
