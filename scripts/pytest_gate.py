@@ -255,7 +255,11 @@ def pytest_runtest_protocol(item: pytest.Item) -> None:
     worker = getattr(item.config, "workerinput", {}).get("workerid", "serial")
     order = item.config.stash.get(_ORDER, 0) + 1
     item.config.stash[_ORDER] = order
-    item.user_properties.extend([("nora_worker", worker), ("nora_worker_order", str(order))])
+    item.user_properties.extend([
+        ("nora_node", item.nodeid),
+        ("nora_worker", worker),
+        ("nora_worker_order", str(order)),
+    ])
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

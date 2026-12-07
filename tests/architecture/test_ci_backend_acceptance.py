@@ -310,7 +310,7 @@ def test_complete_durations_reach_the_report_without_gating_the_verdict():
         step["with"] for step in jobs["complete-record"]["steps"]
         if step.get("with", {}).get("name") == "complete-durations"
     )
-    assert upload["path"] == "test-durations.json"
+    assert upload["path"].splitlines() == ["test-durations.json", "fast-class.json"]
     assert upload["if-no-files-found"] == "error"
     steps = jobs["complete-verdict"]["steps"]
     download = next(
