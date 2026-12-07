@@ -43,7 +43,7 @@ _RUNNER_FILES = {
     ".testmondata-shm", ".testmondata-wal", ".testmondata-journal",
 }
 _GIT_INDEX = ("git", "ls-files", "--cached", "-z")
-# NOR-167 limits these programs' recorded reads to repository paths in their arguments.
+# These programs' recorded reads are limited to repository paths in their arguments.
 _ARGUMENT_READ_PROGRAMS = frozenset({"redis-server", "ffmpeg", "ffprobe"})
 
 
