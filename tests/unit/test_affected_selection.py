@@ -1,6 +1,9 @@
 """The selector's static rules on small, generated source trees."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from textwrap import dedent
 
@@ -8,7 +11,8 @@ import pytest
 
 from scripts import affected_tests as selector
 from scripts.fixture_record import RECORD_NAME, FixtureUsage, conftest_hashes, file_hash
-from scripts.testmon_record import dep_hash
+from scripts.testmon_record import RepoReads, dep_hash
+from tests.unit.test_fixture_record import ROOT, run_mini_record
 
 _SOURCE = "nora/source.py"
 _PURE = "tests/test_pure.py"
@@ -38,10 +42,8 @@ def _repo(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def _record(
-    monkeypatch, repo: Path, *files: str,
-    uses=None, executed=None, unseen=(),
-) -> FixtureUsage:
+def _record(monkeypatch, repo: Path, *files: str, uses=None, executed=None,
+            unseen=()) -> FixtureUsage:
     monkeypatch.setattr(selector, "_testmon_targets", lambda repo: set(files))
     usage = FixtureUsage()
     usage.conftests = conftest_hashes(repo)
@@ -236,6 +238,16 @@ def test_missing_or_mismatched_record_selects_all(tmp_path, monkeypatch):
     assert selector.select([_SOURCE], repo) == selector.ALL
     _record(monkeypatch, repo)
     assert selector.select([_SOURCE], repo) == [_CONSUMER]
+
+
+def test_a_recorded_program_argument_selects_its_starter(tmp_path, monkeypatch):
+    path = "tests/fixtures/input.mp4"
+    repo = _repo(tmp_path, {path: "", _CONSUMER: _EMPTY})
+    usage = _record(monkeypatch, repo)
+    usage.reads[_CONSUMER] = RepoReads(opened={path})
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
+    assert selector.select([path], repo) == [_CONSUMER]
+    assert selector.select([_SOURCE], repo) == []
 
 
 def test_selector_error_selects_all(tmp_path):
@@ -551,16 +563,11 @@ def test_stale_collectible_fixture_owner_reaches_its_consumers_and_importers(tmp
 
 
 def _capture_usage(repo: Path) -> None:
-    import os
-    import subprocess
-    import sys
-
-    root = Path(__file__).resolve().parents[2]
     done = subprocess.run(  # noqa: S603 — this interpreter and generated repo
         [sys.executable, "-m", "pytest", "-q", "-p", "scripts.fixture_record",
          f"--fixture-usage-output={repo / RECORD_NAME}", "tests"],
         cwd=repo,
-        env={**os.environ, "PYTHONPATH": str(root), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+        env={**os.environ, "PYTHONPATH": str(ROOT), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
         capture_output=True, text=True, timeout=20, check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
@@ -696,8 +703,6 @@ def test_collective_identity_is_selected_when_a_migration_changes(
 
 
 def test_unattributed_repo_read_forces_all(tmp_path, monkeypatch):
-    from tests.unit.test_fixture_record import run_mini_record
-
     repo = _repo(tmp_path, {
         _CONSUMER: _EMPTY,
         "conftest.py": """
@@ -736,10 +741,6 @@ def test_unattributed_repo_read_forces_all(tmp_path, monkeypatch):
 def test_recorded_reads_select_only_affected_tests(
     tmp_path, monkeypatch, operation, path, reader, wanted,
 ):
-    import subprocess
-
-    from tests.unit.test_fixture_record import run_mini_record
-
     # Encode the dynamically resolved paths as pieces to bypass the static reader.
     listing = '''
         import os

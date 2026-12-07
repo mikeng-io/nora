@@ -1,0 +1,58 @@
+[
+  {
+    "name": "named programs record their argument paths",
+    "file": "scripts/fixture_record.py",
+    "old": "                if _program_name(start_event, start_args) in _ARGUMENT_READ_PROGRAMS:",
+    "new": "                if False:",
+    "target": "tests/unit/test_fixture_record.py::test_argument_programs_record_only_repo_paths"
+  },
+  {
+    "name": "option values resolve as paths",
+    "file": "scripts/fixture_record.py",
+    "old": "                name = name.partition(\"=\")[2]",
+    "new": "                continue",
+    "target": "tests/unit/test_fixture_record.py::test_argument_programs_record_only_repo_paths[ffmpeg]"
+  },
+  {
+    "name": "paths outside the repository stay out of the record",
+    "file": "scripts/fixture_record.py",
+    "old": "            relative = self._relative(path)\n            if (relative is None or \"\\\\\" in relative",
+    "new": "            relative = self._relative(path) or os.path.basename(path)\n            if (relative is None or \"\\\\\" in relative",
+    "target": "tests/unit/test_fixture_record.py::test_argument_programs_record_only_repo_paths[outside-path]"
+  },
+  {
+    "name": "directory arguments are recorded as listings",
+    "file": "scripts/fixture_record.py",
+    "old": "            if os.path.isdir(path):\n                self._note(event, listed=relative)",
+    "new": "            if os.path.isdir(path):\n                self._note(event, opened=relative)",
+    "target": "tests/unit/test_fixture_record.py::test_argument_programs_record_only_repo_paths[directory]"
+  },
+  {
+    "name": "other programs and wrappers keep their repo-wide cause",
+    "file": "scripts/fixture_record.py",
+    "old": "_ARGUMENT_READ_PROGRAMS = frozenset({\"redis-server\", \"ffmpeg\", \"ffprobe\"})",
+    "new": "_ARGUMENT_READ_PROGRAMS = frozenset({\"redis-server\", \"ffmpeg\", \"ffprobe\"})\n_ARGUMENT_READ_PROGRAMS |= {\"docker\", \"sh\", \"ffmpeg-static\"}",
+    "target": "tests/unit/test_fixture_record.py::test_other_programs_and_wrappers_stay_repo_wide"
+  },
+  {
+    "name": "the exemption contains exactly the three ruled names",
+    "file": "scripts/fixture_record.py",
+    "old": "_ARGUMENT_READ_PROGRAMS = frozenset({\"redis-server\", \"ffmpeg\", \"ffprobe\"})",
+    "new": "_ARGUMENT_READ_PROGRAMS = frozenset({\"redis-server\", \"ffmpeg\"})",
+    "target": "tests/unit/test_fixture_record.py::test_only_the_three_ruled_programs_read_arguments"
+  },
+  {
+    "name": "selection reads the recorded program argument",
+    "file": "scripts/affected_tests.py",
+    "old": "        targets.update(readers & dependencies.tests)",
+    "new": "        targets.update(())",
+    "target": "tests/unit/test_affected_selection.py::test_a_recorded_program_argument_selects_its_starter"
+  },
+  {
+    "name": "the old read schema is rejected",
+    "file": "scripts/testmon_record.py",
+    "old": "_READ_SCHEMA = 5",
+    "new": "_READ_SCHEMA = 4",
+    "target": "tests/unit/test_testmon_record.py::test_fixture_usage_uses_complete_master_artifact_admission[old-schema]"
+  }
+]

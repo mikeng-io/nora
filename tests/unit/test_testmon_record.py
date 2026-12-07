@@ -211,7 +211,7 @@ def test_only_complete_runs_supply_named_duration_artifacts(repo, monkeypatch):
     assert json.loads((repo / ci_shards.DURATIONS).read_text()) == {"tests/unit/test_example.py": 1}
 
 
-@pytest.mark.parametrize("bad_record", [None, "head", "key", "job"])
+@pytest.mark.parametrize("bad_record", [None, "head", "key", "job", "old-schema"])
 def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch, bad_record):
     key = testmon_record.dep_hash(repo)
     name = testmon_record.fixture_artifact_name(repo)
@@ -231,7 +231,10 @@ def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch
             archive = io.BytesIO()
             with zipfile.ZipFile(archive, "w") as zipped:
                 record_key = "different" if bad_record == "key" else key
-                zipped.writestr(RECORD_NAME, json.dumps(usage.encode(record_key)))
+                payload = usage.encode(record_key)
+                if bad_record == "old-schema":
+                    payload["read_schema"] = 4
+                zipped.writestr(RECORD_NAME, json.dumps(payload))
             return archive.getvalue()
         return serve(repo, command, endpoint, *flags, binary=binary)
 
@@ -242,7 +245,7 @@ def test_fixture_usage_uses_complete_master_artifact_admission(repo, monkeypatch
         assert FixtureUsage.read(installed, key).tests == usage.tests
     else:
         assert installed is None and not (repo / RECORD_NAME).exists()
-    assert bool(reads) == (bad_record in (None, "key"))
+    assert bool(reads) == (bad_record in (None, "key", "old-schema"))
 
 
 def test_escape_selection_uses_the_previous_fixture_record_then_restores_both(
