@@ -82,6 +82,11 @@ def test_at_least_one_skill_ships() -> None:
     assert _skill_dirs(), f"no skills under {SKILLS}"
 
 
+def test_nora_test_gives_unit_and_domain_the_same_budget() -> None:
+    skill = (SKILLS / "nora-test" / "SKILL.md").read_text(encoding="utf-8")
+    assert "`unit/` and `domain/` 0.5 s and 30 s" in " ".join(skill.split())
+
+
 @pytest.mark.parametrize("skill_dir", _skill_dirs(), ids=lambda p: p.name)
 def test_every_skill_is_well_formed(skill_dir: Path) -> None:
     skill_md = skill_dir / "SKILL.md"
@@ -138,10 +143,9 @@ def test_agents_md_lists_every_skill_and_only_real_ones() -> None:
     assert phantom == [], f"AGENTS.md lists skills that do not exist: {phantom}"
 
 
-#: Names of coding-agent runtimes, session hosts, their tool names and model
-#: families, matched across line wraps. Devin's GitHub services (Devin Review,
-#: Devin release automation) are external services the skills describe; any
-#: other "Devin" is the coding agent. "Cursor" is the product only when capitalised.
+#: Names of coding-agent runtimes, session hosts, their tool names and model families,
+#: matched across line wraps. Devin Review/release automation are external services; any other
+#: "Devin" is the coding agent. "Cursor" is the product only when capitalised.
 _AGENT_SPECIFIC = re.compile(
     r"claude\s+code|\bcodex\b|\bt3\b|(?-i:\bCursor\b)|\bkimi\b|run_in_background|"
     r"delegate_task|\brtk\b|\bsonnet\b|\bopus\b|gpt-\d|swe-2|"

@@ -1,0 +1,261 @@
+[
+  {
+    "name": "a record the change needs answers ALL",
+    "file": "scripts/ci_affected.py",
+    "old": "    if missing and needing:\n",
+    "new": "    if False and needing:\n",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_answers_all_without_a_record_or_a_working_selector"
+  },
+  {
+    "name": "a raising selector answers ALL",
+    "file": "scripts/ci_affected.py",
+    "old": "        return affected_tests.ALL, f\"selector failed: {type(exc).__name__}: {exc}\"",
+    "new": "        return [], f\"selector failed: {type(exc).__name__}: {exc}\"",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_answers_all_without_a_record_or_a_working_selector"
+  },
+  {
+    "name": "shards follow the selected share of suite seconds",
+    "file": "scripts/ci_affected.py",
+    "old": "math.ceil(ci_shards.SHARDS * selected / suite)",
+    "new": "ci_shards.SHARDS",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_shard_count_follows_the_recorded_share"
+  },
+  {
+    "name": "never more shards than files",
+    "file": "scripts/ci_affected.py",
+    "old": "    return max(1, min(ci_shards.SHARDS, files, math.ceil(",
+    "new": "    return max(1, min(ci_shards.SHARDS, math.ceil(",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_never_plans_more_shards_than_files"
+  },
+  {
+    "name": "at least one shard when anything is selected",
+    "file": "scripts/ci_affected.py",
+    "old": "    return max(1, min(",
+    "new": "    return max(0, min(",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_shard_count_follows_the_recorded_share"
+  },
+  {
+    "name": "an unrecorded file costs the mean",
+    "file": "scripts/ci_affected.py",
+    "old": "    costs = {file: durations.get(file, mean) for file in {*suite, *files}}",
+    "new": "    costs = {file: durations.get(file, 0.0) for file in {*suite, *files}}",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_counts_a_new_test_file_at_the_mean_recorded_cost"
+  },
+  {
+    "name": "a zero-sum duration record splits by file count",
+    "file": "scripts/ci_affected.py",
+    "old": "    return raw if math.fsum(raw.values()) > 0 else None",
+    "new": "    return raw",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_splits_by_file_count_without_a_usable_duration_record"
+  },
+  {
+    "name": "a non-finite duration record splits by file count",
+    "file": "scripts/ci_affected.py",
+    "old": "        and math.isfinite(seconds) and seconds >= 0",
+    "new": "        and seconds >= 0",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_splits_by_file_count_without_a_usable_duration_record"
+  },
+  {
+    "name": "a directory target expands to its test files",
+    "file": "scripts/ci_affected.py",
+    "old": "            files.update(file for file in suite if file.startswith(path + \"/\"))",
+    "new": "            files.add(path)",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_expands_a_directory_target_to_its_test_files"
+  },
+  {
+    "name": "a release PR plans nothing",
+    "file": "scripts/ci_affected.py",
+    "old": "    if sources.release(repo, event):\n",
+    "new": "    if False:\n",
+    "target": "tests/architecture/test_ci_plan.py::test_a_release_pull_request_plans_nothing_and_says_so"
+  },
+  {
+    "name": "a later attempt reuses the written plan",
+    "file": "scripts/ci_affected.py",
+    "old": "    if attempt > 1 and (written := earlier(repo)) is not None:",
+    "new": "    if False and (written := earlier(repo)) is not None:",
+    "target": "tests/architecture/test_ci_plan.py::test_a_later_attempt_reuses_the_first_attempts_plan"
+  },
+  {
+    "name": "ALL names the path that caused it",
+    "file": "scripts/ci_affected.py",
+    "old": "            return f\"{path} selects every test\"",
+    "new": "            return \"the selector returned ALL\"",
+    "target": "tests/architecture/test_ci_plan.py::test_affected_plan_runs_every_file_in_twelve_shards_for_all"
+  },
+  {
+    "name": "a failed plan is unavailable",
+    "file": "scripts/ci_affected.py",
+    "old": "    if needs.get(PLAN_JOB, {}).get(\"result\") != \"success\":",
+    "new": "    if False:",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_reads_the_planned_shards_against_the_ledger[failed-plan]"
+  },
+  {
+    "name": "a cancelled shard job is unavailable",
+    "file": "scripts/ci_affected.py",
+    "old": "    if result not in (\"success\", \"failure\"):",
+    "new": "    if False:",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_reads_the_planned_shards_against_the_ledger[cancelled]"
+  },
+  {
+    "name": "zero shards are green only with the shard job skipped",
+    "file": "scripts/ci_affected.py",
+    "old": "        if result != \"skipped\":",
+    "new": "        if False:",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_with_no_planned_shard_is_green_only_when_the_job_skipped"
+  },
+  {
+    "name": "attempts are read for the planned shard count",
+    "file": "scripts/ci_affected.py",
+    "old": "            reports, attempt, sharded=True, count=len(shards),",
+    "new": "            reports, attempt, sharded=True,",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_reads_the_planned_shards_against_the_ledger[covered]"
+  },
+  {
+    "name": "a report must list the files planned for its shard",
+    "file": "scripts/ci_affected.py",
+    "old": "        if sorted(inventory[\"planned\"]) != sorted(shards[index]):",
+    "new": "        if False:",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_refuses_a_report_for_files_its_shard_was_not_planned"
+  },
+  {
+    "name": "a red test carries its shard",
+    "file": "scripts/ci_affected.py",
+    "old": "        text = f\" (shard {shard_of.get(node.partition('::')[0], '?')})\"",
+    "new": "        text = \"\"",
+    "target": "tests/architecture/test_runs_report_their_selection.py::test_red_tests_carry_their_shard_and_a_foreign_signature_is_labelled"
+  },
+  {
+    "name": "a foreign signature is labelled",
+    "file": "scripts/ci_affected.py",
+    "old": "        if entry is not None and not signatures <= entry.signatures:",
+    "new": "        if False:",
+    "target": "tests/architecture/test_runs_report_their_selection.py::test_red_tests_carry_their_shard_and_a_foreign_signature_is_labelled"
+  },
+  {
+    "name": "every test counts as reached by the change",
+    "file": "scripts/ci_affected.py",
+    "old": "    verdict = ci_ledger.compare_attempts(attempts, entries, lambda _: True)",
+    "new": "    verdict = ci_ledger.compare_attempts(attempts, entries, lambda _: False)",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_reads_the_planned_shards_against_the_ledger[flaky-again]"
+  },
+  {
+    "name": "a reached flaky failure that passes on the re-run is noise",
+    "file": "scripts/ci_ledger.py",
+    "old": "                if node in rerun.passed:\n                    verdict.noise.add(node)\n                else:\n                    verdict.red.add(node)",
+    "new": "                if node not in rerun.passed:\n                    verdict.red.add(node)",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_reads_the_planned_shards_against_the_ledger[flaky-noise]"
+  },
+  {
+    "name": "a report that omits a planned file is refused",
+    "file": "scripts/ci_ledger.py",
+    "old": "    if omitted := sorted(set(planned) - reported - set(deselected)):",
+    "new": "    if omitted := []:",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_affected_verdict_refuses_a_report_that_omits_a_planned_file"
+  },
+  {
+    "name": "the snapshot needs the planned count, not twelve",
+    "file": "scripts/ci_ledger.py",
+    "old": "    expected = set(range(SHARDS if count is None else count))",
+    "new": "    expected = set(range(SHARDS))",
+    "target": "tests/architecture/test_ci_plan_ledger.py::test_a_twelve_shard_complete_run_still_reads_every_shard"
+  },
+  {
+    "name": "an all-deselected shard's exit 5 is a result",
+    "file": "scripts/ci_shards.py",
+    "old": "        if code not in (0, 1, 5):",
+    "new": "        if code not in (0, 1):",
+    "target": "tests/architecture/test_affected_workflow.py::test_pytest_collecting_nothing_passes_only_when_every_file_is_deselected"
+  },
+  {
+    "name": "a shard records pytest's failed exit",
+    "file": "scripts/ci_shards.py",
+    "old": "    (bundle / \"pytest-exit\").write_text(\"1\" if code == 1 else \"0\")",
+    "new": "    (bundle / \"pytest-exit\").write_text(\"0\")",
+    "target": "tests/architecture/test_affected_workflow.py::test_a_shard_records_its_inventory_and_pytests_exit"
+  },
+  {
+    "name": "the inventory comes from pytest's deselection",
+    "file": "scripts/ci_shards.py",
+    "old": "        self.deselected.update(map(self._file, items))",
+    "new": "        pass",
+    "target": "tests/architecture/test_affected_workflow.py::test_the_inventory_comes_from_pytests_own_deselection_in_that_run"
+  },
+  {
+    "name": "a shard plans the inventory plugin",
+    "file": "scripts/ci_shards.py",
+    "old": "        plugins = filter(None, (os.environ.get(\"PYTEST_PLUGINS\"), \"scripts.ci_shards\"))",
+    "new": "        plugins = filter(None, (os.environ.get(\"PYTEST_PLUGINS\"),))",
+    "target": "tests/architecture/test_affected_workflow.py::test_a_shard_records_its_inventory_and_pytests_exit"
+  },
+  {
+    "name": "the named level reads this branch's affected runs",
+    "file": "scripts/ci_named.py",
+    "old": "            sources.append((ci_ledger.AFFECTED_WORKFLOW, branch))",
+    "new": "            pass",
+    "target": "tests/architecture/test_ci_named.py::test_named_admits_a_failure_from_this_branchs_affected_run_only[this-branch]"
+  },
+  {
+    "name": "a draft event skips the plan",
+    "file": ".github/workflows/affected.yml",
+    "old": "    if: github.event.pull_request.draft == false\n",
+    "new": "    if: true\n",
+    "target": "tests/architecture/test_affected_workflow.py::test_a_draft_event_skips_every_job_and_a_ready_one_concludes_acceptance"
+  },
+  {
+    "name": "shards never fail fast",
+    "file": ".github/workflows/affected.yml",
+    "old": "      fail-fast: false",
+    "new": "      fail-fast: true",
+    "target": "tests/architecture/test_affected_workflow.py::test_shards_never_fail_fast_and_run_with_the_complete_shards_services"
+  },
+  {
+    "name": "a newer run cancels the older",
+    "file": ".github/workflows/affected.yml",
+    "old": "  cancel-in-progress: true",
+    "new": "  cancel-in-progress: false",
+    "target": "tests/architecture/test_affected_workflow.py::test_a_newer_run_for_the_same_pull_request_cancels_the_older"
+  },
+  {
+    "name": "the shard has the complete shard's services",
+    "file": ".github/workflows/affected.yml",
+    "old": "          sudo apt-get install -y redis-server\n          npm ci --prefix app\n          npm exec --prefix app -- playwright install --with-deps chromium\n      - name: Start disposable pinned Ory services\n        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90\n      - name: Run planned",
+    "new": "          sudo apt-get install -y redis-server\n          npm ci --prefix app\n      - name: Start disposable pinned Ory services\n        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90\n      - name: Run planned",
+    "target": "tests/architecture/test_affected_workflow.py::test_shards_never_fail_fast_and_run_with_the_complete_shards_services"
+  },
+  {
+    "name": "the plan may only read actions",
+    "file": ".github/workflows/affected.yml",
+    "old": "    permissions:\n      contents: read\n      actions: read\n",
+    "new": "    permissions:\n      contents: read\n      actions: write\n",
+    "target": "tests/architecture/test_affected_workflow.py::test_permissions_are_read_only_and_no_secret_is_read"
+  },
+  {
+    "name": "the zero-shard condition is the shard job's own",
+    "file": ".github/workflows/affected.yml",
+    "old": "    if: needs.affected-plan.outputs.count != '0'",
+    "new": "    if: always()",
+    "target": "tests/architecture/test_affected_workflow.py::test_zero_shards_skip_the_shard_job_by_its_own_condition"
+  },
+  {
+    "name": "a failed shard fails its job after the upload",
+    "file": ".github/workflows/affected.yml",
+    "old": "        run: test \"$(cat affected-result/pytest-exit)\" = 0",
+    "new": "        run: true",
+    "target": "tests/architecture/test_affected_workflow.py::test_a_shard_uploads_its_report_and_then_fails_on_failed_tests"
+  },
+  {
+    "name": "the automatic level runs the affected guards",
+    "file": "scripts/ci_fast_tests.py",
+    "old": "        \"tests/architecture/test_affected_workflow.py\",\n",
+    "new": "",
+    "target": "tests/architecture/test_affected_workflow.py::test_the_automatic_level_runs_the_affected_level_guards"
+  },
+  {
+    "name": "a pytest a test starts inherits no inventory",
+    "file": "scripts/ci_shards.py",
+    "old": "        os.environ.pop(INVENTORY_ENV, None)\n",
+    "new": "        pass\n",
+    "target": "tests/architecture/test_affected_workflow.py::test_the_inventory_comes_from_pytests_own_deselection_in_that_run"
+  }
+]

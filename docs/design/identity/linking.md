@@ -2,10 +2,10 @@
 class: design
 subject: how two platform accounts become one identity, by both holders' consent
 owns: [account link, bilateral consent, canonical alias, unlink]
-area: people
+area: identity
 links:
-  - {to: docs/design/people/identity.md, rel: uses}
-  - {to: docs/design/people/authority.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
 ---
 
 # Linking accounts
@@ -50,7 +50,7 @@ authority, then publishes the binding, alias and grants together.
 - Repeating a completed request returns its recorded result. Reusing a request
   identity for a different effect is a conflict, not a retry.
 - Each step ends **complete**, **denied**, **unavailable** or **incomplete**
-  ([authority](authority.md#outcomes)). Part-committed work is never reported
+  ([access](access.md#outcomes)). Part-committed work is never reported
   complete, and access depending on the unfinished remainder stays blocked.
 
 ## After a link

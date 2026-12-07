@@ -591,7 +591,7 @@ class FakeAdmissionKratos:
     @staticmethod
     def _view(external_id: str, record: dict[str, Any]) -> AdmissionIdentity:
         return AdmissionIdentity(
-            identity_id=record["id"],
+            kratos_identity_id=record["id"],
             external_id=external_id,
             state=record["state"],
             traits=dict(record["traits"]),

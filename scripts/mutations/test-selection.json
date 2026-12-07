@@ -16,15 +16,15 @@
   {
     "name": "test-module imports close the record's collection-time blind spot",
     "file": "scripts/affected_tests.py",
-    "old": "            targets.update(readers | importers)",
-    "new": "            targets.update(readers)",
+    "old": "        if path.endswith(\".py\"):\n            targets.update(dependencies.tests_reaching(module_name(path)))",
+    "new": "        if False:\n            targets.update(dependencies.tests_reaching(module_name(path)))",
     "target": "tests/unit/test_testmon_selection.py::test_a_module_level_constant_edit_selects_the_importing_test"
   },
   {
     "name": "imports follow transitively through production modules",
-    "file": "scripts/affected_tests.py",
-    "old": "        upstream = _module_closure(root, graph)",
-    "new": "        upstream = set()",
+    "file": "scripts/affected_fixtures.py",
+    "old": "            pending.extend(self.importers.get(current, ()))",
+    "new": "            pending.extend(())",
     "target": "tests/unit/test_testmon_selection.py::test_a_constant_edit_follows_imports_through_production_modules"
   },
   {
@@ -32,41 +32,41 @@
     "file": "scripts/ci_plan.py",
     "old": "    if (head.get(\"repo\") or {}).get(\"full_name\") != os.environ.get(\n        \"GITHUB_REPOSITORY\"\n    ):",
     "new": "    if False:",
-    "target": "tests/architecture/test_ci_plan.py::test_a_fork_head_is_not_eligible"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_fork_head_is_not_eligible"
   },
   {
-    "name": "non-pull-request events run the whole suite",
+    "name": "the non-PR classifier preserves full-suite targets",
     "file": "scripts/ci_plan.py",
     "old": "        targets = affected_tests.select(paths, repo, testmon=False) if is_pr else \"ALL\"",
     "new": "        targets = affected_tests.select(paths, repo, testmon=False)",
-    "target": "tests/architecture/test_ci_plan.py::test_non_pull_request_events_select_the_full_suite[event0]"
+    "target": "tests/architecture/test_ci_plan.py::test_non_pr_classifier_preserves_all_targets_for_manual_acceptance[event0]"
   },
   {
     "name": "an artifact from the wrong run is never trusted",
     "file": "scripts/testmon_record.py",
-    "old": "            if not _provenance_ok(run, name, artifact[\"name\"]):\n                continue",
-    "new": "            if False:\n                continue",
+    "old": "        if not _provenance_ok(run, name) or producer.get(\"head_sha\") != run[\"head_sha\"]:\n            continue",
+    "new": "        if False:\n            continue",
     "target": "tests/unit/test_testmon_record.py::test_a_wrong_run_is_not_accepted[bad_run0]"
   },
   {
     "name": "the escape report never reports a made-up selection",
     "file": "scripts/ci_plan.py",
-    "old": "        except Exception as exc:  # noqa: BLE001 - never report a made-up selection\n            return [\n                \"### Escape report\",\n                f\"unavailable: could not reconstruct the merged diff's selection ({exc})\",\n            ]",
-    "new": "        except Exception:  # noqa: BLE001\n            selected = affected_tests.ALL",
+    "old": "            except Exception as exc:  # noqa: BLE001 - never report a made-up selection\n                return [\n                    \"### Escape report\",\n                    f\"unavailable: could not reconstruct the merged diff's selection ({exc})\",\n                ]",
+    "new": "            except Exception:  # noqa: BLE001\n                selected = affected_tests.ALL",
     "target": "tests/architecture/test_ci_plan.py::test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read"
   },
   {
     "name": "an __init__.py is the package module, not pkg.__init__",
-    "file": "scripts/affected_tests.py",
-    "old": "        root = _canonical(_dotted(path))",
-    "new": "        root = _dotted(path)",
+    "file": "scripts/affected_fixtures.py",
+    "old": "    return path.removesuffix(\".py\").replace(\"/\", \".\").removesuffix(\".__init__\")",
+    "new": "    return path.removesuffix(\".py\").replace(\"/\", \".\")",
     "target": "tests/unit/test_testmon_selection.py::test_a_test_importing_the_package_reaches_its_init"
   },
   {
     "name": "importing a submodule depends on its parent packages' __init__",
-    "file": "scripts/affected_tests.py",
-    "old": "    for mod in list(modules):\n        parts = mod.split(\".\")\n        for i in range(1, len(parts)):\n            parent = \".\".join(parts[:i])\n            if parent in modules:\n                graph.add_import(importer=mod, imported=parent)",
-    "new": "    for mod in list(modules):\n        parts = mod.split(\".\")",
+    "file": "scripts/affected_fixtures.py",
+    "old": "            for dep in dependencies | parents:",
+    "new": "            for dep in dependencies:",
     "target": "tests/unit/test_testmon_selection.py::test_a_test_importing_the_package_reaches_its_init"
   },
   {
@@ -74,27 +74,27 @@
     "file": "scripts/ci_plan.py",
     "old": "        if not entries or any(\n            status != \"M\" or src_mode != \"100644\" or dst_mode != \"100644\"\n            for _, src_mode, dst_mode, status in entries\n        ):",
     "new": "        if not entries or any(\n            status != \"M\"\n            for _, src_mode, dst_mode, status in entries\n        ):",
-    "target": "tests/architecture/test_ci_plan.py::test_a_symlink_retarget_is_not_a_release_diff"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_symlink_retarget_is_not_a_release_diff"
   },
   {
     "name": "the strict release files are a byte-exact one-line bump",
     "file": "scripts/ci_plan.py",
     "old": "    if not _one_line_bump(repo, range_, path):\n        return False",
     "new": "    if False:\n        return False",
-    "target": "tests/architecture/test_ci_plan.py::test_a_side_effect_version_expression_is_not_eligible"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_side_effect_version_expression_is_not_eligible"
   },
   {
     "name": "a changed module missing from the graph is ALL",
     "file": "scripts/affected_tests.py",
-    "old": "        if root not in graph:\n            return set(), True  # the changed module is unresolvable -> ALL",
-    "new": "        if False:\n            return set(), True",
+    "old": "    if any(not path.startswith(_MIGRATIONS) and module_name(path) not in graph for path in paths):",
+    "new": "    if False:",
     "target": "tests/unit/test_testmon_selection.py::test_a_file_the_graph_cannot_name_is_all"
   },
   {
-    "name": "every scanned test module must be a graph key",
+    "name": "every collectible test must be a graph key",
     "file": "scripts/affected_tests.py",
-    "old": "        if any(_canonical(_dotted(rel)) not in graph for rel in scan):\n            return set(), True",
-    "new": "        if False:\n            return set(), True",
+    "old": "    if any(collectible(rel) and module_name(rel) not in graph for rel in scan):",
+    "new": "    if False:",
     "target": "tests/unit/test_testmon_selection.py::test_a_test_in_a_namespace_subdir_is_all_not_silently_dropped"
   },
   {
@@ -102,6 +102,195 @@
     "file": "scripts/ci_plan.py",
     "old": "            status != \"M\" or src_mode != \"100644\" or dst_mode != \"100644\"\n",
     "new": "            status != \"M\" or src_mode != dst_mode\n",
-    "target": "tests/architecture/test_ci_plan.py::test_a_symlink_retarget_is_not_a_release_diff"
+    "target": "tests/architecture/test_ci_release_eligibility.py::test_a_symlink_retarget_is_not_a_release_diff"
+  },
+  {
+    "name": "a database migration selects postgres fixture consumers",
+    "file": "scripts/affected_tests.py",
+    "old": "                targets.update(self.database_tests)",
+    "new": "                pass",
+    "target": "tests/unit/test_affected_selection.py::test_migrations_select_the_postgres_fixture_closure"
+  },
+  {
+    "name": "a session fixture reaches consumers missing from the record",
+    "file": "scripts/affected_tests.py",
+    "old": "            targets.update(self.execution_users.get(path, ()))",
+    "new": "            targets.update(())",
+    "target": "tests/unit/test_affected_selection.py::test_session_fixture_adds_consumers_missing_from_the_execution_record"
+  },
+  {
+    "name": "a changed helper requires its fixture record",
+    "file": "scripts/affected_tests.py",
+    "old": "                    if python_paths:\n                        return ALL",
+    "new": "                    if python_paths:\n                        pass",
+    "target": "tests/unit/test_affected_selection.py::test_a_helper_needs_a_valid_fixture_inventory[missing]"
+  },
+  {
+    "name": "an opened file selects its recorded reader",
+    "file": "scripts/affected_tests.py",
+    "old": "        targets.update(readers & dependencies.tests)",
+    "new": "        targets.update(())",
+    "target": "tests/unit/test_affected_selection.py::test_recorded_reads_select_only_affected_tests[opened-file]"
+  },
+  {
+    "name": "an unattributed repository read forces ALL",
+    "file": "scripts/affected_tests.py",
+    "old": "                if state is not None and state.unattributed:\n                    return ALL",
+    "new": "                if False:\n                    return ALL",
+    "target": "tests/unit/test_affected_selection.py::test_unattributed_repo_read_forces_all"
+  },
+  {
+    "name": "a child process cause records the program basename",
+    "file": "scripts/fixture_record.py",
+    "old": "    return os.path.basename(os.fsdecode(program))",
+    "new": "    return os.fsdecode(program)",
+    "target": "tests/unit/test_fixture_record.py::test_git_process_cause_names_its_program_and_starter"
+  },
+  {
+    "name": "a process cause records its nearest repository caller",
+    "file": "scripts/fixture_record.py",
+    "old": "                return RepoWideCause(event, program, invocation, relative)",
+    "new": "                return RepoWideCause(event, program, invocation)",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[module]"
+  },
+  {
+    "name": "a Python process cause records the module invocation",
+    "file": "scripts/fixture_record.py",
+    "old": "                    return f\"-m {module}\"",
+    "new": "                    return \"\"",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[module]"
+  },
+  {
+    "name": "a Python process cause recognizes an attached module name",
+    "file": "scripts/fixture_record.py",
+    "old": "            if option.startswith(\"m\"):",
+    "new": "            if option == \"m\":",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[attached-module]"
+  },
+  {
+    "name": "a Python process cause records a script relative to the child cwd",
+    "file": "scripts/fixture_record.py",
+    "old": "                return self._script_path(arg, cwd)",
+    "new": "                return \"\"",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[script]"
+  },
+  {
+    "name": "a Python process cause keeps only the command switch",
+    "file": "scripts/fixture_record.py",
+    "old": "                return \"-c\"",
+    "new": "                return \"\"",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[command]"
+  },
+  {
+    "name": "a Python process cause omits a script outside the repository",
+    "file": "scripts/fixture_record.py",
+    "old": "        return path if path and path != \".\" and \"\\\\\" not in path else \"\"",
+    "new": "        return path or name",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[outside-script]"
+  },
+  {
+    "name": "a Python process cause discards extra command arguments",
+    "file": "scripts/fixture_record.py",
+    "old": "                return \"-c\"",
+    "new": "                return os.fsdecode(argv[-1])",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[command]"
+  },
+  {
+    "name": "a process cause discards environment values",
+    "file": "scripts/fixture_record.py",
+    "old": "            invocation = self._python_invocation(argv, cwd)",
+    "new": "            invocation = self._python_invocation(argv, cwd)\n            if event == \"subprocess.Popen\" and process[3]:\n                invocation += process[3].get(\"PRIVATE_VALUE\", \"\")",
+    "target": "tests/unit/test_fixture_record.py::test_python_process_cause_records_only_its_invocation_and_starter[module]"
+  },
+  {
+    "name": "an opaque walk records its audit event",
+    "file": "scripts/fixture_record.py",
+    "old": "        if event == \"os.fwalk\":\n            self._note(event)",
+    "new": "        if event == \"os.fwalk\":\n            self._note(\"os.scandir\")",
+    "target": "tests/unit/test_fixture_record.py::test_fwalk_cause_names_its_event_and_starter"
+  },
+  {
+    "name": "a child started outside the repository adds no mark or cause",
+    "file": "scripts/fixture_record.py",
+    "old": "                if self._relative(cwd if cwd is not None else \".\") is None:",
+    "new": "                if False:",
+    "target": "tests/unit/test_fixture_record.py::test_process_outside_repo_leaves_no_repo_wide_mark_or_cause"
+  },
+  {
+    "name": "worker output carries repo-wide causes to the controller",
+    "file": "scripts/fixture_record.py",
+    "old": "                usage.merge(self.usage, workers=True)",
+    "new": "                self.usage.reads.clear()\n                usage.merge(self.usage, workers=True)",
+    "target": "tests/unit/test_fixture_record.py::test_xdist_worker_creation_and_probes_are_runner_io"
+  },
+  {
+    "name": "the record refuses a repo-wide mark without a cause",
+    "file": "scripts/testmon_record.py",
+    "old": "        if repo_wide != bool(causes):",
+    "new": "        if not repo_wide and causes:",
+    "target": "tests/unit/test_testmon_record.py::test_read_rejects_repo_wide_test_without_a_cause"
+  },
+  {
+    "name": "the record refuses a cause without a repo-wide mark",
+    "file": "scripts/testmon_record.py",
+    "old": "        if repo_wide != bool(causes):",
+    "new": "        if repo_wide and not causes:",
+    "target": "tests/unit/test_testmon_record.py::test_read_rejects_cause_without_a_repo_wide_mark"
+  },
+  {
+    "name": "the shard merge keeps causes from both records for a shared fixture",
+    "file": "scripts/testmon_record.py",
+    "old": "        ours.setdefault(owner, RepoReads()).update(reads)",
+    "new": "        ours.setdefault(owner, reads)",
+    "target": "tests/unit/test_testmon_record.py::test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests"
+  },
+  {
+    "name": "a test inherits the repo-wide cause of a fixture from another shard",
+    "file": "scripts/testmon_record.py",
+    "old": "            reads.update(self.fixture_reads[fixture])",
+    "new": "            pass",
+    "target": "tests/unit/test_testmon_record.py::test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests"
+  },
+  {
+    "name": "a test inherits the repo-wide cause of a conftest from another shard",
+    "file": "scripts/testmon_record.py",
+    "old": "                reads.update(self.conftest_reads[conftest])",
+    "new": "                pass",
+    "target": "tests/unit/test_testmon_record.py::test_shard_merge_folds_the_causes_of_shared_fixtures_and_conftests"
+  },
+  {
+    "name": "selection uses the repo-wide mark independently of its diagnostic causes",
+    "file": "scripts/affected_tests.py",
+    "old": "            if reads.repo_wide:",
+    "new": "            if reads.repo_wide and reads.causes:",
+    "target": "tests/unit/test_affected_selection.py::test_recorded_reads_select_only_affected_tests[repo-wide]"
+  },
+  {
+    "name": "the report lists every test file for each cause",
+    "file": "scripts/selection_report.py",
+    "old": "            \"files\": sorted(paths),",
+    "new": "            \"files\": sorted(paths)[:1],",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
+  },
+  {
+    "name": "the report sums each cause including files shared with other causes",
+    "file": "scripts/selection_report.py",
+    "old": "        seconds = math.fsum(costs.get(path, 0) for path in paths)",
+    "new": "        seconds = math.fsum(costs.get(path, 0) for path in paths if len(usage.reads[path].causes) == 1)",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
+  },
+  {
+    "name": "the report uses the whole suite as the denominator of each cause",
+    "file": "scripts/selection_report.py",
+    "old": "            \"suite_pct\": 100 * seconds / total,",
+    "new": "            \"suite_pct\": 100.0,",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
+  },
+  {
+    "name": "the report charges exclusive seconds only to files with one cause",
+    "file": "scripts/selection_report.py",
+    "old": "                costs.get(path, 0) for path in paths if usage.reads[path].causes == {cause}",
+    "new": "                costs.get(path, 0) for path in paths",
+    "target": "tests/unit/test_selection_report.py::test_report_sums_shared_and_exclusive_costs_for_each_repo_wide_cause"
   }
 ]

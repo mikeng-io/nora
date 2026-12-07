@@ -125,14 +125,14 @@ class _FakeKratos:
         self._registry = registry
 
     async def get_identity(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, KratosIdentity | None]:
         if self._registry.down:
             return unavailable("down"), None
         for external_id, ident in self._registry.identities.items():
-            if ident["id"] == identity_id:
+            if ident["id"] == kratos_identity_id:
                 return complete(), KratosIdentity(
-                    identity_id=identity_id, external_id=external_id,
+                    kratos_identity_id=kratos_identity_id, external_id=external_id,
                     state=ident["state"], traits=dict(ident["traits"]))
         return denied("absent"), None
 

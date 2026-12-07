@@ -15,9 +15,9 @@ owns:
   - alias: "a nickname the operator wrote for an identity, trusted because a human authored it, which resolves a lookup target and never a sender"
   - display name: "what an account's holder set on their own profile: descriptive and untrusted, shown but never matched, indexed or taken as proof of ownership"
   - unmapped sender: "an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it"
-area: people
+area: identity
 links:
-  - {to: docs/design/people/README.md, rel: uses}
+  - {to: docs/design/identity/README.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
 ---
 
@@ -80,16 +80,17 @@ them, while everything downstream trusts the identity completely.
 |---|---|---|
 | identity roster and descriptive profile | the authored identity file | a managed identity record, correlated to the canonical identity |
 | account ownership | the validated identity file | Nora's verified binding store |
-| grants and management roles | the authored policy file and operator administration | a scoped relationship store with a declared permission model |
+| [access](access.md) | simple access control: two roles in the authored policy file | fine-grained statements in a scoped grant store |
 | link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
-| rooms, destinations and topology | Nora configuration | Nora configuration |
+| [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
 
 - The file backend suits one person or a small group on any number of platforms.
   Its writes are operator edits; management in a room reports that management is
   operator-maintained and edits nothing.
 - A deployment selects one backend at startup. Managed grants are never merged
   with file allowlists, and a failed managed service never falls back to a
-  permissive or stale file. Returning to files is an explicit validated handoff.
+  permissive or stale file. Moving either way is an explicit validated handoff
+  ([access](access.md#one-contract-two-stores)).
 - The canonical identity is stable under either backend. The managed record is
   correlated to it, and historical references keep their original identity.
 - Each admitted identity is protected from its first durable publication; it is
@@ -113,7 +114,9 @@ Leaving a room or unit ends that membership, not the identity. Revoking a bindin
 removes that account's ability to act as the identity. Suspending an identity is a
 separate authorised operation enforced at every entry point, including existing
 web sessions; a login-state change alone is not assumed to stop messages that
-arrive on another platform.
+arrive on another platform. Suspension is held with the identity under either
+backend, stands in front of every [access](access.md#evaluation) check and travels
+with the identity in a handoff.
 
 ## Nora's own accounts
 

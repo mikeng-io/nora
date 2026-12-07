@@ -16,6 +16,24 @@ worker and its advertised options at launch.
 unpublished commits; do not restart dependent work on master or create a second
 worktree. A reviewer selects the exact head under review.
 
+## Hosted-only test failure
+
+Start with the exact failed node ID from the hosted CI report. Dispatch on the
+branch under investigation and read the per-ID outcomes from the
+`named-acceptance-*` artifact after each rung.
+
+```bash
+gh workflow run ci.yml --ref "$BRANCH" -f level=named -f tests="$NODE" \
+  -f context=node -f repeat=20 -f stress=off
+```
+
+If the node passes all twenty repeats, rerun with `context=file` and
+`repeat=1`. If the file passes, change to `context=worker` to replay the
+recorded predecessors and the failed node in order. If that passes, repeat
+under load with `stress=on`. Record the first rung that reproduces the
+failure and its run ID. If worker order is unavailable, record the gap.
+Never dispatch a complete run to chase this failure.
+
 ## Pre-merge scanner findings
 
 Before merging, or enabling auto-merge, inspect the latest pushed head's checks,

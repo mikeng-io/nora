@@ -76,11 +76,11 @@ async def _enroll(store, registry):
         account=ManagedAccount(ACCOUNT_ID, PERSON, "discord",
                                frozenset({ACCT}), AccountState.BOUND))
     assert outcome.status is OutcomeStatus.COMPLETE
-    outcome, identity_id = await registry.ensure_identity(
+    outcome, kratos_identity_id = await registry.ensure_identity(
         external_id=PERSON,
         traits={"display_name": OLDER_NAME, "social": False})
     assert outcome.status is OutcomeStatus.COMPLETE
-    await store.correlate_kratos(person_id=PERSON, kratos_identity_id=identity_id)
+    await store.correlate_kratos(person_id=PERSON, kratos_identity_id=kratos_identity_id)
 
 
 async def _authentication(store):

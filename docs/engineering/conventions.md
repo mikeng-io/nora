@@ -273,8 +273,7 @@ or merge-base check makes the affected verdicts `unknown`, never a removal.
 
 ## Local comments and configuration sources
 
-Keep comments short and descriptive. Maintained docs own architecture, rationale
-and decisions. The [configuration contract](../operations/configuration.md) amends the old
+Follow the [comment and docstring standard](comments.md). The [configuration contract](../operations/configuration.md) amends the old
 environment-only credential-source guidance; `*_env` references retain their names.
 Private `secret.toml` and generated delivery files never enter Git. Config and
 secret changes require validated controlled recreation; identity/policy retain

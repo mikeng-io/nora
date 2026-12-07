@@ -22,7 +22,7 @@ from nora.testing import FakeDocumentStore, FakeMemoryStore, FakeRecordStore
 from nora.testing.fakes import FakeBlobStore
 from nora.testing.reminders import FakeReminderStore
 from nora.web.api import register_web_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 from tests.web.test_api import NO_SKILLS_DIR, _fake_events
 
 KEN = PersonRef(person_id="ken", name="Ken", honcho_peer_id="ken")

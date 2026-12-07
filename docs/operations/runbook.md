@@ -1274,7 +1274,7 @@ missing or allow-nothing policy edits keep the last good version and log WARNING
 last applied content. Changes to policy unit/workspace declarations or identity
 Honcho workspace bindings refuse the whole reload and require recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
-inode. See [the publication contract and restart-only boundary](../design/people/README.md).
+inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 
 **Storage and credentials.** Compose mounts `./data` at `/app/data` and the
 whole `./state` directory at `/app/state` in Nora. Signal session material is
@@ -1345,10 +1345,14 @@ acceptance are approved. A merged image or passing health check alone does not
 switch authority or prove identity mapping. The
 [configuration contract](configuration.md#managed-identity-and-access) owns the
 backend and credential references; the
-[managed design](../design/people/README.md) owns identity,
+[managed design](../design/identity/README.md) owns identity,
 consent and scope semantics.
 
-Before activation, rehearse the handoff on isolated generated data: preserve
+First enable `[identity.managed] deploy_ory` while the backend is still file
+and verify Kratos and Keto are healthy. Follow the
+[installed Ory procedure](ory.md#installed-release-services) for the private
+network, credentials and wrapper prerequisites. Rehearse the handoff on
+isolated generated data and then complete the approved handoff. Preserve
 canonical person IDs and retired aliases, exact account groups, memberships,
 grant/restriction scopes, historical authorship and privacy preferences. Resolve
 duplicates and incomplete operations before exposing dependent access. Validate
@@ -1357,14 +1361,18 @@ procedure, then obtain operator approval for the concrete source/configuration,
 backup set and scope of the switch. Do not substitute manual account reassignment
 or stale file fallback for the handoff.
 
-The coordinated backup includes Nora PostgreSQL, installed Kratos/Keto stores,
-matching configuration/schema/OPL and pinned images. Stop identity writers,
-provisioning and reconciliation before capture; cleanly stop
-SQLite-backed Ory before copying its complete data directories. Bindings, aliases,
+After the handoff, run the local
+[operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
+to delegate management authority to the approved canonical person at the
+chosen workspace or unit. Switch the backend to managed after bootstrap.
+
+The coordinated backup includes PostgreSQL dumps of `nora`, `kratos` and
+`keto`, the cluster globals (including role ownership and password verifiers),
+and matching configuration, schema, OPL and pinned images. Stop identity
+writers, provisioning and reconciliation before capture. Bindings, aliases,
 consent, journals, revisions, restrictions and holds stay in one backup set.
-Separate Ory stores are not in Nora's PostgreSQL dump. Record locations privately;
-rehearse into a fresh database and new Ory volumes with the archived
-configuration and service ownership restored, keeping original stores intact.
+Record locations privately. Rehearse into a fresh Postgres with roles restored
+before the databases and keep the original stores intact.
 Verify canonical accounts, current sessions, scoped denial and retained holds
 before resuming writers; reconciliation must not clear another owner's hold.
 

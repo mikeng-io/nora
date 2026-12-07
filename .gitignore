@@ -126,6 +126,7 @@ deploy/voice-wake/tests/fixtures/seam_frames.bin
 
 # pytest-testmon dependency record (generated; fetched per-run)
 /.testmondata*
+/.fixture-usage.json
 
 # tool-spec dump artifacts (scripts/dump_*_tool_specs.py)
 specs.json

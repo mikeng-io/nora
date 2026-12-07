@@ -1,0 +1,114 @@
+[
+  {
+    "name": "an option's value names no file",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "            next(words, None)\n",
+    "new": "            pass\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a node id names its file, cut at ::",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "named.add(word.split(\"::\")[0])",
+    "new": "named.add(word)",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a go target names no Python file",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    if target.startswith(\"go:\"):\n        return set()\n",
+    "new": "",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "an unknown or valued option takes the next word as its value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    return not set(option[1:]) <= _SHORT_FLAGS\n",
+    "new": "    return False\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a no-value short flag, alone or combined, takes no value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    return not set(option[1:]) <= _SHORT_FLAGS\n",
+    "new": "    return True\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "an option written with = carries its own value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    if \"=\" in option or option in _FLAGS:\n",
+    "new": "    if option in _FLAGS:\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a listed long flag takes no value",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    if \"=\" in option or option in _FLAGS:\n",
+    "new": "    if \"=\" in option:\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_row_names_the_positional_files_of_its_target"
+  },
+  {
+    "name": "a test file no row names and the baseline lacks is a problem",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "for path in sorted(tests - named - listed)",
+    "new": "for path in sorted(set())",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_a_new_test_file_without_a_row_is_red_and_its_row_turns_it_green"
+  },
+  {
+    "name": "a baseline entry whose file gained a row is a problem",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "for path in sorted(listed & named)",
+    "new": "for path in sorted(set())",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_the_baseline_only_shrinks"
+  },
+  {
+    "name": "a baseline entry that is not a test file is a problem",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "for path in sorted(listed - tests)",
+    "new": "for path in sorted(set())",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_the_baseline_only_shrinks"
+  },
+  {
+    "name": "a baseline entry listed twice is a problem",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "if count > 1)",
+    "new": "if count > 2)",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_the_baseline_only_shrinks"
+  },
+  {
+    "name": "a missing baseline is a problem",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "        return [f\"{BASELINE} is missing; it lists the test files no row names yet\"]\n",
+    "new": "        return []\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_the_baseline_only_shrinks"
+  },
+  {
+    "name": "the rule reads the real mutation tables",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "for table in sorted((root / TABLES).glob(\"*.json\"))",
+    "new": "for table in []",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_every_test_file_is_named_by_a_mutation_row_or_listed_in_the_baseline"
+  },
+  {
+    "name": "every pull request runs the baseline comparison and a failure fails the job",
+    "file": ".github/workflows/ci.yml",
+    "old": "        run: python3 -m scripts.mutation_row_baseline --base \"$BASE_SHA\"\n",
+    "new": "        continue-on-error: true\n        run: python3 -m scripts.mutation_row_baseline --base \"$BASE_SHA\"\n",
+    "target": "tests/architecture/test_every_test_file_has_a_mutation_row.py::test_every_pull_request_checks_the_baseline_against_its_base"
+  },
+  {
+    "name": "an entry the head adds to the baseline is reported",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "set(head.splitlines()) - set(base.splitlines())",
+    "new": "set(base.splitlines()) - set(head.splitlines())",
+    "target": "tests/unit/test_mutation_row_baseline.py::test_an_added_baseline_entry_is_reported"
+  },
+  {
+    "name": "a base without the baseline admits every entry",
+    "file": "scripts/mutation_row_baseline.py",
+    "old": "    if base is None:\n        return []\n",
+    "new": "    if base is None:\n        return sorted(set(head.splitlines()))\n",
+    "target": "tests/unit/test_mutation_row_baseline.py::test_a_base_without_the_baseline_admits_every_entry"
+  }
+]

@@ -58,8 +58,10 @@ Automatic hosted backend validation runs the bounded fast baseline in
 `scripts/ci_fast_tests.py`. It targets three minutes; automatic component jobs
 have a four-minute limit to leave room inside the five-minute overall target.
 Failure, cancellation or a missing result fails checks. Complete backend
-acceptance, including SQL, integration, source-wide architecture and timing
-checks, is on demand by dispatching CI at the desired ref. Release PRs do not
+acceptance runs in Complete on code-changing pushes to `master`, nightly,
+and by manually dispatching Complete on `master`. Its verdict uses the
+known-red ledger and the shard reports. The CI default manual dispatch still
+runs unsharded backend acceptance at the selected ref. Release PRs do not
 wait for a complete run. Fast-baseline green is not full-suite acceptance.
 JUnit reports and per-file durations remain attached to the actual run.
 

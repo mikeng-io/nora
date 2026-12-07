@@ -222,7 +222,7 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
                 external_id=external_id, traits=traits, owner=owner)
             if view is not None:
                 view = AdmissionIdentity(
-                    identity_id=view.identity_id, external_id=view.external_id,
+                    kratos_identity_id=view.kratos_identity_id, external_id=view.external_id,
                     state=view.state, traits=view.traits, metadata_admin=None)
             return outcome, view
 

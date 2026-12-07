@@ -787,7 +787,7 @@ _DOCTRINE: list[Any] = []
 
 
 def _doctrine_store() -> Any:
-    from tests.conftest import build_test_doctrine_store
+    from tests.doctrine_helpers import build_test_doctrine_store
 
     if not _DOCTRINE:
         _DOCTRINE.append(build_test_doctrine_store())

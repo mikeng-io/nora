@@ -34,6 +34,7 @@ class ManagedOryConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    deploy_ory: bool = Field(default=False, strict=True)
     kratos_admin_url: str = ""
     kratos_public_url: str = ""
     keto_read_url: str = ""

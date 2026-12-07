@@ -74,6 +74,7 @@ persons = ["ada"]
 
 [units.family]
 workspace = "home"
+primary = true
 
 [units.work]
 workspace = "work"
@@ -157,7 +158,7 @@ class _Probe:
         )
 
     async def identity_snapshot(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, IdentitySnapshot | None]:
         """The correlated Kratos record looked up BY identity id — the same
         by-id proof `SqlExportProbe` takes from `KratosClient.get_identity`."""
@@ -165,9 +166,9 @@ class _Probe:
         if registry is None or registry.down:
             return unavailable("no-identity-reader"), None
         for external_id, ident in registry.identities.items():
-            if ident["id"] == identity_id:
+            if ident["id"] == kratos_identity_id:
                 return complete(), IdentitySnapshot(
-                    identity_id=identity_id,
+                    kratos_identity_id=kratos_identity_id,
                     external_id=external_id,
                     state=ident["state"],
                     traits=dict(ident["traits"]),
