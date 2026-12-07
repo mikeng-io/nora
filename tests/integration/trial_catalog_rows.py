@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime
+from math import ceil
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -116,7 +117,7 @@ def _values(table: sa.Table, parents: dict[str, dict], serial: int, at: datetime
                 values[match[1]] = re.findall(r"'([^']+)'", match[2])[0]
     values.update(_VALUES.get(table.name, {}))
     if table.name == "reminders":
-        values["due_tick"] = int(at.timestamp() // 60) + 1
+        values["due_tick"] = ceil(at.timestamp() / 60)
     for fk in table.foreign_key_constraints:
         if any(e.parent.nullable and values.get(e.parent.name) is None for e in fk.elements):
             continue

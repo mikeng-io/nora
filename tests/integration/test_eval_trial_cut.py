@@ -165,7 +165,7 @@ async def test_catalog_trim_rewinds_populated_tables_with_guards_active(
         engine = create_sql_engine(url)
         try:
             async with engine.begin() as conn:
-                expected = await seed_catalog_cut(conn, at, later)
+                expected = await seed_catalog_cut(conn, at - timedelta(seconds=1), later)
             await trim_trial(url, int(at.timestamp() * 1000), later)
             async with engine.connect() as conn:
                 for name, (early, late) in expected.items():
