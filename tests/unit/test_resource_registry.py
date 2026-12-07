@@ -97,7 +97,7 @@ id = "unqualified"
 also_ids = ["{FIRST_GUILD}/alternate"]
 label = "Alternate channel"
 unit = "first"
-persons = ["person-a"]
+persons = ["person-a", "person-b"]
 """)
     policy = load_policy(path, channels=directory)
 
@@ -284,9 +284,10 @@ async def test_settings_are_read_from_the_registry(shape):
 
 async def test_the_primary_key_loads_and_changes_no_answer(shape):
     path, _, directory = shape
+    write_policy_shape(path, primary=(), dm=False)
     policy = load_policy(path, channels=directory)
     assert policy.registry.primary_unit() is None
-    await assert_policy_answers(policy)
+    await assert_policy_answers(policy, dm=False)
 
     write_policy_shape(path, primary=("first",))
     policy = load_policy(path, channels=directory)
@@ -296,3 +297,20 @@ async def test_the_primary_key_loads_and_changes_no_answer(shape):
     write_policy_shape(path, primary=("first", "third"))
     with pytest.raises(PolicyError, match=r"first.*third"):
         load_policy(path, channels=directory)
+
+
+def test_direct_rooms_are_registered_for_identities_allowed_direct(shape):
+    path, _, directory = shape
+    registry = load_policy(path, channels=directory).registry
+    listed = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-c")
+    absent = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-a")
+    assert registry.lookup(listed) == RegisteredResource(listed, UNIT)
+    assert registry.direct_room_identity(listed) == Identity("person-c")
+    assert registry.lookup(absent) is None
+    assert registry.direct_room_identity(absent) is None
+
+    write_policy_shape(path, dm=False)
+    registry = load_policy(path, channels=directory).registry
+    assert registry.primary_unit() == UNIT
+    assert registry.lookup(listed) is None
+    assert registry.direct_room_identity(listed) is None

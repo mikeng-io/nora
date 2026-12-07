@@ -73,14 +73,16 @@ def _declared_entry(room: Conversation) -> str:
     return "\n".join(("[[conversations]]", *fields, *optional, ""))
 
 
-def write_policy_shape(path: Path, *, primary: tuple[str, ...] = ()) -> None:
+def write_policy_shape(
+    path: Path, *, primary: tuple[str, ...] = ("first",), dm: bool = True,
+) -> None:
     units = ""
     for unit, workspace in UNIT_WORKSPACES.items():
         units += f'[units.{unit}]\nworkspace = "{workspace}"\n'
         if unit in primary:
             units += "primary = true\n"
     path.write_text(
-        '[dm]\npersons = ["person-c"]\n' + units
+        ('[dm]\npersons = ["person-c"]\n' if dm else "") + units
         + "".join(_declared_entry(room) for room in DECLARED_ROOMS)
         + f"""
 [[conversations]]
@@ -111,7 +113,7 @@ def live_channels() -> dict[str, dict[str, str]]:
     }
 
 
-async def assert_policy_answers(policy: Policy) -> None:
+async def assert_policy_answers(policy: Policy, *, dm: bool = True) -> None:
     expected_rooms = (*DECLARED_ROOMS, *LIVE_ROOMS)
     assert policy.rooms() == expected_rooms
     assert policy.home_rooms() == {"first": DECLARED_ROOMS[0]}
@@ -134,7 +136,7 @@ async def assert_policy_answers(policy: Policy) -> None:
         assert policy.workspace_of(unit) == workspace
         expected_topology[Scope(ScopeKind.UNIT, unit)] = Scope(ScopeKind.WORKSPACE, workspace)
     assert policy.workspace_of("missing") is None
-    assert policy.dm_persons == {"person-c"}
+    assert policy.dm_persons == ({"person-c"} if dm else set())
 
     for room in expected_rooms:
         for room_id in room.ids:

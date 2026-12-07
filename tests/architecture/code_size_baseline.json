@@ -1648,7 +1648,7 @@
  "nora/persons.py": {
   "comment_blocks": 10,
   "functions": {
-   "load_persons": 149
+   "load_persons": 148
   },
   "internal_docstrings": 1
  },
@@ -1846,8 +1846,7 @@
   "internal_docstrings": 4
  },
  "nora/policy.py": {
-  "comment_blocks": 12,
-  "file_lines": 833,
+  "comment_blocks": 10,
   "internal_docstrings": 4
  },
  "nora/presence/__main__.py": {

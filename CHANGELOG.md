@@ -1,5 +1,20 @@
 # Changelog
 
+## [7.21.43](https://github.com/mikeng-io/nora/compare/v7.21.42...v7.21.43) (2026-12-07)
+
+
+### Features
+
+* **identity:** evaluate file access from role listings ([4c5ba14](https://github.com/mikeng-io/nora/commit/4c5ba14cfb8abae2572822ef5af5ba10be8b3911))
+
+## [7.21.42](https://github.com/mikeng-io/nora/compare/v7.21.41...v7.21.42) (2026-12-07)
+
+
+### Maintenance
+
+* **ci:** keep the issue number out of the argument-read comment ([3a9b80c](https://github.com/mikeng-io/nora/commit/3a9b80c4f5226cbc2e321d4860e48d5142c0854e))
+* **ci:** record file arguments for three named programs ([86e2fd9](https://github.com/mikeng-io/nora/commit/86e2fd9bcd61c98ec31f9ad7fd9772c686602979))
+
 ## [7.21.41](https://github.com/mikeng-io/nora/compare/v7.21.40...v7.21.41) (2026-12-06)
 
 
