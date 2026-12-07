@@ -120,9 +120,6 @@ async def test_seeded_document_is_read_after_index_restore(make_runner, tmp_path
     relevant = [event["kind"] for event in events
                 if event["kind"] in {SEED_WRITTEN, "index.restored", "stimulus.started"}]
     assert relevant == [SEED_WRITTEN, "index.restored", "stimulus.started"] * 3
-    built, reused, rebuilt = [event["summary"] for event in events
-                              if event["kind"] == "index.restored"]
-    assert ", built in " in built and ", reused in " in reused and ", built in " in rebuilt
     documents = [results["document_read"] for request in model.requests
                  if "document_read" in (results := _tool_results(request))]
     assert {result["document_id"] for result in documents} == {_DOC["id"]}

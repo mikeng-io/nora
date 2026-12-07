@@ -759,7 +759,7 @@ async def test_startup_sweep_preserves_connected_and_current_databases(clean_pg_
             assert await current.sweep(clean_pg_url) == (active,)
 
 
-async def test_index_is_ready_before_ingress_and_reused_for_the_same_anchor(
+async def test_index_is_ready_before_ingress_on_each_trial(
     clean_pg_url, pg_template, tmp_path,
 ):
     await _source_message(clean_pg_url)
@@ -775,8 +775,6 @@ async def test_index_is_ready_before_ingress_and_reused_for_the_same_anchor(
     relevant = [event for event in events
                 if event["kind"] in {"index.restored", "stimulus.started"}]
     assert [event["kind"] for event in relevant] == ["index.restored", "stimulus.started"] * 2
-    assert ", built in " in relevant[0]["summary"]
-    assert ", reused in " in relevant[2]["summary"]
 
 
 async def test_a_refusing_index_errors_before_the_first_stimulus(

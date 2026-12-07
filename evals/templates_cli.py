@@ -28,7 +28,11 @@ from evals.runner_cli import OfflineRun, latest_cut
 from evals.template_watchdog import CutPacing, ProductionWatchError, watch_build
 from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
-from nora.subject.obtain import read_eval_credentials, subject_identity_backend
+from nora.subject.obtain import (
+    read_eval_credentials,
+    subject_identity_backend,
+    subject_memory_index,
+)
 from nora.subject.sandbox import EvalLockHeldError, close_private_blank_templates, eval_host_lock
 from nora.subject.sandbox_registration import (
     RegisteredTemplates,
@@ -83,6 +87,7 @@ async def build(
                     return await templates.prebuild(
                         args.source_url, (cut,), blank=template, policy=subject.policy or "",
                         identity=subject.identity, channels=channels, parallel=args.parallel,
+                        model_id=subject_memory_index(subject).embedder_model,
                         before_build=pacing.before_build,
                     )
 

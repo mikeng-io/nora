@@ -36,7 +36,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Hashable, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import HALFVEC
@@ -77,6 +77,7 @@ __all__ = [
 
 EMBEDDER_FROM_HOST = "http://127.0.0.1:8092"
 COVERAGE_FLOOR = 0.95
+_ADOPTION_BATCH = 500
 
 
 class GraphIndexRefusedError(RuntimeError):
@@ -313,34 +314,45 @@ async def _source_visibility(conn: AsyncConnection) -> sa.ColumnElement[bool] | 
 
 async def _adoptable_state(
     conn: AsyncConnection, model: str, *, unit: str, eligible_text: set[str],
+    batch: int = _ADOPTION_BATCH,
 ) -> dict[str, tuple[Any, ...]]:
-    """The worker state adoption copies per exact text — the reuse key's input identity."""
-    if not await _has_vectors(conn):
-        return {}
+    """Read worker state per exact text, holding at most one batch of source locks."""
     row = GRAPH_SEARCH.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
+    pending = sa.and_(row.embedding.is_(None), row.embed_input.isnot(None))
     text_matches = row.text == sa.any_(sa.bindparam("eligible_text", type_=sa.ARRAY(sa.Text)))
-    params = {"eligible_text": sorted(eligible_text)}
-    visibility = await _source_visibility(conn)
-    eligible = (
-        row.unit == unit, sa.or_(current, row.embedding.is_(None)), visibility, text_matches,
-    )
-    if await conn.scalar(sa.text(
-        "SELECT to_regprocedure('nora_graph_visibility_lock(text,text)') IS NOT NULL"
-    )):
-        keys = sa.select(row.unit, row.graph_id).where(*eligible).order_by(row.graph_id).subquery()
-        await conn.execute(sa.select(sa.func.nora_graph_visibility_lock(
-            keys.c.unit, keys.c.graph_id,
-        )), params)
-    result = await conn.execute(sa.select(
+    async with conn.begin():
+        if not await _has_vectors(conn):
+            return {}
+        visibility = await _source_visibility(conn)
+        eligible = row.unit == unit, sa.or_(current, pending), visibility
+        locks = await conn.scalar(sa.text(
+            "SELECT to_regprocedure('nora_graph_visibility_lock(text,text)') IS NOT NULL"
+        ))
+        keys = (await conn.scalars(
+            sa.select(row.graph_id).where(*eligible, text_matches).order_by(row.graph_id),
+            {"eligible_text": sorted(eligible_text)},
+        )).all()
+    read = sa.select(
         row.text, sa.cast(row.embedding, sa.Text).label("vector"), row.embedding_model,
         row.embedded_at, row.embed_attempts, row.embed_error, row.embed_input,
-    ).where(*eligible).order_by(
-        sa.case((current, 0), else_=1), row.unit, row.graph_id,
-    ), params)
+    ).where(*eligible).order_by(row.graph_id)
     state: dict[str, tuple[Any, ...]] = {}
-    for r in result:
-        state.setdefault(str(r.text), tuple(r)[1:])
+    for start in range(0, len(keys), batch):
+        ids = keys[start:start + batch]
+        async with conn.begin():
+            if locks:
+                await conn.execute(sa.text(
+                    "SELECT nora_graph_visibility_lock(:unit, graph_id) "
+                    "FROM unnest(CAST(:ids AS text[])) AS batch(graph_id) ORDER BY graph_id"
+                ), {"unit": unit, "ids": ids})
+            # Recheck visibility after a concurrent forget could have won the lock.
+            for r in await conn.execute(read.where(row.graph_id.in_(ids))):
+                if r.text not in eligible_text:
+                    continue
+                prior = state.get(r.text)
+                if prior is None or (prior[0] is None and r.vector is not None):
+                    state[r.text] = tuple(r)[1:]
     return state
 
 
@@ -351,27 +363,31 @@ def _state_digest(state: dict[tuple[str, str], tuple[Any, ...]]) -> str:
 
 async def _source_adoption(
     source: AsyncConnection, rows: Iterable[tuple[object, ...]], model: str,
+    *, batch: int = _ADOPTION_BATCH,
 ) -> dict[tuple[str, str], tuple[Any, ...]]:
     texts: dict[str, set[str]] = {}
     for row in rows:
         texts.setdefault(str(row[1]), set()).add(str(row[2]))
     state = {}
     for unit, eligible in texts.items():
-        found = await _adoptable_state(source, model, unit=unit, eligible_text=eligible)
+        found = await _adoptable_state(source, model, unit=unit, eligible_text=eligible,
+                                       batch=batch)
         state.update({(unit, text): worker for text, worker in found.items()})
     return state
 
 
 async def _adopt_worker_state(
-    source: AsyncConnection, target: AsyncConnection, *, model: str, batch: int = 500,
+    source: AsyncConnection, target: AsyncConnection, *, model: str, batch: int = _ADOPTION_BATCH,
 ) -> None:
     """Copy worker state for exactly equal indexed text."""
     row = GRAPH_SEARCH.c
     updates = []
     target_rows = (await target.execute(sa.select(
         row.graph_id, row.unit, row.text,
-    ).where(row.embedding.is_(None), row.embed_attempts == 0, not_revoked()))).all()
-    source_rows = await _source_adoption(source, (tuple(r) for r in target_rows), model)
+    ).where(row.embedding.is_(None), row.embed_attempts == 0, row.embed_input.is_(None),
+            not_revoked()))).all()
+    source_rows = await _source_adoption(source, (tuple(r) for r in target_rows), model,
+                                         batch=batch)
     for t in target_rows:
         adopted = source_rows.get((str(t.unit), str(t.text)))
         if adopted is not None:
@@ -404,6 +420,7 @@ async def index_sandbox(
     database_url: str, *, source_url: str, model_id: str,
     revocation_authority_url: str | None = None,
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
+    projection: Literal["rebuild", "initialize", "inherit"] = "rebuild",
 ) -> SandboxIndex:
     """Build or reuse the sandbox's Cognitive Graph search index."""
     started = time.monotonic()
@@ -457,7 +474,15 @@ async def index_sandbox(
             reused = True
         else:
             async with source.connect() as src, target.begin() as dst:
-                await _rebuild(dst)
+                if projection == "initialize":
+                    # A private template has no writers and restored rows skipped the triggers.
+                    expected = await _expected_rows(dst)
+                    await _apply_index_image(dst, IndexImage(tuple(
+                        (*row[:3], None, None, None, 0, None, None, *row[3:])
+                        for row in expected
+                    )))
+                elif projection == "rebuild":
+                    await _rebuild(dst)
                 await _adopt_worker_state(src, dst, model=model)
         async with target.connect() as conn:
             coverage = await _coverage(conn, model)

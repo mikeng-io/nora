@@ -16,8 +16,8 @@
   {
     "name": "identity: another model's vector is never adopted",
     "file": "nora/subject/sandbox_index.py",
-    "old": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)\n    text_matches =",
-    "new": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model.isnot(None))\n    text_matches =",
+    "old": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)\n    pending =",
+    "new": "    current = sa.and_(row.embedding.isnot(None), row.embedding_model.isnot(None))\n    pending =",
     "target": "tests/integration/test_eval_sandbox_vectors.py::test_another_models_vector_is_never_adopted"
   },
   {

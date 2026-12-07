@@ -133,6 +133,7 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
         await conn.execute(sa.insert(GRAPH_SEARCH).values(graph_id=gid, unit=_UNIT, text=sentinel))
     async with engine.connect() as conn:
         assert not await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+    async with engine.connect() as conn:
         assert not await _adoptable_state(
             conn, "generated-model", unit=_UNIT, eligible_text={sentinel},
         )

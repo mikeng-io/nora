@@ -25,6 +25,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from nora import memory as memory_area
+from nora.config import MemoryIndexConfig
+from nora.infra.embedder import fingerprint
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_revocations import (
@@ -40,6 +42,7 @@ from nora.policy import Policy
 from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_as_of
+from nora.subject.sandbox_index import index_sandbox
 from nora.subject.sandbox_restore import (
     _same_schema_copy,
     harness_engine,
@@ -49,7 +52,8 @@ from nora.subject.sandbox_restore import (
 
 _LOG = logging.getLogger(__name__)
 T = TypeVar("T")
-_Key = tuple[str, str, datetime, str, str, str, str, str]
+_Key = tuple[str, str, datetime, str, str, str, str, str, str]
+_DEFAULT_MODEL = MemoryIndexConfig().embedder_model
 
 
 def _digest(value: str) -> str:
@@ -292,19 +296,21 @@ class RegisteredTemplates:
 
     async def get(
         self, source_url: str, cut: datetime, *, blank: str | None,
-        policy: str, identity: str, channels: GuildChannels | None,
+        policy: str, identity: str, channels: GuildChannels | None, model_id: str = _DEFAULT_MODEL,
     ) -> str:
         async with self._lock:
             loaded_policy, persons = _registration_inputs(policy, identity, channels)
             overlay = await self._overlay(source_url)
-            key = self._key(source_url, cut, policy, identity, channels, overlay)
+            key = self._key(source_url, cut, policy, identity, channels, overlay, model_id)
             if key not in self._templates:
-                await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons)
+                await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
+                                  model_id=model_id)
             return self._templates[key][0]
 
     async def prebuild(
         self, source_url: str, cuts: Iterable[datetime], *, blank: str | None,
         policy: str, identity: str, channels: GuildChannels | None, parallel: int = 1,
+        model_id: str = _DEFAULT_MODEL,
         before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[str, ...]:
         """Keep registered templates for the requested cuts.
@@ -319,10 +325,10 @@ class RegisteredTemplates:
         gate = asyncio.Semaphore(parallel)
 
         async def one(cut: datetime) -> str:
-            key = self._key(source_url, cut, policy, identity, channels, overlay)
+            key = self._key(source_url, cut, policy, identity, channels, overlay, model_id)
             async with gate:
                 await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
-                                  restore=self._lock, before_build=before_build)
+                                  model_id=model_id, restore=self._lock, before_build=before_build)
             return self._templates[key][0]
 
         async with asyncio.TaskGroup() as group:
@@ -331,11 +337,12 @@ class RegisteredTemplates:
 
     def _key(
         self, source_url: str, cut: datetime, policy: str, identity: str,
-        channels: GuildChannels | None, overlay: RestoreRevocations,
+        channels: GuildChannels | None, overlay: RestoreRevocations, model_id: str,
     ) -> _Key:
         snapshot = json.dumps(channels, sort_keys=True, separators=(",", ":"))
         return (source_url, self._source_cut, cut, self._code_sha,
-                _digest(policy), _digest(identity), _digest(snapshot), overlay.digest)
+                _digest(policy), _digest(identity), _digest(snapshot), overlay.digest,
+                fingerprint(model_id))
 
     async def _overlay(self, source_url: str) -> RestoreRevocations:
         authority = require_revocation_authority(self._revocation_authority_url)
@@ -356,7 +363,7 @@ class RegisteredTemplates:
     async def _build(
         self, source_url: str, key: _Key, cut: datetime, blank: str | None,
         overlay: RestoreRevocations, policy: Policy, persons: Persons,
-        *, restore: asyncio.Lock | None = None,
+        *, model_id: str, restore: asyncio.Lock | None = None,
         before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         kept = self.kept_name(source_url, key) if self._keep else None
@@ -383,6 +390,13 @@ class RegisteredTemplates:
                     evidence.record("build.progress", step="restored", rows=0,
                                     seconds=round(time.monotonic() - started, 1))
                 await _register(url, cut, policy, persons, started=started)
+                if evidence is not None:
+                    evidence.record("build.progress", step="index", rows=0,
+                                    seconds=round(time.monotonic() - started, 1))
+                await index_sandbox(
+                    url, source_url=source, model_id=model_id, projection="initialize",
+                    revocation_authority_url=self._revocation_authority_url, require_vectors=False,
+                )
                 if kept is not None:
                     # The build's own drop then finds nothing; only a complete template is kept.
                     await self._publish(source_url, name, kept)
