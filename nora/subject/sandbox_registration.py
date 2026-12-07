@@ -300,9 +300,10 @@ class RegisteredTemplates:
         policy: str, identity: str, channels: GuildChannels | None, parallel: int = 1,
         before_build: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[str, ...]:
-        """Keep a template for each cut, registering up to `parallel` at once.
+        """Keep registered templates for the requested cuts.
 
-        Restores run one at a time and share a migrated source copy."""
+        Registrations can run in parallel. Restores run one at a time and
+        share a migrated source copy."""
         if not self._keep or parallel < 1:
             raise ValueError("prebuild keeps its templates and builds at least one at a time")
         loaded_policy, persons = _registration_inputs(policy, identity, channels)

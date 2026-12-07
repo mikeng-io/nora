@@ -271,7 +271,7 @@ class Runner:
     """
 
     def __init__(
-        self, *, source_url: str, subject: SubjectSpec,
+        self, *, source_url: str, template_cut: datetime, subject: SubjectSpec,
         model: Callable[[web.Request], Awaitable[web.StreamResponse]],
         judge_model: str, budget: RunBudget, rubrics: Path = REGISTRY,
         wait_seconds: float = 60, template: str | None = None,
@@ -282,6 +282,7 @@ class Runner:
         revocation_authority_url: str | None = None,
     ) -> None:
         self.source_url = source_url
+        self._template_cut = template_cut
         self._revocation_authority_url = revocation_authority_url
         self.spec = subject
         self.model = model
@@ -364,7 +365,7 @@ class Runner:
             templates = self._registered_templates or RegisteredTemplates(
                 stack, revocation_authority_url=self._revocation_authority_url)
             template = await templates.get(
-                self.source_url, cut, blank=self.template,
+                self.source_url, self._template_cut, blank=self.template,
                 policy=self.spec.policy or default_policy(room),
                 identity=self.spec.identity, channels=channels,
             )

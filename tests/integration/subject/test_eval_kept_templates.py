@@ -87,29 +87,27 @@ async def test_a_kept_template_outlives_its_run_and_only_its_key_reuses_it(
     assert await kept_templates(clean_pg_url) == ()
 
 
-async def test_prebuild_keeps_every_cut_with_parallel_registration(
+async def test_prebuild_keeps_a_registered_template_for_later_reuse(
     clean_pg_url, pg_template, tmp_path,
 ):
     await _cut_before_registration(clean_pg_url, tmp_path)
-    later = CUT + timedelta(hours=1)
     with evidence_run(tmp_path) as evidence:
         async with AsyncExitStack() as stack:
             templates = RegisteredTemplates(
                 stack, source_cut=(await read_source_cut(clean_pg_url)).model_dump_json(),
                 code_sha="a" * 40, keep=True, revocation_authority_url=clean_pg_url)
-            built = await templates.prebuild(
-                clean_pg_url, (later, CUT, later), blank=pg_template, policy=POLICY,
-                identity=IDENTITY, channels=None, parallel=2)
-        reused = await _template(clean_pg_url, pg_template, code_sha="a" * 40, cut=later)
+            built, = await templates.prebuild(
+                clean_pg_url, (CUT,), blank=pg_template, policy=POLICY,
+                identity=IDENTITY, channels=None)
+        reused = await _template(clean_pg_url, pg_template, code_sha="a" * 40)
         events = read_events(evidence.path)
 
-    assert len(set(built)) == 2 and reused == built[1]
-    assert await kept_templates(clean_pg_url) == tuple(sorted(built))
-    assert sorted(_registration_kinds(events)) == sorted([
-        "registration.restored", "registration.kept", "registration.restored",
-        "registration.kept", "registration.reused",
-    ])
-    assert await drop_kept(clean_pg_url) == tuple(sorted(built))
+    assert reused == built
+    assert await kept_templates(clean_pg_url) == (built,)
+    assert _registration_kinds(events) == [
+        "registration.restored", "registration.kept", "registration.reused",
+    ]
+    assert await drop_kept(clean_pg_url) == (built,)
 
 
 async def test_an_unavailable_revocation_source_keeps_the_kept_template(
@@ -164,7 +162,7 @@ async def test_templates_refuse_unset_authority_before_connecting(action, monkey
         event.remove(Engine, "do_connect", refuse_connect)
 
 
-async def test_two_cuts_build_one_migrated_source(
+async def test_two_registrations_share_one_migrated_source(
     behind_source, pg_template, tmp_path, monkeypatch,
 ):
     seed = snapshot_at.seed
@@ -183,8 +181,8 @@ async def test_two_cuts_build_one_migrated_source(
     with evidence_run(tmp_path) as evidence:
         async with AsyncExitStack() as stack:
             templates = RegisteredTemplates(stack, revocation_authority_url=behind_source)
-            for cut in (CUT, CUT + timedelta(hours=1)):
-                await templates.get(behind_source, cut, blank=pg_template, policy=POLICY,
+            for policy in (POLICY, POLICY + "\n"):
+                await templates.get(behind_source, CUT, blank=pg_template, policy=policy,
                                     identity=IDENTITY, channels=None)
         events = read_events(evidence.path)
     assert sum(row["kind"] == "source_copy.built" for row in events) == 1

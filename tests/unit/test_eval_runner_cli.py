@@ -7,6 +7,7 @@ import stat
 import subprocess
 import tomllib
 from dataclasses import replace
+from datetime import UTC, datetime
 from functools import partial
 
 import httpx
@@ -29,6 +30,7 @@ from nora.domain.run_budget import RunBudget
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import SubjectSpec
 from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
     MODEL_UPSTREAM,
     ROUTED_JUDGE,
     GeneratedModel,
@@ -301,6 +303,36 @@ def test_run_and_build_refuse_a_changed_authority(inputs_for, capsys, monkeypatc
     assert "revocation authority changed" in error
     assert AUTHORITY_SENTINEL not in error
     assert not list(inputs.evidence.glob("run-*"))
+
+
+def test_templates_build_requests_only_the_latest_trial_cut(inputs_for, monkeypatch, capsys):
+    first, latest, last = (declared_case(name) for name in ("a", "b", "c"))
+    latest_ms = CUT_MS + 7_200_000
+    latest["anchor"]["before_ms"] = latest_ms
+    last["anchor"]["before_ms"] = CUT_MS + 3_600_000
+    inputs = inputs_for(first, latest, last)
+    assert prepare(inputs) == 0
+    capsys.readouterr()
+    requested = []
+
+    async def prebuild(_templates, _source, cuts, **_kwargs):
+        requested.append(tuple(cuts))
+        return ("generated-template",)
+
+    monkeypatch.setattr(templates_cli.RegisteredTemplates, "prebuild", prebuild)
+    monkeypatch.setattr(templates_cli, "OfflineRun",
+                        partial(runner_cli.OfflineRun, corpora=inputs.corpora))
+    monkeypatch.setattr(templates_cli, "build",
+                        partial(templates_cli.build, root=inputs.root, read_cut=source_cut))
+
+    assert templates_cli.templates_main([
+        "build", "--plan", str(inputs.plan), "--source-url", SOURCE,
+        "--config", str(inputs.config), "--identity", str(inputs.identity),
+        "--policy", str(inputs.policy), "--evidence-root", str(inputs.evidence),
+        "--no-production-watch",
+    ]) == 0
+    assert requested == [(datetime.fromtimestamp(latest_ms / 1000, UTC),)]
+    assert "build: 1 kept template(s)" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("options", "enabled", "container"), [
@@ -618,6 +650,7 @@ async def test_smoke_receipt_checks_subject_served_identity(tmp_path, inputs_for
 
     runner = CapturedRunner(
         source_url=SOURCE, subject=SubjectSpec("", tmp_path), model=GeneratedModel(),
+        template_cut=datetime.fromtimestamp(CUT_MS / 1000, UTC),
         judge_model="generated-judge", served_judge_model="generated-judge-served",
         budget=RunBudget(max_requests=20, max_output_tokens=1000),
     )
