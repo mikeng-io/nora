@@ -12,7 +12,7 @@ from textwrap import dedent
 
 import pytest
 
-from scripts.fixture_record import FixtureUsage, file_hash, merge_records
+from scripts.fixture_record import _ARGUMENT_READ_PROGRAMS, FixtureUsage, file_hash, merge_records
 from scripts.testmon_record import dep_hash
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -318,6 +318,75 @@ def test_owned_processes_and_opaque_listings_cover_the_repo(mini_repo, call):
     record = run_mini_record(mini_repo)
     assert _attributed(record)[2] is True
     assert not record["unattributed"]
+
+
+@pytest.mark.parametrize(("program", "start", "argument", "listed", "opened"), [
+    pytest.param("redis-server", "popen", "'target.py'", [], ["data/target.py"], id="redis-server"),
+    pytest.param("ffmpeg", "popen", "'--input=target.py'", [], ["data/target.py"], id="ffmpeg"),
+    pytest.param("ffprobe", "outside_cwd", "absolute_input", [], ["data/target.py"], id="ffprobe"),
+    pytest.param("ffmpeg", "popen", "outside_input", [], [], id="outside-path"),
+    pytest.param("ffmpeg", "popen", "'.'", ["data"], [], id="directory"),
+    pytest.param(
+        "ffmpeg", "posix_spawn", "'data/target.py', 'data'", ["data"], ["data/target.py"],
+        id="posix-spawn",
+    ),
+    pytest.param("ffmpeg", "spawn", "'data/target.py'", [], ["data/target.py"], id="spawn"),
+    pytest.param("ffmpeg", "exec", "'data/target.py'", [], ["data/target.py"], id="exec"),
+])
+def test_argument_programs_record_only_repo_paths(
+    mini_repo, program, start, argument, listed, opened,
+):
+    executable = mini_repo.parent / program
+    executable.symlink_to(shutil.which("true"))
+    _write(mini_repo.parent, "private-argv-marker", "outside input")
+    _write(mini_repo, "data/private-env-marker", "environment value only")
+    start_program = {
+        "popen": 'subprocess.run(argv, executable=program, cwd="data", env=env, check=True)',
+        "outside_cwd": 'subprocess.run(argv, executable=program, cwd="..", env=env, check=True)',
+        "posix_spawn": "assert os.waitpid(os.posix_spawn(program, argv, env), 0)[1] == 0",
+        "spawn": "assert os.spawnve(os.P_WAIT, program, argv, env) == 0",
+        "exec": 'with pytest.raises(FileNotFoundError): os.execve(missing_program, argv, env)',
+    }
+    _write(mini_repo, "test_reads.py", f"""
+        import os
+        import subprocess
+        import pytest
+
+        def test_start():
+            program = {str(executable)!r}
+            missing_program = {str(executable.parent / 'missing' / program)!r}
+            absolute_input = {str(mini_repo / 'data/target.py')!r}
+            outside_input = {str(executable.parent / 'private-argv-marker')!r}
+            env = {{**os.environ, "PRIVATE_VALUE": {str(mini_repo / 'data/private-env-marker')!r}}}
+            argv = ["custom-argv0", {argument}, "--input=missing-file"]
+            {start_program[start]}
+    """)
+    record = run_mini_record(mini_repo)
+    assert record["reads"]["test_reads.py"] == [listed, opened, False, []]
+    assert not record["unattributed"]
+
+
+@pytest.mark.parametrize("program", ["docker", "sh", "ffmpeg-static"])
+def test_other_programs_and_wrappers_stay_repo_wide(mini_repo, program):
+    executable = mini_repo.parent / ("ffmpeg" if program == "sh" else program)
+    executable.symlink_to(shutil.which("true"))
+    argv = ["sh", "-c", '"$1" data/target.py', "sh", str(executable)] if program == "sh" else [
+        str(executable), "data/target.py",
+    ]
+    _write(mini_repo, "test_reads.py", f"""
+        import subprocess
+
+        def test_start():
+            subprocess.run({argv!r}, check=True)
+    """)
+    record = run_mini_record(mini_repo)
+    assert record["reads"]["test_reads.py"] == [
+        [], [], True, [["subprocess.Popen", program, "", "test_reads.py"]],
+    ]
+
+
+def test_only_the_three_ruled_programs_read_arguments():
+    assert {"redis-server", "ffmpeg", "ffprobe"} == _ARGUMENT_READ_PROGRAMS
 
 
 def test_git_process_cause_names_its_program_and_starter(mini_repo):
