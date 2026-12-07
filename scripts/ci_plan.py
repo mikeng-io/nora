@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -144,7 +145,7 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 75 * 60
+_RELEASE_WAIT_SECONDS = 25 * 60
 
 # The release bypass applies only to a diff release-please could have written
 # (checked against the 7.16.0 merge, commit 2cb15623a): these paths only,
@@ -335,16 +336,50 @@ def complete_on_push(
 def base_run_verdict(runs: dict[str, dict]) -> str:
     """Both push runs must pass, with executed complete acceptance."""
     automatic, complete = (runs.get(workflow, {}) for workflow in ci_ledger.WORKFLOWS)
+    if any(
+        run.get("status") == "completed" and run.get("conclusion") != "success"
+        for run in (automatic, complete)
+    ):
+        return "failure"
     if any(run.get("status") != "completed" for run in (automatic, complete)):
         return "pending"
-    if any(run.get("conclusion") != "success" for run in (automatic, complete)):
-        return "failure"
     return "success" if complete.get("shards_requested") is True else "failure"
 
 
 def _base_run(repo: Path, sha: str) -> dict[str, dict]:
     reports = ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
     return reports.base_push_runs(sha)
+
+
+def _release_timeout(_signum, _frame):
+    raise TimeoutError(f"{_RELEASE_WAIT_SECONDS // 60}-minute wait bound reached")
+
+
+def _release_verdict(repo: Path, source: str) -> int:
+    history = _git(repo, "rev-list", "--first-parent", "--end-of-options", source, "--")
+    while True:
+        for sha in history.splitlines():
+            runs = _base_run(repo, sha)
+            complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
+            state = complete.get("state", "undecided")
+            verdict = base_run_verdict(runs) if state == "executed" else {
+                "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
+            }[state]
+            automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
+            print(
+                f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
+                f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
+                f"state={state} verdict={verdict}",
+                flush=True,
+            )
+            if state != "intentional skip":
+                break
+        else:
+            print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
+            return 1
+        if verdict != "pending":
+            return 0 if verdict == "success" else 1
+        time.sleep(60)
 
 
 def _covered(selected, node_file: str) -> bool:
@@ -692,6 +727,17 @@ def main() -> int:
             print(f"Named CI unavailable: {exc}", file=sys.stderr)
             return 1
     repo = Path.cwd()
+    if len(sys.argv) == 3 and sys.argv[1] == "release-verdict":
+        previous = signal.signal(signal.SIGALRM, _release_timeout)
+        signal.alarm(_RELEASE_WAIT_SECONDS)
+        try:
+            return _release_verdict(repo, sys.argv[2])
+        except _LEDGER_ERRORS as exc:
+            print(f"release verdict on {sys.argv[2]} unavailable: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
     if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
         try:
             return 0 if _verify_workflow(repo, sys.argv[2]) else 1
@@ -711,18 +757,6 @@ def main() -> int:
         blocked = codeql_findings(event, repo, repo / ".codeql-results")
         print(f"CodeQL findings above threshold on added PR lines: {blocked}")
         return 1 if blocked else 0
-    if sys.argv[1:] == ["release"]:
-        # Legacy explicit helper, not called by automatic CI. It waits for
-        # full-suite evidence on the supplied release base.
-        sha = event["pull_request"]["base"]["sha"]
-        deadline = time.monotonic() + _RELEASE_WAIT_SECONDS
-        while True:
-            verdict = base_run_verdict(_base_run(repo, sha))
-            print(f"full run on base {sha[:12]}: {verdict}", flush=True)
-            if verdict != "pending" or time.monotonic() >= deadline:
-                break
-            time.sleep(60)
-        return 0 if verdict == "success" else 1
     if sys.argv[1:] == ["escape"]:
         print("\n".join(_escape(repo, event)))
         return 0
