@@ -74,6 +74,7 @@ the total trim seconds. The replica role is transaction-local to the
 disposable clone. An anti-join for every public foreign key and the temporal
 gate must pass after the normal role returns.
 
+The runner prepares any missing moment templates before the first case starts.
 Each trial clones its moment's template and verifies clocks and foreign keys
 before composing the subject. The search projection retains vectors for
 unchanged text. Runs without kept templates drop their temporary copies on

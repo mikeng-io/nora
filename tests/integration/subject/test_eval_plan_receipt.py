@@ -10,6 +10,7 @@ import signal
 import sys
 import tomllib
 from argparse import Namespace
+from collections import Counter
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
@@ -175,8 +176,7 @@ async def test_interrupted_restore_releases_its_databases(
         ready = await asyncio.wait_for(child.stdout.readline(), timeout=30)
         assert ready == b"restore-ready\n"
         owned = await _eval_databases(clean_pg_url) - before
-        assert len(owned) == 2
-        assert {name.split("_")[2] for name in owned} == {"template", "trial"}
+        assert Counter(name.split("_")[2] for name in owned) == {"template": 2, "trial": 1}
         child.send_signal(signum)
         await asyncio.wait_for(child.communicate(), timeout=30)
     finally:
@@ -365,13 +365,20 @@ async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
     rc, receipt, _, _, _ = await _run(inputs, clean_pg_url, pg_template)
     assert rc == 0
     assert [trial["behavior"] for trial in receipt["trials"]] == [PASS, PASS]
-    first, second = templates_used
-    assert first == second
-    assert first[0] == datetime.fromtimestamp(later_ms / 1000, UTC)
+    (root_cut, _), = templates_used
+    assert root_cut == datetime.fromtimestamp(later_ms / 1000, UTC)
 
     [events] = inputs.evidence.glob("run-*/*/events.jsonl")
-    early_ms, late_ms = (row["at_ms"] for row in read_events(events.parent)
-                         if row["kind"] == "stimulus.started")
+    rows = read_events(events.parent)
+    rewinds = [row for row in rows if row["kind"] == "moment.rewound"]
+    total, = [row for row in rows if row["kind"] == "moments.finished"]
+    assert len(rewinds) == total["count"] == 2
+    assert total["trim_seconds"] == sum(row["trim_seconds"] for row in rewinds)
+    assert total["order"] < min(row["order"] for row in rows if row["kind"] == "case_started")
+    gates = [row for row in rows if row["kind"] == "trial.cut" and row["case_id"] is not None]
+    assert len(gates) == 2
+    assert all(row["status"] == "PASS" and "seconds" not in row for row in gates)
+    early_ms, late_ms = (row["at_ms"] for row in rows if row["kind"] == "stimulus.started")
     assert CUT_MS <= early_ms < CUT_MS + 60_000
     assert later_ms <= late_ms < later_ms + 60_000
 

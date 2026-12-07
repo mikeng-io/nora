@@ -302,6 +302,8 @@ class Runner:
         self.wait_seconds = wait_seconds
         self.template = template
         self._registered_templates = registered_templates
+        self._prepared_moments: dict[datetime, str] | None = None
+        self._preparation_error: Exception | None = None
 
     @cached_property
     def _discord_channels(self) -> GuildChannels | None:
@@ -309,6 +311,32 @@ class Runner:
             return discord_channels()
         except ValueError:
             raise EvidenceError("cutover registration: invalid Discord channel snapshot") from None
+
+    async def prepare_moments(self, case: Case) -> None:
+        """Prepare a plan's templates before opening any trial evidence."""
+        templates = self._registered_templates
+        assert templates is not None
+        cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+        try:
+            self._prepared_moments = await self._moment_templates(templates, case, cut)
+        except Exception as exc:  # noqa: BLE001 -- the trials report the preparation error
+            self._preparation_error = exc
+
+    async def _moment_templates(
+        self, templates: RegisteredTemplates, case: Case, cut: datetime,
+    ) -> dict[datetime, str]:
+        moments = self._moments or tuple(sorted({self._template_cut, cut}, reverse=True))
+        if cut not in moments or moments[0] != self._template_cut:
+            raise EvidenceError("trial moment is missing from the template plan")
+        room = (case.anchor.platform, case.anchor.conversation_id)
+        root = await templates.get(
+            self.source_url, self._template_cut, blank=self.template,
+            policy=self.spec.policy or default_policy(room),
+            identity=self.spec.identity, channels=self._discord_channels,
+            model_id=subject_memory_index(self.spec).embedder_model,
+        )
+        chain = await templates.rewind_moments(self.source_url, root, moments)
+        return dict(zip(moments, chain, strict=True))
 
     async def run(self, case: Case) -> Trial:
         """One trial; any refusal or failure is an ERROR trial."""
@@ -362,6 +390,8 @@ class Runner:
             if row.judge is not None:
                 rubric_for(rubrics, row.judge)
         require_file_identity(subject_identity_backend(self.spec))
+        if self._preparation_error is not None:
+            raise self._preparation_error
         cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
         room = (case.anchor.platform, case.anchor.conversation_id)
         channels = self._discord_channels
@@ -369,18 +399,13 @@ class Runner:
         async with AsyncExitStack() as stack:
             templates = self._registered_templates or RegisteredTemplates(
                 stack, revocation_authority_url=self._revocation_authority_url)
-            root = await templates.get(
-                self.source_url, self._template_cut, blank=self.template,
-                policy=self.spec.policy or default_policy(room),
-                identity=self.spec.identity, channels=channels,
-                model_id=subject_memory_index(self.spec).embedder_model,
-            )
-            moments = self._moments or tuple(sorted({self._template_cut, cut}, reverse=True))
-            if cut not in moments or moments[0] != self._template_cut:
+            moments = self._prepared_moments
+            if moments is None:
+                moments = await self._moment_templates(templates, case, cut)
+            if cut not in moments:
                 raise EvidenceError("trial moment is missing from the template plan")
-            chain = await templates.rewind_moments(self.source_url, root, moments)
             url = await stack.enter_async_context(
-                sandbox_database(self.source_url, template=chain[moments.index(cut)],
+                sandbox_database(self.source_url, template=moments[cut],
                                  name=templates.database_name(self.source_url)))
             await templates.verify_trial(self.source_url, url)
             await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)

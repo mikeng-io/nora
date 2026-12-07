@@ -287,6 +287,8 @@ class OfflineRun:
                             registered_templates=templates,
                             revocation_authority_url=prepared.revocation_authority_url,
                         )
+                        if prepared.identity_backend != "managed":
+                            await runner.prepare_moments(prepared.trials[0][1])
                         records, stopped = await _execute(runner, smoke, rest)
             except EvidenceError as exc:
                 # Capture retains its model-error terminal; affected trials keep their ERROR.
