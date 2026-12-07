@@ -4,10 +4,9 @@ subject: what Nora tests, at which level, which tests a run selects, where each 
 owns:
   - "run level: local, automatic, affected, named, complete; each with one trigger"
   - "affected set: the tests a change can reach, computed by the selector, never chosen by hand"
-  - "fast class: the tests whose recorded hosted cost is under the fast bound"
+  - "fast class: the unit and domain tests whose recorded hosted time is under the fast bound, plus their new tests"
   - "known-red ledger: the failing or flaky tests master carries, each with an owner and an expiry"
   - "measurement: a claim about the machine (time, volume, throughput) checked outside the suite with a receipt"
-  - "test cost budget: the per-test and per-file cost ceilings each test level holds"
 ---
 
 # Testing
@@ -60,20 +59,15 @@ Held by: `nora-test` step 0 and review; `NOT ENFORCED` by a check.
 ## 3. Levels and their cost
 
 A test lives at the lowest level that can make it true (directory map:
-[tests/README.md](../../tests/README.md)). Each level has a cost budget,
-measured on the hosted runner by every complete run:
+[tests/README.md](../../tests/README.md)). `unit/` and `domain/` need no
+service; a test that needs Postgres, Ory, a browser or Redis lives in
+`contract/`, `infra/` or `integration/`.
 
-| level | per test | per file |
-|---|---|---|
-| `unit/`, `domain/` | 0.5 s | 30 s |
-| `architecture/`, `contract/`, `web/`, root | 2 s | 60 s |
-| `infra/` | 5 s | 60 s |
-| `integration/` | 10 s | 120 s |
-
-A test over budget is made cheaper, moved to the level its cost says it is, or
-turned into a measurement. The exceptions are a shrink-only baseline; a new
-entry needs the reason it cannot be cheaper.
-Held by: `scripts.test_budget` on each complete run, against `tests/budget_baseline.json`.
+Every complete run reports the 20 costliest test files by recorded hosted time.
+A costly test is made cheaper, moved to the level its cost says it is, or
+turned into a measurement, by its owner or the audit; cost never fails a run,
+because one run's timing is noisy on a hosted runner.
+Held by: the complete run's report. Acting on it is review, `NOT ENFORCED`.
 
 ## 4. Run levels
 
@@ -93,9 +87,10 @@ Held by: `scripts.test_budget` on each complete run, against `tests/budget_basel
 - The named level takes only ids that already failed (on this branch, on
   `master`, or in the ledger), so it cannot be pointed at the suite in pieces.
   Held by: the named-level input check; `test_ci_plan`.
-- The **fast class** is every test whose recorded hosted duration is under
-  0.1 s, from the latest complete run on `master`; a test with no record is in
-  it until a run records it.
+- The **fast class** is every test in `unit/` and `domain/` whose recorded
+  hosted duration is under 0.1 s on the latest complete run on `master`, plus
+  every test there with no record yet. Fast tests in other levels run in the
+  affected level, which has their services.
   Held by: `scripts.ci_fast_tests`; `test_ci_backend_acceptance`.
 - A PR other than a release PR merges on a green **affected** run at its head.
   A PR never dispatches a
@@ -227,26 +222,23 @@ check.
 A test earns its place when:
 
 1. it answers a row of §2;
-2. it is shown to fail: by hand when written (`nora-test` step 5), and its
-   file is the target of at least one mutation row in `scripts/mutations/`;
-3. it fits its level's budget (§3);
-4. it is green on `master`, or in the ledger with an owner.
+2. it is shown to fail, by hand when written (`nora-test` step 5);
+3. it is green on `master`, or in the ledger with an owner.
 
 It loses its place when:
 
 - the behaviour it guards is removed;
-- its mutation row no longer turns it red: it is fixed or deleted;
+- the audit shows no mutation of the code it covers turns it red;
 - another test proves the same thing at the same or a lower level and cost:
   the costlier one goes;
-- it exceeds its budget with no baseline entry;
 - its ledger entry expires.
 
-Every complete run ranks test files by cost. The audit takes them from the top:
-a costly file without a current mutation proof is checked first.
+The audit takes test files from the top of the complete run's cost report:
+it runs mutations against the lines each one covers and proposes for deletion
+the tests that never go red, and the duplicates.
 
-Held by: `test_every_test_file_has_a_mutation_row`, against a shrink-only
-baseline of the files that have none; `scripts.test_budget`. Duplicates are
-found by the audit and review; `NOT ENFORCED` by a check.
+Held by: the ledger check for expiry. Showing a test fails, the audit and
+duplicates are review, `NOT ENFORCED` by a check.
 
 ## 9. When a test fails
 
