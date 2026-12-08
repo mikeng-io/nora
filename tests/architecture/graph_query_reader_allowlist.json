@@ -620,7 +620,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "e2e54018777e1283e5e5"
+      "owner": "fbf3a7053daf7a41e23f"
     },
     "excuse": "operational-metadata"
   },
@@ -1113,6 +1113,39 @@
     "proof": "The folded statement projects only unit and claim IDs for the revocation backfill.",
     "excuse": "operational-metadata",
     "scanner_proof": "preparation-columns"
+  },
+  {
+    "module": "nora.infra.sql.cognitive_graph_store",
+    "symbol": "_insert_computed_in",
+    "fingerprint": "957d4a9e9501571e5943",
+    "count": 1,
+    "owner": "bc8a750089c6d630dc1b",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "write-base",
+    "proof": "Projects supplied computed rows and tests the admitted endpoint of an item index edge."
+  },
+  {
+    "module": "nora.infra.sql.cognitive_graph_store",
+    "symbol": "_insert_computed_in",
+    "fingerprint": "c3c1f8899fb28f859a1b",
+    "count": 1,
+    "owner": "bc8a750089c6d630dc1b",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "write-base",
+    "proof": "Projects computed kind rows only for keys inserted into the registry in this statement."
+  },
+  {
+    "module": "nora.infra.sql.cognitive_graph_store",
+    "symbol": "_insert_computed_in",
+    "fingerprint": "fe7c4ac1940b19ef351b",
+    "count": 1,
+    "owner": "bc8a750089c6d630dc1b",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "write-base",
+    "proof": "Projects and orders kind-row keys for the sibling registry insert."
   },
   {
     "module": "nora.infra.sql.cognitive_graph_store",
@@ -7023,9 +7056,31 @@
   {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_prune_graph",
+    "fingerprint": "2085cc0a570d788cd1fb",
+    "count": 1,
+    "owner": "0562d5d09352166532ec",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Stages removal of computed item-link keys inside the disposable rewind clone."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune_graph",
+    "fingerprint": "b7d0ff21dcf54c3beda9",
+    "count": 1,
+    "owner": "0562d5d09352166532ec",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Stages removal of computed item-link keys inside the disposable rewind clone."
+  },
+  {
+    "module": "nora.subject.sandbox_trial",
+    "symbol": "_prune_graph",
     "fingerprint": "9f092f65f67ae02dd438",
     "count": 1,
-    "owner": "325b7963f2bff14456ff",
+    "owner": "0562d5d09352166532ec",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

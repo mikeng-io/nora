@@ -564,7 +564,7 @@ async def test_rollup_rebuild_keeps_identity_and_edge_then_tombstones_retired_ke
                 sa.select(REGISTRY.c.id, REGISTRY.c.state).join(
                     EDGE,
                     (EDGE.c.unit == REGISTRY.c.unit) & (EDGE.c.dst_id == REGISTRY.c.id),
-                )
+                ).where(EDGE.c.id == "test-edge", EDGE.c.unit == entry["unit"])
             )
         ).one()
         retained = (
@@ -675,7 +675,7 @@ async def test_platform_head_inherits_scope_folds_partial_and_survives_replay(
         retired = (await conn.execute(sa.select(PLATFORM_OBJECT_STATE))).mappings().one()
         tip = (await conn.execute(sa.select(REGISTRY).join(
             EDGE, (REGISTRY.c.id == EDGE.c.dst_id) & (REGISTRY.c.unit == EDGE.c.unit),
-        ))).mappings().one()
+        ).where(EDGE.c.id == "generated-head-edge", EDGE.c.unit == reg["unit"]))).mappings().one()
     assert tip["id"] == retired["graph_id"] == before["graph_id"]
     assert retired["state"] == tip["state"] == "tombstoned" and retired["source_state"] is None
 

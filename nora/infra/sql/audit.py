@@ -56,7 +56,7 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.item_retention import prune_sources
 from nora.infra.sql.migrations_runner import head_revision
-from nora.infra.sql.record_insert import record_insert_values
+from nora.infra.sql.record_insert import record_insert_values, resolve_mention_people
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
@@ -443,18 +443,6 @@ class SqlRecordStore:
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
 
-    def _resolved_mentions_json(self, message: NormalizedMessage) -> str | None:
-        """Sorted mention identities, or None when the platform or resolver cannot say."""
-        if self._mention_persons is None:
-            return None
-        if message.edit_of is not None and not message.edit_of.mentions_known:
-            return None
-        resolved = {
-            pid for raw in message.mentions
-            if (pid := self._mention_persons(message.platform, raw)) is not None
-        }
-        return json.dumps(sorted(resolved))
-
     async def append(
         self,
         *,
@@ -468,16 +456,21 @@ class SqlRecordStore:
         if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
                 and (at := registration.semantic_now()) is not None):
             message = dataclasses.replace(message, timestamp=int(at.timestamp() * 1000))
+        unit = registration.scope.message_unit(message) if registration is not None else None
+        author = person_id
+        if registration is not None and unit is not None and author is None and not is_nora:
+            author = await registration.scope.person_id(message.platform, message.sender_id)
+        mentions = resolve_mention_people(message, self._mention_persons)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
-            message, is_nora, delivery_status, person_id, self._resolved_mentions_json(message),
+            message, is_nora, delivery_status, person_id, mentions,
         )).returning(MESSAGES.c.id)
         async with self._engine.begin() as conn:
             if registration is not None:
                 stmt = stmt.values(**await registration.planes(
                     conn, MESSAGES,
-                    unit=registration.scope.message_unit(message),
-                    room=message.conversation_id, occurred_at=epoch_ms(message.timestamp),
-                    identities=(person_id,), own=is_nora,
+                    unit=unit, room=message.conversation_id,
+                    occurred_at=epoch_ms(message.timestamp), identities=(author,), own=is_nora,
+                    mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
                 ))
@@ -835,13 +828,14 @@ class SqlRecordStore:
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
         edited row is never touched."""
+        mentions = resolve_mention_people(message, self._mention_persons)
         stmt = sa.insert(MESSAGE_EDIT).values(
             message_id=message_id,
             ts=message.timestamp,
             body=message.body,
             raw_json=json.dumps(message.raw),
             mentions_json=_edit_mentions_json(message),
-            mention_persons_json=self._resolved_mentions_json(message),
+            mention_persons_json=mentions,
         )
         async with self._engine.begin() as conn:
             from nora.infra.sql.observations import relink_arriving_targets
@@ -857,6 +851,7 @@ class SqlRecordStore:
                     unit=registration.scope.message_unit(message),
                     room=original.conversation_id, occurred_at=epoch_ms(message.timestamp),
                     identities=(original.person_id,), own=bool(original.is_nora),
+                    mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if original.is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
                 ))

@@ -358,6 +358,29 @@ async def _prune_graph(conn: AsyncConnection) -> None:
             f'SELECT FROM "{table}" t WHERE (t.graph_id, t.unit) = (d.id, d.unit)) '
             "ON CONFLICT (table_name, row_key) DO UPDATE SET image = NULL WHERE :derived_mobility"
         ), {"family": table, "derived_mobility": table in DERIVED_MOBILITY})
+    # Clock pruning can remove an index edge before its registry row is due.
+    await conn.execute(sa.text("""
+        INSERT INTO trial_delta (table_name, row_key)
+        SELECT 'registry', jsonb_build_object('id', d.id, 'unit', d.unit)
+        FROM trial_graph_delta d
+        WHERE d.source = 'edge' AND d.id LIKE 'item-about:%'
+          AND NOT EXISTS (SELECT FROM edge e WHERE (e.id, e.unit) = (d.id, d.unit))
+        ON CONFLICT (table_name, row_key) DO UPDATE SET image = NULL
+    """))
+    # The computed item links have no independent lifetime. Authored pointer
+    # entities remain available even when every item about them is trimmed.
+    await conn.execute(sa.text("""
+        WITH removed AS (
+            DELETE FROM edge e USING trial_delta d
+            WHERE d.table_name = 'registry' AND d.image IS NULL
+              AND (e.src_id, e.unit) = (d.row_key->>'id', d.row_key->>'unit')
+              AND e.type = 'about' AND e.basis = 'computed' AND e.writer = 'SqlCognitiveGraph'
+            RETURNING e.id, e.unit
+        )
+        INSERT INTO trial_delta (table_name, row_key)
+        SELECT 'registry', jsonb_build_object('id', id, 'unit', unit) FROM removed
+        ON CONFLICT (table_name, row_key) DO UPDATE SET image = NULL
+    """))
     await _drop_registry_dependents(conn)
     await conn.execute(sa.text("""
         DELETE FROM registry r USING trial_delta d

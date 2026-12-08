@@ -37,6 +37,13 @@ def adjacent_ids(
         filters.append(c.state == "live")
     if time.event_ceiling is not None:
         filters.append(sa.func.coalesce(c.occurred_at, c.asserted_at) <= time.event_ceiling)
+    if time.seed_window is not None:
+        # Apply the retrieval window before a high-degree pointer spends the
+        # edge budget on its dated item index. Other graph relations may span it.
+        item_index = sa.and_(c.type == "about", c.writer == "SqlCognitiveGraph")
+        at = sa.func.coalesce(c.occurred_at, c.asserted_at)
+        in_window = at.between(time.seed_window.since, time.seed_window.until)
+        filters.append(sa.or_(~item_index, in_window))
     # Keep the endpoints with the bounded edge keys. Reading them in a second
     # join lets the planner hash the entire edge table for a small frontier.
     adjacent = sa.select(c.id, c.src_id, c.dst_id).where(*filters)

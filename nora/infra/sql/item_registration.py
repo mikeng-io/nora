@@ -7,7 +7,7 @@ import json
 import logging
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence, Set
-from dataclasses import fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
@@ -19,9 +19,10 @@ from sqlalchemy.sql.dml import Insert
 
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.managed import room_scope_id
+from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, item_about_edge
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
@@ -91,11 +92,25 @@ class _Membership(Protocol):
 
 class RegistrationPersons(Protocol):
     @property
+    def by_person(self) -> Mapping[str, PersonRef]: ...
+
+    @property
     def life360(self) -> Sequence[_Membership]: ...
 
     def resolve(self, platform: str, sender_id: str) -> PersonRef | None: ...
 
     def subject_id_for(self, person_id: str) -> str: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ItemPointers:
+    graph_id: str
+    unit: str
+    people: tuple[str, ...]
+    room: str | None
+    occurred_at: datetime | None
+    asserted_at: datetime | None
+    own: bool = False
 
 
 class RegistrationScope:
@@ -108,6 +123,78 @@ class RegistrationScope:
         self._policy = policy
         self._persons = persons
         self._managed = access if access is not None and not access.is_file_backend else None
+
+    async def _canonical_person(self, person: str) -> str | None:
+        if self._managed is not None:
+            try:
+                return await self._managed.canonical_person(person)
+            except Exception:  # noqa: BLE001 — identity unavailable leaves the pointer unresolved
+                log.warning("graph registration identity unavailable")
+                return None
+        if self._persons is None:
+            return None
+        canonical = self._persons.subject_id_for(person)
+        return canonical if canonical in self._persons.by_person else None
+
+    async def register_pointers_in(self, conn: AsyncConnection) -> None:
+        pointers: set[tuple[str, str, str]] = set()
+        roster: dict[str, set[str]] = {}
+        for room in self._policy.rooms():
+            unit = room.unit
+            if not unit:
+                continue
+            pointers.update({(unit, "unit", unit), (unit, "nora", "nora")})
+            pointers.update((unit, "room", key) for key in room.ids)
+            people = roster.setdefault(unit, set())
+            if self._managed is None:
+                people.update(room.persons or ())
+            else:
+                for key in room.ids:
+                    members = await self._managed.room_refs(room.platform, key)
+                    people.update(p.person_id for p in members)
+        for unit, people in roster.items():
+            if self._managed is not None:
+                unit_members = await self._managed.members_of(Scope(ScopeKind.UNIT, unit))
+                people.update(
+                    m.person_id for m in unit_members if m.state is MembershipState.MEMBER
+                )
+            for person in people:
+                if canonical := await self._canonical_person(person):
+                    pointers.add((unit, "identity", canonical))
+        # The authored snapshot supplies the same anchors at every registered cut.
+        await SqlCognitiveGraph.pointers_in(conn, pointers, historical_at=_EPOCH)
+
+    async def write_about_in(
+        self, conn: AsyncConnection, items: Sequence[ItemPointers], *, historical: bool = False,
+    ) -> None:
+        placed_rooms = {(item.unit, item.room) for item in items if item.room is not None}
+        rooms = {
+            (c.unit, key) for c in self._policy.rooms() for key in c.ids
+        } if placed_rooms else set()
+        people: dict[str, str | None] = {}
+        pointers: set[tuple[str, str, str]] = set()
+        edges = []
+        for item in items:
+            targets: set[tuple[str, str]] = set()
+            for person in item.people:
+                if person not in people:
+                    people[person] = await self._canonical_person(person)
+                if canonical := people[person]:
+                    targets.add(("identity", canonical))
+            if item.room is not None and (item.unit, item.room) in rooms:
+                targets.add(("room", item.room))
+            if item.own:
+                targets.add(("nora", "nora"))
+            for kind, ref in sorted(targets):
+                pointers.add((item.unit, kind, ref))
+                edges.append(item_about_edge(
+                    item.graph_id, item.unit, kind, ref, room=item.room,
+                    occurred_at=item.occurred_at, asserted_at=item.asserted_at,
+                ))
+        await SqlCognitiveGraph.pointers_in(
+            conn, pointers, historical_at=_EPOCH if historical else None,
+        )
+        await SqlCognitiveGraph.item_about_in(conn, edges, historical=historical)
 
     def room_unit(self, platform: str, room: str) -> str | None:
         conversation = self._policy.conversation(platform, room)
@@ -316,6 +403,7 @@ class SqlItemRegistration:
         identities: Iterable[str | None] = (), room: str | None = None,
         key: tuple[Any, ...] | None = None, asserted_at: datetime | None = None,
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
+        mentioned_people: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         if asserted_at is None:
             asserted_at = self.semantic_now()
@@ -340,6 +428,10 @@ class SqlItemRegistration:
         graph_id = item_graph_id(table.name, key, unit)
         await _register_item(conn, table, graph_id, unit)
         values["graph_id"] = graph_id
+        await self.scope.write_about_in(conn, (ItemPointers(
+            graph_id, unit, (*people, *mentioned_people), room, occurred_at, asserted_at,
+            own and table is MESSAGES,
+        ),))
         if stimulates_graph_item(table.name, own=own, failed=failed):
             at = occurred_at or asserted_at
             if at is None:

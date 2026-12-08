@@ -7,7 +7,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.graph_registration import identities_column
-from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_STIMULUS, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    ENTITY,
+    GRAPH_RESTORE_REVOCATION,
+    GRAPH_STIMULUS,
+    REGISTRY,
+)
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
 from nora.memory.adapters.stored_row_registration import SqlStoredRows
@@ -91,6 +97,8 @@ async def _legacy_fixture(engine):
                 "CHECK ((unit IS NULL) = (graph_id IS NULL)) NOT VALID",
             ))
         await conn.execute(sa.delete(GRAPH_STIMULUS))
+        await conn.execute(sa.delete(EDGE))
+        await conn.execute(sa.delete(ENTITY))
         await conn.execute(sa.delete(REGISTRY))
     assert all(expected[name] for name in TABLES)
     return expected
@@ -211,7 +219,7 @@ async def test_interrupted_batch_rolls_back_and_rerun_finishes(engine):
         original = dict((await conn.execute(
             sa.select(SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.graph_id)
         )).all())
-        entries = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY))
+        entries = await conn.scalar(sa.select(sa.func.count()).where(REGISTRY.c.kind == "item"))
         assert entries == 2
         assert [at for at, graph_id in sorted(original.items()) if graph_id is not None] == [1, 2]
         await conn.execute(sa.text("DROP TRIGGER generated_stop ON source_health"))
@@ -306,7 +314,9 @@ async def test_unregistered_source_is_backfilled_once_per_observing_unit(engine)
                     row["graph_id"] == item_graph_id(table.name, (row["id"],), row["unit"])
                     for row in rows
                 )
-        registered = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY))
+        registered = await conn.scalar(sa.select(sa.func.count()).where(
+            REGISTRY.c.kind.in_(("item", "aggregate")),
+        ))
         stimuli = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_STIMULUS))
         assert registered == 4
         assert stimuli == 0
@@ -430,5 +440,115 @@ async def test_backfill_registers_probes_and_keeps_unscoped_acts(engine):
         for table in (NORA_ACT, NORA_ACT_OUTCOME):
             row = (await conn.execute(sa.select(table.c.unit, table.c.graph_id))).one()
             assert row == (None, None)
-        registered = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY))
+        registered = await conn.scalar(sa.select(sa.func.count()).where(REGISTRY.c.kind == "item"))
     assert registered == 1
+
+
+@pytest.fixture
+def graph_scope():
+    from nora.domain.models import PersonRef
+    from nora.infra.sql.item_registration import RegistrationScope
+    from nora.persons import Persons
+    from nora.policy import Conversation, Policy
+
+    people = {key: PersonRef(key, f"Generated {key}") for key in ("reader", "writer")}
+    persons = Persons(people, {("signal", key): key for key in people})
+    room = Conversation("signal", frozenset({ROOM}), frozenset(people), unit=_UNIT)
+    policy = Policy((room,), _by_id={("signal", ROOM): room})
+    return RegistrationScope(policy, persons), policy, persons
+
+
+async def _graph_messages(engine, scope, *, live, authors):
+    from nora.domain.models import NormalizedMessage
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.item_registration import SqlItemRegistration
+    from tests.infra.test_item_registration import _FixedRevisions
+
+    registration = SqlItemRegistration(scope, _FixedRevisions()) if live else None
+    store = SqlRecordStore(
+        engine, registration=registration,
+        mention_persons=lambda _platform, account: account if account == "writer" else None,
+    )
+    for offset, author in enumerate(authors):
+        mentions = frozenset({"writer"} if author == "reader" and "writer" in authors else ())
+        await store.append(
+            message=NormalizedMessage(
+                "signal", ROOM, "group", author, None,
+                round(AT.timestamp() * 1000) + offset, f"Generated message {author}", {},
+                mentions=mentions,
+            ),
+        )
+    if not live:
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(MESSAGES).values(created_at=AT.isoformat()))
+        await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2).run()
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["registered", "live"])
+async def test_items_link_to_the_same_computed_author_and_room_pointers(engine, graph_scope, live):
+    scope, _, _ = graph_scope
+    await _graph_messages(engine, scope, live=live, authors=("reader", "writer", "unresolved"))
+    async with engine.connect() as conn:
+        room_pointer = await conn.scalar(sa.select(ENTITY.c.id).where(
+            ENTITY.c.unit == _UNIT, ENTITY.c.pointer_kind == "room", ENTITY.c.pointer_ref == ROOM,
+        ))
+        pointers = set((await conn.execute(sa.select(
+            ENTITY.c.pointer_kind, ENTITY.c.pointer_ref, ENTITY.c.basis,
+        ).where(ENTITY.c.unit == _UNIT))).all())
+        edges = set((await conn.execute(sa.select(
+            MESSAGES.c.sender_id, EDGE.c.dst_id, EDGE.c.basis,
+        ).join(EDGE, sa.and_(EDGE.c.src_id == MESSAGES.c.graph_id,
+                             EDGE.c.unit == MESSAGES.c.unit)).where(EDGE.c.type == "about"))).all())
+    expected = {
+        ("identity", "reader", "computed"), ("identity", "writer", "computed"),
+        ("room", ROOM, "computed"),
+    }
+    if not live:
+        expected |= {("unit", _UNIT, "computed"), ("nora", "nora", "computed")}
+    assert pointers == expected
+    assert room_pointer is not None and ROOM not in room_pointer
+    assert edges == {
+        ("reader", f"{_UNIT}:identity:reader", "computed"),
+        ("reader", f"{_UNIT}:identity:writer", "computed"),
+        ("writer", f"{_UNIT}:identity:writer", "computed"),
+        *((author, room_pointer, "computed")
+          for author in ("reader", "writer", "unresolved")),
+    }
+
+
+async def test_graph_search_resolves_a_registered_author_and_returns_their_message(
+    engine, graph_scope,
+):
+    from types import SimpleNamespace
+
+    from nora.access import IdentityAccess
+    from nora.agent.lineage import LineagePolicy
+    from nora.agent.room import Room
+    from nora.memory.adapters.query_engine_ranges import about_items
+    from nora.memory.adapters.tools.search import _make_memory_search
+    from nora.memory.wire import graph_read_tools
+    from nora.obs.metrics import Metrics
+
+    scope, policy, persons = graph_scope
+    await _graph_messages(engine, scope, live=False, authors=("reader",))
+    access = IdentityAccess(file_persons=persons, file_policy=policy)
+    lineage = LineagePolicy.from_policy(policy, access=access)
+    tools = graph_read_tools(engine, access, lineage, None, None)
+    room = Room(platform="signal", conversation_id=ROOM, roster_source=None,
+                access=access, tagger=persons.by_person["reader"])
+    async with engine.connect() as conn:
+        key = await conn.scalar(sa.select(MESSAGES.c.graph_id))
+        pointer = f"{_UNIT}:identity:reader"
+        reached = await about_items(
+            conn, _UNIT, ((pointer, (pointer,), (), AT - timedelta(days=1)),),
+            AT + timedelta(seconds=1), 10,
+        )
+    memory_search = _make_memory_search(SimpleNamespace(
+        graph_retrieval=tools, metrics=Metrics(), room=room, pass_scope=None,
+        bound_conversation_id=ROOM, now_fn=lambda: AT + timedelta(seconds=1),
+        content_checks=True,
+    ))
+    result = await memory_search("", person="Generated reader")
+    assert "Nothing is remembered about them as a subject" not in result["note"]
+    assert ["item", key] in result["keys"], result
+    assert reached == ((pointer, key),)

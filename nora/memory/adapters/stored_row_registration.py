@@ -16,7 +16,7 @@ from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import visible_message_parent, visible_unregistered_row
-from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
 from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_FIXES, PRESENCE_PLACES
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
 from nora.memory.adapters.stored_item_planes import ItemPlanes
@@ -102,6 +102,10 @@ class SqlStoredRows:
         self._items = ItemPlanes(scope)
         self._aggregates = AggregatePlanes(AggregateWrites(graph, None), scope)
 
+    async def register_pointers(self) -> None:
+        async with self._engine.begin() as conn:
+            await self._scope.register_pointers_in(conn)
+
     async def register_table(self, name: str, *, batch_size: int) -> TableRegistration:
         if name not in BACKFILL_ITEM_SOURCES and name not in BACKFILL_AGGREGATE_FAMILIES:
             raise ValueError(f"not a stored-row registration source: {name}")
@@ -146,18 +150,23 @@ class SqlStoredRows:
         inputs = [(row, await self._items.scope_for(name, row, parents)) for row in batch]
         count = sum(max(len(unit_info[0]) - 1, 0) for _, unit_info in inputs)
         ids = await _ids(conn, table, count)
-        changes, copies = [], []
+        changes, copies, pointers = [], [], []
         unscoped = 0
         for row, (units, origin, identities) in inputs:
             if not units:
                 unscoped += 1
                 continue
+            mentioned, own = self._items.message_pointers(name, row)
             original = tuple(row[name] for name in keys)
             for index, unit in enumerate(units):
                 key = original if index == 0 else (next(ids),)
                 values = self._items.values(
                     name, row, unit=unit, key=key, origin=origin, identities=identities,
                 )
+                pointers.append(ItemPointers(
+                    values["graph_id"], unit, (*identities, *mentioned), origin,
+                    values["occurred_at"], values["asserted_at"], own,
+                ))
                 if index == 0:
                     changes.append({**values, **{
                         f"_source_{name}": value for name, value in zip(keys, key, strict=True)
@@ -168,6 +177,7 @@ class SqlStoredRows:
             await _write_items(conn, table, keys, changes, copies)
             if copies:
                 await conn.execute(sa.insert(table), copies)
+            await self._scope.write_about_in(conn, pointers, historical=True)
         return len(changes) + len(copies), unscoped
 
     async def _register_aggregates(
