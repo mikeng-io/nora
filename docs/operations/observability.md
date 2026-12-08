@@ -593,9 +593,8 @@ got = await ask_text(
 
 Do **not** additionally wrap an `ask_text`/`ask_structured` call in a span of
 your own — the Agent already opens one, and a second span around it produces
-two overlapping traces for one model call (exactly the defect this replaced;
-see `nora/engagement/stages/debrief.py::_complete`'s own docstring for the
-incident).
+two overlapping traces for one model call (exactly the defect this replaced
+in the retired legacy debrief stage).
 
 **Raw `chat.completions.create` calls** (the lesson check, the vision
 describer — the two that must stay off the Agent SDK; see "What counts as a

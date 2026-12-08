@@ -10,7 +10,7 @@ help: it is blind to the line axis.
 The property asserted is that no renderer is FORGOTTEN, not what one renderer
 does with a particular row, so this is a STATIC read of the source. Each
 renderer's behaviour is pinned by its own unit test (`tests/test_prefill.py`,
-`tests/unit/test_relevance_gate.py`, `tests/unit/test_debrief_render.py`,
+`tests/unit/test_relevance_gate.py`, `tests/infra/test_graph_debrief.py`,
 `tests/unit/test_prompt_one_line.py`); this is the brake on the NEXT one. It
 has the same shape as `test_media_join_reaches_every_transcript.py`.
 

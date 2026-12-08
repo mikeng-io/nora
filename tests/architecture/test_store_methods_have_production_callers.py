@@ -263,6 +263,10 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "read_back_affordance",
         "Revision-by-id read-back; no consumer designed.",
     ),
+    ("audit.py", "since_including_nora"): _Pin(
+        "read_back_affordance",
+        "Contract-tested room history read including Nora rows; legacy debrief caller retired.",
+    ),
     ("bridge_store.py", "nonterminal_work"): _Pin(
         "read_back_affordance",
         "Non-terminal work listing for the operator and the contract suite. "

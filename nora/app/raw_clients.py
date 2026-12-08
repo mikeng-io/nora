@@ -20,7 +20,7 @@ from nora.agent.telemetry import (
 )
 from nora.agent.telemetry import timed as telemetry_timed
 from nora.domain.speech_markup import normalise as normalise_for_speech
-from nora.engagement.stages.debrief import Completion as DebriefCompletion
+from nora.engagement.debrief_types import Completion as DebriefCompletion
 
 """Raw chat-completions model clients used by ports above the agent."""
 
@@ -105,7 +105,7 @@ class _StructuredCompletionClient:
 
 
 class _DebriefModelClient:
-    """Satisfies `nora.engagement.stages.debrief.ModelClient` — a raw one-shot
+    """Satisfies the graph debrief model-client boundary — a raw one-shot
     text completion over the process-wide OmniRoute client, with three things
     on it that every other raw `chat.completions.create` in this repo needs.
 

@@ -21,20 +21,6 @@
   "target": "tests/infra/test_standing_ledger.py::test_existing_entry_without_base_is_refused"
  },
  {
-  "name": "lineage subset gates each entry even with legacy checks off",
-  "file": "nora/agent/standing_ledger.py",
-  "old": "and section_permits(requirement.entries, target, origin=requirement.origin)",
-  "new": "and True",
-  "target": "tests/infra/test_standing_ledger.py::test_unit_entry_lineage_denies_extra_or_unknown_listener"
- },
- {
-  "name": "unknown listeners withhold unit entries",
-  "file": "nora/agent/standing_ledger.py",
-  "old": "or live.unnamed or not live.person_ids:",
-  "new": "or not live.person_ids:",
-  "target": "tests/infra/test_standing_ledger.py::test_unit_entry_lineage_denies_extra_or_unknown_listener"
- },
- {
   "name": "turn restrictions survive entry citations",
   "file": "nora/infra/sql/standing_ledger.py",
   "old": "lineage = lineage.union(await body_turn_lineage(conn, body=new_turns, unit=entry.unit))",

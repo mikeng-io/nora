@@ -70,8 +70,8 @@ DEFAULT_STANDING_STORE_TIMEOUT_SECONDS = 5.0
 #:
 #: **It lives HERE and not in the stage**, even though the stage is what makes
 #: the calls. `Config._the_standing_slot_hold_fits_its_budget` needs it, and a
-#: module-scope `from nora.engagement.stages.debrief import ...` in
-#: `nora.config` violates that file's own documented rule — `nora.config` is
+#: module-scope imports from engagement in `nora.config` violate that file's
+#: own documented rule — `nora.config` is
 #: imported by everything, so it would drag `nora.engagement` (and through it
 #: `nora.agent.tools`) into every process that merely reads config.
 #: `nora.domain` is already imported at module scope on the line above, and it
@@ -267,10 +267,9 @@ class Standing:
     # `I hold open`, `I owe` and `Found, not yet given` (`working_set`
     # above). These two are OPTIONAL — `None` is "nothing revised this
     # section yet". Written and
-    # read only through `standing_revise`
-    # (`nora.infra.sql.standing_revise`), which enforces the schema (a
-    # section given blank rather than omitted is refused) before either
-    # reaches this dataclass.
+    # read only through domain validation in `standing_revise`, which enforces
+    # the schema (a section given blank rather than omitted is refused) before
+    # either reaches this dataclass.
     hold_open: str | None = None
     i_owe: str | None = None
 

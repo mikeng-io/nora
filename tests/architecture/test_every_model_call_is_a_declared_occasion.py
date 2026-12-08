@@ -106,11 +106,11 @@ MECHANISM = {
     "nora/agent/structured.py": (
         "the structured-output call wrapper, `ask_text` and `ask_structured`; "
         "it forwards a prompt a caller built, and its one caller today is the "
-        "debrief client composition.py constructs"
+        "graph-debrief client composition.py constructs"
     ),
     "nora/app/raw_clients.py": (
-        "the structured lesson-check and debrief transports forward input "
-        "assembled by the respective occasions to the two model endpoints"
+        "the structured lesson-check and graph-debrief ask_text transports forward "
+        "input assembled by the respective occasions to the model endpoints"
     ),
     "nora/infra/vision/client.py": (
         "the raw vision transport; the question it sends is authored in "
@@ -142,9 +142,6 @@ RUNNER: dict[str, tuple[tuple[str, ...], str]] = {
     "nora/app/summons.py": (("nora/domain/summons.py",), "imports"),
     "nora/app/cognition_agent_runner.py": (
         ("nora/app/wake_pass.py", "nora/app/review_pass.py"), "dispatched",
-    ),
-    "nora/engagement/stages/debrief.py": (
-        ("nora/engagement/debrief_render.py",), "imports",
     ),
     # The sub-agent worker's run: its prompt is the brief, built by ONE
     # formatter that walks the declared `subagent_*` blocks through
@@ -448,7 +445,7 @@ def test_discovery_sees_the_known_call_sites_and_occasions(modules):
     for known in (
         "nora/agent/factory.py", "nora/app/raw_clients.py",
         "nora/app/cognition_agent_runner.py",
-        "nora/agent/reaction.py", "nora/engagement/stages/debrief.py",
+        "nora/agent/reaction.py",
     ):
         assert known in callers, f"discovery missed {known}"
     declared = {rel for rel, tree in modules.items() if declares_blocks(tree)}

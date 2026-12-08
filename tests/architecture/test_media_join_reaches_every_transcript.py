@@ -256,7 +256,6 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
 PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",
-    "nora/engagement/stages/debrief.py": "debrief",
     "nora/app/wake_floor.py": "wake",
     # The conversation tools' record_query hit render (`query.py`); record.py/
     # rooms.py share the label — the discovery sees only the toolkit's
@@ -315,9 +314,8 @@ def test_every_transcript_builder_awaits_the_shared_join(rel: str) -> None:
         and node.value.func.attr == "enrich"
         for node in ast.walk(tree)
     )
-    # `debrief.py` wraps it in `asyncio.wait_for`, so the awaited call is the
-    # timeout rather than `enrich` itself — accept either shape, since what is
-    # being asserted is that the call is MADE.
+    # Some transcript consumers wrap enrichment in `asyncio.wait_for`, so
+    # accept either shape; the assertion is that the call is made.
     calls_enrich = awaits_enrich or any(
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)

@@ -212,9 +212,7 @@ def _module_awaits(entry: _Module) -> list[tuple[str, bool]]:
             # `f.value.id.attr` cannot see it — it is a bare `Name` call
             # (`standing_revise(store=wiring.store, ...)`) — so a collaborator
             # handed as a KEYWORD ARGUMENT to an awaited bare-name call counts
-            # too, the same rule `test_the_slot_hold_counts_every_store_await_
-            # the_stage_makes` (`tests/unit/test_debrief.py`) applies to the
-            # debrief stage's own walk.
+            # too, the same rule applies to every stage's own walk.
             if not _inside_held(node):
                 continue
             bounded = _in_wait_for(node, parents)
@@ -222,7 +220,7 @@ def _module_awaits(entry: _Module) -> list[tuple[str, bool]]:
                 continue
             for kw in node.keywords:
                 # Two shapes of "the receiver is a keyword argument": a bare
-                # name (`store=store`, debrief's own param) and one level of
+                # name (`store=store`, a stage's own param) and one level of
                 # attribute access on a bundling object (`store=wiring.store`,
                 # a module whose collaborators arrive bundled in `Wiring`, not
                 # as individual parameters). The second shape is checked
