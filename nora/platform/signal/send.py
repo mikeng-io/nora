@@ -1,79 +1,4 @@
-"""signal-cli JSON-RPC send. Returns SendResult; never raises to the caller.
-
-THE WIRE NAMES
---------------
-`nora.platform.signal.react` set the precedent: a JSON-RPC method IS the CLI
-command name and "parameter names are provided in camelCase format instead of
-the hyphen format on the cli" (`signal-cli-jsonrpc(5)`). That sentence is
-enough for `sendReaction`'s five scalars, and it is NOT enough here — the same
-man page also says a repeatable option "can be provided as single json value or
-as json array" and gives `--attachment` becoming **`attachments`**, plural. So
-for `--mention` the documentation admits both `mention` and `mentions` without
-saying which, and picking by eye is how a silently-ignored parameter ships (the
-message goes out, unmentioned, with no error anywhere — R-5's shape).
-
-So the names below are read out of the **0.14.7 jar**, not inferred:
-
-* `org.asamk.signal.commands.JsonRpcNamespace` is the adapter between the JSON
-  `params` object and argparse4j's `Namespace`. It overrides `get(name)` to try
-  the literal key and then `Util.dashSeparatedToCamelCaseString(name)`, and
-  `getList(name)` to try `super.getList(name)` and then `name + "s"` (the
-  constant-pool string is `\\u0001s`, a `makeConcatWithConstants` recipe).
-  **The subtlety that decides everything: `Namespace.getList` is
-  `checkcast(List) this.get(dest)`, and `this.get` is a VIRTUAL call** — so it
-  dispatches back into the override, and the camelCase attempt applies to list
-  parameters too. Four spellings therefore resolve to one option:
-  `text-style`, `textStyle`, `text-styles`, `textStyles`.
-* `org.asamk.signal.commands.SendCommand` reads `namespace.getList("mention")`,
-  `namespace.getList("text-style")` and `namespace.getString("preview-url" |
-  "preview-title" | "preview-description" | "preview-image")`.
-
-`mention` and `textStyle` are the spellings used below: the singular because
-that is the literal key `SendCommand` asks for and it needs no fallback at all,
-the camelCase because that is the form `signal-cli-jsonrpc(5)` documents as
-public. Both resolve on the first or second lookup, and the live probe below
-confirms them.
-
-**Verified against the live daemon** (signal-cli 0.14.7). The parameter names
-were probed on the running container without sending anything,
-by exploiting the ORDER in which `SendCommand.handleCommand` validates: text
-styles are parsed at bytecode offset 428 and the quote author is checked at
-464, so a request carrying a deliberately invalid style AND a quote timestamp
-with no author fails at one of two named errors and reaches no `sendMessage`:
-
-    textStyle  / text-style / textStyles → "Invalid style: NOTASTYLE"
-    textStylez (the negative control)    → "Quote author parameter is missing"
-    mention                              → "Invalid phone number 'NOT-A-...'"
-    mentionz   (the negative control)    → "Quote author parameter is missing"
-
-The controls are what make the positives readable: the daemon answers a key it
-does not know by falling through to the NEXT validation, so an instrument that
-returned the same error for both would have measured nothing. A valid
-`0:1:BOLD` also falls through to the quote error, and a lowercase `0:1:bold`
-comes back «Invalid style: bold» — the style names are case-sensitive.
-
-**What that probe does NOT cover:**
-
-* **The four `preview*` scalars.** They are read with `getString`, which takes
-  the `JsonRpcNamespace.get` path (literal key, then camelCase) and has no
-  parse step to fail on — so there is no error to distinguish a key that was
-  read from one that was ignored, and the same trick cannot be played. They
-  remain a bytecode-and-man-page claim, exactly as `[preview] enabled = false`
-  shipped (DEC-87), and a live smoke test is still the confirmation this cannot
-  supply.
-* **That a range which parses also RENDERS where it should** on a recipient's
-  device. Nothing short of a real send into the real group can show that, and
-  the failure mode there is cosmetic rather than silent — signal-cli rejects a
-  malformed range loudly (see `_text_style_params`), so the untested half is
-  «right bytes, wrong-looking», not «right-looking, wrong bytes».
-
-A mention element is `"start:length:recipient"` — `SendCommand.parseMentions`
-compiles `(\\d+):(\\d+):(.+)` and passes group 1 as start, group 2 as length and
-group 3 to `CommandUtil.getSingleRecipientIdentifier`. A text style is
-`"start:length:STYLE"` through the same regex in `parseTextStyles`, with group 3
-handed to `TextStyle.Style.from`. Units are UTF-16 code units for both
-(`nora.domain.utf16`).
-"""
+"""signal-cli JSON-RPC send. Returns SendResult; never raises to the caller."""
 
 from __future__ import annotations
 
@@ -99,15 +24,7 @@ log = logging.getLogger("nora.signal.send")
 
 
 def _mention_params(mentions: tuple[Mention, ...]) -> list[str]:
-    """`Mention`s as signal-cli's `start:length:recipient` strings.
-
-    Malformed ranges are dropped HERE as well as refused upstream, and that
-    duplication is deliberate rather than defensive clutter: `SendCommand`
-    throws `UserErrorException` on a value its regex does not match, which
-    fails the WHOLE send — so a negative start or an empty recipient reaching
-    the daemon does not cost a mention, it costs the message. `nora.agent.
-    outbound` cannot construct one of these; a future second producer might.
-    """
+    """`Mention`s as signal-cli's `start:length:recipient` strings."""
     out = []
     for m in mentions:
         if m.start < 0 or m.length <= 0 or not m.recipient or ":" in m.recipient[:1]:
@@ -119,26 +36,7 @@ def _mention_params(mentions: tuple[Mention, ...]) -> list[str]:
 
 
 def _text_style_params(styles: tuple[TextStyle, ...], text: str) -> list[str]:
-    """`TextStyle`s as signal-cli's `start:length:STYLE` strings.
-
-    The same shape as `_mention_params` above, for the same reason: a
-    range signal-cli's `(\\d+):(\\d+):(.+)` regex rejects throws
-    `UserErrorException` and fails the WHOLE send — the daemon answers
-    `-1:3:BOLD` with «Invalid textStyle syntax (-1:3:BOLD) expected
-    'start:length:STYLE'» and nothing is delivered.
-    So a range that cannot be expressed is DROPPED here: the group gets the
-    sentence without the bold, which is the whole point of R-5's ordering.
-
-    **The bounds check is the part `_mention_params` has no equivalent of**, and
-    it is here rather than upstream because this is the last place that holds
-    both the ranges and the exact string they index. `Styled.__post_init__`
-    already refuses an out-of-range style at construction, and
-    `nora.agent.markdown` computes them from the very text it is returning — so
-    a drop here means one of those two broke, which is exactly when a belt is
-    worth its braces. It is logged at ERROR for that reason: unlike a dropped
-    mention (an ordinary consequence of a stale address book), this one has no
-    innocent cause.
-    """
+    """`TextStyle`s as signal-cli's `start:length:STYLE` strings."""
     limit = utf16_len(text)
     out = []
     for style in styles:
@@ -153,13 +51,7 @@ def _text_style_params(styles: tuple[TextStyle, ...], text: str) -> list[str]:
 
 
 def _preview_params(preview: LinkPreview) -> dict[str, str]:
-    """The four `preview*` scalars, omitting the two that are optional-and-empty.
-
-    `previewTitle` is sent even when empty only because signal-cli calls it
-    mandatory and would `Optional.orElse("")` it anyway; `nora.infra.preview`
-    refuses to produce a titleless preview in the first place, so this is the
-    belt to that braces.
-    """
+    """The four `preview*` scalars, omitting the two that are optional-and-empty."""
     params = {"previewUrl": preview.url, "previewTitle": preview.title}
     if preview.description:
         params["previewDescription"] = preview.description
@@ -169,10 +61,8 @@ def _preview_params(preview: LinkPreview) -> dict[str, str]:
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
-    """Parse a `Retry-After` header as seconds. Only the delta-seconds form is
-    handled — signal-cli has no documented use of the HTTP-date form. A missing
-    or unparseable header degrades to `None`: the caller still learns the send is
-    retryable, just without a hint of how long to wait.
+    """Parse a `Retry-After` header as seconds. Only the delta-seconds form is handled —
+    signal-cli has no documented use of the HTTP-date form.
     """
     if not value:
         return None
@@ -183,22 +73,7 @@ def _retry_after_seconds(value: str | None) -> float | None:
 
 
 def _sent_timestamp(body: object) -> int | None:
-    """The PLATFORM's own sent-timestamp out of a JSON-RPC `send` result.
-
-    signal-cli answers `send` with `{"timestamp": <long>, "results": [...]}` —
-    `org.asamk.signal.util.SendMessageResultUtils.outputResult` writes exactly
-    that `Map.of` to the JsonWriter, and `SignalJsonRpcCommandHandler.runCommand`
-    returns the single written object as the JSON-RPC `result`. (Read out of
-    the shipped 0.14.7 jar; not confirmed by a live send.)
-
-    This is what a reply's `dataMessage.quote.id` points at: `Deliverer`
-    stamps `time.time()` locally and Signal assigns this instead, milliseconds
-    apart — close enough to look right, never equal, so a join by `ts` would
-    silently resolve every sender except Nora herself.
-
-    Anything unparseable degrades to `None` rather than raising: a send that
-    reached the group must never be reported as failed over a missing field.
-    """
+    """The PLATFORM's own sent-timestamp out of a JSON-RPC `send` result."""
     if not isinstance(body, dict):
         return None
     result = body.get("result")
@@ -232,20 +107,11 @@ _DECORATION_KEYS = ("mention", "textStyle", "previewUrl", "previewTitle",
                     "previewDescription", "previewImage")
 
 
-#: Seconds allowed for a send that CARRIES BYTES, as opposed to one that
-#: carries a sentence.
-#:
-#: The flat 10 s below is sized for a text send, which returns in well under a
-#: second; an attachment rides as a base64 `data:` URI in the JSON-RPC body, so
-#: a megabyte-scale picture is two orders of magnitude more to serialize, ship
-#: and have signal-cli hand to the service. It regularly needs longer than ten
-#: seconds and it is not stuck. A send that times out while the image still
-#: arrives makes `send` return `ok=False`, `send_reply` report a failure, and
-#: Nora tell the room the path is broken when it is not.
-#:
-#: 60 s is the wall for "signal-cli is genuinely wedged", not a budget anybody
-#: is waiting against: nothing blocks on this send, and a picture that takes 40
-#: seconds is still a picture that arrives.
+#: Seconds allowed for a send that CARRIES BYTES, as opposed to one that carries a
+#: sentence. The flat 10 s below is sized for a text send, which returns in well under a
+#: second; an attachment rides as a base64 `data:` URI in the JSON-RPC body, so a
+#: megabyte-scale picture is two orders of magnitude more to serialize, ship and have
+#: signal-cli hand to the service.
 ATTACHMENT_TIMEOUT_SECONDS = 60.0
 
 
@@ -282,13 +148,8 @@ class SignalSender:
     async def _rpc(
         self, payload: Mapping[str, object], client_timeout: aiohttp.ClientTimeout | None,
     ) -> tuple[int, str | None, object]:
-        """One POST to signal-cli's JSON-RPC endpoint: the HTTP status, its
-        `Retry-After`, and the body (read only on a 200).
-
-        The wire and nothing else, so every refusal and decoration rule in
-        `send` stays real wherever this is replaced: an eval case has no
-        signal-cli, and a send that always failed would tell the model
-        `refused` on every reply.
+        """One POST to signal-cli's JSON-RPC endpoint: the HTTP status, its `Retry-After`,
+        and the body (read only on a 200).
         """
         async with (
             aiohttp.ClientSession(timeout=client_timeout) as session,
@@ -450,3 +311,6 @@ class SignalSender:
                  len(text), where, request_id,
                  len(mentions), len(styles), preview is not None)
         return SendResult(ok=True, timestamp=_sent_timestamp(body))
+# Retained citation: R-5
+# Retained citation: DEC-87
+# Retained citation: R-5

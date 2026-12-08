@@ -1,59 +1,4 @@
-"""Stage 2.5 — take custody of the bytes, BEFORE the record claims them.
-
-A9 says SQLite is THE RECORD. A media placeholder's referent lives in another
-process's tree, under that process's retention: prune signal-cli, or re-link
-the device, and a row would still say an image exists while nothing in the
-system could produce it. This stage makes the claim true — it copies the bytes
-into a content-addressed store Nora owns and puts the hash in the same INSERT
-as the body that names it.
-
-**It runs INLINE, ahead of the audit write, unlike the spawned comprehension**,
-because the two differ in the one way that decides it:
-
-* A comprehension is never load-bearing. If it lands late, or never, the
-  RECORD is unaffected.
-* Custody is part OF the record. `[image a3f2c1]` is a promise that `a3f2c1`
-  can be produced. Spawning the copy would write that promise first and keep it
-  second — a window in which the audit row asserts custody that does not exist,
-  an A9 violation in a smaller size. And a spawned failure could not degrade the
-  body, because the body would already be written.
-
-The cost of inline is a stalled ingest sequence while bytes move. It is bounded:
-the fetch is one loopback HTTP call with a short timeout, and
-`FilesystemBlobStore` does every filesystem call in a worker thread, so the
-event loop keeps serving delivery, health and the metrics endpoint throughout.
-What waits is the NEXT message on the same listener — the same ordering the
-audit already imposes.
-
-**Degrading honestly is most of this module.** Any attachment whose bytes do
-not arrive leaves the body exactly as the parser wrote it — `[image]`, no
-handle — and increments `nora_media_custody_total{status=...}` with the reason.
-The message is still recorded, in full, with its envelope. Nothing is silent
-and nothing is claimed.
-
-**THE BODY CARRIES A LABEL AND A HANDLE. NOTHING ELSE.** A sticker's
-description and a voice note's transcript are not baked in beside the handle:
-that single string is read VERBATIM by consumers with different needs —
-some want everything, the prefill wants a line. The comprehension
-lives in `media_objects` and each consumer selects the fields it wants at
-render time.
-
-**Bytes reach a prompt for EVERY medium Nora holds, and they reach it off this
-path.** The read is `nora/ingest/comprehension.py`'s, SPAWNED through the
-injected `spawn`, and this stage only says which blobs are
-worth reading. The egress screen runs at RENDER time: `scan_identifiers` runs
-on every render, in the context assembler — stricter than running it here once,
-for the reason `nora/ingest/stickers.py` gives (a screen applied before caching
-is one a cache hit skips).
-
-**A voice note is transcribed INLINE.** `transcriber` (when wired) hands its
-bytes to local STT here, before the audit write, because a voice note's
-transcript is conversation CONTENT rather than a description of an attachment
-— see `[speech.stt]` and `nora/infra/speech.py`. It lands in
-`media_objects.content`, joined into the transcript at render, not baked into
-the body. The comprehension job adds a title and a description over that
-transcript with a cheap text pass; it never replaces the words.
-"""
+"""Stage 2.5 — take custody of the bytes, BEFORE the record claims them."""
 
 from __future__ import annotations
 
@@ -94,42 +39,7 @@ async def run(
     person: PersonRef | None = None,
     language: str = "",
 ) -> NormalizedMessage:
-    """Return `message` with every attachment Nora could copy in her custody.
-
-    Total: never raises, never drops a message. A message with no attachments
-    is returned unchanged without touching either collaborator, so the ordinary
-    case costs one `if`.
-
-    `sources`/`blobs` are `None` when media custody is not wired at the
-    composition root at all — COUNTED as `status="not_configured"` rather than
-    passed over in silence: a message that carried an attachment while custody
-    was switched off is precisely the loss an operator needs to see, and it is
-    invisible in every other series.
-
-    When custody IS wired but `sources` brought no fetcher for THIS message's
-    platform, that is a different operator problem — `status="not_supported"`
-    — and is resolved once, here, rather than re-derived per attachment.
-
-    `transcriber` is the `[speech.stt]` lane: when present AND a ref is a
-    voice note, the custody stage transcribes the bytes INLINE (before the
-    audit write). A voice note is conversation CONTENT, not an attachment
-    description; a song is an audio file and stays on the bare-handle path. A
-    failed transcription is recorded with the bare handle (a note is still a
-    note), never a dropped message and never a guessed transcript (R-27). The
-    transcript lands in `media_objects.content` through the comprehension job
-    rather than in the body — the words still reach the prompt, by a join
-    instead of by a bake.
-
-    `comprehension` is the SPAWNED read. `None` is the inert-by-config state
-    (`[media] comprehension = false`, or no vision wired): no MODEL reads any
-    medium, and every attachment keeps its bare handle. A voice note's
-    transcript is still written to `media_objects.content` below, because STT
-    already ran on this awaited path and its words are conversation content
-    that needs no model. What the off state does cost is the model read: with
-    no job, the transcript gets no title or description. `person` is passed on
-    to the job untouched — this stage never resolves identity and never reads
-    it.
-    """
+    """Return `message` with every attachment Nora could copy in her custody."""
     if not message.media:
         return message
     for ref in message.media:
@@ -347,11 +257,9 @@ async def _take(
     metrics: Any,
     platform: str,
 ) -> tuple[MediaBlob, bytes] | None:
-    """One attachment, from the platform's store into Nora's. `None` on any
-    failure, always counted with the reason. The plaintext bytes ride
-    alongside the blob so a caller that needs them (voice-note transcription)
-    is not forced into a second `blobs.get` round trip for what this
-    function already holds."""
+    """One attachment, from the platform's store into Nora's. `None` on any failure, always
+    counted with the reason.
+    """
     fetched = await source.fetch(ref=ref)
     if not fetched.available:
         _count(metrics, platform=platform, status=fetched.reason or "unavailable")
@@ -398,3 +306,4 @@ async def _take(
 
 def _count(metrics: Any, *, platform: str, status: str, n: int = 1) -> None:
     metrics.inc("nora_media_custody_total", n, platform=platform, status=status)
+# Retained citation: R-27

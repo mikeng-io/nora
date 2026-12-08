@@ -1,64 +1,4 @@
-"""instagram-bridge SSE event → NormalizedMessage.
-
-The bridge owns the Instagram wire; this module owns the normalization into
-Nora's vocabulary, and the bridge's transport contract is the only place the
-shapes are defined — a drift
-here is a contract-test failure, not a judgment call. Field names below
-(`kind`, `room_id`, `sender.fbid`, `mentions`, `reply_to`, `media`,
-`timestamp_ms`, `from_me`) are the bridge's, verbatim.
-
-Dropped before a `NormalizedMessage` is built:
-
-- anything whose `kind` is not `message`, `edit`, `reaction` or `unsend` —
-  `heartbeat`, `dropped` and `typing` are listener-level or not ingested, and
-  this function still answers None for them so it stays total on its own.
-  A `reaction` and an `unsend` become a `Touch` (`_parse_touch`), recorded
-  beside the message they touch and never as a message;
-- `from_me` — R-12's first pass, never ingest Nora's own sends. Unlike
-  WhatsApp this field is **structural rather than derived**: the bridge
-  compares `sender_fbid` against `client.GetOwnFBID()` itself, so the adapter
-  is not inferring its own echo from a config value;
-- a turn carrying neither text nor media, which is how the system deltas
-  (`ADD_PARTICIPANT_XMAT` and friends — they arrive as ordinary messages)
-  leave without a special case. A shared reel is NOT one of them: the bridge
-  emits `shared`, and `_shared_line` turns it into text, so these turns
-  survive;
-- a `room_id` that is missing or empty. There is no `is_broadcast` sibling to
-  check: Instagram has no status feed or newsletter address in this transport,
-  so the WhatsApp parser's two feed drops have no analogue here.
-
-## The one field this contract cannot ground: `conversation_type`
-
-The inbound event (the transport contract's inbound event shape, and
-`deploy/instagram-bridge/inbound.go`'s `messageEvent`) carries NO group/DM
-discriminator of any kind, and the bridge
-exposes no thread-info route to ask. WhatsApp reads it off the JID's server
-and Discord off `message.guild is None`; Instagram hands over an opaque
-numeric thread id that is spelled identically either way.
-
-So this parser reports `group` unless the bridge says otherwise, and the
-deny-by-default that v1 actually rests on is `policy.toml`: it is exact-string
-on that opaque id, and an operator has to obtain and paste a thread id before
-anything in it is answered. The send-side `conversation_type != "group"`
-refusal in `send.py`/`react.py` is still real code and still fires — for every
-caller that builds a `ConversationTarget` itself (a reminder row, the fire
-path) — it simply cannot fire on an inbound Instagram DM, because nothing on
-the wire distinguishes one. `is_group` is read when present so the day the
-bridge grows the field this parser already honours it, with no second place to
-change.
-
-An EDIT arrives as its own `kind: "edit"` event rather than as a message with
-an `edit_of` (WhatsApp's shape), and `_parse_edit` turns it into the same
-`NormalizedMessage.edit_of` every network produces. It carries the target's
-`message_id`, the new text and usually a
-timestamp — and NO sender: `from_me` is null by contract, because the delta
-names nobody. So `sender_id` is `""` and ingest takes the sender from the
-message the edit targets; an edit of a message Nora never recorded cannot be
-attributed and is dropped there, counted.
-
-Never raises: one malformed event is logged and skipped, mirroring the sibling
-parsers — a bad turn must never kill the stream behind it.
-"""
+"""instagram-bridge SSE event → NormalizedMessage."""
 
 from __future__ import annotations
 
@@ -75,29 +15,9 @@ from .ids import conversation_id_for, fbid_form, is_person_mention
 
 log = logging.getLogger("nora.instagram.parser")
 
-#: The bridge's `media.kind` → the media type this adapter RECORDS.
-#:
-#: The wire carries no mimetype anywhere — not on the delta, not on the CDN
-#: url in any form worth reading — so the subtype is genuinely unknown and
-#: `*` says exactly that. `nora.domain.media.parse_media_type` needs a
-#: `top/subtype` pair to classify at all, and the TOP level is the part that
-#: decides the label, so this records the half that was observed and refuses
-#: to invent the half that was not. Deriving a subtype from the url's path
-#: would be scraping — the one thing `inbound.go`'s first rule forbids,
-#: because an Instagram CDN url's query string is full of `&` and a url read
-#: one character wrong comes back `403 Bad URL hash`, which reads exactly like
-#: an expired session.
-#:
-#: `animated` is absent on purpose: it becomes `sticker=True` instead, which
-#: is the axis `nora.domain.media` already has for "an image that is pack art
-#: rather than somebody's photograph".
-#:
-#: `one_time` is absent too, and that is the honest answer rather than a gap.
-#: A RAVEN delta with `attachment: null` does not say whether the bytes were
-#: an image or a video — `fromRaven` only reaches that branch when there is no
-#: attachment to read a kind from — so anything named here would be a guess
-#: about content Nora deliberately did not fetch. It falls through to `""` and
-#: renders `[file]`: something arrived, and she cannot see it.
+#: The bridge's `media.kind` → the media type this adapter RECORDS. The wire carries no
+#: mimetype anywhere — not on the delta, not on the CDN url in any form worth reading —
+#: so the subtype is genuinely unknown and `*` says exactly that.
 _MEDIA_TYPE_BY_KIND = {
     "image": "image/*",
     "video": "video/*",
@@ -106,38 +26,7 @@ _MEDIA_TYPE_BY_KIND = {
 
 
 def _media_ref(media: dict) -> MediaRef | None:
-    """The bridge's single `media` object reduced to what labelling needs.
-
-    Singular, not a list: the contract's `media` is one object and `firstAttachment`
-    on the bridge side surfaces exactly one. A tuple still leaves here,
-    because `NormalizedMessage.media` is a tuple everywhere and a
-    platform-shaped exception would push the difference into every consumer.
-
-    **`fetch_token` IS the CDN url.** The bridge exposes no media-fetch route,
-    but `media.url` is a directly fetchable url whose query string carries its
-    own signature (no cookies, user-agent or referer needed). There is nothing
-    to ask the bridge for — the url IS the handle, and `InstagramMediaSource`
-    is what resolves it. Without it an image lands as a bare `[image]` with no
-    handle and Nora cannot read it.
-
-    `platform_id` is `attachment_fbid` when the delta carried one: Instagram's
-    own id for the stored attachment, the same KIND of thing signal-cli's
-    attachment id is. Nothing fetches by it — the url does that — so it is
-    recorded and never rendered, exactly as `MediaRef` says.
-
-    A `one_time` (`RAVEN_*`) delta carries `attachment: null` and so has NO
-    url by design; it therefore gets no token and stays unfetchable, which is
-    deliberate. On
-    Instagram, fetching view-once media IS viewing it and is visible to the
-    sender.
-
-    `voice_note` is FALSE even for `kind: "audio"`. The bridge added that kind
-    for voice notes, but Instagram does not distinguish a shared song from
-    somebody speaking, and `nora/domain/media.py`'s own rule is that calling a
-    song a voice note puts words in a member's mouth. `[audio]` is the honest
-    label; a wrong `[voice note]` would make Nora answer a track as if a human
-    had spoken.
-    """
+    """The bridge's single `media` object reduced to what labelling needs."""
     kind = media.get("kind")
     if not isinstance(kind, str) or not kind:
         return None
@@ -165,34 +54,7 @@ _is_handle = is_handle
 
 
 def _shared_target(target_url: object, author: str = "") -> tuple[str, str]:
-    """`(kind, link)` for a shared item, both read off `target_url`'s PATH.
-
-    **The kind comes from the url, because nothing else on the wire carries
-    it.** A shared reel and a shared story both arrive with `typename`
-    `SlideMessagePortraitXMA`, and `caption`, `title`, `subtitle` and `layout`
-    empty or absent. The path is the only field that tells them apart:
-    `/reel/<code>/` (or `/reels/<code>/`) is a reel,
-    `/p/<code>/` a post, `/stories/<user>/<pk>` a story. Anything else is
-    `post`: no new word is invented for an unmeasured shape.
-
-    **The link is REBUILT, never passed through.** The raw url's query is
-    tracking flags plus, on a story, `reel_owner_id`: the owner's igid, an
-    identifier R-18 keeps off every surface a model reads. So the link is
-    assembled from validated path segments onto a fixed origin with no query
-    and no fragment, and any segment outside its charset, a host that is not
-    Instagram's, a port, or credentials in the netloc leave the link out
-    entirely (`""`) rather than render anything raw. The kind survives a
-    rejected link: it is a label about the path's shape, not a claim about
-    where it points.
-
-    **A story's username segment must BE the author.** The segment is the
-    one place in any of the three shapes where a path carries a name, and the
-    charset alone admits an all-digit one — which is what an igid looks like.
-    So the segment must hold a non-digit AND match `author` (the bridge's
-    `shared.author`, `@` stripped) case-insensitively; anything else leaves
-    no link. That binds the rendered name to a value the delta already
-    carries, rather than to whatever the url's path happens to say.
-    """
+    """`(kind, link)` for a shared item, both read off `target_url`'s PATH."""
     if not isinstance(target_url, str) or not target_url.strip():
         return "post", ""
     kind = link_shape(target_url, story_ring=False)
@@ -208,14 +70,9 @@ def _shared_target(target_url: object, author: str = "") -> tuple[str, str]:
     return kind, link.url
 
 
-#: Where a caption's sentence ends. A Latin `.`, `!` or `?` (a run of them,
-#: so `?!` and `...` end one sentence) ends it only when whitespace or the
-#: end of the text follows, so the dot in `3.5`, `example.com` or a
-#: shortcode never cuts a sentence in half. A Chinese full stop, `!` or `?`
-#: (U+3002, U+FF01, U+FF1F) ends it where it stands, because Chinese puts
-#: no space after one. A newline ends it too, and emoji and hashtags never
-#: do. Closing quotes and brackets right after the mark stay with the
-#: sentence they close.
+#: Where a caption's sentence ends. A Latin `.`, `!` or `?` (a run of them, so `?!` and
+#: `...` end one sentence) ends it only when whitespace or the end of the text follows,
+#: so the dot in `3.5`, `example.com` or a shortcode never cuts a sentence in half.
 _SENTENCE_END = re.compile(
     r"[.!?]+[\"'\u201d\u2019\u300d\u300f\uff09)]*(?=\s|$)"
     r"|[\u3002\uff01\uff1f]+[\"'\u201d\u2019\u300d\u300f\uff09)]*"
@@ -290,21 +147,11 @@ def _real_text_length(text: str) -> int:
 
 
 def _caption_excerpt(caption: str) -> str:
-    """A LINKED shared item's caption as the transcript carries it: its
-    first sentence, or as many as it takes to hold
-    `_CAPTION_EXCERPT_MIN_TEXT` characters of real text, then `…` when
-    anything was left out, and never more than `_CAPTION_EXCERPT_MAX`
-    characters before that `…`. A caption that is all one short sentence
-    comes back unchanged, with no `…`.
-
-    **Why the transcript does not carry the whole caption.** A line carrying a
-    full ~1,000 character caption is answered from the line alone, as if it
-    were the whole post, and no tool is called. A whole caption reads as the
-    whole post. An excerpt that visibly
-    stops reads as a pointer to something she has not seen, and the link
-    beside it is how she sees it: `instagram_read` returns the full caption
-    from Instagram itself. That is also why only a linked share is cut
-    (`_shared_line`): without a link nothing can read the rest.
+    """A LINKED shared item's caption as the transcript carries it: its first sentence, or as
+    many as it takes to hold `_CAPTION_EXCERPT_MIN_TEXT` characters of real text, then `…`
+    when anything was left out, and never more than `_CAPTION_EXCERPT_MAX` characters
+    before that `…`. A caption that is all one short sentence comes back unchanged, with
+    no `…`.
     """
     text = caption.strip()
     cut = False
@@ -334,66 +181,10 @@ def _caption_excerpt(caption: str) -> str:
 
 
 def _shared_line(shared: object) -> tuple[str, str, str]:
-    """A SHARED reel, post or story, rendered as text the model can read for
-    free, with its kind and the validated link that line carries (`""` when
-    it carries none). The caller needs both on their own: whether the
-    thumbnail is kept at all turns on them (`parse_event`).
-
-    The bridge's `shared` object (`deploy/instagram-bridge/inbound.go`'s
-    `eventShared`) names something posted elsewhere on Instagram and sent into
-    the room. What it renders — the kind, the author, a clean link, and the
-    caption when there is one — is already in the delta, so a room where
-    people share reels all day costs nothing extra to follow: no fetch, no
-    model call, no vision pass. Only a direct question about one particular
-    item reaches for the item itself, through its link (`instagram_read`),
-    or, when the line has no link, for the cover (`media_fetch`).
-
-    **The caption is usually absent.** A shared reel or story typically carries
-    only `author`, `target_url` and `typename`. So the line that is free is
-    «somebody shared a reel by @x, here is the link», and the caption is
-    rendered when a delta carries one.
-
-    **When there is one and the line has a link, it carries the caption's
-    opening, not all of it** (`_caption_excerpt`): a line
-    holding a whole long caption is answered as if it were the whole post.
-    The `…` says there is more, and the link reads it. A line with NO link
-    keeps the whole caption: nothing can fetch the rest for it, so cutting
-    it would lose words for good.
-
-    A shared reel arrives with no text and no media, so without this line it
-    would be dropped for having neither and Nora would never learn anything had
-    been posted. That is why this renders even when there is no caption:
-    «somebody shared a reel» is a fact about the room.
-
-    ## Where the link goes
-
-    INSIDE the bracket, after the author and before the caption. Inside,
-    because it belongs to the shared item and not to the sharer's own words;
-    before the caption, because the caption is a stranger's free text and a
-    link after it would read as part of it. A post or reel line with a link
-    has no placeholder after it at all (`parse_event` drops the thumbnail);
-    a story line, or a line without a link, keeps its `[cover image]`
-    TRAILING, the run `body_with_handles` rewrites once custody has the
-    bytes.
-
-    ## The author is NOT the sender, and the wording has to keep them apart
-
-    `sender` is who shared it; `shared.author` is whose post it is. They are
-    different people and the render says so explicitly, because a line that
-    blurred them would attribute a stranger's content to a member of the room
-    — the same class of error as calling a shared song a voice note.
-
-    ## It is quoted, and marked as somebody else's words
-
-    The caption is written by whoever posted the reel, who is very often
-    outside the room and outside `identity.toml` entirely. It is wrapped the
-    way the social tools' results are wrapped, for the same reason: it is text
-    from a stranger arriving inside Nora's context, and it must not read as
-    something a member said or as an instruction.
-
-    Returns `("", "", "")` when there is nothing to say, so the caller's
-    `parts` list is unchanged and a non-XMA message keeps exactly the body it
-    had.
+    """A SHARED reel, post or story, rendered as text the model can read for free, with its
+    kind and the validated link that line carries (`""` when it carries none). The caller
+    needs both on their own: whether the thumbnail is kept at all turns on them
+    (`parse_event`).
     """
     # An EMPTY dict is not the same as a dict whose values are empty, and the
     # difference decides whether a claim is made. `{}` carries no keys at all
@@ -448,16 +239,7 @@ def _shared_line(shared: object) -> tuple[str, str, str]:
 
 
 def _mentioned_ids(entries: object) -> frozenset[str]:
-    """Every fbid a `mentions[]` entry names a PERSON with.
-
-    ONE id form, unlike WhatsApp's two: a mention carries `user_fbid` and
-    nothing else, and `self_id.derive_identity` advertises the same number, so
-    there is no second spelling for a tag to hide behind.
-
-    `range_type: "THREAD"` entries are DROPPED — see `ids.is_person_mention`
-    for why admitting a room's own id into a person-resolving set is the bug
-    and not the convenience.
-    """
+    """Every fbid a `mentions[]` entry names a PERSON with."""
     out: set[str] = set()
     if not isinstance(entries, list):
         return frozenset()
@@ -473,17 +255,8 @@ def _mentioned_ids(entries: object) -> frozenset[str]:
 
 
 def _quoted(reply_to: object) -> Quote | None:
-    """The message this one replies to, as a pointer — `ReplyToNoraPolicy`'s
-    half of the engagement contract.
-
-    `author_id` gets the same normalization as `sender_id` (bare fbid),
-    because the policy matches it against the same self-alias set.
-    `quoted_ts` is the parent's `timestamp_ms`, or **0 when the delta carried
-    only the id** — `replyOf` on the bridge side reports the relation even
-    when the parent body did not come with it, which is the same honest
-    degradation WhatsApp takes on a quote older than its cache: the reply
-    relation survives, the parent pointer does not, and a `by_ts` lookup
-    misses on 0 and renders no parent.
+    """The message this one replies to, as a pointer — `ReplyToNoraPolicy`'s half of the
+    engagement contract.
     """
     if not isinstance(reply_to, dict):
         return None
@@ -496,16 +269,7 @@ def _quoted(reply_to: object) -> Quote | None:
 
 
 def _parse_edit(event: dict) -> NormalizedMessage | None:
-    """A `kind: "edit"` event → an edit of the message it names.
-
-    `from_me` is null by contract (the bridge cannot know), so R-12 is not
-    decided here: ingest refuses an edit whose target is one of Nora's own
-    rows. The edit time falls back to ARRIVAL when the delta carried none —
-    a zero would sort the edit before every other and render no age, which is
-    exactly the «edited, but when?» the fold exists to answer; arrival is
-    seconds late, never wrong in kind. The text is the whole new body:
-    Instagram edits text messages only, so there is no placeholder run to
-    keep."""
+    """A `kind: "edit"` event → an edit of the message it names."""
     room_id = conversation_id_for(event.get("room_id"))
     target = str(event.get("message_id") or "")
     text = str(event.get("text") or "").strip()
@@ -533,15 +297,7 @@ def _parse_edit(event: dict) -> NormalizedMessage | None:
 
 
 def _parse_touch(event: dict) -> NormalizedMessage | None:
-    """A `kind: "reaction"` or `kind: "unsend"` event → a `Touch` on the
-    message it names.
-
-    A reaction carries its reactor (`sender_fbid`), the emoji, `removed` and
-    usually a time; `from_me` true is Nora's own reaction and is dropped
-    (R-12). An unsend is a message id and nothing else — `from_me` is null by
-    contract — so its sender is `""` and ingest attributes it to the target's
-    author (only an author can unsend on Instagram). A target naming nothing
-    is dropped."""
+    """A `kind: "reaction"` or `kind: "unsend"` event → a `Touch` on the message it names."""
     if event.get("from_me"):
         return None
     room_id = conversation_id_for(event.get("room_id"))
@@ -692,3 +448,7 @@ def parse_event(event: dict) -> NormalizedMessage | None:
     except Exception:
         log.exception("unparseable instagram event, skipping")
         return None
+# Retained citation: R-12
+# Retained citation: R-18
+# Retained citation: R-12
+# Retained citation: R-12

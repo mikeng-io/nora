@@ -1,100 +1,4 @@
-"""`SocialRouter` — one `SocialProvider` in front of two, dispatching per
-`(platform, what)`.
-
-The router exists so **the model never names a backend**. It names
-`(platform, what, target)`; the router decides. That is what keeps "OpenCLI
-plus the Go package" from becoming two integrations the model has to choose
-between — a choice it would make badly and inconsistently, and which would
-leak the topology into the prompt. If a doctrine line or a tool docstring ever
-says "instameow" or "opencli", this boundary has already failed.
-
-It is the single choke point for EVERY social tool, old and new: `x_read`
-and `x_search` (DEC-201), `instagram_read` and `instagram_search` all hand
-their reads to this one object, so no tool carries its own copy of a routing
-or an authorization rule.
-
-## The rule: X and LinkedIn go to OpenCLI, Instagram goes to the bridge
-
-    X and LinkedIn reads go through the OpenCLI bridge (DEC-201). Every
-    Instagram read goes through instagram-bridge's HTTP API.
-
-`EXCEPTION_ROUTES` is the list of rows the instagram-bridge serves: those rows
-resolve against it FIRST and never fall through to the default. The admission
-rule is that the bridge is the only door for Instagram, so a row joins the list
-when its bridge route works END TO END and has no OpenCLI row. `instagram/story`
-and `instagram/profile` (`instagram_read`), `instagram/search`
-(`instagram_search`) and `instagram/post` (one post or reel from a pasted link)
-are on it: OpenCLI serves X and LinkedIn only. `instagram/posts`, a person's
-post list, has no mechanism at all.
-
-## No failover, and it is structural rather than a comment
-
-The two backends fail for unrelated reasons with unrelated blast radii — the
-OpenCLI path loses its headed browser (taking X with it), the instameow path
-loses its session (taking Instagram MESSAGING with it). Both map to R-27's
-`unavailable`. **Neither is ever substituted for the other.** If
-`instagram/story` cannot be served, the answer is `unavailable`, not a quiet
-profile read that answers a different question — a router that improvises is a
-router that lies about what it looked at, and the model has no way to tell.
-
-This is enforced by the SHAPE of `read` below, not by discipline: an exception
-row is resolved against `EXCEPTION_ROUTES` FIRST, so a missing exception
-backend returns `unavailable` and never falls through to the default. Writing
-it as `exceptions.get(key, default)` would have been one character shorter and
-would have silently routed every story read to OpenCLI the moment the
-Instagram backend was not composed — which is exactly the substitution the
-design forbids, wearing the costume of a sensible default.
-
-## The router also RESOLVES and AUTHORIZES, and that is why it is worth having
-
-Dispatch alone would not justify a class. The reason subject resolution and
-the reach check live here, not in `InstagramSocialClient`, is that this is the single
-choke point every social read passes through: below the tool, so the model
-cannot bypass it; above the backends, so no backend carries its own copy of an
-authorization rule. A second backend would otherwise duplicate the check, and
-a duplicated authorization rule is one that diverges.
-
-**Resolution and authorization are two questions with two keys:**
-
-* **Resolution is keyed on `(platform, what, input kind)`** — `SUBJECT_INPUTS`.
-  A `named` target is a handle, a post URL or a search query a person in the
-  conversation typed (Tier 2, «allowed, never resolved
-  implicitly»): it reaches the backend UNTOUCHED and the person index is never
-  consulted — asserted as a negative in `tests/unit/test_social_router.py`,
-  because "we did not look anything up" is invisible in a status. A `person`
-  target is a `person_id` the TOOL resolved from a spoken name inside the room
-  (only the tool holds the turn's room); the person index returns every igid
-  on file for them. Exactly one is read; none is `nothing_found` («no account
-  on file»), several is `ambiguous`, and an unreadable index is
-  `unavailable`. A `handle` target is an Instagram username a person
-  typed, or the username in a link they pasted: the bridge's EXACT username
-  lookup (`InstagramAccountLookup`) turns it into the one igid that holds it,
-  or says no account does. Never the person index: `identity.toml`'s username
-  is display metadata, never matched. A triple that is not in the
-  table is not served.
-* **Authorization is keyed on the READ, never the input** — `TIER_ZERO_READS`.
-  Only `instagram/story` has a reach check: the person must be Tier 0,
-  listed in a group room Nora is in on any network. That is a privacy
-  choice, not a claim about Instagram: Nora does not read people's stories
-  unprompted or beyond the people the operator listed; whether the
-  author sees the view is unmeasured. A profile, a post, and an account search need
-  resolution alone. For a `handle` the check runs on the igid the handle
-  NAMED, reversed to a person (`person_for_igid`), never re-derived through
-  `igids_for`: a friend with two accounts is `ambiguous` by name, and a link
-  to one of them says which. An igid that maps to nobody is
-  `refused`, and the story is never requested. That person
-  must also be on the ASKING room's roster (`room_people`), the scope a
-  spoken name resolves in, so a handle cannot reach further than a name
-  can and a story link is not an oracle for who is in her other rooms.
-* **Not here: the asked-turn rule.** A story, post or reel is opened only in
-  a turn a person asked for. `instagram_read` enforces that, because only
-  it holds the turn's provenance; a caller reaching this router directly
-  bypasses the rule unless it enforces its own (see `read`).
-
-Writing both as tables rather than as an `if what == "story"` is the point:
-the absence of a check is spelled and tested, so the next row added has
-to say how its subject resolves or it does not get served.
-"""
+"""`SocialRouter` — one `SocialProvider` in front of two, dispatching per `(platform, what)`."""
 
 from __future__ import annotations
 
@@ -116,14 +20,10 @@ from .results import (
 
 log = logging.getLogger("nora.social.router")
 
-#: The rows the instagram-bridge serves, frozen: `(platform, what)` pairs that
-#: resolve against this list FIRST and never fall through to the OpenCLI
-#: default. The name is historical (module docstring); the admission rule is:
-#: an Instagram verb joins when its bridge route works end to end, and
-#: leaves OpenCLI in the same change. `tests/test_acceptance_rules.py::
-#: test_r86_…` derives every social tool's vocabulary against this plus the
-#: host allowlist, so a row added here without a tool that constructs it (or
-#: the reverse) goes red.
+#: The rows the instagram-bridge serves, frozen: `(platform, what)` pairs that resolve
+#: against this list FIRST and never fall through to the OpenCLI default. The name is
+#: historical (module docstring); the admission rule is: an Instagram verb joins when
+#: its bridge route works end to end, and leaves OpenCLI in the same change.
 EXCEPTION_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("instagram", "story"),
     ("instagram", "profile"),
@@ -135,35 +35,19 @@ EXCEPTION_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("instagram", "post"),
 })
 
-#: The three input kinds a target can arrive as.
-#:
-#: * `named` — a string a person in the conversation typed: an X handle, a
-#:   post URL or id, a search query, the shortcode of a pasted Instagram post
-#:   link. Tier 2: allowed, NEVER resolved.
-#: * `person` — a `person_id` the tool resolved from a spoken name within the
-#:   room. Only the person index may turn it into a network id.
-#: * `handle` — an Instagram username a person typed, or the username
-#:   segment of a profile or story link they pasted (the tool parses the link
-#:   with `nora.domain.instagram_links`, so a link never reaches the router as
-#:   a URL). Only the bridge's exact username lookup may turn it into an igid.
+#: The three input kinds a target can arrive as. * `named` — a string a person in the
+#: conversation typed: an X handle, a post URL or id, a search query, the shortcode of a
+#: pasted Instagram post link.
 TargetKind = Literal["named", "person", "handle"]
 TARGET_NAMED: TargetKind = "named"
 TARGET_PERSON: TargetKind = "person"
 TARGET_HANDLE: TargetKind = "handle"
 
-#: RESOLUTION, keyed on `(platform, what, input kind)`: every triple a tool may
-#: send, and so how its target becomes what a backend is handed. TOTAL by
-#: test — `tests/unit/test_social_router.py` derives the servable rows from
-#: `READ_ONLY_ALLOWLIST | EXCEPTION_ROUTES` and requires each to appear here —
-#: and fail-closed by construction: a triple not listed is `unavailable`.
-#:
-#: `instagram/profile` and `instagram/story` admit `person` and `handle`,
-#: never `named`: a `named` string for either would be a handle nobody
-#: resolved, and for a story it would skip the reach check. `instagram/search`
-#: admits `named` only: its target is free text a person typed, sent as a
-#: query and never resolved. `instagram/post` admits `named` only: its
-#: target is the shortcode of a link a person pasted, and a post names no
-#: person to resolve.
+#: RESOLUTION, keyed on `(platform, what, input kind)`: every triple a tool may send,
+#: and so how its target becomes what a backend is handed. TOTAL by test —
+#: `tests/unit/test_social_router.py` derives the servable rows from
+#: `READ_ONLY_ALLOWLIST | EXCEPTION_ROUTES` and requires each to appear here — and
+#: fail-closed by construction: a triple not listed is `unavailable`.
 SUBJECT_INPUTS: frozenset[tuple[str, str, str]] = frozenset({
     ("x", "post", TARGET_NAMED),
     ("x", "profile", TARGET_NAMED),
@@ -189,14 +73,9 @@ SUBJECT_INPUTS: frozenset[tuple[str, str, str]] = frozenset({
     ("instagram", "story", TARGET_HANDLE),
 })
 
-#: AUTHORIZATION, keyed on the READ alone: the reads with a Tier 0 reach check.
-#: Only a story, as a privacy choice:
-#: Nora does not open the stories of people the operator has not listed. It
-#: is not a claim that the author sees the view: whether the author sees
-#: the view is unmeasured. Tier 0 is a
-#: property of the PERSON (listed in a group room on any network, never a `*`
-#: room, never a DM), answered by `SocialSubjectIndex.is_tier_zero` and by
-#: nothing else.
+#: AUTHORIZATION, keyed on the READ alone: the reads with a Tier 0 reach check. Only a
+#: story, as a privacy choice: Nora does not open the stories of people the operator has
+#: not listed.
 TIER_ZERO_READS: frozenset[tuple[str, str]] = frozenset({
     ("instagram", "story"),
 })
@@ -225,28 +104,7 @@ _HANDLE_ROWS: frozenset[tuple[str, str]] = frozenset(
 
 
 class SocialRouter(SocialProvider):
-    """Dispatch per `(platform, what)`; itself a `SocialProvider`.
-
-    Composed at the composition root in the position `OpenCliBridgeClient`
-    held alone, so `nora.agent.registry` is unchanged and unaware — the whole
-    point of the port. `read` accepts one argument the port does not carry,
-    `target_kind`, with the port's own meaning as its default (`named`): the
-    input kind is consumed HERE, by resolution, and a backend only ever sees
-    the resolved target, so the backends' port has nothing to learn from it.
-
-    `default` and each exception backend are OPTIONAL, because "not wired" is
-    an ordinary state for both and they switch on independently: `[social]
-    enabled` gates the OpenCLI path, `[social.instagram] enabled` the bridge
-    path. An absent backend answers `unavailable` for ITS OWN rows only — it
-    never widens or narrows the other's reach.
-
-    `subjects` is OPTIONAL and yet REQUIRED, which is not a contradiction: it
-    may be absent, but not while a backend is wired for a row that needs it
-    (a `person` input, or a Tier 0 read). That pairing is checked at
-    CONSTRUCTION for the same reason the exception list is — a router that
-    serves an unauthorized read on one rare verb is discovered by a wrong
-    answer in a room, and «refuses to start» is the cheaper failure.
-    """
+    """Dispatch per `(platform, what)`; itself a `SocialProvider`."""
 
     def __init__(
         self,
@@ -316,9 +174,10 @@ class SocialRouter(SocialProvider):
 
     def _provider_for(self, row: tuple[str, str]) -> SocialProvider | None:
         """The ONE backend for a row, or None. Exception rows resolve against
-        `EXCEPTION_ROUTES` and never fall through to `default` — that is the
-        no-failover rule, expressed once so the constructor's check and `read`
-        cannot disagree about which backend a row would reach."""
+        `EXCEPTION_ROUTES` and never fall through to `default` — that is the no-failover
+        rule, expressed once so the constructor's check and `read` cannot disagree about
+        which backend a row would reach.
+        """
         if row in EXCEPTION_ROUTES:
             return self._exceptions.get(row)
         return self._default
@@ -330,48 +189,7 @@ class SocialRouter(SocialProvider):
         look: TurnLook | None = None,
         cursor: str | None = None,
     ) -> dict[str, Any]:
-        """Route one read. NEVER raises (R-5), NEVER fails over.
-
-        `look` is the caller's own `media_fetch` and the turn's slots, with
-        which a post or a story comes back with what each item shows. It is
-        forwarded for `READS_WITH_READINGS` only, the post
-        and story rows, and never to any other backend or row, whatever the
-        caller passes: a profile and a search read no media. It changes
-        nothing about picking, resolution or reach, which all happen first.
-
-        `room_people` is the person ids on the asking room's roster, the
-        scope a spoken name resolves in, or `None` when that roster could not
-        be read. Only a Tier 0 read by `handle` uses it (a story named by a
-        typed handle or a link): its person must be on this roster too, or it
-        is `refused` (the operator's conservative default). A
-        `person` read is already room-scoped, because the tool resolved the
-        name in the room.
-
-        **What this router does NOT hold: the asked-turn rule.** A story, a
-        post or a reel is opened only in a turn a person asked for, never in
-        a fire turn or a Dreamer pass. That rule lives in `instagram_read`, which holds the
-        turn's provenance (`fire_turn`, `dream_adaptor`); this router is
-        handed no provenance and cannot tell a background turn from an asked
-        one. A future caller that reaches this router directly bypasses that
-        rule unless it enforces its own.
-
-        Three steps, in this order: **pick, resolve-and-authorize, dispatch.**
-
-        Picking first looks like the wrong order for an authorization check
-        and is not: choosing a backend touches nothing and reaches nobody, so
-        nothing has happened yet when the reach is decided. What it buys is
-        that an UNWIRED backend still answers `unavailable` — «I couldn't
-        check» — rather than a boundary or a missing-index sentence about a
-        read that was never possible in the first place. The property that
-        matters is that authorization happens before DISPATCH, and it does.
-
-        Beyond `unavailable` for an unwired backend and the two answers it
-        owns outright (`ambiguous`, `refused`), the router adds no states:
-        whatever the chosen backend answers is returned VERBATIM, because the
-        router's job is to pick and to authorize, not to interpret. Re-mapping
-        a backend's status here would put a second opinion about what
-        `nothing_found` means in front of the one that performed the read.
-        """
+        """Route one read. NEVER raises (R-5), NEVER fails over."""
         provider = self._provider_for((platform, what))
         if provider is None:
             # Not wired. For an exception row this is also the no-failover
@@ -414,22 +232,8 @@ class SocialRouter(SocialProvider):
         self, *, platform: str, what: str, target: str, target_kind: str,
         room_people: frozenset[str] | None = None,
     ) -> str | dict[str, Any]:
-        """Resolution, then the reach check, before dispatch. Returns the
-        `target` the backend should be given, or the PAYLOAD to answer
-        instead.
-
-        Two return types rather than a bool plus an out-parameter because the
-        two outcomes carry different values: an allowed `person` read
-        continues with a DIFFERENT target than it arrived with — the person
-        index turned a `person_id` into a network id, which is the whole point
-        of the resolution step — and a blocked one carries the sentence Nora
-        says.
-
-        Fail-closed everywhere, including on the two paths that are not a
-        decision at all: an unadmitted triple and an index that is missing
-        under a `person` row are both `unavailable` («I couldn't check»),
-        which is true of a wiring gap, and never `refused`, which would report
-        a developer's omission as a boundary the operator set.
+        """Resolution, then the reach check, before dispatch. Returns the `target` the
+        backend should be given, or the PAYLOAD to answer instead.
         """
         if (platform, what, target_kind) not in SUBJECT_INPUTS:
             # No resolution row. A triple reaching a backend without one is a
@@ -496,33 +300,8 @@ class SocialRouter(SocialProvider):
         self, *, platform: str, what: str, username: str,
         room_people: frozenset[str] | None,
     ) -> str | dict[str, Any]:
-        """A typed handle or a link's username → the igid to read, or the
-        payload to answer instead.
-
-        RESOLVE, then REACH, then return, and nothing is dispatched on any
-        path that returns a payload:
-
-        * the bridge's exact lookup: `unavailable` is `unavailable`; `none` is
-          `nothing_found` («Instagram has no account with that username»);
-        * a Tier 0 read (a story) then reverses the igid the handle NAMED to a
-          person (`person_for_igid`) and asks `is_tier_zero` of THAT person.
-          It never goes through `igids_for`: a friend with two accounts is
-          `ambiguous` by name, but a handle or a link names one of them, and
-          re-deriving would lose which. An igid that maps to nobody (a
-          stranger, or an account nobody put in `identity.toml`) is
-          `refused`, and so is a person listed in no room;
-        * and that person must ALSO be on the asking room's roster
-          (`room_people`), the scope a spoken name resolves in. Otherwise
-          `refused`, with the SAME payload as every other story refusal, so
-          nothing tells a stranger apart from a friend in another room. Without
-          that check a pasted story link would be a
-          membership oracle: «read» for anyone listed in any of her rooms,
-          «refused» for the rest. A roster that could not be read (`None`)
-          is `unavailable`, and the lookup is not even made.
-
-        The lookup runs BEFORE the reach decision because the reach decision
-        needs the igid; it is a search, invisible to the account it finds.
-        The story request itself is made only after.
+        """A typed handle or a link's username → the igid to read, or the payload to answer
+        instead.
         """
         if self._accounts is None:
             # Said once at construction. «I couldn't check», never a boundary.
@@ -559,3 +338,6 @@ class SocialRouter(SocialProvider):
             log.exception("social subject index raised")
             return dict(UNAVAILABLE)
         return igid
+# Retained citation: DEC-201
+# Retained citation: DEC-201
+# Retained citation: R-27

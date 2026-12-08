@@ -48,30 +48,8 @@ class ConversationTarget:
 
 @dataclass(frozen=True)
 class Quote:
-    """The message this one replies to — a POINTER, plus the quoting sender's
-    unverified copy of what it said.
-
-    `quoted_ts` is `dataMessage.quote.id`, the parent's platform sent-timestamp,
-    and it is the only field of this type anything durable is built on: it is
-    what `messages.quoted_ts` stores and what resolves to a parent row.
-
-    `text` is carried for the ingest policies that need it and is **never
-    rendered to the model** — R-20. It comes from the QUOTING sender's envelope
-    and is verified against nothing, so Alice can construct a quote asserting
-    Bob said anything at all. `nora.agent.prefill` shows the resolved parent
-    row's body instead, or nothing.
-
-    There is deliberately **no `author_name`**: signal-cli's shipped
-    `quote.schema.json` carries `id` (required), `author`, `authorNumber`,
-    `authorUuid`, `text`, `attachments`, `mentions` and `textStyles` — and no
-    `authorName` at all, so such a field would be provably always empty and
-    render `<replying_to author="">`, i.e. "replying to nobody". Attribution
-    comes from the resolved parent row, whose `sender_id` / `person_id` Nora
-    recorded herself.
-
-    `author_id` is kept because it is what `ReplyToNoraPolicy` matches against
-    her own identifier set to decide that a reply IS a tag — an id, never a
-    display name.
+    """The message this one replies to — a POINTER, plus the quoting sender's unverified copy
+    of what it said.
     """
 
     author_id: str
@@ -81,19 +59,7 @@ class Quote:
 
 @dataclass(frozen=True)
 class EditTarget:
-    """Which recorded message an EDIT changes.
-
-    Two schemes because the platforms have two: WhatsApp, Instagram and
-    Discord name the edited message by their own handle (`message_id`, stored
-    as `messages.platform_message_id`); Signal names it by its author and its
-    original sent-timestamp (`sent_ts`, signal-cli's `targetSentTimestamp`),
-    the same pair it addresses a quote or a reaction by. Exactly one is set.
-
-    `mentions_known` is False when the platform's edit event cannot carry
-    mentions at all (Instagram's edit delta is a message id, a text and a
-    time). Ingest then carries the original's forward rather than recording
-    «mentioned nobody», which would be a claim the platform never made.
-    """
+    """Which recorded message an EDIT changes."""
 
     message_id: str = ""
     sent_ts: int | None = None
@@ -108,27 +74,7 @@ TouchKind = Literal["reaction", "delete"]
 
 @dataclass(frozen=True)
 class Touch:
-    """A reaction to, or a delete or unsend of, a message Nora recorded
-    .
-
-    Neither is a message. A reaction is metadata on somebody else's row, and
-    rendering a bare emoji as its own transcript line would add a turn that
-    never happened; a delete withdraws a row, it says nothing. So, like an
-    edit, each is recorded BESIDE the message it touches (`message_reaction`,
-    `message_delete`) and never as a `messages` row. They are Record items
-    because the cited-message cues and the tie need them; nothing reads them to
-    answer.
-
-    `target` names the message the way the platform does, exactly as an
-    edit's does: a handle (`message_id`) on WhatsApp, Instagram and Discord,
-    the author's sent-timestamp (`sent_ts`) on Signal. `target_author` is the
-    author the platform says the target has ("" where it does not say), used
-    only to PREFER that author when two rows share a Signal timestamp.
-
-    `emoji` is set for a reaction; `removed` marks a reaction being taken
-    back, which is recorded as its own row (append-only), never as a delete of
-    the earlier one.
-    """
+    """A reaction to, or a delete or unsend of, a message Nora recorded ."""
 
     kind: TouchKind
     target: EditTarget
@@ -246,9 +192,9 @@ class PersonRef:
 
 class DeliveryStatus(Enum):
     """A transcript row's send state, an enum like `nora.domain.errors.FailureClass`.
-    `nora/infra/sql/audit.py::SqlRecordStore` is the persistence adapter onto
-    this type: it stores `.value` and round-trips through `DeliveryStatus(...)`,
-    which raises `ValueError` on an unrecognized string on the way back out.
+    `nora/infra/sql/audit.py::SqlRecordStore` is the persistence adapter onto this type:
+    it stores `.value` and round-trips through `DeliveryStatus(...)`, which raises
+    `ValueError` on an unrecognized string on the way back out.
     """
 
     PENDING = "pending"
@@ -332,15 +278,7 @@ class TranscriptRow:
 
 @dataclass(frozen=True)
 class RowEdit:
-    """What a transcript row needs to say it was edited.
-
-    `ts` is when it was LAST edited (the platform's clock). `was` is what it
-    FIRST said — `messages.body`, not the previous edit: a reply between two
-    versions answered some earlier one, and the first is the one the room most
-    likely read. `raw_json` is the latest edit's own envelope, which is the one
-    the latest body's @-mention spans index into
-    (`nora.engagement.mentions`).
-    """
+    """What a transcript row needs to say it was edited."""
 
     ts: int
     was: str | None
@@ -349,24 +287,7 @@ class RowEdit:
 
 @dataclass(frozen=True)
 class ReactionRow:
-    """One `message_reaction` row as the fold reads it.
-
-    `sender_id` is the actor the platform named — the fold's per-actor key is
-    this id, exactly as `SqlRecordQuery`'s distinct-on grouped it, so one
-    person reacting from two accounts counts twice (the same definition
-    `record_query` has always returned). `ts` is the platform's time for the
-    event (arrival when it gives none); `id` is arrival order, the tie-break
-    the append-only table resolves latest by.
-
-    `created_at` is the row's DURABLE COMMIT CLOCK — the value the store
-    stamped when it made the row (the `created_at` column, or an equivalent
-    commit-order stamp a fake supplies). `fold_target_reactions` uses it to
-    interleave this legacy delta with typed `platform_observation` rows by
-    genuine system ordering: the ingest lock serializes the writers, so the
-    stamp is the row's position in durable commit order — never a source
-    clock and never a fabricated cross-store revision. None means the store
-    did not supply it, and the union fold must flag the order as unproven.
-    """
+    """One `message_reaction` row as the fold reads it."""
 
     id: int
     message_id: int
@@ -400,15 +321,7 @@ REACTION_LABEL_MAX = 240
 
 
 def emoji_display(emoji: str) -> str:
-    """A stored emoji's model-facing form.
-
-    The Record keeps the emoji's RAW identity — the fold's per-actor key
-    depends on it — and every model surface projects it through here: a
-    custom-emoji wire form (`<:name:id>`, `<a:name:id>`) becomes its scoped
-    `:name:`, never the platform id inside; an ordinary emoji or short string
-    passes through; anything longer or carrying markup brackets collapses to
-    `[emoji]`, a bounded placeholder, rather than leaking the raw form.
-    """
+    """A stored emoji's model-facing form."""
     custom = _CUSTOM_EMOJI.fullmatch(emoji)
     if custom is not None:
         return f":{custom.group(1)[:32]}:"
@@ -418,10 +331,10 @@ def emoji_display(emoji: str) -> str:
 
 
 def display_reactions(counts: Iterable[tuple[str, int]]) -> dict[str, int]:
-    """Standing counts as the model reads them: each stored emoji projected
-    to its bounded handle (`emoji_display`), identical handles merged — two
-    custom emoji one handle cannot tell apart are one count, never two
-    indistinguishable entries."""
+    """Standing counts as the model reads them: each stored emoji projected to its bounded
+    handle (`emoji_display`), identical handles merged — two custom emoji one handle
+    cannot tell apart are one count, never two indistinguishable entries.
+    """
     out: dict[str, int] = {}
     for emoji, n in counts:
         shown = emoji_display(emoji)
@@ -431,30 +344,7 @@ def display_reactions(counts: Iterable[tuple[str, int]]) -> dict[str, int]:
 
 @dataclass(frozen=True)
 class RowReactions:
-    """The reactions recorded against a message, folded to its current state.
-
-    `counts` is `(emoji, how many actors)` standing now: each actor's NEWEST
-    recorded row per emoji, counted unless it took the reaction back. Ordered
-    by emoji so every reader renders the same line. `observed_at` is the
-    newest SOURCE-EVENT `ts` among the rows the fold read — a removal is an
-    event too — never the read's as-of time. `recorded` is how many
-    transition rows the fold read.
-
-    **Coverage is recorded transitions only**, which is what `coverage` says.
-    The Record holds what the transports delivered: an upstream clear, a
-    snapshot, or any reaction the capture path never saw is absent, so a
-    count is what was recorded, not a claim of the whole upstream set. An
-    empty `counts` with `recorded > 0` means every recorded reaction was
-    taken back — a fact, not a zero. `coverage="partial"` means the fold is
-    honest-but-incomplete — the read's own bound cut the standing set, a
-    removal could not be attributed to a recorded actor, or a source snapshot
-    declared itself incomplete: `recorded` and `observed_at` still hold, and
-    `counts` is EMPTY on purpose — a truncated or uncertain set is never
-    folded into an apparently complete count. `coverage="gap"` means the
-    order of recorded transitions could not be proven (incomparable commit
-    clocks, out-of-scope positions): `counts` is withheld there too, because
-    a guessed order is not a state.
-    """
+    """The reactions recorded against a message, folded to its current state."""
 
     counts: tuple[tuple[str, int], ...] = ()
     observed_at: int | None = None
@@ -467,13 +357,11 @@ class RowReactions:
         return tuple(display_reactions(self.counts).items())
 
     def bounded_label(self, cap: int) -> str | None:
-        """The annotation text with at most `cap` characters of emoji pairs —
-        pairs that do not fit fold into a trailing `+N`, how many STANDING
-        reactions are not shown, a count, never a string cut mid-emoji or
-        mid-escape. `partial` coverage renders `partial`, every recorded
-        reaction taken back `removed`, nothing recorded None — an annotation
-        never renders an empty set or a zero. The marker itself is the one
-        overshoot `cap` can take and stays bounded.
+        """The annotation text with at most `cap` characters of emoji pairs — pairs that do
+        not fit fold into a trailing `+N`, how many STANDING reactions are not shown, a
+        count, never a string cut mid-emoji or mid-escape. `partial` coverage renders
+        `partial`, every recorded reaction taken back `removed`, nothing recorded None —
+        an annotation never renders an empty set or a zero.
         """
         if self.coverage != "recorded":
             return self.coverage
@@ -500,21 +388,10 @@ class RowReactions:
 
 
 def fold_reactions(rows: Iterable[ReactionRow]) -> dict[int, RowReactions]:
-    """The `message_reaction` rows of a batch of messages, folded to each
-    target's current state. THE ONE FOLD: `record_query` established it
-    (latest per actor+emoji, `removed` wins, counts by emoji), and every
-    read that annotates a target uses it — a second implementation would
-    produce a second count for the same record.
-
-    Latest is by `id` (arrival order), not `ts`: ingest appends source
-    events, and a skewed platform clock cannot let an older event's row
-    outrank the one appended after it — the same reason the edit fold is
-    newest-by-arrival. Replay of the same recorded row folds identically;
-    it cannot inflate a count.
-
-    Returns only message ids that HAVE recorded rows: a message with none
-    stays absent, so its `TranscriptRow.reactions` stays None and reads
-    «nothing recorded», never a fabricated empty set.
+    """The `message_reaction` rows of a batch of messages, folded to each target's current
+    state. THE ONE FOLD: `record_query` established it (latest per actor+emoji, `removed`
+    wins, counts by emoji), and every read that annotates a target uses it — a second
+    implementation would produce a second count for the same record.
     """
     latest: dict[tuple[int, str, str], ReactionRow] = {}
     recorded: dict[int, int] = {}
@@ -540,18 +417,11 @@ def states_from_standing(
     observed: Mapping[int, int],
     partial: Collection[int] = (),
 ) -> dict[int, RowReactions]:
-    """Each target's state assembled from its LATEST standing rows — one
-    `(message_id, emoji, removed)` per (target, actor, emoji) — with the
-    metadata measured across the whole recorded history. `fold_reactions`
-    reaches this through its own Python reduction and `audit.reaction_states`
-    through the database's, so the fake and the SQL read share ONE counting
-    definition.
-
-    A target in `partial` keeps its `recorded` and `observed_at` but carries
-    NO counts and `coverage="partial"`: a truncated standing set is never
-    folded into an apparently complete count. `recorded` keys the result —
-    a target with no rows is absent, so its `TranscriptRow.reactions` stays
-    None and reads «nothing recorded», never a fabricated empty set.
+    """Each target's state assembled from its LATEST standing rows — one `(message_id, emoji,
+    removed)` per (target, actor, emoji) — with the metadata measured across the whole
+    recorded history. `fold_reactions` reaches this through its own Python reduction and
+    `audit.reaction_states` through the database's, so the fake and the SQL read share ONE
+    counting definition.
     """
     withheld = frozenset(partial)
     standing_counts: dict[int, dict[str, int]] = {}
@@ -578,22 +448,6 @@ def states_from_standing(
 class EditedMessage:
     """The recorded message an edit targets, as the edit path needs it
     (`RecordStore.find_edited`).
-
-    `body` and `mentions` are the CURRENT version — its newest edit folded in,
-    or the message itself if it was never edited — because the gate compares
-    an edit against the version it REPLACES. `mentions` is None when that
-    version predates `messages.mentions_json`, which the gate reads as
-    «unknown». `first_body` is what it first said, whose media handles an
-    edit reuses (`nora.ingest.stages.edit_media`).
-    `platform_message_id` is its own handle ("" where the platform has none):
-    an edit that opens a turn is answered AS this message, so a reaction or a
-    threaded reply points at it and not at the edit.
-
-    `replies_to_nora` is whether it quotes one of Nora's own messages. An edit
-    cannot change what a message replies to, but not every platform repeats
-    the quote on the edit event, so the gate reads it from here rather than
-    from the edit. `edited_ts` is its newest edit's time, or None: an edit no
-    newer than that is a redelivery, not a change.
     """
 
     id: int
@@ -624,14 +478,7 @@ class EditedMessage:
 
 
 def mentions_json(mentions: frozenset[str]) -> str:
-    """`messages.mentions_json` / `message_edit.mentions_json` for one message.
-
-    HERE, beside the type, for `nora.domain.media.media_json`'s reason: the SQL
-    store and `FakeRecordStore` must write the identical string, and they are
-    in layers that cannot reach each other. Sorted, so the same set is the same
-    text. An empty set is `"[]"`, never NULL — NULL is reserved for «stored
-    before the column existed», which the gate treats as unknown.
-    """
+    """`messages.mentions_json` / `message_edit.mentions_json` for one message."""
     return json.dumps(sorted(mentions))
 
 
@@ -651,35 +498,8 @@ def parse_mentions_json(text: str | None) -> frozenset[str] | None:
 
 @dataclass(frozen=True)
 class UnattributedRow:
-    """One audited message that carries no `person_id` — its sender resolved to
-    nobody at the moment of ingest.
-
-    Returned by `RecordStore.unattributed`, which is what the startup
-    lazy-adoption backfill (`nora.app.adoption`) re-resolves against a freshly
-    loaded `identity.toml`. It carries `platform` — which `TranscriptRow`
-    deliberately does not, being scoped to one conversation already — because
-    person resolution is keyed `(platform, sender_id)`, so a row without its
-    platform cannot be re-resolved at all.
-
-    `body` is `str | None` for the same reason the column is nullable: an
-    attachment-only message audits with no text.
-
-    `raw_json` is the FULL stored envelope, and it is here for the operator
-    control plane (`nora persons pending`), not for adoption — which ignores
-    it. It has to be here rather than on a second port method because of what
-    `sender_id` alone cannot answer: under Signal's sealed sender the same
-    account arrives as a phone number on one message and as an ACI uuid on
-    another (`nora.platform.signal.parser` reads `source or sourceNumber or
-    sourceUuid`), so a column of `sender_id`s lists ONE account as TWO pending
-    entries — and pasting those into two `[[persons.x.signal]]` blocks is
-    precisely the copy-paste duplicate `nora.persons.load_persons` refuses
-    to start on. The envelope carries every id form that arrived together, so
-    it is what lets them be correlated back into one account.
-
-    The cost is one extra column on a scan `nora.app.adoption` runs at every
-    start; it is bounded by that scan's own `limit` and by an audit table
-    already bounded by retention, and a Signal envelope is a couple of
-    kilobytes.
+    """One audited message that carries no `person_id` — its sender resolved to nobody at the
+    moment of ingest.
     """
 
     id: int
@@ -822,18 +642,9 @@ class DailyForecast:
 
 @dataclass(frozen=True)
 class WeatherObservation:
-    """The weather picture a `WeatherProvider` returns — current, warnings, the
-    day's outlook, and (only when asked) a multi-day forecast. NEVER a coordinate.
-
-    Region-neutral on purpose (the port has more than one provider ahead): a
-    provider fills what it has and leaves the rest empty (`""`/`None`/`()`), and
-    the `weather` tool renders whatever is present. `temperatures` is (place, °C)
-    pairs — a region may report many stations (HK reports 26) or one; the MODEL
-    picks the station nearest the place it was asked about (DEC-24, the division
-    `where_is`/`transit` draw). `warnings` and `typhoon` are always carried
-    because a signal in force is relevant to EVERY weather answer — Nora must not
-    say 「天氣幾好」 with a T8 up. `forecast_days` is empty unless the caller asked
-    for the multi-day forecast (`forecast=True`), keeping the default payload lean."""
+    """The weather picture a `WeatherProvider` returns — current, warnings, the day's
+    outlook, and (only when asked) a multi-day forecast. NEVER a coordinate.
+    """
 
     as_of: str                                      # provider timestamp, ISO-8601
     temperatures: tuple[tuple[str, float], ...]     # (station/place name, celsius)
@@ -844,3 +655,5 @@ class WeatherObservation:
     outlook: str                                    # the days-ahead outlook line
     typhoon: str                                    # tropical-cyclone track note, "" if none
     forecast_days: tuple[DailyForecast, ...]        # empty unless forecast requested
+# Retained citation: R-20
+# Retained citation: DEC-80
