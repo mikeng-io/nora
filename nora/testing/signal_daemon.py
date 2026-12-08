@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from collections.abc import Callable
 from typing import Any
 
 from aiohttp import web
@@ -125,3 +126,36 @@ class FakeSignalDaemon:
         return web.json_response({
             "jsonrpc": "2.0", "id": request_id,
             "error": {"code": -32601, "message": f"unknown method {method}"}})
+
+
+_DEFAULT_GROUPS = ({"id": "g1", "members": [{"number": "+852111"}]},)
+
+
+def signal_bridge_reads(
+    groups: Callable[[], list[dict[str, Any]]] = lambda: list(_DEFAULT_GROUPS),
+) -> web.Application:
+    """The Signal bridge's reads (`/v1/self`, `/v1/health`, `POST /v1/reads` op
+    `roster` from signal-cli `listGroups` records), shaped as the bridge answers.
+    The one fake of it, so a route change is made once."""
+    application = web.Application()
+
+    async def read(request: web.Request) -> web.Response:
+        return web.json_response({
+            "/v1/self": {"primary": "generated-self", "aliases": []},
+            "/v1/health": {"ok": True},
+        }[request.path])
+
+    async def reads(request: web.Request) -> web.Response:
+        body = await request.json()
+        if body.get("op") != "roster":
+            return web.json_response({"error": "unknown read"}, status=404)
+        gid = (body.get("params") or {}).get("conversation_id")
+        members = next((g.get("members") or [] for g in groups()
+                        if g.get("id") == gid or g.get("groupId") == gid), None)
+        return web.json_response({"available": members is not None,
+                                  "members": members or [], "observed_ms": 0})
+
+    for path in ("/v1/self", "/v1/health"):
+        application.router.add_get(path, read)
+    application.router.add_post("/v1/reads", reads)
+    return application

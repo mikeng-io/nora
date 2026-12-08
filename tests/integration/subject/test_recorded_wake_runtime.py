@@ -23,6 +23,7 @@ from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.obtain import SubjectSpec, build_config, default_policy
 from nora.subject.sandbox import eval_host_lock
 from nora.testing.causal_protocol import completion
+from nora.testing.signal_daemon import signal_bridge_reads
 from scripts.cognition_loop.accounting import manifest, write_report
 from scripts.cognition_loop.cases import Case, Expectation
 from scripts.cognition_loop.run import _run_wake
@@ -61,17 +62,7 @@ def services(cfg, requests):
         return stream
 
     model.router.add_post("/v1/chat/completions", respond)
-    bridge = web.Application()
-
-    async def read(request):
-        return web.json_response({
-            "/v1/self": {"primary": "generated-self", "aliases": []},
-            "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
-            "/v1/health": {"ok": True},
-        }[request.path])
-
-    for path in ("/v1/self", "/v1/groups", "/v1/health"):
-        bridge.router.add_get(path, read)
+    bridge = signal_bridge_reads()
     apps = {"llm.base_url": model, "honcho.base_url": _empty_honcho_app(),
             "platforms.signal.base_url": bridge}
     apps.update({f"providers.{name}.base_url": model for name in cfg.providers})

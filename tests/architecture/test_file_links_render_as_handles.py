@@ -459,6 +459,8 @@ _FSTRING_EXEMPT = {
     ("nora/app/lessons_cli.py", "_line"): "a lesson, on the operator CLI",
     ("nora/domain/blocks.py", "render"): "ContextBlock's own body, already rendered",
     ("nora/domain/notes.py", "__post_init__"): "a length in an error message",
+    ("nora/app/compute_poller.py", "_one_occasion"):
+        "joins finished-job Event bodies, which each job wrote; no message row is read",
     ("nora/domain/standing.py", "__post_init__"): "a length in an error message",
     ("nora/testing/standing_store.py", "write"): "a length in an error message",
     ("evals/rebuilt/fold_evidence.py", "render_evidence"):
