@@ -284,7 +284,8 @@ class OfflineRun:
                         runner = Runner(
                             source_url=source_url, subject=spec, model=self.model,
                             template_cut=template_cut or latest_cut(prepared.trials),
-                            moments=trial_moments(prepared.trials),
+                            moments=trial_moments(prepared.trials)
+                            + ((template_cut,) if template_cut else ()),
                             judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                             template=self.template, served_judge_model=lock.served_model,
                             model_gateway=gateway,
