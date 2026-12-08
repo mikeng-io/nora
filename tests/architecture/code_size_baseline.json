@@ -2064,10 +2064,6 @@
  "scripts/secret_delivery.py": {
   "comment_blocks": 1
  },
- "scripts/signoz_provision.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
  "scripts/standing_edit.py": {
   "comment_blocks": 2,
   "internal_docstrings": 1
@@ -3447,9 +3443,6 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_state.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_signoz_config.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_signoz_telemetry.py": {

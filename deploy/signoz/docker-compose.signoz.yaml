@@ -7,7 +7,7 @@
 #
 #   1. Deploy the backend (creates the external network):
 #        SIGNOZ_JOURNAL_GID=$(getent group systemd-journal | cut -d: -f3) \
-#        docker compose -f deploy/signoz/deployment/compose.yaml up -d
+#        docker compose -f deploy/signoz/deployment/compose.yaml up -d   # in the nora-observability repo
 #   2. Point the app's [obs.tracing] at the ingester alias (config.toml:
 #        exporter = "otlp_http", endpoint = "http://signoz-ingester:4318/v1/traces")
 #   3. Recreate the instrumented services WITH THIS OVERLAY:

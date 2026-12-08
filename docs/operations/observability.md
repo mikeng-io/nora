@@ -39,6 +39,15 @@ permissions and incomplete-run semantics.
 
 ## Accepted direction: self-hosted SigNoz
 
+**Where it lives (decided 2026-12-08).** The backend (its Compose, the ingester
+image, the alert rules, the dashboards and the scripts that apply them) is the
+private repository `mikeng-io/nora-observability`, so Nora and its observability
+stack release and break independently. This repository keeps only what changes
+Nora's own services: the Compose overlay `deploy/signoz/docker-compose.signoz.yaml`,
+the instrumentation (`nora/obs/`, `nora/agent/telemetry.py`) and the `/metrics`
+endpoints. A path written `nora-observability:<path>` below is in that repository;
+its tests read this repository's metric names and overlay from a checkout.
+
 **Decision accepted 2026-10-30; backend and application cutover deployed
 2026-10-31. Migration acceptance remains open.** [ADR 0034](../adr/0034-self-hosted-signoz-unifies-application-and-llm-observability.md)
 records why. [Issue #440](https://github.com/mikeng-io/nora/issues/440) tracks
@@ -49,8 +58,8 @@ which store to query. Moving the endpoint does not prove readable AI contents.
 
 **Local acceptance record (synthetic, Docker Desktop, `signoz:v0.148.1` +
 custom ingester `nora-signoz-ingester:v0.144.15`):** the repo's own
-`deploy/signoz/deployment/compose.yaml` builds and runs the stack (the
-collector image is BUILT from `deploy/signoz/collector/Dockerfile`, not the
+`nora-observability:deploy/signoz/deployment/compose.yaml` builds and runs the stack (the
+collector image is BUILT from `nora-observability:deploy/signoz/collector/Dockerfile`, not the
 stock image, because the journald receiver shells out to `journalctl`).
 Verified on that stack:
 
@@ -96,8 +105,8 @@ normalization-limited as noted below), and host capacity.
 Use **SigNoz Community** for application APM, LLM/agent traces and centralized
 logs. Retain Sentry for grouped error reporting, linked to the same OTel trace.
 The standalone Prometheus, Alertmanager and alert-bridge services are RETIRED in
-this change — `deploy/signoz/alerts/rules.yaml` ports the 19 metric rules 1:1
-(verified against `deploy/signoz/alerts/rules.yaml` in git history) plus the
+this change — `nora-observability:deploy/signoz/alerts/rules.yaml` ports the 19 metric rules 1:1
+(verified against `nora-observability:deploy/signoz/alerts/rules.yaml` in git history) plus the
 probe's `SessionProbeAlert`, and the SigNoz channel delivers to Discord in the
 Slack message format Discord natively accepts (see Alerting below);
 `prometheus-client` and each service's
@@ -386,7 +395,7 @@ backend must never block an app release — so the SigNoz wiring is an OVERLAY,
    systemd-journal | cut -d: -f3)` beside the compose `.env`, then
    set independent random hexadecimal `SIGNOZ_CLICKHOUSE_PASSWORD` and
    `SIGNOZ_POSTGRES_PASSWORD` (at least 32 characters each) in private
-   `secret.toml`, then run `uv run python -m scripts.signoz_compose up -d --build`.
+   `secret.toml`, then run `uv run python -m scripts.signoz_compose up -d --build` from the nora-observability checkout.
    This uses the existing secret loader without printing credentials. Use the
    same helper for subsequent backend Compose operations. On an existing
    Postgres volume, changing its environment does not rotate the stored role
@@ -873,9 +882,9 @@ conventioned; the editorial judgement is not.
 
 Three stores and no reader was the state until 2026-09-09; the reader is now
 the SigNoz backend itself. The ingester's prometheus receiver scrapes the
-same three endpoints, `deploy/signoz/alerts/rules.yaml` carries the same 19
+same three endpoints, `nora-observability:deploy/signoz/alerts/rules.yaml` carries the same 19
 metric rules plus the probe's log-based rule
-(`scripts/signoz_provision.py` applies them to the backend), and a
+(`nora-observability:scripts/signoz_provision.py` applies them to the backend), and a
 SigNoz notification channel POSTs the alert to its sink — a Discord webhook
 in deployment, an HTTP recording endpoint in test.
 
@@ -900,7 +909,7 @@ telegram/email — provisioning `discord_configs` answers
 receiver is the native path, not a stand-in for one.
 
 **The rule semantics ported intact** — every expression, `for` window, severity
-and annotation of the old `deploy/signoz/alerts/rules.yaml` (in git history)
+and annotation of the old `nora-observability:deploy/signoz/alerts/rules.yaml` (in git history)
 carries across. Two changes the port required, both recorded at the top of
 `rules.yaml`: scrape `job`/`instance` labels do not survive the OTel prometheus
 receiver — queries and annotations use `service.name`/`service.instance.id`
@@ -911,7 +920,7 @@ the running backend: dotted label names need QuOTED PromQL (`sum by
 ("service.name")`, `{"service.name"="nora"}` — unquoted dots are a parse
 error and the rule evaluates nothing forever), and annotation templates need
 `{{ index $labels "service.name" }}` (`{{ $labels.service.name }}` renders
-empty). `scripts/signoz_provision.py` fails closed if existing rules cannot
+empty). `nora-observability:scripts/signoz_provision.py` fails closed if existing rules cannot
 be listed — a 500 is a stop, not "no rules exist".
 
 **An alert path that shares a failure domain with what it watches is
@@ -954,7 +963,7 @@ private API ports (Signal 18090, Discord 18093, WhatsApp 18081, Instagram
 18082). The ingester scrapes those counters alongside the application's queue
 inspector metrics. Its `NORA_BRIDGE_API_TOKEN` projection uses the same non-empty
 API-token override, then legacy `NORA_BRIDGE_TOKEN` fallback as the bridges;
-`scripts/signoz_compose.py` obtains both through the existing private `source()`.
+`nora-observability:scripts/signoz_compose.py` obtains both through the existing private `source()`.
 No additional credential is introduced. Missing scrape credentials produce a
 failed target, never an authenticated zero. The publisher's existing 8091 metrics
 endpoint is also scraped over `signoz-network`.
