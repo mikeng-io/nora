@@ -319,9 +319,8 @@ def test_templates_build_requests_each_distinct_moment(inputs_for, monkeypatch, 
         requested.append(cut)
         return "generated-template"
 
-    async def rewind(_templates, _source, root, cuts, *, analytics):
+    async def rewind(_templates, _source, root, cuts):
         assert root == "generated-template"
-        assert analytics.tz_name == "Asia/Hong_Kong"
         requested.append(tuple(cuts))
         return tuple(f"generated-cut-{index}" for index, _ in enumerate(cuts))
 

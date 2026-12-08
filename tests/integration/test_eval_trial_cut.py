@@ -12,9 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
-from nora.analytics.rollup import MobilityRollup
-from nora.config import AnalyticsConfig
-from nora.domain.mobility import hour_of_week_bins
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
@@ -23,13 +20,13 @@ from nora.infra.sql.schema import (
     EXTRACTION,
     EXTRACTION_ATTEMPT,
     MESSAGES,
+    PRESENCE_CORRIDOR_SPEED,
     PRESENCE_CORRIDORS,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_FIXES,
     PRESENCE_OCCUPANCY,
     PRESENCE_PLACE_RHYTHM,
     PRESENCE_STAYS,
-    PRESENCE_TRIPS,
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
     ROW_HISTORY,
@@ -41,7 +38,6 @@ from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.journey import envelope
 from nora.subject.obtain import default_policy
 from nora.subject.sandbox import sandbox_database
-from nora.subject.sandbox_mobility import MobilityRewind
 from nora.subject.sandbox_registration import RegisteredTemplates, _registration_inputs
 from nora.subject.sandbox_trial import trim_trial, verify_trial_cut
 from tests.integration.subject.eval_runner_support import evidence_run
@@ -356,167 +352,100 @@ async def test_chained_rewind_prunes_a_registered_birth_without_history(register
             )) == T1
 
 
-async def test_rewind_recomputes_occupancy_from_held_stays(registered_trial):
-    url, trial, _, _ = registered_trial
-    start = BEFORE_MS - 45 * 60_000
-    end = BEFORE_MS - 20 * 60_000
-    week = 7 * 86_400_000
-    expected = hour_of_week_bins(start, end, "Asia/Hong_Kong")
+async def test_chained_rewind_drops_future_mobility_and_its_graph_rows(registered_trial, tmp_path):
+    source_url, trial, _, _ = registered_trial
+    root = make_url(source_url).database
+    assert root is not None
+    bins = PRESENCE_OCCUPANCY.c
     async with trial.begin() as conn:
         await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
-        async def placement(key: str, table: sa.Table) -> dict[str, str]:
-            await conn.execute(sa.insert(REGISTRY).values(
-                id=key, unit=UNIT, kind="aggregate", table_name=table.name,
-            ))
-            return {"unit": UNIT, "graph_id": key}
-
         build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
             code_version="generated", params_sha256="", status="current", created_at=T1,
         ).returning(ROLLUP_BUILD.c.id))
-        place = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
-            subject_id="generated-subject", circle_id="generated-circle", build_id=build,
-            build_lineage={}, lat=0, lng=0, radius_m=5, source_kind="unlabeled",
-            place_confidence=0, first_seen_ts=start, last_seen_ts=end,
-            recorded_at=T1, asserted_at=LATER,
-            **await placement("generated-old-place", PRESENCE_DERIVED_PLACES),
-        ).returning(PRESENCE_DERIVED_PLACES.c.id))
-        await conn.execute(sa.insert(PRESENCE_STAYS), [
-            {"subject_id": "generated-subject", "person_id": "generated-subject",
-             "circle_id": "generated-circle", "build_id": build, "build_lineage": {},
-             "started_ts": start + offset, "ended_ts": end + offset, "lat": 0, "lng": 0,
-             "radius_m": 5, "fix_count": 3, "place_id": place,
-             "recorded_at": datetime.fromtimestamp((end + offset) / 1000, UTC),
-             "asserted_at": datetime.fromtimestamp((end + offset) / 1000, UTC),
-             **await placement(f"generated-stay-{offset}", PRESENCE_STAYS)}
-            for offset in (0, week)
-        ])
-        await conn.execute(sa.insert(PRESENCE_OCCUPANCY), [
-            {"subject_id": "generated-subject", "place_id": place, "build_id": build,
-             "build_lineage": {}, "recorded_at": T1, "updated_ts": end + week,
-             "hour_of_week": hour, "dwell_ms": 2 * dwell,
-             **await placement(f"generated-old-bin-{hour}", PRESENCE_OCCUPANCY)}
-            for hour, dwell in expected.items()
-        ])
-        await conn.execute(sa.insert(PRESENCE_OCCUPANCY).values(
-            subject_id="generated-subject", place_id=place, build_id=build,
-            build_lineage={}, recorded_at=T1, updated_ts=end + week,
-            hour_of_week=(next(iter(expected)) + 1) % 168, dwell_ms=60_000,
-            **await placement("generated-obsolete-bin", PRESENCE_OCCUPANCY),
+        places = {}
+        for key, last_seen in (("held-place", BEFORE_MS), ("later-place", BEFORE_MS + 1)):
+            places[key] = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+                subject_id="generated-subject", circle_id="generated-circle", build_id=build,
+                build_lineage={}, lat=0, lng=0, radius_m=5, source_kind="unlabeled",
+                place_confidence=0, first_seen_ts=BEFORE_MS - 1000, last_seen_ts=last_seen,
+                recorded_at=T1,
+            ).returning(PRESENCE_DERIVED_PLACES.c.id))
+        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            subject_id="generated-subject", person_id="generated-subject",
+            circle_id="generated-circle",
+            build_id=build, build_lineage={}, place_id=places["later-place"],
+            started_ts=BEFORE_MS - 1000, ended_ts=BEFORE_MS, recorded_at=T1,
+            lat=0, lng=0, radius_m=5, fix_count=3,
+        ))
+        await conn.execute(sa.insert(PRESENCE_PLACE_RHYTHM).values(
+            subject_id="generated-subject", place_id=places["held-place"],
+            build_id=build, build_lineage={}, recorded_at=T1, updated_ts=BEFORE_MS + 1,
         ))
         corridor = await conn.scalar(sa.insert(PRESENCE_CORRIDORS).values(
             subject_id="generated-subject", build_id=build, build_lineage={},
-            sequence=["generated road"], sample_count=4, first_seen_ts=start,
-            last_seen_ts=start + week, recorded_at=T1,
-            **await placement("generated-old-corridor", PRESENCE_CORRIDORS),
+            sequence=["generated road"], sample_count=2, first_seen_ts=BEFORE_MS - 1000,
+            last_seen_ts=BEFORE_MS + 1, recorded_at=T1,
         ).returning(PRESENCE_CORRIDORS.c.id))
-        await conn.execute(sa.insert(PRESENCE_TRIPS), [
-            {"subject_id": "generated-subject", "person_id": "generated-subject",
-             "circle_id": "generated-circle", "build_id": build, "build_lineage": {},
-             "started_ts": start + offset, "ended_ts": start + offset + 1000,
-             "distance_m": 100, "avg_speed_kmh": 6, "fix_count": 2,
-             "sequence": ["generated road"], "corridor_id": corridor,
-             "recorded_at": datetime.fromtimestamp((start + offset + 1000) / 1000, UTC),
-             "asserted_at": datetime.fromtimestamp((start + offset + 1000) / 1000, UTC),
-             **await placement(f"generated-trip-{offset}", PRESENCE_TRIPS)}
-            for offset in (0, 120_000, 240_000, week)
-        ])
+        await conn.execute(sa.insert(PRESENCE_CORRIDOR_SPEED).values(
+            subject_id="generated-subject", corridor_id=corridor, hour_of_week=1,
+            p50_kmh=10, p90_kmh=15, sample_count=2, updated_ts=BEFORE_MS,
+        ))
+        for hour, key, place, update in (
+            (1, "held-bin", "held-place", BEFORE_MS),
+            (2, "updated-bin", "held-place", BEFORE_MS + 1),
+            (3, "dependent-bin", "later-place", BEFORE_MS),
+        ):
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=key, unit=UNIT, kind="aggregate", table_name="presence_occupancy",
+            ))
+            await conn.execute(sa.insert(ROW_HISTORY).values(
+                table_name="registry", row_key={"id": key, "unit": UNIT}, op="backfill",
+                image={"id": key, "unit": UNIT, "kind": "aggregate", "state": "live",
+                       "table_name": "presence_occupancy", "registered_at": T1.isoformat()},
+                recorded_at=T1,
+            ))
+            await conn.execute(sa.insert(PRESENCE_OCCUPANCY).values(
+                subject_id="generated-subject", place_id=places[place], build_id=build,
+                build_lineage={}, recorded_at=T1, updated_ts=update, asserted_at=T1,
+                hour_of_week=hour, dwell_ms=1000, graph_id=key, unit=UNIT,
+            ))
+            await conn.execute(sa.insert(GRAPH_SEARCH).values(
+                graph_id=key, unit=UNIT, text=key, table_name="presence_occupancy",
+                asserted_at=T1,
+            ))
 
-    mobility = MobilityRewind()
-    await trim_trial(url, BEFORE_MS, T2 + timedelta(days=7),
-                     analytics=AnalyticsConfig(cluster_min_samples=1), mobility=mobility)
-    assert mobility.deleted == {"presence_occupancy": 1}
-    async with trial.connect() as conn:
-        bins = PRESENCE_OCCUPANCY.c
-        assert dict((await conn.execute(sa.select(
-            bins.hour_of_week, bins.dwell_ms,
-        ).where(bins.subject_id == "generated-subject"))).all()) == expected
-        assert await conn.scalar(sa.select(sa.func.max(bins.updated_ts))) == end
-        assert (await conn.scalars(sa.select(bins.unit).join(
-            REGISTRY, (bins.graph_id == REGISTRY.c.id) & (bins.unit == REGISTRY.c.unit),
-        ))).all() == [UNIT] * len(expected)
-        rhythm = PRESENCE_PLACE_RHYTHM.c
-        assert (await conn.execute(sa.select(rhythm.sample_count, rhythm.updated_ts))).one() == (
-            1, end,
-        )
-        assert await conn.scalar(sa.select(PRESENCE_DERIVED_PLACES.c.last_seen_ts)) == end
-        routes = PRESENCE_CORRIDORS.c
-        assert (await conn.execute(sa.select(routes.sample_count, routes.last_seen_ts))).one() == (
-            3, start + 240_000,
-        )
-
-
-async def test_chained_rewind_rebuilds_only_subjects_with_changed_sources(
-    registered_trial, tmp_path, monkeypatch,
-):
-    source_url, root_engine, _, _ = registered_trial
-    root = make_url(source_url).database
-    assert root is not None
-    affected, untouched = "generated-changed", "generated-untouched"
-    start, end = BEFORE_MS - 60_000, BEFORE_MS - 1_000
-    async with root_engine.begin() as conn:
-        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
-            code_version="generated", params_sha256="", status="current", created_at=T1,
-        ).returning(ROLLUP_BUILD.c.id))
-        for subject in (affected, untouched):
-            place = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
-                subject_id=subject, circle_id="generated-circle", build_id=build,
-                build_lineage={}, lat=0, lng=0, radius_m=5, source_kind="unlabeled",
-                place_confidence=0, first_seen_ts=start, last_seen_ts=end, recorded_at=T1,
-            ).returning(PRESENCE_DERIVED_PLACES.c.id))
-            windows = [(start, end, T1)]
-            if subject == affected:
-                windows.append((BEFORE_MS + 1, BEFORE_MS + 5, LATER))
-            await conn.execute(sa.insert(PRESENCE_STAYS), [
-                {"subject_id": subject, "person_id": subject, "circle_id": "generated-circle",
-                 "build_id": build, "build_lineage": {}, "place_id": place,
-                 "started_ts": lo, "ended_ts": hi, "recorded_at": at,
-                 "lat": 0, "lng": 0, "radius_m": 5, "fix_count": 3}
-                for lo, hi, at in windows
-            ])
-        await conn.execute(sa.update(ROW_HISTORY).where(
-            ROW_HISTORY.c.table_name == "presence_derived_places",
-            ROW_HISTORY.c.image["subject_id"].as_string() == untouched,
-        ).values(recorded_at=LATER))
-
-    touched = []
-    reconcile = MobilityRollup._reconcile_places
-
-    async def record(self, **kwargs):
-        touched.append(kwargs["subject_id"])
-        return await reconcile(self, **kwargs)
-
-    monkeypatch.setattr(MobilityRollup, "_reconcile_places", record)
     with evidence_run(tmp_path) as evidence:
         async with AsyncExitStack() as stack:
             templates = RegisteredTemplates(stack)
-            analytics = AnalyticsConfig(cluster_min_samples=1)
-            await templates.rewind_moments(source_url, root, (T2,), analytics=analytics)
-            assert touched == []
-            await templates.rewind_moments(source_url, root, (T2, T1), analytics=analytics)
-    assert touched == [affected]
+            newest, oldest = await templates.rewind_moments(source_url, root, (T2, T1))
+            for name, expected in (
+                (newest, ["dependent-bin", "held-bin", "updated-bin"]), (oldest, ["held-bin"]),
+            ):
+                url = await stack.enter_async_context(sandbox_database(source_url, template=name))
+                engine = create_sql_engine(url)
+                stack.push_async_callback(engine.dispose)
+                async with engine.connect() as conn:
+                    assert (await conn.scalars(sa.select(bins.graph_id)
+                                               .order_by(bins.graph_id))).all() == expected
+                    assert (await conn.scalars(sa.select(REGISTRY.c.id).where(
+                        REGISTRY.c.table_name == "presence_occupancy",
+                    ).order_by(REGISTRY.c.id))).all() == expected
+                    assert (await conn.scalars(sa.select(GRAPH_SEARCH.c.graph_id).where(
+                        GRAPH_SEARCH.c.table_name == "presence_occupancy",
+                    ).order_by(GRAPH_SEARCH.c.graph_id))).all() == expected
+                    history_id = ROW_HISTORY.c.row_key["id"].as_string()
+                    assert (await conn.scalars(sa.select(history_id).where(
+                        ROW_HISTORY.c.table_name == "registry",
+                        ROW_HISTORY.c.image["table_name"].as_string() == "presence_occupancy",
+                    ).order_by(history_id))).all() == expected
+                    links = await conn.scalars(sa.select(PRESENCE_STAYS.c.place_id))
+                    assert links.all() == [places["later-place"] if name == newest else None]
     cuts = [event for event in read_events(evidence.path) if event["kind"] == "moment.rewound"]
-    assert [event["mobility_subjects"] for event in cuts] == [0, 1]
-    assert cuts[0]["mobility_seconds"] == 0
-    assert cuts[1]["mobility_seconds"] > 0
-
-
-async def test_rewind_gate_refuses_future_mobility_without_changed_inputs(registered_trial):
-    url, trial, _, _ = registered_trial
-    async with trial.begin() as conn:
-        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
-            code_version="generated", params_sha256="", status="current", created_at=T1,
-        ).returning(ROLLUP_BUILD.c.id))
-        await conn.execute(sa.insert(PRESENCE_DERIVED_PLACES).values(
-            subject_id="generated-untouched", circle_id="generated-circle", build_id=build,
-            build_lineage={}, lat=0, lng=0, radius_m=5, source_kind="unlabeled",
-            place_confidence=0, first_seen_ts=BEFORE_MS - 1000, last_seen_ts=BEFORE_MS + 1,
-            recorded_at=T1,
-        ))
-    mobility = MobilityRewind()
-    with pytest.raises(EvidenceError, match=r"unreverted updates \(presence_derived_places=1\)"):
-        await trim_trial(url, BEFORE_MS, T2, mobility=mobility)
-    assert mobility.subjects == 0
-    assert mobility.deleted == {}
+    assert cuts[0]["mobility_deleted"].get("presence_occupancy", 0) == 0
+    assert cuts[1]["mobility_deleted"] == {
+        "presence_occupancy": 2, "presence_place_rhythm": 1, "presence_derived_places": 1,
+        "presence_corridors": 1, "presence_corridor_speed": 1,
+    }
 
 
 @pytest.mark.parametrize("has_history", [True, False], ids=["restored", "refused"])

@@ -58,7 +58,6 @@ from nora.subject.obtain import (
     default_policy,
     moving_semantic_clock,
     obtain,
-    subject_analytics,
     subject_identity_backend,
     subject_memory_index,
     surface_tool_names,
@@ -337,7 +336,7 @@ class Runner:
             model_id=subject_memory_index(self.spec).embedder_model,
         )
         chain = await templates.rewind_moments(
-            self.source_url, root, moments, analytics=subject_analytics(self.spec),
+            self.source_url, root, moments,
         )
         return dict(zip(moments, chain, strict=True))
 

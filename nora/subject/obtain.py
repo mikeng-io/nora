@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, TypeAdapter
 
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
-from nora.config import AnalyticsConfig, Config, ConfigError, MemoryIndexConfig
+from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
 from nora.policy import Conversation, Policy
 
@@ -522,15 +522,6 @@ def subject_memory_index(spec: SubjectSpec) -> MemoryIndexConfig:
         if path == "memory" or path.startswith("memory."):
             cfg = _with(cfg, path, value)
     return cfg.memory.index
-
-
-def subject_analytics(spec: SubjectSpec) -> AnalyticsConfig:
-    """Read the mobility derivation settings before preparing a held database."""
-    cfg = _read_eval_config(spec.config or _TEMPLATE)
-    for path, value in (spec.overrides or {}).items():
-        if path == "analytics" or path.startswith("analytics."):
-            cfg = _with(cfg, path, value)
-    return cfg.analytics
 
 
 def build_config(spec: SubjectSpec) -> Config:

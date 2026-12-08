@@ -68,8 +68,8 @@ OMITTED = {
     "presence_stays": "live stay requires a consistent observed interval",
     "presence_trips": "live trip requires a consistent observed route",
     "social_item": "media variant requires matching expiry and media fields",
-    # Mobility outputs need correlated source changes to schedule derivation.
-    # test_rewind_recomputes_occupancy_from_held_stays exercises all four.
+    # Mobility outputs need coherent spans, place links and update clocks.
+    # test_chained_rewind_drops_future_mobility_and_its_graph_rows covers the sweep.
     "presence_corridors": "requires a held and a removed trip in the same lane",
     "presence_derived_places": "requires a held and a removed stay in the same lane",
     "presence_occupancy": "requires stays linked to a derived place",

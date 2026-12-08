@@ -14,7 +14,6 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.config import AnalyticsConfig
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_schema import _observed_tables, _registration_planes
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
@@ -28,13 +27,6 @@ from nora.infra.sql.snapshot_at import (
 )
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
-from nora.subject.sandbox_mobility import (
-    DERIVED_MOBILITY,
-    MobilityRewind,
-    affected_scopes,
-    capture_inputs,
-    rebuild_derived,
-)
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.trial_foreign_keys import apply_delete_actions, require_no_orphans
 from nora.subject.trial_time_gate import (
@@ -48,6 +40,13 @@ from nora.subject.trial_time_gate import (
 _GRAPH_TYPES = frozenset({"entity", "claim", "intention", "edge"})
 _STORED_GRAPH_SOURCES = ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
 _GRAPH_SOURCES = _STORED_GRAPH_SOURCES | _GRAPH_TYPES
+# These rolling outputs have no reliable history image. Stays, trips, fixes
+# and named places remain rewindable inputs to the historical tool reads.
+_MOBILITY_SPANS = {"presence_derived_places": ("presence_stays", "place_id"),
+                   "presence_corridors": ("presence_trips", "corridor_id")}
+_MOBILITY_BUCKETS = ("presence_occupancy", "presence_place_rhythm")
+_RETIRED_MOBILITY = "presence_corridor_speed"
+DERIVED_MOBILITY = _MOBILITY_SPANS.keys() | {*_MOBILITY_BUCKETS, _RETIRED_MOBILITY}
 _DELTA = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"), sa.column("image"))
 
 
@@ -234,6 +233,71 @@ async def _prune_clock_rows(
     return removed
 
 
+async def _prune_mobility(
+    conn: AsyncConnection, clocks: dict[tuple[str, str], ClockChecks],
+    params: dict[str, object], *, indexed: bool,
+) -> dict[str, int]:
+    """Drop future mobility outputs and their native links on the rewind clone."""
+    counts: dict[str, int] = {}
+    for table in (*_MOBILITY_SPANS, *_MOBILITY_BUCKETS):
+        # Use exactly the gate's lower bound, including when normalizing the root.
+        predicate = clocks["public", table].observed_sql(indexed=indexed)
+        parent = None
+        if table in _MOBILITY_BUCKETS and counts["presence_derived_places"]:
+            predicate += (
+                " OR place_id IN (SELECT (row_key->>'id')::integer FROM trial_delta "
+                "WHERE table_name = 'presence_derived_places')"
+            )
+        elif table in _MOBILITY_SPANS:
+            child, key = _MOBILITY_SPANS[table]
+            parent = f"""
+                , held_keys AS (
+                    INSERT INTO trial_delta (table_name, row_key)
+                    SELECT :family, jsonb_build_object('id', id) FROM removed
+                ), unlinked AS (
+                    UPDATE "{child}" c SET "{key}" = NULL
+                    WHERE c."{key}" IN (SELECT id FROM removed)
+                       OR c.id IN (
+                           SELECT (d.row_key->>'id')::integer FROM trial_delta d
+                           WHERE d.table_name = :child AND d.image IS NOT NULL
+                             AND (d.image->>'{key}') IS NOT NULL AND NOT EXISTS (
+                                 SELECT FROM "{table}" p WHERE p.id = (d.image->>'{key}')::integer
+                             ) AND (d.image->>'{key}')::integer = c."{key}"
+                       )
+                    RETURNING graph_id, unit
+                ), stale_links AS (
+                    INSERT INTO trial_graph_delta (id, unit, source)
+                    SELECT graph_id, unit, :child FROM unlinked
+                    WHERE graph_id IS NOT NULL AND unit IS NOT NULL ON CONFLICT DO NOTHING
+                )
+            """  # noqa: S608 -- static mobility parent/child columns
+        # A later link must not restore this registration from an earlier image.
+        returning = "id, graph_id, unit" if parent else "graph_id, unit"
+        binds = {"family": table, "child": _MOBILITY_SPANS.get(table, ("", ""))[0]}
+        count = await conn.scalar(sa.text(
+            f'WITH removed AS (DELETE FROM "{table}" WHERE {predicate} '  # noqa: S608
+            f'RETURNING {returning}), graph_keys AS ('
+            'INSERT INTO trial_graph_delta (id, unit, source) '
+            'SELECT graph_id, unit, :family FROM removed '
+            'WHERE graph_id IS NOT NULL AND unit IS NOT NULL ON CONFLICT DO NOTHING), '
+            "registry_history AS (DELETE FROM row_history h USING removed "
+            "WHERE h.table_name = 'registry' AND h.row_key = "
+            "jsonb_build_object('id', removed.graph_id, 'unit', removed.unit))"
+            f'{parent or ""} SELECT count(*) FROM removed'
+        ), params | binds)
+        counts[table] = int(count or 0)
+    # The retired speed table has no graph plane and snapshots leave it empty.
+    # The catalog gate still checks its clock on existing kept templates.
+    speed = clocks["public", _RETIRED_MOBILITY].observed_sql()
+    result = await conn.execute(sa.text(
+        f"DELETE FROM presence_corridor_speed WHERE {speed} "  # noqa: S608
+        "OR corridor_id IN (SELECT (row_key->>'id')::integer FROM trial_delta "
+        "WHERE table_name = 'presence_corridors')"
+    ), params)
+    counts[_RETIRED_MOBILITY] = result.rowcount
+    return counts
+
+
 async def _restore(conn: AsyncConnection, table: str) -> None:
     """Reinstate prior images using the snapshot's defaults and parent guards."""
     columns = await _target_columns(conn, table)
@@ -284,10 +348,11 @@ async def _prune_graph(conn: AsyncConnection) -> None:
             "SELECT 'registry', jsonb_build_object('id', d.id, 'unit', d.unit) "
             "FROM trial_graph_delta d WHERE d.source = :family AND EXISTS ("
             "SELECT FROM registry r WHERE (r.id, r.unit) = (d.id, d.unit) "
-            "AND r.state = 'live' AND r.table_name = d.source) AND NOT EXISTS ("
+            "AND (r.state = 'live' OR :derived_mobility) AND r.table_name = d.source) "
+            "AND NOT EXISTS ("
             f'SELECT FROM "{table}" t WHERE (t.graph_id, t.unit) = (d.id, d.unit)) '
-            "ON CONFLICT DO NOTHING"
-        ), {"family": table})
+            "ON CONFLICT (table_name, row_key) DO UPDATE SET image = NULL WHERE :derived_mobility"
+        ), {"family": table, "derived_mobility": table in DERIVED_MOBILITY})
     await _drop_registry_dependents(conn)
     await conn.execute(sa.text("""
         DELETE FROM registry r USING trial_delta d
@@ -347,7 +412,7 @@ async def _trim_history(
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
     *, registration_cut: datetime, indexed: bool, steps: dict[str, float],
-    analytics: AnalyticsConfig, mobility: MobilityRewind,
+    mobility_deleted: dict[str, int],
 ) -> None:
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
     through = template_cut if indexed and at < template_cut else None
@@ -370,10 +435,6 @@ async def _trim(
                 await _remember_graph_keys(conn, table)
         await _remember_search_updates(conn, clocks["public", "graph_search"], params,
                                        indexed=indexed)
-        if at < template_cut:
-            await capture_inputs(
-                conn, clocks, params | end_parameters(template_cut), indexed=indexed,
-            )
     with _timed(steps, "sources"):
         await _drop_registry_dependents(conn)
         tables = copied_tables()
@@ -385,17 +446,11 @@ async def _trim(
                 await _restore(conn, table)
                 await _reset_sequences(conn, table, preserve_position=True)
         removed = await _prune_clock_rows(conn, clocks, params, indexed=indexed)
-    scopes = {}
-    if at < template_cut:
-        with _timed(steps, "mobility_scope"):
-            scopes = await affected_scopes(conn, analytics)
-    steps["mobility"] = 0.0
-    if scopes:
-        with _timed(steps, "mobility"):
-            await rebuild_derived(conn, scopes, at, before_ms, analytics, mobility, clocks, params)
+    with _timed(steps, "mobility"):
+        mobility_deleted.update(await _prune_mobility(conn, clocks, params, indexed=indexed))
     with _timed(steps, "dependencies"):
-        await apply_delete_actions(conn)
         await _prune_graph(conn)
+        await apply_delete_actions(conn)
     with _timed(steps, "history"):
         await _trim_history(conn, at, before_ms, through)
     with _timed(steps, "derived"):
@@ -464,7 +519,7 @@ def _pg_identifiers(exc: BaseException) -> dict[str, str]:
 async def trim_trial(
     url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
     indexed: bool = False, steps: dict[str, float] | None = None,
-    analytics: AnalyticsConfig | None = None, mobility: MobilityRewind | None = None,
+    mobility_deleted: dict[str, int] | None = None,
 ) -> float:
     """Commit a verified rewind of a disposable clone and return trim seconds."""
     name = make_url(url).database or ""
@@ -479,14 +534,13 @@ async def trim_trial(
     engine = harness_engine(url)
     phase = "replication role"
     steps = {} if steps is None else steps
-    mobility = MobilityRewind() if mobility is None else mobility
+    mobility_deleted = {} if mobility_deleted is None else mobility_deleted
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
             phase = "trim"
             await _trim(conn, at, template_cut, before_ms, registration_cut=registration_cut,
-                        indexed=indexed, steps=steps, analytics=analytics or AnalyticsConfig(),
-                        mobility=mobility)
+                        indexed=indexed, steps=steps, mobility_deleted=mobility_deleted)
             phase = "replication role"
             await conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             phase = "graph refresh"

@@ -74,12 +74,12 @@ for clock and history ranges once. After the root cut is normalized, the
 rewinds bound those ranges by both adjacent cuts. Creation clocks can remove
 rows. Source events and presence versions with missing birth history use their
 recorded observation clock. Search projections with later clocks refresh from
-their surviving source. The rewind rebuilds affected mobility places,
-corridors, occupancy, and rhythm using the production derivation for subjects
-whose inputs changed between the adjacent cuts. An empty interval schedules
-no mobility work. The gate still checks future-dated outputs for untouched
-subjects. Rewind evidence records the number of recomputed subjects, elapsed
-recompute time, and counts of obsolete mobility rows removed by table. Other
+their surviving source. For E6, the rewind deletes future-dated mobility
+places, corridors, occupancy, rhythm, and retired corridor speeds using the
+time gate's predicates.
+It deletes buckets attached to a removed place, clears the place or corridor
+link on surviving stays or trips, and removes the deleted rows' graph
+entries and projections. Evidence records deletion counts by table. Other
 later update clocks require a prior history image.
 Restoring that image keeps the cutover registration fields for the current
 placement. Unreverted updates fail the gate and are counted per table in

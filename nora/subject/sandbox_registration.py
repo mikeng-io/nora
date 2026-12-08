@@ -26,7 +26,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from nora import memory as memory_area
-from nora.config import AnalyticsConfig, MemoryIndexConfig
+from nora.config import MemoryIndexConfig
 from nora.infra.embedder import fingerprint
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
@@ -44,7 +44,6 @@ from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_as_of, sandbox_database
 from nora.subject.sandbox_index import index_sandbox
-from nora.subject.sandbox_mobility import MobilityRewind
 from nora.subject.sandbox_restore import (
     _same_schema_copy,
     harness_engine,
@@ -212,7 +211,7 @@ class RegisteredTemplates:
         self._owner = uuid4().hex[:12]
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
         self._sources: dict[str, str] = {}
-        self._moments: dict[tuple[str, str, datetime, str], str] = {}
+        self._moments: dict[tuple[str, str, datetime], str] = {}
         self._published: set[str] = set()
         self._revocations: dict[str, RestoreRevocations] = {}
         self._lock = asyncio.Lock()
@@ -322,7 +321,6 @@ class RegisteredTemplates:
 
     async def rewind_moments(
         self, source_url: str, root: str, cuts: Iterable[datetime],
-        *, analytics: AnalyticsConfig | None = None,
     ) -> tuple[str, ...]:
         """Clone and rewind the plan's distinct moments from newest to oldest."""
         previous = root
@@ -330,18 +328,15 @@ class RegisteredTemplates:
         if not ordered:
             raise ValueError("moment templates require at least one cut")
         registration_cut = previous_cut = ordered[0]
-        analytics = analytics or AnalyticsConfig()
-        analytics_key = analytics.model_dump_json()
         populated = 0
         trim_seconds = 0.0
         started = time.monotonic()
         async with self._lock:
             for cut in ordered:
-                key = (source_url, root, cut, analytics_key)
+                key = (source_url, root, cut)
                 if key not in self._moments:
                     name, elapsed = await self._rewind_one(
                         source_url, root, previous, cut, previous_cut, registration_cut,
-                        analytics,
                     )
                     self._moments[key] = name
                     populated += 1
@@ -350,16 +345,16 @@ class RegisteredTemplates:
         if populated and (evidence := current()) is not None:
             evidence.record("moments.finished", count=len(ordered), trim_seconds=trim_seconds,
                             seconds=time.monotonic() - started)
-        return tuple(self._moments[source_url, root, cut, analytics_key] for cut in ordered)
+        return tuple(self._moments[source_url, root, cut] for cut in ordered)
 
     async def _rewind_one(
         self, source_url: str, root: str, previous: str, cut: datetime,
-        previous_cut: datetime, registration_cut: datetime, analytics: AnalyticsConfig,
+        previous_cut: datetime, registration_cut: datetime,
     ) -> tuple[str, float]:
         # The rewind implementation is part of the derived key when reusing
         # an older registered root across implementation commits.
         digest = _digest(json.dumps((
-            root, cut.isoformat(), self._code_sha, analytics.model_dump(mode="json"),
+            root, cut.isoformat(), self._code_sha,
         )))[:24]
         kept = f"nora_e6_moment_{_source_tag(source_url)}_{digest}"
         evidence = current()
@@ -370,7 +365,7 @@ class RegisteredTemplates:
             return kept, 0.0
         name = self.database_name(source_url, registered=True)
         steps: dict[str, float] = {}
-        mobility = MobilityRewind()
+        mobility_deleted: dict[str, int] = {}
         if previous == root:
             if not re.fullmatch(r"(?:nora_e6_(?:kept|template)_[0-9a-f_]+|.+_sb_[0-9a-f]{12})",
                                 root):
@@ -393,7 +388,7 @@ class RegisteredTemplates:
             seconds = await trim_trial(
                 url, round(cut.timestamp() * 1000), previous_cut, registration_cut=registration_cut,
                 indexed=True, steps=steps,
-                analytics=analytics, mobility=mobility,
+                mobility_deleted=mobility_deleted,
             )
             started = time.monotonic()
             if retain:
@@ -405,8 +400,7 @@ class RegisteredTemplates:
         if evidence is not None:
             evidence.record("moment.rewound", cut=cut.isoformat(), template=result,
                             trim_seconds=seconds, steps_seconds=steps,
-                            mobility_deleted=mobility.deleted, mobility_subjects=mobility.subjects,
-                            mobility_seconds=steps["mobility"])
+                            mobility_deleted=mobility_deleted)
         return result, seconds
 
     async def _reuse(self, source_url: str, key: _Key, name: str) -> None:
