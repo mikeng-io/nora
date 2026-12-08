@@ -243,10 +243,8 @@ async def effect_boundary(engine: AsyncEngine | FrozenReads) -> EffectBoundary:
             *(query.label(name) for name, query in positions.items()),
         ))).mappings().one()
 
-    clock = engine.get_execution_options().get("semantic_clock")
-    at = clock() if clock is not None else None
     row = await _measured(engine, read)
-    return EffectBoundary(at or row["at"], int(row["history_id"]),
+    return EffectBoundary(row["at"], int(row["history_id"]),
                           {name: int(row[name]) for name in positions})
 
 
