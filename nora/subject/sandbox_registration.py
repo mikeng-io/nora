@@ -199,6 +199,7 @@ class RegisteredTemplates:
         self, stack: AsyncExitStack, *, source_cut: str = "", code_sha: str = "",
         keep: bool = False, revocation_authority_url: str | None = None,
         reuse_template: str | None = None, reuse_commits: tuple[str, ...] = (),
+        reuse_moments: bool = False,
     ) -> None:
         self._stack = stack
         self._source_cut = source_cut
@@ -206,7 +207,9 @@ class RegisteredTemplates:
         self._keep = keep
         self.reuse_template = reuse_template
         self._reuse_commits = reuse_commits
+        self._reuse_moments = reuse_moments
         self.reused_template_commit: str | None = None
+        self.reused_moment_commit: str | None = None
         self._revocation_authority_url = revocation_authority_url
         self._owner = uuid4().hex[:12]
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
@@ -332,6 +335,16 @@ class RegisteredTemplates:
         trim_seconds = 0.0
         started = time.monotonic()
         async with self._lock:
+            if all((source_url, root, cut) in self._moments for cut in ordered):
+                return tuple(self._moments[source_url, root, cut] for cut in ordered)
+            if self._reuse_moments and self.reuse_template == root:
+                chain = await self._kept_moment_chain(source_url, root, ordered)
+                if chain is not None:
+                    self._moments.update(
+                        ((source_url, root, cut), name)
+                        for cut, name in zip(ordered, chain, strict=True)
+                    )
+                    return chain
             for cut in ordered:
                 key = (source_url, root, cut)
                 if key not in self._moments:
@@ -347,16 +360,36 @@ class RegisteredTemplates:
                             seconds=time.monotonic() - started)
         return tuple(self._moments[source_url, root, cut] for cut in ordered)
 
+    @staticmethod
+    def _moment_name(source_url: str, root: str, cut: datetime, sha: str) -> str:
+        digest = _digest(json.dumps((root, cut.isoformat(), sha)))[:24]
+        return f"nora_e6_moment_{_source_tag(source_url)}_{digest}"
+
+    async def _kept_moment_chain(
+        self, source_url: str, root: str, cuts: list[datetime],
+    ) -> tuple[str, ...] | None:
+        """Reuse a complete chain from one commit. Trials still verify every cloned cut."""
+        names = set(await kept_templates(source_url))
+        for sha in dict.fromkeys((self._code_sha, *self._reuse_commits)):
+            if self._moment_name(source_url, root, cuts[0], sha) not in names:
+                continue
+            chain = tuple(self._moment_name(source_url, root, cut, sha) for cut in cuts)
+            if all(name in names for name in chain):
+                self.reused_moment_commit = sha
+                if (evidence := current()) is not None:
+                    for cut, name in zip(cuts, chain, strict=True):
+                        evidence.record("moment.reused", cut=cut.isoformat(), template=name,
+                                        template_commit=sha)
+                return chain
+        return None
+
     async def _rewind_one(
         self, source_url: str, root: str, previous: str, cut: datetime,
         previous_cut: datetime, registration_cut: datetime,
     ) -> tuple[str, float]:
         # The rewind implementation is part of the derived key when reusing
         # an older registered root across implementation commits.
-        digest = _digest(json.dumps((
-            root, cut.isoformat(), self._code_sha,
-        )))[:24]
-        kept = f"nora_e6_moment_{_source_tag(source_url)}_{digest}"
+        kept = self._moment_name(source_url, root, cut, self._code_sha)
         evidence = current()
         retain = self._keep or self.reuse_template is not None
         if await _exists(source_url, kept):

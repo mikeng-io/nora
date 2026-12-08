@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import socket
 from dataclasses import dataclass
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 from nora.infra.embedder import fingerprint
@@ -12,6 +13,17 @@ EMBEDDER_PATH = "memory.index.embedder_url"
 _PORTS = {"http": 80, "https": 443}
 _REQUESTS = (("GET", "/props"), ("GET", "/health"),
              ("POST", "/tokenize"), ("POST", "/embedding"))
+
+
+def _loopback(host: str | None) -> bool:
+    if host == "localhost":
+        return True
+    if host is None:
+        return False
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,15 +42,26 @@ class EmbedderDependency:
                     or parts.query or parts.fragment or parts.port == 0):
                 raise ValueError("embedder requires a plain http(s) upstream")
 
+    @property
+    def upstream_host(self) -> str | None:
+        return urlsplit(self.upstream).hostname if self.upstream is not None else None
+
+    @property
+    def remote_upstream(self) -> bool:
+        return self.upstream is not None and not _loopback(self.upstream_host)
+
     @classmethod
     def configured(cls, index, *, live: bool) -> EmbedderDependency | None:
         """The same fingerprint used to select vectors in the subject."""
-        return cls(fingerprint(index.embedder_model), index.embedder_url if live else None
-                   ) if index.embed else None
+        if not index.embed:
+            return None
+        url = index.embedder_url
+        upstream = url if live or _loopback(urlsplit(url).hostname) else None
+        return cls(fingerprint(index.embedder_model), upstream)
 
     def verify(self, index) -> None:
         """Refuse configuration drift before any embedding request can be admitted."""
-        if self != self.configured(index, live=self.upstream is not None):
+        if self != self.configured(index, live=self.remote_upstream):
             raise ValueError("embedder dependency changed (URL or fingerprint)")
 
     def resolve(self) -> ResolvedEmbedder | None:
@@ -54,6 +77,8 @@ class EmbedderDependency:
         )
         if not addresses:
             raise ValueError("embedder upstream resolves to no address")
+        if _loopback(host) and any(not _loopback(address) for address, _ in addresses):
+            raise ValueError("loopback embedder resolved to a non-loopback address")
         return ResolvedEmbedder(parts.scheme, host, port, parts.path.rstrip("/"), addresses)
 
 

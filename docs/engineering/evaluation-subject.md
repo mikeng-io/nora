@@ -100,9 +100,11 @@ For an offline run, `evals run --reuse-template NAME …` or
 `evals templates build --reuse-template NAME …` selects a compatible kept
 root. Its build commit must be available in the local checkout history.
 The source cut, latest case moment, scope inputs, revocations, embedder
-fingerprint and schema must match. The offline run receipt records the build
-commit and explicit reuse. Live model and embedder upstreams refuse the
-option.
+fingerprint and schema must match. Offline runs can use a complete kept
+moment chain from a previous commit and still verify each trial clone at
+its own cut. The receipt records the reused root commit, kept chain commit,
+and configured embedder host when present. Reuse requires stubbed models
+and either a stubbed embedder or a loopback embedder.
 
 `python -m evals.leak_scan EVIDENCE_DIR` counts future timestamps in captured
 model requests against each case's moving clock. It prints counts and exits

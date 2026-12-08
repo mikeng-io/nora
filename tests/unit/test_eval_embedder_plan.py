@@ -2,15 +2,30 @@
 
 import hashlib
 import json
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import yaml
 
+from evals import runner as runner_module
 from evals import runner_cli
 from evals.judge_lock import JudgeLock, write_lock
+from evals.outcome import PASS
 from evals.plan import SourceCut, plan_main
+from evals.runner import Runner, Trial
+from nora.domain.run_budget import RunBudget
 from nora.infra.embedder import fingerprint
-from tests.integration.subject.eval_runner_support import declared_case
+from nora.subject import sandbox_registration
+from nora.subject.obtain import SubjectSpec
+from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
+    GeneratedModel,
+    case,
+    declared_case,
+    say,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -113,3 +128,55 @@ def test_a_live_plan_refuses_an_embedder_this_host_cannot_resolve(
         assert plan_main(args, corpora=samples, lock_path=lock, read_cut=read_cut) == 2
         assert expected in capsys.readouterr().err
     assert reached == ["generated"]
+
+
+async def test_offline_reuse_clones_each_moment_from_one_kept_chain(tmp_path, monkeypatch):
+    source = "postgresql+asyncpg://generated@127.0.0.1:1/generated_eval"
+    earlier = case((say("message"),), (), name="earlier")
+    later = replace(earlier, id="later", anchor=replace(earlier.anchor, before_ms=CUT_MS + 1000))
+    cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
+    latest = cut + timedelta(seconds=1)
+    root = "generated-kept"
+    old, current = "a" * 40, "b" * 40
+    async with AsyncExitStack() as stack:
+        templates = sandbox_registration.RegisteredTemplates(
+            stack, code_sha=current, reuse_template=root, reuse_commits=(old,), reuse_moments=True,
+        )
+        keep_early = templates._moment_name(source, root, cut, old)
+        keep_late = templates._moment_name(source, root, latest, old)
+
+        async def catalog(_source):
+            return keep_early, keep_late, templates._moment_name(source, root, latest, current)
+
+        async def get(*_args, **_kwargs):
+            return root
+
+        async def verify(*_args):
+            pass
+
+        async def compose(*_args):
+            return Trial(PASS)
+
+        clones = []
+
+        @asynccontextmanager
+        async def clone(_source, *, template, name):
+            clones.append(template)
+            yield source
+
+        monkeypatch.setattr(sandbox_registration, "kept_templates", catalog)
+        monkeypatch.setattr(templates, "get", get)
+        monkeypatch.setattr(templates, "verify_trial", verify)
+        monkeypatch.setattr(runner_module, "verify_trial_cut", verify)
+        monkeypatch.setattr(runner_module, "sandbox_database", clone)
+        runner = Runner(
+            source_url=source, subject=SubjectSpec("", tmp_path), model=GeneratedModel(),
+            template_cut=latest, moments=(latest, cut), judge_model="generated",
+            budget=RunBudget(max_requests=1, max_output_tokens=1), registered_templates=templates,
+        )
+        monkeypatch.setattr(runner, "_compose", compose)
+        await runner.prepare_moments(earlier)
+        assert (await runner._restore(earlier)).verdict == PASS
+        assert (await runner._restore(later)).verdict == PASS
+        assert clones == [keep_early, keep_late]
+        assert templates.reused_moment_commit == old

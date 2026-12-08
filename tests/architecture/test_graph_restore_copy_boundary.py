@@ -69,7 +69,7 @@ _COPY_BODIES = {
     _TRIM: "12ec8aef8a8dbc99555e",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
-    _REWIND: "e17770a1fc84fcfe8f04",
+    _REWIND: "1d4929fd783fbbca31b1",
     "nora.subject.sandbox_trial._trim": "31b72d7019adb64c5340",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",

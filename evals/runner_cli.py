@@ -217,6 +217,7 @@ class OfflineRun:
             stack, source_cut=plan.source_cut.model_dump_json(), code_sha=plan.subject_sha,
             reuse_template=reuse, reuse_commits=commits,
             keep=getattr(args, "keep_templates", False),
+            reuse_moments=reuse is not None,
             revocation_authority_url=prepared.revocation_authority_url)
         # The restore diagnostic takes its own eval host lock in a subprocess.
         with eval_host_lock():
@@ -244,6 +245,10 @@ class OfflineRun:
         if reuse is not None and templates.reused_template_commit is not None:
             reuse_receipt = {"name": reuse, "commit": templates.reused_template_commit,
                              "reused": True}
+            if templates.reused_moment_commit is not None:
+                reuse_receipt["moment_commit"] = templates.reused_moment_commit
+            if plan.embedder is not None and (host := plan.embedder.upstream_host) is not None:
+                reuse_receipt["embedder_host"] = host
         receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped,
                                   template_reuse=reuse_receipt)
         print(f"receipt: {directory.path / 'receipt.json'}")
@@ -322,9 +327,13 @@ async def _execute(
 
 def require_offline_reuse(plan: Plan, reuse: str | None) -> None:
     if reuse is not None and (
-        plan.model_gateway is not None or (plan.embedder is not None and plan.embedder.upstream)
+        plan.model_gateway is not None
+        or (plan.embedder is not None and plan.embedder.remote_upstream)
     ):
-        raise ValueError("--reuse-template requires an offline plan with stubbed models")
+        raise ValueError(
+            "--reuse-template requires an offline plan with stubbed models "
+            "and a stubbed or loopback embedder"
+        )
 
 
 def template_commits(root: Path) -> tuple[str, ...]:
