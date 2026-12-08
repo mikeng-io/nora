@@ -95,5 +95,3 @@ def test_a_base_behind_the_current_revision_is_stale():
     refusal = check_stale_base(base_revision_id="2", current_revision_id="3")
     assert refusal is not None
     assert refusal.reason == "stale_base"
-
-
