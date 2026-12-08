@@ -25,7 +25,12 @@ from evals.plan import (
     source_option,
 )
 from evals.runner_cli import OfflineRun, template_commits, trial_moments
-from evals.template_watchdog import CutPacing, ProductionWatchError, watch_build
+from evals.template_watchdog import (
+    DEFAULT_BATCH_PAUSE_SECONDS,
+    CutPacing,
+    ProductionWatchError,
+    watch_build,
+)
 from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.obtain import (
@@ -55,6 +60,10 @@ def _print_survey(results: list[MomentSurvey]) -> None:
         )))
 
 
+_DEFAULT_BATCH_SIZE = 500
+_MAX_BATCH_SIZE = 2000
+
+
 async def build(
     args: argparse.Namespace, *, root: Path = REPO,
     read_cut: Callable[[str], Awaitable[SourceCut]] = read_source_cut,
@@ -79,12 +88,18 @@ async def build(
                                secrets=secrets)
         with evidence.capture(trace.get_tracer_provider()):
             stack = AsyncExitStack()
+            batch_size = getattr(args, "batch_size", _DEFAULT_BATCH_SIZE)
+            batch_pause = getattr(args, "batch_pause_seconds", DEFAULT_BATCH_PAUSE_SECONDS)
+            pacing = CutPacing(
+                evidence=evidence, pause_seconds=args.pause_seconds, watch_io=args.production_watch,
+                batch_pause_seconds=batch_pause,
+            )
             templates = RegisteredTemplates(
                 stack, source_cut=plan.source_cut.model_dump_json(),
                 code_sha=plan.subject_sha, keep=True, revocation_authority_url=authority,
-                reuse_template=reuse, reuse_commits=commits)
-            pacing = CutPacing(evidence=evidence, pause_seconds=args.pause_seconds,
-                               watch_io=args.production_watch)
+                reuse_template=reuse, reuse_commits=commits, registration_batch_size=batch_size,
+                before_registration_batch=pacing.before_registration_batch,
+            )
             started = False
 
             async def prebuild() -> tuple[str, ...]:
@@ -132,6 +147,8 @@ async def build(
                         await templates.sweep(args.source_url, include_owner=True)
                 raise
             finally:
+                evidence.record("registration.pacing", seconds=pacing.batch_paced_seconds,
+                                batch_size=batch_size, batch_pause_seconds=batch_pause)
                 if survey and started:
                     _print_survey(results)
 
@@ -156,6 +173,12 @@ def templates_main(argv: Sequence[str]) -> int:
                       help="accepted for compatibility; moment rewinds are sequential")
     make.add_argument("--pause-seconds", type=float, default=600,
                       help="seconds between builds of new cuts (default: 600)")
+    make.add_argument("--batch-size", type=int, default=_DEFAULT_BATCH_SIZE,
+                      help=f"registration rows per transaction (default: {_DEFAULT_BATCH_SIZE})")
+    make.add_argument(
+        "--batch-pause-seconds", type=float, default=DEFAULT_BATCH_PAUSE_SECONDS,
+        help=f"pause between registration batches (default: {DEFAULT_BATCH_PAUSE_SECONDS})",
+    )
     make.add_argument("--no-production-watch", dest="production_watch", action="store_false",
                       help="disable production log and host IO wait monitoring")
     make.add_argument("--production-container", default="nora",
@@ -167,6 +190,12 @@ def templates_main(argv: Sequence[str]) -> int:
     args = parser.parse_args(argv)
     if args.action == "build" and (not math.isfinite(args.pause_seconds) or args.pause_seconds < 0):
         parser.error("--pause-seconds must be finite and non-negative")
+    if args.action == "build" and not 1 <= args.batch_size <= _MAX_BATCH_SIZE:
+        parser.error(f"--batch-size must be between 1 and {_MAX_BATCH_SIZE}")
+    if args.action == "build" and (
+        not math.isfinite(args.batch_pause_seconds) or args.batch_pause_seconds < 0
+    ):
+        parser.error("--batch-pause-seconds must be finite and non-negative")
     if args.action == "build" and args.parallel < 1:
         parser.error("--parallel must be positive")
     if not args.source_url:

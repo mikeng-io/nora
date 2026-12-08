@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -64,9 +65,12 @@ def _registration_policy(policy_path: Path, channel_directory: Path | None) -> P
 
 async def register_rows(
     engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
+    batch_size: int = 2000, before_batch: Callable[[], Awaitable[None]] | None = None,
 ) -> dict[str, TableRegistration]:
-    store = SqlStoredRows(engine, RegistrationScope(policy, persons), progress=progress)
-    return await RegisterStoredRows(store).run()
+    store = SqlStoredRows(
+        engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
+    )
+    return await RegisterStoredRows(store, batch_size=batch_size).run()
 
 
 async def register_with_policy(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -92,17 +92,21 @@ class SqlStoredRows:
     def __init__(
         self, engine: AsyncEngine, scope: RegistrationScope, *,
         progress: Progress | None = None, progress_every: int = 50_000,
+        before_batch: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._engine = engine
         self._scope = scope
         # Reports each step's start, then every `progress_every` rows read.
         self._progress = progress or (lambda step, rows: None)
         self._progress_every = progress_every
+        self._before_batch = before_batch
         graph = SqlCognitiveGraph(engine)
         self._items = ItemPlanes(scope)
         self._aggregates = AggregatePlanes(AggregateWrites(graph, None), scope)
 
     async def register_pointers(self) -> None:
+        if self._before_batch is not None:
+            await self._before_batch()
         async with self._engine.begin() as conn:
             await self._scope.register_pointers_in(conn)
 
@@ -127,6 +131,8 @@ class SqlStoredRows:
         registered = unscoped = seen = 0
         self._progress(name, seen)
         while True:
+            if self._before_batch is not None:
+                await self._before_batch()
             async with self._engine.begin() as conn:
                 batch = (await conn.execute(
                     stmt if cursor is None else stmt.where(key > cursor),
@@ -219,6 +225,8 @@ class SqlStoredRows:
         registered = unscoped = covered = seen = 0
         self._progress("presence_fixes", seen)
         while True:
+            if self._before_batch is not None:
+                await self._before_batch()
             async with self._engine.begin() as conn:
                 batch = (await conn.execute(
                     stmt if cursor is None else stmt.where(table.c.id > cursor),

@@ -258,6 +258,22 @@ async def test_registration_updates_each_probe_batch_in_one_statement(engine):
         assert updates.all() == [1, 2, 2]
 
 
+async def test_registration_paces_between_committed_batches(engine):
+    await _probes(engine, 5)
+    committed = []
+
+    async def before_batch():
+        async with engine.connect() as conn:
+            committed.append(await conn.scalar(sa.select(sa.func.count()).where(
+                SOURCE_HEALTH.c.graph_id.is_not(None),
+            )))
+
+    store = SqlStoredRows(engine, _rollup_registration().scope, before_batch=before_batch)
+    report = await store.register_table("source_health", batch_size=2)
+    assert report.registered == 5
+    assert committed == [0, 2, 4, 5]
+
+
 async def test_registers_200000_generated_probes_within_120_seconds(engine, record_property):
     await _probes(engine, 200_000)
     start = monotonic()
@@ -458,7 +474,7 @@ def graph_scope():
     return RegistrationScope(policy, persons), policy, persons
 
 
-async def _graph_messages(engine, scope, *, live, authors):
+async def _graph_messages(engine, scope, *, live, authors, batch_size=2):
     from nora.domain.models import NormalizedMessage
     from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.item_registration import SqlItemRegistration
@@ -481,14 +497,26 @@ async def _graph_messages(engine, scope, *, live, authors):
     if not live:
         async with engine.begin() as conn:
             await conn.execute(sa.update(MESSAGES).values(created_at=AT.isoformat()))
-        await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2).run()
+        await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=batch_size).run()
 
 
-@pytest.mark.parametrize("live", [False, True], ids=["registered", "live"])
-async def test_items_link_to_the_same_computed_author_and_room_pointers(engine, graph_scope, live):
+@pytest.mark.parametrize(("live", "batch_size"), [
+    pytest.param(False, 2, id="multiple-batches"),
+    pytest.param(False, 2000, id="single-batch"),
+    pytest.param(True, 2, id="live"),
+])
+async def test_items_link_to_the_same_computed_author_and_room_pointers(
+    engine, graph_scope, live, batch_size,
+):
     scope, _, _ = graph_scope
-    await _graph_messages(engine, scope, live=live, authors=("reader", "writer", "unresolved"))
+    await _graph_messages(
+        engine, scope, live=live, authors=("reader", "writer", "unresolved"), batch_size=batch_size,
+    )
     async with engine.connect() as conn:
+        messages = (await conn.execute(sa.select(
+            MESSAGES.c.sender_id, MESSAGES.c.unit, MESSAGES.c.origin_room,
+            MESSAGES.c.identities, MESSAGES.c.graph_id,
+        ).order_by(MESSAGES.c.sender_id))).all()
         room_pointer = await conn.scalar(sa.select(ENTITY.c.id).where(
             ENTITY.c.unit == _UNIT, ENTITY.c.pointer_kind == "room", ENTITY.c.pointer_ref == ROOM,
         ))
@@ -499,6 +527,12 @@ async def test_items_link_to_the_same_computed_author_and_room_pointers(engine, 
             MESSAGES.c.sender_id, EDGE.c.dst_id, EDGE.c.basis,
         ).join(EDGE, sa.and_(EDGE.c.src_id == MESSAGES.c.graph_id,
                              EDGE.c.unit == MESSAGES.c.unit)).where(EDGE.c.type == "about"))).all())
+    assert [tuple(row)[:4] for row in messages] == [
+        ("reader", _UNIT, ROOM, ["reader"]),
+        ("unresolved", _UNIT, ROOM, []),
+        ("writer", _UNIT, ROOM, ["writer"]),
+    ]
+    assert len({row.graph_id for row in messages if row.graph_id is not None}) == 3
     expected = {
         ("identity", "reader", "computed"), ("identity", "writer", "computed"),
         ("room", ROOM, "computed"),

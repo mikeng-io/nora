@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Never, TypeVar
@@ -16,6 +16,8 @@ from nora.subject.eval_evidence import EvidenceError, RunEvidence
 _T = TypeVar("_T")
 _SAMPLE_SECONDS = 60
 _MAX_IOWAIT = 0.30
+DEFAULT_BATCH_PAUSE_SECONDS = 0.25
+_MIN_IO_SAMPLE_SECONDS = 0.1
 
 
 class ProductionWatchError(EvidenceError):
@@ -34,41 +36,87 @@ def _cpu_ticks() -> tuple[int, int]:
         raise ProductionWatchError("production watch cannot read host IO wait") from None
 
 
+def _high_io_wait(previous: tuple[int, int], sample: tuple[int, int]) -> bool:
+    ticks, io_ticks = sample[0] - previous[0], sample[1] - previous[1]
+    if ticks <= 0 or not 0 <= io_ticks <= ticks:
+        raise ProductionWatchError("production watch got invalid host IO wait counters")
+    return io_ticks / ticks > _MAX_IOWAIT
+
+
 class CutPacing:
     def __init__(
         self, *, evidence: RunEvidence, pause_seconds: float, watch_io: bool,
+        batch_pause_seconds: float = DEFAULT_BATCH_PAUSE_SECONDS,
+        sample: Callable[[], tuple[int, int]] | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._evidence = evidence
         self._pause_seconds = pause_seconds
         self._watch_io = watch_io
         self._started = False
+        self._batch_pause = batch_pause_seconds
+        self._sample = sample or _cpu_ticks
+        self._sleep = sleep
+        self._clock = clock
+        self._batch_started = False
+        self._last_ticks: tuple[int, int] | None = None
+        self.batch_paced_seconds = 0.0
 
     async def before_build(self) -> None:
         if self._started and self._pause_seconds:
-            await asyncio.sleep(self._pause_seconds)
+            await self._sleep(self._pause_seconds)
         if self._watch_io:
             await self._wait_for_io()
         self._started = True
+        self._batch_started = False
+
+    async def before_registration_batch(self) -> None:
+        if not self._batch_started:
+            self._last_ticks = self._sample() if self._watch_io else None
+            self._batch_started = True
+            return
+        started = self._clock()
+        paused = None
+        delay = self._batch_pause
+        if self._watch_io:
+            delay = max(delay, _MIN_IO_SAMPLE_SECONDS)
+        try:
+            if delay:
+                await self._sleep(delay)
+            while self._last_ticks is not None:
+                sample = self._sample()
+                high = _high_io_wait(self._last_ticks, sample)
+                self._last_ticks = sample
+                if not high:
+                    break
+                if paused is None:
+                    paused = self._clock()
+                await self._sleep(delay)
+        finally:
+            finished = self._clock()
+            self.batch_paced_seconds += finished - started
+            if paused is not None:
+                self._evidence.record(
+                    "watchdog.paused", stage="registration", seconds=finished - paused,
+                )
 
     async def _wait_for_io(self) -> None:
-        total, wait = _cpu_ticks()
+        previous = self._sample()
         paused = None
         try:
             while True:
-                sampled = time.monotonic()
-                await asyncio.sleep(_SAMPLE_SECONDS)
-                next_total, next_wait = _cpu_ticks()
-                ticks, io_ticks = next_total - total, next_wait - wait
-                if ticks <= 0 or not 0 <= io_ticks <= ticks:
-                    raise ProductionWatchError("production watch got invalid host IO wait counters")
-                if io_ticks / ticks <= _MAX_IOWAIT:
+                sampled = self._clock()
+                await self._sleep(_SAMPLE_SECONDS)
+                sample = self._sample()
+                if not _high_io_wait(previous, sample):
                     return
                 if paused is None:
                     paused = sampled
-                total, wait = next_total, next_wait
+                previous = sample
         finally:
             if paused is not None:
-                self._evidence.record("watchdog.paused", seconds=time.monotonic() - paused)
+                self._evidence.record("watchdog.paused", seconds=self._clock() - paused)
 
 
 async def _docker(*args: str) -> asyncio.subprocess.Process:

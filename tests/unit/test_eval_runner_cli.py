@@ -355,12 +355,25 @@ def test_template_build_watch_flags(monkeypatch, tmp_path, options, enabled, con
         assert args.production_container == container
         assert args.parallel == 1
         assert args.pause_seconds == 600
+        assert args.batch_size == 500
+        assert args.batch_pause_seconds == 0.25
         return ()
 
     monkeypatch.setattr(templates_cli, "build", build)
     assert templates_cli.templates_main([
         "build", "--plan", str(tmp_path / "plan.json"), "--source-url", SOURCE, *options,
     ]) == 0
+
+
+@pytest.mark.parametrize(("flag", "value"), [
+    ("--batch-size", "0"), ("--batch-size", "2001"), ("--batch-pause-seconds", "nan"),
+])
+def test_template_build_refuses_invalid_batch_pacing(tmp_path, flag, value):
+    with pytest.raises(SystemExit) as exc:
+        templates_cli.templates_main([
+            "build", "--plan", str(tmp_path / "plan.json"), "--source-url", SOURCE, flag, value,
+        ])
+    assert exc.value.code == 2
 
 
 async def test_production_watch_refuses_missing_docker_before_build(monkeypatch, tmp_path):

@@ -190,8 +190,10 @@ def _registration_inputs(
         raise EvidenceError(f"cutover registration failed ({type(exc).__name__})") from None
 
 
-async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
-                    *, started: float) -> None:
+async def _register(
+    url: str, cut: datetime, policy: Policy, persons: Persons, *, started: float,
+    batch_size: int, before_batch: Callable[[], Awaitable[None]] | None,
+) -> None:
     evidence = current()
     if evidence is None:
         raise EvidenceError("cutover registration requires a capturing run")
@@ -203,7 +205,9 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
 
     try:
         counts = await memory_area.wire.register_rows(
-            engine, policy=policy, persons=persons, progress=progress)
+            engine, policy=policy, persons=persons, progress=progress,
+            batch_size=batch_size, before_batch=before_batch,
+        )
         progress("bootstrap_ready", 0)
         unavailable = await bootstrap_ready(engine)
         async with engine.connect() as conn:
@@ -213,6 +217,8 @@ async def _register(url: str, cut: datetime, policy: Policy, persons: Persons,
             totals: dict[str, int] = dict(rows.all())
             messages_with_unit = await conn.scalar(
                 sa.select(sa.func.count()).where(MESSAGES.c.unit.is_not(None)))
+    except EvidenceError:
+        raise
     except Exception as exc:  # noqa: BLE001 -- private SQL parameters and identity stay out of evidence
         raise EvidenceError(f"cutover registration failed ({type(exc).__name__})") from None
     finally:
@@ -237,7 +243,8 @@ class RegisteredTemplates:
         self, stack: AsyncExitStack, *, source_cut: str = "", code_sha: str = "",
         keep: bool = False, revocation_authority_url: str | None = None,
         reuse_template: str | None = None, reuse_commits: tuple[str, ...] = (),
-        reuse_moments: bool = False,
+        reuse_moments: bool = False, registration_batch_size: int = 2000,
+        before_registration_batch: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._stack = stack
         self._source_cut = source_cut
@@ -246,6 +253,8 @@ class RegisteredTemplates:
         self.reuse_template = reuse_template
         self._reuse_commits = reuse_commits
         self._reuse_moments = reuse_moments
+        self._registration_batch_size = registration_batch_size
+        self._before_registration_batch = before_registration_batch
         self.reused_template_commit: str | None = None
         self.reused_moment_commit: str | None = None
         self._revocation_authority_url = revocation_authority_url
@@ -668,7 +677,11 @@ class RegisteredTemplates:
                 if (evidence := current()) is not None:
                     evidence.record("build.progress", step="restored", rows=0,
                                     seconds=round(time.monotonic() - started, 1))
-                await _register(url, cut, policy, persons, started=started)
+                await _register(
+                    url, cut, policy, persons, started=started,
+                    batch_size=self._registration_batch_size,
+                    before_batch=self._before_registration_batch,
+                )
                 if evidence is not None:
                     evidence.record("build.progress", step="index", rows=0,
                                     seconds=round(time.monotonic() - started, 1))

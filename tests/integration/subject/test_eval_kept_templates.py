@@ -8,6 +8,7 @@ import re
 from argparse import Namespace
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
+from itertools import count
 from types import SimpleNamespace
 
 import pytest
@@ -362,8 +363,8 @@ async def test_watchdog_stops_in_progress_build(
                         lambda *_: (subject, [("generated", case, 1)]))
     monkeypatch.delenv("NORA_EVAL_DISCORD_CHANNELS", raising=False)
     monkeypatch.setattr(template_watchdog, "_SAMPLE_SECONDS", 0)
-    ticks = iter(((10, 0), (20, 0), (30, 0)))
-    monkeypatch.setattr(template_watchdog, "_cpu_ticks", lambda: next(ticks))
+    ticks = count(start=10, step=10)
+    monkeypatch.setattr(template_watchdog, "_cpu_ticks", lambda: (next(ticks), 0))
 
     ignored = asyncio.Event()
 
@@ -414,7 +415,8 @@ async def test_watchdog_stops_in_progress_build(
     monkeypatch.setattr(sandbox_registration, "_register", in_progress)
     args = Namespace(plan=path, source_url=behind_source, config=None, parallel=1,
                      revocation_authority_url=behind_source, evidence_root=tmp_path / "evidence",
-                     pause_seconds=0, production_watch=True, production_container="nora")
+                     pause_seconds=0, batch_size=2, batch_pause_seconds=0,
+                     production_watch=True, production_container="nora")
     try:
         if trigger is None:
             names = await templates_cli.build(args, template=pg_template)
@@ -434,7 +436,11 @@ async def test_watchdog_stops_in_progress_build(
             async with AsyncExitStack() as stack:
                 assert await RegisteredTemplates(stack).sweep(behind_source) == ()
         path, = args.evidence_root.glob("templates-*")
-        stopped = [row for row in read_events(path) if row["kind"] == "watchdog.stopped"]
+        events = read_events(path)
+        summary, = [row for row in events if row["kind"] == "registration.pacing"]
+        assert summary["batch_size"] == 2
+        assert (summary["seconds"] > 0) is (trigger is None)
+        stopped = [row for row in events if row["kind"] == "watchdog.stopped"]
         assert [row["trigger"] for row in stopped] == ([] if trigger is None else [trigger])
         assert all(row["timestamp"] and message not in json.dumps(row) for row in stopped)
     finally:
