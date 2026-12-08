@@ -45,6 +45,8 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import SplitResult, urlsplit
 
+from .url_origin import origin_ok
+
 #: What a link can name. A `reel` is a `post` to the bridge (one route,
 #: `GET /posts/{shortcode}`); the kinds are kept apart here because the
 #: transcript says which one was shared.
@@ -170,18 +172,7 @@ def link_shape(url: object, *, story_ring: bool = True) -> LinkKind | None:
 
 
 def _origin_ok(parts: SplitResult) -> bool:
-    try:
-        # `.port` raises on a netloc like `host:abc`, which is a malformed
-        # origin and so no link, never a crash.
-        return (
-            parts.scheme in ("https", "http")
-            and parts.hostname in INSTAGRAM_HOSTS
-            and parts.port is None
-            and parts.username is None
-            and parts.password is None
-        )
-    except ValueError:
-        return False
+    return origin_ok(parts, INSTAGRAM_HOSTS)
 
 
 def parse_link(url: object) -> InstagramLink | None:

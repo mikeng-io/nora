@@ -26,6 +26,7 @@ from ...domain.ports import (
     SendResult,
     TextStyle,
 )
+from ..bridge.adapter_helpers import forward_parsed_event, resolve_cached_identity
 from .listener import WhatsAppListener
 from .parser import parse_event
 from .react import WhatsAppReactor
@@ -53,11 +54,10 @@ class WhatsAppAdapter(DegradeLatch):
         on SUCCESS only: the bridge answers 503 until its socket opens, and
         an identity cached from a half-paired bridge would be wrong for the
         life of the process, so a failure here raises and is retried."""
-        if self._identity is None:
-            primary, identifiers = await derive_identity(self._base_url)
-            self._identity = PlatformIdentity(
-                platform=self.platform, primary=primary, identifiers=identifiers,
-            )
+        self._identity = await resolve_cached_identity(
+            self._identity, platform=self.platform, base_url=self._base_url,
+            derive=derive_identity,
+        )
         return self._identity
 
     async def listen(
@@ -71,9 +71,7 @@ class WhatsAppAdapter(DegradeLatch):
         same as `SignalAdapter.listen`."""
 
         async def _on_event(raw_event: dict) -> None:
-            message = parse_event(raw_event)
-            if message is not None:
-                await on_message(message)
+            await forward_parsed_event(raw_event, on_message, parse_event)
 
         await self._listener.listen(_on_event)
 

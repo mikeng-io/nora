@@ -230,36 +230,47 @@ class MobilityWrites:
                 PRESENCE_DERIVED_PLACES.c.id.in_(ids),
             )
 
-    async def relink_stays(
-        self, *, subject_id: str, links: dict[int, int | None],
+    async def _relink(
+        self,
+        *,
+        subject_id: str,
+        links: dict[int, int | None],
+        table: sa.Table,
+        identities: sa.Table,
+        link_column: str,
     ) -> None:
-        """Set each stay's `place_id` (keyed by `started_ts`) to EXACTLY the
-        given value, overwriting what is there. It is not fill-NULL-only: an
-        additive write would leave stays linked to rows that had moved away, and
-        a link must follow the place picture the reconcile computed, not
-        whichever writer got there first."""
         if not links:
             return
         build = self._bound()
-        by_place: dict[int | None, list[int]] = {}
-        for started_ts, place_id in links.items():
-            by_place.setdefault(place_id, []).append(started_ts)
+        by_identity: dict[int | None, list[int]] = {}
+        for started_ts, identity in links.items():
+            by_identity.setdefault(identity, []).append(started_ts)
         async with self._engine.begin() as conn:
-            stays = PRESENCE_STAYS.c
-            for place_id, started in by_place.items():
-                target = sa.update(PRESENCE_STAYS).where(
-                    stays.subject_id == subject_id, stays.build_id == build,
-                    stays.state == "live", stays.started_ts.in_(started),
+            columns = table.c
+            for identity, started in by_identity.items():
+                target = sa.update(table).where(
+                    columns.subject_id == subject_id, columns.build_id == build,
+                    columns.state == "live", columns.started_ts.in_(started),
                 )
                 copies = await self._aggregates.span_copies(
-                    conn, PRESENCE_DERIVED_PLACES, place_id,
-                ) if place_id is not None else []
+                    conn, identities, identity,
+                ) if identity is not None else []
                 if not copies:
-                    await conn.execute(target.values(place_id=place_id))
-                for place in copies:
+                    await conn.execute(target.values(**{link_column: identity}))
+                for copy in copies:
                     await conn.execute(target.where(
-                        stays.unit.is_not_distinct_from(place["unit"]),
-                    ).values(place_id=place["id"]))
+                        columns.unit.is_not_distinct_from(copy["unit"]),
+                    ).values(**{link_column: copy["id"]}))
+
+    async def relink_stays(
+        self, *, subject_id: str, links: dict[int, int | None],
+    ) -> None:
+        """Set each stay's `place_id` to exactly the reconciled value."""
+        await self._relink(
+            subject_id=subject_id, links=links,
+            table=PRESENCE_STAYS, identities=PRESENCE_DERIVED_PLACES,
+            link_column="place_id",
+        )
 
     async def replace_occupancy(
         self,
@@ -414,25 +425,8 @@ class MobilityWrites:
     ) -> None:
         """Set each trip's `corridor_id` (keyed by `started_ts`) to exactly
         the given value, the corridor twin of `relink_stays`."""
-        if not links:
-            return
-        build = self._bound()
-        by_corridor: dict[int | None, list[int]] = {}
-        for started_ts, corridor_id in links.items():
-            by_corridor.setdefault(corridor_id, []).append(started_ts)
-        async with self._engine.begin() as conn:
-            trips = PRESENCE_TRIPS.c
-            for corridor_id, started in by_corridor.items():
-                target = sa.update(PRESENCE_TRIPS).where(
-                    trips.subject_id == subject_id, trips.build_id == build,
-                    trips.state == "live", trips.started_ts.in_(started),
-                )
-                copies = await self._aggregates.span_copies(
-                    conn, PRESENCE_CORRIDORS, corridor_id,
-                ) if corridor_id is not None else []
-                if not copies:
-                    await conn.execute(target.values(corridor_id=corridor_id))
-                for corridor in copies:
-                    await conn.execute(target.where(
-                        trips.unit.is_not_distinct_from(corridor["unit"]),
-                    ).values(corridor_id=corridor["id"]))
+        await self._relink(
+            subject_id=subject_id, links=links,
+            table=PRESENCE_TRIPS, identities=PRESENCE_CORRIDORS,
+            link_column="corridor_id",
+        )
