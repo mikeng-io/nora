@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import tomllib
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from zoneinfo import ZoneInfo
 import pytest
 import tomli_w
 import yaml
+from aiohttp import web
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
@@ -19,6 +21,7 @@ from evals.case import Stimulus, World, load_corpus
 from evals.leak_scan import scan_requests
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.recall import render
+from evals.receipt import trial_axes
 from evals.runner_sdk import run_experiment
 from nora.app.wake_poller import WakePoller
 from nora.infra.sql import create_sql_engine
@@ -283,6 +286,91 @@ async def test_a_failed_check_skips_the_judge_and_is_scoped_to_its_own_stimulus(
     assert trial.judgments == () and _judge_calls(model) == 0
 
 
+@pytest.mark.parametrize("configured_origin", [False, True])
+async def test_an_unavailable_reply_preview_leaves_the_delivered_reply_valid(
+    clean_pg_url, pg_template, tmp_path, configured_origin,
+):
+    url = "https://preview.example.test/private-page?key=generated"
+    overrides = {"preview.enabled": True}
+    if configured_origin:
+        overrides["tool_origins.giphy_url"] = "https://preview.example.test"
+    model = GeneratedModel(reply=f"Generated source: {url}")
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path,
+                             overrides=overrides).run(case(
+            (say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),)))
+        events = read_events(evidence.path)
+    assert trial.verdict == PASS, trial.error or trial.checks
+    assert trial_axes(trial) == (PASS, PASS)
+    assert trial.checks[0].verdict == PASS
+    unavailable, = [row for row in events if row["kind"] == "world.unavailable"]
+    assert unavailable["host"] == "preview.example.test"
+    assert unavailable["component"] == "link_preview"
+    assert any(item.text == "world.unavailable" for item in trial.projections[0].happened)
+
+
+@pytest.mark.parametrize("after_reply", [False, True])
+async def test_only_the_post_delivery_gif_lookup_leaves_reply_valid(
+    clean_pg_url, pg_template, tmp_path, monkeypatch, after_reply,
+):
+    from nora.testing.causal_protocol import completion, texts
+
+    class ReactionModel(GeneratedModel):
+        async def _text(self, request, body):
+            if any("<nora_reply" in message for message in texts(body["messages"])):
+                response = completion(
+                    body["model"], '{"mode":"with","query":"generated wave"}',
+                    stream=bool(body.get("stream")),
+                )["response"]
+                if "chunks" in response:
+                    return await self._stream(request, response)
+                return web.json_response(response["json"])
+            return await super()._text(request, body)
+
+    monkeypatch.setenv("GIPHY_API_KEY", "generated-token")
+    link = "https://example.test"
+    model = ReactionModel(reply=f"Generated source {link}." if after_reply else link)
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path,
+                             overrides={"reaction.enabled": True}).run(case(
+            (say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),)))
+        events = read_events(evidence.path)
+    assert trial.verdict == (PASS if after_reply else UNKNOWN), trial.error or trial.checks
+    assert trial.checks[0].verdict == PASS
+    unavailable, = [row for row in events if row["kind"] == "world.unavailable"]
+    assert unavailable["host"] == "api.giphy.com"
+
+
+async def test_projection_keeps_the_large_memory_search_result_seen_by_the_model(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    from evals.projection import evidence_text
+    from nora.memory.adapters.tools.search import GraphReadTools
+
+    rows = "\n".join(
+        f"graph:generated-{index} " + "Generated archive note with a referenced source. " * 100
+        for index in range(40)
+    )
+
+    async def read(*args, **kwargs):
+        return {"status": "ok", "rows": rows}
+
+    monkeypatch.setattr(GraphReadTools, "read", read)
+    model = GeneratedModel(first_tool=("memory_search", {"query": "generated archive"}))
+    with evidence_run(tmp_path):
+        trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
+            (say("ask"),),
+            (check("ask", "tools", all=["memory_search", "send_reply"]), judged("ask"))))
+    assert trial.verdict == PASS, trial.error or trial.checks
+    assert trial.judgments[0].verdict == "met"
+    received = [msg["content"] for body in model.requests for msg in body["messages"]
+                if msg["role"] == "tool"]
+    assert any(json.loads(body).get("rows") == rows for body in received)
+    projection = trial.projections[0]
+    assert any(rows.splitlines()[-1] in evidence_text(item, projection)
+               for item in projection.shown)
+
+
 async def test_an_unavailable_world_response_is_unknown_end_to_end(
     clean_pg_url, pg_template, tmp_path,
 ):
@@ -355,11 +443,17 @@ async def test_a_wait_that_never_settles_is_an_error(
 async def test_a_projection_over_the_evidence_budget_is_an_error(
     clean_pg_url, pg_template, tmp_path,
 ):
-    with evidence_run(tmp_path):
+    with evidence_run(tmp_path) as evidence:
         trial = await runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path).run(case(
             (say("ask", text="x" * 300_000),), (check("ask", "outcome", **{"is": "delivered"}),)))
     assert trial.verdict == ERROR
     assert trial.error == "EvidenceError: projection exceeds the evidence budget"
+    refused, = [row for row in read_events(evidence.path)
+                if row["kind"] == "projection.budget_exceeded"]
+    assert refused["sections"]["stimulus"]["items"] == 1
+    assert refused["bytes"] > refused["limit_bytes"]
+    assert all(type(count) is int for section in refused["sections"].values()
+               for count in section.values())
 
 
 async def test_preflight_requires_tools_admitted_by_the_engagement_surface(
@@ -447,8 +541,9 @@ async def test_each_declared_world_serves_its_case_and_is_required(
     assert served.verdict == PASS, served
     assert {hit["binding"] for hit in row.world.http.request_log} == set(row.world.bindings)
     assert row.world.http.request_log
-    assert denied.verdict == ERROR
-    assert denied.error is not None and "external_dependency_not_isolated" in denied.error
+    assert denied.verdict == UNKNOWN, denied.error
+    assert denied.checks[0].verdict == PASS
+    assert any(item.text == "world.unavailable" for item in denied.projections[0].happened)
 
 
 async def test_stubbed_model_receives_no_future_timestamps_from_a_later_template(

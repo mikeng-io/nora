@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from evals.projection import projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
@@ -184,7 +185,7 @@ class CanonicalJudge:
         api_key: str,
         model: str,
         served_model: str | None = None,
-        max_input_bytes: int = 256 * 1024,
+        max_input_bytes: int | None = None,
         client: httpx.AsyncClient | None = None,
         timeout: float = 60.0,
     ) -> None:
@@ -216,7 +217,9 @@ class CanonicalJudge:
     async def judge(self, expectation: str, projection: Projection) -> JudgeResult:
         body, rendered = self.request_body(expectation, projection)
         encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        if len(encoded) > self.max_input_bytes:
+        limit = (projection_budget(projection) if self.max_input_bytes is None
+                 else self.max_input_bytes)
+        if len(encoded) > limit:
             return JudgeResult.failure("input_bytes_over_budget")
         request = self._client.build_request(
             "POST", f"{self.base_url}/chat/completions", content=encoded,

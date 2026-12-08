@@ -2,7 +2,7 @@
   {
     "name": "the bridge ignores declared action outcomes",
     "file": "nora/subject/bridge_stubs.py",
-    "old": "            if action[\"op\"] in outcomes:\n                return ActionReply(outcomes[action[\"op\"]])\n",
+    "old": "        if outcome := outcomes.get(platform, {}).get(action[\"op\"]):\n            return ActionReply(outcome)\n",
     "new": "",
     "target": "tests/integration/subject/test_bridge_stub_actions.py::test_declared_reaction_uncertain_reaches_the_tool tests/integration/subject/test_bridge_stub_actions.py::test_declared_send_rejected"
   },
@@ -16,8 +16,8 @@
   {
     "name": "the declared outcome takes precedence over a down transport",
     "file": "nora/subject/bridge_stubs.py",
-    "old": "if self.transports.get(\"signal\", \"up\") != \"up\":\n                return ActionReply(\"rejected\", kind=\"transport\", message=\"Signal is not up\")",
-    "new": "if self.transports.get(\"signal\", \"up\") != \"up\" and action[\"op\"] not in outcomes:\n                return ActionReply(\"rejected\", kind=\"transport\", message=\"Signal is not up\")",
+    "old": "if self.transports.get(platform, \"up\") != \"up\":\n            return ActionReply(\"rejected\", kind=\"transport\", message=\"Bridge transport is not up\")",
+    "new": "if (self.transports.get(platform, \"up\") != \"up\"\n                and action[\"op\"] not in outcomes.get(platform, {})):\n            return ActionReply(\"rejected\", kind=\"transport\", message=\"Bridge transport is not up\")",
     "target": "tests/integration/subject/test_bridge_stub_actions.py::test_transport_rejection_precedes_a_declared_outcome"
   },
   {

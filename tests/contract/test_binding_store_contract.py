@@ -789,8 +789,7 @@ async def test_observation_marks_are_isolated_by_service_collection_scope(
 
 
 async def test_recording_an_observation_replaces_the_mark_whole(store: _Store):
-    """The port is an upsert — admission ordering lives at the boundary,
-    so the newest write wins whole: instant, operation AND effect."""
+    """An upsert replaces the instant, operation and effect together."""
     await store.record_observation(_observation(1_000, effect="first"))
     await store.record_observation(_observation(
         2_000, operation_id="generated-op-2", effect="second"))

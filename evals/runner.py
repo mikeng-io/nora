@@ -459,11 +459,9 @@ class Runner:
         gateway = self.model_gateway
         if self.embedder is not None:
             self.embedder.verify(cfg.memory.index)
-        if spec.room[0] == "signal":
-            bridge.wire_signal_roster(
-                spec.room[1], RecordedRoster(platform="signal", database_url=spec.database_url,
-                                            now=cut),
-            )
+        if spec.room[0] in {"signal", "discord"}:
+            bridge.wire_roster(spec.room[1], RecordedRoster(
+                platform=spec.room[0], database_url=spec.database_url, now=cut))
         apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
         computer = None
         if "computer" in case.requires and self.computer_scope is not None:
@@ -483,8 +481,7 @@ class Runner:
             seed_cursor = await _write_seed(case, subject, cut)
             await self._index_restored(subject)
             driver = JourneyDriver(subject)
-            bridge.wire_actions(
-                driver.runtime, driver.semantic_now_ms, case.world.actions.get("signal", {}))
+            bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)
             base_url, api_key, model = (
                 subject.cfg.endpoint("eval_judge", self.judge_model) if gateway else (

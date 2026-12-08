@@ -79,8 +79,8 @@
   {
     "name": "the projection loses a world event outside the subject span tree",
     "file": "evals/projection.py",
-    "old": "boundaries = tuple(_boundary_item(row, sources) for row in window",
-    "new": "boundaries = tuple(_boundary_item(row, sources) for row in events",
+    "old": "boundaries = tuple(_boundary_item(row, sources, delivery_only=row[\"event_id\"] in delivery_only)\n                       for row in window",
+    "new": "boundaries = tuple(_boundary_item(row, sources, delivery_only=row[\"event_id\"] in delivery_only)\n                       for row in events",
     "target": "tests/integration/subject/test_eval_projection.py::test_trial_parts_trace_and_citations_are_bound_to_their_sources"
   },
   {
@@ -142,7 +142,7 @@
   {
     "name": "oversized unique evidence is accepted",
     "file": "evals/projection.py",
-    "old": "if projection_size(projection) > MAX_PROJECTION_BYTES:",
+    "old": "if size > limit:",
     "new": "if False:",
     "target": "tests/integration/subject/test_eval_projection.py::test_unique_over_budget_evidence_is_rejected"
   },
@@ -240,8 +240,8 @@
   {
     "name": "unavailable loses to an independent failure",
     "file": "evals/rollup.py",
-    "old": "if any(item.citation.startswith(\"bnd:\")",
-    "new": "if False and any(item.citation.startswith(\"bnd:\")",
+    "old": "if any(unresolved_world_response(item)",
+    "new": "if False and any(unresolved_world_response(item)",
     "target": "tests/unit/test_eval_projection_checks.py::test_roll_up_truth_table"
   },
   {

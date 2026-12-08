@@ -224,8 +224,7 @@ class WorldPlayback:
             if environment is None:
                 raise RuntimeError("world playback unbound")
             if row is None:
-                environment.unrecorded_response(
-                    service=service, method=request.method, path=request.raw_path)
+                environment.unrecorded_response(service, request)
                 return web.Response(status=500, text="external response not recorded")
             if "unavailable" in row:
                 environment.unavailable_response(

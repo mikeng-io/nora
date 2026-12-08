@@ -42,9 +42,9 @@
     "target": "tests/integration/test_eval_sandbox_index_reuse.py::test_a_build_refused_under_its_floor_is_not_kept"
   },
   {
-    "name": "a service mismatch retains the actual route and expected recording position",
+    "name": "a service mismatch retains its host, component and recording position",
     "file": "nora/subject/environment.py",
-    "old": "                      \"service\": service, \"position\": position, \"method\": method, \"path\": path,\n",
+    "old": "            \"component\": service, \"host\": request.url.host or \"unknown\",\n",
     "new": "",
     "target": "tests/integration/subject/test_recorded_services.py::test_unmatched_does_not_consume"
   },

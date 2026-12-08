@@ -153,6 +153,7 @@ async def test_declared_media_fetch_url_is_served_through_production(
     assert _fetches(trial) == [{
         "url": "https://storage.example.test/generated.png?variant=",
         "method": "GET", "declaration": "declared", "attempt": "1",
+        "host": "storage.example.test", "component": "media_fetch",
     }]
 
 

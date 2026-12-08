@@ -46,6 +46,7 @@ from nora.subject.url_world import (
     UrlWorld,
     aiohttp_response,
     endpoint_field,
+    http_component,
     http_origin,
     http_url,
     is_ip_literal,
@@ -185,7 +186,8 @@ class IsolatedServices:
 
     def _denial_diagnostics(self) -> tuple[str, ...]:
         return tuple(
-            f"{row['operation']}:{row.get('detail') or 'undetailed'}" for row in self.denied
+            "{operation}:{component}@{host}".format(**row) if "host" in row
+            else f"{row['operation']}:{row.get('detail') or 'undetailed'}" for row in self.denied
         )
 
     def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
@@ -193,13 +195,14 @@ class IsolatedServices:
         if evidence := current():
             evidence.record("external_service_mismatch", **diagnostic)
 
-    def unrecorded_response(self, *, service: str, method: str, path: str,
-                            position: str = "unmatched", expected_method: str = "unmatched",
-                            expected_path: str = "unmatched") -> None:
-        diagnostic = {"operation": "unrecorded_response", "cause": "external_response_not_recorded",
-                      "service": service, "position": position, "method": method, "path": path,
-                      "expected_method": expected_method, "expected_path": expected_path}
-        self._record_mismatch(diagnostic)
+    def unrecorded_response(self, service: str, request: web.Request, *,
+                            position: str = "unmatched", expected_method: str = "unmatched"
+                            ) -> None:
+        self._record_mismatch({
+            "operation": "unrecorded_response", "cause": "external_response_not_recorded",
+            "component": service, "host": request.url.host or "unknown",
+            "method": request.method, "position": position, "expected_method": expected_method,
+        })
 
     def unavailable_response(self, *, service: str, method: str, path: str,
                              reason: str) -> None:
@@ -232,8 +235,6 @@ class IsolatedServices:
         from nora.subject.obtain import _DOCKER_HOST, _model_config_from_host, _with
 
         self.check()
-        if self._url_world is not None:
-            self._url_world.bind_config(cfg)
         if self._egress is not None:
             # The gateway was resolved before the guard installed.
             cfg = _model_config_from_host(
@@ -307,20 +308,10 @@ class IsolatedServices:
                 parts.port or (443 if parts.scheme == "https" else 80)) == (
             egress.scheme, egress.host, egress.port)
 
-    def _deny_dispatch(self, cause: str, request: Any) -> None:
-        """Record the refusal cause without copying request credentials or content."""
-        self.denied.append({"operation": "http", "cause": cause,
-                                "detail": _destination_category(request.url.host)})
-        if cause != "external_dependency_not_isolated":
-            from nora.subject.eval_evidence import current
-            if evidence := current():
-                evidence.record(
-                    "external_service_mismatch", service="model_gateway",
-                    position="boundary", method=request.method,
-                    path=str(request.url.path),
-                    expected_method="POST",
-                    expected_path=self._egress.route if self._egress else "",
-                    cause=cause)
+    def _deny_dispatch(self, cause: str, method: str, host: str | None, client: str) -> Never:
+        self._record_mismatch({"operation": "http", "cause": cause, "method": method,
+                               "host": host or "unknown",
+                               "component": http_component(client)})
         raise PermissionError(errno.EACCES, "evaluation dependency is not isolated")
 
     async def _model_refusal_async(self, client: Any, request: Any) -> str | None:
@@ -428,8 +419,7 @@ class IsolatedServices:
         @web.middleware
         async def coverage(request: web.Request, handler: Any) -> web.StreamResponse:
             if request.match_info.http_exception is not None:
-                self.unrecorded_response(service=service, method=request.method,
-                                         path=request.raw_path)
+                self.unrecorded_response(service, request)
             return await handler(request)
 
         return coverage
@@ -630,11 +620,10 @@ class IsolatedServices:
 
         self._patches.enter_context(patch.object(aiohttp.ClientSession, "_request", request))
 
-    def _url_response(self, method: str, url: URL) -> ReplayResponse:
-        world = self._url_world
-        if world is None or world.config_owns(url) or self._declared_endpoint(str(url)):
-            self._refuse("http", detail=_destination_category(url.host))
-        return world.fetch(method, url)
+    def _url_response(self, method: str, url: URL, client: str) -> ReplayResponse:
+        if self._url_world is None or self._declared_endpoint(str(url)):
+            self._deny_dispatch("external_dependency_not_isolated", method, url.host, client)
+        return self._url_world.fetch(method, url, component=http_component(client))
 
     def _guard_aiohttp(self) -> None:
         original = aiohttp.ClientSession._request
@@ -669,7 +658,7 @@ class IsolatedServices:
                       or prepared.headers.get("Upgrade", "").lower() == "websocket"):
                     self._refuse("websocket", detail=_destination_category(target.host))
                 else:
-                    replay = self._url_response(prepared.method, http_url(str(target)))
+                    replay = self._url_response(prepared.method, http_url(str(target)), "aiohttp")
                     response = aiohttp_response(prepared, replay, client)
                 if response.status in {301, 302, 303, 307, 308}:
                     explicit_url = URL(response.headers.get("Location")
@@ -700,7 +689,8 @@ class IsolatedServices:
                     return await _original(client, request)
                 if (self._url_world is not None and not self._declared_endpoint(str(request.url))
                         and not request.extensions.get(_ADMITTED_DISPATCH)):
-                    response = self._url_response(request.method, http_url(str(request.url)))
+                    response = self._url_response(
+                        request.method, http_url(str(request.url)), _module.__name__)
                     return _module.Response(response.status, headers=response.headers,
                                             content=response.body_bytes, request=request)
                 cause = await self._model_refusal_async(client, request)
@@ -711,7 +701,7 @@ class IsolatedServices:
                         return await _original(client, request)
                     finally:
                         _admitted_egress.reset(token)
-                self._deny_dispatch(cause, request)
+                self._deny_dispatch(cause, request.method, request.url.host, _module.__name__)
 
             def request_sync(client: Any, request: Any,
                              _original: Any = original_sync, _module: Any = module) -> Any:
@@ -721,7 +711,8 @@ class IsolatedServices:
                     return _original(client, request)
                 if (self._url_world is not None and not self._declared_endpoint(str(request.url))
                         and not request.extensions.get(_ADMITTED_DISPATCH)):
-                    response = self._url_response(request.method, http_url(str(request.url)))
+                    response = self._url_response(
+                        request.method, http_url(str(request.url)), _module.__name__)
                     return _module.Response(response.status, headers=response.headers,
                                             content=response.body_bytes, request=request)
                 cause = self._model_refusal(client, request)
@@ -732,7 +723,7 @@ class IsolatedServices:
                         return _original(client, request)
                     finally:
                         _admitted_egress.reset(token)
-                self._deny_dispatch(cause, request)
+                self._deny_dispatch(cause, request.method, request.url.host, _module.__name__)
 
             self._patches.enter_context(patch.object(
                 module.AsyncClient, "_send_single_request", request_async))

@@ -59,15 +59,15 @@ def _credentials(monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
 
 
-def _load(tmp_path, row):
+def _load(tmp_path, row, *, identity=IDENTITY):
     manifest = tmp_path / "journey.yaml"
     manifest.write_text(yaml.safe_dump({
         "schema_version": 1, "corpus": "generated", "cases": [row],
         "defaults": {"k": 1, "bind": "pass@k"},
     }))
-    identity = tmp_path / "identity.toml"
-    identity.write_text(IDENTITY)
-    return manifest, load_corpus(manifest, trigger="Nora", identity_path=identity).cases[0]
+    identity_path = tmp_path / "identity.toml"
+    identity_path.write_text(identity)
+    return manifest, load_corpus(manifest, trigger="Nora", identity_path=identity_path).cases[0]
 
 
 async def _source_message(source_url, *, room=ROOM[1], stamp=_REPLAY_AT):
@@ -415,8 +415,11 @@ def _proactive_runner(source, template, model, tmp_path):
     return run
 
 
+@pytest.mark.parametrize("platform,with_url", [
+    ("signal", False), ("signal", True), ("discord", True),
+])
 async def test_commitment_comes_due_and_the_proactive_pass_settles(
-    clean_pg_url, pg_template, tmp_path,
+    clean_pg_url, pg_template, tmp_path, platform, with_url,
 ):
     row = _reminder_case()
     row["stimuli"] += [
@@ -428,9 +431,30 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
     row["expect"] = [{"at": "closed", "check": "graph", "intention": {
         "ref": "reminder", "state": "ended", "ending": "achieved", "witness": "delivery_outcome",
     }}]
-    _, case = _load(tmp_path, row)
-    model = _CognitionModel()
+    row["anchor"]["platform"] = platform
+    room = ROOM[1] if platform == "signal" else "1234567890100/1234567890200"
+    row["anchor"]["conversation_id"] = room
+    identities = IDENTITY + '[[persons.miles_novak.discord]]\nuser_id = "1234567890300"\n'
+    _, case = _load(tmp_path, row, identity=identities)
+
+    class WithPreview(_CognitionModel):
+        async def _proactive(self, request, body):
+            return await self._tool_call(request, body, "send_reply", {
+                "text": f"{_DELIVERY} https://preview.example.test/due?key=generated",
+            })
+
+    model = WithPreview() if with_url else _CognitionModel()
     run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path)
+    if with_url:
+        run.spec = replace(
+            run.spec,
+            policy=run.spec.policy.replace('platform = "signal"', f'platform = "{platform}"')
+            .replace(ROOM[1], room),
+            identity=identities,
+            overrides={**run.spec.overrides, "preview.enabled": True,
+                       f"platforms.{platform}.enabled": True,
+                       f"platforms.{platform}.mode": "bridge"},
+        )
     with evidence_run(tmp_path) as evidence:
         trial = await run.run(case)
     assert trial.verdict == PASS, (trial.error, trial.checks)
@@ -438,6 +462,8 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
     assert request["captures"]["reminder"] == model.reminder
     assert due["advanced_to"] == _DUE.isoformat()
     events = read_events(evidence.path)
+    preview = [event for event in events if event["kind"] == "world.unavailable"]
+    assert bool(preview) == with_url
     advanced, = [event for event in events if event["kind"] == "stimulus.advanced"]
     assert (advanced["stimulus_id"], advanced["rule"]) == ("delivery", "intention_due_tick")
     assert datetime.fromtimestamp(advanced["at_ms"] / 1000, UTC) >= _DUE + timedelta(seconds=30)

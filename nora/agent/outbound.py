@@ -113,6 +113,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from nora.obs.tracing import span
+
 from ..domain.models import PersonRef
 from ..domain.ports import (
     LinkPreview,
@@ -504,7 +506,8 @@ class OutboundComposer:
         if url is None:
             return None
         try:
-            preview = await self._preview_source.preview_for(url=url)
+            with span("link_preview"):
+                preview = await self._preview_source.preview_for(url=url)
         except Exception:                       # a card is decoration
             log.exception("preview source raised; sending without a card")
             self._metrics.inc("nora_link_previews_total", outcome="unavailable")

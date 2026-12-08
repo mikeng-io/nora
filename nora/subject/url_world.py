@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import ipaddress
 import json
-from collections.abc import Iterator, Mapping
+import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
+from types import FrameType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -15,13 +17,15 @@ import aiohttp
 from aiohttp.client_proto import ResponseHandler
 from aiohttp.http_writer import StreamWriter
 from multidict import CIMultiDict, CIMultiDictProxy
-from pydantic import BaseModel
+from opentelemetry import trace
 from yarl import URL
 
 from nora.subject.eval_evidence import current
 
 WORLD_FETCH = "world.fetch"
 WORLD_UNAVAILABLE = "world.unavailable"
+LINK_PREVIEW = "link_preview"
+REPLY_REACTION = "post_reply_reaction"
 # Public to the production address classifier. The isolation guard refuses it.
 SYNTHETIC_ADDRESS = "192.0.0.9"
 
@@ -44,22 +48,22 @@ def endpoint_field(name: str) -> bool:
         "public_")
 
 
-def config_endpoints(node: Any) -> Iterator[URL]:
-    """Yield configured HTTP endpoints using the same field rule as binding."""
-    if isinstance(node, BaseModel):
-        for name in type(node).model_fields:
-            value = getattr(node, name)
-            if isinstance(value, str) and endpoint_field(name):
-                if value.startswith(("http://", "https://")):
-                    yield http_url(value)
-            else:
-                yield from config_endpoints(value)
-    elif isinstance(node, Mapping):
-        for value in node.values():
-            yield from config_endpoints(value)
-    elif isinstance(node, (tuple, list)):
-        for value in node:
-            yield from config_endpoints(value)
+def http_component(default: str) -> str:
+    """Name the calling tool or adapter without inspecting request data or frame locals."""
+    span = trace.get_current_span()
+    name = getattr(span, "name", "")
+    if name in {LINK_PREVIEW, REPLY_REACTION}:
+        return str(name)
+    attributes = getattr(span, "attributes", None) or {}
+    if tool := attributes.get("gen_ai.tool.name"):
+        return str(tool)
+    frame: FrameType | None = sys._getframe(1)
+    while frame is not None:
+        module = frame.f_globals.get("__name__", "")
+        if module.startswith("nora.") and not module.startswith("nora.subject."):
+            return module
+        frame = frame.f_back
+    return default
 
 
 def is_ip_literal(host: str | bytes) -> bool:
@@ -116,33 +120,26 @@ class UrlWorld:
         self.owns_urls = rows is not None
         self._rows = {http_url(url): row for url, row in (rows or {}).items()}
         self._attempts: dict[str, URL] = {}
-        self._config: tuple[URL, ...] = ()
-
-    def bind_config(self, cfg: BaseModel) -> None:
-        self._config = tuple(config_endpoints(cfg))
-
-    def config_owns(self, url: URL) -> bool:
-        return any(url.origin() == endpoint.origin() and (
-            url.path == endpoint.path or url.path.startswith(endpoint.path.rstrip("/") + "/")
-        ) for endpoint in self._config)
 
     def attempted(self, attempt: str) -> URL | None:
         return self._attempts.get(attempt)
 
-    def fetch(self, method: str, url: URL) -> ReplayResponse:
+    def fetch(self, method: str, url: URL, *, component: str = "url_world") -> ReplayResponse:
         row = self._rows.get(url)
         safe = url.with_user(None).with_query([(key, "") for key in url.query])
         attempt = str(len(self._attempts) + 1)
         self._attempts[attempt] = url
         if evidence := current():
             evidence.record(WORLD_FETCH, url=str(safe), method=method, attempt=attempt,
+                            host=url.host, component=component,
                             declaration="declared" if row is not None else "undeclared")
         if row is not None and "unavailable" not in row:
             return _response(row, url)
         reason = row["unavailable"] if row is not None else "URL response not declared"
         if evidence:
             evidence.record(WORLD_UNAVAILABLE, service="url_world", method=method,
-                            path=str(safe), reason=reason, fetch_attempt=attempt)
+                            path=str(safe), reason=reason, fetch_attempt=attempt,
+                            host=url.host, component=component)
         return ReplayResponse(503, {}, b"external response unavailable")
 
 

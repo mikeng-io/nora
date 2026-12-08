@@ -163,7 +163,7 @@
   {
     "name": "signal serves no action route",
     "file": "nora/subject/bridge_stubs.py",
-    "old": "app.router.add_post(\"/v1/actions\", self._signal_action)",
+    "old": "app.router.add_post(\"/v1/actions\", partial(self._action, platform))",
     "new": "pass",
     "target": "tests/integration/subject/test_bridge_stubs.py::test_a_malformed_action_is_an_undeclared_call_and_a_missing_ledger_is_unwired"
   },

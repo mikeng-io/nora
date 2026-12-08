@@ -176,7 +176,7 @@ async def test_any_other_discord_read_is_an_undeclared_world_call(clean_pg_url):
     with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
         async with env, aiohttp.ClientSession() as session, session.post(
                 env.urls["platforms.discord.base_url"] + "/v1/reads",
-                json={"op": "members", "params": {"guild_id": "100"}}) as response:
+                json={"op": "unknown", "params": {"guild_id": "100"}}) as response:
             assert response.status == 400
 
 

@@ -15,9 +15,8 @@ from evals.approvals import _checkout_local
 from evals.case import Case
 from evals.outcome import ERROR, PASS, UNKNOWN
 from evals.plan import Plan, canonical_bytes, case_version
-from evals.projection import WORLD_UNAVAILABLE
 from evals.receipt_integrity import receipt_content_id
-from evals.rollup import execution_error
+from evals.rollup import execution_error, unresolved_world_response
 
 if TYPE_CHECKING:
     from evals.runner import Trial
@@ -106,7 +105,7 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
         execution, validity = ERROR, UNKNOWN
     elif trial.verdict == ERROR:
         validity = ERROR
-    elif any(item.citation.startswith("bnd:") and item.text == WORLD_UNAVAILABLE
+    elif any(unresolved_world_response(item)
              for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
     return execution, ERROR if trial.subject_identity_error is not None else validity

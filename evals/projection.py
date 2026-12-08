@@ -18,10 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from evals.projection_schema import PARTS, EvidenceItem, Projection
 from nora.subject.effects import EffectBoundary, EffectScope, frozen_reads, read_effects
-from nora.subject.eval_evidence import EvidenceError, RunEvidence
-from nora.subject.url_world import WORLD_FETCH, WORLD_UNAVAILABLE
+from nora.subject.eval_evidence import EvidenceError, RunEvidence, current
+from nora.subject.url_world import LINK_PREVIEW, REPLY_REACTION, WORLD_FETCH, WORLD_UNAVAILABLE
 
 MAX_PROJECTION_BYTES = 256 * 1024
+# The graph result can appear in the tool choice, the next model request and
+# the escaped debrief request. Preserve those distinct views for judging.
+_GRAPH_RESULT_COPIES = 3
+_MAX_GRAPH_RESULT_BYTES = 256 * 1024
+_GRAPH_READ_TOOLS = {"memory_read", "memory_search"}
+_REPLY_DELIVERED = "nora.reply.delivered"
 #: A span the subject started was not finished when the window was read.
 UNSETTLED_SPANS = "subject spans are unsettled"
 SEED_WRITTEN = "seeded"
@@ -176,6 +182,12 @@ def _span_items(
         fields = [("type", "tool" if tool else "model" if model else "call_lifecycle")]
         if tool:
             fields.append(("tool", tool))
+        if tool in _GRAPH_READ_TOOLS:
+            result_bytes = sum(len(event["attributes"]["message"].encode()) for event in events
+                               if event["name"] == "gen_ai.choice"
+                               and isinstance(event["attributes"].get("message"), str))
+            if result_bytes:
+                fields.append(("graph_result_bytes", str(result_bytes)))
         if _span_errored(span["status"], lifecycle, is_tool=bool(tool)):
             fields.append(("status", "error"))
         started, ended = span["start_time"], span["end_time"]
@@ -227,12 +239,46 @@ def _shown_items(span: dict[str, Any], sources: dict[str, Source]) -> list[Evide
     return items
 
 
-def _boundary_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceItem:
+def _delivery_only_fetches(
+    window: list[dict[str, Any]], spans: list[dict[str, Any]],
+) -> set[str]:
+    delivered = {
+        span["span_id"]: event["timestamp"] for span in spans for event in span["events"]
+        if event["name"] == _REPLY_DELIVERED
+    }
+    by_id = {span["span_id"]: span for span in spans}
+    last_model_end: dict[str, int] = {}
+    delivered_at: dict[str, int] = {}
+    for span in spans:
+        trace_id = span["trace_id"]
+        if span["attributes"].get("gen_ai.operation.name") == "chat":
+            last_model_end[trace_id] = max(last_model_end.get(trace_id, 0), span["end_time"])
+        if (stamp := delivered.get(span["span_id"])) is not None:
+            delivered_at[trace_id] = min(delivered_at.get(trace_id, stamp), stamp)
+    delivery_only = set()
+    for row in window:
+        if row["kind"] != WORLD_UNAVAILABLE or row.get("service") != "url_world":
+            continue
+        trace_id = row.get("trace_id", "")
+        owner = by_id.get(row.get("span_id"), {}).get("parent_span_id")
+        # A preview precedes the wire send but contributes only to the card.
+        # The optional reaction runs after a confirmed send. Its failure is
+        # consumed by the picker, outside the subject's tool-result payload.
+        if ((row.get("component") in {LINK_PREVIEW, REPLY_REACTION} and owner in delivered)
+                or (trace_id in delivered_at
+                and row["time_ns"] > max(delivered_at[trace_id], last_model_end.get(trace_id, 0)))):
+            delivery_only.add(row["event_id"])
+    return delivery_only
+
+
+def _boundary_item(
+    row: dict[str, Any], sources: dict[str, Source], *, delivery_only: bool = False,
+) -> EvidenceItem:
     citation = f"bnd:{row['event_id']}"
     sources[citation] = row
     kind = row["kind"]
-    keys = ("url", "method", "declaration", "attempt") if kind == WORLD_FETCH else (
-        "service", "method", "path", "reason")
+    keys: tuple[str, ...] = (("url", "method", "declaration", "attempt") if kind == WORLD_FETCH
+                             else ("service", "method", "path", "reason"))
     if kind == WORLD_UNAVAILABLE and "fetch_attempt" in row:
         keys += ("fetch_attempt",)
     fields = []
@@ -240,6 +286,9 @@ def _boundary_item(row: dict[str, Any], sources: dict[str, Source]) -> EvidenceI
         if not isinstance(row.get(key), str) or not row[key]:
             raise EvidenceError("invalid world boundary evidence")
         fields.append((key, row[key]))
+    fields.extend((key, row[key]) for key in ("host", "component") if row.get(key))
+    if delivery_only:
+        fields.append(("delivery_only", "true"))
     return EvidenceItem(citation, kind, tuple(fields))
 
 
@@ -331,9 +380,12 @@ def _part_items(projection: Projection, part: str) -> tuple[EvidenceItem, ...]:
     return value or ()
 
 
+def _projection_parts(projection: Projection) -> dict[str, list[dict[str, Any]]]:
+    return {part: [asdict(item) for item in _part_items(projection, part)] for part in PARTS}
+
+
 def projection_size(projection: Projection) -> int:
-    parts = {part: [asdict(item) for item in _part_items(projection, part)] for part in PARTS}
-    return len(_payload(parts).encode())
+    return len(_payload(_projection_parts(projection)).encode())
 
 
 def _json_values(text: str, start: int, closing: str) -> Iterator[tuple[str, int, int, Any]]:
@@ -434,10 +486,26 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     return Projection(**parts)
 
 
+def projection_budget(projection: Projection) -> int:
+    """Bound both stored and rendered evidence by the measured graph-result footprint."""
+    result_bytes = sum(int(dict(item.fields).get("graph_result_bytes", 0))
+                       for item in projection.did)
+    return MAX_PROJECTION_BYTES + _GRAPH_RESULT_COPIES * min(
+        result_bytes, _MAX_GRAPH_RESULT_BYTES)
+
+
 def fit_projection(projection: Projection, sources: dict[str, Source]) -> Projection:
     """Factor repeated components and enforce the canonical evidence limit."""
+    limit = projection_budget(projection)
     projection = _factor(projection, sources)
-    if projection_size(projection) > MAX_PROJECTION_BYTES:
+    parts = _projection_parts(projection)
+    size = len(_payload(parts).encode())
+    if size > limit:
+        if evidence := current():
+            evidence.record("projection.budget_exceeded", bytes=size, limit_bytes=limit, sections={
+                part: {"bytes": len(_payload(items).encode()), "items": len(items)}
+                for part, items in parts.items()
+            })
         raise EvidenceError("projection exceeds the evidence budget")
     return projection
 
@@ -486,7 +554,9 @@ async def project(
     inputs, outcomes, final = _stimuli(events, sources)
     shown, did = _span_items(spans, sources, _projection_clock(window))
     # The trial cursor also owns boundary events from outside the subject span tree.
-    boundaries = tuple(_boundary_item(row, sources) for row in window
+    delivery_only = _delivery_only_fetches(window, spans)
+    boundaries = tuple(_boundary_item(row, sources, delivery_only=row["event_id"] in delivery_only)
+                       for row in window
                        if row["kind"] in {WORLD_FETCH, WORLD_UNAVAILABLE})
     async with frozen_reads(engine) as reads:
         effects = await read_effects(

@@ -44,7 +44,7 @@
   {
     "name": "direct service fixtures share canonical missing-route capture",
     "file": "nora/subject/environment.py",
-    "old": "                self.unrecorded_response(service=service, method=request.method,\n                                         path=request.raw_path)\n",
+    "old": "                self.unrecorded_response(service, request)\n",
     "new": "                pass\n",
     "target": "tests/integration/test_the_subject_is_the_deployed_graph.py::test_real_bridge_identity_bound_sends_and_refusals_stay_in_owned_service"
   }

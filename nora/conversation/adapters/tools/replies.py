@@ -4,6 +4,7 @@ import json
 import logging
 
 from nora.agent.egress import scan_outside
+from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
 from nora.agent.toolkit.results import HELD, _record, _send_status
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
@@ -11,6 +12,7 @@ from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
     OutboundQuote,
 )
+from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
 
@@ -220,11 +222,14 @@ def _make_send_reply(deps):
                 quote=_resolve_quote(reply_to),
             )
         status = _send_status(deliverer, sent=sent, held_before=held_before)
+        if sent:
+            add_eval_event("nora.reply.delivered", {})
         if not short and sent and status != HELD:
             # A longer reply is already in the room; the GIF, if any, follows
             # it. Never after a hold: a held reply is not in front of anybody,
             # so a GIF reacting to it would be a reaction to nothing.
-            reaction, gif = await _react(clean)
+            with span("post_reply_reaction"):
+                reaction, gif = await _react(clean)
             if reaction is not None and gif is not None:
                 await deliverer.deliver(
                     "",

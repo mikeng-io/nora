@@ -14,6 +14,11 @@ def execution_error(item: EvidenceItem) -> bool:
     return fields.get("type") in {"model", "call_lifecycle"} and fields.get("status") == "error"
 
 
+def unresolved_world_response(item: EvidenceItem) -> bool:
+    return (item.citation.startswith("bnd:") and item.text == WORLD_UNAVAILABLE
+            and dict(item.fields).get("delivery_only") != "true")
+
+
 def roll_up(
     projection: Projection | None,
     checks: Iterable[CheckResult],
@@ -31,7 +36,7 @@ def roll_up(
         return ERROR
     explained = {attempt for result in deterministic if result.verdict == FAIL
                  for attempt in result.explained_unavailable}
-    if any(item.citation.startswith("bnd:") and item.text == WORLD_UNAVAILABLE
+    if any(unresolved_world_response(item)
            and dict(item.fields).get("fetch_attempt") not in explained
            for item in projection.happened):
         return UNKNOWN

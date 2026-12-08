@@ -179,10 +179,8 @@ class Playback:
                     if environment is None:
                         raise RuntimeError("recorded playback unbound")
                     environment.unrecorded_response(
-                        service=name, position=str(position), method=request.method,
-                        path=request.raw_path,
-                        expected_method=row["method"] if row else "exhausted",
-                        expected_path=row["path"] if row else "exhausted")
+                        name, request, position=str(position),
+                        expected_method=row["method"] if row else "exhausted")
                     return web.Response(status=500, text="external response not recorded")
                 response = row["response"]
                 headers = response.get("headers", {})
