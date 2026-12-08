@@ -1,52 +1,5 @@
 """The standalone bridge admission-projection publisher (docs/design/platform/README.md §02).
 
-One long-running process per platform emits `/bridge-projection/{platform}.json`
-— the read-only transport admission scope every bridge polls by mtime. It is
-built from the SAME loaders the app composes (`config.load` for boot state,
-`nora.config_reload.ReloadFiles` wrapping `load_policy`/`load_persons` +
-`validate_pair` for the live files), never a second authorization parser, so
-the file can only ever say what the app's own policy says.
-
-This module is a PURE component in `nora.platform`'s layering sense: it cannot
-import `nora.config`/`nora.policy`/`nora.engagement` (import-linter contracts —
-platform is a lower layer that receives policy objects, never reads files). The
-composition root — `deploy/bridge-projection/entry.py` — therefore injects the
-two edges that would violate those contracts: `config_loader` (the schema-only
-`config.load`) and `ack_emoji` (the app's queue-receipt constant). Everything
-else — `ReloadFiles`, `Persons`, `Metrics`, the `ChannelDirectory` port — is
-imported directly and legally.
-
-Semantics, matching `nora.ingest.stages.scope` rather than re-deriving it:
-
-* `rooms` carries every admitted conversation id — a denied room is ABSENT, so
-  the bridge drops its bodies/attachments before journaling anything. Discord
-  guild entries expand through the same `ChannelDirectory` port the app feeds
-  (a live `/v1/reads` snapshot — never a guessed room set).
-* `room_receipt_senders` maps every admitted room to its engage/receipt grant:
-  the literal `"*"` only for a `persons = "*"` policy wildcard, else the
-  sender-id set derived THROUGH `Policy.is_allowed` membership resolved to
-  platform ids by `Persons.platform_ids` — the reverse read of the same index
-  `Persons.resolve` matches on, so the two can never disagree. Capture and
-  receipts are distinct grants: a denied sender's content absorbs into an
-  allowed room while they hold no receipt eligibility anywhere in the file,
-  and a room-allowed person needs no DM grant for a group receipt.
-* `dm_allowed_senders` is `[dm] persons` resolved the same way — a DM from
-  anyone else is denied before capture, exactly as scope denies unknown DMs.
-* `self_aliases` is the bridge's own `/v1/self` answer unioned with the
-  platform's configured account id when the platform carries one (Signal).
-  On a failed or absent lookup the FETCHED set empties — self-reply receipt
-  eligibility fails closed on identity never established — while room capture
-  keeps publishing. `account_key` is `NORA_BRIDGE_ACCOUNT_KEY` verbatim —
-  REQUIRED, opaque, ASCII — cross-checked against `platforms.<p>.account_key`
-  whenever the config schema carries that field and the platform is enabled.
-
-Failure posture (config_reload's own): an invalid boot publishes an explicit
-`enabled: false` deny artifact — fail-closed with nothing authorized. An
-invalid RELOAD keeps the last-good holders, so the file simply does not change
-and `status()` reports the file stale; the same honesty covers a failed
-directory refresh, a failed write, and an env/config account-key mismatch.
-None of this needs the app process: the publisher reads files and the bridge's
-`/v1/self` + `/v1/reads`, nothing else.
 """
 
 from __future__ import annotations
@@ -129,25 +82,26 @@ _MAX_JS_SAFE_INT = (1 << 53) - 1
 
 
 def _canonical(obj: Any) -> bytes:
-    """Sorted-key compact JSON — the only serialization, so two snapshots of
-    the same truth are byte-identical and never rewrite the file."""
+    """Sorted-key compact JSON — the only serialization, so two snapshots of the same truth are
+        byte-identical and never rewrite the file.
+    """
     return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
 
 
 def _account_key_ok(key: str) -> bool:
-    """The stream leg is exact ASCII: printable, no whitespace, and none of
-    the separators the stream/dedupe name formats split on (`:`, `/`)."""
+    """The stream leg is exact ASCII: printable, no whitespace, and none of the separators the
+        stream/dedupe name formats split on (`:`, `/`).
+    """
     return bool(key) and key.isascii() and not any(
         ord(c) < 33 or ord(c) > 126 or c in ":/" for c in key
     )
 
 
 def _revision(semantic: dict[str, Any]) -> int:
-    """Content-addressed revision: the hash of the semantic fields (everything
-    except `revision`/`generated_ms`), masked to the contract's JS-exact range
-    [0, 2**53-1] so `admission_rev` provenance never rounds in a consumer.
-    Deterministic — a revert to an earlier state reproduces that state's
-    revision, and two publishers that agree on policy agree on the number."""
+    """Content-addressed revision: the hash of the semantic fields (everything except
+        `revision`/`generated_ms`), masked to the contract's JS-exact range [0, 2**53-1] so
+        `admission_rev` provenance never rounds in a consumer.
+    """
     return int.from_bytes(hashlib.sha256(_canonical(semantic)).digest()[:8], "big") & (
         _MAX_JS_SAFE_INT
     )
@@ -189,15 +143,8 @@ def _semantic(
     *, cfg: Any, policy: Any, persons: Persons, platform: str,
     account_key: str, self_aliases: frozenset[str], ack_emoji: str,
 ) -> dict[str, Any]:
-    """The authorization content of one projection — everything the contract
-    fields carry except revision and write time.
-
-    `cfg` is the loaded `nora.config.Config` (read: `platforms`, `engagement`);
-    `policy` is the loaded `nora.policy.Policy` (read: `rooms()`,
-    `is_allowed`, `dm_persons`, `conversations`) — both duck-typed because
-    `nora.platform` may not import their modules (import-linter: the room
-    policy is composed in, never imported by a lower layer). `persons` is
-    typed: platform is allowed to hold it.
+    """The authorization content of one projection — everything the contract fields carry
+        except revision and write time.
     """
     platform_cfg = getattr(cfg.platforms, platform)
     rooms = sorted(
@@ -206,10 +153,9 @@ def _semantic(
     dm_senders = sorted(
         {i for pid in policy.dm_persons for i in persons.platform_ids(platform, pid)}
     )
-    # Per-room receipt/engage grants — derived THROUGH the grant predicate,
-    # not beside it: `is_allowed` decides each person's membership exactly as
-    # scope does, and `platform_ids` is the reverse read of `resolve`'s index.
-    # A room absent here is a receipt deny, matching the contract rule.
+    # Per-room receipt/engage grants — derived THROUGH the grant predicate, not beside it:
+    # `is_allowed` decides each person's membership exactly as scope does, and `platform_ids` is
+    # the reverse read of `resolve`'s index.
     room_receipt_senders: dict[str, Any] = {}
     for convo in policy.rooms():
         if convo.platform != platform:
@@ -231,10 +177,8 @@ def _semantic(
     if account := getattr(platform_cfg, "account", None):
         aliases.add(account)
     # Music notification routing, Discord only: {guild_id: channel_id} via
-    # `Policy.music_channel_for` — an OUTBOUND destination the bridge needs,
-    # NOT an admitted room (the loader itself refuses a music_channel that is
-    # also a listed conversation). Enumerate the declaring entries and ask
-    # the policy; other platforms and unconfigured guilds get {}.
+    # `Policy.music_channel_for` — an OUTBOUND destination the bridge needs, NOT an admitted
+    # room (the loader itself refuses a music_channel that is also a listed conversation).
     music_channels: dict[str, str] = {}
     if platform == "discord":
         for convo in policy.conversations:
@@ -261,9 +205,9 @@ def _semantic(
 
 
 def _deny(account_key: str) -> dict[str, Any]:
-    """Boot-invalid semantic: an explicit deny, not silence and never a
-    guessed grant. `enabled: false` plus empty scopes authorize no capture
-    while still carrying the account leg's identity."""
+    """Boot-invalid semantic: an explicit deny, not silence and never a guessed grant.
+
+    """
     return {
         "enabled": False,
         "account_key": account_key,
@@ -280,9 +224,6 @@ def _deny(account_key: str) -> dict[str, Any]:
 def _write_atomic(path: Path, data: bytes) -> None:
     """temp file in the destination dir -> fsync -> rename -> fsync dir.
 
-    Bridges poll the path by mtime; a torn write would read as a corrupt
-    projection and deny everything (fail-closed but wrong) — so the file only
-    ever appears whole, and the directory entry is durable before we return.
     """
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
@@ -303,19 +244,9 @@ def _write_atomic(path: Path, data: bytes) -> None:
 
 
 class BridgeChannelDirectory:
-    """`ChannelDirectory` served by the bridge's authenticated `POST /v1/reads`
-    `channels` op — the wire shape the discord control worker exposes:
-    `{available: bool, value: {channels: {id: name}, threads: {id: parent}}}`.
-
-    The policy port is SYNCHRONOUS and the bridge is not, so — exactly like
-    the worker's own `BridgeChannelDirectory` — this answers a TTL-bounded
-    snapshot refreshed by the publisher tick: `guild_channels`/`parent_channel`
-    read the last successfully fetched map and return `None` the moment it
-    goes stale, the same "unavailable" a dead client gives. A failed read
-    drops that guild from the next snapshot entirely — absent is deny, never
-    a synthesized empty — while `stale` reports it for health. A local
-    monotonic timestamp only proves READ time, so freshness below TTL comes
-    from the refresh cadence, not the snapshot's own claim.
+    """`ChannelDirectory` served by the bridge's authenticated `POST /v1/reads` `channels` op —
+        the wire shape the discord control worker exposes: `{available: bool, value: {channels:
+        {id: name}, threads: {id: parent}}}`.
     """
 
     def __init__(
@@ -350,8 +281,9 @@ class BridgeChannelDirectory:
 
     @property
     def stale(self) -> bool:
-        """Health truth: a needed guild whose last read failed, a snapshot
-        past TTL, or a guild never enumerated at all."""
+        """Health truth: a needed guild whose last read failed, a snapshot past TTL, or a guild
+            never enumerated at all.
+        """
         if not self._needed:
             return False
         return (
@@ -363,8 +295,9 @@ class BridgeChannelDirectory:
     async def refresh(
         self, session: aiohttp.ClientSession, guild_ids: Iterable[str],
     ) -> None:
-        """One read per needed guild → one swapped snapshot. Runs on the
-        publisher tick cadence (~3s), far inside the TTL."""
+        """One read per needed guild → one swapped snapshot.
+
+        """
         self._needed = {str(g) for g in guild_ids}
         if not self._needed or self._url is None:
             self._failed = set(self._needed) if self._url is None else set()
@@ -406,16 +339,6 @@ class BridgeChannelDirectory:
 class ProjectionPublisher:
     """Owns the load → reload → serialize → atomic-publish loop for one platform.
 
-    `tick()` is the whole cycle and the test seam: ensure config and the
-    policy/identity holders exist (retrying construction while boot sources are
-    invalid), poll live files for swaps, refresh the guild directory and self
-    aliases, then publish — only when the semantic content actually changed or
-    the file vanished or was edited underneath us.
-
-    `config_loader` is the ONLY seam this class cannot supply itself: reading
-    config.toml is a composition-root act (import-linter: only app/__main__
-    read config), so the deploy entry injects `config.load` — the real loader,
-    `require_secrets=False`, not a reimplementation.
     """
 
     def __init__(
@@ -465,12 +388,6 @@ class ProjectionPublisher:
     def _ensure_sources(self) -> bool:
         """True when a validated config AND policy/identity pair are live.
 
-        config.toml is boot-static like the app (`ReloadFiles` watches only the
-        two live files), but a FAILED boot load retries every tick — a file
-        fixed in place is picked up without a restart, while an invalid one
-        keeps the deny artifact in force. The channel directory is attached
-        here so every policy candidate — boot and reload — expands guild
-        entries through the same live source.
         """
         if self._cfg is None:
             try:
@@ -505,11 +422,7 @@ class ProjectionPublisher:
     async def _refresh_self(self) -> None:
         """Fetch the bridge's `/v1/self` into the alias set — replace whole.
 
-        A FAILED or absent lookup empties the fetched set: self-reply receipt
-        eligibility fails closed until real identity exists, never retaining a
-        possibly-rotated alias. The configured `account` floor (Signal) is
-        re-added in `_semantic` regardless, and the miss is reported through
-        `status()`."""
+        """
         if self.self_url is None:
             self._self_aliases = frozenset()
             self._self_stale = not self._self_floor
@@ -537,9 +450,10 @@ class ProjectionPublisher:
             log.warning("self alias refresh failed: %s", type(exc).__name__)
 
     async def _refresh_directory(self) -> None:
-        """Refresh the guild snapshot for exactly the guilds this policy
-        covers — nothing read means nothing to deny but also nothing to
-        report stale (non-Discord platforms carry no guild entries)."""
+        """Refresh the guild snapshot for exactly the guilds this policy covers — nothing read
+            means nothing to deny but also nothing to report stale (non-Discord platforms carry
+            no guild entries).
+        """
         guild_ids = {
             c.guild for c in self._reloads.policy.conversations
             if c.platform == self.platform and c.guild
@@ -600,16 +514,17 @@ class ProjectionPublisher:
         log.info("published %s revision %s", self.target.name, payload["revision"])
 
     async def tick(self) -> None:
-        """One poll-and-publish cycle; every failure keeps the loop alive and
-        fails closed through the deny artifact or the last-good file."""
+        """One poll-and-publish cycle; every failure keeps the loop alive and fails closed
+            through the deny artifact or the last-good file.
+        """
         if self._ensure_sources():
             self._reloads.poll()  # swaps only validated candidates; last-good survives refusal
             platform_cfg = getattr(self._cfg.platforms, self.platform)
             self._self_floor = bool(getattr(platform_cfg, "account", None))
-            # The env leg must equal config's `platforms.<p>.account_key` when
-            # the schema carries that field (merged tree) and the platform is
-            # enabled — otherwise the producer names a stream leg the app
-            # reader never opens, which is a guessed grant, so deny.
+            # The env leg must equal config's `platforms.<p>.account_key` when the schema
+            # carries that field (merged tree) and the platform is enabled — otherwise the
+            # producer names a stream leg the app reader never opens, which is a guessed grant,
+            # so deny.
             expected = getattr(platform_cfg, "account_key", None)
             self._key_mismatch = bool(
                 platform_cfg.enabled
@@ -620,10 +535,9 @@ class ProjectionPublisher:
             if self._key_mismatch:
                 semantic = _deny(self.account_key)
             elif self._disabled:
-                # Disabled: the honest-scope deny file IS the truthful
-                # projection — no grants exist for identity or directory
-                # freshness to protect, and a platform we never use must not
-                # wedge fleet readiness on a missing self source.
+                # Disabled: the honest-scope deny file IS the truthful projection — no grants
+                # exist for identity or directory freshness to protect, and a platform we never
+                # use must not wedge fleet readiness on a missing self source.
                 self._self_stale = False
                 semantic = _semantic(
                     cfg=self._cfg, policy=self._reloads.policy,
@@ -649,10 +563,11 @@ class ProjectionPublisher:
             log.exception("projection write failed; keeping previous file")
 
     def status(self) -> dict[str, Any]:
-        """Honest staleness: true whenever the published file may not reflect
-        current truth — boot sources still invalid, a refused reload, a
-        missing/stale guild directory, a missing self-identity source, a
-        failed write that never landed, or an env/config key mismatch."""
+        """Honest staleness: true whenever the published file may not reflect current truth —
+            boot sources still invalid, a refused reload, a missing/stale guild directory, a
+            missing self-identity source, a failed write that never landed, or an env/config key
+            mismatch.
+        """
         files = self._reloads.status() if self._reloads is not None else {}
         file_stale = any(f.get("stale", False) for f in files.values())
         dir_stale = self._directory.stale and not self._disabled
@@ -681,8 +596,9 @@ class ProjectionPublisher:
             self._session = None
 
     async def run(self, *, health_port: int = 0) -> None:
-        """The long-running loop: tick on the existing reload cadence, forever,
-        whether or not the app process exists. Optional /health + /metrics."""
+        """The long-running loop: tick on the existing reload cadence, forever, whether or not
+            the app process exists.
+        """
         health = (
             asyncio.create_task(self._serve_health(health_port))
             if health_port else None
@@ -714,8 +630,8 @@ class ProjectionPublisher:
         app.router.add_get("/metrics", self._metrics)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
-        # All interfaces: this endpoint is read by a healthcheck from OUTSIDE
-        # the container (compose), never published to the host.
+        # All interfaces: this endpoint is read by a healthcheck from OUTSIDE the container
+        # (compose), never published to the host.
         site = web.TCPSite(runner, "0.0.0.0", port)  # noqa: S104
         await site.start()
         log.info("projection health on :%s", port)
@@ -737,10 +653,9 @@ class ProjectionPublisher:
 
 
 async def _live(_request: Any) -> Any:
-    """Process liveness only — never truth. `/health` stays the readiness
-    signal (503 while any grant may be stale); a container orchestrator that
-    would restart or gate on staleness MUST probe this route instead, the
-    same shape as the sibling bridges' healthy-but-degraded /health."""
+    """Process liveness only — never truth.
+
+    """
     from aiohttp import web
 
     return web.json_response({"live": True})
@@ -752,12 +667,6 @@ async def run_fleet(
 ) -> None:
     """One process hosting every platform's publisher (`--all` mode).
 
-    Each publisher keeps its own loop, file and staleness ledger; the shared
-    surface aggregates their `status()` honestly — `/health` is 200 only when
-    EVERY running publisher is fresh, `/live` answers while the process
-    serves, and `/metrics` renders the one shared registry the fleet was
-    built with. A platform's failure degrades its own grants, never a
-    sibling's: one bridge down cannot starve another platform's file.
     """
     pubs = list(publishers)
     aggregate = (

@@ -1,105 +1,6 @@
-"""`SocialPoller` — the social stream's clock (docs/design/cognition/loop.md):
-it probes each member's account on one network, reads a story or
-a page of posts and reels only when the probe says it changed, and records
-what it found.
-
-**One poller per login.** Every member it reads goes through one
-`SocialSource`, so the budget, the halt and the back-off are this object's
-state, and nothing is shared with another network's poller.
-
-**The ceiling is guaranteed first; a learned rhythm spends spare calls.**
-A tick probes every member whose last
-answered probe is older than `ceiling_hours`, least recently probed first,
-and never a member probed (answered or not) within `floor_minutes`; a probe
-whose failure will not change on its own waits for the ceiling instead. The
-schedule and the hour's spent calls are seeded from `social_poll`, and the
-login's halt, lock and back-off from its `source_health` transitions, on the
-first tick, so a restart keeps them.
-
-**A probe decides, then the read** (§3, `nora.domain.social_stream.decide`).
-A completed story read advances the marker, including one that found nothing;
-a list read reads the first page only, which carries every item's media, and
-records each new item from it; a failed list read leaves the rise due on the
-next probe. A read's row and the items it recorded share one id
-(`social_item.read_id`), which is what the read's stimulus is raised for
-(`nora.app.social_perception`). A post with no usable media is recorded
-without it. A frame recorded earlier that a story read no longer shows, before
-its own expiry, is recorded `gone`.
-
-**The back-fill** (§7). A person's first list read, before any counts were
-recorded, is history: its items are recorded `origin = "backfill"` and its row
-is the first `backfill` page, carrying the cursor the next page starts at.
-After the tick's probes and due reads, each member whose back-fill is not done
-gets at most one more page, newest first, up to `backfill_pages_per_tick`
-pages a tick, and only while what is left of the hour's budget still covers a
-probe and a read of every member, so history never takes a call the news
-needs. A page records only items newer than `backfill_max_days` and up to
-`backfill_max_items` back-filled items in all; the walk ends there, at a page
-read at a cursor that reaches past the day limit (the first page: one wholly
-past it, since a pinned post there can be old), or at the end of the grid.
-`backfill_full_history` bypasses the age/item bounds and reopens terminal
-walks without a recorded `grid_end`, deduplicating a first-page recovery. Where each
-member stands is read off their `backfill` rows every tick
-(`SqlSocialStreamStore.backfills`), so a restart reads no page twice. A cursor
-the bridge refuses (`invalid_id`, the only request field the adapter has not
-shape-checked) or one refused upstream twice in a row is judged bad and ends
-that member's back-fill (`abandoned`), as does one whose pages failed three
-times in a row for any reason but a halt or a stale query; both are read off
-the rows. A first page read again only to find its cursor (the person's first
-list read predates the back-fill) records nothing: an item new on it is the
-poll's. Back-filled items raise no stimulus.
-
-**A tagged place follows the author** (§5). Every page and story read
-compares each item it lists that is already recorded with that item's
-current place (`SqlSocialStreamStore.current_places`) and appends a `place`
-state row only where they differ: a tag added, edited or removed after the
-item was recorded. It reuses the read already made. An item whose place the
-source could not read is skipped, and a read carrying no place at all records
-no removal (`_follow_places`). So that items recorded
-before places were compared get theirs, a member whose back-fill is done is
-re-walked ONCE (`relist` rows), after the back-fill and on its budget rule,
-at most `relist_pages_per_tick` pages a tick, one per member: newest first, recording no new
-item (an item new on it is the poll's), and ending at the grid's end, at a
-page reaching past their oldest recorded item, or after `relist_max_pages`
-pages. Where each member stands is read off their `relist` rows
-(`SqlSocialStreamStore.relists`), so a restart reads no page twice.
-
-**A post's or reel's counts** (§5). Every list page (a list read, a
-back-fill page, a re-walk page) appends each listed item's likes, comments
-and reposts where they differ from its latest row
-(`SqlSocialStreamStore.record_counts`), a newly recorded item its first row,
-with no call of its own; a read that carries none writes none. Because counts
-move for days and nothing else re-reads an old page, a member whose list was
-last read `recount_interval_hours` ago (any stage) has their first page read
-again (`recount` rows), after the back-fill and the re-walk, on their budget
-rule, one page a member a tick, recording no new item, only counts and
-places. An item off the first page keeps its last counted value.
-
-**What stops it** (§4, keyed on `Failed.kind`): `halt` stops every call for
-the login until `SocialSource.healthy` says the session can read, and is
-never retried on the tick, and a cleared halt resumes on the back-off
-ladder's top step, while two halts within 24 hours lock the login until an
-operator appends a `cleared` transition; `back_off` (and a probe whose counts half was rate
-limited) pauses the login for `back_off_start_minutes`, doubling to
-`back_off_max_hours`, until one clean probe; `stale_query` halts that read
-kind for every member and is tried again once per ceiling; anything else is
-that call's `error` and the tick moves on. Each halt, back-off and recovery
-is a `source_health` transition (`source` `social.<network>`, `scope` empty
-for the login or the read kind), so silence during one is never read as
-absence.
-
-**The budget** is upstream calls in any trailing hour, a probe counted at its
-source's `probe_cost` and a read at one; a call it cannot afford ends the
-tick. A pause of up to `jitter_seconds` precedes every call.
-
-**Custody** (§5): each NEW item's media is fetched in the same poll through
-the network's `MediaSource`, kept in the `BlobStore` and indexed in
-`media_objects` (`source = "social"`), and its content addresses become
-`social_item.media_ref`, comma-separated in the item's order. An item already
-recorded is never fetched. Custody that is not wired, or a fetch that fails,
-records the item with no `media_ref` for that media, counted, never dropped.
-Nothing here deletes bytes: a story frame's go at their bound, in
-`nora.app.social_expiry`.
+"""`SocialPoller` — the social stream's clock (docs/design/cognition/loop.md): it probes each
+    member's account on one network, reads a story or a page of posts and reels only when the
+    probe says it changed, and records what it found.
 """
 
 from __future__ import annotations
@@ -171,9 +72,9 @@ RELIST_EXTRA_PAGES = 1
 
 
 def relist_max_pages(backfill_max_items: int) -> int:
-    """The re-walk's last page per member: the pages the back-fill's items
-    fill, and `RELIST_EXTRA_PAGES` more. No walk is longer, whatever an old
-    pinned post makes their oldest recorded item."""
+    """The re-walk's last page per member: the pages the back-fill's items fill, and
+        `RELIST_EXTRA_PAGES` more.
+    """
     return math.ceil(backfill_max_items / LIST_PAGE_ITEMS) + RELIST_EXTRA_PAGES
 
 #: The members to poll on the source's network, or None when they could not be
@@ -222,11 +123,11 @@ class SocialPoller:
         self._clock = clock
         self._sleep = sleep
         self._rand = rand
-        # None until the first tick has asked the source: a start is observed
-        # once, as `up` or `halted`.
+        # None until the first tick has asked the source: a start is observed once, as `up` or
+        # `halted`.
         self._halted: bool | None = None
-        # Login halts since the last operator clear; two inside
-        # `_HALT_WINDOW` lock the login until a `cleared` transition.
+        # Login halts since the last operator clear; two inside `_HALT_WINDOW` lock the login
+        # until a `cleared` transition.
         self._halts: list[datetime] = []
         self._locked_at_ms: int | None = None
         self._back_off: timedelta | None = None
@@ -240,8 +141,8 @@ class SocialPoller:
         self._answered: dict[str, datetime] = {}
         self._seeded = False
         self._calls_this_tick = 0
-        # Whether any call this tick was answered (anything but unavailable):
-        # the bridge is up, so an unavailable page is the page's own.
+        # Whether any call this tick was answered (anything but unavailable): the bridge is up,
+        # so an unavailable page is the page's own.
         self._answered_tick = False
         # Persons whose list was read this tick: one list page a member a tick.
         self._listed: set[str] = set()
@@ -262,8 +163,9 @@ class SocialPoller:
                 self._metrics.inc("nora_errors_total", stage="social_poller")
 
     async def tick(self) -> None:
-        """Probe the members due, oldest first, until the budget, a halt or a
-        back-off stops it."""
+        """Probe the members due, oldest first, until the budget, a halt or a back-off stops
+            it.
+        """
         self._calls_this_tick = 0
         self._answered_tick = False
         self._listed = set()
@@ -277,8 +179,8 @@ class SocialPoller:
         if roster is None:
             self._skip("roster_unavailable")
             return
-        # Least recently probed first, answered or not, so a member whose
-        # probes keep failing never sorts ahead of the rest for good.
+        # Least recently probed first, answered or not, so a member whose probes keep failing
+        # never sorts ahead of the rest for good.
         due = sorted(
             (m for m in roster if self._due(m.person, now)),
             key=lambda m: (self._attempted.get(m.person) or datetime.min.replace(tzinfo=UTC),
@@ -308,9 +210,6 @@ class SocialPoller:
     async def _adaptive(self, roster: Sequence[Member], now: datetime) -> SkipReason | None:
         """Spend spare calls on a learned rhythm after every overdue probe.
 
-        A week of answered observation is required: old backfilled posts alone
-        never make a cold account look learned. Failure to read the inputs
-        leaves the ceiling schedule in force, with no speculative extra calls.
         """
         reserve = len(roster) * (self._source.probe_cost + 1)
         adaptive_cost = self._source.probe_cost + 2
@@ -341,8 +240,8 @@ class SocialPoller:
                         item.ts / 1000, tz=self._timezone,
                     )]
                 )
-                # Integrate the hour-of-week bins over the actual interval;
-                # a fractional hour contributes only its observed fraction.
+                # Integrate the hour-of-week bins over the actual interval; a fractional hour
+                # contributes only its observed fraction.
                 expected = 0.0
                 at = last
                 weeks = max(1.0, (now - start).total_seconds() / (7 * 86400))
@@ -383,17 +282,16 @@ class SocialPoller:
     # -- the login -------------------------------------------------------------
 
     async def _restore(self, now: datetime) -> None:
-        """Rebuild what a previous process knew: each member's last probe,
-        the hour's spent calls (`social_poll`), and the login's halt, lock
-        and back-off (its `source_health` transitions, replayed)."""
-        # Every read comes before any state is set, and an unreadable one
-        # raises: the tick stops, `_seeded` stays False and the next tick
-        # reads all three again. Starting fresh instead would forget a live
-        # halt, lock or back-off for the life of the process.
+        """Rebuild what a previous process knew: each member's last probe, the hour's spent
+            calls (`social_poll`), and the login's halt, lock and back-off (its `source_health`
+            transitions, replayed).
+        """
+        # Every read comes before any state is set, and an unreadable one raises: the tick
+        # stops, `_seeded` stays False and the next tick reads all three again.
         probes = await self._store.last_probes(network=self._network)
         calls = await self._store.calls_since(network=self._network, since=now - _HOUR)
-        # ponytail: replays every transition the login ever had; they are a
-        # handful a day, so a bound is not worth a second query.
+        # ponytail: replays every transition the login ever had; they are a handful a day, so a
+        # bound is not worth a second query.
         rows = await self._health.transitions(source=self._health_source, since_ms=0)
         if rows is None:
             raise RuntimeError("social poller: login transitions unreadable")
@@ -403,8 +301,6 @@ class SocialPoller:
                 self._answered[person] = times.answered
             if times.answered is None or times.attempted > times.answered:
                 # ponytail: the Record has the failed outcome, not its kind.
-                # Restore the conservative ceiling hold; persist failure kind
-                # if early transient retries across restarts become necessary.
                 self._hold[person] = self._ceiling
         for at, stage in calls:
             self._spent.append((at, self._source.probe_cost if stage == "probe" else 1))
@@ -459,8 +355,9 @@ class SocialPoller:
         return True
 
     async def _cleared(self, locked_at_ms: int) -> bool:
-        """Whether an operator has cleared the lock since it was set: a
-        `cleared` transition row for this login."""
+        """Whether an operator has cleared the lock since it was set: a `cleared` transition
+            row for this login.
+        """
         rows = await self._health.transitions(
             source=self._health_source, since_ms=locked_at_ms,
         )
@@ -492,10 +389,9 @@ class SocialPoller:
     async def _call(
         self, stage: PollStage, cost: int, call: Callable[[], Awaitable[Any]],
     ) -> tuple[Any, int]:
-        """One upstream call: jitter, then the call, spent against the
-        budget. Answers `(result, latency_ms)`. An `unsupported` answer is the
-        bridge refusing locally, with nothing sent upstream, so it is not
-        spent."""
+        """One upstream call: jitter, then the call, spent against the budget.
+
+        """
         if self._settings.jitter_seconds > 0:
             await self._sleep(self._rand() * self._settings.jitter_seconds)
         self._calls_this_tick += 1
@@ -556,8 +452,8 @@ class SocialPoller:
             if stop is not None:
                 return stop
         if due.items_due and self._may_read(Cap.LIST_ITEMS, "items", now):
-            # A person's first list read, with no counts ever recorded, is
-            # their history, not news, and the back-fill's first page (§7).
+            # A person's first list read, with no counts ever recorded, is their history, not
+            # news, and the back-fill's first page (§7).
             return await self._read_items(member, probe, first=last is None)
         return None
 
@@ -610,8 +506,8 @@ class SocialPoller:
             return await self._failed(member, stage, page, ms)
         await self._recovered("items")
         read_id = str(uuid.uuid4())
-        # A first page's items are history up to the item limit; the day
-        # limit is not applied, since a pinned post there can be old.
+        # A first page's items are history up to the item limit; the day limit is not applied,
+        # since a pinned post there can be old.
         recorded = await self._record_page(
             member, page, origin="backfill" if first else "poll", read_id=read_id,
             backfilled=0 if first else None, days=False,
@@ -636,12 +532,9 @@ class SocialPoller:
         read_id: str, backfilled: int | None = None, days: bool = True,
         before: datetime | None = None,
     ) -> int:
-        """Record each new item of `page` → how many were recorded. The page
-        carries each item's media: nothing is read per item. With
-        `backfilled` (the person's back-filled items so far) it is a back-fill
-        page: an item past the item limit, or (with `days`) older than the
-        day limit, is not recorded. `before` reserves newer publications for
-        the poll during a full walk's first-page recovery."""
+        """Record each new item of `page` → how many were recorded.
+
+        """
         known = await self._store.known_items(
             network=self._network, item_ids=[i.item_id for i in page.items],
         )
@@ -651,9 +544,7 @@ class SocialPoller:
         count = 0
         for item in page.items:
             if before is not None and item.taken_at >= before.replace(microsecond=0):
-                # Source times have whole-second precision. Reserve the
-                # entire probe second and newer publications for the poll.
-                # A fractional receipt must not consume same-second news.
+                # Source times have whole-second precision.
                 continue
             if item.item_id in seen:
                 self._backfill_item(origin, "known")
@@ -676,16 +567,14 @@ class SocialPoller:
         self, page: Page, *, backfilled: int, paged: bool, media_count: int | None = None,
         probe: Probe | None = None,
     ) -> tuple[str | None, BackfillEnd | None]:
-        """Where the back-fill goes on after `page`: its next cursor, or None
-        when the walk ends on it (the grid ended, the item limit is reached,
-        or the page reached past the day limit). A page read at a cursor
-        reaches past it when any of its items is older, since every page
-        after it is older still; the first page only when all of them are,
-        since a pinned post there can be old whatever follows."""
+        """Where the back-fill goes on after `page`: its next cursor, or None when the walk
+            ends on it (the grid ended, the item limit is reached, or the page reached past the
+            day limit).
+        """
         horizon = self._clock() - timedelta(days=self._settings.backfill_max_days)
         end: BackfillEnd | None = None
-        # A bounded terminal page can omit items too: only a walk that did
-        # not hit a bound may attest that the whole grid was captured.
+        # A bounded terminal page can omit items too: only a walk that did not hit a bound may
+        # attest that the whole grid was captured.
         if not self._settings.backfill_full_history \
                 and backfilled >= self._settings.backfill_max_items:
             end = "max_items"
@@ -693,8 +582,8 @@ class SocialPoller:
                 and (any if paged else all)(i.taken_at < horizon for i in page.items):
             end = "max_days"
         elif page.next_cursor is None:
-            # Settle a known inaccessible grid; unexplained missing posts
-            # stay on the existing first-page retry queue.
+            # Settle a known inaccessible grid; unexplained missing posts stay on the existing
+            # first-page retry queue.
             if not paged and not page.items and backfilled == 0 and probe is not None \
                     and probe.is_private is True and probe.following is False:
                 end = "private_not_followed"
@@ -709,10 +598,9 @@ class SocialPoller:
     # -- the back-fill -----------------------------------------------------------
 
     async def _backfill(self, roster: Sequence[Member]) -> SkipReason | None:
-        """One page for each member whose back-fill is not done, least
-        recently paged first, up to the tick's cap, with what the probes and
-        due reads left (§7). A halt or a back-off ends it, as it ends the
-        tick: it answers why, and the tick makes no further call."""
+        """One page for each member whose back-fill is not done, least recently paged first, up
+            to the tick's cap, with what the probes and due reads left (§7).
+        """
         cap = self._settings.backfill_pages_per_tick
         if cap <= 0 or Cap.LIST_ITEMS not in self._source.capabilities:
             return None
@@ -761,8 +649,8 @@ class SocialPoller:
                 return await self._failed(member, "backfill", page, ms)
             if page.kind is FailureKind.UNAVAILABLE and page.detail != _REFUSED_REQUEST \
                     and not self._answered_tick:
-                # Nothing on this tick was answered: the bridge is healing,
-                # and the page is not to blame. Recorded, not counted.
+                # Nothing on this tick was answered: the bridge is healing, and the page is not
+                # to blame.
                 await self._record(member, "backfill", "unavailable", ms)
                 return "bridge_unavailable"
             stop = await self._failed(member, "backfill", page, ms)
@@ -782,9 +670,8 @@ class SocialPoller:
             return stop
         await self._recovered("items")
         read_id = str(uuid.uuid4())
-        # Bounded recovery reads the first page for its cursor only: new
-        # items there belong to the poll. A full walk must recover any
-        # previously omitted first-page items too; dedupe keeps known ones.
+        # Bounded recovery reads the first page for its cursor only: new items there belong to
+        # the poll.
         if at.cursor is None and not self._settings.backfill_full_history:
             recorded = 0
             await self._follow_places(page.items)
@@ -810,16 +697,10 @@ class SocialPoller:
     # -- tagged places -----------------------------------------------------------
 
     async def _follow_places(self, items: Sequence[SocialItem]) -> None:
-        """Append a `place` row for each item of one read (a page or a story)
-        that is already recorded and whose tagged place differs from its
-        current one (§5): no upstream call, the read is the one just made.
-
-        Never from an unknown place (`location_known` false): a shape the
-        source could not read is not "the tag was removed". And a read that
-        carries no place at all records no removal: were the source to stop
-        reading places altogether, every tagged item it re-lists would
-        otherwise lose its place at once. A tag the author really removed is
-        recorded by a later read that carries any place."""
+        """Append a `place` row for each item of one read (a page or a story) that is already
+            recorded and whose tagged place differs from its current one (§5): no upstream call,
+            the read is the one just made.
+        """
         known = [i for i in items if i.location_known]
         if not known:
             return
@@ -837,8 +718,9 @@ class SocialPoller:
             )
 
     async def _follow_counts(self, items: Sequence[SocialItem], *, read_id: str) -> None:
-        """Append the counts one list page carries, for each recorded item
-        whose counts moved since its latest row (§5): no upstream call."""
+        """Append the counts one list page carries, for each recorded item whose counts moved
+            since its latest row (§5): no upstream call.
+        """
         written = await self._store.record_counts(
             network=self._network, items=items, read_id=read_id,
         )
@@ -853,17 +735,16 @@ class SocialPoller:
         return bool(self._halted) or backed_off
 
     async def _relist(self, roster: Sequence[Member]) -> SkipReason | None:
-        """One re-walk page for each member whose back-fill is done and whose
-        re-walk is not, least recently paged first, up to
-        `relist_pages_per_tick` pages, after the back-fill and on its budget
-        rule. A halt or back-off ends it, as it ends the tick, and it answers
-        why."""
+        """One re-walk page for each member whose back-fill is done and whose re-walk is not,
+            least recently paged first, up to `relist_pages_per_tick` pages, after the back-fill
+            and on its budget rule.
+        """
         cap = self._settings.relist_pages_per_tick
         if cap <= 0 or Cap.LIST_ITEMS not in self._source.capabilities:
             return None
         if self._stopped():
-            # Its caller stops on the back-fill's halt or back-off; this holds
-            # for any other path that leaves the login stopped.
+            # Its caller stops on the back-fill's halt or back-off; this holds for any other
+            # path that leaves the login stopped.
             return None
         standing = await self._store.backfills(
             network=self._network, full_history=self._settings.backfill_full_history,
@@ -923,10 +804,10 @@ class SocialPoller:
 
     async def _recount(self, roster: Sequence[Member]) -> None:
         """Each member whose list was last read, at any stage, at least
-        `recount_interval_hours` ago gets their first page read again, least
-        recently read first, one page a member a tick, after the back-fill
-        and the re-walk and on their budget rule (§5). Never on a tick the
-        login stopped on."""
+            `recount_interval_hours` ago gets their first page read again, least recently read
+            first, one page a member a tick, after the back-fill and the re-walk and on their
+            budget rule (§5).
+        """
         hours = self._settings.recount_interval_hours
         if hours <= 0 or Cap.LIST_ITEMS not in self._source.capabilities or self._stopped():
             return
@@ -943,8 +824,8 @@ class SocialPoller:
              and now - at >= timedelta(hours=hours) and m.person not in self._listed),
             key=lambda m: (last[m.person], m.person),
         )
-        # ponytail: no per-tick page cap of its own; the hour's budget and its
-        # reserve bound it, and a member's own list reads move their clock.
+        # ponytail: no per-tick page cap of its own; the hour's budget and its reserve bound it,
+        # and a member's own list reads move their clock.
         reserve = len(roster) * (self._source.probe_cost + 1)
         for member in waiting:
             if not self._may_read(Cap.LIST_ITEMS, "items", self._clock()):
@@ -962,8 +843,9 @@ class SocialPoller:
                 return
 
     async def _recount_page(self, member: Member) -> SkipReason | None:
-        """A member's first page for its counts and places: no item is
-        recorded from it, since one new on it is the poll's, as news."""
+        """A member's first page for its counts and places: no item is recorded from it, since
+            one new on it is the poll's, as news.
+        """
         self._listed.add(member.person)
         page, ms = await self._call(
             "recount", 1, lambda: self._source.list_items(account=member.account, after=None),
@@ -978,10 +860,9 @@ class SocialPoller:
         return None
 
     async def _abandon(self, member: Member) -> None:
-        """End a member's back-fill on a cursor the bridge refused: an
-        `abandoned` row beside the call's own `error` row. It is a marker, not
-        a call; were it lost, the error rows still end the walk after
-        `BAD_CURSOR_FAILURES`."""
+        """End a member's back-fill on a cursor the bridge refused: an `abandoned` row beside
+            the call's own `error` row.
+        """
         await self._record_failure(member, "backfill", "abandoned", 0)
         self._metrics.inc(
             "nora_social_backfill_ended_total", network=self._network, reason="bad_cursor",
@@ -991,10 +872,9 @@ class SocialPoller:
         self, member: Member, stage: PollStage, failure: Failed, ms: int, *,
         latest_reel_media: int | None = None,
     ) -> SkipReason | None:
-        """Act on a failed call's kind, then record it. Answers why the tick
-        stops, or None when it goes on. A halt or back-off is held in memory
-        and written to `source_health` BEFORE its `social_poll` row, and a
-        row that cannot be written never undoes it."""
+        """Act on a failed call's kind, then record it.
+
+        """
         if failure.kind is FailureKind.HALT:
             await self._halt(failure.detail)
             await self._record_failure(
@@ -1062,8 +942,9 @@ class SocialPoller:
         )
 
     async def _keep(self, item: SocialItem, now: datetime) -> str | None:
-        """Each of `item`'s media into custody → their content addresses,
-        comma-separated, or None when none was kept."""
+        """Each of `item`'s media into custody → their content addresses, comma-separated, or
+            None when none was kept.
+        """
         if self._media is None or self._blobs is None:
             for _ in item.media:
                 self._custody("not_configured")
@@ -1094,8 +975,8 @@ class SocialPoller:
                         provenance={
                             "network": item.network, "item_id": item.item_id,
                             "kind": item.kind,
-                            # What a video's perception will cost is read off
-                            # its length (`nora.app.social_perception`).
+                            # What a video's perception will cost is read off its length
+                            # (`nora.app.social_perception`).
                             **({"duration_seconds": media.duration_seconds}
                                if media.duration_seconds is not None else {}),
                         },
@@ -1134,8 +1015,9 @@ class SocialPoller:
         self, member: Member, stage: PollStage, outcome: PollOutcome, ms: int, *,
         probe: Probe | None = None, latest_reel_media: int | None = None,
     ) -> None:
-        """`_record` for a halt or back-off, whose state is already set: a row
-        that cannot be written is logged and counted, never raised."""
+        """`_record` for a halt or back-off, whose state is already set: a row that cannot be
+            written is logged and counted, never raised.
+        """
         try:
             await self._record(
                 member, stage, outcome, ms, probe=probe, latest_reel_media=latest_reel_media,

@@ -1,41 +1,5 @@
 """`ScopeBrowserManager` — task-owned tabs on the scope's one Chrome.
 
-One scope → one VM → one Chrome (computerd starts it on demand). Each BROWSER
-task owns the tabs it bound (`browser_tasks` rows keyed
-`(scope, instance, target_id)`); a continuation reattaches to ITS tab, a
-second task gets its own, and nothing adopts the first page or closes a
-sibling. Ownership is checked at every attach against the resolved VM
-`instance`: a recreated VM makes every old row `expired` and its handles
-dead, so a stale handle answers `expired`, never a substitute tab.
-
-Handles are NEW or EXISTING, never fuzzy: an attach that names no task opens
-a tab; one that names a task MUST find that task's row (`must_exist`) — a
-foreign, invented, expired or stale-instance handle is refused, and
-`capture` can never conjure a tab.
-
-The population rule: at most `MAX_PAGE_TARGETS` page targets live per scope
-(popups counted). A page target with no open row is an orphan — bound to the
-task executing when it is found (`via="popup"`), or closed when no task
-owns it. The cap refuses a NEW tab when four live; it does not evict an
-active owner.
-
-One CDP websocket: computerd admits a single browser connection per scope,
-so the attach's connection is the one every `Target.getTargets`,
-`Target.setDiscoverTargets` watch, `Target.closeTarget` and target event
-runs on — reconciliation happens on the admitted connection at attach, on
-target events while a segment runs, and once more after the segment hands
-the page back (a popup the objective spawned is adopted or closed before
-the next segment sees the browser).
-
-Lifecycle: authorized activity touches `last_activity_at` (page timers do
-not — only manager calls move it); `sweep` closes the targets of idle rows
-from INSIDE the scope's elected owner — a `maintenance` segment claimed
-through the same `try_claim_head` every execution segment uses, so
-cleanup never runs beside a live owner and no successor is granted while
-it runs — with the guest effect confirmed BEFORE the row expires, a
-failed close left open for the next pass — and when no open tab remains,
-asks computerd to stop Chrome/Xvfb and confirms the exit through `state`.
-A scope mid-attach is skipped, never raced.
 """
 
 from __future__ import annotations
@@ -110,10 +74,10 @@ class BoundTab:
 
 @dataclass(frozen=True, slots=True)
 class CapturedImage:
-    """A saved capture's provenance: bytes on the workspace, the digest,
-    and the typed identity of WHERE it was taken — scope, VM instance
-    (boot), owning task and CDP target — so an export/audit row cannot
-    present an image divorced from the state that produced it."""
+    """A saved capture's provenance: bytes on the workspace, the digest, and the typed identity
+        of WHERE it was taken — scope, VM instance (boot), owning task and CDP target — so an
+        export/audit row cannot present an image divorced from the state that produced it.
+    """
 
     path: str
     media_type: str
@@ -136,17 +100,13 @@ class ScopeBrowserManager:
         lifecycle: Any = None,
         token: str, clock: Callable[[], datetime], idle_after: timedelta,
         observer: Any = None,
-        # The execution-owner machinery ([computer.scoped]): `tasks` is the
-        # durable `computer_tasks` store and `segments` the
-        # `ComputerAdmission` that runs a claimed row through the shared
-        # executor registry. Both wired, cleanup claims the SAME elected
-        # scope owner every segment holds — a `running` row blocks the
-        # claim, and cleanup's own running row blocks every other claim.
+        # The execution-owner machinery ([computer.scoped]): `tasks` is the durable
+        # `computer_tasks` store and `segments` the `ComputerAdmission` that runs a claimed row
+        # through the shared executor registry.
         tasks: ComputerTaskStore | None = None,
         segments: Any = None,
-        # Lifecycle events to the existing audit facilities:
-        # `(scope, transition, subject)` — `tab_expired`, `browser_stopped`,
-        # `popup_closed`. None keeps cleanup silent.
+        # Lifecycle events to the existing audit facilities: `(scope, transition, subject)` —
+        # `tab_expired`, `browser_stopped`, `popup_closed`.
         on_event: Callable[[str, str, Any], Any] | None = None,
         effects: EffectRecorder | None = None,
     ) -> None:
@@ -194,8 +154,9 @@ class ScopeBrowserManager:
                 if str(row.detail.get("segment_id") or "") == str(segment_id)}
 
     def _note(self, scope: str, transition: str, subject: Any = None) -> None:
-        """Lifecycle instrumentation on the existing audit hook — never
-        blocks cleanup: a listener failure is logged, not raised."""
+        """Lifecycle instrumentation on the existing audit hook — never blocks cleanup: a
+            listener failure is logged, not raised.
+        """
         if self._on_event is None:
             return
         try:
@@ -263,20 +224,18 @@ class ScopeBrowserManager:
                     count += 1
                     continue
                 except Exception:  # noqa: BLE001 - a failed bind refuses the page
-                    # A bind that did not land leaves the page unattributed:
-                    # fall through to the refused close, never leave an
-                    # unowned target live.
+                    # A bind that did not land leaves the page unattributed: fall through to the
+                    # refused close, never leave an unowned target live.
                     log.warning("browser popup bind failed; the page is refused")
-            # No bound opener, a failed bind, or the cap full: the page is
-            # refused. A refused popup counts against nothing — it never
-            # lived.
+            # No bound opener, a failed bind, or the cap full: the page is refused.
             with contextlib.suppress(BrowserError):
                 await cdp.call("Target.closeTarget", {"targetId": target_id})
 
     def _schedule_reconcile(self, scope: str, binding: ScopeBinding,
                             cdp: Any, owner: UUID) -> asyncio.Task[None]:
-        """Funnel target-change work through the scope's drain: reconciles
-        never overlap, and an event arriving mid-pass re-runs once."""
+        """Funnel target-change work through the scope's drain: reconciles never overlap, and
+            an event arriving mid-pass re-runs once.
+        """
         running = self._drains.get(scope)
         if running is not None and not running.done():
             self._drain_again.add(scope)
@@ -289,8 +248,8 @@ class ScopeBrowserManager:
                     await self._reconcile(scope, binding, cdp,
                                           now=self._clock(), owner=owner)
                 except TabUnavailable:
-                    # A failed read touched nothing: fail closed and let the
-                    # next event (or the post-attach reconcile) retry.
+                    # A failed read touched nothing: fail closed and let the next event (or the
+                    # post-attach reconcile) retry.
                     log.warning("browser reconcile unreadable (scope %s…)",
                                 scope[:8])
                 if scope not in self._drain_again:
@@ -308,12 +267,7 @@ class ScopeBrowserManager:
     ) -> AsyncIterator[BoundTab]:
         """Attach the task's tab (its earlier `target_id`, or a fresh page).
 
-        `must_exist` is the EXISTING-handle rule: the task must already own a
-        `via="task"` row on the LIVE instance — a foreign, invented, expired
-        or stale-instance handle is `TabUnavailable("expired")`/`("denied")`,
-        never a substitute tab. `target_id` naming another task's row or a
-        dead one is refused the same way; a fresh page over the cap is
-        `TabUnavailable("cap")`."""
+        """
         async with self._lock(scope):
             binding = await self._binding(scope)
             now = self._clock()
@@ -356,9 +310,9 @@ class ScopeBrowserManager:
                         await self._tabs.touch(tab.id, now=now, segment_id=current_segment.get())
                         tab = (await self._tabs.get(tab.id)) or tab
                     cdp = page.cdp
-                    # Reconcile on THIS connection, then watch target events
-                    # for the segment's length: a popup is adopted or closed
-                    # while it is born, not on a later poll.
+                    # Reconcile on THIS connection, then watch target events for the segment's
+                    # length: a popup is adopted or closed while it is born, not on a later
+                    # poll.
                     await self._reconcile(scope, binding, cdp, now, owner=task_id)
                     with contextlib.suppress(BrowserError):
                         await cdp.call("Target.setDiscoverTargets",
@@ -380,20 +334,19 @@ class ScopeBrowserManager:
                             snap_title = str(await page.evaluate("document.title") or "")
                             await self._tabs.touch(tab.id, now=self._clock(),
                                                    url=snap_url, title=snap_title)
-                        # Post-objective reconcile: a popup the segment
-                        # spawned is adopted to this task or closed before
-                        # the next segment sees the browser.
+                        # Post-objective reconcile: a popup the segment spawned is adopted to
+                        # this task or closed before the next segment sees the browser.
                         drain = self._schedule_reconcile(
                             scope, binding, cdp, task_id)
                         with contextlib.suppress(Exception):
                             await asyncio.wait_for(asyncio.shield(drain), 10.0)
             except BrowserError as exc:
-                # A refused or dead connection may be a replaced VM: the
-                # cached binding goes BEFORE any outcome is answered — an
-                # `expired` answer included — so no stale authority stays.
+                # A refused or dead connection may be a replaced VM: the cached binding goes
+                # BEFORE any outcome is answered — an `expired` answer included — so no stale
+                # authority stays.
                 self._runtime.invalidate(scope)
-                # A bound row whose target vanished between the read and the
-                # attach is `expired`, not a wrong tab.
+                # A bound row whose target vanished between the read and the attach is
+                # `expired`, not a wrong tab.
                 if wanted is not None:
                     with contextlib.suppress(Exception):
                         gone = [r for r in rows if r.target_id == wanted]
@@ -408,18 +361,16 @@ class ScopeBrowserManager:
 
     async def capture(self, scope: str, task_id: UUID, *, full_page: bool,
                       directory: str = "captures") -> CapturedImage:
-        """A direct image of the task's tab (no decision loop), saved into
-        the bound workspace through `put`; the row's provenance rides along.
-        The image itself is returned, never logged. `must_exist`: capture is
-        always an EXISTING handle — a missing, foreign or stale task is
-        `expired`; it never opens a tab."""
+        """A direct image of the task's tab (no decision loop), saved into the bound workspace
+            through `put`; the row's provenance rides along.
+        """
         async with self.acquire(scope, task_id, must_exist=True) as bound:
             now = self._clock()
             data, media_type, partial = await bound.page.capture_image(
                 full_page=full_page)
             if not data:
-                # An empty frame is not a picture: fail closed rather than
-                # stamp a digest over nothing.
+                # An empty frame is not a picture: fail closed rather than stamp a digest over
+                # nothing.
                 raise TabUnavailable("unavailable")
             url = str(await bound.page.evaluate("location.href") or "")
             title = str(await bound.page.evaluate("document.title") or "")
@@ -439,9 +390,9 @@ class ScopeBrowserManager:
                 partial=partial, captured_at=now)
 
     async def _owns(self, scope: str) -> bool:
-        """Is the caller already INSIDE a segment owning this scope? Then
-        the grant is held and guest effects are made directly — a re-claim
-        would see its own `running` row and refuse itself."""
+        """Is the caller already INSIDE a segment owning this scope?
+
+        """
         if self._tasks is None:
             return False
         segment = current_segment.get()
@@ -455,17 +406,10 @@ class ScopeBrowserManager:
                 and owner.status == "running")
 
     async def _claim_maintenance(self, scope: str) -> ComputerTask | None:
-        """Claim the scope's EXECUTION owner for a cleanup pass — the same
-        `computer_tasks` row and `try_claim_head` election every segment
-        goes through (advisory lock, oldest-queued, no-running). None when
-        an owner is mid-segment, the store cannot prove quiet, or real
-        work precedes: cleanup never jumps the FIFO, never races a
-        segment, and never leaves a `maintenance` row parked in the
-        queue — a failed claim is cancelled in the same call.
-
-        A claim that lands runs through `run_segment`, so the shared
-        registry sees the executor and the terminal row closes on the
-        same rules as every other segment."""
+        """Claim the scope's EXECUTION owner for a cleanup pass — the same `computer_tasks` row
+            and `try_claim_head` election every segment goes through (advisory lock,
+            oldest-queued, no-running).
+        """
         if self._tasks is None or self._segments is None:
             return None
         try:
@@ -473,11 +417,9 @@ class ScopeBrowserManager:
         except Exception:  # noqa: BLE001 - an unreadable owner store is never a quiet scope
             return None
         if open_rows:
-            # A `running` row is an owner mid-segment; a `queued` row is
-            # work ahead of ours — either way the claim below could only
-            # add a never-head row, so the pass is skipped WITHOUT writing
-            # one. (A running row past the page is impossible: it claimed
-            # before every queued sibling, so it sorts first.)
+            # A `running` row is an owner mid-segment; a `queued` row is work ahead of ours —
+            # either way the claim below could only add a never-head row, so the pass is skipped
+            # WITHOUT writing one.
             return None
         now = self._clock()
         row = ComputerTask(
@@ -493,8 +435,8 @@ class ScopeBrowserManager:
                 await self._tasks.request_cancel(row.id, now=self._clock())
             return None
         if claimed is None:
-            # A competitor's row landed between the read and the claim:
-            # close ours at once — a maintenance row never waits its turn.
+            # A competitor's row landed between the read and the claim: close ours at once — a
+            # maintenance row never waits its turn.
             with contextlib.suppress(Exception):
                 await self._tasks.request_cancel(row.id, now=self._clock())
             return None
@@ -503,7 +445,6 @@ class ScopeBrowserManager:
     async def browser_stop(self, scope: str) -> bool:
         """Stop the browser under the scope's current or newly claimed owner.
 
-        Confirm the stop with guest state. An active segment blocks a maintenance claim.
         """
         if await self._owns(scope):
             return await self._browser_stop_guest(scope)
@@ -552,8 +493,8 @@ class ScopeBrowserManager:
                     "X-Computerd-Instance": binding.instance},
                     json={"scope": scope}) as r:
                 if r.status != 200:
-                    # A refused stop (a mismatched instance included) makes
-                    # the binding suspect: re-verify before the next pass.
+                    # A refused stop (a mismatched instance included) makes the binding suspect:
+                    # re-verify before the next pass.
                     self._runtime.invalidate(scope)
                     return False
         except Exception:  # noqa: BLE001 - an unanswering VM reads as "not stopped"
@@ -572,10 +513,9 @@ class ScopeBrowserManager:
         return stopped
 
     async def _close_confirmed(self, cdp: Any, target_id: str) -> bool:
-        """Retire a target only once the guest CONFIRMS it is gone:
-        `Target.closeTarget`'s own `success`, or a follow-up `getTargets`
-        that no longer lists it. False leaves the row open — a retired row
-        on a live target is exactly the stale-handle hole this guards."""
+        """Retire a target only once the guest CONFIRMS it is gone: `Target.closeTarget`'s own
+            `success`, or a follow-up `getTargets` that no longer lists it.
+        """
         try:
             got = await cdp.call("Target.closeTarget", {"targetId": target_id})
         except BrowserError as exc:
@@ -591,13 +531,10 @@ class ScopeBrowserManager:
 
     async def close_task(self, scope: str, task_id: UUID, *,
                          reason: str = "the task was cancelled") -> int:
-        """Retire ONLY `task_id`'s tabs: close its open targets on the
-        scope's CDP connection (a sibling task's tabs are never touched)
-        and stamp each confirmed row `closed` with `reason` and the time.
-        Runs inside the scope's elected owner — a `maintenance` claim
-        unless the caller already holds the grant — so a busy scope
-        answers `-1` (could not enter safely: retry), never a pretend
-        retirement. `0` is the honest "nothing was open"."""
+        """Retire ONLY `task_id`'s tabs: close its open targets on the scope's CDP connection
+            (a sibling task's tabs are never touched) and stamp each confirmed row `closed` with
+            `reason` and the time.
+        """
         try:
             task_id = UUID(str(task_id))
         except (ValueError, TypeError):
@@ -617,8 +554,9 @@ class ScopeBrowserManager:
 
     async def _close_task_owned(self, scope: str, task_id: UUID,
                                 reason: str) -> dict[str, Any]:
-        """The owned half of `close_task`, caller holding the scope's
-        grant. A VM or store that cannot answer is `-1`, not `0`."""
+        """The owned half of `close_task`, caller holding the scope's grant.
+
+        """
         async with self._lock(scope):
             binding = await self._runtime.binding(scope)
             if binding is None:
@@ -655,8 +593,9 @@ class ScopeBrowserManager:
                     "closed": closed if closed == len(mine) else -1}
 
     async def _browser_running(self, scope: str) -> bool | None:
-        """Whether the scope's browser verifiably runs, from `state`: True,
-        False, or None when the VM could not say — unknown is never "down"."""
+        """Whether the scope's browser verifiably runs, from `state`: True, False, or None when
+            the VM could not say — unknown is never "down".
+        """
         try:
             state = await self._runtime.state(scope=scope)
         except Exception:  # noqa: BLE001 - an unreachable VM is "unknown", never "down"
@@ -667,23 +606,9 @@ class ScopeBrowserManager:
         return bool(state.browser.get("running"))
 
     async def _sweep_scope(self, scope: str, now: datetime) -> int:
-        """One scope's reconcile and idle close, run INSIDE the scope's
-        elected execution owner when one is wired.
-
-        Rows on a DEAD instance expire outright (their targets went with the
-        VM). Rows on the live instance are closed on the scope's own CDP
-        connection and expired only once the guest effect is confirmed —
-        a refused close leaves the row open for the next pass, never
-        silently leaked, and a busy scope is skipped, never raced.
-
-        The pass claims a `maintenance` segment through the same
-        `try_claim_head` election a native or browse segment holds: a
-        `running` row blocks the pass outright (the read-before-write that
-        once let a stop land under a mid-segment owner is gone — the claim
-        IS the check), a `queued` row makes the pass wait for real work,
-        and while the pass holds its row no successor can be granted. A
-        scope with nothing open and no live browser is left untouched unless
-        the host passively reports it eligible for an idle VM transition."""
+        """One scope's reconcile and idle close, run INSIDE the scope's elected execution owner
+            when one is wired.
+        """
         binding = await self._runtime.binding(scope)
         if binding is None:
             return 0  # no verified VM: nothing safe to do this pass
@@ -701,8 +626,8 @@ class ScopeBrowserManager:
             if observed.get("status") != "ok" or observed.get("idle_eligible") is not True:
                 return 0  # passive eligibility avoids a durable row on every idle tick
         if self._segments is None or self._tasks is None:
-            # The un-owned half (no execution owner wired): the in-process
-            # lock is the only boundary the scope has.
+            # The un-owned half (no execution owner wired): the in-process lock is the only
+            # boundary the scope has.
             lock = self._lock(scope)
             if lock.locked():
                 return 0  # mid-attach: next pass retries
@@ -720,9 +645,9 @@ class ScopeBrowserManager:
             return 0
 
     async def _sweep_segment(self, scope: str, now: datetime) -> dict[str, Any]:
-        """The maintenance segment's work: the full pass, re-read under
-        the grant so what was true at claim time is re-verified inside the
-        owner."""
+        """The maintenance segment's work: the full pass, re-read under the grant so what was
+            true at claim time is re-verified inside the owner.
+        """
         async with self._lock(scope):
             binding = await self._runtime.binding(scope)
             if binding is None:
@@ -747,8 +672,9 @@ class ScopeBrowserManager:
         self, scope: str, binding: ScopeBinding, open_rows: list[BrowserTab],
         browser_up: bool | None, now: datetime,
     ) -> int:
-        """The pass itself, caller holding the scope's owner (the
-        maintenance grant, or — un-owned mode — just the manager lock)."""
+        """The pass itself, caller holding the scope's owner (the maintenance grant, or —
+            un-owned mode — just the manager lock).
+        """
         idle_before = now - self._idle_after
         dead = [r for r in open_rows if r.instance != binding.instance]
         live_rows = [r for r in open_rows if r.instance == binding.instance]
@@ -775,12 +701,12 @@ class ScopeBrowserManager:
                         await self._reconcile(scope, binding, cdp, now=now2,
                                               owner=None)
                     except TabUnavailable:
-                        # An unreadable target list is not proof of quiet:
-                        # leave every row for the next pass.
+                        # An unreadable target list is not proof of quiet: leave every row for
+                        # the next pass.
                         return expired
                     for row in candidates:
-                        # Re-read idle inside the lock: an attach that
-                        # touched it while we waited is spared.
+                        # Re-read idle inside the lock: an attach that touched it while we
+                        # waited is spared.
                         fresh = await self._tabs.get(row.id)
                         if (fresh is None or fresh.status != OPEN
                                 or fresh.last_activity_at >= idle_before):
@@ -794,34 +720,24 @@ class ScopeBrowserManager:
                             expired += 1
                             self._note(scope, "tab_expired", row.id)
             except BrowserError:
-                # No connection: every close stays pending, retried; the
-                # binding itself is suspect — re-verify before next pass.
+                # No connection: every close stays pending, retried; the binding itself is
+                # suspect — re-verify before next pass.
                 self._runtime.invalidate(scope)
         try:
             left = await self._tabs.open_for_scope(scope, instance=binding.instance)
         except Exception:
             log.exception("browser tab open-row read failed")
             return expired
-        # Stop the browser only once nothing open remains AND the
-        # machine still says it runs — or the last row just expired
-        # this pass. A failed stop stays retryable: the registry keeps
-        # this scope in `sweep`'s discovery while its browser runs.
-        # `browser_stop` dispatches: inside this maintenance segment the
-        # grant is already held (`_owns`), in un-owned mode its busy
-        # check is the boundary.
+        # Stop the browser only once nothing open remains AND the machine still says it runs —
+        # or the last row just expired this pass.
         if not left and (browser_up is True or open_rows):
             await self.browser_stop(scope)
         return expired
 
     async def sweep(self, *, now: datetime | None = None) -> int:
-        """Expire tabs idle past `idle_after`, scopes one at a time;
-        reconcile every scope whose browser still runs, and stop it when
-        nothing open remains. Returns confirmed expiries.
-
-        Discovery is the tab store's open scopes UNION the registry's
-        provisioned ones: a scope whose browser is still up with all tabs
-        already closed or expired is still visited — the stop that failed
-        is retried, the guest process is never leaked by silence."""
+        """Expire tabs idle past `idle_after`, scopes one at a time; reconcile every scope
+            whose browser still runs, and stop it when nothing open remains.
+        """
         now = now or self._clock()
         scopes: set[str] = set()
         try:

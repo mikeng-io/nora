@@ -1,16 +1,5 @@
 """The private management boundary's typed operation contract
-(`docs/design/people/authority.md`).
-
-Standard library only — same rule as the rest of `nora/domain`
-(`nora/domain/__init__.py`).
-
-These are the SHAPES every caller of the private boundary speaks in — the
-file backend never issues them; they exist so the managed service cannot
-accept an actor it cannot name, a target kind the operation does not take, a
-payload missing the fields the effect is made of, or a mutation submitted
-without the revisions its approval was based on. The vocabulary is closed: a
-new operation kind is a contract change here, not a string passed at a call
-site.
+    (`docs/design/people/authority.md`).
 """
 
 from __future__ import annotations
@@ -27,13 +16,6 @@ from nora.domain.identity import Identifier
 class ActorKind(Enum):
     """Who may stand behind an operation.
 
-    `SERVICE` is automated work carrying a service principal inside its
-    approved sources. `HOLDER` is an authenticated account holder — the actor
-    carries the exact account it proved and the issuer scope that proof came
-    from. `OPERATOR` is scoped delegated authority bound to a
-    workspace/unit/room. `INSTALLATION` is the installation authority
-    established out of band. A model argument can never construct one of
-    these; the boundary derives the actor from the authenticated invocation.
     """
 
     SERVICE = "service"
@@ -100,10 +82,11 @@ OPERATION_OUTCOMES: tuple[str, ...] = (
 
 
 class OperationError(ValueError):
-    """An operation that violates the contract at construction: an actor the
-    kind does not admit, a target kind it does not take, a payload missing or
-    wrong-typed for the kind, a cross-field value that cannot hold — refused
-    before it can reach the boundary as a malformed request."""
+    """An operation that violates the contract at construction: an actor the kind does not
+        admit, a target kind it does not take, a payload missing or wrong-typed for the kind, a
+        cross-field value that cannot hold — refused before it can reach the boundary as a
+        malformed request.
+    """
 
 
 def _nonblank(name: str, value: str | None) -> str:
@@ -124,26 +107,16 @@ class Scope:
         _nonblank("scope id", self.id)
 
     def encloses(self, other: Scope) -> bool:
-        """Could a delegation on `self` reach `other` at the KIND level —
-        a workspace reaches units and rooms, a unit reaches rooms and itself,
-        a room reaches only itself. This checks kinds only: which id contains
-        which is Nora's write-time validation
-        (`authorization.md`), never something a scope name proves."""
+        """Could a delegation on `self` reach `other` at the KIND level — a workspace reaches
+            units and rooms, a unit reaches rooms and itself, a room reaches only itself.
+        """
         return _SCOPE_DEPTH[self.kind] <= _SCOPE_DEPTH[other.kind]
 
 
 @dataclass(frozen=True)
 class Actor:
-    """The verified actor of one invocation — each kind carries exactly the
-    fields that establish it, and carrying another kind's is refused.
-
-    `HOLDER` carries `person_id`, the exact `account` it authenticated as and
-    the `proof_issuer` that authentication is scoped to (the OAuth client, the
-    Telegram bot, the installation's signal-cli — provenance, not a second
-    ownership namespace). `SERVICE` carries `service_id` and its non-empty
-    approved `sources`. `OPERATOR` carries `person_id` and the `scope` its
-    delegation is bounded to. `INSTALLATION` carries `person_id` only — it is
-    established out of band, not derived from an in-room event.
+    """The verified actor of one invocation — each kind carries exactly the fields that
+        establish it, and carrying another kind's is refused.
     """
 
     kind: ActorKind
@@ -192,16 +165,9 @@ class Actor:
 
 @dataclass(frozen=True)
 class Target:
-    """The subject of one operation — typed so `set_membership` cannot be
-    handed an account, or `unlink_account` a room, and so each kind carries
-    the fields that name it: a membership is a (person, scope) pair, not a
-    bare marker.
-
-    `account` is the exact `Identifier` the operation names (account
-    targets). `person_id` is the canonical person. `scope` is the
-    workspace/unit/room — the caller supplies it as a name only: the service
-    re-validates its actual containment before applying
-    (`authorization.md`).
+    """The subject of one operation — typed so `set_membership` cannot be handed an account, or
+        `unlink_account` a room, and so each kind carries the fields that name it: a membership
+        is a (person, scope) pair, not a bare marker.
     """
 
     kind: TargetKind
@@ -281,13 +247,12 @@ class AccountRegistration:
 
 @dataclass(frozen=True)
 class RosterSync:
-    """`sync_membership`: the observed member accounts of the target scope.
-    `complete` is the roster's own completeness claim — only a complete,
-    relevant roster may establish absence (`management.md` «Platform
-    discovery and membership»); a partial one can add, never remove.
-    `observed_ms` is the producer's own upstream-read instant — `0` is
-    undated evidence the shared mutation boundary refuses, never a claim
-    of the epoch."""
+    """`sync_membership`: the observed member accounts of the target scope. `complete` is the
+        roster's own completeness claim — only a complete, relevant roster may establish absence
+        (`management.md` «Platform discovery and membership»); a partial one can add, never
+        remove. `observed_ms` is the producer's own upstream-read instant — `0` is undated
+        evidence the shared mutation boundary refuses, never a claim of the epoch.
+    """
 
     members: frozenset[Identifier]
     complete: bool
@@ -310,11 +275,11 @@ class MembershipStanding:
 
 @dataclass(frozen=True)
 class AccessChange:
-    """`grant_access` and `revoke_access`: which person's which access
-    permits are added or removed, and whether the relation is a positive
-    grant or an explicit restriction. Restrictions are first-class deny
-    tuples — deny always wins over a grant of the same permit
-    (`account-linking.md` «Linking grants»)."""
+    """`grant_access` and `revoke_access`: which person's which access permits are added or
+        removed, and whether the relation is a positive grant or an explicit restriction.
+        Restrictions are first-class deny tuples — deny always wins over a grant of the same
+        permit (`account-linking.md` «Linking grants»).
+    """
 
     direction: AccessDirection
     grantee: str
@@ -385,10 +350,11 @@ class LinkRequest:
 
 @dataclass(frozen=True)
 class LinkApproval:
-    """`approve_link`: an explicit approval bound to ONE request — its id,
-    the side this holder speaks for, the exact pair and the surviving person
-    it saw. A forwarded or replayed approval binds different fields and is
-    refused on comparison, not trusted (`account-linking.md`)."""
+    """`approve_link`: an explicit approval bound to ONE request — its id, the side this holder
+        speaks for, the exact pair and the surviving person it saw. A forwarded or replayed
+        approval binds different fields and is refused on comparison, not trusted
+        (`account-linking.md`).
+    """
 
     request_id: str
     side: LinkSide
@@ -402,10 +368,10 @@ class LinkApproval:
 
 @dataclass(frozen=True)
 class LinkRefusal:
-    """`refuse_link` and `cancel_link`: a refusal or cancellation bound to
-    the same request triple — id, side, pair. Cancellation additionally
-    requires the initiating side; that is checked against the request, which
-    this shape cannot supply — `Operation` enforces it."""
+    """`refuse_link` and `cancel_link`: a refusal or cancellation bound to the same request
+        triple — id, side, pair. Cancellation additionally requires the initiating side; that is
+        checked against the request, which this shape cannot supply — `Operation` enforces it.
+    """
 
     request_id: str
     side: LinkSide
@@ -460,15 +426,9 @@ class ProfileEdit:
 
 @dataclass(frozen=True)
 class OperationSpec:
-    """The contract one operation kind carries: who may issue it, what it
-    targets, which observed revisions its approval was based on, the payload
-    type its inputs are checked against, and whether the bilateral protocol
-    governs it.
-
-    `revisions` names the state snapshots the submitter observed
-    (`identity`, `ownership`, `authority`); the service revalidates them at
-    commitment so a changed target or revoked approver cannot apply under an
-    earlier interpretation.
+    """The contract one operation kind carries: who may issue it, what it targets, which
+        observed revisions its approval was based on, the payload type its inputs are checked
+        against, and whether the bilateral protocol governs it.
     """
 
     actors: frozenset[ActorKind]
@@ -483,8 +443,8 @@ class OperationSpec:
 #: Installation suspension grants no account ownership; linking remains bilateral.
 OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
     {
-        # Discovery: a platform observation registers an unclaimed account
-        # under an independent person. It grants no authority.
+        # Discovery: a platform observation registers an unclaimed account under an independent
+        # person.
         "observe_account": OperationSpec(
             actors=frozenset({ActorKind.SERVICE}),
             target=TargetKind.ACCOUNT,
@@ -524,8 +484,8 @@ OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
             revisions=frozenset({"authority"}),
             payload=AccessChange,
         ),
-        # Delegation is a separate operation from membership, and never a
-        # room administrator's power over the operator's own authority.
+        # Delegation is a separate operation from membership, and never a room administrator's
+        # power over the operator's own authority.
         "delegate": OperationSpec(
             actors=frozenset({ActorKind.OPERATOR, ActorKind.INSTALLATION}),
             target=TargetKind.SCOPE,
@@ -538,8 +498,7 @@ OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
             revisions=frozenset({"authority"}),
             payload=Delegation,
         ),
-        # The bilateral link lifecycle. Only holders approve/refuse; only the
-        # initiating holder cancels their own request.
+        # The bilateral link lifecycle.
         "request_link": OperationSpec(
             actors=frozenset({ActorKind.HOLDER}),
             target=TargetKind.ACCOUNT,
@@ -568,17 +527,17 @@ OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
             payload=LinkRefusal,
             bilateral=True,
         ),
-        # Unlink is an independent authenticated ownership change — the
-        # holder of that exact account, and only the holder.
+        # Unlink is an independent authenticated ownership change — the holder of that exact
+        # account, and only the holder.
         "unlink_account": OperationSpec(
             actors=frozenset({ActorKind.HOLDER}),
             target=TargetKind.ACCOUNT,
             revisions=frozenset({"identity", "ownership", "authority"}),
             payload=Unlink,
         ),
-        # Global identity lifecycle: separate from membership or grant, and
-        # the whole of installation power over an identity — suspension is
-        # not a claim on the account's ownership.
+        # Global identity lifecycle: separate from membership or grant, and the whole of
+        # installation power over an identity — suspension is not a claim on the account's
+        # ownership.
         "suspend_identity": OperationSpec(
             actors=frozenset({ActorKind.INSTALLATION}),
             target=TargetKind.PERSON,
@@ -591,8 +550,8 @@ OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
             revisions=frozenset({"identity", "authority"}),
             payload=LifecycleAction,
         ),
-        # Descriptive profile: holder for the global profile, operator for a
-        # local nickname inside their scope.
+        # Descriptive profile: holder for the global profile, operator for a local nickname
+        # inside their scope.
         "update_profile": OperationSpec(
             actors=frozenset({ActorKind.HOLDER, ActorKind.OPERATOR}),
             target=TargetKind.PERSON,
@@ -701,20 +660,6 @@ def _cross_check(op: Operation) -> None:
 class Operation:
     """One typed request through the private management boundary.
 
-    `operation_id` is the idempotency identity — a repeated event or retried
-    request reuses it and gets the recorded result, never a second effect,
-    and a reused id carrying a different effect is a conflict, not a retry.
-    `observed_revisions` maps each revision name the spec requires to the
-    observed value; commitment revalidates them, so they must be present at
-    submission. `payload` is the operation's typed effect — the exact fields
-    the kind is made of, checked against the type the spec declares, so a
-    `request_link` cannot arrive without its surviving person and an
-    `approve_link` cannot arrive without its request id, side, pair and
-    survivor.
-
-    The snapshot is taken at construction: revisions are copied behind a
-    read-only mapping and every payload is a frozen value, so mutating the
-    caller's structures afterwards cannot change what was validated.
     """
 
     operation_id: str

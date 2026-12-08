@@ -1,28 +1,5 @@
 """The ONE renderer: an Instagram `Result` → the dict the model is handed.
 
-Everything the model reads from an Instagram read is written here and
-nowhere else: the `source_kind`, the framing `note`, the machine-usable
-`items` and `accounts`, and the `text` block. So the three rules that make an
-Instagram result safe to hand a model live in one place, where one test file
-can hold them:
-
-* **untrusted text is wrapped and clamped (R-13).** Everything a stranger
-  wrote (a caption, a bio, a display name, Instagram's alt text) and
-  everything a vision model wrote about a stranger's media (a reading) goes
-  into ONE `social_post` block per result, `wrap_outside_text`, after
-  `clamp_chars`. None of it goes into `items` or `accounts`, which reach the
-  model unwrapped: the dict is handed over whole.
-* **no identifier (R-18).** A view has no field that could carry one
-  (`views.py`), and nothing here reads anything but a view.
-* **the caption sits beside the readings, and LAST.** It is the poster's own
-  words, so nothing Nora states follows it, and the clamp cuts it before any
-  reading. A reading is model text about stranger bytes and gets the same
-  treatment as a caption: one line, square brackets turned round so it cannot
-  forge a marker, labelled, clamped to its share.
-
-The profile and search renders are pinned byte for byte by
-`tests/unit/test_instagram_profile_search_snapshot.py`. Item urls live in
-`items`, not in the text.
 """
 
 from __future__ import annotations
@@ -244,8 +221,9 @@ _PAST_THE_CAP = f"not read here (past the first {MAX_READ_ITEMS}); media_fetch r
 
 
 def render(result: Result, *, max_chars: int) -> dict[str, Any]:
-    """`result` → the model-facing dict. A non-`ok` result is its status and
-    Nora's sentence, nothing else; an `ok` one is rendered from its view."""
+    """`result` → the model-facing dict.
+
+    """
     if result.status != "ok":
         return {"status": result.status, "note": result.note}
     view = result.view
@@ -276,10 +254,9 @@ def _profile(view: ProfileView, max_chars: int) -> dict[str, Any]:
 
 
 def _profile_text(view: ProfileView) -> str:
-    """The lines the model reads: identity, follow state both ways, private
-    or public, the counts, whether a story is up, the bio. A value the
-    client could not check is `None` and is left out, never guessed. Neither
-    id is here: a `ProfileView` has none."""
+    """The lines the model reads: identity, follow state both ways, private or public, the
+        counts, whether a story is up, the bio.
+    """
     head = f"@{view.username}"
     if view.full_name is not None:
         head += f" ({view.full_name})"
@@ -341,29 +318,22 @@ def _search(view: SearchView, max_chars: int) -> dict[str, Any]:
         "status": "ok",
         "source_kind": SEARCH_SOURCE_KIND,
         "note": SEARCH_FRAMING,
-        # References only, shape-checked, no prose: the handle a follow-up
-        # names and the badge. Display names are NOT here.
+        # References only, shape-checked, no prose: the handle a follow-up names and the badge.
         "accounts": [
             {"username": account.username, "is_verified": account.is_verified}
             for account in view.accounts
         ],
-        # Every account with its display name, WRAPPED and CLAMPED as one
-        # block (R-13), the only place a display name goes.
+        # Every account with its display name, WRAPPED and CLAMPED as one block (R-13), the only
+        # place a display name goes.
         "text": wrap_outside_text("social_post", "instagram account search", text),
         "truncated": view.truncated,
     }
 
 
 def _accounts_text(view: SearchView) -> str:
-    """One numbered line per account, in order: handle, then the badge
-    stated either way, then the display name, LABELLED and LAST.
-
-    The order is the defence, not taste. The name is stranger-written, and
-    anything after it on the line reads as its continuation, so nothing Nora
-    states may follow it: a name of `Nike), verified (official` after a
-    parenthesised name would forge the badge. With the badge
-    first and stated for every account, a name claiming the badge lands after
-    the real answer, under `name:`."""
+    """One numbered line per account, in order: handle, then the badge stated either way, then
+        the display name, LABELLED and LAST.
+    """
     lines = []
     for number, account in enumerate(view.accounts, start=1):
         badge = "verified" if account.is_verified else "not verified"
@@ -409,8 +379,8 @@ def _post(view: PostView, max_chars: int) -> dict[str, Any]:
         "status": "ok",
         "source_kind": POST_SOURCE_KIND,
         "note": _post_note(view),
-        # References only: the machine-usable handoff to `media_fetch`, in
-        # the same order as the numbers in `text`.
+        # References only: the machine-usable handoff to `media_fetch`, in the same order as the
+        # numbers in `text`.
         "items": [_item_ref(item) for item in view.items],
         "text": wrap_outside_text("social_post", "instagram post", text),
         "truncated": shortened or view.more,
@@ -424,9 +394,10 @@ def _post(view: PostView, max_chars: int) -> dict[str, Any]:
 
 
 def _post_blocks(view: PostView, now: int) -> list[_Block]:
-    """Who and when, then one block per item in order (its kind, a video's
-    length, and what it shows or why that is not known), then the caption,
-    LABELLED and LAST: nothing Nora states follows stranger prose."""
+    """Who and when, then one block per item in order (its kind, a video's length, and what it
+        shows or why that is not known), then the caption, LABELLED and LAST: nothing Nora
+        states follows stranger prose.
+    """
     head = f"Post by @{view.author}" if view.author is not None else "Post"
     if view.taken_at is not None:
         head += _post_age(view.taken_at, now)
@@ -445,7 +416,6 @@ def _post_blocks(view: PostView, now: int) -> list[_Block]:
 
 def _post_note(view: PostView) -> str:
     # Failed-look framing can offer a verified custody code instead of the failed link.
-    # Seen and never-looked framing remain unchanged.
     kept = any(
         item.reading is not None and item.reading.code for item in view.items
     )
@@ -468,14 +438,7 @@ def _looked(items: tuple[ItemView, ...]) -> bool:
 def _outcome(items: tuple[ItemView, ...]) -> str:
     """What the readings add up to, for the note:
 
-    * `none` — nothing was looked at (no media reading was asked for);
-    * `read` — at least one item was seen (or looked at and withheld);
-    * `not_read` — none was seen, no look failed, and at least one was not
-      read HERE by design (`NOT_READ_HERE`, or past the item cap): it can be
-      read on request, so she is never told she could not see it;
-    * `mixed` — none was seen, the looks that ran all failed, and some were
-      not read here: only those can still be opened;
-    * `unseen` — every look that was made failed, and nothing is left."""
+    """
     if not _looked(items):
         return "none"
     readings = [item.reading for item in items]
@@ -497,14 +460,11 @@ def _story(view: StoryView, max_chars: int) -> dict[str, Any]:
     text, truncated = _lay_out(_story_blocks(view, int(time.time())), max_chars)
     out: dict[str, Any] = {
         "status": "ok",
-        # WHAT this is, explicitly. A story result that says only «here are
-        # some URLs» is a result the model can only describe as a fact about
-        # the world, and a fact about the world does not expire.
+        # WHAT this is, explicitly.
         "source_kind": SOURCE_KIND,
         "note": _story_note(view),
-        # References only; the captions and readings are NOT here, because
-        # this dict reaches the model whole and prose in `items` would sit
-        # outside the wrap and the clamp.
+        # References only; the captions and readings are NOT here, because this dict reaches the
+        # model whole and prose in `items` would sit outside the wrap and the clamp.
         "items": [_item_ref(item) for item in view.items],
         "text": wrap_outside_text("social_post", "instagram story", text),
         "truncated": truncated,
@@ -512,16 +472,15 @@ def _story(view: StoryView, max_chars: int) -> dict[str, Any]:
     if view.author is not None:
         out["author"] = view.author
     if view.expires_at is not None:
-        # The reel's `expiring_at` bounds the whole set, beside the note
-        # that refers to it.
+        # The reel's `expiring_at` bounds the whole set, beside the note that refers to it.
         out["expires_at"] = view.expires_at
     return out
 
 
 def _story_blocks(view: StoryView, now: int) -> list[_Block]:
-    """One block per frame in the bridge's order (newest first, the
-    protocol's own): its number, kind and AGE, what it shows, then its
-    caption and Instagram's description."""
+    """One block per frame in the bridge's order (newest first, the protocol's own): its
+        number, kind and AGE, what it shows, then its caption and Instagram's description.
+    """
     blocks: list[_Block] = [[f"Story by @{view.author}"]] if view.author is not None else []
     looked = _looked(view.items)
     blocks += [
@@ -544,10 +503,9 @@ def _story_note(view: StoryView) -> str:
 
 
 def _item_ref(item: ItemView) -> dict[str, Any]:
-    """The machine-usable reference: kind and url, a video's length, a story
-    frame's time, and — once a look held the item's media — the `code`
-    `media_fetch(code=...)` re-opens it by. No prose and no reading: those
-    are wrapped, in `text`."""
+    """The machine-usable reference: kind and url, a video's length, a story frame's time, and
+        — once a look held the item's media — the `code` `media_fetch(code=...)` re-opens it by.
+    """
     ref: dict[str, Any] = {"kind": item.kind, "url": item.url}
     if item.reading is not None and item.reading.code:
         ref["code"] = item.reading.code
@@ -559,11 +517,9 @@ def _item_ref(item: ItemView) -> dict[str, Any]:
 
 
 def _item_block(number: int, item: ItemView, *, now: int | None, looked: bool) -> _Block:
-    """One item: `N. kind` (a video's length; a story frame's age), then what
-    it shows or why that is not known, then a story frame's own caption and
-    Instagram's description, stranger prose LAST. When the others were
-    looked at and this one was not (past the item cap), its own line says
-    so and where it can be read."""
+    """One item: `N.
+
+    """
     line = f"{number}. {item.kind}"
     if item.duration_seconds is not None:
         line += f", {round(item.duration_seconds)}s"
@@ -582,9 +538,10 @@ def _item_block(number: int, item: ItemView, *, now: int | None, looked: bool) -
 
 
 def _reading_line(reading: Reading) -> _Line:
-    """What an item shows, as a prose run the layout shortens, with a
-    video's coverage sentence as a SUFFIX it never shortens: «I have
-    not seen the rest» is the part of a partial read that must survive."""
+    """What an item shows, as a prose run the layout shortens, with a video's coverage sentence
+        as a SUFFIX it never shortens: «I have not seen the rest» is the part of a partial read
+        that must survive.
+    """
     if reading.state == "seen" and reading.text:
         suffix = f" {_clean(reading.coverage)}" if reading.coverage else ""
         return _Prose("shows: ", reading.text, _READING_MAX_CHARS, suffix)
@@ -614,28 +571,9 @@ _Block = list[_Line]
 
 
 def _lay_out(blocks: list[_Block], max_chars: int) -> tuple[str, bool]:
-    """Blocks of lines → `(text, shortened)`, fitted to `max_chars` WITHOUT
-    dropping a line.
+    """Blocks of lines → `(text, shortened)`, fitted to `max_chars` WITHOUT dropping a line.
 
-    Everything that is Nora's is kept whole: a header, each item's number
-    line, a not-seen line, the tail, every label, a video's coverage
-    sentence. What is left of the budget goes to the prose runs (readings,
-    captions, Instagram's descriptions) by water-filling: each gets an equal
-    share, capped at its own length, and what a short one does not use goes
-    to the longer ones. So a long reading gives way before a short caption
-    is touched, and no run is ever cut to nothing: the caption survives a
-    twenty-item carousel, and a story frame's caption and alt text are
-    budgeted rather than clamped off the end. Cutting whole blocks off the
-    end, as `clamp_chars` does, would lose the caption and the last frames.
-
-    A share is exact: a run given `n` characters renders in `n` (its cut
-    plus « …»), and every run is first given its floor PLUS those two
-    characters, so the parts add up to the budget. When even the floors do
-    not fit (a budget smaller than Nora's own lines plus a floor per run,
-    which no real configuration is), the BACKSTOP shortens the `first` run,
-    the post caption, rather than cutting blocks: the caption is shortened,
-    never dropped. Past even that (Nora's own lines alone over budget), the
-    last resort cuts the blocks BEFORE the caption and keeps its block."""
+    """
     runs = [line for block in blocks for line in block if isinstance(line, _Prose)]
     wants = [len(_cut(_clean(run.text), run.cap)) for run in runs]
     fixed = sum(
@@ -646,8 +584,8 @@ def _lay_out(blocks: list[_Block], max_chars: int) -> tuple[str, bool]:
     rendered, shortened = _render_runs(blocks, shares, wants)
     overflow = len("\n\n".join(rendered)) - max_chars
     if overflow > 0:
-        # The backstop: take the overflow out of the caption, down to one
-        # character and « …», before anything is cut whole.
+        # The backstop: take the overflow out of the caption, down to one character and « …»,
+        # before anything is cut whole.
         for i, run in enumerate(runs):
             if run.first and overflow > 0:
                 cut = min(overflow, shares[i] - 3)
@@ -696,9 +634,10 @@ def _render_runs(
 
 
 def _allot(runs: list[_Prose], wants: list[int], room: int) -> list[int]:
-    """Every run first gets its floor (the floor plus « …», or all it wants
-    if that is less); the `first` runs are then served up to what they want;
-    the rest is water-filled among the others. Every share is exact."""
+    """Every run first gets its floor (the floor plus « …», or all it wants if that is less);
+        the `first` runs are then served up to what they want; the rest is water-filled among
+        the others.
+    """
     shares = [min(want, _PROSE_FLOOR + 2) for want in wants]
     left = room - sum(shares)
     if left <= 0:
@@ -716,9 +655,9 @@ def _allot(runs: list[_Prose], wants: list[int], room: int) -> list[int]:
 
 
 def _water_fill(wants: list[int], room: int) -> list[int]:
-    """`room` characters shared across runs that each want `wants[i]`: the
-    smallest wants are met first, and each run gets at most an equal share
-    of what is left."""
+    """`room` characters shared across runs that each want `wants[i]`: the smallest wants are
+        met first, and each run gets at most an equal share of what is left.
+    """
     shares = [0] * len(wants)
     left = max(0, room)
     order = sorted(range(len(wants)), key=wants.__getitem__)
@@ -729,10 +668,10 @@ def _water_fill(wants: list[int], room: int) -> list[int]:
 
 
 def _clean(text: str) -> str:
-    """Stranger or model prose → one line: whitespace, newlines included,
-    collapsed (so it cannot start a line of its own), square brackets turned
-    round (so it cannot forge a media marker, the transcript's rule for a
-    shared item's caption)."""
+    """Stranger or model prose → one line: whitespace, newlines included, collapsed (so it
+        cannot start a line of its own), square brackets turned round (so it cannot forge a
+        media marker, the transcript's rule for a shared item's caption).
+    """
     return " ".join(text.split()).replace("[", "(").replace("]", ")")
 
 
@@ -749,9 +688,9 @@ def _yes_no(value: bool | None) -> str | None:
 
 
 def _post_age(taken_at: int, now: int) -> str:
-    """A post's time as an age: a model has no now-anchor to read an epoch
-    against. A post does not expire, so there is no 24h clause; past two
-    months it is a date."""
+    """A post's time as an age: a model has no now-anchor to read an epoch against.
+
+    """
     delta = now - taken_at
     if delta < 0:
         return ""
@@ -767,11 +706,7 @@ def _post_age(taken_at: int, now: int) -> str:
 def _age(taken_at: int | None, now: int) -> str:
     """A story frame's time, rendered as an AGE rather than an epoch.
 
-    The note asks the model to attribute what it saw («his story from this
-    morning»). That is a judgement about WHEN, and `1789935632` cannot ground
-    it: the model has no now-anchor, so it either declines to attribute or
-    invents an interval. The epoch stays in
-    `items[].taken_at` for anything that computes."""
+    """
     if taken_at is None:
         return ""
     delta = now - taken_at
@@ -781,6 +716,6 @@ def _age(taken_at: int | None, now: int) -> str:
         return f" · {max(1, delta // 60)}m ago"
     if delta < 86400:
         return f" · {delta // 3600}h ago"
-    # A story older than 24h should not exist; if one arrives, say so plainly
-    # rather than rendering a day count that implies it is still live.
+    # A story older than 24h should not exist; if one arrives, say so plainly rather than
+    # rendering a day count that implies it is still live.
     return f" · {delta // 86400}d ago (past its 24h expiry)"

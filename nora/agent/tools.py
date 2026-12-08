@@ -213,10 +213,10 @@ def build_tool_specs(
     describe_models: Mapping[str, str] | None = None,
     describe_providers: Mapping[str, str] | None = None,
     describe_max_bytes: Mapping[str, int] | None = None,
-    # `[media.describe.video]`'s chunk geometry, threaded in as
-    # VALUES like every other describer knob, so the deliberate read
-    # (`media_fetch`) and the automatic one (the comprehension pass) use the
-    # same ceiling and cannot disagree about how much of a clip was seen.
+    # `[media.describe.video]`'s chunk geometry, threaded in as VALUES like every other
+    # describer knob, so the deliberate read (`media_fetch`) and the automatic one (the
+    # comprehension pass) use the same ceiling and cannot disagree about how much of a clip was
+    # seen.
     video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
     video_max_chunks: int = VIDEO_MAX_CHUNKS,
     # The SHARED media join. `load_transcript` is a transcript builder and the
@@ -226,11 +226,10 @@ def build_tool_specs(
     # one photo.
     media_join: MediaJoin | None = None,
     search_source=None,
-    # `web_fetch`'s own backend when `[search] fetch_provider` splits it;
-    # None means `search_source` serves both verbs.
+    # `web_fetch`'s own backend when `[search] fetch_provider` splits it; None means
+    # `search_source` serves both verbs.
     fetch_source=None,
-    # `web_fetch`'s page index: a live row serves `offset`/`about` reads from
-    # the sealed copy. None (offline, eval) means no persistence.
+    # `web_fetch`'s page index: a live row serves `offset`/`about` reads from the sealed copy.
     fetched_pages=None,
     social_source=None,
     linkedin_source=None,
@@ -254,20 +253,14 @@ def build_tool_specs(
     # refused here as well as left off the surface (8765_44837).
     relay_turn: bool = False,
     dream_adaptor: str = "",
-    # The caller's tool ceiling (`surface(grant=...)`), kept here
-    # only so a queued computer segment's durable origin can record what it
-    # was admitted under; the deferred dispatch re-applies it through
-    # `ToolScope`. Never read by the live path — `surface` enforces it.
+    # The caller's tool ceiling (`surface(grant=...)`), kept here only so a queued computer
+    # segment's durable origin can record what it was admitted under; the deferred dispatch
+    # re-applies it through `ToolScope`.
     grant: frozenset[str] | None = None,
-    # THE THIRD provenance: the id of the background job this set
-    # is built for, `""` for every tag, fire turn and Dreamer pass. Non-empty makes the
-    # computer and document actor `subagent`, the audit path `subagent`, and the
-    # computer lease its own (`job:<id>`), so a tag turn holding the room's lease never
-    # blocks the worker. It changes nothing else: WHICH tools the worker holds is the
-    # grant `nora.agent.subagent_tools` passes to `ToolRegistry.surface`.
+    # THE THIRD provenance: the id of the background job this set is built for, `""` for every
+    # tag, fire turn and Dreamer pass.
     subagent_job: str = "",
-    # The running worker's progress record: where `checkpoint_update`
-    # writes. `None` for every occasion that is not a worker, where the tool is not offered.
+    # The running worker's progress record: where `checkpoint_update` writes.
     checkpoint_sink: SubagentProgress | None = None,
     clock: Callable[[], datetime] | None = None,
     links: LinkCarry | None = None,
@@ -275,41 +268,30 @@ def build_tool_specs(
     releases=None,
     giphy_source: GifSource | None = None,
     reaction_picker: ReactionPicker | None = None,
-    # Nora's computer (DEC-243): the runtime, its
-    # audit store and its bounds. `computer=None` is `[computer]` off (and
-    # every offline/eval composition): each computer tool answers
-    # `unavailable`. A runtime without `computer_events` is refused the same
-    # way, so no call runs unaudited.
+    # Nora's computer (DEC-243): the runtime, its audit store and its bounds.
     computer: SandboxRuntime | None = None,
     computer_events: ComputerEventStore | None = None,
     computer_settings: ComputerToolSettings | None = None,
-    # Sessions, derived by code: every
-    # computer call continues the room's open session or opens one. `None`
-    # (offline, eval) runs every call without a session. Leases: the
-    # process's one `ComputerLeases`; `None` locks nothing.
+    # Sessions, derived by code: every computer call continues the room's open session or opens
+    # one.
     computer_sessions: ComputerSessionStore | None = None,
     computer_leases: ComputerLeases | None = None,
-    # `computer_export`: its record of what left
-    # the computer. `None` answers the destinations that need it
-    # `unavailable`.
+    # `computer_export`: its record of what left the computer.
     computer_exports: ComputerExportStore | None = None,
     # Browser runners are withheld by the registry when unwired.
     browser: BrowserRunner | None = None,
     # The scoped-computer runtime: `ComputerAdmission` (per-scope FIFO,
     # `nora.app.computer_queue`) and `ScopeBrowserManager` (task-owned tabs,
-    # `nora.infra.computer.manager`). `None` — the shared-VM shape — runs
-    # every computer call synchronously exactly as before and answers
-    # `computer_capture`/`computer_cancel` `unavailable`.
+    # `nora.infra.computer.manager`).
     computer_admission: Any = None,
     browser_manager: Any = None,
     # Scoped mode binds tools to the same workspace as the queue and context.
     computer_scope_for: Callable[..., str] | None = None,
-    # Called with the scope after a mutating segment lands, so the context
-    # block's cache cannot serve the turn a stale workspace/browser view.
+    # Called with the scope after a mutating segment lands, so the context block's cache cannot
+    # serve the turn a stale workspace/browser view.
     computer_context_invalidate: Callable[[str], None] | None = None,
-    # `computer_export(to="link")`'s portal origin (ADR 0023), `[documents]
-    # public_url`: a link is `<origin>/artifacts/<artifact_id>`. `""` answers a
-    # link `unavailable`.
+    # `computer_export(to="link")`'s portal origin (ADR 0023), `[documents] public_url`: a link
+    # is `<origin>/artifacts/<artifact_id>`.
     artifact_link_base: str = "",
     relay: Relay | None = None,
     unit_for: Callable[[str, str], str | None] | None = None,
@@ -321,8 +303,7 @@ def build_tool_specs(
     image_generator: ImageGenerator | None = None,
     image_refs_allowed: bool = False,
     media_store: MediaObjectStore | None = None,
-    # `document_publish`/`document_read`. `None` answers
-    # `unavailable`; the registry withholds both tools before that matters.
+    # `document_publish`/`document_read`.
     documents: DocumentPublisher | None = None,
     shelf: ToolShelf | None = None,
     # WHAT A DREAMER PASS LOADED. Called
@@ -334,19 +315,14 @@ def build_tool_specs(
     # carries, so a loaded row can be cited at all. `None` — every tag turn —
     # is the unchanged result: no ids, nothing recorded.
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
-    # The room tools' one collaborator: the
-    # presence reader, seen through `RoomDirectory`. `None` (offline, eval,
-    # every test that does not care) makes `room_list` and `room_read` answer
-    # `unavailable`, never an empty list of rooms.
+    # The room tools' one collaborator: the presence reader, seen through `RoomDirectory`.
     rooms: RoomDirectory | None = None,
-    # `record_query`'s two collaborators:
-    # the Record read, and the process's one `LineagePolicy` (who each room of
-    # the policy is, `nora.app.assembler.lineage_policy`). `None` for either
-    # (offline, eval, every test that does not care) answers `unavailable`.
+    # `record_query`'s two collaborators: the Record read, and the process's one `LineagePolicy`
+    # (who each room of the policy is, `nora.app.assembler.lineage_policy`).
     record: RecordQuerySource | None = None,
-    # The typed platform-observation Record (`ObservationStore`), for
-    # `record_query`'s `kind` branch: `None` answers it `unavailable`,
-    # never an empty list that reads as «no such objects».
+    # The typed platform-observation Record (`ObservationStore`), for `record_query`'s `kind`
+    # branch: `None` answers it `unavailable`, never an empty list that reads as «no such
+    # objects».
     observations: Any = None,
     lineage: LineagePolicy | None = None,
     # Current Rollup rows.
@@ -354,27 +330,19 @@ def build_tool_specs(
     # path) answers `unavailable`; both tools are Dreamer-only besides.
     rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
-    # `social_read`'s read of the social stream's Record. `None` answers
-    # `unavailable`; the registry withholds the tool before that matters.
+    # `social_read`'s read of the social stream's Record.
     social_items: SocialItemsSource | None = None,
-    # The sub-agent desk: `subagent_create`/`list`/`read`/`cancel`. `None`
-    # (`[subagent] enabled = false`, offline, eval) answers `unavailable`; the registry
-    # withholds the four before that matters, and the scope admits them to a tag turn only.
+    # The sub-agent desk: `subagent_create`/`list`/`read`/`cancel`.
     subagent: SubagentDesk | None = None,
-    # `video_create`'s desk and the reference kinds the `[video_gen]
-    # gates allow (`allow_reference_images` / `_video` / `_audio`: `image`, `video`, `audio`).
-    # `None` answers `unavailable`; the registry withholds the tool before that matters.
+    # `video_create`'s desk and the reference kinds the `[video_gen] gates allow
+    # (`allow_reference_images` / `_video` / `_audio`: `image`, `video`, `audio`).
     video: VideoDesk | None = None,
     video_ref_kinds: frozenset[str] = frozenset(),
-    # `file_fetch`'s source: the process's one
-    # read-only `ExternalFilesSource`, from `ToolRegistry`. `None`
-    # (`[external_files]` off, a credential missing, offline, eval) answers
-    # `unavailable`; the tool is still offered, so a claimed link has
-    # somewhere to go and «I can't open that» is said, not guessed around.
+    # `file_fetch`'s source: the process's one read-only `ExternalFilesSource`, from
+    # `ToolRegistry`.
     external_files: ExternalFilesSource | None = None,
-    # `[google] account`: Nora's own Google
-    # mailbox, named in `file_fetch`/`computer_import`'s NOT_SHARED note so the
-    # owner knows who to share with. "" → the note says "Nora's Google account".
+    # `[google] account`: Nora's own Google mailbox, named in `file_fetch`/`computer_import`'s
+    # NOT_SHARED note so the owner knows who to share with.
     google_account: str = "",
     # The retrieval service. `None` (the shipped
     # default, offline, eval) leaves it unwired.
@@ -560,10 +528,10 @@ def build_tools(
     describe_models: Mapping[str, str] | None = None,
     describe_providers: Mapping[str, str] | None = None,
     describe_max_bytes: Mapping[str, int] | None = None,
-    # `[media.describe.video]`'s chunk geometry, threaded in as
-    # VALUES like every other describer knob, so the deliberate read
-    # (`media_fetch`) and the automatic one (the comprehension pass) use the
-    # same ceiling and cannot disagree about how much of a clip was seen.
+    # `[media.describe.video]`'s chunk geometry, threaded in as VALUES like every other
+    # describer knob, so the deliberate read (`media_fetch`) and the automatic one (the
+    # comprehension pass) use the same ceiling and cannot disagree about how much of a clip was
+    # seen.
     video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
     video_max_chunks: int = VIDEO_MAX_CHUNKS,
     # The SHARED media join. `load_transcript` is the only transcript
@@ -597,8 +565,8 @@ def build_tools(
     links: LinkCarry | None = None,
     unit_for: Callable[[str, str], str | None] | None = None,
     supplied_unit: str | None = None,
-    # Forwarded, not defaulted away: a wrapper that dropped it would build
-    # the tools for a Dreamer caller as if for a tag turn.
+    # Forwarded, not defaulted away: a wrapper that dropped it would build the tools for a
+    # Dreamer caller as if for a tag turn.
     dream_adaptor: str = "",
     image_generator: ImageGenerator | None = None,
     image_refs_allowed: bool = False,
@@ -615,11 +583,9 @@ def build_tools(
     rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
     # The typed platform-observation Record: `record_query`'s `kind` branch,
-    # `poll_list`/`poll_read`/`room_state_read` and the source events a
-    # transcript read carries. `None` answers those `unavailable`.
+    # `poll_list`/`poll_read`/`room_state_read` and the source events a transcript read carries.
     observations: Any = None,
-    # `social_read`'s read of the social stream's Record. `None` answers
-    # `unavailable`; the registry withholds the tool before that matters.
+    # `social_read`'s read of the social stream's Record.
     social_items: SocialItemsSource | None = None,
     subagent: SubagentDesk | None = None,
     video: VideoDesk | None = None,

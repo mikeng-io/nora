@@ -1,19 +1,5 @@
-"""The social stream's vocabulary: one source interface per network, the
-decision a probe makes (docs/design/cognition/loop.md), and
-when a story frame's bytes may go (§5).
-
-Pure: no I/O. `SocialSource` (`nora.domain.ports`) is the port; the types a
-source answers with, the typed failure a read can end in, and the two functions
-that decide what a probe makes due live here.
-
-**A read does not raise.** It answers its value or a `Failed`, and the
-failure is typed by what the CALLER must do next, not by what went wrong
-upstream: halt the login, back it off, halt one read, or skip this call.
-
-**The marker is the probe's own value.** `decide` compares `latest_reel_media`
-with the value that led to the last completed story read, never with a frame's
-`taken_at`, so the detector does not depend on the two being the same clock.
-An absent count is never read as "unchanged".
+"""The social stream's vocabulary: one source interface per network, the decision a probe makes
+    (docs/design/cognition/loop.md), and when a story frame's bytes may go (§5).
 """
 
 from __future__ import annotations
@@ -43,11 +29,10 @@ PLACE_STATE = "place"
 
 
 def published_location(value: object) -> str | None:
-    """A tagged place's name as the author published it, made safe to keep:
-    one line (every run of whitespace or control characters one space),
-    trimmed, cut to `LOCATION_MAX_CHARS`; None when there is none. It is the
-    author's words and stays data: it is stored and indexed as text, never
-    rendered into an instruction."""
+    """A tagged place's name as the author published it, made safe to keep: one line (every run
+        of whitespace or control characters one space), trimmed, cut to `LOCATION_MAX_CHARS`;
+        None when there is none.
+    """
     if not isinstance(value, str):
         return None
     flat = " ".join("".join(c if c.isprintable() else " " for c in value).split())
@@ -108,10 +93,7 @@ class Account:
 class Probe:
     """The cheap look at an account that decides whether a costly read runs.
 
-    `latest_reel_media` is the newest story's time as the platform reports it
-    (Unix seconds, 0 when no story is up). The counts are `None` when the
-    probe's second half failed (`counts_available` is then False): absent, not
-    zero. `rate_limited` is set when that second half failed with a 429."""
+    """
 
     latest_reel_media: int | None
     media_count: int | None
@@ -230,8 +212,9 @@ BAD_CURSOR_FAILURES = 3
 
 
 def cursor_is_bad(*, rejected: int, failures: int) -> bool:
-    """Whether a back-fill cursor whose pages have failed `failures` times in
-    a row, `rejected` of them refused upstream, is to be given up."""
+    """Whether a back-fill cursor whose pages have failed `failures` times in a row, `rejected`
+        of them refused upstream, is to be given up.
+    """
     return rejected >= BAD_CURSOR_REJECTIONS or failures >= BAD_CURSOR_FAILURES
 
 
@@ -272,12 +255,8 @@ class Member:
 @dataclass(frozen=True)
 class ItemCounts:
     """What a post's or reel's audience did, as the author's grid shows it
-    (docs/design/cognition/loop.md, `social_item_count`).
-
-    Each count is None when the read did not carry it (an absent key, an
-    older bridge, a null field): unknown, never 0. `likes_hidden` is the
-    author's switch, None when unknown; while it is True, `likes` is None
-    whatever the platform sent, because the author hid it."""
+        (docs/design/cognition/loop.md, `social_item_count`).
+    """
 
     likes: int | None = None
     comments: int | None = None
@@ -290,8 +269,9 @@ class ItemCounts:
 
     @property
     def known(self) -> bool:
-        """Whether the read carried anything to record: a count, or that the
-        author hid the likes. A read with nothing known writes no row."""
+        """Whether the read carried anything to record: a count, or that the author hid the
+            likes.
+        """
         return self.likes_hidden is True or any(
             n is not None for n in (self.likes, self.comments, self.reposts)
         )
@@ -310,10 +290,9 @@ class RecordedCounts:
 
 
 def counts_changed(read: ItemCounts, latest: RecordedCounts | None) -> bool:
-    """Whether `read` is a new `social_item_count` row after `latest`: it
-    carries something, and a value it carries differs from the latest row's.
-    A value it does not carry is never a change, so a count that falls back
-    to unknown writes nothing on its own."""
+    """Whether `read` is a new `social_item_count` row after `latest`: it carries something,
+        and a value it carries differs from the latest row's.
+    """
     if not read.known:
         return False
     if latest is None:
@@ -331,10 +310,10 @@ def counts_changed(read: ItemCounts, latest: RecordedCounts | None) -> bool:
 
 @dataclass(frozen=True)
 class SocialItem:
-    """One recorded unit of a member's social output. No person: which member
-    an account belongs to is the caller's. `expires_at` is set for story
-    frames only; `collab` marks a post another account owns and this one
-    co-authored."""
+    """One recorded unit of a member's social output. No person: which member an account
+        belongs to is the caller's. `expires_at` is set for story frames only; `collab` marks a
+        post another account owns and this one co-authored.
+    """
 
     network: str
     item_id: str
@@ -380,9 +359,7 @@ class Counts:
 class Due:
     """What a probe made due.
 
-    `partial`: the counts were unavailable, so the count comparison was
-    skipped; the story comparison stands. `count_fell`: a count went below the
-    last recorded one; recorded, and nothing else follows from it."""
+    """
 
     story_due: bool
     items_due: bool
@@ -391,8 +368,9 @@ class Due:
 
     @property
     def outcome(self) -> str:
-        """The `social_poll` outcome for the probe. A read being due outranks
-        the observations beside it, which the row's own counts still carry."""
+        """The `social_poll` outcome for the probe.
+
+        """
         if self.story_due:
             return "story_due"
         if self.items_due:
@@ -407,15 +385,9 @@ class Due:
 def decide(
     probe: Probe, *, marker: int | None, last_counts: Counts | None,
 ) -> Due:
-    """What `probe` makes due, given the person's read marker (the probe value
-    that led to their last completed story read) and the last recorded counts.
-
-    A story read is due when the probe's value differs from the marker and a
-    story is up (0 is "no story up", and there is nothing to read). A read that
-    found nothing advances the marker like any other, so the same value never
-    triggers a second read. A list read is due when a count rose, or when
-    counts are present and none were ever recorded. Absent counts compare
-    nothing: they are `partial`, never "unchanged"."""
+    """What `probe` makes due, given the person's read marker (the probe value that led to
+        their last completed story read) and the last recorded counts.
+    """
     value = probe.latest_reel_media
     story_due = value is not None and value != 0 and value != marker
     if not probe.counts_available or probe.media_count is None \
@@ -467,8 +439,9 @@ _NO_CALL = _TERMINAL | {"store", "in_flight", "unreadable", "already_read"}
 
 
 def is_terminal(reason: str) -> bool:
-    """A failed read no later day can change (a describer not configured for
-    the type counts: that is the deployment, not a hiccup)."""
+    """A failed read no later day can change (a describer not configured for the type counts:
+        that is the deployment, not a hiccup).
+    """
     return reason in _TERMINAL or (reason.startswith("no_") and reason.endswith("_describer"))
 
 
@@ -480,9 +453,10 @@ def made_no_call(reason: str) -> bool:
 def vision_calls(
     *, top: str, duration_seconds: float | None, chunk_seconds: int, chunk_max: int,
 ) -> int:
-    """The model calls one medium's read makes at most: one for an image; for a
-    video, one per window of `chunk_seconds` up to `chunk_max` (all of them
-    when its length is unknown), plus the text pass that titles it."""
+    """The model calls one medium's read makes at most: one for an image; for a video, one per
+        window of `chunk_seconds` up to `chunk_max` (all of them when its length is unknown),
+        plus the text pass that titles it.
+    """
     if top != "video":
         return 1
     if duration_seconds is None or duration_seconds <= 0:
@@ -498,13 +472,9 @@ SOCIAL_READ_REF = "social_read"
 def perception_allowance(
     *, cap: int, poll_used: int, backfill_used: int, origin: Origin,
 ) -> int:
-    """How many more vision calls an item of `origin` may spend in one unit
-    today, given what that unit's polled and back-filled items spent.
-
-    A polled item may spend whatever is left of `cap`. A back-filled one may
-    spend at most half of what the polled items have left of it, less what
-    back-fill already spent, so history never takes more than half of a day the
-    news has not used, however many passes run (§7)."""
+    """How many more vision calls an item of `origin` may spend in one unit today, given what
+        that unit's polled and back-filled items spent.
+    """
     left = cap - poll_used - backfill_used
     if origin == "backfill":
         left = min(left, (cap - poll_used) // 2 - backfill_used)
@@ -520,19 +490,18 @@ _KIND_WORDS: dict[str, tuple[str, str]] = {
 
 
 def read_item(items: Sequence[tuple[str, bool]]) -> str:
-    """A `social` stimulus's `item`: what the read recorded, one
-    `[collab:]<kind>` per item in the read's order (`collab:post`, `reel`)."""
+    """A `social` stimulus's `item`: what the read recorded, one `[collab:]<kind>` per item in
+        the read's order (`collab:post`, `reel`).
+    """
     return ",".join(f"collab:{kind}" if collab else kind for kind, collab in items)
 
 
 def perception_context(
     *, network: str, kind: str, collab: bool, taken_at: datetime, tz: tzinfo,
 ) -> str:
-    """What a describer is told it is reading (instagram-adoption/social.md: a story
-    must be SAID to be a story). Every word is a system fact (the kind the
-    platform reports, the collab flag, the time it was posted), never the
-    caption, which is the author's text. The time is absolute, because the
-    description it shapes is kept for good and an age would go stale in it."""
+    """What a describer is told it is reading (instagram-adoption/social.md: a story must be
+        SAID to be a story).
+    """
     platform = network.capitalize()
     when = taken_at.astimezone(tz).strftime("%Y-%m-%d %H:%M")
     if kind == "story_frame":
@@ -564,10 +533,7 @@ def bytes_due(
 ) -> ByteDeletionReason | None:
     """Whether a story frame's bytes go now, and why; None while they stay.
 
-    Nothing goes before `expires_at` plus `keep_days`. From then the bytes go
-    once the frame is both perceived and embedded, because the description and
-    the vector are what stay of it; at `expires_at` plus `max_days` they go
-    regardless, and the frame stays unembedded for good."""
+    """
     if now >= expires_at + timedelta(days=max_days):
         return "embedded" if perceived and embedded else "hard_limit"
     if now >= expires_at + timedelta(days=keep_days) and perceived and embedded:
@@ -577,11 +543,11 @@ def bytes_due(
 
 @dataclass(frozen=True)
 class RecordedItem:
-    """One recorded item as a reader is shown it (docs/design/cognition/loop.md):
-    what it is, when it was posted, its caption, where it was tagged, and the
-    readings of its media (each medium's title and description, in its
-    order; empty while none is perceived). Never the account, the tagged or
-    mentioned handles, the alt text or a media address."""
+    """One recorded item as a reader is shown it (docs/design/cognition/loop.md): what it is,
+        when it was posted, its caption, where it was tagged, and the readings of its media
+        (each medium's title and description, in its order; empty while none is perceived).
+        Never the account, the tagged or mentioned handles, the alt text or a media address.
+    """
 
     network: str
     kind: ItemKind

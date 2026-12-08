@@ -1,22 +1,6 @@
-"""Tier 4 forecasting and Tier 3 anomaly detection over derived stays — pure,
-standard library only, under the same neutrality contract as
-`nora.domain.mobility` (`pyproject.toml`'s import-linter contract names both
-modules).
-
-**The forecaster is a frequency table, not a model.** The question it answers
-is TIME-ANCHORED — «at this hour on this weekday, where» — so it is dwell per
-(subject, hour-of-week, place), recency-weighted, and one stay contributes to
-every hour it spans. It never claims more than its evidence: each answer carries how many past weeks
-support it, how much of the hour those weeks actually observed, and which
-fallback level produced it, and a subject with no history gets
-`insufficient`, never a guess (R-27's third state).
-
-**Anomalies are scored against the subject's OWN history at the SAME place**
-(«still at work at 23:00, p99 for her»), robust (median/MAD, never
-mean/stddev) and with a MAD floor per quantity so a baseline that agrees to
-within seconds cannot make seconds anomalous. Only stays that
-closed THIS cycle are scored, against stays that started before them — a stay
-is never anomalous relative to itself or to its future.
+"""Tier 4 forecasting and Tier 3 anomaly detection over derived stays — pure, standard library
+    only, under the same neutrality contract as `nora.domain.mobility` (`pyproject.toml`'s
+    import-linter contract names both modules).
 """
 
 from __future__ import annotations
@@ -68,15 +52,15 @@ _HOUR_MS = 3_600_000
 _DAY_MS = 86_400_000
 _WEEK_MS = 7 * _DAY_MS
 
-# The smallest duration deviation that could mean anything: one stay's
-# duration is measured to the resting cadence (~30 min between fixes), so a MAD
-# below that is the sampler agreeing with itself.
+# The smallest duration deviation that could mean anything: one stay's duration is measured to
+# the resting cadence (~30 min between fixes), so a MAD below that is the sampler agreeing with
+# itself.
 DURATION_MIN_MAD_MS = 30 * 60_000
 # Arrival/departure clock times carry the same cadence error at each end.
 ARRIVAL_MIN_MAD_MINUTES = 30.0
 
-# A past week counts as SUPPORT for an hour-of-week only if its stays
-# observed at least this much of that hour. Less is a glimpse, not evidence.
+# A past week counts as SUPPORT for an hour-of-week only if its stays observed at least this
+# much of that hour.
 _MIN_OBSERVED_MS = 15 * 60_000
 
 
@@ -84,9 +68,10 @@ _MIN_OBSERVED_MS = 15 * 60_000
 
 
 def _hours(started_ts: int, ended_ts: int, tz: ZoneInfo) -> Iterable[tuple[int, int, int]]:
-    """`(local_hour_start_ms, hour_of_week, dwell_ms)` for every local clock
-    hour a span covers — `hour_of_week_bins`' walk, keeping each hour's own
-    start so a caller can tell one week's Wednesday 22:00 from another's."""
+    """`(local_hour_start_ms, hour_of_week, dwell_ms)` for every local clock hour a span covers
+        — `hour_of_week_bins`' walk, keeping each hour's own start so a caller can tell one
+        week's Wednesday 22:00 from another's.
+    """
     cursor = started_ts
     while cursor < ended_ts:
         local = datetime.fromtimestamp(cursor / 1000, tz=tz)
@@ -117,15 +102,7 @@ class PlaceChance:
 class Forecast:
     """Where a subject is likely to be across a span of local time.
 
-    `status`: `ok`, or `insufficient` — no history at all to speak from.
-    `basis`: which evidence level answered — `hour` (the same hours of the
-    week, the frequency table proper), `nearby_hours` (the same weekday one
-    hour either side), `day_type` (the same hours on every weekday, or on the
-    weekend), `overall` (their all-hours split — a prior, the weakest claim).
-    `support_weeks`: distinct past weeks that observed the answering hours.
-    `observed_share`: the share of those hours their stays actually covered —
-    the rest was travel or no signal, and the probabilities are conditional
-    on being stopped somewhere."""
+    """
 
     status: Literal["ok", "insufficient"]
     chances: tuple[PlaceChance, ...]
@@ -173,8 +150,9 @@ def _collect(
 def _history_table(
     stays: Iterable[Stay], *, before_ms: int, tz: ZoneInfo,
 ) -> dict[int, list[tuple[int, int | None, int]]]:
-    """hour_of_week -> [(hour_start_ms, place_id, dwell_ms)] over every stay
-    hour that ENDED before `before_ms` — a forecast never reads its future."""
+    """hour_of_week -> [(hour_start_ms, place_id, dwell_ms)] over every stay hour that ENDED
+        before `before_ms` — a forecast never reads its future.
+    """
     table: dict[int, list[tuple[int, int | None, int]]] = {}
     for stay in stays:
         end = min(stay.ended_ts, before_ms)
@@ -222,8 +200,8 @@ def _forecast_from_table(
             continue
         if basis != "overall" and len(ev.weeks) < min_support_weeks:
             continue
-        # observed_share: of the hour-slots these weeks could have observed,
-        # how much their stays covered.
+        # observed_share: of the hour-slots these weeks could have observed, how much their
+        # stays covered.
         possible = max(1, len(level_hows) * max(1, len(ev.weeks))) * _HOUR_MS
         return Forecast(
             "ok", _chances(ev.dwell), basis, len(ev.weeks),
@@ -237,16 +215,9 @@ def forecast_window(
     history_before_ms: int, half_life_days: float = 28.0,
     min_support_weeks: int = 3,
 ) -> Forecast:
-    """Where the subject is likely to be across `[start_ms, end_ms)` local
-    time — e.g. «Wednesday night» as Wednesday 20:00 to Thursday 06:00 —
-    from stays that ended before `history_before_ms` (normally now).
+    """Where the subject is likely to be across `[start_ms, end_ms)` local time — e.g.
 
-    Evidence levels, strongest first, and the first with `min_support_weeks`
-    past weeks of observation answers: the same hours of the week; the same
-    weekday one hour either side; the same hours on every weekday (or every
-    weekend day); their overall split. Recent weeks weigh more (half-life
-    `half_life_days`) so a move of house is followed within weeks, not
-    averaged against a year of the old address."""
+    """
     tz = ZoneInfo(tz_name)
     if end_ms <= start_ms:
         return Forecast("insufficient", (), "none", 0, 0.0)
@@ -283,12 +254,12 @@ class BacktestDay:
 
 @dataclass(frozen=True)
 class BacktestResult:
-    """A rolling-origin evaluation: for every test day, the forecaster sees
-    only stays that ended before that day began, predicts each local hour's
-    dominant place, and is scored against the place the stays actually
-    covered most in that hour. `baseline_hits` is the same bins scored for
-    «always the place they spend most time», the trivial forecaster this must
-    beat to be worth anything."""
+    """A rolling-origin evaluation: for every test day, the forecaster sees only stays that
+        ended before that day began, predicts each local hour's dominant place, and is scored
+        against the place the stays actually covered most in that hour. `baseline_hits` is the
+        same bins scored for «always the place they spend most time», the trivial forecaster
+        this must beat to be worth anything.
+    """
 
     days: tuple[BacktestDay, ...]
 
@@ -310,17 +281,11 @@ def backtest_forecast(
     min_history_days: int = 14, min_observed_ms: int = 30 * 60_000,
     half_life_days: float = 28.0, min_support_weeks: int = 3,
 ) -> BacktestResult:
-    """Rolling-origin backtest over `[start_ms, end_ms)`, one local day at a
-    time; a day with less than `min_history_days` of history behind it is
-    skipped, and an hour the stays observed for less than `min_observed_ms`
-    is not scored (no ground truth to score against).
-
-    **Known leak, stated:** place identities are the CURRENT ones — the
-    reconcile that assigned `place_id` saw every stay, including the test
-    day's. A cluster that only exists because of later visits is therefore
-    visible to an earlier prediction. It flatters the forecaster slightly on
-    new places and not at all on established ones; report it with any number
-    this produces."""
+    """Rolling-origin backtest over `[start_ms, end_ms)`, one local day at a time; a day with
+        less than `min_history_days` of history behind it is skipped, and an hour the stays
+        observed for less than `min_observed_ms` is not scored (no ground truth to score
+        against).
+    """
     tz = ZoneInfo(tz_name)
     ordered = sorted(stays, key=lambda s: s.started_ts)
     if not ordered:
@@ -386,13 +351,13 @@ AnomalyKind = Literal["duration", "arrival", "departure", "new_place", "unusual_
 
 @dataclass(frozen=True)
 class Anomaly:
-    """One unusual thing about one closed stay. `observed`/`expected` are in
-    the kind's own unit — milliseconds for `duration`, local minute-of-day
-    for `arrival`/`departure` — and `score` is the robust z (signed: positive
-    is longer/later). `new_place` and `unusual_place` carry no z: their
-    `score` is how confident the expectation they broke was (1.0 for a place
-    never visited before; the forecast's top probability for
-    `unusual_place`), and `expected_place_id` is where they usually are."""
+    """One unusual thing about one closed stay. `observed`/`expected` are in the kind's own
+        unit — milliseconds for `duration`, local minute-of-day for `arrival`/`departure` — and
+        `score` is the robust z (signed: positive is longer/later). `new_place` and
+        `unusual_place` carry no z: their `score` is how confident the expectation they broke
+        was (1.0 for a place never visited before; the forecast's top probability for
+        `unusual_place`), and `expected_place_id` is where they usually are.
+    """
 
     subject_id: str
     stay_started_ts: int
@@ -431,21 +396,10 @@ def detect_stay_anomalies(
     unusual_min_probability: float = 0.8, unusual_min_support_weeks: int = 4,
     unusual_min_dwell_ms: int = 60 * 60_000,
 ) -> list[Anomaly]:
-    """Everything unusual about ONE closed, linked stay, against `history` —
-    the subject's other stays (the caller passes all of them; only those that
-    started before `stay` are read).
-
-    - `duration`, `arrival`, `departure`: robust z against the prior stays
-      at the SAME place (`stay.place_id`), fail-closed below `min_samples`,
-      MAD floored so cadence noise is never an anomaly. Unplaced stays have
-      no baseline and are never scored on these.
-    - `new_place`: a stay of at least `novelty_min_dwell_ms` where no prior
-      stay ever came within `novelty_radius_m`, for a subject with at least
-      `novelty_min_history_days` of history (in week one, everywhere is new).
-    - `unusual_place`: the forecast for this stay's hours, built only from
-      earlier stays, put them somewhere else with at least
-      `unusual_min_probability` on `unusual_min_support_weeks` weeks of the
-      same hours — «usually home at this hour, and wasn't»."""
+    """Everything unusual about ONE closed, linked stay, against `history` — the subject's
+        other stays (the caller passes all of them; only those that started before `stay` are
+        read).
+    """
     tz = ZoneInfo(tz_name)
     prior = [s for s in history if s.started_ts < stay.started_ts]
     out: list[Anomaly] = []
@@ -523,11 +477,9 @@ _UNNAMED_PLACE = {
 
 
 def place_words(label: str | None, kind: str, saved: bool) -> str:
-    """What she calls a place: its household name when Life360 saved one;
-    otherwise what it is to them, near the street its label gives. An unsaved
-    label is the street address of the spot (the geocode cache), not a name, so
-    it is never read as one. The one spelling every
-    reader of a place uses (the presence tools, a Cognition rollup line)."""
+    """What she calls a place: its household name when Life360 saved one; otherwise what it is
+        to them, near the street its label gives.
+    """
     unnamed = _UNNAMED_PLACE.get(kind, _UNNAMED_PLACE["unlabeled"])
     if label and saved:
         return label
@@ -536,15 +488,11 @@ def place_words(label: str | None, kind: str, saved: bool) -> str:
     return unnamed
 
 
-# --- the movement model -----------------------------------------------------
-#
-# When people leave and arrive (with «days like today»), and the trips they
-# repeat with how long those take. Reported as HABITS, never as one average:
-# returns home at 19:21-19:31 on four nights and 23:40-00:14 on three have a
-# median, 19:31, that describes neither.
+# --- the movement model -----------------------------------------------------  When people
+# leave and arrive (with «days like today»), and the trips they repeat with how long those take.
 
-# Up to 04:00 still belongs to the previous day's evening («home at 00:14»
-# is Wednesday night's return, not Thursday's).
+# Up to 04:00 still belongs to the previous day's evening («home at 00:14» is Wednesday night's
+# return, not Thursday's).
 _ROLLOVER_HOUR = 4
 # Two event times more than this far apart are different habits.
 HABIT_GAP_MINUTES = 90
@@ -553,8 +501,9 @@ _HABIT_WEEKS = 12
 
 
 def rollover_minute(ts: int, tz: ZoneInfo) -> tuple[date, int]:
-    """The local day an instant belongs to, and its minute of that day, where
-    00:00-03:59 counts as the previous day's 24:00-27:59."""
+    """The local day an instant belongs to, and its minute of that day, where 00:00-03:59
+        counts as the previous day's 24:00-27:59.
+    """
     local = datetime.fromtimestamp(ts / 1000, tz=tz)
     minute = local.hour * 60 + local.minute
     if local.hour < _ROLLOVER_HOUR:
@@ -563,8 +512,9 @@ def rollover_minute(ts: int, tz: ZoneInfo) -> tuple[date, int]:
 
 
 def _window_bounds(from_hour: int, to_hour: int) -> tuple[int, int]:
-    """The asked window as minutes of its own day: past midnight when
-    `to_hour <= from_hour`, so 00:14 the next morning is minute 1454."""
+    """The asked window as minutes of its own day: past midnight when `to_hour <= from_hour`,
+        so 00:14 the next morning is minute 1454.
+    """
     lo, hi = from_hour * 60, to_hour * 60
     if hi <= lo:
         hi += 1440
@@ -574,11 +524,9 @@ def _window_bounds(from_hour: int, to_hour: int) -> tuple[int, int]:
 def window_minute(
     ts: int, tz: ZoneInfo, from_hour: int, to_hour: int,
 ) -> tuple[date, int] | None:
-    """The day whose window (`from_hour` to `to_hour`) holds this instant, and
-    the minute of that day it falls at; `None` outside every such window.
-
-    The window's own start day, not a fixed rollover hour: a 0-to-23 window
-    read against a 04:00 rollover would lose every event after 04:00."""
+    """The day whose window (`from_hour` to `to_hour`) holds this instant, and the minute of
+        that day it falls at; `None` outside every such window.
+    """
     lo, hi = _window_bounds(from_hour, to_hour)
     local = datetime.fromtimestamp(ts / 1000, tz=tz)
     minute = local.hour * 60 + local.minute
@@ -605,11 +553,10 @@ class AnchorEvent:
 def anchor_events(
     stays: Iterable[Stay], *, place_ids: set[int], tz_name: str,
 ) -> list[AnchorEvent]:
-    """Arrivals at and departures from a set of places (one person's home, or
-    work), from consecutive stays: an arrival starts a stay there that follows
-    a stay elsewhere; a departure ends one there that precedes a stay
-    elsewhere. Two stays at the place back to back (a stay split by a gap) are
-    neither."""
+    """Arrivals at and departures from a set of places (one person's home, or work), from
+        consecutive stays: an arrival starts a stay there that follows a stay elsewhere; a
+        departure ends one there that precedes a stay elsewhere.
+    """
     tz = ZoneInfo(tz_name)
     ordered = sorted(stays, key=lambda s: s.started_ts)
     out: list[AnchorEvent] = []
@@ -635,8 +582,9 @@ class Habit:
 
 
 def habits_of(minutes: Iterable[int], *, gap: int = HABIT_GAP_MINUTES) -> tuple[Habit, ...]:
-    """Event minutes split into habits wherever two sorted times are more than
-    `gap` apart; most frequent first."""
+    """Event minutes split into habits wherever two sorted times are more than `gap` apart;
+        most frequent first.
+    """
     ordered = sorted(minutes)
     if not ordered:
         return ()
@@ -655,26 +603,7 @@ def habits_of(minutes: Iterable[int], *, gap: int = HABIT_GAP_MINUTES) -> tuple[
 class TimeForecast:
     """When someone usually arrives at (or leaves) a place on a kind of day.
 
-    `days` counts the past days of the basis on which they were seen at all
-    in the window, so a habit reads «on 4 of 7» and the other 3 are days the
-    event did not happen in these hours. `basis`: `weekday` (the same
-    weekday), `day_type` (every weekday, or every weekend day, when the
-    weekday alone has fewer than the minimum), `all_days` (the weakest),
-    `none` (no event at all).
-
-    `today`, when `now` falls inside the asked day's window:
-    - `done`: it already happened (`done_minute` when the time is known);
-    - `pending`: not yet, with `like_today`, the habits of only the past days
-      that were in the same state at this minute (not there yet, or still
-      there), and `like_today_without`, how many of those
-      `like_today_days` never had it happen in the window;
-    - `stepped_out` (departure only): they left the place in the window but
-      have been away less than the two hours that make a leaving, so they
-      may be back (`done_minute` is when they went out);
-    - `absent` (departure only): they are not there now and were not there
-      earlier in the window, so there is nothing to leave;
-    - `unknown`: no fresh reading of where they are, so today is not said
-      (R-5: I could not check is not «not yet»)."""
+    """
 
     status: Literal["ok", "insufficient"]
     kind: Literal["arrival", "departure"]
@@ -690,11 +619,11 @@ class TimeForecast:
     like_today_without: int = 0
 
 
-# A departure is a leaving only when they stay away this long: an hour out
-# for lunch is not «leaving work».
+# A departure is a leaving only when they stay away this long: an hour out for lunch is not
+# «leaving work».
 _AWAY_MINUTES = 120
-# A closed stay at the place that ended this recently is the same visit as
-# the fresh reading there, so its start is when they got in.
+# A closed stay at the place that ended this recently is the same visit as the fresh reading
+# there, so its start is when they got in.
 _SAME_VISIT_MS = 30 * 60_000
 
 
@@ -702,8 +631,9 @@ def _day_events(
     stays: list[Stay], *, place_ids: set[int], kind: str, tz: ZoneInfo,
     from_hour: int, to_hour: int,
 ) -> dict[date, list[int]]:
-    """Each window day's event minutes: every arrival, or every departure
-    after which they stayed away `_AWAY_MINUTES` or more."""
+    """Each window day's event minutes: every arrival, or every departure after which they
+        stayed away `_AWAY_MINUTES` or more.
+    """
     events = anchor_events(stays, place_ids=place_ids, tz_name=tz.key)
     returns = sorted(e.ts for e in events if e.kind == "arrival")
     out: dict[date, list[int]] = {}
@@ -738,8 +668,9 @@ def _observed_days(
 
 
 def _at_place(stays: list[Stay], place_ids: set[int], ts: int) -> bool:
-    """Whether a stay at the place covers this instant (in transit, or at
-    another place, is not)."""
+    """Whether a stay at the place covers this instant (in transit, or at another place, is
+        not).
+    """
     return any(
         s.started_ts <= ts <= s.ended_ts for s in stays if s.place_id in place_ids
     )
@@ -752,18 +683,9 @@ def time_forecast(
     min_days: int = 3,
 ) -> TimeForecast:
     """When they usually arrive at / leave `place_ids` within the local window
-    `from_hour`..`to_hour` (past midnight when `to_hour <= from_hour`) on days
-    like `day`, from stays before `history_before_ms`, the last twelve weeks.
-
-    Per past day, an arrival is the LAST arrival in the window («when is he
-    back home tonight» is the final return), a departure the FIRST one after
-    which they stayed away two hours («when does he leave work», not lunch).
-
-    `stays` are closed, so where someone is NOW comes only from
-    `at_place_now`, the caller's fresh live reading; `None` makes today
-    `unknown`. Past days are matched to today by their state at this same
-    minute: asked at 21:00 with him not home, only the nights he was not home
-    at 21:00 either are read («he got in around midnight»)."""
+        `from_hour`..`to_hour` (past midnight when `to_hour <= from_hour`) on days like `day`,
+        from stays before `history_before_ms`, the last twelve weeks.
+    """
     tz = ZoneInfo(tz_name)
     oldest = history_before_ms - _HABIT_WEEKS * _WEEK_MS
     history = sorted(
@@ -773,8 +695,8 @@ def time_forecast(
     lo, hi = _window_bounds(from_hour, to_hour)
 
     def past(d: date) -> bool:
-        # A past day is one whose window had CLOSED by the cutoff: asked at
-        # 01:00 about tomorrow, tonight's 22-to-06 is still open and partial.
+        # A past day is one whose window had CLOSED by the cutoff: asked at 01:00 about
+        # tomorrow, tonight's 22-to-06 is still open and partial.
         return d < day and _instant_ms(d, hi, tz) <= history_before_ms
 
     events = {
@@ -848,16 +770,15 @@ def time_forecast(
                 "ok", kind, forecast.habits, forecast.days, basis, today="absent",
             )
         hit = window_minute(max(left), tz, from_hour, to_hour)
-        # The habit counts a leaving only after two hours away; out for less
-        # so far is not yet «left» (lunch at 12:30 is not «already left work»).
+        # The habit counts a leaving only after two hours away; out for less so far is not yet
+        # «left» (lunch at 12:30 is not «already left work»).
         return TimeForecast(
             "ok", kind, forecast.habits, forecast.days, basis,
             today="done" if now_ms - max(left) >= _AWAY_MINUTES * 60_000 else "stepped_out",
             done_minute=hit[1] if hit is not None else None,
         )
 
-    # Pending: not there yet (arrival) or still there (departure). Read the
-    # past days that were in that same state at this minute.
+    # Pending: not there yet (arrival) or still there (departure).
     matched = [
         d for d in basis_days
         if _at_place(history, place_ids, _instant_ms(d, now_minute, tz)) == at_place_now
@@ -905,10 +826,10 @@ def trip_patterns(
     stays: list[Stay], trips: Iterable[Any], *, tz_name: str, min_trips: int = 3,
     link_gap_ms: int = 45 * 60_000,
 ) -> list[TripPattern]:
-    """Each trip's origin and destination are the places of the stays either
-    side of it (within `link_gap_ms`); a (origin, destination, day type, time of
-    day) seen `min_trips` times is a pattern. Durations are what the trips
-    actually took, not an estimate."""
+    """Each trip's origin and destination are the places of the stays either side of it (within
+        `link_gap_ms`); a (origin, destination, day type, time of day) seen `min_trips` times is
+        a pattern.
+    """
     tz = ZoneInfo(tz_name)
     ordered = sorted(stays, key=lambda s: s.started_ts)
     starts = [s.started_ts for s in ordered]
@@ -938,8 +859,8 @@ def trip_patterns(
             continue
         ordered_d = sorted(durations)
         n = len(ordered_d)
-        # Nearest rank at the same distance from each end, so the middle half
-        # is symmetric at every n.
+        # Nearest rank at the same distance from each end, so the middle half is symmetric at
+        # every n.
         q1, q3 = ordered_d[round((n - 1) / 4)], ordered_d[n - 1 - round((n - 1) / 4)]
         out.append(TripPattern(
             o, d, day_type, tod, n, round(q1), round(q3), round(ordered_d[n // 2]),  # type: ignore[arg-type]
@@ -949,13 +870,10 @@ def trip_patterns(
 
 @dataclass(frozen=True)
 class ArrivalBacktest:
-    """The arrival instrument: for each held-out day with
-    an arrival in the window, did it fall inside a predicted habit (± the
-    tolerance), against «the median of every earlier day ± 30 min».
-
-    `width_minutes` sums the width of the habit windows that were scored
-    (tolerance included), so `mean_width` says how wide a net the hit rate
-    was bought with: the baseline's net is always `2 * baseline_band_min`."""
+    """The arrival instrument: for each held-out day with an arrival in the window, did it fall
+        inside a predicted habit (± the tolerance), against «the median of every earlier day ±
+        30 min».
+    """
 
     days: int
     hits: int
@@ -980,10 +898,9 @@ def backtest_arrivals(
     end_ms: int, from_hour: int = 16, to_hour: int = 4, tolerance_min: int = 15,
     baseline_band_min: int = 30,
 ) -> ArrivalBacktest:
-    """Rolling origin, one window day at a time: predict from stays that
-    ended before that day's window opened, score the day's real last arrival
-    in the window. The baseline reads the same stays, so neither side sees
-    the day it is scored on."""
+    """Rolling origin, one window day at a time: predict from stays that ended before that
+        day's window opened, score the day's real last arrival in the window.
+    """
     tz = ZoneInfo(tz_name)
     lo, _ = _window_bounds(from_hour, to_hour)
     actual = {

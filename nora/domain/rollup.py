@@ -1,21 +1,6 @@
-"""The Rollup's own types: the presence fold's events and resume state, the
-unit rollups (co-location, outing, daybook, tie, response), their lineage,
-citation by overlap, and the healthy-source proof a deviation needs.
-
-Pure: no store, no clock. Every function here is a function of its arguments,
-which is what lets the analytics process's incremental run and a rebuild at
-the same watermark compute the same rows.
-
-**The presence fold** (`nora.analytics.rollup.MobilityRollup`) consumes the
-Record as ONE ordered stream of events per person: that person's fixes and
-the presence collector's recorded polls of their circles, in `EventPosition`
-order. A fix is evidence of where the person was and of the time; a poll that
-succeeded is evidence of the time only. The fold's clock (`logical_now_ms`)
-is the newest time that evidence shows, never the wall clock, so a stay
-closes when the Record shows it ended (a later fix, or a poll proving time
-passed with no fix), not because a clock passed. `FoldState` is where
-the fold stands after the last event it consumed, stored per build and
-person, so the next run continues from exactly there.
+"""The Rollup's own types: the presence fold's events and resume state, the unit rollups
+    (co-location, outing, daybook, tie, response), their lineage, citation by overlap, and the
+    healthy-source proof a deviation needs.
 """
 
 from __future__ import annotations
@@ -38,13 +23,12 @@ LOCAL_TZ = "Asia/Hong_Kong"
 
 
 class EventPosition(NamedTuple):
-    """Where one Record event sits in the fold's canonical order:
-    `(recorded_ms, rank, id)`. `recorded_ms` is when Nora wrote the row
-    (system time), `rank` breaks a tie between sources (a fix before the poll
-    that fetched it), `id` is the row's own id. Every run reads events
-    strictly after its position and at or before its watermark, in this
-    order, so how the Record is cut into runs cannot change what the fold
-    sees."""
+    """Where one Record event sits in the fold's canonical order: `(recorded_ms, rank, id)`.
+        `recorded_ms` is when Nora wrote the row (system time), `rank` breaks a tie between
+        sources (a fix before the poll that fetched it), `id` is the row's own id. Every run
+        reads events strictly after its position and at or before its watermark, in this order,
+        so how the Record is cut into runs cannot change what the fold sees.
+    """
 
     recorded_ms: int
     rank: int
@@ -89,14 +73,7 @@ Event = FixEvent | PollEvent
 class FoldState:
     """Where the presence fold stands for one person in one build.
 
-    `window_ids` are the fixes consumed but not yet finalized (an open stay,
-    an undecided trip), in consumption order; the next run re-reads them by
-    id. `frontier_ts` is the newest time the finalized output reaches: a fix
-    that arrives later with an older `ts` is dropped as late and counted in
-    `late_fixes`, never spliced into a stay already written. `open_stay` is
-    the trailing stay in progress once it has dwelled `min_dwell`, what
-    co-location and arrival read «now» from. `tags_sha256` is the saved-place
-    set the last place plan read."""
+    """
 
     position: EventPosition = field(default_factory=start_position)
     logical_now_ms: int = NEVER
@@ -108,10 +85,11 @@ class FoldState:
 
 
 class NoRollupBuildError(RuntimeError):
-    """No Rollup build is current (a fresh database, before the analytics
-    process's first rebuild switches one in). A reader must answer R-27
-    `unavailable` — «I couldn't check» — never an empty result, which would
-    say «there is nothing» about data that was never derived."""
+    """No Rollup build is current (a fresh database, before the analytics process's first
+        rebuild switches one in). A reader must answer R-27 `unavailable` — «I couldn't check» —
+        never an empty result, which would say «there is nothing» about data that was never
+        derived.
+    """
 
 
 @dataclass(frozen=True)
@@ -152,8 +130,9 @@ def stay_from_json(data: Mapping[str, Any] | None) -> Stay | None:
 
 
 def tags_sha256(tags: Iterable[TaggedPlace]) -> str:
-    """A stable digest of the saved places a place plan reads: when it
-    changes, the plan is recomputed."""
+    """A stable digest of the saved places a place plan reads: when it changes, the plan is
+        recomputed.
+    """
     ordered = sorted(
         (t.circle_id, t.place_id, t.name, t.lat, t.lng, t.radius_m) for t in tags
     )
@@ -247,12 +226,12 @@ def utc_ms(value: datetime) -> int:
 
 @dataclass(frozen=True)
 class Citation:
-    """What a row above the Rollup cites: `(kind, subject, interval)`, never a
-    row id or an exact start, because a new build recomputes rows and their
-    boundaries. `subject` is the person for a person-scoped rollup, else the
-    unit-qualified subject the kind names (`unit|a,b` for a tie, `unit|person`
-    for a daybook, `unit|persons` for a co-location or outing,
-    `unit|message_id` for a response)."""
+    """What a row above the Rollup cites: `(kind, subject, interval)`, never a row id or an
+        exact start, because a new build recomputes rows and their boundaries. `subject` is the
+        person for a person-scoped rollup, else the unit-qualified subject the kind names
+        (`unit|a,b` for a tie, `unit|person` for a daybook, `unit|persons` for a co-location or
+        outing, `unit|message_id` for a response).
+    """
 
     kind: str
     subject: str
@@ -276,10 +255,9 @@ class Resolution:
 def resolve_by_overlap(
     citation: Citation, rows: Sequence[tuple[int, int, int]],
 ) -> Resolution:
-    """`rows` are `(id, valid_from_ms, valid_to_ms)` of the cited kind and
-    subject in one build. A row resolves when its interval overlaps the
-    citation's; a zero-length interval (an instant) overlaps a row that
-    contains it."""
+    """`rows` are `(id, valid_from_ms, valid_to_ms)` of the cited kind and subject in one
+        build.
+    """
     hits = [
         rid for rid, start, end in rows
         if (start <= citation.end_ms and end >= citation.start_ms)
@@ -292,18 +270,17 @@ _CITED_TZ = timezone(timedelta(hours=8), "HKT")
 
 
 def iso(ts_ms: int) -> str:
-    """RFC 3339 in Hong Kong time, to the second: how `rollup_read` shows a
-    row's interval and so how a note or memo cites it (DEC-156: epoch
-    milliseconds are unreadable to a model)."""
+    """RFC 3339 in Hong Kong time, to the second: how `rollup_read` shows a row's interval and
+        so how a note or memo cites it (DEC-156: epoch milliseconds are unreadable to a model).
+    """
     return datetime.fromtimestamp(ts_ms / 1000, tz=_CITED_TZ).isoformat(timespec="seconds")
 
 
 def episode_key(subject: str, start_ms: int, end_ms: int) -> str:
-    """An outing's, stay's or trip's memory-index key: its citation
-    `(subject, interval)` exactly as `rollup(kind|subject|from/to)` writes it
-    (`nora.domain.note_body.rollup_key`), without the kind, which the node
-    carries. Never a row id, so a rebuild that recomputes the same happening
-    keeps the key, and what cites it still reaches it."""
+    """An outing's, stay's or trip's memory-index key: its citation `(subject, interval)`
+        exactly as `rollup(kind|subject|from/to)` writes it
+        (`nora.domain.note_body.rollup_key`), without the kind, which the node carries.
+    """
     return f"{subject}|{iso(start_ms)}/{iso(end_ms)}"
 
 
@@ -361,9 +338,9 @@ class Colocation:
 
     @property
     def is_outing(self) -> bool:
-        """Two or more members away from EVERY member's home. A member with no
-        home place yet cannot be proved away from it, so the answer is no,
-        never a guess (fail-closed labelling)."""
+        """Two or more members away from EVERY member's home.
+
+        """
         return (
             len(self.persons) >= 2 and not self.at_home_of and not self.homes_unknown
         )
@@ -399,16 +376,10 @@ def colocations(
     unit: str, stays: Sequence[StaySpan], *, homes: Mapping[str, Sequence[Home]],
     radius_m: float, min_overlap_ms: int, as_of_ms: int,
 ) -> list[Colocation]:
-    """Co-locations of `unit`'s members: two stays of DIFFERENT
-    persons whose centres are within `radius_m` and whose intervals overlap
-    by at least `min_overlap_ms` are together for that overlap; stays joined
-    that way, transitively, are one episode. Its persons are every person in
-    it, its interval the union of the pairwise overlaps, its place the
-    overlap-weighted centre, `open` when a stay in progress reaches the end.
-
-    `homes` is each member's home places; a member absent from it has no
-    known home (`homes_unknown`). Deterministic in the order of `stays`: they
-    are sorted here first."""
+    """Co-locations of `unit`'s members: two stays of DIFFERENT persons whose centres are
+        within `radius_m` and whose intervals overlap by at least `min_overlap_ms` are together
+        for that overlap; stays joined that way, transitively, are one episode.
+    """
     ordered = sorted(stays, key=lambda s: (s.started_ts, s.person_id, s.ended_ts, s.lat, s.lng))
     n = len(ordered)
     parent = list(range(n))
@@ -476,8 +447,8 @@ def colocations(
             at_home_of=tuple(at_home), homes_unknown=tuple(unknown),
             stay_count=len(spans),
             open=any(s.open and s.ended_ts >= end for s in spans),
-            # The row's OWN newest evidence, never the unit's clock: a clock
-            # stamp would rewrite every unit rollup row on every run.
+            # The row's OWN newest evidence, never the unit's clock: a clock stamp would rewrite
+            # every unit rollup row on every run.
             as_of_ms=max(s.ended_ts for s in spans),
         ))
     return out
@@ -532,10 +503,11 @@ class SocialFact:
 
 @dataclass(frozen=True)
 class SocialInput:
-    """The social items a daybook counts, and from when each person's accounts
-    have been observed (`observed_from`, epoch ms of the first answered poll).
-    A person absent from `observed_from` was never observed: no account on any
-    network, or their social switch is off."""
+    """The social items a daybook counts, and from when each person's accounts have been
+        observed (`observed_from`, epoch ms of the first answered poll). A person absent from
+        `observed_from` was never observed: no account on any network, or their social switch is
+        off.
+    """
 
     items: tuple[SocialFact, ...] = ()
     observed_from: Mapping[str, int] = field(default_factory=dict)
@@ -573,8 +545,9 @@ class Daybook:
 
     @property
     def silent(self) -> bool:
-        """Nothing posted in any room and never at home: the day a silence
-        deviation counts."""
+        """Nothing posted in any room and never at home: the day a silence deviation counts.
+
+        """
         return self.messages == 0 and self.reactions == 0 and self.home_ms == 0
 
 
@@ -584,15 +557,10 @@ def daybooks(
     messages: Sequence[MessageFact], reactions: Sequence[ReactionFact],
     as_of_ms: int, tz_name: str = LOCAL_TZ, social: SocialInput | None = None,
 ) -> list[Daybook]:
-    """One row per member per local date on which the Record or the rollups
-    below hold anything for them, up to the date `as_of_ms` falls on (a day
-    still running is a row too; it is recomputed as the day fills). No upward
-    input: a daybook counts outings, never events attended.
-
-    `items_posted` counts `social.items` by the local date of `taken_at`. A
-    day with none is 0 once the person's accounts were observed that day
-    (`social.observed_from`) and None before, or for a person never observed:
-    None is «not an input», 0 is «looked, none»."""
+    """One row per member per local date on which the Record or the rollups below hold anything
+        for them, up to the date `as_of_ms` falls on (a day still running is a row too; it is
+        recomputed as the day fills).
+    """
     member_set = set(members)
     social = social or SocialInput()
     per: dict[tuple[str, str], dict[str, Any]] = {}
@@ -717,9 +685,9 @@ def ties(
     reactions: Sequence[ReactionFact], found: Sequence[Colocation],
     as_of_ms: int, tz_name: str = LOCAL_TZ,
 ) -> list[Tie]:
-    """One row per pair of members per ISO week in which they interacted:
-    replies, mentions and reactions each way, and minutes co-located
-    (co-tags and play are not counted)."""
+    """One row per pair of members per ISO week in which they interacted: replies, mentions and
+        reactions each way, and minutes co-located (co-tags and play are not counted).
+    """
     member_set = set(members)
     acc: dict[tuple[str, str, str], dict[str, Any]] = {}
 
@@ -822,12 +790,12 @@ FOLLOW_NAMES: tuple[str, ...] = ("nora",)
 
 @dataclass(frozen=True)
 class FollowCandidate:
-    """One member's message as `unquoted_follows` reads it. It quotes none of
-    her sends (a quote is a `reply`, counted once). `names_nora` is the
-    message naming her: a structured mention that resolves to her own account,
-    or one of `FOLLOW_NAMES` in its body. `mentions_other` is a structured
-    mention that does not resolve to her, or a quote of someone else's
-    message (a reply to that person)."""
+    """One member's message as `unquoted_follows` reads it. It quotes none of her sends (a
+        quote is a `reply`, counted once). `names_nora` is the message naming her: a structured
+        mention that resolves to her own account, or one of `FOLLOW_NAMES` in its body.
+        `mentions_other` is a structured mention that does not resolve to her, or a quote of
+        someone else's message (a reply to that person).
+    """
 
     id: int
     person_id: str
@@ -841,16 +809,9 @@ def unquoted_follows(
     sends: Sequence[SendFact], candidates: Sequence[FollowCandidate], *,
     follow_window_ms: int,
 ) -> list[ResponseEvidence]:
-    """The `follow` evidence: member messages that answered one of her sends
-    without quoting it.
-
-    A message answers her when it names her, or when it comes within
-    `follow_window_ms` of her latest send in its room and mentions someone
-    else not at all. It counts for ONE send: the last send of the turn that
-    delivered her latest send before it (a multi-part turn is one thing said;
-    a send with no turn is its own turn). Whether the answer is late is
-    `responses()`'s call, by its own window. A message between the parts of
-    one turn is stamped at the turn's last part, so the window opens at it."""
+    """The `follow` evidence: member messages that answered one of her sends without quoting
+        it.
+    """
     by_room: dict[str, list[SendFact]] = {}
     for s in sorted(sends, key=lambda x: (x.ts, x.id)):
         by_room.setdefault(s.room, []).append(s)
@@ -911,16 +872,7 @@ def responses(
 ) -> list[Response]:
     """How people responded to each send, within `window_ms` of it.
 
-    - `open` while the window runs past `as_of_ms`, the newest Record time
-      (the window closes when the Record shows the time passed, never the
-      wall clock);
-    - `responded` when any reply, reaction, edit or unquoted `follow` landed
-      in the window;
-    - with nothing in a closed window: `silent` when the send expected an
-      answer (its brief's intent is `ask`, or it named a person) AND its
-      room's platform was proved up for the window (`platform_up[send id]`),
-      `unknown` when it expected one and that was not proved (an outage is
-      not silence, R-27), `unanswered` when it expected none."""
+    """
     by_send: dict[int, list[ResponseEvidence]] = {}
     for e in evidence:
         by_send.setdefault(e.send_id, []).append(e)
@@ -951,8 +903,8 @@ def responses(
             responders=tuple(sorted({e.person_id for e in inside})),
             named_persons=tuple(sorted(set(s.named))), intent=s.intent,
             outcome=outcome, valid_from_ms=s.ts, valid_to_ms=end,
-            # Its newest answer, else the send itself: not the clock (the
-            # outcome is what moves when the window closes).
+            # Its newest answer, else the send itself: not the clock (the outcome is what moves
+            # when the window closes).
             as_of_ms=max((e.ts for e in inside), default=s.ts),
         ))
     return out
@@ -1045,13 +997,10 @@ def _only_social(book: Daybook) -> bool:
 def silent_runs(
     books: Sequence[Daybook], *, person_id: str, days: int, through_date: str,
 ) -> list[tuple[str, str]]:
-    """Runs of at least `days` consecutive COMPLETED local dates (before
-    `through_date`, the date still running) on which `person_id` was silent:
-    no daybook row at all counts as silent (nothing held for them that day).
-    The count starts at their first row that holds more than social items: a
-    member seen only through what they post was never measured for silence,
-    and their first post must not start a run. Returns `(first, last)` dates
-    of each run's first `days`."""
+    """Runs of at least `days` consecutive COMPLETED local dates (before `through_date`, the
+        date still running) on which `person_id` was silent: no daybook row at all counts as
+        silent (nothing held for them that day).
+    """
     mine = {b.local_date: b for b in books if b.person_id == person_id}
     anchored = [day for day, b in mine.items() if not _only_social(b)]
     if not anchored:
