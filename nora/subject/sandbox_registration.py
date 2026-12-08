@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
@@ -50,13 +51,14 @@ from nora.subject.sandbox_restore import (
     require_revocation_authority,
     verify_restored_cut,
 )
-from nora.subject.sandbox_trial import MomentSurvey, trim_trial
+from nora.subject.sandbox_trial import MomentSurvey, trim_trial, verify_trial_cut
 from nora.subject.trial_time_gate import prepare_rewind_indexes
 
 _LOG = logging.getLogger(__name__)
 T = TypeVar("T")
 _Key = tuple[str, str, datetime, str, str, str, str, str, str]
 _DEFAULT_MODEL = MemoryIndexConfig().embedder_model
+_TRIAL_GATE_SECONDS = 5.0
 
 
 def _digest(value: str) -> str:
@@ -85,6 +87,42 @@ async def _exists(source_url: str, name: str) -> bool:
         return bool(await conn.scalar(
             sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}))
     return await _admin(source_url, read)
+
+
+def _moment_marker(name: str, cut: datetime, registration_cut: datetime) -> str:
+    return f"nora-e6-verified-v1|{name}|{cut.isoformat()}|{registration_cut.isoformat()}|"
+
+
+async def _vacuum_moment(url: str) -> float:
+    started = time.monotonic()
+    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(sa.text("VACUUM (ANALYZE)"))
+    except DBAPIError as exc:
+        raise EvidenceError(f"moment vacuum unavailable ({type(exc).__name__})") from None
+    finally:
+        await engine.dispose()
+    return time.monotonic() - started
+
+
+async def _seal_moment(source_url: str, name: str, marker: str) -> None:
+    async def seal(conn: AsyncConnection) -> None:
+        # Put the receipt in the server catalog so it survives a later run.
+        # It counts as verification only after the database disallows connections.
+        statement = await conn.scalar(sa.text(
+            "SELECT format('COMMENT ON DATABASE %I IS %L', CAST(:name AS text), "
+            "CAST(:marker AS text))"
+        ), {"name": name, "marker": marker})
+        quote = conn.dialect.identifier_preparer.quote_identifier
+        await conn.execute(sa.text(statement))
+        await conn.execute(sa.text(f"ALTER DATABASE {quote(name)} ALLOW_CONNECTIONS false"))
+        if await conn.scalar(sa.text(
+            "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = :name)"
+        ), {"name": name}):
+            await conn.execute(sa.text(f"COMMENT ON DATABASE {quote(name)} IS NULL"))
+            raise EvidenceError("moment seal: database still has connections")
+    await _admin(source_url, seal)
 
 
 async def _rename(source_url: str, name: str, kept: str) -> None:
@@ -215,6 +253,7 @@ class RegisteredTemplates:
         self._templates: dict[_Key, tuple[str, AsyncExitStack | None]] = {}
         self._sources: dict[str, str] = {}
         self._moments: dict[tuple[str, str, datetime], str] = {}
+        self._slow_kept_gates: set[tuple[str, str, datetime, datetime]] = set()
         self._published: set[str] = set()
         self._revocations: dict[str, RestoreRevocations] = {}
         self._lock = asyncio.Lock()
@@ -365,16 +404,69 @@ class RegisteredTemplates:
         digest = _digest(json.dumps((root, cut.isoformat(), sha)))[:24]
         return f"nora_e6_moment_{_source_tag(source_url)}_{digest}"
 
+    def moment_verified_at_build(
+        self, source_url: str, name: str, cut: datetime, registration_cut: datetime,
+    ) -> bool:
+        return (source_url, name, cut, registration_cut) in self._slow_kept_gates
+
+    def _remember_gate(
+        self, source_url: str, name: str, cut: datetime, registration_cut: datetime, seconds: float,
+    ) -> None:
+        if seconds >= _TRIAL_GATE_SECONDS:
+            self._slow_kept_gates.add((source_url, name, cut, registration_cut))
+
+    async def _measure_and_seal(
+        self, source_url: str, name: str, kept: str, cut: datetime, registration_cut: datetime,
+    ) -> float:
+        started = time.monotonic()
+        await verify_trial_cut(_sibling(source_url, name), round(cut.timestamp() * 1000),
+                               registration_cut)
+        gate_seconds = time.monotonic() - started
+        await _seal_moment(source_url, name, _moment_marker(kept, cut, registration_cut)
+                           + str(gate_seconds))
+        self._remember_gate(source_url, kept, cut, registration_cut, gate_seconds)
+        return gate_seconds
+
+    async def _ready_kept_moment(
+        self, source_url: str, name: str, cut: datetime, registration_cut: datetime,
+    ) -> None:
+        async def read(conn: AsyncConnection) -> tuple[bool, str]:
+            allowed, marker = (await conn.execute(sa.text(
+                "SELECT datallowconn, shobj_description(oid, 'pg_database') "
+                "FROM pg_database WHERE datname = :name"
+            ), {"name": name})).one()
+            return allowed, marker or ""
+
+        allowed, marker = await _admin(source_url, read)
+        if allowed:
+            # Backfill the maintenance receipt for chains built before vacuuming.
+            vacuum_seconds = await _vacuum_moment(_sibling(source_url, name))
+            seconds = await self._measure_and_seal(source_url, name, name, cut, registration_cut)
+            if (evidence := current()) is not None:
+                evidence.record("moment.maintained", template=name, cut=cut.isoformat(),
+                                status="PASS", vacuum_seconds=vacuum_seconds, gate_seconds=seconds)
+            return
+        prefix = _moment_marker(name, cut, registration_cut)
+        if marker.startswith(prefix):
+            try:
+                seconds = float(marker[len(prefix):])
+            except ValueError:
+                return
+            if math.isfinite(seconds) and seconds >= 0:
+                self._remember_gate(source_url, name, cut, registration_cut, seconds)
+
     async def _kept_moment_chain(
         self, source_url: str, root: str, cuts: list[datetime],
     ) -> tuple[str, ...] | None:
-        """Reuse a complete chain from one commit. Trials still verify every cloned cut."""
+        """Reuse a complete chain from one commit, preparing older kept links once."""
         names = set(await kept_templates(source_url))
         for sha in dict.fromkeys((self._code_sha, *self._reuse_commits)):
             if self._moment_name(source_url, root, cuts[0], sha) not in names:
                 continue
             chain = tuple(self._moment_name(source_url, root, cut, sha) for cut in cuts)
             if all(name in names for name in chain):
+                for cut, name in zip(cuts, chain, strict=True):
+                    await self._ready_kept_moment(source_url, name, cut, cuts[0])
                 self.reused_moment_commit = sha
                 if (evidence := current()) is not None:
                     for cut, name in zip(cuts, chain, strict=True):
@@ -424,6 +516,7 @@ class RegisteredTemplates:
         evidence = current()
         retain = survey is None and (self._keep or self.reuse_template is not None)
         if survey is None and await _exists(source_url, kept):
+            await self._ready_kept_moment(source_url, kept, cut, registration_cut)
             if evidence is not None:
                 evidence.record("moment.reused", cut=cut.isoformat(), template=kept)
             return kept, 0.0
@@ -451,6 +544,11 @@ class RegisteredTemplates:
                 indexed=True, steps=steps,
                 mobility_deleted=mobility_deleted, survey=survey,
             )
+            steps["vacuum"] = await _vacuum_moment(url)
+            if retain:
+                steps["vacuumed_gate"] = await self._measure_and_seal(
+                    source_url, name, kept, cut, registration_cut,
+                )
             started = time.monotonic()
             if retain:
                 await self._publish(source_url, name, kept)
@@ -463,7 +561,7 @@ class RegisteredTemplates:
         if evidence is not None:
             evidence.record("moment.rewound", cut=cut.isoformat(), template=result,
                             trim_seconds=seconds, steps_seconds=steps,
-                            mobility_deleted=mobility_deleted)
+                            vacuum_seconds=steps["vacuum"], mobility_deleted=mobility_deleted)
         return result, seconds
 
     async def _reuse(self, source_url: str, key: _Key, name: str) -> None:
@@ -603,6 +701,7 @@ class RegisteredTemplates:
                 raise EvidenceError(str(exc)) from None
 
     async def _evict(self, source_url: str, *, changed: bool = True) -> None:
+        self._slow_kept_gates = {key for key in self._slow_kept_gates if key[0] != source_url}
         # A kept template's key carries its overlay, so only a changed overlay drops it.
         for moment_key in tuple(self._moments):
             if moment_key[0] == source_url:

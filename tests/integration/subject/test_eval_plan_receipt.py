@@ -376,6 +376,7 @@ async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
     assert "root_indexes" in rewinds[0]["steps_seconds"]
     assert "root_indexes" not in rewinds[1]["steps_seconds"]
     assert all(sum(row["mobility_deleted"].values()) == 0 for row in rewinds)
+    assert all(row["vacuum_seconds"] > 0 for row in rewinds)
     assert all({"clone", "stage", "sources", "history", "gate"} <= row["steps_seconds"].keys()
                for row in rewinds)
     assert total["trim_seconds"] == sum(row["trim_seconds"] for row in rewinds)
@@ -383,6 +384,10 @@ async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
     gates = [row for row in rows if row["kind"] == "trial.cut" and row["case_id"] is not None]
     assert len(gates) == 2
     assert all(row["status"] == "PASS" and "seconds" not in row for row in gates)
+    startup = [row for row in rows if row["kind"] == "trial.startup"]
+    assert len(startup) == 2
+    assert all(row[key] > 0 for row in startup
+               for key in ("clone_seconds", "gate_seconds", "compose_seconds"))
     early_ms, late_ms = (row["at_ms"] for row in rows if row["kind"] == "stimulus.started")
     assert CUT_MS <= early_ms < CUT_MS + 60_000
     assert later_ms <= late_ms < later_ms + 60_000

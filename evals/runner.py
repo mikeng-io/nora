@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass, field, replace
@@ -408,11 +409,25 @@ class Runner:
                 moments = await self._moment_templates(templates, case, cut)
             if cut not in moments:
                 raise EvidenceError("trial moment is missing from the template plan")
+            template = moments[cut]
+            started = time.monotonic()
             url = await stack.enter_async_context(
-                sandbox_database(self.source_url, template=moments[cut],
+                sandbox_database(self.source_url, template=template,
                                  name=templates.database_name(self.source_url)))
+            startup = {"clone_seconds": time.monotonic() - started}
+            started = time.monotonic()
             await templates.verify_trial(self.source_url, url)
-            await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
+            startup["revocation_seconds"] = time.monotonic() - started
+            started = time.monotonic()
+            if templates.moment_verified_at_build(
+                self.source_url, template, cut, self._template_cut,
+            ):
+                if (evidence := current()) is not None:
+                    evidence.record("trial.cut", status="PASS", template=template,
+                                    verification="verified at template build")
+            else:
+                await verify_trial_cut(url, case.anchor.before_ms, self._template_cut)
+            startup["gate_seconds"] = time.monotonic() - started
             workdir = stack.enter_context(TemporaryDirectory(prefix="nora-eval-trial-"))
             pins = SUBJECT_PINS.overrides()
             overrides = {key: value for key, value in (self.spec.overrides or {}).items()
@@ -422,7 +437,7 @@ class Runner:
                 now=None, start=cut, semantic_clock=None,
                 overrides={**overrides, **bridge.overrides(), **pins, "obs.metrics.port": 0},
             )
-            return await self._compose(case, spec, bridge, rubrics, cut)
+            return await self._compose(case, spec, bridge, rubrics, cut, startup)
 
     async def _index_restored(self, subject: Subject) -> None:
         index = subject.cfg.memory.index
@@ -438,8 +453,9 @@ class Runner:
 
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
-        rubrics: dict[str, Rubric], cut: datetime,
+        rubrics: dict[str, Rubric], cut: datetime, startup: dict[str, float],
     ) -> Trial:
+        started = time.monotonic()
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
             revocation_authority_url=self._revocation_authority_url)))
@@ -481,6 +497,9 @@ class Runner:
                                    served_model=self.served_judge_model,
                                    client=bounded_http_client() if gateway else None)
             try:
+                if (evidence := current()) is not None:
+                    startup["compose_seconds"] = time.monotonic() - started
+                    evidence.record("trial.startup", seconds=sum(startup.values()), **startup)
                 measured = await self._drive(case, driver, facts, seed_cursor, clock)
                 checked, judged = await dispatch(
                     case.expect, measured, judge, rubrics, url_world=playback.url_world)

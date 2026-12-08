@@ -151,8 +151,18 @@ async def test_offline_reuse_clones_each_moment_from_one_kept_chain(tmp_path, mo
         async def get(*_args, **_kwargs):
             return root
 
+        checked = []
+
         async def verify(*_args):
             pass
+
+        async def ready(_source, name, at, registration_cut):
+            assert registration_cut == latest
+            templates._remember_gate(source, name, at, registration_cut, 6 if at == cut else 4)
+
+        async def verify_cut(_url, before_ms, registration_cut):
+            assert registration_cut == latest
+            checked.append(before_ms)
 
         async def compose(*_args):
             return Trial(PASS)
@@ -167,7 +177,8 @@ async def test_offline_reuse_clones_each_moment_from_one_kept_chain(tmp_path, mo
         monkeypatch.setattr(sandbox_registration, "kept_templates", catalog)
         monkeypatch.setattr(templates, "get", get)
         monkeypatch.setattr(templates, "verify_trial", verify)
-        monkeypatch.setattr(runner_module, "verify_trial_cut", verify)
+        monkeypatch.setattr(runner_module, "verify_trial_cut", verify_cut)
+        monkeypatch.setattr(templates, "_ready_kept_moment", ready)
         monkeypatch.setattr(runner_module, "sandbox_database", clone)
         runner = Runner(
             source_url=source, subject=SubjectSpec("", tmp_path), model=GeneratedModel(),
@@ -179,4 +190,5 @@ async def test_offline_reuse_clones_each_moment_from_one_kept_chain(tmp_path, mo
         assert (await runner._restore(earlier)).verdict == PASS
         assert (await runner._restore(later)).verdict == PASS
         assert clones == [keep_early, keep_late]
+        assert checked == [later.anchor.before_ms]
         assert templates.reused_moment_commit == old

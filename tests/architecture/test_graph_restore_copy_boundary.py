@@ -24,7 +24,9 @@ _COPY_HISTORY = f"{_COPY}._copy_history"
 _TRIM = "nora.subject.sandbox_trial.trim_trial"
 _VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
 _GATE = "nora.subject.sandbox_trial._gate"
-_REWIND = "nora.subject.sandbox_registration.RegisteredTemplates._rewind_one"
+_REGISTRATION = "nora.subject.sandbox_registration"
+_TEMPLATES = f"{_REGISTRATION}.RegisteredTemplates"
+_REWIND = f"{_TEMPLATES}._rewind_one"
 _SURVEY = "nora.subject.sandbox_registration.RegisteredTemplates.survey_moments"
 _PREPARE = "nora.subject.sandbox_registration.RegisteredTemplates._prepare_indexes"
 _SURVEY_GATE = "nora.subject.sandbox_trial._survey_gate"
@@ -58,6 +60,7 @@ _REFERENCES = Counter({
     (_TRIM, _REWIND): 1,
     (_INDEXES, _PREPARE): 1,
     (_VERIFY, "evals.runner.Runner._restore"): 1,
+    (_VERIFY, f"{_TEMPLATES}._measure_and_seal"): 1,
     (_CUT_GATE, _GATE): 1,
     (_SURVEY_GATE, _TRIM): 1,
     (_CUT_GATE, _SURVEY_GATE): 1,
@@ -77,14 +80,21 @@ _COPY_BODIES = {
     _TRIM: "cd6f86ed68b52ae62f4a",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
-    _REWIND: "8de6d0a8a548e051d27e",
+    _REWIND: "acf9c6ba91853c2152df",
+    f"{_REGISTRATION}._seal_moment": "3b1a5597c72a0dd239a4",
+    f"{_REGISTRATION}._vacuum_moment": "3bafb80188d2f7c24142",
+    f"{_TEMPLATES}._measure_and_seal": "6ff21227a78acb3076a3",
+    f"{_TEMPLATES}._ready_kept_moment": "c328b2b1f5dfc678f175",
+    f"{_TEMPLATES}.moment_verified_at_build": "816b6da6e7f61fe90607",
+    f"{_TEMPLATES}._remember_gate": "24b320f83c6e12193593",
+    f"{_TEMPLATES}._kept_moment_chain": "0dfb63f5296be4b8612c",
     _SURVEY: "e0f246b2c9b114b2b8b2",
     _PREPARE: "66f8f613668c0e777057",
     _SURVEY_GATE: "5edf9fcc9f387ef783c1",
     "nora.subject.sandbox_trial._trim": "387941635c42b6a1a1c3",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
-    "evals.runner.Runner._restore": "8e5264359224a77a517d",
+    "evals.runner.Runner._restore": "c1dcb2248637acd9e640",
     _AS_OF: "73fa7cf884c36325b090",
     _APPEND_ONLY: "c491b7fea926622bdea4",
     _BUILDER: "8a5d69022e8bec68cd83",

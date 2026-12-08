@@ -96,6 +96,14 @@ unchanged text. Runs without kept templates drop their temporary copies on
 exit. `templates list` and `templates drop` cover kept roots, moment templates
 and migrated source copies.
 
+Each committed rewind runs `VACUUM (ANALYZE)` before another database
+clones it. The evidence records the vacuum duration. Kept moments are
+verified after vacuum, then sealed against connections. If that verification
+takes five seconds or longer, trials trust the sealed template's gate
+receipt for the exact cut. Trials still check current revocations and
+record clone, gate, and composition durations. Older kept chains receive
+the same maintenance once when reused.
+
 For an offline run, `evals run --reuse-template NAME …` or
 `evals templates build --reuse-template NAME …` selects a compatible kept
 root. Its build commit must be available in the local checkout history.

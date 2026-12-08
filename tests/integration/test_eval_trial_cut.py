@@ -37,6 +37,7 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
+from nora.subject import sandbox_registration
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.journey import envelope
 from nora.subject.obtain import default_policy
@@ -479,6 +480,35 @@ async def test_rewind_clears_unrecorded_event_venue_resolution(registered_trial)
         assert {key: row[key] for key in resolved} == {
             key: "" if key == "venue_price_level" else None for key in resolved
         }
+
+
+async def test_vacuumed_kept_moments_can_be_cloned_and_keep_their_gate_receipt(
+    registered_trial, tmp_path, monkeypatch,
+):
+    source_url, trial, _, _ = registered_trial
+    root = make_url(source_url).database
+    assert root is not None
+    await trial.dispose()
+    monkeypatch.setattr(sandbox_registration, "_TRIAL_GATE_SECONDS", 0)
+    with evidence_run(tmp_path) as evidence:
+        async with AsyncExitStack() as stack:
+            build = RegisteredTemplates(stack, code_sha="a" * 40, keep=True)
+            stack.push_async_callback(build.discard_published, source_url)
+            newest, earliest = await build.rewind_moments(source_url, root, (T2, T1))
+            reader = RegisteredTemplates(stack)
+            await reader._ready_kept_moment(source_url, earliest, T1, T2)
+            assert reader.moment_verified_at_build(source_url, earliest, T1, T2)
+            assert not reader.moment_verified_at_build(source_url, earliest, T2, T2)
+            async with sandbox_database(source_url, template=earliest) as url:
+                await verify_trial_cut(url, BEFORE_MS, T2)
+            legacy = reader._moment_name(source_url, root, T2, "b" * 40)
+            async with sandbox_database(source_url, template=newest, name=legacy):
+                await reader._ready_kept_moment(source_url, legacy, T2, T2)
+                assert reader.moment_verified_at_build(source_url, legacy, T2, T2)
+    rewinds = [row for row in read_events(evidence.path) if row["kind"] == "moment.rewound"]
+    assert len(rewinds) == 2
+    assert all(row["vacuum_seconds"] > 0 and row["steps_seconds"]["vacuumed_gate"] > 0
+               for row in rewinds)
 
 
 async def test_moment_survey_reports_both_gates_and_drops_its_chain(
