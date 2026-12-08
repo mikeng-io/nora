@@ -127,6 +127,7 @@ class Clock:
     parameter: str
     guard: str = ""
     indexed_expression: str | None = None
+    name: str = ""
 
     def bounds(self, *, indexed: bool = False, bounded: bool = False) -> str:
         expr = (self.indexed_expression or self.expression) if indexed else self.expression
@@ -226,6 +227,7 @@ async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], Cloc
         predicate = _clock(schema, table, name, quote(name), kind)
         if predicate is None:
             continue
+        predicate = replace(predicate, name=name)
         if schema == "public" and name == _BIRTH_FALLBACK_CLOCKS.get(table):
             checks.fallback_birth = replace(predicate, guard=_missing_birth(table))
         creation = schema == "public" and (
@@ -277,8 +279,29 @@ def end_parameters(through: datetime) -> dict[str, datetime | int]:
     ) // datetime.resolution // 1000}
 
 
+async def _future_columns(
+    conn: AsyncConnection, relation: str, checks: ClockChecks, params: dict[str, object],
+    table: str, future: dict[str, int], unreverted: dict[str, int],
+) -> None:
+    clocks = (*checks.creation, *checks.updates)
+    updates = checks.update_only()
+    predicates = [clock.bounds() for clock in clocks]
+    predicates.extend(f"({clock.bounds()}) AND ({updates})" for clock in checks.updates)
+    counts = ", ".join(f"count(*) FILTER (WHERE {condition})" for condition in predicates)
+    row = (await conn.execute(sa.text(
+        f"SELECT {counts} FROM {relation} WHERE {checks.observed_sql()}"  # noqa: S608
+    ), params)).one()
+    for clock, count in zip(clocks, row[:len(clocks)], strict=True):
+        if count:
+            future[f"{table}.{clock.name}"] = count
+    for clock, count in zip(checks.updates, row[len(clocks):], strict=True):
+        if count:
+            unreverted[f"{table}.{clock.name}"] = count
+
+
 async def future_rows(
     conn: AsyncConnection, at: datetime, before_ms: int, template_cut: datetime,
+    *, columns: tuple[dict[str, int], dict[str, int]] | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Count future rows and surviving future updates by table."""
     predicates = await future_predicates(conn)
@@ -296,11 +319,14 @@ async def future_rows(
                 raise EvidenceError(f"trial cut gate: unclassified clocks in {label}")
             continue
         update_count = f"count(*) FILTER (WHERE {checks.update_only()})" if checks.updates else "0"
+        relation = f"{quote(schema)}.{quote(table)}"
         count, updates = (await conn.execute(sa.text(
-            f"SELECT count(*), {update_count} FROM {quote(schema)}.{quote(table)} "  # noqa: S608
+            f"SELECT count(*), {update_count} FROM {relation} "  # noqa: S608
             f"WHERE {observed}"
         ), params)).one()
         counts[label] = int(count)
         if updates:
             unreverted[label] = int(updates)
+        if count and columns is not None:
+            await _future_columns(conn, relation, checks, params, label, *columns)
     return counts, unreverted

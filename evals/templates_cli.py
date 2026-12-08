@@ -40,6 +40,19 @@ from nora.subject.sandbox_registration import (
     kept_templates,
     require_file_identity,
 )
+from nora.subject.sandbox_trial import MomentSurvey
+
+
+def _print_survey(results: list[MomentSurvey]) -> None:
+    def counts(values: dict[str, int]) -> str:
+        return ", ".join(f"{key}={n}" for key, n in values.items()) or "-"
+
+    print("moment | status | future_rows | unreverted_updates | fk_orphans | errors")
+    for row in results:
+        print(" | ".join((
+            row.cut, row.status, counts(row.future_rows), counts(row.unreverted_updates),
+            counts(row.fk_orphans), ", ".join(row.errors) or "-",
+        )))
 
 
 async def build(
@@ -49,6 +62,10 @@ async def build(
 ) -> tuple[str, ...]:
     plan = Plan.read(args.plan.read_bytes())
     reuse = getattr(args, "reuse_template", None)
+    survey = getattr(args, "survey", False)
+    if survey and not reuse:
+        raise ValueError("--survey requires --reuse-template and an offline plan")
+    results: list[MomentSurvey] = []
     require_offline_reuse(plan, reuse)
     commits = await asyncio.to_thread(template_commits, root) if reuse else ()
     if clean_head(root) != plan.subject_sha:
@@ -94,6 +111,11 @@ async def build(
                         model_id=subject_memory_index(subject).embedder_model,
                         before_build=pacing.before_build,
                     )
+                    if survey:
+                        await templates.survey_moments(
+                            args.source_url, registered, moments, results,
+                        )
+                        return ()
                     chain = await templates.rewind_moments(
                         args.source_url, registered, moments,
                     )
@@ -110,6 +132,9 @@ async def build(
                     finally:
                         await templates.sweep(args.source_url, include_owner=True)
                 raise
+            finally:
+                if survey and started:
+                    _print_survey(results)
 
 
 def templates_main(argv: Sequence[str]) -> int:
@@ -121,6 +146,8 @@ def templates_main(argv: Sequence[str]) -> int:
     make.add_argument("--plan", type=Path, required=True)
     make.add_argument("--reuse-template", metavar="NAME",
                       help="reuse the compatible kept root of an offline plan")
+    make.add_argument("--survey", action="store_true",
+                      help="report all cut gates on a temporary chain and exit nonzero")
     config_option(make)
     make.add_argument("--identity", type=Path, default=Path("identity.toml"))
     make.add_argument("--policy", type=Path, default=Path("policy.toml"))
@@ -149,6 +176,8 @@ def templates_main(argv: Sequence[str]) -> int:
     try:
         if args.action == "build":
             names = asyncio.run(build(args))
+            if args.survey:
+                return 2
         elif args.action == "list":
             names = asyncio.run(kept_templates(args.source_url))
         else:

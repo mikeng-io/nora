@@ -105,6 +105,10 @@ moment chain from a previous commit and still verify each trial clone at
 its own cut. The receipt records the reused root commit, kept chain commit,
 and configured embedder host when present. Reuse requires stubbed models
 and either a stubbed embedder or a loopback embedder.
+`templates build --reuse-template NAME --survey` walks every cut on a
+temporary chain, including cuts after gate failures. It prints counts by
+clock column and foreign key, drops each temporary link after use, and
+exits nonzero without publishing moment templates.
 
 `python -m evals.leak_scan EVIDENCE_DIR` counts future timestamps in captured
 model requests against each case's moving clock. It prints counts and exits

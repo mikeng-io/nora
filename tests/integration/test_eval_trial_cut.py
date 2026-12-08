@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -12,11 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
+from evals.templates_cli import _print_survey
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
     CULTURE_REVISION,
+    EVENTS,
     EXTRACTION,
     EXTRACTION_ATTEMPT,
     MESSAGES,
@@ -446,6 +449,82 @@ async def test_chained_rewind_drops_future_mobility_and_its_graph_rows(registere
         "presence_occupancy": 2, "presence_place_rhythm": 1, "presence_derived_places": 1,
         "presence_corridors": 1, "presence_corridor_speed": 1,
     }
+
+
+async def test_rewind_clears_unrecorded_event_venue_resolution(registered_trial):
+    url, trial, _, _ = registered_trial
+    event = uuid4()
+    schedule = T2 + timedelta(days=5)
+    resolved = {
+        "venue_place_id": "generated-id", "venue_name": "generated-venue",
+        "venue_address": "generated-address", "venue_rating": 4.0, "venue_price_level": "high",
+        "venue_maps_url": "https://example.invalid/", "venue_district": "generated-district",
+        "venue_city": "generated-city", "venue_resolved_at": LATER,
+    }
+    async with trial.begin() as conn:
+        await conn.execute(sa.insert(EVENTS).values(
+            id=event, conversation_id=ROOM[1], title="generated", created_by="generated",
+            created_at=T1, when=schedule, venue_text="as stated", status="confirmed", **resolved,
+        ))
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            ROW_HISTORY.c.table_name == "events",
+        ).values(op="backfill", recorded_at=T1))
+    await trim_trial(url, BEFORE_MS, T2)
+    async with trial.connect() as conn:
+        row = (await conn.execute(sa.select(EVENTS).where(EVENTS.c.id == event))).mappings().one()
+        assert row["when"] == schedule
+        assert row["venue_text"] == "as stated"
+        assert row["created_at"] == T1
+        assert row["status"] == "confirmed"
+        assert {key: row[key] for key in resolved} == {
+            key: "" if key == "venue_price_level" else None for key in resolved
+        }
+
+
+async def test_moment_survey_reports_both_gates_and_drops_its_chain(
+    registered_trial, tmp_path, capsys,
+):
+    source_url, trial, _, later = registered_trial
+    root = make_url(source_url).database
+    assert root is not None
+    async with trial.begin() as conn:
+        await conn.execute(sa.text("""
+            CREATE TABLE generated_survey_probe (
+                parent integer REFERENCES messages(id), observed_at timestamptz, marker text
+            )
+        """))
+        await conn.execute(sa.text("""
+            INSERT INTO generated_survey_probe
+            SELECT id, :later, 'private-probe-marker' FROM messages WHERE graph_id = :graph
+        """), {"later": LATER, "graph": later})
+    await trial.dispose()
+    cuts = (T2, T1, T1 - timedelta(seconds=1))
+    results = []
+    with evidence_run(tmp_path) as evidence:
+        async with AsyncExitStack() as stack:
+            templates = RegisteredTemplates(stack, reuse_template=root, keep=True)
+            await templates.survey_moments(source_url, root, cuts, results)
+        _print_survey(results)
+    assert [row.cut for row in results] == [cut.isoformat() for cut in cuts]
+    assert [row.status for row in results] == ["PASS", "ERROR", "ERROR"]
+    for row in results[1:]:
+        assert row.future_rows["generated_survey_probe.observed_at"] == 1
+        assert row.unreverted_updates["generated_survey_probe.observed_at"] == 1
+        assert row.fk_orphans == {
+            "generated_survey_probe.generated_survey_probe_parent_fkey (parent)": 1,
+        }
+    events = read_events(evidence.path)
+    assert "private-probe-marker" not in str(events) + capsys.readouterr().out
+    assert len([row for row in events if row["kind"] == "moment.survey"]) == 3
+    linked = [row["template"] for row in events if row["kind"] == "moment.rewound"]
+    assert len(set(linked)) == 3
+    async with trial.connect() as conn:
+        assert not await conn.scalar(sa.text(
+            "SELECT EXISTS (SELECT FROM pg_database WHERE datname = ANY(:linked))"
+        ), {"linked": linked})
+        assert not await conn.scalar(sa.text(
+            "SELECT EXISTS (SELECT FROM pg_indexes WHERE indexname LIKE 'nora_e6_cut_%')"
+        ))
 
 
 @pytest.mark.parametrize("has_history", [True, False], ids=["restored", "refused"])

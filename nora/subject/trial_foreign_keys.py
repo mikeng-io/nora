@@ -70,15 +70,26 @@ async def apply_delete_actions(conn: AsyncConnection) -> None:
             return
 
 
-async def require_no_orphans(conn: AsyncConnection) -> None:
-    """Require every public FK to hold, including MATCH FULL null semantics."""
-    failures = []
+async def foreign_key_orphans(
+    conn: AsyncConnection, *, columns: bool = False,
+) -> dict[str, int]:
+    """Count failures of every public FK, including MATCH FULL null semantics."""
+    failures = {}
     for key in await conn.execute(_FOREIGN_KEYS):
         child, orphan = _orphan_query(key, conn)
         count = await conn.scalar(sa.text(
             f"SELECT count(*) FROM {child} c WHERE {orphan}"  # noqa: S608
         ))
         if count:
-            failures.append(f"{key.child}.{key.conname}={count}")
+            identifier = f"{key.child}.{key.conname}"
+            if columns:
+                identifier += f" ({', '.join(key.child_keys)})"
+            failures[identifier] = count
+    return failures
+
+
+async def require_no_orphans(conn: AsyncConnection) -> None:
+    failures = await foreign_key_orphans(conn)
     if failures:
-        raise EvidenceError("trial FK gate: orphaned rows (" + ", ".join(failures) + ")")
+        detail = ", ".join(f"{key}={count}" for key, count in failures.items())
+        raise EvidenceError(f"trial FK gate: orphaned rows ({detail})")

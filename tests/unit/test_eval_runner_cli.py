@@ -782,3 +782,13 @@ def test_offline_reuse_rejects_remote_embedder(host, inputs_for):
                 AsyncExitStack(), reuse_template="generated-kept",
             ),
         )
+
+
+def test_template_survey_requires_a_reusable_root(inputs_for, monkeypatch, capsys):
+    inputs = inputs_for(declared_case("a"))
+    assert prepare(inputs) == 0
+    monkeypatch.setattr(templates_cli, "build", partial(templates_cli.build, root=inputs.root))
+    assert templates_cli.templates_main([
+        "build", "--survey", "--plan", str(inputs.plan), "--source-url", SOURCE,
+    ]) == 2
+    assert "--survey requires --reuse-template" in capsys.readouterr().err

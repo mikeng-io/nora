@@ -6,6 +6,7 @@ import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_schema import _observed_tables, _registration_planes
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
-from nora.infra.sql.schema import METADATA, ROW_HISTORY
+from nora.infra.sql.schema import EVENTS, METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import (
     _insert_sql,
     _rebuild_derived,
@@ -28,7 +29,11 @@ from nora.infra.sql.snapshot_at import (
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox_restore import harness_engine
-from nora.subject.trial_foreign_keys import apply_delete_actions, require_no_orphans
+from nora.subject.trial_foreign_keys import (
+    apply_delete_actions,
+    foreign_key_orphans,
+    require_no_orphans,
+)
 from nora.subject.trial_time_gate import (
     ClockChecks,
     cut_parameters,
@@ -409,6 +414,18 @@ async def _trim_history(
     await conn.execute(superseded.values(superseded_at=None, superseded_by=None))
 
 
+async def _clear_future_event_venues(conn: AsyncConnection, at: datetime) -> None:
+    # The legacy GatheringService._resolve_venue wrote these cached fields
+    # (removed in 501a591a2). Retain the requested venue text and schedule.
+    await conn.execute(sa.update(EVENTS).where(
+        EVENTS.c.venue_resolved_at > at,
+    ).values(
+        venue_place_id=None, venue_name=None, venue_address=None, venue_rating=None,
+        venue_price_level=sa.literal_column("DEFAULT"), venue_maps_url=None,
+        venue_district=None, venue_city=None, venue_resolved_at=None,
+    ))
+
+
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
     *, registration_cut: datetime, indexed: bool, steps: dict[str, float],
@@ -446,6 +463,9 @@ async def _trim(
                 await _restore(conn, table)
                 await _reset_sequences(conn, table, preserve_position=True)
         removed = await _prune_clock_rows(conn, clocks, params, indexed=indexed)
+        # A usable prior image was already restored. A still-future venue
+        # came from a missing or contaminated resolution image.
+        await _clear_future_event_venues(conn, at)
     with _timed(steps, "mobility"):
         mobility_deleted.update(await _prune_mobility(conn, clocks, params, indexed=indexed))
     with _timed(steps, "dependencies"):
@@ -486,6 +506,38 @@ async def _gate(
     return counts
 
 
+@dataclass(frozen=True)
+class MomentSurvey:
+    cut: str
+    status: str
+    future_rows: dict[str, int]
+    unreverted_updates: dict[str, int]
+    fk_orphans: dict[str, int]
+    errors: tuple[str, ...]
+
+
+async def _survey_gate(
+    conn: AsyncConnection, at: datetime, before_ms: int, registration_cut: datetime,
+) -> MomentSurvey:
+    """Measure both gates independently on a disposable, unpublished survey link."""
+    future: dict[str, int] = {}
+    unreverted: dict[str, int] = {}
+    orphans: dict[str, int] = {}
+    errors = []
+    try:
+        async with conn.begin_nested():
+            await future_rows(conn, at, before_ms, registration_cut, columns=(future, unreverted))
+    except (EvidenceError, sa.exc.SQLAlchemyError, OSError, TimeoutError) as exc:
+        errors.append(f"time gate unavailable ({type(exc).__name__})")
+    try:
+        async with conn.begin_nested():
+            orphans = await foreign_key_orphans(conn, columns=True)
+    except (EvidenceError, sa.exc.SQLAlchemyError, OSError, TimeoutError) as exc:
+        errors.append(f"FK gate unavailable ({type(exc).__name__})")
+    status = "ERROR" if future or orphans or errors else "PASS"
+    return MomentSurvey(at.isoformat(), status, future, unreverted, orphans, tuple(errors))
+
+
 async def verify_trial_cut(url: str, before_ms: int, registration_cut: datetime) -> None:
     """Read-only temporal and relational checks before subject composition."""
     engine = harness_engine(url)
@@ -520,6 +572,7 @@ async def trim_trial(
     url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
     indexed: bool = False, steps: dict[str, float] | None = None,
     mobility_deleted: dict[str, int] | None = None,
+    survey: list[MomentSurvey] | None = None,
 ) -> float:
     """Commit a verified rewind of a disposable clone and return trim seconds."""
     name = make_url(url).database or ""
@@ -535,6 +588,8 @@ async def trim_trial(
     phase = "replication role"
     steps = {} if steps is None else steps
     mobility_deleted = {} if mobility_deleted is None else mobility_deleted
+    counts: dict[str, int] = {}
+    result = None
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
@@ -549,7 +604,10 @@ async def trim_trial(
             elapsed = time.monotonic() - started
             phase = "gate"
             with _timed(steps, "gate"):
-                counts = await _gate(conn, at, before_ms, registration_cut)
+                if survey is None:
+                    counts = await _gate(conn, at, before_ms, registration_cut)
+                else:
+                    result = await _survey_gate(conn, at, before_ms, registration_cut)
     except (sa.exc.SQLAlchemyError, OSError, TimeoutError) as exc:
         identifiers = _pg_identifiers(exc)
         if (evidence := current()) is not None:
@@ -561,7 +619,12 @@ async def trim_trial(
         ) from None
     finally:
         await engine.dispose()
-    if (evidence := current()) is not None:
+    evidence = current()
+    if result is not None and survey is not None:
+        survey.append(result)
+        if evidence is not None:
+            evidence.record("moment.survey", **asdict(result))
+    elif evidence is not None:
         evidence.record("trial.cut", status="PASS", seconds=elapsed,
                         future_rows=counts, fk_orphans=0)
     return elapsed

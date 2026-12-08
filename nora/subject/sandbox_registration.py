@@ -50,7 +50,7 @@ from nora.subject.sandbox_restore import (
     require_revocation_authority,
     verify_restored_cut,
 )
-from nora.subject.sandbox_trial import trim_trial
+from nora.subject.sandbox_trial import MomentSurvey, trim_trial
 from nora.subject.trial_time_gate import prepare_rewind_indexes
 
 _LOG = logging.getLogger(__name__)
@@ -383,51 +383,81 @@ class RegisteredTemplates:
                 return chain
         return None
 
+    async def survey_moments(
+        self, source_url: str, root: str, cuts: Iterable[datetime], results: list[MomentSurvey],
+    ) -> None:
+        """Walk the chain without reusing or publishing any moment template."""
+        ordered = sorted(set(cuts), reverse=True)
+        if not ordered or self.reuse_template != root:
+            raise EvidenceError("moment survey requires case moments and a reusable root")
+        previous, previous_cut = root, ordered[0]
+        async with self._lock, AsyncExitStack() as previous_owner:
+            for cut in ordered:
+                async with AsyncExitStack() as next_owner:
+                    previous, _ = await self._rewind_one(
+                        source_url, root, previous, cut, previous_cut, ordered[0],
+                        survey=results, owner=next_owner,
+                    )
+                    await previous_owner.aclose()
+                    previous_owner.push_async_callback(next_owner.pop_all().aclose)
+                previous_cut = cut
+
+    @staticmethod
+    async def _prepare_indexes(url: str) -> None:
+        engine = harness_engine(url)
+        try:
+            async with engine.begin() as conn:
+                await prepare_rewind_indexes(conn)
+        except DBAPIError as exc:
+            raise EvidenceError(f"rewind indexes unavailable ({type(exc).__name__})") from None
+        finally:
+            await engine.dispose()
+
     async def _rewind_one(
         self, source_url: str, root: str, previous: str, cut: datetime,
-        previous_cut: datetime, registration_cut: datetime,
+        previous_cut: datetime, registration_cut: datetime, *,
+        survey: list[MomentSurvey] | None = None, owner: AsyncExitStack | None = None,
     ) -> tuple[str, float]:
         # The rewind implementation is part of the derived key when reusing
         # an older registered root across implementation commits.
         kept = self._moment_name(source_url, root, cut, self._code_sha)
         evidence = current()
-        retain = self._keep or self.reuse_template is not None
-        if await _exists(source_url, kept):
+        retain = survey is None and (self._keep or self.reuse_template is not None)
+        if survey is None and await _exists(source_url, kept):
             if evidence is not None:
                 evidence.record("moment.reused", cut=cut.isoformat(), template=kept)
             return kept, 0.0
         name = self.database_name(source_url, registered=True)
         steps: dict[str, float] = {}
         mobility_deleted: dict[str, int] = {}
-        if previous == root:
+        if previous == root and survey is None:
             if not re.fullmatch(r"(?:nora_e6_(?:kept|template)_[0-9a-f_]+|.+_sb_[0-9a-f]{12})",
                                 root):
                 raise EvidenceError("rewind indexes require a disposable registered root")
             started = time.monotonic()
-            engine = harness_engine(_sibling(source_url, root))
-            try:
-                async with engine.begin() as conn:
-                    await prepare_rewind_indexes(conn)
-            except DBAPIError as exc:
-                raise EvidenceError(f"rewind indexes unavailable ({type(exc).__name__})") from None
-            finally:
-                await engine.dispose()
+            await self._prepare_indexes(_sibling(source_url, root))
             steps["root_indexes"] = time.monotonic() - started
         async with AsyncExitStack() as pending:
             started = time.monotonic()
             url = await pending.enter_async_context(
                 sandbox_database(source_url, template=previous, name=name))
             steps["clone"] = time.monotonic() - started
+            if survey is not None and previous == root:
+                started = time.monotonic()
+                await self._prepare_indexes(url)
+                steps["survey_indexes"] = time.monotonic() - started
             seconds = await trim_trial(
                 url, round(cut.timestamp() * 1000), previous_cut, registration_cut=registration_cut,
                 indexed=True, steps=steps,
-                mobility_deleted=mobility_deleted,
+                mobility_deleted=mobility_deleted, survey=survey,
             )
             started = time.monotonic()
             if retain:
                 await self._publish(source_url, name, kept)
             else:
-                self._stack.push_async_callback(pending.pop_all().aclose)
+                (owner if owner is not None else self._stack).push_async_callback(
+                    pending.pop_all().aclose,
+                )
             steps["publish"] = time.monotonic() - started
         result = kept if retain else name
         if evidence is not None:

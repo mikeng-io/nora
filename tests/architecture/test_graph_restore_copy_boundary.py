@@ -25,6 +25,10 @@ _TRIM = "nora.subject.sandbox_trial.trim_trial"
 _VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
 _GATE = "nora.subject.sandbox_trial._gate"
 _REWIND = "nora.subject.sandbox_registration.RegisteredTemplates._rewind_one"
+_SURVEY = "nora.subject.sandbox_registration.RegisteredTemplates.survey_moments"
+_PREPARE = "nora.subject.sandbox_registration.RegisteredTemplates._prepare_indexes"
+_SURVEY_GATE = "nora.subject.sandbox_trial._survey_gate"
+_FK_ROWS = "nora.subject.trial_foreign_keys.foreign_key_orphans"
 _INDEXES = "nora.subject.trial_time_gate.prepare_rewind_indexes"
 _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 _FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
@@ -52,9 +56,13 @@ _REFERENCES = Counter({
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
     (_BUILDER, "nora.subject.sandbox_trial._stage_clock_updates"): 1,
     (_TRIM, _REWIND): 1,
-    (_INDEXES, _REWIND): 1,
+    (_INDEXES, _PREPARE): 1,
     (_VERIFY, "evals.runner.Runner._restore"): 1,
     (_CUT_GATE, _GATE): 1,
+    (_SURVEY_GATE, _TRIM): 1,
+    (_CUT_GATE, _SURVEY_GATE): 1,
+    (_FK_ROWS, _SURVEY_GATE): 1,
+    (_FK_ROWS, _FK_GATE): 1,
     (_FK_GATE, _GATE): 1,
     (_DELETE_ACTIONS, "nora.subject.sandbox_trial._trim"): 1,
     (_MOBILITY_PRUNE, "nora.subject.sandbox_trial._trim"): 1,
@@ -66,11 +74,14 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "12ec8aef8a8dbc99555e",
+    _TRIM: "cd6f86ed68b52ae62f4a",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
-    _REWIND: "1d4929fd783fbbca31b1",
-    "nora.subject.sandbox_trial._trim": "31b72d7019adb64c5340",
+    _REWIND: "8de6d0a8a548e051d27e",
+    _SURVEY: "e0f246b2c9b114b2b8b2",
+    _PREPARE: "66f8f613668c0e777057",
+    _SURVEY_GATE: "5edf9fcc9f387ef783c1",
+    "nora.subject.sandbox_trial._trim": "387941635c42b6a1a1c3",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     "evals.runner.Runner._restore": "8e5264359224a77a517d",
