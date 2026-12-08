@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 
 from opentelemetry.trace import SpanContext
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -22,11 +23,9 @@ from nora.subject.eval_evidence import EvidenceError, RunEvidence, current
 from nora.subject.url_world import LINK_PREVIEW, REPLY_REACTION, WORLD_FETCH, WORLD_UNAVAILABLE
 
 MAX_PROJECTION_BYTES = 256 * 1024
-# The graph result can appear in the tool choice, the next model request and
-# the escaped debrief request. Preserve those distinct views for judging.
-_GRAPH_RESULT_COPIES = 3
-_MAX_GRAPH_RESULT_BYTES = 256 * 1024
-_GRAPH_READ_TOOLS = {"memory_read", "memory_search"}
+# Tool execution evidence can occupy the rest of the 1 MiB projection ceiling.
+_MAX_TOOL_EVIDENCE_BYTES = 3 * MAX_PROJECTION_BYTES
+_MIN_RETAINED_CHARS = 256
 _REPLY_DELIVERED = "nora.reply.delivered"
 #: A span the subject started was not finished when the window was read.
 UNSETTLED_SPANS = "subject spans are unsettled"
@@ -182,12 +181,6 @@ def _span_items(
         fields = [("type", "tool" if tool else "model" if model else "call_lifecycle")]
         if tool:
             fields.append(("tool", tool))
-        if tool in _GRAPH_READ_TOOLS:
-            result_bytes = sum(len(event["attributes"]["message"].encode()) for event in events
-                               if event["name"] == "gen_ai.choice"
-                               and isinstance(event["attributes"].get("message"), str))
-            if result_bytes:
-                fields.append(("graph_result_bytes", str(result_bytes)))
         if _span_errored(span["status"], lifecycle, is_tool=bool(tool)):
             fields.append(("status", "error"))
         started, ended = span["start_time"], span["end_time"]
@@ -431,6 +424,83 @@ def _string_tokens(text: str) -> Iterator[re.Match[str]]:
         yield from _JSON_STRING.finditer(text)
 
 
+def _json_string_contents(text: str) -> str:
+    return _payload(text)[1:-1]
+
+
+def _result_encodings(text: str) -> dict[str, str]:
+    once = _json_string_contents(text)
+    twice = _json_string_contents(once)
+    return {
+        "json": once,
+        "json_twice": twice,
+        "debrief_json": _json_string_contents(xml_escape(twice)),
+    }
+
+
+def _tool_result_texts(projection: Projection) -> Iterator[str]:
+    for item in projection.did:
+        if dict(item.fields).get("type") != "tool":
+            continue
+        for event in json.loads(item.text)["events"]:
+            value = event["attributes"].get("message")
+            if (event["name"] != "gen_ai.choice" or not isinstance(value, str)
+                    or len(value) <= _MIN_RETAINED_CHARS or not value.startswith("[")):
+                continue
+            try:
+                parts = json.loads(value)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parts, list):
+                for part in parts:
+                    if isinstance(part, dict) and isinstance(text := part.get("text"), str):
+                        yield text
+    for item in projection.shown:
+        if dict(item.fields).get("type") != "model_request":
+            continue
+        for message in json.loads(item.text).get("messages", []):
+            if message.get("role") == "tool" and isinstance(text := message.get("content"), str):
+                yield text
+
+
+_ResultRange = tuple[int, int, str, str]
+
+
+def _result_ranges(projection: Projection) -> dict[str, list[_ResultRange]]:
+    """Find exact repeats across the wire, SDK choice and debrief encodings."""
+    items = (*projection.shown, *projection.did)
+    candidates = dict.fromkeys(text for text in _tool_result_texts(projection)
+                               if len(text) > _MIN_RETAINED_CHARS)
+    ranges: dict[str, list[_ResultRange]] = defaultdict(list)
+    for text in candidates:
+        hits: dict[tuple[str, int, int], str] = {}
+        for codec, encoded in _result_encodings(text).items():
+            for item in items:
+                start = item.text.find(encoded)
+                while start >= 0:
+                    end = start + len(encoded)
+                    hits.setdefault((item.citation, start, end), codec)
+                    start = item.text.find(encoded, end)
+        if len(hits) > 1:
+            for (citation, start, end), codec in hits.items():
+                ranges[citation].append((start, end, text, codec))
+    return ranges
+
+
+def _prefer_result_ranges(
+    results: list[_ResultRange], literal: list[tuple[int, int]], text: str,
+) -> list[tuple[int, int, str, str | None]]:
+    selected: list[_ResultRange] = []
+    for match in sorted(results, key=lambda hit: (hit[0], -hit[1])):
+        if not selected or selected[-1][1] <= match[0]:
+            selected.append(match)
+    ranges: list[tuple[int, int, str, str | None]] = list(selected)
+    for start, end in literal:
+        if not any(start < last and first < end for first, last, *_ in selected):
+            ranges.append((start, end, text[start:end], None))
+    return sorted(ranges, key=lambda hit: (hit[0], -hit[1]))
+
+
 def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     items = [item for part in PARTS for item in _part_items(projection, part)]
     texts = Counter(item.text for item in items if len(item.text) > 256)
@@ -443,14 +513,18 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
         for match in _string_tokens(item.text) if len(match[0]) > 256
     )
     references: dict[str, EvidenceItem] = {}
+    result_ranges = _result_ranges(projection)
 
-    def retain(text: str, source: EvidenceItem) -> str:
+    def retain(text: str, source: EvidenceItem, *, tool_result: bool = False) -> str:
         if text not in references:
             citation = f"ref:{_digest(text)}"
             if citation in sources:
                 raise EvidenceError("duplicate projection citation")
             references[text] = EvidenceItem(citation, text, (("type", "retained_text"),))
             sources[citation] = source
+        if tool_result and ("source", "tool_result") not in references[text].fields:
+            references[text] = replace(references[text], fields=(
+                *references[text].fields, ("source", "tool_result")))
         return references[text].citation
 
     def substitute(item: EvidenceItem) -> EvidenceItem:
@@ -462,10 +536,14 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
         ranges = [(first, last) for first, last in components.get(item.citation, ())
                   if repeated[item.text[first:last]] > 1]
         ranges.extend(match.span() for match in _string_tokens(item.text) if tokens[match[0]] > 1)
-        for first, last in sorted(ranges, key=lambda pair: (pair[0], -pair[1])):
+        for first, last, text, codec in _prefer_result_ranges(
+                result_ranges.get(item.citation, []), ranges, item.text):
             if first < start:
                 continue
-            segments.extend((item.text[start:first], [retain(item.text[first:last], item)]))
+            reference = [retain(text, item, tool_result=codec is not None)]
+            if codec is not None:
+                reference.append(codec)
+            segments.extend((item.text[start:first], reference))
             start = last
         if not segments:
             return item
@@ -487,17 +565,19 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
 
 
 def projection_budget(projection: Projection) -> int:
-    """Bound both stored and rendered evidence by the measured graph-result footprint."""
-    result_bytes = sum(int(dict(item.fields).get("graph_result_bytes", 0))
-                       for item in projection.did)
-    return MAX_PROJECTION_BYTES + _GRAPH_RESULT_COPIES * min(
-        result_bytes, _MAX_GRAPH_RESULT_BYTES)
+    """Give encoded tool evidence a bounded allowance separate from other evidence."""
+    if not any(dict(item.fields).get("type") == "tool" for item in projection.did):
+        return MAX_PROJECTION_BYTES
+    retained = tuple(item for item in projection.earlier
+                     if dict(item.fields).get("source") == "tool_result")
+    encoded = _payload([asdict(item) for item in (*projection.did, *retained)])
+    return MAX_PROJECTION_BYTES + min(len(encoded.encode()), _MAX_TOOL_EVIDENCE_BYTES)
 
 
 def fit_projection(projection: Projection, sources: dict[str, Source]) -> Projection:
     """Factor repeated components and enforce the canonical evidence limit."""
-    limit = projection_budget(projection)
     projection = _factor(projection, sources)
+    limit = projection_budget(projection)
     parts = _projection_parts(projection)
     size = len(_payload(parts).encode())
     if size > limit:
@@ -519,10 +599,42 @@ def evidence_text(item: EvidenceItem, projection: Projection) -> str:
     try:
         if "text_ref" in fields:
             return references[fields["text_ref"]]
-        return "".join(references[segment[0]] if isinstance(segment, list) else segment
-                       for segment in json.loads(item.text))
+        def restore(segment: str | list[str]) -> str:
+            if isinstance(segment, str):
+                return segment
+            ref, *encoding = segment
+            text = references[ref]
+            return _result_encodings(text)[encoding[0]] if encoding else text
+
+        return "".join(map(restore, json.loads(item.text)))
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         raise EvidenceError("retained projection text cannot be resolved") from exc
+
+
+# The judge still receives the original one-ID segment grammar. Its view cites
+# the quoted content directly and explains the original representation.
+_RESULT_LABELS = {
+    "json": "tool result quoted in JSON",
+    "json_twice": "tool result quoted in a JSON string inside JSON",
+    "debrief_json": "tool result quoted in the debrief's JSON and XML",
+}
+
+
+def evidence_display_text(item: EvidenceItem) -> str:
+    """Display linked tool content using the canonical judge's existing references."""
+    if dict(item.fields).get("text_encoding") != "segments_with_refs":
+        return item.text
+    segments = json.loads(item.text)
+    if not any(isinstance(segment, list) and len(segment) == 2 for segment in segments):
+        return item.text
+    display: list[str | list[str]] = []
+    for segment in segments:
+        if isinstance(segment, list) and len(segment) == 2:
+            ref, encoding = segment
+            display.extend((f"[{_RESULT_LABELS[encoding]}: ", [ref], "]"))
+        else:
+            display.append(segment)
+    return _payload(display)
 
 
 async def project(

@@ -144,3 +144,58 @@ def test_every_error_source_beats_unavailable_and_failure(projection, error_from
     elif error_from == "projection":
         measured = None
     assert roll_up(measured, checks, judged) == ERROR
+
+
+def test_multiview_graph_result_fits_without_losing_the_original_evidence(projection):
+    from evals.judge import render_user_input
+    from evals.projection import _span_items, evidence_text, fit_projection, projection_budget
+    from nora.domain.prompt import escape
+
+    def span(index, attributes, event, payload):
+        return {
+            "span_id": str(index), "name": attributes.get("gen_ai.tool.name", "chat"),
+            "attributes": attributes, "start_time": index, "end_time": index + 1,
+            "status": "StatusCode.OK",
+            "events": [{"name": event, "timestamp": index, "attributes": payload}],
+        }
+
+    def model(index, messages):
+        return span(index, {"gen_ai.operation.name": "chat"}, "nora.model.request", {
+            "nora.model.request.body": json.dumps({"messages": messages}, ensure_ascii=False),
+        })
+
+    results = [json.dumps({
+        "status": "partial", "note": "The graph read reached a limit.",
+        "rows": "\n".join(
+            f'graph:generated-{call}-{row} <item type="chat">'
+            + '「睇過呢個展覽」 & "generated review" \\ archive ' * 24 + "</item>"
+            for row in range(12)
+        ),
+        "keys": [["item", f"generated-{call}-{row}"] for row in range(12)],
+    }, ensure_ascii=False) for call in range(4)]
+    messages = [
+        {"role": "system", "content": "Generated instruction for the room. " * 1150},
+        {"role": "user", "content": '「上次我哋講過邊個展覽？」\n' * 1350},
+    ]
+    tool_messages = [{"role": "tool", "content": result} for result in results]
+    subjects = [model(index, messages + tool_messages[:index]) for index in range(5)]
+    tool_spans = [span(index + 5, {"gen_ai.tool.name": "memory_search"}, "gen_ai.choice", {
+        "message": json.dumps([{"text": result}], ensure_ascii=False),
+    }) for index, result in enumerate(results)]
+    fold = "\n".join(json.dumps({
+        "kind": "tool_call",
+        "content": [json.dumps({"tool": "memory_search", "result": [result]}, ensure_ascii=False)],
+    }, ensure_ascii=False) for result in results)
+    subjects.append(model(9, [{"role": "user", "content": escape(fold)}]))
+    shown, did = _span_items(subjects + tool_spans, {})
+    original = replace(projection, shown=shown, did=did)
+    fitted = fit_projection(original, {})
+    assert tuple(evidence_text(item, fitted) for item in fitted.shown) == tuple(
+        item.text for item in original.shown)
+    assert tuple(evidence_text(item, fitted) for item in fitted.did) == tuple(
+        item.text for item in original.did)
+    rendered = render_user_input("Generated evidence criterion.", fitted)
+    assert len(rendered.message.encode()) < projection_budget(fitted)
+    assert "tool result quoted in the debrief" in rendered.message
+    assert ',"debrief_json"]' not in rendered.message
+    assert all(sum(result in item.text for item in fitted.earlier) == 1 for result in results)

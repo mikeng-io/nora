@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 
-from evals.projection import projection_budget
+from evals.projection import evidence_display_text, projection_budget
 from evals.projection_schema import EvidenceItem, Projection
 from nora.domain.blocks import ContextBlock, assemble, render_elements
 from nora.domain.composed import compose_body
@@ -84,7 +84,7 @@ def _elements(items: tuple[EvidenceItem, ...], *, part: str) -> str:
     return render_elements(
         items, tag="item",
         attrs=lambda item, index: _item_attrs(item, part),
-        body=lambda item: item.text,
+        body=evidence_display_text,
     )
 
 
