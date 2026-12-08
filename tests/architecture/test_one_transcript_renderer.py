@@ -50,8 +50,6 @@ _ELEMENT_RENDERERS = ("render_messages", "render_elements", "render_row_window")
 CONVERTED = {
     "nora/agent/prefill.py": "the tag turn's group transcript",
     "nora/ingest/relevance_gate.py": "the window the gate decides on",
-    "nora/engagement/debrief_render.py":
-        "the window the fold and the grounding verdict read",
     "nora/language/context_render.py": "shared chronological transcript via render_messages",
 }
 

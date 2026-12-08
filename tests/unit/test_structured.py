@@ -2,7 +2,7 @@
 
 Strands' event loop raises this unconditionally on a max-tokens cutoff
 (`event_loop.py:304-311`) rather than returning normally, so
-`nora.engagement.stages.debrief._check`'s `finish_reason == "length"` branch
+the `finish_reason == "length"` branch
 can only ever fire if `ask_text` converts the raise itself — the same salvage
 `nora.agent.factory.invoke` already does for the tag turn's Agent invocation
 (`tests/test_factory.py`'s two tests of the same shape).

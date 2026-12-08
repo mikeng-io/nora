@@ -704,9 +704,9 @@ def _unknown_argument_result(
     not `unavailable`. `unavailable` means "I could not check" and, per
     `conduct.md`, stays true of the whole turn afterwards; this veto's text also
     reaches the debrief/Standing fold unfiltered
-    (`nora.engagement.debrief_render._block`'s `toolResult` branch), so a
-    malformed call misreported as a broken tool could fold a false "I can't check
-    that" into her self-knowledge. `bad_arguments` says the narrower, correctable
+    downstream model context, so a malformed call misreported as a broken tool
+    could fold a false "I can't check that" into her self-knowledge.
+    `bad_arguments` says the narrower, correctable
     truth: this call, as written, could not run.
 
     `note` names both axes the model needs to correct the call: what it sent that

@@ -37,8 +37,7 @@ The counters follow that split — `nora_relevance_gate_total`
 moves only on a real verdict, `nora_relevance_gate_errors_total` carries the
 reason a fail-closed one happened.
 
-A truncated body is treated as an error and not parsed, for
-`nora.engagement.stages.debrief`'s reason: a cut-off JSON
+A truncated body is treated as an error and not parsed: a cut-off JSON
 document can still parse into something shorter and wrong, which is an ERROR
 wearing a PASS's face.
 
@@ -127,7 +126,7 @@ class Completion:
     """One raw completion, with the field that decides whether it may be
     parsed at all.
 
-    `finish_reason` rides along for `debrief.Completion`'s reason: a raw
+    `finish_reason` rides along because a raw
     `chat.completions.create` does not raise on a cut-off, it returns
     `"length"` and a silently truncated body. The two must arrive together or
     a caller will eventually check one and use the other.

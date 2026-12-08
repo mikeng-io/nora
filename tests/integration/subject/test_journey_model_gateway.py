@@ -91,23 +91,6 @@ def _foreground_declarations(cfg, request, tool_spec):
                 "",
             ),
         ],
-        "nora/engagement/debrief_render.py": [
-            (
-                request("standing", cfg.standing.model, "<standing_prior/>"),
-                "fold_room",
-                {"standing": "Generated protocol acknowledgement.", "working_set": []},
-            ),
-            (
-                request(
-                    "standing",
-                    cfg.standing.model,
-                    "<standing_prior/>",
-                    system="Scope of this call: UNIT",
-                ),
-                "fold_unit",
-                {"items": []},
-            ),
-        ],
         "nora/engagement/stages/graph_debrief.py": [
             (
                 request("standing", cfg.standing.model, '<debrief_items occasion="called"/>'),
