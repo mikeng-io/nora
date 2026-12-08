@@ -195,3 +195,11 @@ def test_managed_without_a_portal_issuer_still_refuses_file_fallback(tmp_path):
     services = json.loads(Path(arguments[-1]).read_text())["services"]
     assert services["app"]["environment"] == {
         "NORA_IDENTITY_BACKEND": "managed", "NORA_AUTHENTICATION_ISSUER": "portal"}
+
+
+def test_only_files_in_compose_d_are_layered(tmp_path):
+    (tmp_path / "compose.d/stray.yaml").mkdir(parents=True)
+    assert prepare(tmp_path, {}) == []
+    (tmp_path / "compose.d/real.yaml").write_text("services: {}\n")
+    arguments = prepare(tmp_path, {})
+    assert [Path(a).name for a in arguments if a.endswith(".yaml")] == ["real.yaml"]

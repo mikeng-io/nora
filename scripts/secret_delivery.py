@@ -160,7 +160,7 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
     # Operator drop-ins: every `compose.d/*.yaml` is layered on after the projection.
     # Nora does not know what they are for; whoever owns that concern installs its file.
-    dropins = sorted((runtime / "compose.d").glob("*.yaml"))
+    dropins = sorted(f for f in (runtime / "compose.d").glob("*.yaml") if f.is_file())
     resolved = set().union(*service_references(config).values())
     managed = config.get("identity", {}).get("backend") == "managed"
     if not (runtime / "secret.toml").exists() and not resolved and not dropins and not managed:
