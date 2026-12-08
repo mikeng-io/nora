@@ -20,7 +20,6 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
-from nora.app.graph_project import graph_project
 from nora.domain.culture import character_key, unit_culture_key
 from nora.domain.gatherings import (
     EventCitation,
@@ -358,17 +357,6 @@ async def test_an_event_revision_replaces_and_cancellation_retires(engine):
     ]
 
 
-async def test_the_backfill_projects_and_counts_them(engine):
-    mid = await _said(engine)
-    await _line(engine, cite=mid)
-    await ProjectingCultureStore(engine).append(
-        key=character_key(_UNIT, "member-b"), body="the dreamer",
-        written_at=10, established_by="dreamer", citations=(mid,),
-    )
-    report = await graph_project(engine, scope=SCOPE, apply=True)
-    about = report["relations"]["about"]
-    assert about["graph"] >= 2
-    assert about["memory_edge"] >= about["graph"]
 
 
 async def _current_about(engine: Any, src_id: str, dst_id: str) -> bool:

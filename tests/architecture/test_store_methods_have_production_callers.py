@@ -187,6 +187,22 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "The Cognition Profile shadow response was its only production caller. "
         "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
     ),
+    **{
+        ("memory_read.py", name): _Pin(
+            "scheduled_removal",
+            "The retired agent retrieval is the last production caller. Preserve the SQL "
+            "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours", "places")
+    },
+    **{
+        ("memory_graph.py", name): _Pin(
+            "scheduled_removal",
+            "The retired graph projector and subject fake were the last production callers. "
+            "Keep these SQL methods until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("stage_and_admit", "upsert_entity")
+    },
     ("profile.py", "record_dispute"): _Pin(
         "scheduled_removal",
         "`profile_dispute` writes the graph's dispute verb instead. The method leaves "

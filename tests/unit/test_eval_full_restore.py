@@ -677,44 +677,6 @@ async def test_circle_reaction_outage_is_the_real_signal_result_and_validates_re
         ):
             assert response.status == 400
 
-@pytest.mark.parametrize('unavailable', [False, True])
-@pytest.mark.parametrize('query', [
-    'spicy', '我對 generated spicy noodle dish 嘅 preference 係點？',
-])
-async def test_circle_memory_uses_admitted_correction_and_scoped_read(unavailable, query):
-    from nora.agent.memory_search import MemorySearch
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.memory_graph import Walk
-    from nora.obs.metrics import Metrics
-    from nora.subject.circle import CircleMemory
-    memory = CircleMemory(unavailable=unavailable)
-    subject = SimpleNamespace(unit='generated-unit', room=('signal', 'generated-room'))
-    await memory.populate(subject, person='generated-person', now_ms=1_790_000_000_000)
-    assert memory.graph.relations['circle-preference-0'].status == 'superseded'
-    assert memory.graph.relations['circle-preference-1'].status == 'current'
-    room = RoomFacts('signal', frozenset({'generated-room'}), 'generated-unit',
-                     frozenset({'generated-person'}))
-    target = RenderRoom(room=room, rooms=(room,), circles=(),
-                        live=LiveRoom(person_ids=frozenset({'generated-person'})))
-    service = MemorySearch(memory.index, Metrics(), graph=memory.graph)
-    result = await service.read(query=query, target=target, now_ms=1_790_000_000_000,
-                                social_off=())
-    assert result['status'] == ('unavailable' if unavailable else 'partial'), result
-    assert memory.index.calls
-    if unavailable:
-        with pytest.raises(TimeoutError):
-            await memory.index.index_state()
-        down = await memory.graph.walk((), Walk('generated-unit', frozenset()))
-        assert down.status == 'unavailable'
-    if not unavailable:
-        assert 'no longer eat' in result['preview'], result
-        assert 'Generated speaker' in result['preview']
-        refused = await memory.graph.walk((('person', 'generated-unit:person:generated-person'),),
-            Walk('another-unit', frozenset({'generated-person'})))
-        assert not refused.nodes
-        hidden = await memory.graph.walk((('person', 'generated-unit:person:generated-person'),),
-            Walk('generated-unit', frozenset()))
-        assert not hidden.nodes
 
 async def test_circle_gif_absence_reaches_existing_registry_boundary():
     from nora.agent.registry import ToolRegistry

@@ -1,6 +1,5 @@
 """Synthetic enabled/disabled controls for the operator's content-filter switch."""
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -10,7 +9,6 @@ import pytest
 from nora.agent.dream_screen import offence
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.guards import Deliverer
-from nora.agent.memory_search import Hit, Step, render_packet
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.security import screen_and_locate_place, screen_and_resolve_place
@@ -18,7 +16,6 @@ from nora.agent.whereis import Circle
 from nora.app.assembler import lineage_policy
 from nora.config import ContentChecksConfig
 from nora.doctrine.loader import Doctrine
-from nora.domain.memory_index import IndexedNode
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -127,16 +124,6 @@ async def test_registry_routes_known_names_and_coordinates_through_the_configure
     assert (await tools["lookup_person"](name="Juniper"))["status"] != "ok"
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-@pytest.mark.parametrize("text", [PHONE, IDENTIFIER, COORDINATE, KEY])
-def test_memory_packet_keeps_public_identifiers_but_never_credentials(text, enabled):
-    node = IndexedNode("message", "synthetic", text, NOW, origin_room="signal:room")
-    items, withheld = render_packet([Hit(node, 1.0, (Step("message", how="matched"),))],
-        name_of=str, room_label=str, now=datetime.fromtimestamp(NOW / 1000, UTC),
-        content_checks=enabled)
-    blocked = text == KEY or (enabled and text != COORDINATE)
-    assert bool(items) is not blocked
-    assert withheld == int(blocked)
 
 
 @pytest.mark.parametrize("enabled", [False, True])

@@ -42,20 +42,6 @@
     "target": "tests/unit/test_eval_full_restore.py::test_circle_gif_absence_reaches_existing_registry_boundary"
   },
   {
-    "name": "correction closes old preference",
-    "file": "nora/subject/circle.py",
-    "old": "by=relation.id, evidence=(key,)),) if i else ()",
-    "new": "by=relation.id, evidence=(key,)),) if False else ()",
-    "target": "tests/unit/test_eval_full_restore.py::test_circle_memory_uses_admitted_correction_and_scoped_read"
-  },
-  {
-    "name": "memory outage stays unavailable",
-    "file": "nora/subject/circle.py",
-    "old": "fail=TimeoutError('controlled index outage') if unavailable else None",
-    "new": "fail=None",
-    "target": "tests/unit/test_eval_full_restore.py::test_circle_memory_uses_admitted_correction_and_scoped_read"
-  },
-  {
     "name": "public capture binds actual rendered input",
     "file": "evals/backbone.py",
     "old": "if text == rendered and '<social_post' in text:",

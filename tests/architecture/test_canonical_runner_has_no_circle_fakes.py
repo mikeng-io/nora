@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 _CIRCLE = "nora.subject.circle"
-_NAMES = {"CircleMemory", "seed_job", "external_boundaries"}
+_NAMES = {"seed_job", "external_boundaries"}
 
 
 def test_canonical_runner_has_no_circle_fakes() -> None:

@@ -91,13 +91,6 @@
     "target": "tests/unit/test_character_card.py::test_legacy_typed_residence_keeps_the_room_location_boundary"
   },
   {
-    "name": "claims retain their qualifications under the render budget",
-    "file": "nora/language/profile_render.py",
-    "old": "    kept: list[str] = []\n    for line in body.splitlines():\n        candidate = \"\\n\".join([*kept, line])\n        dropped = len(body) - len(candidate)\n        if len(candidate) + len(f\"\\n[{dropped} more characters not shown]\") > room:\n            break\n        kept.append(line)\n    text = \"\\n\".join(kept)\n    marker = f\"[{len(body) - len(text)} more characters not shown]\"\n    return \"\\n\".join([*kept, marker]) if len(marker) <= room else \"\"",
-    "new": "    return body[:room]",
-    "target": "tests/unit/test_character_card.py::test_render_budget_omits_whole_claims_including_qualifications"
-  },
-  {
     "name": "location profile search obeys the existing presence scope",
     "file": "nora/infra/sql/memory_read.py",
     "old": "_profile_location(PROFILE_LINE.c),",
@@ -119,24 +112,10 @@
     "target": "tests/infra/test_memory_projection_profile.py::test_collective_location_search_uses_the_cited_presence_subject"
   },
   {
-    "name": "existing circle permissions cover a collective source without widening listed nodes",
-    "file": "nora/agent/memory_scope.py",
-    "old": "    presence = frozenset(\n        p for p in candidates\n        if section_permits((LineageEntry(PRESENCE, subject=p),), target, origin=None)\n    )\n    return MemoryScope(",
-    "new": "    presence = frozenset(\n        p for p in listed\n        if section_permits((LineageEntry(PRESENCE, subject=p),), target, origin=None)\n    )\n    return MemoryScope(",
-    "target": "tests/unit/test_character_card.py::test_collective_location_uses_cited_subjects_not_the_viewer_roster"
-  },
-  {
     "name": "confirmation carries newly cited location evidence",
     "file": "nora/domain/profile.py",
     "old": "location=target.location or any(s.location for s in ev.said),",
     "new": "location=target.location,",
     "target": "tests/unit/test_character_card.py::test_confirmation_carries_location_evidence_for_an_open_hypothesis"
-  },
-  {
-    "name": "dense search remains compilable for the real planner check",
-    "file": "nora/infra/sql/memory_read.py",
-    "old": "sa.func.to_jsonb(_array(scope.presence_persons))",
-    "new": "sa.cast(sorted(scope.presence_persons), pg.JSONB)",
-    "target": "tests/integration/test_memory_dense_seed.py::test_the_planner_scans_the_hnsw_index_with_the_scope_inside"
   }
 ]

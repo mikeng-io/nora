@@ -39,7 +39,6 @@ _RAW = re.compile(
 
 _ALLOWED_PROJECTION_FILES = frozenset({
     "nora/infra/sql/memory_index.py",
-    "nora/app/graph_project.py",
     "nora/infra/sql/profile.py",
 })
 
@@ -264,8 +263,6 @@ def test_the_scan_has_positive_controls_in_the_tree() -> None:
     """The retained substrate really does call the projector; an empty scan is red."""
     sites = {(path, name) for path, _, name in _production_projection_calls()}
     assert ("nora/infra/sql/profile.py", "project") in sites
-    assert ("nora/app/graph_project.py", "project") in sites
-    assert ("nora/app/graph_project.py", "reproject_episodes") in sites
 
 
 def test_no_live_writer_projects_the_legacy_index() -> None:

@@ -177,9 +177,6 @@ def test_trait_cap_is_nine_pooled_across_dimensions():
     assert _reasons(_plan([*ops, trait()])) == ["over_cap"]
 
 
-def test_render_budget_omits_whole_claims_including_qualifications():
-    from nora.language.profile_render import _cut
-    assert _cut("A complete claim, with its necessary exception", 10) == ""
 
 
 def test_legacy_typed_residence_keeps_the_room_location_boundary():
@@ -202,9 +199,8 @@ async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
     from types import SimpleNamespace
 
     from nora.agent.lineage import profile_lines_for
-    from nora.agent.memory_search import scope_for
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.memory_index import IndexedNode, in_scope
+    from nora.domain.lineage import RenderRoom, RoomFacts
+    from nora.domain.memory_index import IndexedNode, MemoryScope, in_scope
     from nora.domain.profile import Account
 
     refs = {f"presence:stay:p-kit:{n}": Said(NOW - n * 86400000, "p-kit", None,
@@ -222,9 +218,10 @@ async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
     assert await profile_lines_for((line,), shared, Room()) == (line,)
     assert line.strength["location_subjects"] == ["p-kit"]
     assert not await profile_lines_for((replace(line, strength={}),), shared, Room())
-    scope = scope_for(shared.with_live(LiveRoom(person_ids=frozenset({"p-lee"}),
-        unnamed=0, available=True, degraded=False)), social_off=())
-    scope = replace(scope, profile_render=True)
+    scope = MemoryScope(units=("u1",), rooms=("signal:room-a",),
+        listed_here=frozenset({"p-lee", "p-kit"}), people_here=frozenset({"p-lee"}),
+        exclude_strict=False, presence_persons=frozenset({"p-kit"}), social_off=frozenset(),
+        profile_render=True)
     assert "p-kit" in scope.presence_persons
     assert not in_scope(IndexedNode("stay", "visit", persons=("p-kit",)), scope)
     node = IndexedNode("profile_line", "collective", unit="u1", location=True,
