@@ -36,6 +36,7 @@ _CUT_GATE = "nora.subject.trial_time_gate.future_rows"
 _FK_GATE = "nora.subject.trial_foreign_keys.require_no_orphans"
 _DELETE_ACTIONS = "nora.subject.trial_foreign_keys.apply_delete_actions"
 _MOBILITY_PRUNE = "nora.subject.sandbox_trial._prune_mobility"
+_MOMENT_SEAL = Site(_REGISTRATION, "_seal_moment.seal", "2cb9e6b30096e584701e")
 _STAGED_KEY_PROBE = Site(
     "nora.subject.sandbox_trial", "_stage_clock_updates", "e932074220c9e0ecedfe",
 )
@@ -197,7 +198,7 @@ def require_trusted_restore_copy_boundary() -> None:
 
 
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
-    assert site.module in {
+    assert site == _MOMENT_SEAL or site.module in {
         "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
         "nora.subject.trial_foreign_keys",
     }, site

@@ -6955,6 +6955,17 @@
     }
   },
   {
+    "module": "nora.subject.sandbox_registration",
+    "symbol": "_seal_moment.seal",
+    "fingerprint": "2cb9e6b30096e584701e",
+    "count": 1,
+    "owner": "95b72e2feb7e5105f2f4",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Executes only the server-quoted COMMENT ON DATABASE that records a disposable moment's gate receipt."
+  },
+  {
     "module": "nora.subject.sandbox_trial",
     "symbol": "_drop_registry_dependents",
     "fingerprint": "6e218ad00b1b17bf6a58",
