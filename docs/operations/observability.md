@@ -43,9 +43,12 @@ permissions and incomplete-run semantics.
 image, the alert rules, the dashboards and the scripts that apply them) is the
 private repository `mikeng-io/nora-observability`, so Nora and its observability
 stack release and break independently. This repository keeps only what changes
-Nora's own services: the Compose overlay `deploy/signoz/docker-compose.signoz.yaml`,
-the instrumentation (`nora/obs/`, `nora/agent/telemetry.py`) and the `/metrics`
-endpoints. A path written `nora-observability:<path>` below is in that repository;
+Nora's own services: the instrumentation (`nora/obs/`, `nora/agent/telemetry.py`),
+the `/metrics` endpoints, the OTLP endpoint URLs in config, and one generic hook,
+`compose.d/*.yaml` under the runtime root, which `scripts/secret_delivery.py`
+layers onto every Compose operation without knowing what the files are for. The
+SigNoz overlay (journald log tags, the shared network, bridge endpoints) is
+installed there from `nora-observability`. A path written `nora-observability:<path>` below is in that repository;
 its tests read this repository's metric names and overlay from a checkout.
 
 **Decision accepted 2026-10-30; backend and application cutover deployed
@@ -389,7 +392,8 @@ into fixtures and no paid model calls required for the ingestion proof.
 **Deploy sequence (the mechanism, ordered):** the base `docker-compose.yml`
 must stay deployable alone — Komodo's release bundle owns it and a missing
 backend must never block an app release — so the SigNoz wiring is an OVERLAY,
-`deploy/signoz/docker-compose.signoz.yaml`, applied at cutover, not merged in:
+`nora-observability:deploy/signoz/docker-compose.signoz.yaml`, installed into
+`compose.d/` at cutover, not merged in:
 
 1. Build and start the backend: `SIGNOZ_JOURNAL_GID=$(getent group
    systemd-journal | cut -d: -f3)` beside the compose `.env`, then
@@ -406,11 +410,13 @@ backend must never block an app release — so the SigNoz wiring is an OVERLAY,
    the installed `komodo_deploy.py` ownership cohort together with
    `secret_delivery.py` under the deployment lock. Install the merged
    `scripts/secret_delivery.py` in both helper locations described in [configuration](configuration.md#host-migration-and-installed-files),
-   and copy `deploy/signoz/docker-compose.signoz.yaml` into that same path
-   under the runtime root. The helper includes this overlay on every Compose
-   operation (including Komodo releases) whenever tracing is enabled and its
-   endpoint names `signoz-ingester`; a missing overlay fails before recreation.
-   This keeps the network and journal driver through later automatic releases.
+   and copy that overlay into `compose.d/signoz.yaml` under the runtime root.
+   The helper layers every `compose.d/*.yaml` onto every Compose operation
+   (including Komodo releases), which keeps the network and journal driver
+   through later automatic releases. Nora no longer checks that the overlay
+   exists when tracing points at `signoz-ingester`: a missing one leaves the
+   services off the shared network and their spans unexported, so read
+   `/health` and the collector after installing.
    Point the app's `[obs.tracing]` at the in-network endpoint
    `http://signoz-ingester:4318/v1/traces` (the loopback publishes
    `127.0.0.1:14317/14318` are for the operator's own OTLP reads over
@@ -418,7 +424,7 @@ backend must never block an app release — so the SigNoz wiring is an OVERLAY,
    broad interface).
 3. Recreate the instrumented services WITH the overlay:
    `docker compose -f docker-compose.yml -f
-   deploy/signoz/docker-compose.signoz.yaml up -d nora presence analytics
+   compose.d/signoz.yaml up -d nora presence analytics
    signal-bridge discord-bridge whatsapp-bridge instagram-bridge
    bridge-projection` — journald logging with the service `tag`, the `signoz`
    network join, and the bridge's OTLP endpoint move off the host-gateway
