@@ -239,7 +239,8 @@ class OfflineRun:
         if stopped is None:
             records, stopped = await self._run_trials(
                 prepared, args.source_url, directory.path, stack, templates,
-                getattr(args, "computer_scope", None))
+                getattr(args, "computer_scope", None),
+                template_cut=_reuse_cut(args, prepared.trials))
         reuse_receipt: dict[str, str | bool] | None = None
         if reuse is not None and templates.reused_template_commit is not None:
             reuse_receipt = {"name": reuse, "commit": templates.reused_template_commit,
@@ -258,7 +259,7 @@ class OfflineRun:
     async def _run_trials(
         self, prepared: _Preflight, source_url: str, directory: Path,
         stack: AsyncExitStack, templates: RegisteredTemplates,
-        computer_scope: str | None = None,
+        computer_scope: str | None = None, *, template_cut: datetime | None = None,
     ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
         plan, lock = prepared.plan, prepared.lock
         budget = RunBudget(max_requests=plan.budget.max_requests,
@@ -282,7 +283,7 @@ class OfflineRun:
                         stack.push_async_callback(close_private_blank_templates)
                         runner = Runner(
                             source_url=source_url, subject=spec, model=self.model,
-                            template_cut=latest_cut(prepared.trials),
+                            template_cut=template_cut or latest_cut(prepared.trials),
                             moments=trial_moments(prepared.trials),
                             judge_model=lock.judge_alias, budget=budget, rubrics=self.rubrics,
                             template=self.template, served_judge_model=lock.served_model,
@@ -317,6 +318,21 @@ async def _execute(
     return await record(smoke) + await record(rest), None
 
 
+def _reuse_cut(
+    args: argparse.Namespace, trials: Sequence[tuple[str, Case, int]],
+) -> datetime | None:
+    """The kept root's cut when a smaller plan reuses a chain built for a larger one."""
+    raw = getattr(args, "reuse_cut", None)
+    if raw is None:
+        return None
+    if getattr(args, "reuse_template", None) is None:
+        raise ValueError("--reuse-cut needs --reuse-template")
+    cut = datetime.fromisoformat(raw)
+    if cut.tzinfo is None or cut < latest_cut(trials):
+        raise ValueError("--reuse-cut must be timezone-aware and at or after every trial moment")
+    return cut
+
+
 def template_commits(root: Path) -> tuple[str, ...]:
     # Legacy kept names are hashes of the full key. Try commits available locally
     # against the exact approved inputs so reuse needs no new template metadata.
@@ -340,6 +356,8 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
                              "`python -m evals templates drop` removes them")
     parser.add_argument("--reuse-template", metavar="NAME",
                         help="reuse a compatible kept template for an offline stubbed run")
+    parser.add_argument("--reuse-cut", metavar="ISO",
+                        help="the kept root's cut, for a plan that covers part of its chain")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))

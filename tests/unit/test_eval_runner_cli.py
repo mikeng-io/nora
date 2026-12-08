@@ -1,5 +1,6 @@
 """The plan command and fail-closed offline run preflight."""
 
+import argparse
 import asyncio
 import hashlib
 import json
@@ -7,8 +8,9 @@ import stat
 import subprocess
 import tomllib
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -707,7 +709,9 @@ def test_offline_receipt_names_the_reused_template_build(inputs_for, monkeypatch
     assert prepare(inputs) == 0
     approved(inputs)
 
-    async def run_trials(_offline, _prepared, _source, _directory, _stack, templates, _scope):
+    async def run_trials(
+        _offline, _prepared, _source, _directory, _stack, templates, _scope, **_kw,
+    ):
         assert templates.reuse_template == "generated-kept"
         templates.reused_template_commit = "a" * 40
         return [], None
@@ -730,7 +734,7 @@ def test_offline_reuse_accepts_loopback_embedder(host, inputs_for, monkeypatch):
     assert prepare(inputs, "--config", str(inputs.config)) == 0
     approved(inputs)
 
-    async def run_trials(_offline, prepared, _source, _directory, _stack, templates, _scope):
+    async def run_trials(_offline, prepared, _source, _directory, _stack, templates, _scope, **_kw):
         assert prepared.plan.embedder is not None
         Runner(
             source_url=SOURCE, subject=prepared.subject, model=GeneratedModel(),
@@ -756,3 +760,20 @@ def test_template_survey_requires_a_reusable_root(inputs_for, monkeypatch, capsy
         "build", "--survey", "--plan", str(inputs.plan), "--source-url", SOURCE,
     ]) == 2
     assert "--survey requires --reuse-template" in capsys.readouterr().err
+
+
+def test_reuse_cut_lets_a_smaller_plan_reuse_a_larger_chain():
+    moment = datetime(2026, 9, 20, 13, 11, tzinfo=UTC)
+    case = SimpleNamespace(anchor=SimpleNamespace(before_ms=int(moment.timestamp() * 1000)))
+    trials = [("generated", case, 1)]
+    later = moment + timedelta(hours=1)
+    reuse = argparse.Namespace(reuse_template="generated-kept", reuse_cut=later.isoformat())
+    assert runner_cli._reuse_cut(reuse, trials) == later
+    assert runner_cli._reuse_cut(argparse.Namespace(reuse_cut=None), trials) is None
+    alone = argparse.Namespace(reuse_template=None, reuse_cut=later.isoformat())
+    with pytest.raises(ValueError, match="needs --reuse-template"):
+        runner_cli._reuse_cut(alone, trials)
+    earlier = argparse.Namespace(reuse_template="k",
+                                 reuse_cut=(moment - timedelta(hours=1)).isoformat())
+    with pytest.raises(ValueError, match="at or after every trial moment"):
+        runner_cli._reuse_cut(earlier, trials)
