@@ -1,0 +1,172 @@
+"""E6 reports read the receipt and wire evidence an operator has on disk."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from evals.report_html import main
+
+CASE = "case@1"
+TRY = CASE + "/1"
+TASK = {"trace_id": "trace", "span_id": "task", "parent_span_id": "sdk-case",
+        "name": f"task_execution {TRY}"}
+CASE_EVENT = {"trace_id": "trace", "span_id": "case", "case_id": "generated-uuid"}
+
+
+def _trial(behavior: str = "PASS", *, execution: str = "PASS",
+           validity: str = "PASS") -> dict[str, Any]:
+    return {"behavior": behavior, "execution": execution, "validity": validity,
+            "usage": {"requests": 2, "latency_ms": 34}}
+
+
+def _run(
+    directory: Path, *, cases: dict[str, list[dict[str, Any]]],
+    events: list[dict[str, Any]] | None = None,
+) -> Path:
+    directory.mkdir()
+    (directory / "receipt.json").write_text(json.dumps({
+        "subject_sha": "<subject>",
+        "template_reuse": {"commit": "template-commit"},
+        "usage": {"requests": 2, "input_tokens": 0, "output_tokens": 19},
+        "cases": [
+            {"id": case, "corpus": "journey",
+             "pass_at_k": any(row["behavior"] == "PASS" for row in rows),
+             "pass_hat_k": all(row["behavior"] == "PASS" for row in rows)}
+            for case, rows in cases.items()
+        ],
+        "trials": [
+            {"id": f"{case}/{number}", "corpus": "journey", **row}
+            for case, rows in cases.items()
+            for number, row in enumerate(rows, 1)
+        ],
+        "corpora": [{"corpus": "journey", "k": 1, "bind": "pass@k", "bound": True}],
+        "stopped": None,
+    }), encoding="utf-8")
+    if events is not None:
+        evidence = directory / f"{directory.name}-capture"
+        evidence.mkdir()
+        start = {"kind": "run_started", "time_ns": 1_760_000_000_000_000_000}
+        (evidence / "events.jsonl").write_text("".join(
+            json.dumps({"run_id": directory.name, "order": index, **row},
+                       ensure_ascii=False) + "\n"
+            for index, row in enumerate([start, *events], 1)
+        ), encoding="utf-8")
+    return directory
+
+
+def _wire(attempt: str, messages: list[dict[str, str]]) -> dict[str, Any]:
+    return {**CASE_EVENT, "kind": "event", "name": "nora.model.request",
+            "attributes": {"transport_attempt_id": attempt,
+                           "nora.model.request.body": json.dumps({"messages": messages})}}
+
+
+def _captured_try() -> list[dict[str, Any]]:
+    return [
+        {"trace_id": "trace", "span_id": "sdk-case", "kind": "span_started",
+         "name": f"execute_case {TRY}"},
+        {**TASK, "kind": "span_started", "start_time": 100_000_000},
+        {**CASE_EVENT, "kind": "span_started", "parent_span_id": "task", "name": "eval.case"},
+        {**CASE_EVENT, "kind": "case_started", "parent_span_id": "task", "name": "case",
+         "input": {"version": 1}, "metadata": {}},
+        {**CASE_EVENT, "kind": "stimulus.started", "stimulus_id": "first",
+         "input": {"from": "<sender>", "text": "hello\u2028<script>", "mention": True}},
+        {**CASE_EVENT, "kind": "stimulus.advanced", "stimulus_id": "first", "rule": "<rule>",
+         "seconds": 30, "at_ms": 1_760_000_000_000},
+        _wire("subject", [{"role": "system", "content": "<instructions>"}]),
+        {**CASE_EVENT, "kind": "tool_started",
+         "tool": {"toolUseId": "a", "name": "<lookup>", "input": {"<key>": "hidden argument"}}},
+        {**CASE_EVENT, "kind": "tool_started", "tool": {"toolUseId": "b", "name": "second"}},
+        {**CASE_EVENT, "kind": "tool_finished", "tool": {"toolUseId": "b", "name": "second"},
+         "result": {"status": "success", "content": [{"text": "plain result"}]}},
+        {**CASE_EVENT, "kind": "tool_finished", "tool": {"toolUseId": "a", "name": "<lookup>"},
+         "result": {"status": "success", "content": [{"json": {
+             "status": "unavailable", "reason": "<tool reason>", "body": "<tool result>",
+         }}]}},
+        {**CASE_EVENT, "kind": "stimulus.settled", "stimulus_id": "first",
+         "state": "delivered", "text": "<delivered reply>", "receipt": {"actions": ["fake"]}},
+        _wire("judge", [{"role": "user", "content":
+                         '<expectation description="criterion">\nRubric &lt;rule&gt;\n'
+                         '</expectation>\n<given>judge-only evidence</given>\n'}]),
+        {**CASE_EVENT, "kind": "transport_response", "transport_attempt_id": "judge",
+         "model_role": "judge", "served_model": "<served>",
+         "response": {"choices": [{"message": {"content": json.dumps({
+             "reasoning": "<judgement>", "verdict": "cannot_tell", "citations": [],
+         })}}]}},
+        {**CASE_EVENT, "kind": "world.unavailable", "service": "url_world",
+         "path": "https://example.test/private-path?key=private-query", "reason": "private reason"},
+        {**CASE_EVENT, "kind": "trial.cut", "status": "ERROR", "phase": "<cut>"},
+        {**CASE_EVENT, "kind": "projection.budget_exceeded", "reason": "<evidence budget>"},
+        {**CASE_EVENT, "kind": "case_result", "result": {"verdict": "ERROR", "error": "<error>"}},
+        {**TASK, "kind": "span_finished", "start_time": 100_000_000, "end_time": 123_000_000},
+        {"trace_id": "trace", "span_id": "eval", "parent_span_id": "sdk-case",
+         "kind": "span_finished", "name": "evaluator TrialVerdict",
+         "attributes": {"gen_ai.evaluation.case.name": TRY,
+                        "gen_ai.evaluation.explanation": "roll-up verdict ERROR"}},
+    ]
+
+
+def test_report_escapes_captured_trajectory_and_restricts_world_items_to_host(tmp_path: Path):
+    run = _run(tmp_path / "run-example", cases={CASE: [_trial("ERROR")]}, events=_captured_try())
+    (run / "leak.txt").write_text("zero <leaks>", encoding="utf-8")
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    for value in ("subject", "leaks", "sender", "script", "rule", "lookup", "key",
+                  "instructions", "tool reason", "tool result", "delivered reply",
+                  "judgement", "served", "cut", "evidence budget", "error"):
+        assert f"&lt;{value}&gt;" in page
+        assert f"<{value}>" not in page
+    assert "Rubric &lt;rule&gt;" in page
+    assert "cannot_tell" in page
+    assert "roll-up verdict ERROR" in page
+    assert "template-commit" in page
+    assert "2025-10-09 08:53:20 UTC" in page
+    assert "example.test" in page
+    assert "private-path" not in page and "private-query" not in page
+    assert "judge-only evidence" not in page and "hidden argument" not in page
+    assert "tool-unavailable" in page
+    assert page.index("&lt;lookup&gt;") < page.index("2. second")
+    assert "<th>model latency (ms)</th><td>34</td>" in page
+    assert "<th>trial elapsed (ms)</th><td>23.0</td>" in page
+    assert output.stat().st_mode & 0o777 == 0o600
+
+
+def test_report_shows_missing_evidence_and_usage_without_turning_zero_into_a_gap(tmp_path: Path):
+    run = _run(tmp_path / "run-receipt-only", cases={CASE: [_trial()]})
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    assert "<th>input tokens</th><td>0</td>" in page
+    assert "<th>date</th><td>not recorded</td>" in page
+    assert "<th>trial elapsed (ms)</th><td>not recorded</td>" in page
+    for label in ("Stimulus", "Tool calls", "Judges", "Errors"):
+        assert f'<h4>{label}</h4><p class="not-recorded">not recorded</p>' in page
+    assert "<h3>run-receipt-only</h3>" in page and TRY in page
+
+
+def test_later_run_supersedes_same_case_in_summary_and_keeps_earlier_tries(tmp_path: Path):
+    old = _run(tmp_path / "run-old", cases={CASE: [_trial(), _trial()], "retained@1": [_trial()]})
+    new = _run(tmp_path / "run-new", cases={
+        CASE: [_trial("FAIL"), _trial("PASS", validity="UNKNOWN"),
+               _trial("ERROR", execution="ERROR", validity="UNKNOWN")],
+    })
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(old), str(new)]) == 0
+    page = output.read_text(encoding="utf-8")
+    summary, history = page.split("<h2>Run details</h2>")
+
+    assert ("<td>journey</td><td>1</td><td>1</td><td>1</td><td>1</td>"
+            "<td>50.0%</td>") in summary
+    assert (f'<td>{CASE}</td><td><a href="#run-1-case-0">run-new</a></td>'
+            "<td>True</td><td>False</td>") in summary
+    assert ('<td>retained@1</td><td><a href="#run-0-case-1">run-old</a></td>'
+            "<td>True</td><td>True</td>") in summary
+    assert "run-old" in history and "run-new" in history
+    assert history.count(f"{CASE}/2 —") == 2
