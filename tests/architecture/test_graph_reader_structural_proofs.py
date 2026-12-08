@@ -1,6 +1,7 @@
 """Mechanically prove structural graph reads at their payload boundaries."""
 
 import ast
+from collections import Counter
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
@@ -217,6 +218,38 @@ def _restore_insert_returns_a_count(load: Callable[[str], str | None]) -> None:
     defaults = [node.value for node in tree.body if isinstance(node, ast.AnnAssign)
                 and node.value is not None and ast.unparse(node.target) == "BACKFILLED"]
     assert len(defaults) == 1 and "SELECT" not in ast.unparse(defaults[0]).upper()
+
+
+_COMPUTED_REGISTRATION = frozenset({
+    Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_in", key)
+    for key in ("957d4a9e9501571e5943", "c3c1f8899fb28f859a1b", "fe7c4ac1940b19ef351b")
+})
+
+
+def reader_classification(entry: dict) -> tuple:
+    fields = ("guard", "excuse", "reachable_from", "proof")
+    proof = entry.get("reclassification")
+    # The reader gate verifies this revision's owner and the projected columns.
+    if proof and proof.get("proof_kind") == "structural-columns":
+        proof = {**proof, "owner": None}
+    return (*[entry.get(name) for name in fields], proof)
+
+
+def computed_registration_writes(
+    rows: dict[Site, dict], old: dict[Site, dict], load: Callable[[str], str | None],
+) -> Counter[Site]:
+    # The three projections feed one INSERT. Its result stays in the transaction.
+    found: Counter[Site] = Counter()
+    for site in _COMPUTED_REGISTRATION & rows.keys() - old.keys():
+        entry = rows[site]
+        assert entry["guard"] == "excused" and entry["excuse"] == "write-base", site
+        assert entry["count"] == 1 and entry.get("reachable_from") is None, site
+        assert node_fingerprint(site.module, site.symbol, load) == entry["owner"], site
+        _, writer, _, _ = _owned(site.module, site.symbol, load)
+        assert all(node.value is None for node in _scoped_nodes(writer)
+                   if isinstance(node, ast.Return)), site
+        found[site] = 1
+    return found
 
 
 def require_write_base_statement(site: Site, load: Callable[[str], str | None]) -> None:

@@ -13,7 +13,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
@@ -234,6 +234,71 @@ class GraphWriteError(Exception):
         self.commit_uncertain = commit_uncertain
 
 
+def pointer_id(unit: str, kind: str, ref: str) -> str:
+    # Room refs may be phone numbers or account UUIDs. Graph ids reach the model.
+    key = hashlib.sha256(ref.encode()).hexdigest() if kind == "room" else ref
+    return f"{unit}:{kind}:{key}"
+
+
+def item_about_edge(
+    graph_id: str, unit: str, kind: str, ref: str, *,
+    room: str | None, occurred_at: datetime | None, asserted_at: datetime | None,
+) -> dict[str, Any]:
+    target = pointer_id(unit, kind, ref)
+    digest = hashlib.sha256(json.dumps((graph_id, target)).encode()).hexdigest()
+    return {
+        "id": f"item-about:{digest}", "unit": unit, "type": "about",
+        "src_id": graph_id, "dst_id": target, "state": "live", "exposure": "internal",
+        "origin_room": room, "asserted_at": asserted_at, "occurred_at": occurred_at,
+    }
+
+
+async def _insert_computed_in(
+    conn: AsyncConnection, table: sa.Table, rows: list[dict[str, Any]], *,
+    historical: bool,
+) -> None:
+    if not rows:
+        return
+    fields = tuple(rows[0])
+    payload = [
+        {key: value.isoformat() if isinstance(value, datetime) else value
+         for key, value in row.items()}
+        for row in rows
+    ]
+    data = sa.func.jsonb_to_recordset(sa.bindparam("rows", type_=JSONB)).table_valued(
+        *(sa.column(key, table.c[key].type) for key in fields),
+    ).render_derived(with_types=True)
+    query = sa.select(*data.c)
+    if table is EDGE:
+        endpoint = ENTITY.c
+        query = query.join(ENTITY, sa.and_(
+            endpoint.id == data.c.dst_id, endpoint.unit == data.c.unit,
+            endpoint.state == "admitted",
+        ))
+    source = query.cte("computed_rows")
+    registry_values = {
+        "id": source.c.id, "unit": source.c.unit, "kind": sa.literal(table.name),
+        "table_name": sa.literal(table.name),
+    }
+    if historical:
+        registry_values["registered_at"] = source.c.asserted_at
+    registered = pg_insert(REGISTRY).from_select(
+        tuple(registry_values),
+        sa.select(*registry_values.values()).order_by(source.c.unit, source.c.id),
+    ).on_conflict_do_nothing().returning(REGISTRY.c.id, REGISTRY.c.unit).cte("registered")
+    values = {
+        **{key: source.c[key] for key in fields},
+        "kind": sa.literal(table.name), "basis": sa.literal("computed"),
+        "writer": sa.literal("SqlCognitiveGraph"),
+        "asserted_at": sa.func.coalesce(source.c.asserted_at, sa.func.clock_timestamp()),
+    }
+    await conn.execute(sa.insert(table).from_select(tuple(values), sa.select(
+        *values.values(),
+    ).join(registered, sa.and_(
+        registered.c.id == source.c.id, registered.c.unit == source.c.unit,
+    ))), {"rows": payload})
+
+
 class SqlCognitiveGraph:
     """Writes only; the reads a subject makes are their own stores."""
 
@@ -256,18 +321,30 @@ class SqlCognitiveGraph:
         ).order_by(entity.id).limit(1)
         if existing := cast(str | None, await conn.scalar(query)):
             return existing
-        pointer_id = f"{unit}:identity:{identity}"
-        created = await conn.scalar(pg_insert(REGISTRY).values(
-            id=pointer_id, unit=unit, kind="entity", table_name=ENTITY.name,
-        ).on_conflict_do_nothing().returning(REGISTRY.c.id))
-        if created is not None:
-            await conn.execute(sa.insert(ENTITY).values(
-                id=pointer_id, unit=unit, kind="entity", basis="computed", state="admitted",
-                name=identity, pointer_kind="identity", pointer_ref=identity, identities=[identity],
-                exposure="internal", writer="SqlRollupStore",
-            ))
-            return pointer_id
+        await SqlCognitiveGraph.pointers_in(conn, {(unit, "identity", identity)})
         return cast(str | None, await conn.scalar(query))
+
+    @staticmethod
+    async def pointers_in(
+        conn: AsyncConnection, pointers: set[tuple[str, str, str]], *,
+        historical_at: datetime | None = None,
+    ) -> None:
+        await _insert_computed_in(conn, ENTITY, [
+            {
+                "id": pointer_id(unit, kind, ref), "unit": unit,
+                "name": "room" if kind == "room" else ref, "pointer_kind": kind, "pointer_ref": ref,
+                "origin_room": ref if kind == "room" else None,
+                "identities": [ref] if kind == "identity" else [],
+                "state": "admitted", "exposure": "internal", "asserted_at": historical_at,
+            }
+            for unit, kind, ref in sorted(pointers)
+        ], historical=historical_at is not None)
+
+    @staticmethod
+    async def item_about_in(
+        conn: AsyncConnection, rows: list[dict[str, Any]], *, historical: bool = False,
+    ) -> None:
+        await _insert_computed_in(conn, EDGE, rows, historical=historical)
 
     @staticmethod
     async def _insert(

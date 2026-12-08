@@ -234,6 +234,12 @@ async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], Cloc
             name == "created_at" or name == APPEND_ONLY.get(table)
             or name in _CREATION_CLOCKS.get(table, ())
         )
+        if (schema, table, name) == ("public", "edge", "asserted_at"):
+            computed_item_about = (
+                "writer = 'SqlCognitiveGraph' AND type = 'about' AND basis = 'computed'"
+            )
+            checks.creation.append(replace(predicate, guard=computed_item_about))
+            predicate = replace(predicate, guard=f"NOT ({computed_item_about})")
         (checks.creation if creation else checks.updates).append(predicate)
     if ("public", "row_history") not in predicates:
         raise EvidenceError("trial cut gate: SQL catalog is missing row_history")

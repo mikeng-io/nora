@@ -80,6 +80,7 @@ class _EngineRetrieval:
         self._bounds = bounds
         self._model = model
         self._claim_keys: set[str] = set()
+        self._identity_seeds: set[str] = set()
 
     def _inside(self, at: datetime | None) -> bool:
         return at is not None and self._bounds.since <= at <= self._bounds.until
@@ -88,15 +89,22 @@ class _EngineRetrieval:
         self,
         rows: tuple[GraphRow, ...],
         limit: int,
-        cause: str | None = None,
+        cause: str | None = None, *, exact: bool = False,
     ) -> Candidates:
-        ids = tuple(row.graph_id for row in rows if self._inside(row.event_time))
+        accepted = tuple(row.graph_id for row in rows if self._inside(row.event_time) or (
+            exact and row.pointer is not None and row.state == "admitted"
+            and row.event_time is not None and row.event_time <= self._bounds.until
+        ))
         self._claim_keys.update(row.graph_id for row in rows if row.kind == "claim")
-        return Candidates(ids[:limit], any(not self._inside(row.event_time) for row in rows), cause)
+        return Candidates(accepted[:limit], len(accepted) != len(rows), cause)
 
     async def resolve_exact_seeds(self, graph_ids: tuple[str, ...]) -> Candidates:
         result = await self._read.resolve_rows(graph_ids)
-        return self._candidates(result.values, self._bounds.rows + 1, _cause(result))
+        self._identity_seeds.update(
+            row.graph_id for row in result.values
+            if row.pointer is not None and row.pointer[0] == "identity"
+        )
+        return self._candidates(result.values, self._bounds.rows + 1, _cause(result), exact=True)
 
     async def lexical(self, query: str) -> Candidates:
         return self._ranked(await self._read.lexical(query))
@@ -135,11 +143,14 @@ class _EngineRetrieval:
                     or rows[other].state in _INACTIVE
                 ):
                     continue
-                pointer = rows[start].pointer
-                if pointer is None or (
-                    edge.target == start
-                    and edge.type == "about"
-                    and rows[other].kind in ("claim", "intention")
+                # Item index edges connect the subject lookup to evidence.
+                # Walking them backwards from every item multiplies the frontier.
+                if edge.type == "about" and rows[start].kind == "item" and rows[other].pointer:
+                    continue
+                if rows[start].pointer is None or (
+                    edge.target == start and edge.type == "about"
+                    and (rows[other].kind in ("claim", "intention")
+                         or (start in self._identity_seeds and rows[other].kind == "item"))
                 ):
                     by_anchor[start].add(other)
         return {

@@ -54,6 +54,8 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     HELD_BUILD_IMAGE,
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
+    computed_registration_writes,
+    reader_classification,
     require_bound_structural_statement,
     require_held_build_key,
     require_typed_health_projection,
@@ -397,7 +399,8 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     if spike:
         prove_spike_scope_discovery(spike, load)
     scope = spike | snapshot_launch_discoveries(rows, old, load)
-    scope.update(trial_cut_discoveries(rows, old, _current_module))
+    scope |= trial_cut_discoveries(rows, old, _current_module)
+    scope |= computed_registration_writes(rows, old, _current_module)
     if any(row.get("scanner_discovery") == _METADATA_REVIEW for row in old.values()):
         return scope
     discovered = {site: row["count"] for site, row in rows.items()
@@ -578,11 +581,6 @@ def _guarded_replacements(
     return replaced
 
 
-def _classification(entry: dict) -> tuple:
-    fields = ("guard", "excuse", "reachable_from", "proof", "reclassification")
-    return tuple(entry.get(name) for name in fields)
-
-
 def _disposition(entry: dict) -> str:
     if entry["guard"] != "unguarded":
         return entry["guard"]
@@ -613,7 +611,7 @@ def _require_same_classifications(
     removed_excuses = corrections or Counter()
     for site, entry in _by_site(current).items():
         previous = before.get(site)
-        if previous is None or _classification(entry) == _classification(previous):
+        if previous is None or reader_classification(entry) == reader_classification(previous):
             continue
         if change := entry.get("reclassification"):
             assert not previous.get("reclassification"), site

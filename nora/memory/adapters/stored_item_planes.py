@@ -1,5 +1,6 @@
 """Resolve an observed row under the same scope rules as its writer."""
 
+import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -27,12 +28,23 @@ class ItemPlanes:
         self.scope = scope
         self._person_units: dict[str, tuple[str, ...]] = {}
         self._probes: dict[tuple[str, str], tuple[str, ...]] = {}
+        self._accounts: dict[tuple[str, str], str | None] = {}
         self._rooms: dict[tuple[str, str], str | None] = {}
 
     async def _person(self, person: str) -> tuple[str, ...]:
         if person not in self._person_units:
             self._person_units[person] = await self.scope.person_units(person)
         return self._person_units[person]
+
+    async def _author(self, row: RowData) -> str | None:
+        if row["person_id"] or row["is_nora"]:
+            return row["person_id"]
+        key = row["platform"], row["sender_id"]
+        if key not in self._accounts:
+            if len(self._accounts) == 2000:
+                self._accounts.clear()
+            self._accounts[key] = await self.scope.person_id(*key)
+        return self._accounts[key]
 
     def _room(self, platform: str, room: str) -> tuple[str, ...]:
         key = (platform, room)
@@ -69,7 +81,7 @@ class ItemPlanes:
         if name == "messages":
             origin = row["conversation_id"]
             units = self._room(row["platform"], origin)
-            identities = [row["person_id"]]
+            identities = [await self._author(row)]
         elif name in {"message_edit", "message_reaction", "message_delete"}:
             parent = parents.get(row["message_id"])
             if parent is None:
@@ -107,6 +119,18 @@ class ItemPlanes:
             identities = [person] if person else []
             units = await self._person(person) if person else ()
         return units, origin, sorted({person for person in identities if person})
+
+    @staticmethod
+    def message_pointers(
+        name: str, row: RowData,
+    ) -> tuple[tuple[str, ...], bool]:
+        if name == "messages":
+            own = bool(row["is_nora"])
+        elif name == "message_edit":
+            own = False
+        else:
+            return (), False
+        return tuple(json.loads(row["mention_persons_json"] or "[]")), own
 
     @staticmethod
     def values(

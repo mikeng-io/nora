@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from evals.frontdoor import Admitted
 from evals.journey_graph import Cause, JourneyGraph
 from evals.templates_cli import _print_survey
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
@@ -107,7 +107,10 @@ async def registered_trial(
         async with template.connect() as conn:
             keys = dict((await conn.execute(sa.select(MESSAGES.c.id, MESSAGES.c.graph_id))).all())
             assert set(keys) == {old, future} and all(keys.values())
-            assert await conn.scalar(sa.text("SELECT count(*) FROM graph_search")) == 2
+            assert await conn.scalar(sa.select(sa.func.count()).where(
+                GRAPH_SEARCH.c.table_name == "messages",
+            )) == 2
+            assert set(await conn.scalars(sa.select(EDGE.c.src_id))) == set(keys.values())
         await template.dispose()
         name = template.url.database
         assert name is not None
@@ -124,6 +127,11 @@ async def test_rewind_removes_later_sources_and_restores_a_prior_image(registere
         assert set(await conn.scalars(sa.select(MESSAGES.c.body))) == {
             "earlier body", "held at the trial cut",
         }
+        assert (await conn.scalars(sa.select(EDGE.c.src_id))).all() == [old_graph_id]
+        assert await conn.scalar(sa.select(sa.exists().where(
+            ENTITY.c.unit == UNIT, ENTITY.c.pointer_kind == "room",
+            ENTITY.c.pointer_ref == ROOM[1],
+        )))
         assert await conn.scalar(sa.text(
             "SELECT count(*) FROM registry WHERE id = :id"
         ), {"id": future_graph_id}) == 0
@@ -278,10 +286,12 @@ async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
                     "SELECT graph_id, unit, text FROM graph_search ORDER BY graph_id, unit",
                     "SELECT culture_key, body FROM culture_revision ORDER BY id",
                     "SELECT ts FROM presence_fixes ORDER BY ts",
+                    "SELECT src_id, dst_id FROM edge ORDER BY src_id, dst_id",
                 )])
         assert states[0] == states[1]
         assert {row.body for row in states[0][0]} == {"earlier body", "held at the trial cut"}
-        assert states[0][-1] == []
+        assert states[0][4] == []
+        assert {edge.src_id for edge in states[0][5]} == {registered_trial[2]}
 
 
 async def test_chained_rewind_prunes_a_registered_birth_without_history(registered_trial):
