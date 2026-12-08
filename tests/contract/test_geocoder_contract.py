@@ -33,7 +33,7 @@ from nora.testing import FakeGeocodeCacheStore, FakeReverseGeocoder
 
 def _keep(area: PlaceArea) -> PlaceArea:
     """A screen that keeps every name (production passes
-    `nora.app.gatherings.screened_area`)."""
+    `nora.app.area_screen.screened_area`)."""
     return area
 
 

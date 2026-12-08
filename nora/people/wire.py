@@ -44,45 +44,6 @@ log = logging.getLogger("nora.app.composition")
 
 
 @dataclass(frozen=True)
-class NoteMapsWiring:
-    pass
-
-
-def note_maps(allowlist) -> NoteMapsWiring:
-    # The join from a note to its room's account (DEC-207): EVERY id a room is known by —
-    # `Note.established_in` holds whichever one the note was born under — within the note's
-    # UNIT, since ids are unique per platform and a note carries no platform.
-    note_rooms: Mapping[tuple[str, str], tuple[str, str | None]] = LiveMapping(
-        lambda: {
-            (cid, conv.unit): (conv.primary_id, conv.label or None)
-            for conv in allowlist.rooms()
-            if conv.primary_id and conv.unit
-            for cid in conv.ids
-        }
-    )
-
-    def note_room_for(cid: str, unit: str) -> tuple[str, str | None] | None:
-        return note_rooms.get((cid, unit))
-
-    # THE SAME JOIN, for the name resolver: every id a room is known by, within the note's
-    # unit, to the room's platform — what `Persons.name_transcript` needs and
-    # `Note.established_in` alone cannot supply, since a note carries no platform of its…
-    note_platforms: Mapping[tuple[str, str], str] = LiveMapping(
-        lambda: {
-            (cid, conv.unit): conv.platform
-            for conv in allowlist.rooms()
-            if conv.primary_id and conv.unit
-            for cid in conv.ids
-        }
-    )
-
-    def note_platform_for(cid: str, unit: str) -> str | None:
-        return note_platforms.get((cid, unit))
-
-    return NoteMapsWiring()
-
-
-@dataclass(frozen=True)
 class UnitRoomsWiring:
     unit_rooms: Any
 

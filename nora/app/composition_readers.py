@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from nora.agent.dreamer import HomeRoom
-from nora.app.gatherings import screened_area
+from nora.app.area_screen import screened_area
 from nora.app.startup import StartupError
 from nora.config import Config
 from nora.domain.ports import ExternalFilesSource, ReverseGeocoder, SearchProvider

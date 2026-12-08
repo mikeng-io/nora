@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Protocol
 
-from nora.app.gatherings import screened_area
+from nora.app.area_screen import screened_area
 from nora.domain.ports import PlaceArea
 
 log = logging.getLogger("nora.app.place_backfill")

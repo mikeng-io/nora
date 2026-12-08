@@ -579,7 +579,6 @@ async def _compose_dependencies(
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=_stores_managed.services,
         discord_control=discord_control, discord_token=discord_token).onboarding
-    _people_note_maps = _people_wire.note_maps(allowlist=allowlist)
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
     unit_rooms = _people_unit_rooms.unit_rooms
     _pipelines_shared = build_shared(
