@@ -1116,39 +1116,6 @@
   },
   {
     "module": "nora.infra.sql.cognitive_graph_store",
-    "symbol": "_insert_computed_in",
-    "fingerprint": "957d4a9e9501571e5943",
-    "count": 1,
-    "owner": "bc8a750089c6d630dc1b",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "write-base",
-    "proof": "Projects supplied computed rows and tests the admitted endpoint of an item index edge."
-  },
-  {
-    "module": "nora.infra.sql.cognitive_graph_store",
-    "symbol": "_insert_computed_in",
-    "fingerprint": "c3c1f8899fb28f859a1b",
-    "count": 1,
-    "owner": "bc8a750089c6d630dc1b",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "write-base",
-    "proof": "Projects computed kind rows only for keys inserted into the registry in this statement."
-  },
-  {
-    "module": "nora.infra.sql.cognitive_graph_store",
-    "symbol": "_insert_computed_in",
-    "fingerprint": "fe7c4ac1940b19ef351b",
-    "count": 1,
-    "owner": "bc8a750089c6d630dc1b",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "write-base",
-    "proof": "Projects and orders kind-row keys for the sibling registry insert."
-  },
-  {
-    "module": "nora.infra.sql.cognitive_graph_store",
     "symbol": "SqlCognitiveGraph._admission_base",
     "fingerprint": "0e90c8a89bddaebe271f",
     "count": 1,
@@ -1285,6 +1252,28 @@
     "guard": "excused",
     "excuse": "operational-metadata",
     "proof": "Dependency IDs are used to propagate lifecycle and queue metadata for the write. The visibility helper itself tests exact revocation control rows and returns only a denial condition."
+  },
+  {
+    "module": "nora.infra.sql.cognitive_graph_store",
+    "symbol": "_insert_computed_query_in",
+    "fingerprint": "c3c1f8899fb28f859a1b",
+    "count": 1,
+    "owner": "332a5c17b875ff64b0b8",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Projects computed graph keys and bodies inside the registry and graph insert.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.infra.sql.cognitive_graph_store",
+    "symbol": "_insert_computed_query_in",
+    "fingerprint": "fe7c4ac1940b19ef351b",
+    "count": 1,
+    "owner": "332a5c17b875ff64b0b8",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Projects computed graph keys and bodies inside the registry and graph insert.",
+    "excuse": "write-base"
   },
   {
     "module": "nora.infra.sql.computer_events",
@@ -6052,56 +6041,166 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.memory.adapters.stored_aggregate_planes",
-    "symbol": "AggregatePlanes._platform_head",
-    "fingerprint": "192c8dae7aa4ddc918e4",
+    "module": "nora.memory.adapters.stored_aggregate_inputs",
+    "symbol": "AggregateInputs._load",
+    "fingerprint": "0eb8970dcf33c88b990a",
     "count": 1,
-    "tables": "platform_observation",
-    "purpose": "Returns registered live observation evidence up to the head watermark for a different aggregate row.",
+    "owner": "fa66a7be5eb39b72681c",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Reads the governance planes of current inputs matching the page's unit and lineage."
+  },
+  {
+    "module": "nora.memory.adapters.stored_aggregate_inputs",
+    "symbol": "AggregateInputs.heads",
+    "fingerprint": "d7980f7c9d92dff36443",
+    "count": 1,
+    "owner": "bee7dcd90ad574808079",
     "guard": "excused",
     "reachable_from": null,
-    "proof": "Restore registration reads only input identity and governance planes for the exact held platform head.",
-    "replaces": "2fbfbfa13d8482a32061",
-    "replacement_reason": "Restore registration reads only input identity and governance planes for the exact held platform head.",
-    "excuse": "operational-metadata"
+    "proof": "Inherits identity and governance planes from retained observations through the head watermark.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_aggregate_inputs",
+    "symbol": "AggregateInputs.rollups",
+    "fingerprint": "cfb1e14345cd7d7fed57",
+    "count": 1,
+    "owner": "c59d757b6b60343dccc2",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Reads governance planes from the exact retained response target."
+  },
+  {
+    "module": "nora.memory.adapters.stored_aggregate_inputs",
+    "symbol": "AggregateInputs.spans",
+    "fingerprint": "8415e896b7be1758442d",
+    "count": 1,
+    "owner": "a913c0b6a0cab35d33dc",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Resolves a visible saved place link for the aggregate about to be written."
   },
   {
     "module": "nora.memory.adapters.stored_item_planes",
-    "symbol": "ItemPlanes.dependencies",
-    "fingerprint": "e9e8147e4b27331c6c0d",
+    "symbol": "item_page",
+    "fingerprint": "1d17afd038335573d361",
     "count": 1,
-    "tables": "messages, social_item",
-    "purpose": "Reads native-key parents with no unplaced constraint, to derive scope and identity for different rows. **Cross-unit workflow.** Group source dependencies by trusted parent placement from registration policy. Resolve each group in its unit and process unplaced intake separately.",
+    "owner": "d347a35dcb0f1520af1a",
     "guard": "excused",
     "reachable_from": null,
-    "proof": "Native network and item keys resolve the person who placed a dependent graph item.",
-    "excuse": "operational-metadata",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Native network and item keys resolve the person who placed a dependent graph item.",
-      "proof_kind": "structural-columns",
-      "owner": "bb383f5e38b0b9062612"
-    }
+    "proof": "Reads the bounded page cursor and distinct identity placement signatures.",
+    "excuse": "unregistered-intake"
   },
   {
     "module": "nora.memory.adapters.stored_item_planes",
-    "symbol": "ItemPlanes.dependencies",
-    "fingerprint": "f09d7be9669a97747018",
+    "symbol": "_placed",
+    "fingerprint": "4b5743314186cc489c05",
     "count": 1,
-    "tables": "messages, social_item",
-    "purpose": "Reads native-key parents with no unplaced constraint, to derive scope and identity for different rows. **Cross-unit workflow.** Group source dependencies by trusted parent placement from registration policy. Resolve each group in its unit and process unplaced intake separately.",
+    "owner": "a850755974a6a5f78d96",
     "guard": "excused",
     "reachable_from": null,
-    "proof": "Native message keys resolve platform, room and person for registration of a touch.",
-    "excuse": "operational-metadata",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "Native message keys resolve platform, room and person for registration of a touch.",
-      "proof_kind": "structural-statement",
-      "owner": "bb383f5e38b0b9062612"
-    }
+    "proof": "Joins policy placements to the locked unregistered item page for write preparation.",
+    "excuse": "unregistered-intake"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_write_page",
+    "fingerprint": "33c2db45495e4d1092a1",
+    "count": 1,
+    "owner": "89694a581d00ca8893ca",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Updates, copies and registers the locked native rows within one statement.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_signature",
+    "fingerprint": "a912cc41ffbfd83af0ca",
+    "count": 1,
+    "owner": "9226937f5832501659a4",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Resolves native parent keys and identity placement for the locked item page.",
+    "excuse": "unregistered-intake"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "ItemPlanes.register",
+    "fingerprint": "c0b089d0cf5eb0210d2d",
+    "count": 1,
+    "owner": "164888288d44a6466f46",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Prepares computed about links from resolved pointers after the item insert.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_placed",
+    "fingerprint": "e0a3a132f411f57e3b8a",
+    "count": 1,
+    "owner": "a850755974a6a5f78d96",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Joins policy placements to the locked unregistered item page for write preparation.",
+    "excuse": "unregistered-intake"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_write_page",
+    "fingerprint": "3b3071029ee091f1ebae",
+    "count": 1,
+    "owner": "89694a581d00ca8893ca",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Updates, copies and registers the locked native rows within one statement.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "item_page",
+    "fingerprint": "3430d1a00c795dd4a213",
+    "count": 1,
+    "owner": "d347a35dcb0f1520af1a",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Reads the bounded page cursor and distinct identity placement signatures.",
+    "excuse": "unregistered-intake"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_write_page",
+    "fingerprint": "a880e746debad92b341c",
+    "count": 1,
+    "owner": "89694a581d00ca8893ca",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Updates, copies and registers the locked native rows within one statement.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_write_page",
+    "fingerprint": "95f94d7c627e0aa5e514",
+    "count": 1,
+    "owner": "89694a581d00ca8893ca",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Updates, copies and registers the locked native rows within one statement.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_item_planes",
+    "symbol": "_signature",
+    "fingerprint": "b3b367ffc058ca8e8393",
+    "count": 1,
+    "owner": "9226937f5832501659a4",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Resolves native parent keys and identity placement for the locked item page.",
+    "excuse": "unregistered-intake"
   },
   {
     "module": "nora.memory.adapters.stored_row_registration",
@@ -6125,12 +6224,25 @@
   },
   {
     "module": "nora.memory.adapters.stored_row_registration",
-    "symbol": "_write_items",
-    "fingerprint": "eea257e0980a6205f0ee",
+    "symbol": "_register_keys",
+    "fingerprint": "be333752c932522e7543",
     "count": 1,
+    "owner": "d9014d68856381a20125",
     "guard": "excused",
-    "excuse": "unregistered-intake",
-    "proof": "Projects newly registered identity, unit, kind, and route for insertion into registry."
+    "reachable_from": null,
+    "proof": "Projects keys of the aggregates being inserted into the registry.",
+    "excuse": "write-base"
+  },
+  {
+    "module": "nora.memory.adapters.stored_row_registration",
+    "symbol": "_insert_copies",
+    "fingerprint": "957d4a9e9501571e5943",
+    "count": 1,
+    "owner": "e156faf8860ba150f83b",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Projects retained aggregate copies for the matching registry entries.",
+    "excuse": "write-base"
   },
   {
     "module": "nora.memory.adapters.subject_claims",

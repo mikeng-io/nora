@@ -15,7 +15,13 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
+from nora.infra.sql.schema import (
+    MESSAGES,
+    METADATA,
+    PRESENCE_STAYS,
+    ROLLUP_COLOCATION,
+    SOURCE_HEALTH,
+)
 from nora.memory.adapters.stored_row_registration import SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows
 from nora.memory.domain.registration import BACKFILL_AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES
@@ -256,6 +262,63 @@ async def test_registration_updates_each_probe_batch_in_one_statement(engine):
     async with engine.connect() as conn:
         updates = await conn.scalars(sa.text("SELECT rows FROM generated_updates ORDER BY rows"))
         assert updates.all() == [1, 2, 2]
+
+
+async def test_stay_registration_preserves_its_planes_without_loading_raw_fixes(engine):
+    expected = (await _legacy_fixture(engine))["presence_stays"]
+    statements = []
+
+    def track(_conn, _cursor, sql, _params, _context, _executemany):
+        statements.append(sql)
+
+    sa.event.listen(engine.sync_engine, "before_cursor_execute", track)
+    try:
+        store = SqlStoredRows(engine, _rollup_registration().scope)
+        result = await store.register_table("presence_stays", batch_size=2)
+    finally:
+        sa.event.remove(engine.sync_engine, "before_cursor_execute", track)
+    async with engine.connect() as conn:
+        assert (await _snapshots(conn))["presence_stays"] == expected
+    assert result.registered == len(expected) > 0
+    assert statements and all("presence_fixes" not in sql for sql in statements)
+
+
+async def test_rollup_registration_reads_presence_provenance_once_per_page(engine):
+    await _legacy_fixture(engine)
+    store = SqlStoredRows(engine, _rollup_registration().scope)
+    for name in ("presence_stays", "presence_derived_places"):
+        await store.register_table(name, batch_size=8)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(PRESENCE_STAYS).values(
+            exposure="operator", excluded_identities=["test-excluded"],
+        ))
+        await conn.execute(sa.text(
+            "ALTER TABLE rollup_colocation DROP CONSTRAINT ck_rollup_colocation_graph_pair",
+        ))
+        copies = sa.func.generate_series(1, 4).table_valued("delta").render_derived()
+        c = ROLLUP_COLOCATION.c
+        columns = [column for column in c if column.name != "id" and column.computed is None]
+        await conn.execute(sa.insert(ROLLUP_COLOCATION).from_select(
+            [column.name for column in columns],
+            sa.select(*(c.valid_from_ms + copies.c.delta if col.name == "valid_from_ms" else col
+                        for col in columns)).select_from(ROLLUP_COLOCATION.join(copies, sa.true())),
+        ))
+    reads = {"presence_stays": 0, "presence_derived_places": 0}
+
+    def track(_conn, _cursor, sql, _params, _context, _executemany):
+        for name in reads:
+            reads[name] += sql.startswith("SELECT") and name in sql
+
+    sa.event.listen(engine.sync_engine, "before_cursor_execute", track)
+    try:
+        report = await store.register_table("rollup_colocation", batch_size=8)
+    finally:
+        sa.event.remove(engine.sync_engine, "before_cursor_execute", track)
+    assert report.registered == 5
+    assert reads == {"presence_stays": 1, "presence_derived_places": 1}
+    async with engine.connect() as conn:
+        planes = (await conn.execute(sa.select(c.exposure, c.excluded_identities))).all()
+    assert planes == [("operator", ["test-excluded"])] * 5
 
 
 async def test_registration_paces_between_committed_batches(engine):

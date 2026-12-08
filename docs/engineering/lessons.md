@@ -33,6 +33,19 @@ it, one per separate day.
 
 ## Open lessons
 
+### Measure SQL statements inside each backfill page
+
+Count database statements for a populated page of each expensive family. A page
+limit and transaction pacing bound when writes run, while a live writer called
+inside the page can still issue a query for every row.
+
+**Evidence:** the persisted rollup path from `9af884060` fetched stays and home
+places once per rollup. The E6 template build surfaced the repeated reads after
+PR #1188. The regression test counts one read per input table for five rollups
+on the same page and checks that each still inherits the input restrictions.
+
+**Seen:** 2026-12-09.
+
 ### Search every lane before filing or building
 
 Before opening an issue, a brief or a PR, search the open PRs, every Linear

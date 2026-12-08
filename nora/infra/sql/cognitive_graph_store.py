@@ -240,19 +240,6 @@ def pointer_id(unit: str, kind: str, ref: str) -> str:
     return f"{unit}:{kind}:{key}"
 
 
-def item_about_edge(
-    graph_id: str, unit: str, kind: str, ref: str, *,
-    room: str | None, occurred_at: datetime | None, asserted_at: datetime | None,
-) -> dict[str, Any]:
-    target = pointer_id(unit, kind, ref)
-    digest = hashlib.sha256(json.dumps((graph_id, target)).encode()).hexdigest()
-    return {
-        "id": f"item-about:{digest}", "unit": unit, "type": "about",
-        "src_id": graph_id, "dst_id": target, "state": "live", "exposure": "internal",
-        "origin_room": room, "asserted_at": asserted_at, "occurred_at": occurred_at,
-    }
-
-
 async def _insert_computed_in(
     conn: AsyncConnection, table: sa.Table, rows: list[dict[str, Any]], *,
     historical: bool,
@@ -268,6 +255,16 @@ async def _insert_computed_in(
     data = sa.func.jsonb_to_recordset(sa.bindparam("rows", type_=JSONB)).table_valued(
         *(sa.column(key, table.c[key].type) for key in fields),
     ).render_derived(with_types=True)
+    await _insert_computed_query_in(
+        conn, table, data, historical=historical, params={"rows": payload},
+    )
+
+
+async def _insert_computed_query_in(
+    conn: AsyncConnection, table: sa.Table, data: FromClause, *, historical: bool,
+    params: Mapping[str, Any] | None = None,
+) -> None:
+    fields = tuple(data.c.keys())
     query = sa.select(*data.c)
     if table is EDGE:
         endpoint = ENTITY.c
@@ -296,7 +293,7 @@ async def _insert_computed_in(
         *values.values(),
     ).join(registered, sa.and_(
         registered.c.id == source.c.id, registered.c.unit == source.c.unit,
-    ))), {"rows": payload})
+    ))), params)
 
 
 class SqlCognitiveGraph:
@@ -342,9 +339,9 @@ class SqlCognitiveGraph:
 
     @staticmethod
     async def item_about_in(
-        conn: AsyncConnection, rows: list[dict[str, Any]], *, historical: bool = False,
+        conn: AsyncConnection, edges: FromClause, *, historical: bool = False,
     ) -> None:
-        await _insert_computed_in(conn, EDGE, rows, historical=historical)
+        await _insert_computed_query_in(conn, EDGE, edges, historical=historical)
 
     @staticmethod
     async def _insert(
@@ -556,6 +553,7 @@ class SqlCognitiveGraph:
         build_lineage: Any = None,
         inputs: Iterable[RowData | InputScope] = (),
         revisions: Mapping[str, Any] | None = None,
+        register: bool = True,
     ) -> dict[str, Any]:
         """Prepare aggregate planes and register their identity in the caller's transaction."""
         def input_scope(row: RowData | InputScope) -> InputScope:
@@ -575,6 +573,7 @@ class SqlCognitiveGraph:
         graph_id = None
         if unit is not None:
             graph_id = aggregate_graph_id(table.name, key, identity_interval or interval)
+        if graph_id is not None and register:
             stmt = pg_insert(REGISTRY).values(
                 id=graph_id, unit=unit, kind="aggregate", table_name=table.name,
             )

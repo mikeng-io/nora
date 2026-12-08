@@ -220,10 +220,46 @@ def _restore_insert_returns_a_count(load: Callable[[str], str | None]) -> None:
     assert len(defaults) == 1 and "SELECT" not in ast.unparse(defaults[0]).upper()
 
 
-_COMPUTED_REGISTRATION = frozenset({
-    Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_in", key)
-    for key in ("957d4a9e9501571e5943", "c3c1f8899fb28f859a1b", "fe7c4ac1940b19ef351b")
-})
+_REGISTRATION_WRITES = {
+    Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_query_in",
+         "c3c1f8899fb28f859a1b"): "write-base",
+    Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_query_in",
+         "fe7c4ac1940b19ef351b"): "write-base",
+    Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs._load",
+         "0eb8970dcf33c88b990a"): None,
+    Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.heads",
+         "d7980f7c9d92dff36443"): "write-base",
+    Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.rollups",
+         "cfb1e14345cd7d7fed57"): None,
+    Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.spans",
+         "8415e896b7be1758442d"): None,
+    Site("nora.memory.adapters.stored_item_planes", "item_page",
+         "1d17afd038335573d361"): "unregistered-intake",
+    Site("nora.memory.adapters.stored_item_planes", "item_page",
+         "3430d1a00c795dd4a213"): "unregistered-intake",
+    Site("nora.memory.adapters.stored_item_planes", "_placed",
+         "4b5743314186cc489c05"): "unregistered-intake",
+    Site("nora.memory.adapters.stored_item_planes", "_placed",
+         "e0a3a132f411f57e3b8a"): "unregistered-intake",
+    Site("nora.memory.adapters.stored_item_planes", "_write_page",
+         "33c2db45495e4d1092a1"): "write-base",
+    Site("nora.memory.adapters.stored_item_planes", "_write_page",
+         "3b3071029ee091f1ebae"): "write-base",
+    Site("nora.memory.adapters.stored_item_planes", "_write_page",
+         "a880e746debad92b341c"): "write-base",
+    Site("nora.memory.adapters.stored_item_planes", "_write_page",
+         "95f94d7c627e0aa5e514"): "write-base",
+    Site("nora.memory.adapters.stored_item_planes", "_signature",
+         "a912cc41ffbfd83af0ca"): "unregistered-intake",
+    Site("nora.memory.adapters.stored_item_planes", "_signature",
+         "b3b367ffc058ca8e8393"): "unregistered-intake",
+    Site("nora.memory.adapters.stored_item_planes", "ItemPlanes.register",
+         "c0b089d0cf5eb0210d2d"): "write-base",
+    Site("nora.memory.adapters.stored_row_registration", "_register_keys",
+         "be333752c932522e7543"): "write-base",
+    Site("nora.memory.adapters.stored_row_registration", "_insert_copies",
+         "957d4a9e9501571e5943"): "write-base",
+}
 
 
 def reader_classification(entry: dict) -> tuple:
@@ -238,16 +274,22 @@ def reader_classification(entry: dict) -> tuple:
 def computed_registration_writes(
     rows: dict[Site, dict], old: dict[Site, dict], load: Callable[[str], str | None],
 ) -> Counter[Site]:
-    # The three projections feed one INSERT. Its result stays in the transaction.
+    # The exact page projections stay inside registration. Scope is resolved before the
+    # inserts and only page metadata, write payloads and inherited planes cross SQL.
     found: Counter[Site] = Counter()
-    for site in _COMPUTED_REGISTRATION & rows.keys() - old.keys():
+    for site in _REGISTRATION_WRITES.keys() & rows.keys() - old.keys():
         entry = rows[site]
-        assert entry["guard"] == "excused" and entry["excuse"] == "write-base", site
-        assert entry["count"] == 1 and entry.get("reachable_from") is None, site
+        excuse = _REGISTRATION_WRITES[site]
+        assert entry["guard"] == ("excused" if excuse else "guarded"), site
+        assert entry.get("excuse") == excuse and entry.get("reachable_from") is None, site
+        assert entry["count"] == 1, site
         assert node_fingerprint(site.module, site.symbol, load) == entry["owner"], site
-        _, writer, _, _ = _owned(site.module, site.symbol, load)
-        assert all(node.value is None for node in _scoped_nodes(writer)
-                   if isinstance(node, ast.Return)), site
+        if site.symbol in {"_insert_computed_query_in", "ItemPlanes.register"}:
+            _, writer, _, _ = _owned(site.module, site.symbol, load)
+            returns = {ast.unparse(node.value) for node in _scoped_nodes(writer)
+                       if isinstance(node, ast.Return) and node.value is not None}
+            expected = {"(0, batch.size)", "(count, batch.size - originals)"}
+            assert returns == (expected if site.symbol == "ItemPlanes.register" else set()), site
         found[site] = 1
     return found
 

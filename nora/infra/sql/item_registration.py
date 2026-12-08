@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import FromClause
 from sqlalchemy.sql.dml import Insert
 
 from nora.domain.cues import graph_item_cues
@@ -22,7 +24,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, item_about_edge
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
@@ -57,6 +59,20 @@ def item_graph_id(table: str, key: tuple[Any, ...], unit: str) -> str:
     identity = (table, key, unit) if table in _PER_UNIT_SOURCES else (table, key)
     wire = json.dumps(identity, default=str, ensure_ascii=False)
     return f"item:{hashlib.sha256(wire.encode()).hexdigest()}"
+
+
+def item_graph_id_in(
+    table: str, key: Iterable[sa.ColumnElement[Any]], unit: sa.ColumnElement[str],
+) -> sa.ColumnElement[str]:
+    fields: tuple[sa.ColumnElement[Any], ...] = (
+        sa.cast(table, sa.Text), sa.func.json_build_array(*key),
+    )
+    if table in _PER_UNIT_SOURCES:
+        fields = (*fields, unit)
+    encoded = sa.cast(sa.func.json_build_array(*fields), sa.Text)
+    return sa.func.concat("item:", sa.func.encode(
+        sa.func.sha256(sa.func.convert_to(encoded, "UTF8")), "hex",
+    ))
 
 
 class _Conversation(Protocol):
@@ -113,6 +129,43 @@ class ItemPointers:
     own: bool = False
 
 
+def _item_candidates(items: list[dict[str, Any]]) -> FromClause:
+    data = sa.func.jsonb_to_recordset(sa.literal(items, type_=JSONB)).table_valued(
+        sa.column("graph_id", sa.Text), sa.column("unit", sa.Text),
+        sa.column("room", sa.Text), sa.column("people", ARRAY(sa.Text)),
+        sa.column("occurred_at", sa.DateTime(timezone=True)),
+        sa.column("asserted_at", sa.DateTime(timezone=True)), sa.column("own", sa.Boolean),
+    ).render_derived(with_types=True)
+    c = data.c
+    common = (c.graph_id, c.unit, c.room, c.occurred_at, c.asserted_at)
+    return sa.union_all(
+        sa.select(*common, sa.literal("identity").label("pointer_kind"),
+                  sa.func.unnest(c.people).label("ref")),
+        sa.select(*common, sa.literal("room"), c.room).where(c.room.is_not(None)),
+        sa.select(*common, sa.literal("nora"), sa.literal("nora")).where(c.own),
+    ).cte("pointer_candidates")
+
+
+def _item_edges(candidates: FromClause, targets: list[dict[str, str]]) -> FromClause:
+    target = sa.func.jsonb_to_recordset(sa.literal(targets, type_=JSONB)).table_valued(
+        *(sa.column(name, sa.Text) for name in ("unit", "pointer_kind", "ref", "target", "quoted")),
+    ).render_derived(with_types=True)
+    c, t = candidates.c, target.c
+    # IDs hash the original Python JSON wire shape. The target is escaped once per pointer.
+    wire = sa.func.concat('["', c.graph_id, '", ', t.quoted, ']')
+    edge_id = sa.func.concat("item-about:", sa.func.encode(
+        sa.func.sha256(sa.func.convert_to(wire, "UTF8")), "hex",
+    ))
+    return sa.select(
+        edge_id.label("id"), c.unit, sa.literal("about").label("type"),
+        c.graph_id.label("src_id"), t.target.label("dst_id"),
+        sa.literal("live").label("state"), sa.literal("internal").label("exposure"),
+        c.room.label("origin_room"), c.asserted_at, c.occurred_at,
+    ).select_from(candidates.join(target, sa.and_(
+        c.unit == t.unit, c.pointer_kind == t.pointer_kind, c.ref == t.ref,
+    ))).distinct().subquery()
+
+
 class RegistrationScope:
     """The current process's policy and identity snapshot at a source write."""
 
@@ -164,37 +217,60 @@ class RegistrationScope:
         # The authored snapshot supplies the same anchors at every registered cut.
         await SqlCognitiveGraph.pointers_in(conn, pointers, historical_at=_EPOCH)
 
-    async def write_about_in(
-        self, conn: AsyncConnection, items: Sequence[ItemPointers], *, historical: bool = False,
+    async def write_about_in(self, conn: AsyncConnection, items: Sequence[ItemPointers]) -> None:
+        records = [{
+            "graph_id": item.graph_id, "unit": item.unit, "people": item.people, "room": item.room,
+            "occurred_at": item.occurred_at.isoformat() if item.occurred_at else None,
+            "asserted_at": item.asserted_at.isoformat() if item.asserted_at else None,
+            "own": item.own,
+        } for item in items]
+        keys = {(item.unit, "identity", person) for item in items for person in item.people}
+        keys.update((item.unit, "room", item.room) for item in items if item.room is not None)
+        keys.update((item.unit, "nora", "nora") for item in items if item.own)
+        await self._write_resolved_about(conn, _item_candidates(records), keys, historical=False)
+
+    async def write_stored_about_in(
+        self, conn: AsyncConnection, records: list[dict[str, Any]],
     ) -> None:
-        placed_rooms = {(item.unit, item.room) for item in items if item.room is not None}
-        rooms = {
-            (c.unit, key) for c in self._policy.rooms() for key in c.ids
-        } if placed_rooms else set()
-        people: dict[str, str | None] = {}
+        candidates = _item_candidates(records)
+        c = candidates.c
+        keys = await conn.execute(sa.select(c.unit, c.pointer_kind, c.ref).distinct())
+        await self._write_resolved_about(conn, candidates, set(keys.tuples()), historical=True)
+
+    async def _write_resolved_about(
+        self, conn: AsyncConnection, candidates: FromClause, keys: set[tuple[str, str, str]], *,
+        historical: bool,
+    ) -> None:
+        if not keys:
+            return
+        rooms = {(c.unit, key) for c in self._policy.rooms() for key in c.ids}
+        canonical: dict[str, str | None] = {}
         pointers: set[tuple[str, str, str]] = set()
-        edges = []
-        for item in items:
-            targets: set[tuple[str, str]] = set()
-            for person in item.people:
-                if person not in people:
-                    people[person] = await self._canonical_person(person)
-                if canonical := people[person]:
-                    targets.add(("identity", canonical))
-            if item.room is not None and (item.unit, item.room) in rooms:
-                targets.add(("room", item.room))
-            if item.own:
-                targets.add(("nora", "nora"))
-            for kind, ref in sorted(targets):
-                pointers.add((item.unit, kind, ref))
-                edges.append(item_about_edge(
-                    item.graph_id, item.unit, kind, ref, room=item.room,
-                    occurred_at=item.occurred_at, asserted_at=item.asserted_at,
-                ))
+        targets = []
+        for unit, kind, ref in keys:
+            if kind == "room" and (unit, ref) not in rooms:
+                continue
+            resolved = ref
+            if kind == "identity":
+                if ref not in canonical:
+                    canonical[ref] = await self._canonical_person(ref)
+                if (person := canonical[ref]) is None:
+                    continue
+                resolved = person
+            pointers.add((unit, kind, resolved))
+            target = pointer_id(unit, kind, resolved)
+            targets.append({
+                "unit": unit, "pointer_kind": kind, "ref": ref, "target": target,
+                "quoted": json.dumps(target),
+            })
+        if not targets:
+            return
         await SqlCognitiveGraph.pointers_in(
             conn, pointers, historical_at=_EPOCH if historical else None,
         )
-        await SqlCognitiveGraph.item_about_in(conn, edges, historical=historical)
+        await SqlCognitiveGraph.item_about_in(
+            conn, _item_edges(candidates, targets), historical=historical,
+        )
 
     def room_unit(self, platform: str, room: str) -> str | None:
         conversation = self._policy.conversation(platform, room)

@@ -106,6 +106,7 @@ class AggregateWrites:
         inputs: Iterable[RowData | InputScope] = (),
         asserted_at: datetime | None = None,
         live: bool = True,
+        register: bool = True,
     ) -> dict[str, Any]:
         interval = _interval(row, table.name)
         identity_interval = interval
@@ -138,6 +139,7 @@ class AggregateWrites:
             build_lineage=row.get("build_lineage"),
             inputs=inputs,
             revisions=self.registration.revisions() if live and self.registration else None,
+            register=register,
         )
         return {"recorded_at": recorded_at, **values} if "recorded_at" in table.c else values
 
