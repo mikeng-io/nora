@@ -1,6 +1,6 @@
 """Compile each pass's prefetch seeds with scoped, lookup-only graph reads."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TypeVar
@@ -33,7 +33,12 @@ from nora.memory.domain.pass_inputs import (
     WakeInput,
 )
 from nora.memory.domain.presentations import EntityAnchor
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadResult, GraphReadTime
+from nora.memory.domain.query_engine import (
+    GraphQueryEngine,
+    GraphReadBudget,
+    GraphReadResult,
+    GraphReadTime,
+)
 from nora.memory.domain.retrieval import (
     ReadingRoom,
     RetrievalAnchors,
@@ -42,6 +47,32 @@ from nora.memory.domain.retrieval import (
 )
 
 _ANCHOR_BUDGET = GraphReadBudget(256, 256, 8, 512, 256, 12)
+
+
+class SqlMessageGraphIds:
+    def __init__(self, engine: GraphQueryEngine) -> None:
+        self._engine = engine
+
+    async def read(
+        self,
+        room: ReadingRoom,
+        unit: str,
+        ids: Collection[int],
+    ) -> dict[int, str]:
+        if not unit or not ids:
+            return {}
+        count = len(ids)
+        budget = GraphReadBudget(count, count, 1, 1, count, 12)
+        async with self._engine.open_audience(
+            replace(room, expected_unit=unit),
+            frozenset(),
+            GraphReadTime(datetime.now(UTC)),
+            budget,
+        ) as read:
+            result = await read.message_keys(tuple(ids))
+        if result.status != "ok":
+            raise RetrievalUnavailableError(result.cause or "message_anchor_bound")
+        return {row.native_id: row.graph_id for row in result.values}
 
 
 @dataclass(frozen=True, slots=True)

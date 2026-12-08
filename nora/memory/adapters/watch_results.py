@@ -3,11 +3,13 @@
 from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
 from datetime import datetime
+from types import MappingProxyType
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.ports import SearchProvider
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, WATCH_RESULT
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -15,6 +17,19 @@ from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.memory.app.watches import WatchAttempt, WatchKey
 from nora.memory.domain.admission_proposals import SourceReference
+
+
+class PageWatch:
+    def __init__(self, provider: SearchProvider) -> None:
+        self._provider = provider
+
+    async def __call__(self, url: str) -> str | None:
+        result = await self._provider.fetch(url=url)
+        text = result.get("text")
+        return text if result.get("status") == "ok" and isinstance(text, str) else None
+
+
+WATCH_ADAPTERS = MappingProxyType({"page": PageWatch})
 
 
 class SqlWatchResults:

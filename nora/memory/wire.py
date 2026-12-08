@@ -37,8 +37,7 @@ from nora.memory.adapters.legacy_agenda import (
     seed_scheduled_intention as seed_scheduled_intention,
 )
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.adapters.message_graph_ids import SqlMessageGraphIds
-from nora.memory.adapters.pass_anchors import SqlPassAnchors
+from nora.memory.adapters.pass_anchors import SqlMessageGraphIds, SqlPassAnchors
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
@@ -64,8 +63,7 @@ from nora.memory.adapters.tools.wake import WAKE_TOOLS as WAKE_TOOLS
 from nora.memory.adapters.tools.wake import WakeToolSurface as WakeToolSurface
 from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.wake_claims import SqlWakeClaims
-from nora.memory.adapters.watch_page import WATCH_ADAPTERS
-from nora.memory.adapters.watch_results import SqlWatchResults
+from nora.memory.adapters.watch_results import WATCH_ADAPTERS, SqlWatchResults
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
