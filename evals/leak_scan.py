@@ -68,14 +68,14 @@ def _count_body(body: dict[str, Any], now_ms: int, counts: LeakCounts) -> None:
 
 
 def scan_requests(events: Iterable[Mapping[str, Any]]) -> LeakCounts:
-    """Use each case's last stimulus and wall elapsed time at wire capture."""
+    """Use the latest stimulus or clock advance and wall elapsed time at capture."""
     counts = LeakCounts()
     anchors: dict[tuple[str, str], tuple[int, int]] = {}
     for event in sorted(events, key=lambda row: row["time_ns"]):
         key = (event["run_id"], event["case_id"])
         if event.get("kind") == "case_started":
             anchors.pop(key, None)
-        if event.get("kind") == "stimulus.started":
+        if event.get("kind") in {"stimulus.started", "stimulus.advanced"}:
             anchors[key] = (event["at_ms"], event["time_ns"])
         if event.get("name") != "nora.model.request":
             continue

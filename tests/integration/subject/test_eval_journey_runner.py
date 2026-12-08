@@ -17,6 +17,7 @@ import yaml
 
 from evals.case import load_corpus
 from evals.dispatch import Measured, _window
+from evals.leak_scan import scan_requests
 from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
 from evals.projection_schema import EvidenceItem
@@ -478,13 +479,15 @@ async def test_historical_debrief_receives_the_journey_message(clean_pg_url, pg_
     row["expect"] = []
     _, case = _load(tmp_path, row)
     model = _CognitionModel()
-    with evidence_run(tmp_path):
+    with evidence_run(tmp_path) as evidence:
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case)
     assert trial.verdict == PASS, trial.error
     assert _receipt(trial.projections[-1])["state"] == "settled"
     debrief, = [prompt for body in model.requests if "<debrief_items" in (prompt := _prompt(body))]
     transcript = debrief.partition("<debrief_messages")[2].partition("</debrief_messages>")[0]
     assert message in transcript
+    scan = scan_requests(read_events(evidence.path))
+    assert scan.requests and not (scan.leaks or scan.unavailable), scan
 
 
 async def test_failed_act_leaves_the_intention_open(clean_pg_url, pg_template, tmp_path):

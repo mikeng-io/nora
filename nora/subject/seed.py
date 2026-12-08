@@ -12,7 +12,7 @@ from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.documents import RevisionIn, StoredDocument
 from nora.domain.subagent import SUBAGENT_KIND
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import Subject
 
@@ -57,7 +57,9 @@ async def seed_compute_job(
         kind=SUBAGENT_KIND, payload=payload,
     )
     # The store is stateless SQL. This instance sees the same database as the subject's reader.
-    store = SqlComputeJobStore(create_sql_engine(subject.database_url))
+    engine = create_sql_engine(subject.database_url)
+    bind_sql_clock(engine, subject.deps.clock)
+    store = SqlComputeJobStore(engine)
     try:
         await store.create(job)
         if delivered and not await store.mark(

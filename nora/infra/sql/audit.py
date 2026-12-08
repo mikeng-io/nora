@@ -465,6 +465,9 @@ class SqlRecordStore:
         tx_hook: Any = None,
     ) -> int:
         registration = self._registration
+        if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
+                and (at := registration.semantic_now()) is not None):
+            message = dataclasses.replace(message, timestamp=int(at.timestamp() * 1000))
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
             message, is_nora, delivery_status, person_id, self._resolved_mentions_json(message),
         )).returning(MESSAGES.c.id)
@@ -479,9 +482,7 @@ class SqlRecordStore:
                         conn, message, self._self_ids(message.platform)),
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
-            # `tx_hook(conn, row_id)` runs INSIDE this transaction: source mapping,
-            # message and projection commit atomically
-            # (docs/design/platform/README.md).
+            # Commit the source mapping and projection with the message.
             if tx_hook is not None:
                 await tx_hook(conn, row_id)
         return row_id

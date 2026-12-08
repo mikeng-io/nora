@@ -394,7 +394,7 @@ async def test_trials_share_the_latest_template_but_start_at_their_own_cut(
 
 
 @pytest.mark.parametrize("smoke_fails", [False, True], ids=["passes", "fails"])
-async def test_smoke_runs_first_and_failure_stops_the_remaining_cases(
+async def test_smoke_runs_first_and_valid_behavioral_failure_continues(
     inputs_for, clean_pg_url, pg_template, smoke_fails,
 ):
     cases = [
@@ -407,19 +407,14 @@ async def test_smoke_runs_first_and_failure_stops_the_remaining_cases(
     assert receipt["validity"] == {"restore_check": "not_run"}
     assert requests and requests[0]["model"] == "generated-subject"
     rows = [(row["id"], row["behavior"]) for row in receipt["trials"]]
-    if smoke_fails:
-        assert rc == 1 and rows == [("z-smoke@1/1", FAIL)]
-        assert started == stimuli == ["z-smoke"]
-        assert receipt["stopped"] == {"reason": "smoke_fail", "trial": "z-smoke@1/1"}
-        assert all(row["model"] != "generated-judge" for row in requests)
-    else:
-        assert rc == 0 and rows == [("z-smoke@1/1", PASS), ("a-rest@1/1", PASS)]
-        assert started == stimuli == ["z-smoke", "a-rest"]
-        assert receipt["stopped"] is None
-        assert receipt["usage"]["requests"] == len(requests)
-        assert receipt["usage"]["input_tokens"] == 20 * len(requests)
-        assert receipt["usage"]["output_tokens"] == 10 * len(requests)
-        assert receipt["usage"]["db_read_ms"] is None
+    assert rc == int(smoke_fails)
+    assert rows == [("z-smoke@1/1", FAIL if smoke_fails else PASS), ("a-rest@1/1", PASS)]
+    assert started == stimuli == ["z-smoke", "a-rest"]
+    assert receipt["stopped"] is None
+    assert receipt["usage"]["requests"] == len(requests)
+    assert receipt["usage"]["input_tokens"] == 20 * len(requests)
+    assert receipt["usage"]["output_tokens"] == 10 * len(requests)
+    assert receipt["usage"]["db_read_ms"] is None
 
 
 async def test_offline_entry_point_records_a_seeded_case(inputs_for, clean_pg_url, pg_template):

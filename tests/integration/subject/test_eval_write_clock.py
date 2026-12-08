@@ -1,0 +1,94 @@
+"""Audit the committed writes made by a stubbed trial against its semantic clock."""
+
+import time
+from dataclasses import replace
+from datetime import timedelta
+
+import sqlalchemy as sa
+
+from evals.leak_scan import scan_requests
+from evals.outcome import PASS
+from nora.infra.sql import create_sql_engine
+from nora.subject.eval_evidence import read_events
+from nora.subject.trial_time_gate import cut_parameters, future_predicates
+from tests.integration.subject.eval_runner_support import (
+    GeneratedModel,
+    case,
+    evidence_run,
+    judged,
+    runner,
+    say,
+)
+
+
+async def _trial_writes(engine, first_xid, bound):
+    written = set()
+    future = {}
+    async with engine.connect() as conn:
+        quote = conn.dialect.identifier_preparer.quote_identifier
+        params = cut_parameters(bound, int(bound.timestamp() * 1000), bound)
+        for (schema, table), checks in (await future_predicates(conn)).items():
+            clocks = (*checks.creation, *checks.updates)
+            if table == "registry":
+                # Every registration written by this trial is a new observation.
+                clocks = tuple(replace(clock, guard="") for clock in clocks)
+            counters = ", ".join(f"count(*) FILTER (WHERE {clock.bounds()})" for clock in clocks)
+            fields = f"count(*), {counters}" if counters else "count(*)"
+            row = (await conn.execute(sa.text(
+                f"SELECT {fields} FROM {quote(schema)}.{quote(table)} "  # noqa: S608
+                "WHERE CAST(CAST(xmin AS text) AS bigint) > :first_xid"
+            ), params | {"first_xid": first_xid})).one()
+            if row[0]:
+                written.add(table)
+            future.update({f"{table}.{clock.name}": count for clock, count in
+                           zip(clocks, row[1:], strict=True) if count})
+    return written, future
+
+
+async def test_trial_writers_use_the_subject_clock(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    model = GeneratedModel()
+    run = runner(clean_pg_url, pg_template, model, tmp_path)
+    compose, drive = run._compose, run._drive
+    audit = []
+    errors = []
+
+    async def sample(*args):
+        # The eval subject suppresses the background health loop. Take one sample
+        # through its production recorder before driving the stubbed turn.
+        recorder = args[1].subject.deps.health_recorder
+        assert recorder is not None
+        await recorder.unknown("signal")
+        return await drive(*args)
+
+    async def measure(scenario, spec, bridge, rubrics, cut, startup):
+        engine = create_sql_engine(spec.database_url)
+        try:
+            async with engine.begin() as conn:
+                first = await conn.scalar(sa.text("SELECT pg_current_xact_id()::text"))
+            started = time.monotonic()
+            result = await compose(scenario, spec, bridge, rubrics, cut, startup)
+            bound = cut + timedelta(seconds=time.monotonic() - started, milliseconds=1)
+            audit.append(await _trial_writes(engine, int(first), bound))
+            return result
+        except Exception as exc:
+            errors.append(exc)
+            raise
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setattr(run, "_compose", measure)
+    monkeypatch.setattr(run, "_drive", sample)
+    with evidence_run(tmp_path) as evidence:
+        result = await run.run(case((say("ask"),), (judged("ask"),)))
+    if errors:
+        raise errors[0]
+    assert result.verdict == PASS, result.error
+    assert model.requests
+    (written, future), = audit
+    assert {"source_health", "nora_act", "nora_act_outcome", "registry"} <= written
+    assert not future, str(future)
+    scan = scan_requests(read_events(evidence.path))
+    assert scan.requests and not (scan.leaks or scan.unavailable), scan

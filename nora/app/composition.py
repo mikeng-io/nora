@@ -1172,7 +1172,7 @@ async def _compose_dependencies(
         ),
         computer_probe=computer_probe,
         health_recorder=AdapterHealthRecorder(
-            log=SqlSourceHealthLog(engine),
+            log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(),
             metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),

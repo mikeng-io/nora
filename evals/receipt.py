@@ -97,8 +97,8 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
     return out
 
 
-def _trial_row(record: RecordedTrial) -> dict[str, Any]:
-    trial = record.result
+def trial_axes(trial: Trial) -> tuple[str, str]:
+    """Execution and validity shared by receipt reporting and smoke control."""
     execution = PASS
     validity = PASS
     if trial.error or not trial.projections or any(
@@ -109,6 +109,12 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
     elif any(item.citation.startswith("bnd:") and item.text == WORLD_UNAVAILABLE
              for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
+    return execution, ERROR if trial.subject_identity_error is not None else validity
+
+
+def _trial_row(record: RecordedTrial) -> dict[str, Any]:
+    trial = record.result
+    execution, validity = trial_axes(trial)
     row: dict[str, Any] = {
         "id": record.id, "corpus": record.corpus,
         "execution": execution, "validity": validity, "behavior": trial.verdict,
@@ -116,7 +122,6 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "subject_served_models": list(trial.subject_served_models),
     }
     if trial.subject_identity_error is not None:
-        row["validity"] = ERROR
         row["validity_reason"] = trial.subject_identity_error
     if trial.replays:
         row["replays"] = list(trial.replays)

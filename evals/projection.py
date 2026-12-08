@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from bisect import bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
 
@@ -108,8 +109,36 @@ def _span_errored(status: str, lifecycle: list[dict[str, Any]], *, is_tool: bool
     return status == "StatusCode.ERROR" and (is_tool or not retry)
 
 
+def _projection_clock(window: list[dict[str, Any]]) -> Callable[[int], int] | None:
+    anchors = sorted((row["time_ns"], row["at_ms"] * 1_000_000) for row in window
+                     if row["kind"] in {_STIMULUS, "stimulus.advanced"})
+    if not anchors:
+        return None
+    starts = [wall for wall, _ in anchors]
+
+    def at(wall: int) -> int:
+        anchor, semantic = anchors[max(0, bisect_right(starts, wall) - 1)]
+        return semantic + wall - anchor
+
+    return at
+
+
+def _semantic_attributes(
+    attributes: dict[str, Any], clock: Callable[[int], int],
+) -> dict[str, Any]:
+    fields = attributes.copy()
+    for key in ("gen_ai.event.start_time", "gen_ai.event.end_time"):
+        if isinstance(value := fields.get(key), str):
+            wall = datetime.fromisoformat(value)
+            fields[key] = datetime.fromtimestamp(
+                clock(round(wall.timestamp() * 1_000_000_000)) / 1_000_000_000, UTC,
+            ).isoformat()
+    return fields
+
+
 def _span_items(
     spans: list[dict[str, Any]], sources: dict[str, Source],
+    clock: Callable[[int], int] | None = None,
 ) -> tuple[tuple[EvidenceItem, ...], tuple[EvidenceItem, ...]]:
     shown, did = [], []
     captured: set[str] = set()
@@ -149,10 +178,16 @@ def _span_items(
             fields.append(("tool", tool))
         if _span_errored(span["status"], lifecycle, is_tool=bool(tool)):
             fields.append(("status", "error"))
+        started, ended = span["start_time"], span["end_time"]
+        if clock is not None:
+            attrs = _semantic_attributes(attrs, clock)
+            events = [{**event, "timestamp": clock(event["timestamp"]),
+                       "attributes": _semantic_attributes(event["attributes"], clock)}
+                      for event in events]
+            started, ended = clock(started), clock(ended)
         did.append(EvidenceItem(citation, _payload({
             "name": span["name"], "attributes": attrs, "events": events,
-            "status": span["status"], "start_time": span["start_time"],
-            "end_time": span["end_time"],
+            "status": span["status"], "start_time": started, "end_time": ended,
         }), tuple(fields)))
     return tuple(shown), tuple(did)
 
@@ -449,7 +484,7 @@ async def project(
         evidence.since(span_cursor) if span_cursor is not None else window, root, bind or {})
     sources: dict[str, Source] = {}
     inputs, outcomes, final = _stimuli(events, sources)
-    shown, did = _span_items(spans, sources)
+    shown, did = _span_items(spans, sources, _projection_clock(window))
     # The trial cursor also owns boundary events from outside the subject span tree.
     boundaries = tuple(_boundary_item(row, sources) for row in window
                        if row["kind"] in {WORLD_FETCH, WORLD_UNAVAILABLE})

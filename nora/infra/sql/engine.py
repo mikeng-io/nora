@@ -7,9 +7,12 @@ by Postgres, not by a URI flag.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import datetime
+from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 
 def create_sql_engine(
@@ -41,3 +44,22 @@ def create_readonly_sql_engine(url: str) -> AsyncEngine:
         url,
         connect_args={"server_settings": {"default_transaction_read_only": "on"}},
     )
+
+
+def bind_sql_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> None:
+    """Set the subject's clock on its own transactions, including pooled connections."""
+    engine.update_execution_options(semantic_clock=clock)
+
+    @sa.event.listens_for(engine.sync_engine, "begin")
+    def set_clock(conn: sa.Connection) -> None:
+        conn.exec_driver_sql("SELECT set_config('nora.subject_clock', $1, true)",
+                             (clock().isoformat(),))
+
+
+def sql_clock(conn: AsyncConnection, fallback: Any) -> Any:
+    """Use the composed clock for a write, preserving the production default."""
+    sync_conn = conn.sync_connection
+    if sync_conn is None:
+        return fallback
+    clock = sync_conn.get_execution_options().get("semantic_clock")
+    return clock() if clock is not None else fallback

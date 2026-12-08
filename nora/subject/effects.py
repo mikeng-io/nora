@@ -73,6 +73,9 @@ class FrozenReads:
     def __init__(self, conn: Any) -> None:
         self._conn = conn
 
+    def get_execution_options(self) -> Any:
+        return self._conn.sync_connection.get_execution_options()
+
     def connect(self) -> _SharedConnection:
         return _SharedConnection(self._conn)
 
@@ -240,8 +243,10 @@ async def effect_boundary(engine: AsyncEngine | FrozenReads) -> EffectBoundary:
             *(query.label(name) for name, query in positions.items()),
         ))).mappings().one()
 
+    clock = engine.get_execution_options().get("semantic_clock")
+    at = clock() if clock is not None else None
     row = await _measured(engine, read)
-    return EffectBoundary(row["at"], int(row["history_id"]),
+    return EffectBoundary(at or row["at"], int(row["history_id"]),
                           {name: int(row[name]) for name in positions})
 
 
@@ -381,6 +386,8 @@ async def read_effects(engine: AsyncEngine | FrozenReads, *, since: EffectBounda
         return until
 
     until = await _measured(engine, read)
+    if (clock := engine.get_execution_options().get("semantic_clock")) is not None:
+        until = clock()
     effects.sort(key=lambda effect: (effect["at"], effect["ref"]))
     return {"status": "observed", "unit": unit, "unit_rooms": _plain(rooms),
             "profile_keys": list(profile_keys), "since": since.at.isoformat(),

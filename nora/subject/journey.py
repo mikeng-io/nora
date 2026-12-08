@@ -31,7 +31,7 @@ import nora.memory as memory
 from nora.app.wake_poller import wake_policy
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
@@ -230,6 +230,7 @@ class JourneyDriver:
         self.runtime = runtime
         self.app = App(cfg=subject.cfg, deps=subject.deps)
         self.engine = create_sql_engine(subject.database_url)
+        bind_sql_clock(self.engine, subject.deps.clock)
         self.task: asyncio.Task | None = None
         self.opening_wakes: set[tuple[str, str]] | None = None
 

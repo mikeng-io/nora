@@ -67,10 +67,11 @@ class SqlSourceHealthLog:
         ) if registration else {}
         if silent_scope is not None:
             values.update(silent_scope)
+        at = registration.semantic_now() if registration else None
         await conn.execute(sa.insert(SOURCE_HEALTH).values(
             source=source, scope=scope, event=event, outcome=outcome,
             detail=detail, at_ms=at_ms,
-            recorded_at=datetime.fromtimestamp(self._clock(), tz=UTC), **values,
+            recorded_at=at or datetime.fromtimestamp(self._clock(), tz=UTC), **values,
         ))
 
     async def transitions(

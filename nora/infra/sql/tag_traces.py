@@ -37,6 +37,7 @@ from nora.domain.turn_record import (
     cited_turn_lineage,
     turn_handles_in,
 )
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.schema import TAG_TRACE
 
 TURN_FACTS_SQL = """
@@ -185,6 +186,11 @@ class SqlTagTraceStore:
 
     async def save(self, trace: TagTrace) -> None:
         async with self._engine.begin() as conn:
+            created_at, started_at = trace.created_at, trace.started_at
+            if (now := sql_clock(conn, None)) is not None:
+                created_at = int(now.timestamp() * 1000)
+                if started_at is not None:
+                    started_at = created_at - (trace.created_at - started_at)
             await conn.execute(sa.insert(TAG_TRACE).values(
                 id=str(uuid4()),
                 tag_id=trace.tag_id,
@@ -192,8 +198,8 @@ class SqlTagTraceStore:
                 messages=list(trace.messages),
                 transcript=[_row_to_json(row) for row in trace.transcript],
                 outcome=trace.outcome,
-                created_at=trace.created_at,
-                started_at=trace.started_at,
+                created_at=created_at,
+                started_at=started_at,
                 occasion=trace.occasion, platform=trace.platform, unit=trace.unit,
                 bound_rooms=list(trace.bound_rooms), requirements=trace.requirements,
                 sent_message_ids=list(trace.sent_message_ids),

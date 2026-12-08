@@ -40,10 +40,12 @@ async def tasks(
     # R-9's rate limiter, with its window persisted so a force-recreate does not empty it (a
     # duplicate tag arriving seconds after a restart would otherwise run a second turn).
     # `spawn` is REQUIRED alongside the store, not optional: `Debounce.allow` is…
+    clock = engine.get_execution_options().get("semantic_clock")
     debounce = Debounce(
         cfg.engagement.trigger.min_interval_seconds,
         store=SqlTagDebounceStore(engine),
         spawn=background.spawn,
+        **({"clock": lambda: clock().timestamp()} if clock is not None else {}),
     )
     # ONCE, here, before any adapter is listening — `allow` cannot do it for
     # itself. It also prunes the rows whose window has already elapsed, which

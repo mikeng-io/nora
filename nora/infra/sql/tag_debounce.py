@@ -29,6 +29,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.infra.sql.engine import sql_clock
+
 from .schema import TAG_DEBOUNCE_STATE
 
 
@@ -96,6 +98,6 @@ class SqlTagDebounceStore:
                 ],
                 set_={
                     "last_allowed_at": stmt.excluded.last_allowed_at,
-                    "updated_at": sa.func.now(),
+                    "updated_at": sql_clock(conn, sa.func.now()),
                 },
             ))

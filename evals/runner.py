@@ -71,6 +71,7 @@ from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.sandbox_trial import verify_trial_cut
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
+from nora.subject.write_clock import prepare_trial_write_clock
 
 _LOG = logging.getLogger(__name__)
 #: Failures whose message is a fixed cause, never a private value.
@@ -450,6 +451,7 @@ class Runner:
         rubrics: dict[str, Rubric], cut: datetime, startup: dict[str, float],
     ) -> Trial:
         started = time.monotonic()
+        await prepare_trial_write_clock(spec.database_url)
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
             revocation_authority_url=self._revocation_authority_url)))

@@ -54,6 +54,7 @@ from nora.infra.sql.bridge_store import (
     BridgeWork,
     SqlBridgeStore,
 )
+from nora.infra.sql.engine import sql_clock
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
 from nora.platform.bridge.inspection import QueueInspector
@@ -690,10 +691,12 @@ class WorkRunner:
                 "UPDATE bridge_work SET state='pending',"
                 " generation = generation + 1,"
                 " due_at = now() + make_interval(secs => :s),"
-                " lease_owner=NULL, leased_until=NULL, updated_at=now()"
+                " lease_owner=NULL, leased_until=NULL,"
+                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
                 " AND state = 'running'"),
-                {"s": seconds, "id": work.id, "g": work.generation})
+                {"s": seconds, "id": work.id, "g": work.generation,
+                 "observed_at": sql_clock(conn, None)})
         attempt = self._attempts.get(work.id)
         bt.lifecycle(self._metrics, "deferred", platform=work.platform,
                      event_id=work.event_id or "", reason=reason,
@@ -854,11 +857,9 @@ class WorkRunner:
                         "decision": _decision_dict(context["decision"]),
                         "unit": context.get("unit"),
                     }
-                    await conn.execute(sa.text(
-                        "UPDATE bridge_event SET payload = payload || :patch,"
-                        " updated_at = now() WHERE id = :eid"),
-                        {"patch": json.dumps({"message_row_id": row_id, "handoff": handoff}),
-                         "eid": envelope.event_id})
+                    await self._store.patch_event(
+                        conn, envelope.event_id, {"message_row_id": row_id, "handoff": handoff},
+                    )
                     # Observations retained BEFORE their target existed
                     # re-link inside the row's own commit — the link lands
                     # with the arrival that made it possible, never as a
@@ -1020,13 +1021,9 @@ class WorkRunner:
         finish, so the scope facts pinned at admission cannot move under
         a retry."""
         async with self._store._engine.begin() as conn:
-            await conn.execute(sa.text(
-                "UPDATE bridge_event SET payload = payload || :patch,"
-                " updated_at = now() WHERE id = :eid"),
-                {"patch": json.dumps({"ingest_ended": {
-                    "outcome": outcome, "unit": unit,
-                    "absorbed": absorbed}}),
-                 "eid": event_id})
+            await self._store.patch_event(conn, event_id, {"ingest_ended": {
+                "outcome": outcome, "unit": unit, "absorbed": absorbed,
+            }})
 
     def _obligation_payload(
         self, work: Any, envelope: Envelope, *, part: str,
@@ -1226,11 +1223,7 @@ class WorkRunner:
             # Committed WITH the observation row: the replay marker. A kill after
             # this commit resumes from the marker; a kill before it replays the
             # append, which dedupes.
-            await conn.execute(sa.text(
-                "UPDATE bridge_event SET payload = payload || :patch,"
-                " updated_at = now() WHERE id = :eid"),
-                {"patch": json.dumps({"observation_row_id": obs_id}),
-                 "eid": envelope.event_id})
+            await self._store.patch_event(conn, envelope.event_id, {"observation_row_id": obs_id})
 
         try:
             await self._observations.append(

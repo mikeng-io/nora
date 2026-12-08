@@ -24,3 +24,17 @@ def test_scan_uses_case_wall_elapsed_time_and_utc_plus_fourteen():
     assert (counts.requests, counts.aware, counts.date, counts.epoch_ms, counts.unavailable) == (
         1, 1, 1, 1, 0,
     )
+
+
+
+def test_scan_moves_the_anchor_at_a_journey_clock_advance():
+    case = {"case_id": "generated", "run_id": "generated"}
+    anchor_ms = 1_760_000_000_000
+    advanced = anchor_ms + 86_400_000
+    counts = scan_requests([
+        case | {"kind": "stimulus.started", "time_ns": 0, "at_ms": anchor_ms},
+        case | {"kind": "stimulus.advanced", "time_ns": 1_000_000_000, "at_ms": advanced},
+        case | {"name": "nora.model.request", "time_ns": 2_000_000_000,
+                "attributes": {"nora.model.request.body": json.dumps({"time": advanced + 1_000})}},
+    ])
+    assert (counts.requests, counts.leaks, counts.unavailable) == (1, 0, 0)

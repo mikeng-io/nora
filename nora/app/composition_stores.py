@@ -19,6 +19,7 @@ from nora.domain.tool_call_log import ToolCallLogStore
 from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
+from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -93,6 +94,8 @@ def database(
     # `PresenceStore`'s own docstring asks for. `audit.aclose()` (in
     # `nora.__main__.App.shutdown`) disposes it for both; `PresenceStore.aclose` is…
     engine = create_sql_engine(database_url)
+    if semantic_clock is not None:
+        bind_sql_clock(engine, semantic_clock)
     engine.update_execution_options(
         semantic_clock=semantic_clock,
         item_registration=SqlItemRegistration(
