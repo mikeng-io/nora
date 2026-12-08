@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0185_retire_participation"
-down_revision = "0184_presence_fix_unit"
+revision = "0211_retire_participation"
+down_revision = "0210_media_revocation_ready"
 branch_labels = None
 depends_on = None
 

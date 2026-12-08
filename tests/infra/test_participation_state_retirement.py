@@ -8,8 +8,8 @@ from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 @pytest.mark.fresh_database
 def test_retiring_the_cursor_closes_its_history_and_rollback_restores_capture(empty_pg_url):
     cfg = alembic_config(empty_pg_url)
-    previous = "0184_presence_fix_unit"
-    retired = "0185_retire_participation"
+    previous = "0210_media_revocation_ready"
+    retired = "0211_retire_participation"
     insert = sa.text(
         "INSERT INTO participation_window_state (platform, conversation_id, last_window_end_at) "
         "VALUES ('signal', 'generated-room', :cursor)"
