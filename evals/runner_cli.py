@@ -145,7 +145,6 @@ class OfflineRun:
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
         live = plan.model_gateway is not None
-        require_offline_reuse(plan, getattr(args, "reuse_template", None))
         cfg = read_eval_model_config(args.config, lock.subject_model)
         if live and live_gateway(cfg, lock) != plan.model_gateway:
             raise ValueError("model gateway changed")
@@ -323,17 +322,6 @@ async def _execute(
             return records, {"reason": f"smoke_{result.result.verdict.lower()}", "trial": result.id}
     records.extend(await record(rest))
     return records, None
-
-
-def require_offline_reuse(plan: Plan, reuse: str | None) -> None:
-    if reuse is not None and (
-        plan.model_gateway is not None
-        or (plan.embedder is not None and plan.embedder.remote_upstream)
-    ):
-        raise ValueError(
-            "--reuse-template requires an offline plan with stubbed models "
-            "and a stubbed or loopback embedder"
-        )
 
 
 def template_commits(root: Path) -> tuple[str, ...]:

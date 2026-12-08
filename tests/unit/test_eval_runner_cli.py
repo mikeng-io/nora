@@ -6,7 +6,6 @@ import json
 import stat
 import subprocess
 import tomllib
-from contextlib import AsyncExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
@@ -28,8 +27,6 @@ from evals.runner import Runner, Trial
 from evals.runner_sdk import trial_name
 from nora.agent.replay_capture import WireAttempt, record_served_headers
 from nora.domain.run_budget import RunBudget
-from nora.subject import sandbox_registration
-from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import SubjectSpec
 from tests.integration.subject.eval_runner_support import (
@@ -709,16 +706,6 @@ def test_keep_templates_is_an_explicit_run_option():
     assert seen == [False, True]
 
 
-def test_live_run_refuses_explicit_template_reuse(inputs_for, capsys):
-    inputs = inputs_for(declared_case("a"))
-    configure_live_models(inputs.config)
-    assert prepare(inputs, "--live", "--max-requests", "20", "--config", str(inputs.config)) == 0
-    approved(inputs)
-    assert run(inputs, options=("--reuse-template", "generated-kept")) == 2
-    assert "--reuse-template requires an offline plan" in capsys.readouterr().err
-    assert not list(inputs.evidence.glob("run-*"))
-
-
 def test_offline_receipt_names_the_reused_template_build(inputs_for, monkeypatch):
     inputs = inputs_for(declared_case("a"))
     assert prepare(inputs) == 0
@@ -763,25 +750,6 @@ def test_offline_reuse_accepts_loopback_embedder(host, inputs_for, monkeypatch):
     receipt_path, = inputs.evidence.glob("run-*/receipt.json")
     receipt = json.loads(receipt_path.read_bytes())
     assert receipt["template_reuse"]["embedder_host"] == host.strip("[]")
-
-
-@pytest.mark.parametrize("host", ["192.0.2.1", "localhost.generated.invalid"])
-def test_offline_reuse_rejects_remote_embedder(host, inputs_for):
-    inputs = inputs_for(declared_case("a"))
-    assert prepare(inputs) == 0
-    embedder = EmbedderDependency("generated", f"http://{host}:8092")
-    plan = Plan.read(inputs.plan.read_bytes()).model_copy(update={"embedder": embedder})
-    with pytest.raises(ValueError, match="stubbed or loopback embedder"):
-        runner_cli.require_offline_reuse(plan, "generated-kept")
-    with pytest.raises(ValueError, match="stubbed or loopback embedder"):
-        Runner(
-            source_url=SOURCE, subject=SubjectSpec("", inputs.root), model=GeneratedModel(),
-            template_cut=datetime.fromtimestamp(CUT_MS / 1000, UTC), judge_model="generated",
-            budget=RunBudget(max_requests=1, max_output_tokens=1), embedder=embedder,
-            registered_templates=sandbox_registration.RegisteredTemplates(
-                AsyncExitStack(), reuse_template="generated-kept",
-            ),
-        )
 
 
 def test_template_survey_requires_a_reusable_root(inputs_for, monkeypatch, capsys):

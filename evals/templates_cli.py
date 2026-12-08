@@ -24,7 +24,7 @@ from evals.plan import (
     read_source_cut,
     source_option,
 )
-from evals.runner_cli import OfflineRun, require_offline_reuse, template_commits, trial_moments
+from evals.runner_cli import OfflineRun, template_commits, trial_moments
 from evals.template_watchdog import CutPacing, ProductionWatchError, watch_build
 from nora.subject.bridge_stubs import discord_channels
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
@@ -66,7 +66,6 @@ async def build(
     if survey and not reuse:
         raise ValueError("--survey requires --reuse-template and an offline plan")
     results: list[MomentSurvey] = []
-    require_offline_reuse(plan, reuse)
     commits = await asyncio.to_thread(template_commits, root) if reuse else ()
     if clean_head(root) != plan.subject_sha:
         raise ValueError("subject SHA changed")

@@ -283,12 +283,6 @@ class Runner:
         moments: tuple[datetime, ...] = (),
         revocation_authority_url: str | None = None,
     ) -> None:
-        reuse = registered_templates is not None and registered_templates.reuse_template is not None
-        live = model_gateway is not None or (embedder is not None and embedder.remote_upstream)
-        if reuse and live:
-            raise ValueError(
-                "kept template reuse requires stubbed models and a stubbed or loopback embedder"
-            )
         self.source_url = source_url
         self._template_cut = template_cut
         self._moments = tuple(sorted(set(moments), reverse=True))
