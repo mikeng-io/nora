@@ -1,29 +1,8 @@
 """The only module that reads doctrine files.
-
-Doctrine is content, not code. Frontmatter uses the Agent Skills shape so a
-file can be promoted to a real Strands Skill without a rewrite.
-
-**`kind` is the field this module exists to enforce.** The prompt is split by
-SOURCE OF TRUTH rather than by topic: `constraint`, `identity` and
-`conduct` are authored — a human decides and there is nothing to check them
-against — while `situation` is derived, and any prose copy of it is a cache
-that goes stale silently. (Tools are described by their schemas, not by a doctrine kind: DEC-150.)
-That is not a style preference. A derived sentence in an authored file has no
-owner, cannot be tested, and its falseness is invisible.
-
-`kind` is the only part of the authority model that CAN be mechanised, so it
-is. One field feeds two consumers: the gates below read
-it to refuse a file that oversteps its kind, and `_assemble` renders the same
-value into the section tag so the model is told from OUTSIDE what it is looking
-at, instead of each file asserting its own rank in its own prose.
-
-The three fields that are documentation rather than gates — `not_here`,
-`change_policy`, `authority_above`/`authority_below` — are required anyway, and
-`authority_*` is checked for internal consistency. `not_here` states the file's
-boundary, so a derived claim in the wrong file looks wrong on sight. None of the three is rendered
-— they are for whoever opens
-the file, and the prompt pays for nothing it does not use.
-"""
+**`kind` is the field this module exists to enforce.** The prompt is split by SOURCE OF TRUTH rather
+than by topic: `constraint`, `identity` and `conduct` are authored — a human decides and there is
+nothing to check them against — while `situation` is derived, and any prose copy of it is a cache
+that goes stale silently."""
 
 from __future__ import annotations
 
@@ -52,23 +31,9 @@ _REQUIRED = (
     "kind", "authority_above", "authority_below", "not_here", "change_policy",
 )
 
-# The first three are AUTHORED — a file may declare them. The
-# last one is DERIVED and has no file at all; a file claiming it is rejected in
-# `_scan`, because the whole point is that it cannot be hand-written. (Tools
-# are described by their schemas, not by a doctrine kind: DEC-150.)
-# `instrument` is the odd one and it is deliberate: the first three describe
-# NORA — who she is, how she behaves, what she may never do — and every rule
-# below that is scoped by kind assumes a reader with judgement, memory and
-# tools. `instrument` describes a MEASUREMENT: a cheap model call that decides
-# something about a room and has none of those. `participation.md` is the only
-# one, and it lives here rather than in code so the operator can tune the
-# Relevance Gate's instruction against live shadow verdicts without a rebuild.
-#
-# It is exempt from the tool-name and RFC-2119 rules that follow, for the same
-# reason `constraint` is exempt from the first: an instrument's instruction has
-# to name its own output values (`no_go`) and may legitimately speak in
-# absolutes, because it is specifying a decision procedure rather than
-# describing a person.
+# The first three are AUTHORED — a file may declare them.
+# The last one is DERIVED and has no file at all; a file claiming it is rejected in `_scan`,
+# because the whole point is that it cannot be hand-written.
 AUTHORED_KINDS = ("constraint", "identity", "conduct", "instrument")
 DERIVED_KINDS = ("situation",)
 KINDS = (*AUTHORED_KINDS, *DERIVED_KINDS)
@@ -104,45 +69,32 @@ AUDIENCES = (
 
 AUTHORITY_TERMINALS = ("situation", "message-content", "tool-output")
 
-# Audiences whose `<runtime_context>` carries NO `language:` line. The hint is
-# the configured group default (`doctrine.language_hint`), and on a public
-# summons the reply's language follows the comment, not the group
-# (`public/voice.md`). See `DoctrineStore._runtime_context`.
+# Audiences whose `<runtime_context>` carries NO `language:` line.
+# The hint is the configured group default (`doctrine.language_hint`), and on a public summons
+# the reply's language follows the comment, not the group (`public/voice.md`).
 _LANGUAGE_FOLLOWS_THE_TEXT = frozenset({"summons"})
 
-# Who may edit a file without asking. `voice.md` is the operator's — her
-# register, her teasing rules, her language policy — and this field is
-# its protection.
+# Who may edit a file without asking.
+# `voice.md` is the operator's — her register, her teasing rules, her language policy — and this
+# field is its protection.
 CHANGE_POLICIES = ("operator-only", "agent-may-edit")
 
-# A bare snake_case identifier is how a tool catalogue is written, and an
-# `identity` or `conduct` file has no other reason to contain one. Structural on
-# purpose: it needs no list of today's tools, so it cannot go stale.
-# `tool_names` on the store closes the rest (`now` — an ordinary English word,
-# only detectable as backticked code).
+# A bare snake_case identifier is how a tool catalogue is written, and an `identity` or
+# `conduct` file has no other reason to contain one.
+# Structural on purpose: it needs no list of today's tools, so it cannot go stale.
 _SNAKE_CASE_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 
-# The kind taxonomy, read through RFC 2119. A `constraint` is a MUST,
-# a `conduct` line is a SHOULD, and `identity`/`voice` describe and carry
-# neither — so a file whose normative keyword contradicts its kind (a hard rule
-# that merely SHOULD hold, a habit written as an absolute MUST, or any normative
-# keyword in a file that only describes) is a category error the loader can see.
-#
-# Scoped to UPPERCASE keywords on purpose, which is RFC 2119 §8's own rule:
-# force lives in the capitalisation, so an ordinary sentence's lowercase "should"
-# or "must" never trips this — only a deliberate normative keyword in the wrong
-# file does. It does NOT require any file to USE these keywords: today's doctrine
-# speaks in natural imperatives ("Never reveal…", "Don't state as fact…") and
-# passes untouched. The two-word forms lead the alternation so `SHOULD NOT`
-# matches ahead of `SHOULD`. `MAY`/`OPTIONAL` are omitted — permission is not a
-# claim any kind's register contradicts.
-# This is BCP 14 (RFC 2119 + RFC 8174) applied to doctrine kinds — see ADR 0008 §4.
+# The kind taxonomy, read through RFC 2119.
+# A `constraint` is a MUST, a `conduct` line is a SHOULD, and `identity`/`voice` describe and
+# carry neither — so a file whose normative keyword contradicts its kind (a hard rule that
+# merely SHOULD hold, a habit written as an absolute MUST, or any normative keyword in a file
+# that only describes) is a category error the loader can see.
 _RFC2119_ABSOLUTE = ("MUST NOT", "MUST", "SHALL NOT", "SHALL", "REQUIRED")
 _RFC2119_ADVISORY = ("SHOULD NOT", "SHOULD", "RECOMMENDED")
 _RFC2119_RE = re.compile(r"\b(" + "|".join((*_RFC2119_ABSOLUTE, *_RFC2119_ADVISORY)) + r")\b")
-# What each AUTHORED kind may not contain (derived kinds have no authored file):
-# a constraint that only SHOULD holds is not a MUST; a conduct habit written as
-# an absolute MUST is over-stated; identity/voice describe and carry neither.
+# What each AUTHORED kind may not contain (derived kinds have no authored file): a constraint
+# that only SHOULD holds is not a MUST; a conduct habit written as an absolute MUST is
+# over-stated; identity/voice describe and carry neither.
 _FORBIDDEN_KEYWORDS: dict[str, tuple[str, ...]] = {
     "constraint": _RFC2119_ADVISORY,
     "conduct": _RFC2119_ABSOLUTE,
@@ -157,27 +109,9 @@ class DoctrineError(Exception):
 @dataclass(frozen=True)
 class DoctrineSection:
     """One doctrine file, parsed.
-
-    `sha256` is over the **rendered section** — `render_section` below, the
-    exact bytes this file contributes to the assembled prompt — and NOT over the
-    body alone. `description` is frontmatter that IS served, straight into the
-    `<section …>` tag, so a hash over the body only would leave an
-    operator-editable string reaching the model with nothing pinning it.
-
-    Hashing what is rendered rather than enumerating which frontmatter keys are
-    "served" means a field added to `render_section` is covered the day it is
-    added.
-
-    **This digest is a REPO gate, not a runtime guard, and the difference
-    matters.** Nothing in production reads it — every runtime consumer takes
-    `Doctrine.sha256`, which is over the whole assembly and so already covers
-    `description`. What it buys is that
-    `tests/test_doctrine_version_parity.py` can refuse a served edit that
-    reaches `master` without a version bump. An operator editing `nora/doctrine`
-    on the deploy host, where an edit IS a deploy and pytest never runs, is not
-    stopped by this; nor is an author who bumps the version and repins. The gate
-    is against the SILENT change, and that is all it claims.
-    """
+    `description` is frontmatter that IS served, straight into the `<section …>` tag, so a hash over
+    the body only would leave an operator-editable string reaching the model with nothing pinning
+    it."""
 
     name: str
     description: str
@@ -197,24 +131,9 @@ class DoctrineSection:
 
 def parse_section(path: Path) -> DoctrineSection:
     """One doctrine file -> one `DoctrineSection`.
-
-    The skeleton — frontmatter split, YAML load, mapping check, required-key
-    check, name charset, leftovers into `metadata` — is
-    `nora.instructions.frontmatter.parse_document`, shared with the Dreamer's
-    instruction store. What stays HERE is everything doctrine-specific: `kind`
-    against the taxonomy, `change_policy` against the policy list, a non-empty
-    `not_here`, and `authority_*` as name lists. Those rules do not transfer to an
-    objective.
-
-    **The digest is doctrine's own too, and deliberately not the shared one.**
-    `parse_document` hashes the body; this hashes `render_section` — the served
-    bytes, `description` included — because only this module knows what doctrine
-    renders.
-
-    `error=DoctrineError` rather than a re-wrap: `_scan` below catches
-    `DoctrineError` to decide skip-vs-abort in lenient mode, and the composition
-    root names it too.
-    """
+    The skeleton — frontmatter split, YAML load, mapping check, required-key check, name charset,
+    leftovers into `metadata` — is `nora.instructions.frontmatter.parse_document`, shared with the
+    Dreamer's instruction store."""
     doc = parse_document(path, required=_REQUIRED, error=DoctrineError)
     meta = doc.meta
     applies = meta.pop("applies_to")
@@ -272,14 +191,9 @@ def parse_section(path: Path) -> DoctrineSection:
 
 def _audiences(path: Path, applies: Any) -> tuple[str, ...]:
     """`applies_to`, checked against the closed vocabulary.
-
-    The other frontmatter gates in this module refuse an unknown `kind` and an
-    unknown `change_policy`; this one was missing, and it is the one whose
-    failure is silent. A name outside `AUDIENCES` cannot be distinguished from
-    a deliberate exclusion by anything downstream — `get()` filters on string
-    membership — so the check has to be here, at parse, where a bad file can
-    still be refused.
-    """
+    A name outside `AUDIENCES` cannot be distinguished from a deliberate exclusion by anything
+    downstream — `get()` filters on string membership — so the check has to be here, at parse, where
+    a bad file can still be refused."""
     names = tuple(str(a) for a in applies)
     if not names:
         raise DoctrineError(f"{path.name}: applies_to is empty")
@@ -295,11 +209,8 @@ def _audiences(path: Path, applies: Any) -> tuple[str, ...]:
 
 def _name_list(path: Path, key: str, value: Any) -> tuple[str, ...]:
     """`authority_above`/`authority_below` as a tuple of names.
-
-    An empty list is legal and meaningful — `constraints.md` has nothing above
-    it, and saying so is the point of stating authority relatively rather than
-    calling yourself "not negotiable".
-    """
+    An empty list is legal and meaningful — `constraints.md` has nothing above it, and saying so is
+    the point of stating authority relatively rather than calling yourself "not negotiable"."""
     if value is None:
         return ()
     if isinstance(value, str):
@@ -328,19 +239,9 @@ class Doctrine:
 
 def _open_tag(*, kind: str, name: str, description: str) -> str:
     """The section's opening tag: what it IS, never what it contains.
-
-    The tag carries `kind` and `description` and no `version`: build metadata
-    would be paid on every model call and tells her nothing.
-
-    The value of `kind` here is not decoration. A section asserting its own
-    authority in prose is inside the very section whose authority is in
-    question; an attribute states it from outside, and it is the SAME field the
-    gates in `_scan` enforce, so the label and the rule cannot disagree.
-
-    The moment an attribute starts listing what a section CONTAINS — a
-    `tools="..."` — the hand-maintained catalogue has been reinvented in a new
-    location. Attributes say what a section is.
-    """
+    A section asserting its own authority in prose is inside the very section whose authority is in
+    question; an attribute states it from outside, and it is the SAME field the gates in `_scan`
+    enforce, so the label and the rule cannot disagree."""
     return (
         f'<section kind="{escape_attr(kind)}" name="{escape_attr(name)}"'
         f' description="{escape_attr(description)}">'
@@ -362,16 +263,10 @@ def identity_name(directory: Path) -> str:
 def render_section(*, kind: str, name: str, description: str, body: str,
                    display_name: str = "", source_repository: str = "") -> str:
     """Exactly the bytes one section contributes to the assembled doctrine.
-
-    **One function, two consumers, and that is the point of it existing.**
-    `_assemble` builds the prompt from this, and `parse_section` hashes it —
-    so `DoctrineSection.sha256` cannot drift from what is served: a digest that
-    names less than the prompt does reports "unchanged" about a prompt that
-    changed.
-
-    A new rendered attribute therefore lands here and is covered by the pin the
-    same day, with no list of "fields that reach a model" to keep in step.
-    """
+    **One function, two consumers, and that is the point of it existing.** `_assemble` builds the
+    prompt from this, and `parse_section` hashes it — so `DoctrineSection.sha256` cannot drift from
+    what is served: a digest that names less than the prompt does reports "unchanged" about a prompt
+    that changed."""
     opening = _open_tag(kind=kind, name=name, description=description)
     for key, value in (("display_name", display_name), ("source_repository", source_repository)):
         if value:
@@ -399,19 +294,9 @@ def check_kind_boundaries(
     section: DoctrineSection, tool_names: Iterable[str] = ()
 ) -> None:
     """An `identity` or `conduct` file may not name a tool.
-
-    This makes "do not write tool-catalogue claims in `identity.md`" a gate
-    rather than a convention. It is scoped to the two kinds
-    whose source of truth is the operator's taste and judgement — `constraint`
-    is exempt because R-14 has to be able to say `group_transcript` and
-    `tag_message` by name, and those are prompt blocks rather than tools.
-
-    Two detectors, and the structural one is the load-bearing half: a bare
-    snake_case identifier is how a catalogue is written and an authored file has
-    no other reason to carry one, so it needs no list of today's tools and
-    cannot rot. `tool_names` adds the tools whose names are also ordinary
-    English (`now`), which are only recognisable as code when backticked.
-    """
+    It is scoped to the two kinds whose source of truth is the operator's taste and judgement —
+    `constraint` is exempt because R-14 has to be able to say `group_transcript` and `tag_message`
+    by name, and those are prompt blocks rather than tools."""
     if section.kind not in ("identity", "conduct"):
         return
     found = _SNAKE_CASE_RE.search(section.body)
@@ -432,16 +317,8 @@ def check_kind_boundaries(
 
 def check_normative_register(section: DoctrineSection) -> None:
     """The kind taxonomy, enforced as RFC 2119 register.
-
-    A `constraint` speaks in MUST, a `conduct` line in SHOULD, and
-    `identity`/`voice` describe and use neither. This refuses the specific
-    contradiction — an advisory keyword weakening a hard rule, an absolute one
-    hardening a habit, or any normative keyword at all in a file that only
-    describes — and nothing else. It is UPPERCASE-scoped (RFC 2119 §8), so it
-    cannot be tripped by the word "should" in prose, and it requires no file to
-    USE these keywords: the shipped doctrine uses natural imperatives and is
-    untouched by it. The mechanical companion to `check_kind_boundaries`.
-    """
+    A `constraint` speaks in MUST, a `conduct` line in SHOULD, and `identity`/`voice` describe and
+    use neither."""
     forbidden = _FORBIDDEN_KEYWORDS.get(section.kind)
     if not forbidden:
         return
@@ -456,15 +333,11 @@ def check_normative_register(section: DoctrineSection) -> None:
 
 
 def _first_authority_cycle(outranks: dict[str, tuple[str, ...]]) -> tuple[str, ...] | None:
-    """The first cycle in the outranking graph, as the path that closes it.
-
-    Depth-first with the standard three colours: a grey node is on the current
-    path, so an edge back into it is the cycle, and the slice of the path from
-    that node onwards IS the cycle to report. Returning the path rather than a
-    bare `True` is the point — "the graph has a cycle" leaves the reader to find
-    it by hand across four files, which is the same work the check exists to
-    save.
     """
+    The first cycle in the outranking graph, as the path that closes it. Depth-first with the
+    standard three colours: a grey node is on the current path, so an edge back into it is the
+    cycle, and the slice of the path from that node onwards IS the cycle to report.
+"""
     on_path: list[str] = []
     state: dict[str, str] = {}
 
@@ -492,34 +365,8 @@ def _first_authority_cycle(outranks: dict[str, tuple[str, ...]]) -> tuple[str, .
 
 def check_authority_graph(sections: Sequence[DoctrineSection]) -> None:
     """`authority_above`/`authority_below` name real things, agree, and do not loop.
-
-    The ordering BETWEEN authored files is asserted,
-    not mechanical — nothing reads the section tag at inference time. What can
-    be checked is that the declaration is internally coherent: every name is
-    either another section or one of the terminals, nothing outranks itself, if
-    A says B is below it then B says A is above it, and **the outranking
-    relation is acyclic**. The symmetry half is what stops one side of a
-    re-ordering being written and the other forgotten. The acyclicity half is
-    what stops the two sides being written to *agree on something impossible*:
-    `a` above `b` and `b` above `a` is perfectly symmetric and perfectly
-    meaningless — it declares a precedence that no reader, human or model, can
-    satisfy.
-
-    **It is a graph, not a chain.** `identity` and `voice` declare
-    byte-identical authority fields and neither names the other, and so do
-    `silence` and `conduct`. They are UNRANKED PEERS, deliberately: the tier
-    order is `constraint -> identity/voice -> conduct -> situation -> message
-    content -> tool output`, with `identity/voice` one rung, and `kind` puts
-    `silence` and `conduct` on one rung by construction, both being
-    `kind: conduct`. Inventing an order between two files that nothing reads at inference time
-    would be
-    asserting a fact no gate could check and no measurement supports.
-
-    So what is declared here is a strict partial order over sections (a total
-    order over TIERS, with peers inside a tier), and what is enforced is
-    exactly the three properties a strict partial order has: irreflexive, with
-    the two declarations of each edge agreeing, and acyclic.
-    """
+    **It is a graph, not a chain.** `identity` and `voice` declare byte-identical authority fields
+    and neither names the other, and so do `silence` and `conduct`."""
     by_name = {s.name: s for s in sections}
     known = set(by_name) | set(AUTHORITY_TERMINALS)
     for s in sections:
@@ -549,10 +396,10 @@ def check_authority_graph(sections: Sequence[DoctrineSection]) -> None:
                     f"{s.path.name}: says {other!r} is above it, but {peer.path.name} "
                     f"does not list {s.name!r} in authority_below"
                 )
-    # Both directions feed the edge set, so acyclicity does not depend on the
-    # symmetry check above having already passed — a `b` in `a.authority_above`
-    # is the same edge as an `a` in `b.authority_below`, and either alone is
-    # enough to close a loop. Terminals are sinks and never become nodes.
+    # Both directions feed the edge set, so acyclicity does not depend on the symmetry check
+    # above having already passed — a `b` in `a.authority_above` is the same edge as an `a` in
+    # `b.authority_below`, and either alone is enough to close a loop.
+    # Terminals are sinks and never become nodes.
     outranks: dict[str, tuple[str, ...]] = {}
     for s in sections:
         below = {n for n in s.authority_below if n in by_name}
@@ -568,18 +415,9 @@ def check_authority_graph(sections: Sequence[DoctrineSection]) -> None:
         )
 
 
-# ---------------------------------------------------------------------------
 # The sort: law, practice, character.
-#
-# Every doctrine section is classified in a SIDE TABLE, `classification.yaml`, kept
-# in the doctrine folder and read only here. A side table rather than a marker in
-# the `.md` files because the assembled doctrine her turns read must not move: the
-# scan above is `**/*.md`, so the table is never parsed as doctrine, and no body,
-# `description` or digest changes. Nothing in the running process reads the table
-# unless `DoctrineStore.law_rules` is called, and a reload never validates it: a
-# live edit to a `.md` on the deploy host must not be refused because the table
-# lags it. The gate is `tests/architecture/test_doctrine_is_classified.py`.
-# ---------------------------------------------------------------------------
+# Every doctrine section is classified in a SIDE TABLE, `classification.yaml`, kept in the
+# doctrine folder and read only here.
 
 CLASSIFICATION_FILE = "classification.yaml"
 BUCKETS = ("law", "practice", "character", "seed")
@@ -589,9 +427,9 @@ LAW = "law"
 #: Character · Nora replaces; the seed is what Character grows from.
 SEED = "seed"
 
-# Audiences with no unit behind them: the `self` block (Character) and Lessons are
-# per unit, so neither reaches these, and what the doctrine says there about
-# character or practice stays as an authored minimum.
+# Audiences with no unit behind them: the `self` block (Character) and Lessons are per unit, so
+# neither reaches these, and what the doctrine says there about character or practice stays as
+# an authored minimum.
 _NO_UNIT_AUDIENCES = frozenset({"summons"})
 
 _HEADING_RE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
@@ -613,21 +451,16 @@ class Rule:
 
 def rule_digest(text: str) -> str:
     """The short content hash a classification entry carries (`sha:`).
-
-    Over the text with whitespace collapsed, so a re-wrap does not trip it and any
-    other edit does: an anchor alone only noticed a change to a part's first words,
-    and a flipped "Do not" mid-part kept its old bucket.
-    """
+    Over the text with whitespace collapsed, so a re-wrap does not trip it and any other edit does:
+    an anchor alone only noticed a change to a part's first words, and a flipped "Do not" mid-part
+    kept its old bucket."""
     return hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()[:12]
 
 
 def _section_blocks(body: str) -> dict[str, str]:
     """Heading text -> the text under it, up to the next heading, stripped.
-
-    Headings with no text of their own are left out: they carry no rule. Raises
-    `DoctrineError` on a repeated heading, which would make an entry ambiguous, and
-    on text before the first heading, which no entry could name.
-    """
+    Raises `DoctrineError` on a repeated heading, which would make an entry ambiguous, and on text
+    before the first heading, which no entry could name."""
     blocks: dict[str, list[str]] = {}
     current: str | None = None
     for raw in body.splitlines():
@@ -659,14 +492,10 @@ def classify(
     doctrine_dir: Path, sections: Sequence[DoctrineSection]
 ) -> tuple[Rule, ...]:
     """Every section of every file, cut into `Rule`s by the side table.
-
-    **Fail-closed and exhaustive, reporting every gap at once.** A section with no
-    entry, an entry whose heading or anchor does not resolve (a reworded rule), a
-    file the table does not know, a part whose text does not match its `sha`, an
-    unknown bucket and an empty reason are all one
-    `DoctrineError`. A partial answer would read as "the law is X" when it is
-    "the law is X, as far as the table reaches".
-    """
+    **Fail-closed and exhaustive, reporting every gap at once.** A section with no entry, an entry
+    whose heading or anchor does not resolve (a reworded rule), a file the table does not know, a
+    part whose text does not match its `sha`, an unknown bucket and an empty reason are all one
+    `DoctrineError`."""
     root = Path(doctrine_dir)
     table = _load_table(root / CLASSIFICATION_FILE)
     problems: list[str] = []
@@ -765,10 +594,8 @@ def classify(
 
 def law_text(rules: Iterable[Rule]) -> str:
     """The law subset as one string, each rule headed by where it lives.
-
-    The header (`file:line § section`) is what a tension row quotes (55-self §4);
-    the text under it is the doctrine's own words, unedited.
-    """
+    The header (`file:line § section`) is what a tension row quotes (55-self §4); the text under it
+    is the doctrine's own words, unedited."""
     return "\n\n".join(
         f"[{r.file}:{r.line} § {r.section}]\n{r.text}" for r in rules if r.bucket == LAW
     )
@@ -779,11 +606,10 @@ class DoctrineStore:
                  canary: str = "", display_name: str = "you", trigger: str = "",
                  language_hint: str = "", tool_names: Sequence[str] = (),
                  metrics: Metrics) -> None:
-        # `tool_names` is what the tool-catalogue gate checks BACKTICKED text
-        # against; the structural half of that gate (bare snake_case) runs
-        # whether or not it is supplied, so an omitted list narrows the check
-        # rather than disabling it. The composition root passes the registry's
-        # own names — see `nora.app.composition`.
+        # `tool_names` is what the tool-catalogue gate checks BACKTICKED text against; the
+        # structural half of that gate (bare snake_case) runs whether or not it is supplied, so
+        # an omitted list narrows the check rather than disabling it.
+        # The composition root passes the registry's own names — see `nora.app.composition`.
         self._dir = Path(dir)
         self._strict = strict
         self._canary = canary
@@ -794,11 +620,11 @@ class DoctrineStore:
         self._tool_names = tuple(tool_names)
         self._cache: dict[str, Doctrine] = {}
         self._generation = 0
-        # The mtime/last-good machine is `nora.instructions.reload`, shared with
-        # the Dreamer's instruction store. The counter name and the log subject
-        # are passed in so `nora_doctrine_reload_failures_total` keeps counting
-        # exactly what it always counted, and so a Dreamer failure can never be
-        # attributed to the doctrine.
+        # The mtime/last-good machine is `nora.instructions.reload`, shared with the Dreamer's
+        # instruction store.
+        # The counter name and the log subject are passed in so
+        # `nora_doctrine_reload_failures_total` keeps counting exactly what it always counted,
+        # and so a Dreamer failure can never be attributed to the doctrine.
         self._watcher: DirectoryWatcher[tuple[DoctrineSection, ...]] = DirectoryWatcher(
             self._dir, scan=self._scan, metrics=metrics, subject="doctrine",
             failure_counter=RELOAD_FAILURES_COUNTER, error=DoctrineError,
@@ -817,10 +643,10 @@ class DoctrineStore:
         return self._watcher.loaded()
 
     def _scan(self) -> tuple[DoctrineSection, ...]:
-        # Recursive: doctrine lives in scope folders (`core/`, `rooms/`,
-        # `instruments/`, `public/`) under `self._dir`, not flat.
-        # `order` is authoritative for assembly (below); this sort is only
-        # processing order, so a folder move cannot change what is served.
+        # Recursive: doctrine lives in scope folders (`core/`, `rooms/`, `instruments/`,
+        # `public/`) under `self._dir`, not flat.
+        # `order` is authoritative for assembly (below); this sort is only processing order, so
+        # a folder move cannot change what is served.
         files = sorted(self._dir.glob("**/*.md"), key=lambda p: p.name)
         if not files:
             raise DoctrineError(f"no doctrine files (*.md) in {self._dir}")
@@ -864,22 +690,13 @@ class DoctrineStore:
             if not isinstance(name, str):
                 raise DoctrineError("identity.md: display_name must be text")
             self._identity_name = self._display_name = name
-        # `order` is authoritative; filenames break ties.
         return tuple(sorted(sections, key=lambda s: (s.order, s.path.name)))
 
     def _current_sections(self) -> tuple[DoctrineSection, ...]:
         """The freshest good scan, dropping the assembled cache when it moves.
-
-        Invalidation rides `generation` rather than a callback: the sections
-        changed iff a scan SUCCEEDED, and a failed reload deliberately keeps the
-        previous good sections, so it must not clear anything.
-
-        A failed reload leaves the cache alone: the sections themselves are
-        last-good, and a miss reassembles from the sections actually in force.
-        Re-seeding the cache from a separate last-good copy would restore an
-        assembly built from sections several reloads old for audiences not
-        refreshed since.
-        """
+        Invalidation rides `generation` rather than a callback: the sections changed iff a scan
+        SUCCEEDED, and a failed reload deliberately keeps the previous good sections, so it must not
+        clear anything."""
         sections = self._watcher.current()
         if self._watcher.generation != self._generation:
             self._generation = self._watcher.generation
@@ -887,11 +704,11 @@ class DoctrineStore:
         return sections
 
     def _runtime_context(self, applies_to: str) -> str:
-        # The language hint is the configured GROUP default, which is true of a
-        # room and false of a public comment: a hint of `language: yue-Hant-HK`
-        # would answer an English comment in Cantonese. On the public surface
-        # the language follows the comment (public/voice.md says so), so that
-        # audience gets no hint at all.
+        # The language hint is the configured GROUP default, which is true of a room and false
+        # of a public comment: a hint of `language: yue-Hant-HK` would answer an English comment
+        # in Cantonese.
+        # On the public surface the language follows the comment (public/voice.md says so), so
+        # that audience gets no hint at all.
         language = (
             "" if applies_to in _LANGUAGE_FOLLOWS_THE_TEXT
             else f"language: {self._language_hint}\n"

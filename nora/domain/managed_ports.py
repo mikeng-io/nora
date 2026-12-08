@@ -1,11 +1,8 @@
 """Managed identity and scoped access ports (`docs/design/people/README.md`).
-
-The file backend and the managed backend implement the SAME ports — the
-contract suites in tests/contract/ hold both to one behaviour, and the file
-backend answers managed mutations `denied` rather than pretending it can
-apply them: TOML is operator-maintained, a write it cannot take is an
-authoritative refusal, not a failure.
-"""
+The file backend and the managed backend implement the SAME ports — the contract suites in
+tests/contract/ hold both to one behaviour, and the file backend answers managed mutations `denied`
+rather than pretending it can apply them: TOML is operator-maintained, a write it cannot take is an
+authoritative refusal, not a failure."""
 
 from __future__ import annotations
 
@@ -36,14 +33,9 @@ from nora.domain.management import LinkSide, Operation, Scope
 @runtime_checkable
 class PersonDirectory(Protocol):
     """Which person does this account belong to — the read half of binding.
-
-    Both backends answer it. `resolve` is the flat `(platform, value)` lookup
-    a sender arrives as; `account_for` names the exact typed identifier;
-    `canonical_person` folds a retired id through the alias chain so
-    historical `person_id` references keep resolving after a merge
-    (`identity.md`). `None` is a first-class answer — an unmapped account —
-    never an error; implementations raise on a genuine store failure.
-    """
+    `resolve` is the flat `(platform, value)` lookup a sender arrives as; `account_for` names the
+    exact typed identifier; `canonical_person` folds a retired id through the alias chain so
+    historical `person_id` references keep resolving after a merge (`identity.md`)."""
 
     async def resolve(self, platform: str, value: str) -> BoundAccount | None:
         """The bound account any matchable identifier `(platform, value)`
@@ -71,10 +63,10 @@ class PersonDirectory(Protocol):
         ...
 
     async def former_persons(self, person_id: str) -> tuple[str, ...]:
-        """The reverse of `canonical_person`: every RETIRED id the alias
-        chain folds into this person — the read a fold of historical
-        references (analytics subjects, retained rows) needs. A retired id
-        answers for the survivor it now names; an unknown person is empty."""
+        """The reverse of `canonical_person`: every RETIRED id the alias chain folds into this
+        person — the
+        read a fold of historical references (analytics subjects, retained rows) needs.
+        A retired id answers for the survivor it now names; an unknown person is empty."""
         ...
 
     async def persons(self) -> tuple[ManagedPerson, ...]:
@@ -107,19 +99,10 @@ class PersonDirectory(Protocol):
 
 @runtime_checkable
 class BindingStore(PersonDirectory, Protocol):
-    """The managed write half: registrations, lifecycle, membership,
-    aliases and the operation journal.
-
-    A registration establishes an INDEPENDENT person per unclaimed account —
-    grouping is decided by the bilateral link service, never inferred from a
-    name or a claimed number. Identifier ownership is enforced at the write
-    boundary: inserting an identifier another account already owns raises
-    `IdentifierConflictError`, it does not merge.
-
-    Implementations raise on a genuine store failure; the service maps that
-    to `unavailable`. Every mutator returns an `Outcome` so the file backend
-    can refuse honestly.
-    """
+    """The managed write half: registrations, lifecycle, membership, aliases and the operation
+    journal.
+    A registration establishes an INDEPENDENT person per unclaimed account — grouping is decided by
+    the bilateral link service, never inferred from a name or a claimed number."""
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
         """Serialize managed orchestration while preserving individually committed saga steps."""
@@ -147,32 +130,24 @@ class BindingStore(PersonDirectory, Protocol):
         self, *, person: ManagedPerson, account: ManagedAccount,
         membership: ManagedMembership | None = None,
     ) -> Outcome:
-        """Atomically register the person, the account and (when given) its
-        onboarding membership — one transaction, so a partial registration
-        is never visible.
-
-        Idempotent: replaying the same effect returns `complete` with the
-        recorded state; an identifier owned by a DIFFERENT account raises
-        `IdentifierConflictError`.
-        """
+        """Atomically register the person, the account and (when given) its onboarding membership —
+        one
+        transaction, so a partial registration is never visible.
+        Idempotent: replaying the same effect returns `complete` with the recorded state; an
+        identifier owned by a DIFFERENT account raises `IdentifierConflictError`."""
         ...
 
     async def bind_identifiers(
         self, *, account_id: str, identifiers: frozenset[Identifier]
     ) -> Outcome:
-        """Atomically bind matchable identifiers onto ONE existing bound
-        account — the grouped-observation enrichment: a provider proved
-        these identifiers name ONE account, so an identifier the account
-        does not yet hold joins it (`identity.md` «several identifiers of
-        one account», never several accounts folded together).
-
-        Idempotent: an identifier the account already owns is a no-op. An
-        identifier owned by a DIFFERENT account raises
-        `IdentifierConflictError`, whether that owner is bound or revoked —
-        a revoked binding keeps its ownership reserved and is never
-        re-pointed here. `denied` when the named account is absent or not
-        bound. Creates no person, account or membership, and removes
-        nothing the account already holds."""
+        """Atomically bind matchable identifiers onto ONE existing bound account — the grouped-
+        observation
+        enrichment: a provider proved these identifiers name ONE account, so an identifier the
+        account does not yet hold joins it (`identity.md` «several identifiers of one account»,
+        never several accounts folded together).
+        An identifier owned by a DIFFERENT account raises `IdentifierConflictError`, whether that
+        owner is bound or revoked — a revoked binding keeps its ownership reserved and is never
+        re-pointed here."""
         ...
 
     async def correlate_kratos(
@@ -197,29 +172,28 @@ class BindingStore(PersonDirectory, Protocol):
         self, *, person_id: str, scope: Scope,
         member: bool, source: str,
     ) -> Outcome:
-        """The (person, scope) standing — leaving is a state, not a delete,
-        so provenance survives a rejoin. `member=True` adds `source` to the
-        row's supports; `member=False` ends the standing, clearing every
-        support (an operator removal is never a per-source correction)."""
+        """The (person, scope) standing — leaving is a state, not a delete, so provenance survives
+        a rejoin.
+        `member=True` adds `source` to the row's supports; `member=False` ends the standing,
+        clearing every support (an operator removal is never a per-source correction)."""
         ...
 
     async def drop_membership_support(
         self, *, person_id: str, scope: Scope, source: str,
     ) -> Outcome:
-        """Retract ONE source's support for the membership — the roster-
-        departure verb: a sync withdrawal cannot erase an independently
-        established standing. The row goes `left` only when its last
-        support is gone."""
+        """Retract ONE source's support for the membership — the roster- departure verb: a sync
+        withdrawal
+        cannot erase an independently established standing.
+        The row goes `left` only when its last support is gone."""
         ...
 
     async def set_display_name(
         self, *, person_id: str, display_name: str
     ) -> Outcome:
-        """Update the managed person's projected display name — the SQL
-        copy consumers read (`identity.md`: Kratos stays authoritative;
-        this row is the projection that follows it). Descriptive, not
-        identity evidence, so it does not bump the person revision.
-        `denied` when the person is absent; idempotent on replay."""
+        """Update the managed person's projected display name — the SQL copy consumers read
+        (`identity.md`:
+        Kratos stays authoritative; this row is the projection that follows it).
+        Descriptive, not identity evidence, so it does not bump the person revision."""
         ...
 
     async def memberships_for(
@@ -228,14 +202,12 @@ class BindingStore(PersonDirectory, Protocol):
         ...
 
     async def consolidate(self, *, survivor: str, former: str) -> Outcome:
-        """Retire `former` into `survivor` atomically (`identity.md`
-        consolidation): accounts move keeping their ownership records,
-        membership supports merge per scope, authority blocks follow the
-        canonical person, the former id becomes an alias and its row
-        retires. History is preserved, never rewritten — the survivor's
-        revision and the moved accounts' revisions bump so observers see
-        the identity change. `denied` when either side is inactive or the
-        former id is not a live person; idempotent on replay."""
+        """Retire `former` into `survivor` atomically (`identity.md` consolidation): accounts move
+        keeping
+        their ownership records, membership supports merge per scope, authority blocks follow the
+        canonical person, the former id becomes an alias and its row retires.
+        History is preserved, never rewritten — the survivor's revision and the moved accounts'
+        revisions bump so observers see the identity change."""
         ...
 
     async def add_alias(self, *, former_id: str, person_id: str) -> Outcome:
@@ -268,38 +240,34 @@ class BindingStore(PersonDirectory, Protocol):
     async def latest_profile_operation(
         self, person_id: str, *, scope: Scope | None = None
     ) -> OperationRecord | None:
-        """The newest journaled `update_profile` for this person, whatever
-        its state, scoped to one profile target: `scope=None` reads the
-        holder's GLOBAL display name, an explicit `Scope` reads exactly
-        that (person, scope) nickname — a local edit never orders against
-        the global name or a sibling scope. The journal's order is the
-        intents' order: a replay may re-apply its recorded name ONLY
-        while it is still the newest — anything later owns the name and
-        the replay closes superseded."""
+        """The newest journaled `update_profile` for this person, whatever its state, scoped to one
+        profile
+        target: `scope=None` reads the holder's GLOBAL display name, an explicit `Scope` reads
+        exactly that (person, scope) nickname — a local edit never orders against the global name or
+        a sibling scope.
+        The journal's order is the intents' order: a replay may re-apply its recorded name ONLY
+        while it is still the newest — anything later owns the name and the replay closes
+        superseded."""
         ...
 
     async def set_scoped_name(
         self, *, person_id: str, scope: Scope, nickname: str,
         operation_id: str
     ) -> Outcome:
-        """Set the canonical person's descriptive nickname inside the
-        EXACT scope — Nora-owned metadata (`authorization.md` «Scoped
-        authority»), never an identifier, grant, linkage proof or the
+        """Set the canonical person's descriptive nickname inside the EXACT scope — Nora-owned
+        metadata
+        (`authorization.md` «Scoped authority»), never an identifier, grant, linkage proof or the
         global Kratos trait.
-
-        `person_id` folds through the alias chain before the write, so a
-        retired id lands on the survivor; an absent or suspended person
-        is `denied`. `operation_id` binds the row to its owning journal
-        for provenance. Idempotent: the newest committed write wins."""
+        `person_id` folds through the alias chain before the write, so a retired id lands on the
+        survivor; an absent or suspended person is `denied`."""
         ...
 
     async def scoped_name_for(
         self, *, person_id: str, scope: Scope
     ) -> str | None:
-        """The nickname this exact (person, scope) holds — `None` when
-        none is set. `person_id` folds through the alias chain, so a
-        retired id resolves through its survivor and never selects
-        another person's stale label."""
+        """The nickname this exact (person, scope) holds — `None` when none is set.
+        `person_id` folds through the alias chain, so a retired id resolves through its survivor and
+        never selects another person's stale label."""
         ...
 
     # --- per-source observation ordering ------------------------------------
@@ -337,11 +305,11 @@ class BindingStore(PersonDirectory, Protocol):
 
 @runtime_checkable
 class TopologySource(Protocol):
-    """Where scopes and their containment come from — Nora's own
-    configuration (`authorization.md`), never Keto and never a caller's
-    claim. Implementations raise on a genuine read failure; the caller maps
-    that to `unavailable`, distinct from a scope that provably does not
-    exist."""
+    """Where scopes and their containment come from — Nora's own configuration
+    (`authorization.md`), never
+    Keto and never a caller's claim.
+    Implementations raise on a genuine read failure; the caller maps that to `unavailable`, distinct
+    from a scope that provably does not exist."""
 
     async def scope_exists(self, scope: Scope) -> bool:
         """The scope is a real workspace, unit or room in the topology."""
@@ -358,9 +326,10 @@ class TopologySource(Protocol):
         ...
 
     async def scopes(self) -> tuple[Scope, ...]:
-        """Every canonical scope the topology declares — workspaces, units
-        and rooms under every admitted id form. The enumeration a
-        person-scoped authority read uses; Keto object existence is never
+        """Every canonical scope the topology declares — workspaces, units and rooms under every
+        admitted id
+        form.
+        The enumeration a person-scoped authority read uses; Keto object existence is never
         evidence, so the set comes from Nora's own topology only."""
         ...
 
@@ -377,22 +346,13 @@ class ScopedRelation:
 
 @runtime_checkable
 class AuthorityBackend(Protocol):
-    """The scoped-grant engine behind `check` — Keto in the managed
-    deployment, the file adapter answering the same verdicts from
-    `policy.toml`.
-
-    Semantics are the committed OPL's: `grant_<permit>` and `deny_<permit>`
-    are the write relations, deny wins at every scope and down every
-    ancestor, `restricted` denies everything on its scope, `member` confers
-    speak+view on a ROOM only, and management permits inherit downward while
-    parent membership confers nothing. A direct tuple named like a permit
-    never authorizes (strict mode).
-
-    Answers are VALUES, not exceptions: a transport failure, malformed
-    verdict or unreachable engine is `unavailable` — the port's whole job is
-    that distinction. `relations_on` is the read-back a mutation verifies
-    itself against before reporting `complete`.
-    """
+    """The scoped-grant engine behind `check` — Keto in the managed deployment, the file adapter
+    answering
+    the same verdicts from `policy.toml`.
+    Semantics are the committed OPL's: `grant_<permit>` and `deny_<permit>` are the write relations,
+    deny wins at every scope and down every ancestor, `restricted` denies everything on its scope,
+    `member` confers speak+view on a ROOM only, and management permits inherit downward while parent
+    membership confers nothing."""
 
     async def check(
         self, *, scope: Scope, person_id: str, permit: str
@@ -425,12 +385,10 @@ class AuthorityBackend(Protocol):
     async def scope_relations_on(
         self, *, scope: Scope
     ) -> CheckResult | frozenset[ScopedRelation]:
-        """EVERY asserted relation on the scope with its typed subject —
-        person rows AND subject-set (containment) rows. `relations_on`'s
-        person-only view cannot see a foreign parent; this is the complete
-        read an empty-or-owned target proof needs. A row the supported
-        scope vocabulary cannot represent is `unavailable`, never silently
-        dropped."""
+        """EVERY asserted relation on the scope with its typed subject — person rows AND subject-set
+        (containment) rows.
+        `relations_on`'s person-only view cannot see a foreign parent; this is the complete read an
+        empty-or-owned target proof needs."""
         ...
 
     async def aclose(self) -> None:
@@ -439,18 +397,18 @@ class AuthorityBackend(Protocol):
 
 @runtime_checkable
 class IdentityRegistry(Protocol):
-    """The managed identity record Kratos owns (`identity.md`): creation
-    keyed by `external_id`, lifecycle state, session teardown. It never
-    decides account ownership — that is the binding store's job — and it
-    never holds platform identifiers in traits."""
+    """The managed identity record Kratos owns (`identity.md`): creation keyed by `external_id`,
+    lifecycle
+    state, session teardown.
+    It never decides account ownership — that is the binding store's job — and it never holds
+    platform identifiers in traits."""
 
     async def ensure_identity(
         self, *, external_id: str, traits: dict[str, Any]
     ) -> tuple[Outcome, str | None]:
-        """Create (or read back) the identity for `external_id` — returns
-        the kratos identity id. `unavailable` when the service cannot
-        answer; a conflict on an external id resolves by read-back, never by
-        trusting the create."""
+        """Create (or read back) the identity for `external_id` — returns the kratos identity id.
+        `unavailable` when the service cannot answer; a conflict on an external id resolves by
+        read-back, never by trusting the create."""
         ...
 
     async def identity_state(self, *, external_id: str) -> CheckResult:
@@ -462,12 +420,11 @@ class IdentityRegistry(Protocol):
     async def identity_traits(
         self, *, external_id: str
     ) -> tuple[Outcome, dict[str, Any] | None]:
-        """The identity's descriptive traits — `complete` with the traits
-        dict, `denied` when the identity is absent, `unavailable` on a
-        service or malformed-body failure. A RETIRED (inactive) identity's
-        traits read the same: a retained preference never requires
-        reactivation, and a reader must not infer a missing or malformed
-        value as its default."""
+        """The identity's descriptive traits — `complete` with the traits dict, `denied` when the
+        identity is
+        absent, `unavailable` on a service or malformed-body failure.
+        A RETIRED (inactive) identity's traits read the same: a retained preference never requires
+        reactivation, and a reader must not infer a missing or malformed value as its default."""
         ...
 
     async def set_state(
@@ -478,10 +435,11 @@ class IdentityRegistry(Protocol):
     async def set_display_name(
         self, *, external_id: str, display_name: str
     ) -> Outcome:
-        """Patch the identity's `traits/display_name` in place — one
-        descriptive trait; every other trait, credential and the identity
-        record itself is preserved. `denied` when the identity is absent,
-        `unavailable` when the service cannot answer or read back."""
+        """Patch the identity's `traits/display_name` in place — one descriptive trait; every other
+        trait,
+        credential and the identity record itself is preserved.
+        `denied` when the identity is absent, `unavailable` when the service cannot answer or read
+        back."""
         ...
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:
@@ -496,13 +454,8 @@ class IdentityRegistry(Protocol):
 @runtime_checkable
 class LinkChallengeDelivery(Protocol):
     """Private challenge delivery to one exact bound account (`account-linking.md`).
-
-    Delivery is separate from consent: it carries the holder's own
-    challenge to the exact bound identifier, never to a room and never
-    to the other holder. A `False` answer means the transport could not
-    confirm the send — the holder can still retrieve the same challenge
-    through their authenticated view.
-    """
+    Delivery is separate from consent: it carries the holder's own challenge to the exact bound
+    identifier, never to a room and never to the other holder."""
 
     async def deliver(self, *, account: Identifier, text: str) -> bool:
         ...
@@ -510,21 +463,11 @@ class LinkChallengeDelivery(Protocol):
 
 @runtime_checkable
 class CollectionDiscovery(Protocol):
-    """A platform's roster/proof capability for managed onboarding
-    (`identity.md` «Platform discovery and membership»).
-
-    One adapter per platform, capability-declared — platforms do NOT share
-    one discovery API, so what each can prove is explicit on the adapter,
-    never assumed. `members` is the complete-or-unavailable read: an
-    error, a partial page, an empty member list, or a capability the
-    platform lacks is `available=False`, never an empty roster that would
-    read as mass departure. `collection_of`/`collection_ref` map the
-    platform's own id shapes to the collection a rule names — a guild's
-    member set is a different object than a channel's audience and can
-    never stand in for it. `sender_identifiers` types one observed
-    sender's platform value into matchable identifiers — `None` when the
-    platform cannot prove the value's kind; a sender is never guessed.
-    """
+    """A platform's roster/proof capability for managed onboarding (`identity.md` «Platform
+    discovery and
+    membership»).
+    One adapter per platform, capability-declared — platforms do NOT share one discovery API, so
+    what each can prove is explicit on the adapter, never assumed."""
 
     platform: str
     capabilities: DiscoveryCapabilities
@@ -561,12 +504,11 @@ class LinkRequestStore(Protocol):
     async def create(
         self, link: PendingLink, *, nonces: Mapping[LinkSide, str]
     ) -> PendingLink:
-        """Persist a new request AND the private challenge material its
-        holders were sent — one transaction, so a request can never exist
-        whose challenge text was lost to a crash or restart.
-        `LinkStateError` when the id already names a different effect or a
-        recorded decision, or the nonces disagree with the recorded
-        digests."""
+        """Persist a new request AND the private challenge material its holders were sent — one
+        transaction, so
+        a request can never exist whose challenge text was lost to a crash or restart.
+        `LinkStateError` when the id already names a different effect or a recorded decision, or the
+        nonces disagree with the recorded digests."""
         ...
 
     async def get(self, request_id: str) -> PendingLink | None:

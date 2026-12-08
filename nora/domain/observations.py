@@ -1,28 +1,8 @@
 """Typed platform observations: the shared header, payload union and fold.
-
-docs/design/platform/observations.md made concrete. An **observation** is what a
-source reported about an OBJECT (a reaction's target message, a poll, a room
-or thread, a member set, a pin set, a shared artifact, a message's own
-metadata) — created, revised, withdrawn, added/removed, cleared or observed
-as a snapshot. It is never a `NormalizedMessage`: no fabricated utterance,
-no invented speaker. A poll creation that arrives AS a message rides the
-envelope's message; the observation is its typed sidecar.
-
-Identity, per 02:
-
-- EVENT identity (`event_id`/`source_digest`, bridge-owned) distinguishes
-  transitions — add/remove/add is three events, never one.
-- OBJECT identity (`scope` + `object_kind` + `object_ref`) is stable across
-  revisions; it is what the current-state fold keys on.
-- A `(target, actor, emoji)` triple is a STATE key, not event identity.
-- `source_revision`/`source_position` exist only where the upstream proves
-  an order, inside `revision_scope`; absent means unordered, never a guessed
-  position. Arrival order (`id`) is retained separately and is the honest
-  fallback, labelled `arrival`.
-
-Every payload is a typed frozen dataclass validated against its operation —
-a discriminated union, not a generic JSON/EAV bag.
-"""
+docs/design/platform/observations.md made concrete.
+An **observation** is what a source reported about an OBJECT (a reaction's target message, a poll, a
+room or thread, a member set, a pin set, a shared artifact, a message's own metadata) — created,
+revised, withdrawn, added/removed, cleared or observed as a snapshot."""
 
 from __future__ import annotations
 
@@ -90,14 +70,12 @@ KIND_OPERATIONS: dict[str, frozenset[str]] = {
     # add/remove are per-actor deltas; clear empties a covered emoji/actor
     # scope; snapshot carries counts/known reactors, never fabricated history.
     "reaction": frozenset({"add", "remove", "clear", "snapshot"}),
-    # A message's own metadata (forward origin, expiry, view-once, shared
-    # refs). create on first sight, revise on a changed report, withdraw when
-    # the source retracts it.
+    # A message's own metadata (forward origin, expiry, view-once, shared refs). create on first
+    # sight, revise on a changed report, withdraw when the source retracts it.
     "message_metadata": frozenset({"create", "revise", "withdraw"}),
-    # create/revise/withdraw carry definition fields; add/remove carry one
-    # voter's option delta; revise+voter_ref replaces a voter's whole
-    # selection; snapshot carries aggregate counts or a covered voter set;
-    # clear empties recorded votes in covered scope.
+    # create/revise/withdraw carry definition fields; add/remove carry one voter's option delta;
+    # revise+voter_ref replaces a voter's whole selection; snapshot carries aggregate counts or
+    # a covered voter set; clear empties recorded votes in covered scope.
     "poll": frozenset(
         {"create", "revise", "withdraw", "add", "remove", "clear", "snapshot"}
     ),
@@ -117,11 +95,9 @@ KIND_OPERATIONS: dict[str, frozenset[str]] = {
 @dataclass(frozen=True)
 class SourceScope:
     """The private platform/account/room the observation belongs to.
-
-    `thread` is part of the ref where the source scopes an event inside a
-    thread (`ConversationTarget.thread`'s rule: a thread is a span inside its
-    room, never a room of its own).
-    """
+    `thread` is part of the ref where the source scopes an event inside a thread
+    (`ConversationTarget.thread`'s rule: a thread is a span inside its room, never a room of its
+    own)."""
 
     platform: str
     account_key: str
@@ -137,13 +113,9 @@ class SourceScope:
 @dataclass(frozen=True)
 class Coverage:
     """What the observation's own claim covers — never an inferred whole.
-
-    `complete` marks a covered set/window the source reports fully;
-    `covered` names that set ("members", "option_counts", "pin_set",
-    "fields"); `gaps` names the fields the source did not supply; `reason`
-    is the gap's cause ("" when none). An unobserved field is ABSENT, not
-    a zero.
-    """
+    `complete` marks a covered set/window the source reports fully; `covered` names that set
+    ("members", "option_counts", "pin_set", "fields"); `gaps` names the fields the source did not
+    supply; `reason` is the gap's cause ("" when none)."""
 
     complete: bool = True
     covered: str = "event"
@@ -162,9 +134,9 @@ class Coverage:
                    reason=str(d.get("reason") or ""))
 
 
-# ── Payload union ─────────────────────────────────────────────────────────
-# Each variant validates its operation's required fields in `validate`; the
-# shared header rules live in `Observation.__post_init__`.
+# ── Payload union ───────────────────────────────────────────────────────── Each variant
+# validates its operation's required fields in `validate`; the shared header rules live in
+# `Observation.__post_init__`.
 
 
 class ObservationPayload:
@@ -239,15 +211,14 @@ def target_from_key(key: str | None) -> EditTarget | None:
 
 @dataclass(frozen=True)
 class ReactionPayload(ObservationPayload):
-    """Target, emoji and actor live in the header (object_ref is the target
-    message's handle; `target` names the message it reacts to; `actor_id`
-    the reactor — an actor_status that is not `known` records no identity).
-
-    add/remove: `emoji` required. clear: the covered emoji/actor scopes —
-    empty scope means "all observed", per the source's claim. snapshot:
-    `counts` (emoji -> n) and `reactors` (known actor ids; None = the source
-    did not supply identities — an aggregate never invents them).
     """
+    Target, emoji and actor live in the header (object_ref is the target message's handle;
+    `target` names the message it reacts to; `actor_id` the reactor — an actor_status that is
+    not `known` records no identity). add/remove: `emoji` required. clear: the covered
+    emoji/actor scopes — empty scope means "all observed", per the source's claim. snapshot:
+    `counts` (emoji -> n) and `reactors` (known actor ids; None = the source did not supply
+    identities — an aggregate never invents them).
+"""
 
     emoji: str = ""
     covered_emojis: tuple[str, ...] = ()
@@ -327,23 +298,9 @@ class MessageMetadataPayload(ObservationPayload):
 @dataclass(frozen=True)
 class PollPayload(ObservationPayload):
     """One poll object's definition AND response observations.
-
-    Definition ops (create/revise/withdraw): `question`, `options`
-    ((ref, label) — refs are stable, a changed label is the same option,
-    never a positional re-key), `multi_select`, `anonymous`, `state`
-    (open/closed/withdrawn) and `close_ms`. `parent_ref` is the poll's parent
-    message handle.
-
-    Response ops: add/remove carry `voter_ref` + `option_ref` for a single
-    option delta; revise with `voter_ref` + `selected` replaces that voter's
-    COMPLETE selection — an empty tuple is a withdrawn vote, None is not a
-    legal voter revise. `snapshot` carries `option_counts` and/or
-    `voter_count` plus a `voters` map ({voter: [option refs]}) when the
-    source supplies identities. Anonymous aggregates and option counts NEVER
-    synthesize voter identities, and a multi-select total is not a
-    unique-person count. `clear` empties the recorded vote set in covered
-    scope.
-    """
+    Definition ops (create/revise/withdraw): `question`, `options` ((ref, label) — refs are stable,
+    a changed label is the same option, never a positional re-key), `multi_select`, `anonymous`,
+    `state` (open/closed/withdrawn) and `close_ms`."""
 
     question: str | None = None
     options: tuple[tuple[str, str], ...] = ()
@@ -464,18 +421,9 @@ class MembershipEntry:
 
 @dataclass(frozen=True)
 class MembershipPayload(ObservationPayload):
-    """Member-set observations. The OBJECT is the member collection of the
-    scope `object_ref` names (e.g. `channel:C1` vs `guild:G1` — a guild set
-    is a different object than a channel's audience and can never overwrite
-    it). To snapshot a subset, the source names the subset its own
-    collection.
-
-    add/remove/revise carry the header's `subject_ref` plus `role`/`state`
-    here. snapshot carries `members` and `covered` — the scope the source
-    declares; a complete snapshot replaces the collection's member set, a
-    partial one merges and never removes omitted accounts. Actor and cause
-    stay in the header; a removal establishes no voluntary departure.
-    """
+    """Member-set observations.
+    `channel:C1` vs `guild:G1` — a guild set is a different object than a channel's audience and can
+    never overwrite it)."""
 
     role: str = ""
     state: str = ""
@@ -542,12 +490,12 @@ class PinPayload(ObservationPayload):
 
 @dataclass(frozen=True)
 class ArtifactPayload(ObservationPayload):
-    """A shared post/artifact reference: kind, source metadata, custody and
-    perception as SEPARATE facts. `custody` is "declared" (source describes
-    bytes Nora does not hold), "held" (existing media custody), or
-    "unavailable"; `perception_ref` points at an existing perception/read
-    only when one exists. `preview` marks a thumbnail — a cover is never
-    the full content."""
+    """
+    A shared post/artifact reference: kind, source metadata, custody and perception as SEPARATE
+    facts. `custody` is "declared" (source describes bytes Nora does not hold), "held" (existing
+    media custody), or "unavailable"; `perception_ref` points at an existing perception/read
+    only when one exists.
+"""
 
     artifact_kind: str = ""  # post | reel | file | contact | location | ...
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -599,21 +547,9 @@ def payload_from_dict(kind: str, d: dict[str, Any]) -> ObservationPayload:
 @dataclass(frozen=True)
 class Observation:
     """One typed source observation — the domain half of the wire record.
-
-    `object_ref` is the source's own handle for the object, required and
-    scoped (a poll's id, a channel/thread's id, a member set's collection
-    ref, a pin set's room, an artifact's ref, a metadata-bearing message's
-    handle, a reaction's target message). `target` names the affected
-    parent/message the way `EditTarget` does — the platform's own handle
-    (`message_id`) or Signal's (author, sent_ts); None only when the source
-    supplies none. `subject_ref` is the account an observation is ABOUT (the
-    member joined/left), when it differs from the actor.
-
-    `source_revision` is the opaque transition identity the source carries;
-    `source_position` is its comparable position when the source genuinely
-    orders — a gateway sequence, a group revision number — inside
-    `revision_scope`. None where the source gives none; never manufactured.
-    """
+    `object_ref` is the source's own handle for the object, required and scoped (a poll's id, a
+    channel/thread's id, a member set's collection ref, a pin set's room, an artifact's ref, a
+    metadata-bearing message's handle, a reaction's target message)."""
 
     object_kind: ObjectKind
     scope: SourceScope
@@ -656,11 +592,10 @@ class Observation:
         self.payload.validate(self.operation)
 
 
-# ── The fold ──────────────────────────────────────────────────────────────
-# One deterministic definition shared by the SQL store's transactional head
-# update, the as-of replay and the fake — the same arrangement
-# `fold_reactions`/`states_from_standing` keep for reaction counts. `state`
-# is JSON-shaped so the stored head round-trips losslessly.
+# ── The fold ────────────────────────────────────────────────────────────── One deterministic
+# definition shared by the SQL store's transactional head update, the as-of replay and the fake
+# — the same arrangement `fold_reactions`/`states_from_standing` keep for reaction counts.
+# `state` is JSON-shaped so the stored head round-trips losslessly.
 
 _UNCOMPARABLE = 2
 
@@ -668,12 +603,7 @@ _UNCOMPARABLE = 2
 @dataclass(frozen=True)
 class StoredObservation:
     """An `Observation` as persisted: its identity, resolution and arrival.
-
-    `recorded_at` is the database's insertion clock, not a commit timestamp.
-    The union fold interleaves it with legacy `created_at` recording stamps.
-    This defines the recorded-arrival fallback across stores; it proves no
-    upstream ordering. Missing stamps or cross-family ties flag a gap.
-    """
+    This defines the recorded-arrival fallback across stores; it proves no upstream ordering."""
 
     id: int
     event_id: str
@@ -687,14 +617,9 @@ class StoredObservation:
 @dataclass(frozen=True)
 class ObservationHead:
     """One object's folded current state — `platform_object_state`'s shape.
-
-    `position`/`scope` name the latest applied event's source position.
-    `ordering` is "ordered" (positions compared), "arrival" (no comparable
-    order — the honest fallback) or "gap" (a known-stale transition was
-    retained rather than applied out of order; `rebuild_head` resolves it).
-    `coverage` keeps the fold's own flags (awaiting_definition, unordered,
-    superseded snapshots, partial reads) — never guessed completeness.
-    """
+    `ordering` is "ordered" (positions compared), "arrival" (no comparable order — the honest
+    fallback) or "gap" (a known-stale transition was retained rather than applied out of order;
+    `rebuild_head` resolves it)."""
 
     kind: str
     object_ref: str
@@ -715,11 +640,12 @@ class ObservationHead:
 
     @property
     def observed_quality(self) -> str:
-        """Which clock `observed_ms` reads on — the `time_quality` of the
-        observation that supplied the newest applied source time, kept in
-        `coverage` so the SQL row round-trips it. `unknown` when the head
-        has no source time at all; a bridge's own clock is `bridge_local`,
-        never promoted to `upstream`."""
+        """
+        Which clock `observed_ms` reads on — the `time_quality` of the observation that
+        supplied the newest applied source time, kept in `coverage` so the SQL row
+        round-trips it. `unknown` when the head has no source time at all; a bridge's own
+        clock is `bridge_local`, never promoted to `upstream`.
+    """
         if self.observed_ms is None:
             return "unknown"
         return str(self.coverage.get("observed_quality") or "unknown")
@@ -739,10 +665,11 @@ _FOLD_CLOCK_KEYS = ("observed_quality", "received_ms")
 
 
 def _compare(head: ObservationHead, obs: Observation) -> int:
-    """`obs` against the head's position: >0 newer, 0 equal, <0 stale —
-    `_UNCOMPARABLE` when no honest order exists (either side positionless,
-    or the positions live in different scopes; opaque revisions are never
-    coerced into one)."""
+    """
+    `obs` against the head's position: >0 newer, 0 equal, <0 stale — `_UNCOMPARABLE` when no
+    honest order exists (either side positionless, or the positions live in different scopes;
+    opaque revisions are never coerced into one).
+"""
     if obs.source_position is None or not obs.revision_scope:
         return _UNCOMPARABLE
     if head.position is None:
@@ -757,16 +684,11 @@ def fold_observation(
     head: ObservationHead | None, row: StoredObservation,
 ) -> ObservationHead:
     """Apply one stored observation to `head` — THE one fold.
-
-    Order rules (docs/design/platform/observations.md): deltas apply
-    once, in source order; a complete snapshot replaces only its covered set
-    and only at its source position — an old snapshot never overlays a newer
-    applied position; a partial snapshot merges, never clears; a transition
-    preceding the head's position is retained, flagged `gap`, not applied
-    out of order (a full replay applies it at its own position).
-    With no comparable positions anywhere, arrival order stands and
-    `ordering` says so.
-    """
+    Order rules (docs/design/platform/observations.md): deltas apply once, in source order; a
+    complete snapshot replaces only its covered set and only at its source position — an old
+    snapshot never overlays a newer applied position; a partial snapshot merges, never clears; a
+    transition preceding the head's position is retained, flagged `gap`, not applied out of order (a
+    full replay applies it at its own position)."""
     obs = row.observation
     if head is None:
         head = ObservationHead(
@@ -809,10 +731,10 @@ def fold_observation(
         if obs.object_kind == "poll" and not state.get("options") and (
             state.get("question") is None
         ):
-            # Responses/lifecycle landed but no definition yet — the object
-            # exists but is UNRESOLVED: empty options + no question is not an
-            # empty poll, it is a poll whose definition has not arrived. The
-            # flag clears when the definition folds in.
+            # Responses/lifecycle landed but no definition yet — the object exists but is
+            # UNRESOLVED: empty options + no question is not an empty poll, it is a poll whose
+            # definition has not arrived.
+            # The flag clears when the definition folds in.
             coverage["awaiting_definition"] = True
         else:
             coverage.pop("awaiting_definition", None)
@@ -820,9 +742,8 @@ def fold_observation(
     observed = obs.occurred_ms if applied else head.observed_ms
     if applied:
         coverage["observed_quality"] = obs.time_quality
-    # The newest receipt the fold has seen — the honest availability clock
-    # for a head whose source clock is unknown; `received_ms` states it as
-    # receipt, never as occurrence.
+    # The newest receipt the fold has seen — the honest availability clock for a head whose
+    # source clock is unknown; `received_ms` states it as receipt, never as occurrence.
     coverage["received_ms"] = max(
         head.received_ms, obs.received_ms)
     position, scope = head.position, head.scope
@@ -840,14 +761,13 @@ def fold_observation(
 def rebuild_head(
     rows: list[StoredObservation], *, kind: str, object_ref: str,
 ) -> ObservationHead | None:
-    """The supported full replay: fold retained observations of one object
-    with the same `fold_observation` the incremental head update uses.
-
-    When EVERY row carries a position in one `revision_scope`, rows replay
-    in that source order — the bounded reconstruction a late arrival asks
-    for (`as_of` never claims more order than the source proved: a stream
-    with even one positionless or foreign-scoped row replays in arrival
-    order, honestly labelled)."""
+    """
+    The supported full replay: fold retained observations of one object with the same
+    `fold_observation` the incremental head update uses. When EVERY row carries a position in
+    one `revision_scope`, rows replay in that source order — the bounded reconstruction a late
+    arrival asks for (`as_of` never claims more order than the source proved: a stream with even
+    one positionless or foreign-scoped row replays in arrival order, honestly labelled).
+"""
     scopes = {r.observation.revision_scope for r in rows
               if r.observation.revision_scope}
     if rows and len(scopes) == 1 and all(
@@ -861,25 +781,25 @@ def rebuild_head(
     return head
 
 
-# ── The reaction union fold ─────────────────────────────────────────────
-# One target's reactions are recorded on TWO append-only tables: per-actor
-# `message_reaction` deltas and typed `platform_observation` reaction rows
-# (clear/clear-emoji/snapshot, plus typed deltas where a platform emits
-# them). A read that consults only one disagrees with a read that consults
-# the other, so `fold_target_reactions` is the ONE fold every reader's
-# answer derives from — the SQL annotation path, the typed head surfaces
-# and the fake all call it.
+# ── The reaction union fold ───────────────────────────────────────────── One target's
+# reactions are recorded on TWO append-only tables: per-actor `message_reaction` deltas and
+# typed `platform_observation` reaction rows (clear/clear-emoji/snapshot, plus typed deltas
+# where a platform emits them).
+# A read that consults only one disagrees with a read that consults the other, so
+# `fold_target_reactions` is the ONE fold every reader's answer derives from — the SQL
+# annotation path, the typed head surfaces and the fake all call it.
 
 _RECORD_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _RECORD_US = timedelta(microseconds=1)
 
 
 def _record_us(value: Any) -> int | None:
-    """A database recording-clock stamp as comparable epoch microseconds —
-    `recorded_at`/`created_at` may arrive as a `datetime` or as an already-
-    extracted integer. None or an unrecognized form means the store supplied
-    no clock, which the fold surfaces as an unproven order, never a guessed
-    position."""
+    """
+    A database recording-clock stamp as comparable epoch microseconds —
+    `recorded_at`/`created_at` may arrive as a `datetime` or as an already- extracted integer.
+    None or an unrecognized form means the store supplied no clock, which the fold surfaces as
+    an unproven order, never a guessed position.
+"""
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -893,20 +813,12 @@ def _record_us(value: Any) -> int | None:
 
 @dataclass(frozen=True)
 class TargetReactions:
-    """One reaction target's folded state across BOTH append-only stores —
-    `fold_target_reactions`' single answer, projected to a `RowReactions`
-    annotation or an `ObservationHead` depending on which reader asked.
-
-    `coverage` is the annotation-scale claim: "recorded" when every recorded
-    transition folded with its order proven, "partial" when the fold is
-    honest-but-incomplete (the read's bound cut transitions, a removal or a
-    covered-actor clear could not be attributed, or the source declared its
-    snapshot incomplete), "gap" when the ORDER of recorded transitions
-    could not be proven (incomparable recording clocks, out-of-scope source
-    positions, retained stale rows). `standing`/`counts`/`reactors` carry
-    the recorded state regardless — projections apply the withholding rule
-    (`merged_reaction_counts`), never the fold.
     """
+    One reaction target's folded state across BOTH append-only stores — `fold_target_reactions`'
+    single answer, projected to a `RowReactions` annotation or an `ObservationHead` depending on
+    which reader asked. `standing`/`counts`/`reactors` carry the recorded state regardless —
+    projections apply the withholding rule (`merged_reaction_counts`), never the fold.
+"""
 
     standing: tuple[tuple[str, tuple[str, ...]], ...] = ()
     counts: tuple[tuple[str, int], ...] = ()
@@ -926,10 +838,11 @@ class TargetReactions:
 def merged_reaction_counts(
     tr: TargetReactions,
 ) -> tuple[tuple[str, int], ...]:
-    """Standing actors plus unattributed counts as per-emoji totals — the
-    one counting rule the annotation and the head render share. Withheld
-    entirely unless the fold's coverage is `recorded`: a truncated,
-    ambiguous or order-unproven set never presents as an exact count."""
+    """
+    Standing actors plus unattributed counts as per-emoji totals — the one counting rule the
+    annotation and the head render share. Withheld entirely unless the fold's coverage is
+    `recorded`: a truncated, ambiguous or order-unproven set never presents as an exact count.
+"""
     if tr.coverage != "recorded":
         return ()
     merged: dict[str, int] = {e: len(a) for e, a in tr.standing}
@@ -939,10 +852,11 @@ def merged_reaction_counts(
 
 
 def to_row_reactions(tr: TargetReactions) -> RowReactions:
-    """The union fold's answer as the transcript/tool annotation every
-    `message_reaction` reader has always consumed — same `RowReactions`
-    shape, same `recorded`/`observed_at`/`coverage` semantics, now covering
-    typed clear/snapshot transitions too."""
+    """
+    The union fold's answer as the transcript/tool annotation every `message_reaction` reader
+    has always consumed — same `RowReactions` shape, same `recorded`/`observed_at`/`coverage`
+    semantics, now covering typed clear/snapshot transitions too.
+"""
     return RowReactions(counts=merged_reaction_counts(tr),
                         observed_at=tr.observed_at, recorded=tr.recorded,
                         coverage=tr.coverage)
@@ -952,14 +866,13 @@ def union_head(
     tr: TargetReactions, *, object_ref: str, account_key: str = "",
     thread: str = "",
 ) -> ObservationHead:
-    """The union fold's answer as a typed `ObservationHead` — the current/
-    heads/detail surfaces' shape. `state` keeps `_apply_reaction`'s keys;
-    `standing`/`counts` withhold under non-"recorded" coverage, the same
-    rule `merged_reaction_counts` applies to the annotation, so a partial
-    or order-unproven state never shows as exact on one surface while
-    withheld on another. `observed_ms` is the newest recorded source-event
-    time across both stores — `RowReactions.observed_at`'s semantic, which
-    unlike the plain fold's counts retained-but-unapplied rows too."""
+    """
+    The union fold's answer as a typed `ObservationHead` — the current/ heads/detail surfaces'
+    shape. `state` keeps `_apply_reaction`'s keys; `standing`/`counts` withhold under
+    non-"recorded" coverage, the same rule `merged_reaction_counts` applies to the annotation,
+    so a partial or order-unproven state never shows as exact on one surface while withheld on
+    another.
+"""
     withhold = tr.coverage != "recorded"
     state = {
         "standing": ({} if withhold
@@ -985,31 +898,8 @@ def fold_target_reactions(
     gap: bool = False,
 ) -> TargetReactions | None:
     """Fold one reaction target across BOTH append-only tables.
-
-    `legacy` is the target's `message_reaction` rows — the fold reduces
-    them to latest-per-(actor, emoji) exactly as `fold_reactions` does, so
-    a caller may pass the whole set or the already-reduced standing tuples
-    (the reduction is idempotent). `stored` is the object's/target's typed
-    reaction `platform_observation` rows — including unresolved-target
-    rows a head-level fold legitimately owns.
-
-    ORDER: legacy `created_at` and typed `recorded_at` use the database's
-    insertion clock, never transaction-start or source time. Their merge
-    defines recorded arrival, not transaction commit order or an upstream
-    revision. Missing stamps and cross-family ties flag `unordered`.
-    Within the typed stream, comparable source positions still reject stale
-    rows and flag ordering gaps; incomparable positions remain labelled.
-
-    `recorded`/`observed_at` let a bounded read supply the REAL totals
-    (database-side, before its cap) so the projection reports the whole
-    recorded set's reach rather than the window's. `partial` marks a read
-    whose own bound cut transitions — the coverage the annotation has
-    always used. `gap` lets a caller assert the order itself could not be
-    proven (an as-of bound that resolved to nothing): coverage degrades to
-    "gap" even when the rows it did fold compared cleanly. Returns None
-    when nothing at all was recorded, so the caller's `reactions=None`
-    ("nothing recorded") stays distinct from an empty standing set.
-    """
+    ORDER: legacy `created_at` and typed `recorded_at` use the database's insertion clock, never
+    transaction-start or source time."""
     legacy = list(legacy)
     stored = list(stored)
     if not legacy and not stored and not recorded:
@@ -1021,11 +911,9 @@ def fold_target_reactions(
         if prev is None or r.id > prev.id:
             latest[(r.sender_id, r.emoji)] = r
 
-    # (recorded_at μs | None, family 0=legacy 1=typed, seq, row). On a tie the
-    # legacy delta applies first — deterministic, and the fail-closed side:
-    # a clear that cannot be proven LATER still wins. Unorderable clocks
-    # matter only across families: same-family events order by `id` anyway,
-    # and distinct (actor, emoji) legacy deltas commute.
+    # (recorded_at μs | None, family 0=legacy 1=typed, seq, row).
+    # On a tie the legacy delta applies first — deterministic, and the fail-closed side: a clear
+    # that cannot be proven LATER still wins.
     events: list[tuple[int | None, int, int, Any]] = []
     for r in latest.values():
         events.append((_record_us(r.created_at), 0, r.id, r))
@@ -1082,9 +970,9 @@ def fold_target_reactions(
 
         srow = cast(StoredObservation, row)
         obs = srow.observation
-        # `_compare` against the union's running typed position — the same
-        # position rules `fold_observation` applies, factored to a running
-        # (position, scope) pair rather than a carried head.
+        # `_compare` against the union's running typed position — the same position rules
+        # `fold_observation` applies, factored to a running (position, scope) pair rather than a
+        # carried head.
         if obs.source_position is None or not obs.revision_scope:
             cmp = _UNCOMPARABLE
         elif position is None:
@@ -1120,9 +1008,9 @@ def fold_target_reactions(
             not state["counts"].get(p.emoji)
             and state["standing"].get(p.emoji)
         ):
-            # An unattributed removal with no unattributed count left may
-            # name a recorded standing actor's reaction — the state cannot
-            # say which, so it cannot claim an exact count.
+            # An unattributed removal with no unattributed count left may name a recorded
+            # standing actor's reaction — the state cannot say which, so it cannot claim an
+            # exact count.
             ambiguous = True
         if obs.operation == "clear" and p.covered_actors and any(
             state["counts"].get(e)
@@ -1259,7 +1147,6 @@ def _apply_poll(
         if op == "withdraw":
             state["state"] = "withdrawn"
         return state
-    # Response observations.
     votes: dict[str, list[str]] = {
         k: list(v) for k, v in state["votes"].items()}
     if op in ("add", "remove"):
@@ -1292,19 +1179,19 @@ def _apply_poll(
                     votes[v] = list(o)
         if obs.coverage.complete and "option_counts" in (
                 obs.coverage.covered or ""):
-            # The covered count table replaces EXACTLY — including the
-            # covered empty table a source reports for "no recorded
-            # votes" — never a merge that resurrects counts it omitted.
-            # A field the covered table does not carry is unknown inside
-            # the same set, not the older snapshot's leftover.
+            # The covered count table replaces EXACTLY — including the covered empty table a
+            # source reports for "no recorded votes" — never a merge that resurrects counts it
+            # omitted.
+            # A field the covered table does not carry is unknown inside the same set, not the
+            # older snapshot's leftover.
             state["option_counts"] = dict(p.option_counts)
             state["voter_count"] = p.voter_count
             state["counts_complete"] = True
         else:
             if p.option_counts:
-                # Counts outside a complete covered claim are partial
-                # evidence: they merge, never erase omitted options, and
-                # a voters-only coverage leaves the whole table alone.
+                # Counts outside a complete covered claim are partial evidence: they merge,
+                # never erase omitted options, and a voters-only coverage leaves the whole table
+                # alone.
                 counts = dict(state["option_counts"])
                 for ref, n in p.option_counts:
                     counts[ref] = n
@@ -1368,9 +1255,8 @@ def _apply_reaction(
             # from counts.
             state["reactors"] = sorted(p.reactors)
         if obs.coverage.complete:
-            # The covered set replaces standing deltas: actors are the
-            # reactors the source named (per-emoji standing is unknown from
-            # counts alone — kept out rather than guessed).
+            # The covered set replaces standing deltas: actors are the reactors the source named
+            # (per-emoji standing is unknown from counts alone — kept out rather than guessed).
             standing = {}
         state["snapshot"] = True
     state["standing"] = standing
@@ -1447,9 +1333,9 @@ def _apply_pin(
     p = cast(PinPayload, obs.payload)
     pins = dict(state["pins"])
     op = obs.operation
-    # Timestamp-addressed targets need their author too: two authors can
-    # share a sent timestamp, and `target_key` is the ONE typed addressing
-    # — the same key an observation stores, so add and remove meet on it.
+    # Timestamp-addressed targets need their author too: two authors can share a sent timestamp,
+    # and `target_key` is the ONE typed addressing — the same key an observation stores, so add
+    # and remove meet on it.
     key = target_key(p.message, author_id=obs.target_author_id)
     if op == "add" and p.message is not None:
         pins[key] = {
@@ -1462,9 +1348,9 @@ def _apply_pin(
         if obs.coverage.complete:
             pins = {}
         for t in p.pins:
-            # Snapshot targets carry no author pair of their own; a
-            # timestamp-addressed pin without one keeps the bare `ts:` key,
-            # honestly unresolvable rather than co-claimed by an author.
+            # Snapshot targets carry no author pair of their own; a timestamp-addressed pin
+            # without one keeps the bare `ts:` key, honestly unresolvable rather than co-claimed
+            # by an author.
             pins.setdefault(_target_key(t), {"actor": None,
                                              "pinned_ms": None,
                                              "time_quality": "unknown"})
@@ -1485,12 +1371,11 @@ def _apply_artifact(state: dict[str, Any], obs: Observation) -> dict[str, Any]:
                       "preview": p.preview})
         md = dict(entry.get("metadata") or {})
         incoming = dict(p.metadata)
-        # A responder's RSVP is PER-RESPONDER evidence, not a scalar field:
-        # keyed under the acting subject so an earlier responder's answer is
-        # never overwritten by a later one into a misleading last-response.
-        # An unattributed response keys on its source revision so two of
-        # them still cannot merge into one. A falsy `response` removes the
-        # responder's recorded answer (a withdrawn RSVP).
+        # A responder's RSVP is PER-RESPONDER evidence, not a scalar field: keyed under the
+        # acting subject so an earlier responder's answer is never overwritten by a later one
+        # into a misleading last-response.
+        # An unattributed response keys on its source revision so two of them still cannot merge
+        # into one.
         response = incoming.pop("response", None)
         extra_guests = incoming.pop("extra_guest_count", None)
         for k, v in incoming.items():
@@ -1539,27 +1424,20 @@ def _apply_metadata(
     return state
 
 
-# ── Model-facing source-event view ────────────────────────────────────────
-# ONE read model shared by the transcript's typed source events, the agenda
-# row an `observation` stimulus renders, and the detail tools: what happened
-# (kind + operation), when — and WHICH clock, who when the source genuinely
-# names them, the object's model-safe handle, a bounded summary, and the
-# head's current state for detail reads. No speaker, no fabricated
-# utterance: an observation is something the source DID to an object, never
-# a line somebody said.
+# ── Model-facing source-event view ──────────────────────────────────────── ONE read model
+# shared by the transcript's typed source events, the agenda row an `observation` stimulus
+# renders, and the detail tools: what happened (kind + operation), when — and WHICH clock, who
+# when the source genuinely names them, the object's model-safe handle, a bounded summary, and
+# the head's current state for detail reads.
+# No speaker, no fabricated utterance: an observation is something the source DID to an object,
+# never a line somebody said.
 
 
 @dataclass(frozen=True, slots=True)
 class SourceEvent:
     """One platform source event as a model or a tool result reads it.
-
-    `actor` is a NAME the caller already resolved (roster/persons), or None —
-    a source that names no actor shows none, and `actor_status`/`anonymous`
-    says why. `at_ms` pairs with `time_quality` so "unknown" never reads as
-    a source time; `received_ms` is the bridge's own clock, stated as such.
-    `handle` is `object_handle`'s — the only form of `object_ref` a model
-    ever sees or hands back.
-    """
+    `at_ms` pairs with `time_quality` so "unknown" never reads as a source time; `received_ms` is
+    the bridge's own clock, stated as such."""
 
     ref: str                        # "platform_observation:<row id>"
     kind: str                       # object kind
@@ -1601,15 +1479,8 @@ _TARGET_TEXT_MAX = 240
 @dataclass(frozen=True, slots=True)
 class TargetContext:
     """The recorded message a source event affected, resolved and bounded.
-
-    `author` is the roster/profile name the caller already resolved — never a
-    raw id, and never the event's own actor (a reactor is not the target's
-    author). `at_ms` is the row's own time. `text` is the CURRENT words — the
-    newest edit folded in — or None when they may not be shown (a deleted
-    row). `edited_ms`/`was` say the row was edited and what it first said;
-    `deleted` says its words were taken back. Every field is a Record fact:
-    an unresolved target is simply absent, never reconstructed.
-    """
+    `author` is the roster/profile name the caller already resolved — never a raw id, and never the
+    event's own actor (a reactor is not the target's author)."""
 
     author: str
     at_ms: int
@@ -1637,10 +1508,9 @@ def _short_digest(text: str) -> str:
 
 
 def _grain_label(covered: Any) -> str:
-    """A coverage grain as a model-safe token: `guild` passes through, a
-    scoped grain (`guild:123…`, `channel abc`) keeps its NAME and digests
-    whatever identified it — a guild or channel id is a platform identifier
-    (R-18), never model-facing."""
+    """A coverage grain as a model-safe token: `guild` passes through, a scoped grain (`guild:123…`,
+    `channel abc`) keeps its NAME and digests whatever identified it — a guild or channel id is a
+    platform identifier (R-18), never model-facing."""
     text = str(covered or "")[:80]
     name, sep, ident = text.partition(":")
     if sep and ident:
@@ -1652,10 +1522,9 @@ def _grain_label(covered: Any) -> str:
 
 
 def coverage_label(coverage: Coverage | dict[str, Any] | None) -> str:
-    """A coverage header/dict as one compact label, or "" for the default
-    full-event coverage. The covered grain is always named first when it
-    is not the plain event (`guild`, `pin_set`): a guild-scoped read must
-    not read as the room's membership."""
+    """A coverage header/dict as one compact label, or "" for the default full-event coverage.
+    The covered grain is always named first when it is not the plain event (`guild`, `pin_set`): a
+    guild-scoped read must not read as the room's membership."""
     if coverage is None:
         return ""
     get = coverage.get if isinstance(coverage, dict) else (
@@ -1683,14 +1552,11 @@ def coverage_label(coverage: Coverage | dict[str, Any] | None) -> str:
 def object_handle(
     kind: str, object_ref: str, *, account_key: str = "", thread: str = "",
 ) -> str:
-    """The model-safe name of an object: `<kind>:<12 hex of its ref>`.
-    Deterministic, so a handle a tool handed out resolves on the next read
-    of the same scope — and an opaque digest, so a platform's own object id
-    never reaches a prompt or a tool result (R-18).
-
-    The object's scope (`account_key`, `thread`) joins the digest: a
-    room-wide read that spans accounts or threads must never merge two
-    scopes' same-named objects under one handle."""
+    """
+    The model-safe name of an object: `<kind>:<12 hex of its ref>`. Deterministic, so a handle a
+    tool handed out resolves on the next read of the same scope — and an opaque digest, so a
+    platform's own object id never reaches a prompt or a tool result (R-18).
+"""
     import hashlib
     digest = hashlib.sha256(
         f"{account_key}|{thread}|{kind}:{object_ref}".encode()
@@ -1706,9 +1572,8 @@ def handle_of(head: ObservationHead) -> str:
 
 def parse_handle(handle: str) -> tuple[str, str]:
     """`(kind, digest)` of a handle, or `("", "")` when it is not one.
-
-    A handle is `<kind>:<digest>`; the kind prefix is what lets a bare
-    `object` argument name its own kind rather than guessing one."""
+    A handle is `<kind>:<digest>`; the kind prefix is what lets a bare `object` argument name its
+    own kind rather than guessing one."""
     kind, sep, digest = str(handle or "").partition(":")
     if not sep or not kind or not digest:
         return "", ""
@@ -1725,11 +1590,8 @@ def _clip(text: str, limit: int = _SUMMARY_MAX) -> str:
 
 def revision_label(position: int | None, scope: str) -> str:
     """One source revision as the model reads it — `<scope digest>:<pos>`.
-
-    `revision_scope` is a source-side identifier (a Discord session id, a
-    poll's revision token): ordering evidence, never a value the model
-    reads raw (R-18). The scope keeps a stable opaque digest — two events
-    in one scope share one label prefix, positions still order them."""
+    `revision_scope` is a source-side identifier (a Discord session id, a poll's revision token):
+    ordering evidence, never a value the model reads raw (R-18)."""
     if position is None or not scope:
         return ""
     return f"{_short_digest(str(scope))}:{position}"
@@ -1745,10 +1607,10 @@ def _option_handle(
 
 
 def _field_value(value: Any) -> str:
-    """One room field's rendered value: scalars only, bounded. A dict,
-    list or tuple (a permission set, a participant map) is a structured
-    value that can carry member ids — it reports `changed`, never its
-    contents, so no platform identifier reaches a summary."""
+    """One room field's rendered value: scalars only, bounded.
+    A dict, list or tuple (a permission set, a participant map) is a structured value that can carry
+    member ids — it reports `changed`, never its contents, so no platform identifier reaches a
+    summary."""
     if isinstance(value, bool):
         return "on" if value else "off"
     if isinstance(value, (int, float)):
@@ -1789,15 +1651,13 @@ def _who(ref: str, name_of: Any) -> str:
     return name or "a member"
 
 
-# ── The artifact metadata projection ─────────────────────────────────────
-# Stored `ArtifactPayload.metadata` is a Record of what the source's own
-# fields said; the projection below is the ONE bounded, source-safe view of
-# it every surface renders (`observation_summary`, `head_summary`,
-# `head_detail`). It is a WHITELIST of user-authored content — names,
-# descriptions, times, counts and contact fields a person shared — so a
-# platform identifier, coordinate or join credential stored under an
-# unrecognized key can never reach a prompt. Anything outside the declared
-# fields is counted, never dumped.
+# ── The artifact metadata projection ───────────────────────────────────── Stored
+# `ArtifactPayload.metadata` is a Record of what the source's own fields said; the projection
+# below is the ONE bounded, source-safe view of it every surface renders (`observation_summary`,
+# `head_summary`, `head_detail`).
+# It is a WHITELIST of user-authored content — names, descriptions, times, counts and contact
+# fields a person shared — so a platform identifier, coordinate or join credential stored under
+# an unrecognized key can never reach a prompt.
 
 
 #: Metadata keys whose scalar value is user-authored content — rendered
@@ -1872,12 +1732,12 @@ def _contact_summary(c: Any) -> str:
 def _artifact_fields(
     md: dict[str, Any], *, name_of: Any = None,
 ) -> dict[str, Any]:
-    """The ONE normalized view of an artifact's declared metadata —
-    the whitelist both `artifact_field_summary` and `_artifact_meta_detail`
-    render, values already bounded so no surface re-truncates. Per-responder
-    responses keep WHO said what: `responders` maps each roster-named
-    responder to their recorded response; `responders_unnamed` counts the
-    rest, so a response is never collapsed into a bare tally."""
+    """The ONE normalized view of an artifact's declared metadata — the whitelist both
+    `artifact_field_summary` and `_artifact_meta_detail` render, values already bounded so no
+    surface re-truncates.
+    Per-responder responses keep WHO said what: `responders` maps each roster-named responder to
+    their recorded response; `responders_unnamed` counts the rest, so a response is never collapsed
+    into a bare tally."""
     out: dict[str, Any] = {}
     for key in _ARTIFACT_TEXT_FIELDS:
         v = md.get(key)
@@ -1951,10 +1811,11 @@ def _artifact_fields(
 def artifact_field_summary(
     artifact_kind: str, metadata: dict[str, Any], *, name_of: Any = None,
 ) -> str:
-    """The declared content fields of one artifact's stored metadata, as
-    one bounded `;`-joined summary — `""` when nothing declared is stored.
-    Internal identifiers, coordinates and credentials are never in the
-    declared set, so they cannot be rendered here."""
+    """
+    The declared content fields of one artifact's stored metadata, as one bounded `;`-joined
+    summary — `""` when nothing declared is stored. Internal identifiers, coordinates and
+    credentials are never in the declared set, so they cannot be rendered here.
+"""
     md = metadata if isinstance(metadata, dict) else {}
     f = _artifact_fields(md, name_of=name_of)
     parts: list[str] = []
@@ -2003,10 +1864,11 @@ def artifact_field_summary(
 def _artifact_entry_label(
     artifact_kind: str, entry: dict[str, Any], *, name_of: Any = None,
 ) -> str:
-    """One stored artifact as a short label for `head_summary` — kind plus
-    the identifying declared fields (name, time, lifecycle status, who
-    answered, contact names) through the SAME normalized projection the
-    detail surface renders, never a parallel lossy pick."""
+    """
+    One stored artifact as a short label for `head_summary` — kind plus the identifying declared
+    fields (name, time, lifecycle status, who answered, contact names) through the SAME
+    normalized projection the detail surface renders, never a parallel lossy pick.
+"""
     md = entry.get("metadata") or {}
     f = _artifact_fields(md, name_of=name_of)
     bits = [str(entry.get("artifact_kind") or artifact_kind or "object")]
@@ -2046,10 +1908,10 @@ def _artifact_entry_label(
 def _artifact_meta_detail(
     entry: dict[str, Any], *, name_of: Any = None,
 ) -> dict[str, Any]:
-    """One artifact's stored metadata as bounded structured detail —
-    the SAME normalized projection `artifact_field_summary` renders.
-    Whatever the whitelist did not project is reported as a COUNT, so a
-    stored key is never silently absent and never dumped raw."""
+    """One artifact's stored metadata as bounded structured detail — the SAME normalized projection
+    `artifact_field_summary` renders.
+    Whatever the whitelist did not project is reported as a COUNT, so a stored key is never silently
+    absent and never dumped raw."""
     md = entry.get("metadata") or {}
     out = _artifact_fields(md, name_of=name_of)
     stored = len(md)
@@ -2065,14 +1927,12 @@ def _artifact_meta_detail(
 def observation_summary(
     obs: Observation, *, name_of: Any = None, option_label: Any = None,
 ) -> str:
-    """The change one observation reports, as one bounded fact line — pure
-    (a summary of the payload, never a conclusion about it).
-
-    `name_of` resolves a person ref to a display name; `option_label`
-    resolves a poll option ref to its label. Neither is guessed: an
-    unresolved person is `a member`/`a voter`, an unresolved option an
-    opaque `option` handle — a raw voter, subject or option ref never
-    reaches a prompt or a tool result."""
+    """
+    The change one observation reports, as one bounded fact line — pure (a summary of the
+    payload, never a conclusion about it). Neither is guessed: an unresolved person is `a
+    member`/`a voter`, an unresolved option an opaque `option` handle — a raw voter, subject or
+    option ref never reaches a prompt or a tool result.
+"""
     p = obs.payload
     op = obs.operation
     def option_ref(ref: str) -> str:
@@ -2122,9 +1982,9 @@ def observation_summary(
     if isinstance(p, ArtifactPayload):
         md = p.metadata if isinstance(p.metadata, dict) else {}
         if "response" in md:
-            # A per-responder RSVP delta IS the observation — actor, their
-            # answer (and extra guests), a withdrawal, or a response the
-            # source marked unreadable. Never a bare "artifact revise".
+            # A per-responder RSVP delta IS the observation — actor, their answer (and extra
+            # guests), a withdrawal, or a response the source marked unreadable.
+            # Never a bare "artifact revise".
             who = _who(obs.actor_id or "", name_of) or "a member"
             response = md.get("response")
             gaps = obs.coverage.gaps if obs.coverage else ()
@@ -2174,10 +2034,9 @@ _MEMBER_DEPARTED_STATES = frozenset(
 
 
 def _member_standing(members: dict[str, Any]) -> dict[str, list[str]]:
-    """Split the folded member collection by CURRENT standing. Only a
-    native active state counts as a member; pending and terminal states
-    report under their own labels, and an unrecognized state is
-    `unknown` — counted as neither present nor departed."""
+    """Split the folded member collection by CURRENT standing.
+    Only a native active state counts as a member; pending and terminal states report under their
+    own labels, and an unrecognized state is `unknown` — counted as neither present nor departed."""
     standing: dict[str, list[str]] = {
         "member": [], "pending": [], "departed": [], "unknown": []}
     for subject, entry in members.items():
@@ -2194,11 +2053,12 @@ def _member_standing(members: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def head_summary(head: ObservationHead, *, name_of: Any = None) -> str:
-    """The object's folded CURRENT state as one bounded fact line —
-    a poll's open/closed and recorded tallies, a room's named fields, a
-    member count, the pin count. Reads the head the same fold wrote;
-    `coverage`/`ordering` ride beside it so a partial or gapped state is
-    never presented as settled truth."""
+    """
+    The object's folded CURRENT state as one bounded fact line — a poll's open/closed and
+    recorded tallies, a room's named fields, a member count, the pin count. Reads the head the
+    same fold wrote; `coverage`/`ordering` ride beside it so a partial or gapped state is never
+    presented as settled truth.
+"""
     s = head.state
     def opt(ref: str) -> str:
         return ((s.get("options") or {}).get(ref, {}).get("label")
@@ -2272,10 +2132,11 @@ def _poll_ballots(state: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def _poll_subset_tally(ballots: dict[str, list[str]]) -> dict[str, int]:
-    """The RECORDED-SUBSET option tally: one count per option per recorded
-    voter — a multi-select voter counts toward each option it selected.
-    This is the recorded subset only: never a source aggregate, never a
-    sum of an aggregate and named voters."""
+    """
+    The RECORDED-SUBSET option tally: one count per option per recorded voter — a multi-select
+    voter counts toward each option it selected. This is the recorded subset only: never a
+    source aggregate, never a sum of an aggregate and named voters.
+"""
     tally: dict[str, int] = {}
     for selected in ballots.values():
         for ref in selected:
@@ -2284,11 +2145,12 @@ def _poll_subset_tally(ballots: dict[str, list[str]]) -> dict[str, int]:
 
 
 def _merged_counts(state: dict[str, Any]) -> dict[str, int]:
-    """A reaction head's per-emoji totals: attributed `standing` actors plus
-    unattributed `counts` — the same accounting `merged_reaction_counts`
-    gives the annotation, so both renders report ONE number. Under
-    withheld coverage the union state carries empty standing/counts, so
-    this renders nothing."""
+    """
+    A reaction head's per-emoji totals: attributed `standing` actors plus unattributed `counts`
+    — the same accounting `merged_reaction_counts` gives the annotation, so both renders report
+    ONE number. Under withheld coverage the union state carries empty standing/counts, so this
+    renders nothing.
+"""
     merged = {e: len(a) for e, a in (state.get("standing") or {}).items()}
     for emoji, n in (state.get("counts") or {}).items():
         merged[emoji] = merged.get(emoji, 0) + int(n)
@@ -2296,15 +2158,11 @@ def _merged_counts(state: dict[str, Any]) -> dict[str, int]:
 
 
 def head_detail(head: ObservationHead, *, name_of: Any = None) -> dict[str, Any]:
-    """The object's folded state as a tool result's structured fields —
-    the readable detail `head_summary`'s one line cannot carry: a poll's
-    question and option labels, its lifecycle state and its recorded
-    tally; a room's named fields; the member, pin and artifact counts.
-
-    Person refs resolve through `name_of` the same way
-    `observation_summary`'s do — a roster name or nothing, never a raw
-    platform id. `coverage`/`ordering`/`observed_ms` ride beside it so a
-    partial or gapped head never reads as settled truth."""
+    """The object's folded state as a tool result's structured fields — the readable detail
+    `head_summary`'s one line cannot carry: a poll's question and option labels, its lifecycle state
+    and its recorded tally; a room's named fields; the member, pin and artifact counts.
+    Person refs resolve through `name_of` the same way `observation_summary`'s do — a roster name or
+    nothing, never a raw platform id."""
     s = head.state
     out: dict[str, Any] = {
         "kind": head.kind,
@@ -2339,9 +2197,9 @@ def head_detail(head: ObservationHead, *, name_of: Any = None) -> dict[str, Any]
             out["question"] = _clip(s["question"], 240)
         options = s.get("options") or {}
         if options:
-            # Option refs stay scoped opaque handles; labels are the
-            # model-facing name. The list itself is bounded — a tall
-            # option list cannot bypass the result's own budget.
+            # Option refs stay scoped opaque handles; labels are the model-facing name.
+            # The list itself is bounded — a tall option list cannot bypass the result's own
+            # budget.
             out["options"] = [
                 {"option": _option_handle(
                     ref, account_key=head.account_key, thread=head.thread),
@@ -2367,9 +2225,8 @@ def head_detail(head: ObservationHead, *, name_of: Any = None) -> dict[str, Any]
         ballots = _poll_ballots(s)
         if ballots:
             subset = _poll_subset_tally(ballots)
-            # The recorded subset: named-voter selections as their own
-            # labelled tally — never the upstream total and never summed
-            # with a source aggregate.
+            # The recorded subset: named-voter selections as their own labelled tally — never
+            # the upstream total and never summed with a source aggregate.
             out["recorded_tally"] = [
                 {"option": _option_handle(
                     ref, account_key=head.account_key, thread=head.thread),

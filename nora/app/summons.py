@@ -1,58 +1,7 @@
 """The public Instagram summons occasion.
-
-Somebody in `identity.toml` tags her (`@noraexample`) in a comment under an
-Instagram post; she reads the post (what each of its items SHOWS is read for
-her before the turn, `_read_items`) and the thread around the summons, and
-answers in the comments, once, or says nothing.
-
-**How a summons arrives.** Instagram tells her about
-the tag as a DM card from the commenter, and the bridge emits a `summons`
-event for it on its SSE stream (`nora.platform.instagram.summons` parses it
-into a `SummonsCard`; `nora.app.summons_consumer` hands it here). The card
-names the post but not the comment, so the occasion reads the post's comments
-and answers under the one the card's SENDER wrote that tags her
-(`summons_comment`: author igid AND word-bounded `@handle`, newest first). The
-ledger row is claimed on the card's message id before anything is read; the
-comment id is bound to it once found, and stays unique across rows. It reuses the model loop, the
-tool surface and the guards of every other occasion, and it constructs NO
-ROOM and writes NO MEMORY: no audit row, no roster, no notes, no
-transcript. What it holds is the bridge, the ledger, the person index (for the
-summoner gate and nothing else), the doctrine, the tool registry under
-`PUBLIC_GRANT`, and a runner.
-
-**A third sending path, and why it is not a third `adapter.send`.** DEC-212
-amends R-1b: `tests/architecture/test_only_two_paths_can_send.py` names this
-module as the third caller of `deliver.build`. It builds a STAGING deliverer
-(`send_permitted=False`): `send_reply` runs every guard the tag path runs —
-R-4's empty reply, R-6's doctrine leak, R-18's identifier egress, the markdown
-render — and the text that passes them is HELD, never handed to an adapter and
-never audited into a room. The flush below then publishes `held_texts[0]`, and
-only that, through the bridge's guarded comment write. Its store and adapter
-are `_NoRoom`: anything reaching them is a wiring bug and raises.
-
-**Silence is expressible.** The runner is the `AFTER_SPEAKING` shape
-participation uses (`composition`), so the model may end without calling
-anything. `final_text` is DISCARDED: prose she wrote without `send_reply`, a
-`max_tokens` partial and the budget-exhaustion draft all end as `silent`,
-never as a post.
-
-**One follow-up when she wrote an answer and did not send it** (a turn can
-end `end_turn` with a complete answer as final text and no `send_reply`, which
-is recorded `silent`). A turn that ends on its own with nothing
-held and non-empty prose is continued ONCE, in the same conversation
-(`LiveAgentRunner.invoke`'s `follow_up`: same agent, tools, guard and
-budgets, what is left of the loop's caps, the same timeout and trace), by
-`UNSENT_REPLY_FOLLOW_UP`. Only a `send_reply` she then makes is held; the
-prose itself is never posted, and a follow-up that ends without one is
-`silent` as before; one the invocation's timeout or an error cut short is
-`silent` with `bridge_code` `follow_up_timed_out` / `follow_up_failed`.
-Every follow-up is counted in `nora_summons_follow_ups_total` and logged at
-INFO with the ledger uuid; the row records only a follow-up that died.
-
-**Telemetry carries the ledger uuid and nothing else that identifies**: never
-the comment id, an igid, a username, a shortcode or any text, in a span
-attribute or a log line.
-"""
+Somebody in `identity.toml` tags her (`@noraexample`) in a comment under an Instagram post; she
+reads the post (what each of its items SHOWS is read for her before the turn, `_read_items`) and the
+thread around the summons, and answers in the comments, once, or says nothing."""
 
 from __future__ import annotations
 
@@ -200,12 +149,12 @@ _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.])[@\uff20][A-Za-z0-9._]+")
 
 
 def without_address(text: str, summoner: str | None) -> str:
-    """`text` without an opening `@<summoner>`: the reply is threaded under
-    the summoner's comment, so that is its address already, and she may write
-    it as one, which the mention check would refuse
-    whole. Only the summoner's own handle, only at the start: any other
-    `@handle`, anywhere, still reaches the mention check (a stripped
-    `@victim you are a fraud` would post the insult at the summoner)."""
+    """`text` without an opening `@<summoner>`: the reply is threaded under the summoner's comment,
+    so that
+    is its address already, and she may write it as one, which the mention check would refuse whole.
+    Only the summoner's own handle, only at the start: any other `@handle`, anywhere, still reaches
+    the mention check (a stripped `@victim you are a fraud` would post the insult at the
+    summoner)."""
     if not summoner:
         return text
     address = rf"^\s*[@\uff20]{re.escape(summoner)}(?:[\s,:\uff0c\uff1a]+|$)"
@@ -266,10 +215,9 @@ _UNREADABLE: frozenset[str] = frozenset({"failed", "timed_out", "not_started"})
 
 
 def _item_reading(reading: Reading | None) -> ItemReading:
-    """The `instagram_read` reading of one item → the summons' own. Every
-    look that did not come back seen or withheld is `unreadable`; a video
-    not opened by design keeps its reason. `None` (never looked at) is
-    `unreadable` too: an item she is shown is one she was meant to see."""
+    """The `instagram_read` reading of one item → the summons' own.
+    Every look that did not come back seen or withheld is `unreadable`; a video not opened by design
+    keeps its reason."""
     if reading is None or reading.state in _UNREADABLE:
         return ItemReading("unreadable")
     if reading.state == "seen":
@@ -352,9 +300,8 @@ class SummonsOccasion:
             await self._summoners.person_for_igid(igid=card.sender_igid)
             if card.sender_igid else None
         )
-        # Claimed on the CARD's message id, before anything else: of any
-        # number of deliveries of one card (an SSE reconnect, two processes
-        # during a recreate), exactly one is worked.
+        # Claimed on the CARD's message id, before anything else: of any number of deliveries of
+        # one card (an SSE reconnect, two processes during a recreate), exactly one is worked.
         summons_id = await self._ledger.claim(
             message_id=card.message_id, media_id=card.media_id,
             shortcode=card.shortcode,
@@ -379,10 +326,9 @@ class SummonsOccasion:
             # backlog behind a checkpoint) is filed, never answered late.
             await self._ledger.finish(summons_id, "stale", now=now, person_id=person_id)
             return SummonsOutcome("stale")
-        # From here the run reaches the bridge and, usually, the model: ONE
-        # root, and it is a generation root even when a read fails first,
-        # because a summons that could not read its post must still leave a
-        # trace saying so.
+        # From here the run reaches the bridge and, usually, the model: ONE root, and it is a
+        # generation root even when a read fails first, because a summons that could not read
+        # its post must still leave a trace saying so.
         with span(
             "summons",
             **{TRACE_KIND: "generation", "nora.occasion": "summons",
@@ -408,9 +354,7 @@ class SummonsOccasion:
                 bridge_code=code, trace_id=trace_id,
             )
             return SummonsOutcome("unreadable", bridge_code=code, reached_bridge=True)
-        # The card carries no comment id. The comment is the one the card's
-        # SENDER wrote that tags her: author igid AND @handle; the one whose
-        # text equals the card's first, else the newest.
+        # The card carries no comment id.
         # A comment by anybody else is never the one she answers under.
         found = summons_comment(
             comments.value, igid=card.sender_igid, handle=self._handle, text=card.text,
@@ -460,9 +404,9 @@ class SummonsOccasion:
                 "nora_summons_follow_ups_total", outcome=after, mode=self._mode,
             )
         if not held:
-            # The row's state stays `silent` (its CHECK constraint names no
-            # other end for a turn that held nothing); a follow-up that died
-            # says so in `bridge_code`, `follow_up_timed_out` / `_failed`.
+            # The row's state stays `silent` (its CHECK constraint names no other end for a turn
+            # that held nothing); a follow-up that died says so in `bridge_code`,
+            # `follow_up_timed_out` / `_failed`.
             code = f"follow_up_{broke}" if broke else None
             await self._ledger.finish(
                 summons_id, "silent", now=now, person_id=person_id, trace_id=trace_id,
@@ -478,11 +422,11 @@ class SummonsOccasion:
     async def _turn(
         self, summons_id: UUID, *, context: SummonsContext, now: datetime,
     ) -> tuple[tuple[str, ...], str | None]:
-        """Read the post's items, then one model turn against a staging
-        deliverer → `(what it HELD, how its follow-up ended)`: None for no
-        follow-up, else `ended`, `timed_out` or `failed`. Nothing it
-        does reaches a room, and its `final_text` is discarded: it only
-        decides whether the turn gets its one `UNSENT_REPLY_FOLLOW_UP`."""
+        """Read the post's items, then one model turn against a staging deliverer → `(what it HELD,
+        how its
+        follow-up ended)`: None for no follow-up, else `ended`, `timed_out` or `failed`.
+        Nothing it does reaches a room, and its `final_text` is discarded: it only decides whether
+        the turn gets its one `UNSENT_REPLY_FOLLOW_UP`."""
         question = context.question
         doctrine = self._doctrine_store.get(applies_to=SUMMONS)
         conversation_id = f"summons:{summons_id}"
@@ -492,12 +436,11 @@ class SummonsOccasion:
             target=target, doctrine=doctrine, canary=self._canary,
             tag_id=str(summons_id), nora_sender_id="",
             conversation_id=conversation_id,
-            # ONE reply, and `send_reply` alone ends the turn: `send_gif` is
-            # not granted, and leaving it terminal with a budget would let the
-            # guard wait on a verb she cannot call.
+            # ONE reply, and `send_reply` alone ends the turn: `send_gif` is not granted, and
+            # leaving it terminal with a budget would let the guard wait on a verb she cannot
+            # call.
             budgets={
                 **self._registry.budgets(), "send_reply": 1,
-                # Each claim its own check (`SUMMONS_WEB_SEARCHES`).
                 "web_search": SUMMONS_WEB_SEARCHES,
             },
             terminal=frozenset({"send_reply"}),
@@ -522,11 +465,10 @@ class SummonsOccasion:
             "fire_turn": True, "links": handle.links,
         }
         surface = self._registry.surface(**turn_tools, grant=PUBLIC_GRANT)
-        # What the post SHOWS is read before she is, by a `media_fetch` the
-        # registry builds from the SAME arguments as the tools she is handed:
-        # a second build, so a second closure, with the same no-room
-        # collaborators and the same configuration as hers. Her own calls
-        # are not this one's (hers are `caller="model"`).
+        # What the post SHOWS is read before she is, by a `media_fetch` the registry builds from
+        # the SAME arguments as the tools she is handed: a second build, so a second closure,
+        # with the same no-room collaborators and the same configuration as hers.
+        # Her own calls are not this one's (hers are `caller="model"`).
         context = await self._read_items(
             summons_id, context, self._registry.specs(**turn_tools),
         )
@@ -543,10 +485,10 @@ class SummonsOccasion:
         followed_up = False
 
         def follow_up(final_text: str) -> str | None:
-            # ONCE, and only for prose with nothing held. A turn that CALLED
-            # `send_reply` is never continued, whatever the guards made of
-            # the call: its budget (1) is spent, and the text the guard ends
-            # such a turn with is its own, not her prose.
+            # ONCE, and only for prose with nothing held.
+            # A turn that CALLED `send_reply` is never continued, whatever the guards made of
+            # the call: its budget (1) is spent, and the text the guard ends such a turn with is
+            # its own, not her prose.
             nonlocal followed_up
             if (
                 followed_up or handle.deliverer.held_texts
@@ -566,9 +508,9 @@ class SummonsOccasion:
             metrics=self._metrics, audience=SUMMONS,
             follow_up=follow_up,
         )
-        # How the follow-up ended, when there was one: the invocation's own
-        # failure outcome (`invoke.run`'s blank trace) if it died after the
-        # follow-up began, so a timeout there is never read as her silence.
+        # How the follow-up ended, when there was one: the invocation's own failure outcome
+        # (`invoke.run`'s blank trace) if it died after the follow-up began, so a timeout there
+        # is never read as her silence.
         follow_up_end = (
             None if not followed_up
             else _FOLLOW_UP_FAILURES.get(trace.outcome, "ended")
@@ -580,30 +522,12 @@ class SummonsOccasion:
     async def _read_items(
         self, summons_id: UUID, context: SummonsContext, specs: Iterable[ToolSpec],
     ) -> SummonsContext:
-        """`context` with a reading on every item it shows (at most
-        `MAX_ITEMS_SHOWN`; the rest are already counted in `elided_items`).
-
-        The `instagram_read` mechanism, not a second one:
-        `readings.read_view` over a `PostView` of the items, each
-        look `media_fetch(url=...)` itself through `tools.media_look`. So the
-        url egress screen, the download ceilings, the image vision call, the
-        chunked video read, the identifier screen on what comes back, and the
-        per-video length and count caps are the ones every other reading
-        has. The caption is not in the view: nothing a stranger wrote can
-        reach a vision prompt.
-
-        **The pre-read stores nothing** (`persist=False`, the story frame's
-        switch). A url read writes no blob and no `media_objects` row in any
-        case (its bytes are never kept, `media_fetch`'s url path); with
-        `persist` off these looks write neither content cache either. That
-        is a claim about THIS read only: a `media_fetch` she makes herself in
-        the turn is an ordinary `caller="model"` read and caches as every one
-        does, which is why the render never points her at it.
-
-        Never raises for a reading's sake: a look that fails, times out or
-        never started is `unreadable`, and her context says it could not be
-        read. `context.now` moves to when the read ended (`with_readings`),
-        so every age she is shown is measured after it."""
+        """`context` with a reading on every item it shows (at most `MAX_ITEMS_SHOWN`; the rest are
+        already
+        counted in `elided_items`).
+        A url read writes no blob and no `media_objects` row in any case (its bytes are never kept,
+        `media_fetch`'s url path); with `persist` off these looks write neither content cache
+        either."""
         if not context.items:
             return context
         fetch = next((spec.call for spec in specs if spec.name == "media_fetch"), None)
@@ -652,10 +576,10 @@ class SummonsOccasion:
     # ---- the flush: the ONE place a comment is written ----------------------
 
     def _disclosure(self, body: str) -> str | None:
-        """The kind of disclosure the public body carries, or None: the doctrine
-        or the canary (`LeakGuard`, R-6), or somebody's identifier or a
-        coordinate (`scan_reply`, R-18). Built per call, from the doctrine the
-        summons reads, so a flush sees what its turn saw."""
+        """The kind of disclosure the public body carries, or None: the doctrine or the canary
+        (`LeakGuard`,
+        R-6), or somebody's identifier or a coordinate (`scan_reply`, R-18).
+        Built per call, from the doctrine the summons reads, so a flush sees what its turn saw."""
         doctrine = self._doctrine_store.get(applies_to=SUMMONS)
         return LeakGuard(doctrine, self._canary).check(body) or scan_reply(
             body, content_checks=self._content_checks
@@ -666,22 +590,18 @@ class SummonsOccasion:
         person_id: str | None, trace_id: str | None, now: datetime,
         prior_code: str | None = None, summoner: str | None = None,
     ) -> SummonsOutcome:
-        """Publish `text` (the FIRST held reply, and only it) once, or stage
-        it. Dry run stores it and posts nothing. Live stores it `staged`, then
-        TAKES the row (`staged` -> `flushing`, atomically) before the POST, so
-        of two flushes of one row exactly one writes, and a process that dies
-        mid-write leaves `flushing`, which the sweep makes `ambiguous` and
-        nothing ever posts again."""
-        # The model is never SHOWN an em dash (nora.agent.punctuation), yet
-        # some replies still carry one. Room replies let that
-        # residue through; a public comment does not. Punctuation only: the
-        # same undash the request path uses, no word changes.
+        """Publish `text` (the FIRST held reply, and only it) once, or stage it.
+        Live stores it `staged`, then TAKES the row (`staged` -> `flushing`, atomically) before the
+        POST, so of two flushes of one row exactly one writes, and a process that dies mid-write
+        leaves `flushing`, which the sweep makes `ambiguous` and nothing ever posts again."""
+        # The model is never SHOWN an em dash (nora.agent.punctuation), yet some replies still
+        # carry one.
+        # Room replies let that residue through; a public comment does not.
         body = without_address(undash(text), summoner).strip()
-        # Every check runs on this FINAL body, after each transform above. The
-        # guards before the hold measured the text as she wrote it, and a
-        # transform can make a clean text a disclosure: the em dash between two
-        # decimals becomes the comma of a coordinate pair. A disclosure is never
-        # kept in the ledger, even refused.
+        # Every check runs on this FINAL body, after each transform above.
+        # The guards before the hold measured the text as she wrote it, and a transform can make
+        # a clean text a disclosure: the em dash between two decimals becomes the comma of a
+        # coordinate pair.
         disclosure = self._disclosure(body)
         refusal = (
             "empty" if not body
@@ -690,9 +610,9 @@ class SummonsOccasion:
             else disclosure
         )
         if refusal is not None:
-            # A prior 503 may have been claimed and posted (`_RETRY_503`), so a
-            # refusal now does not prove it never posted: the outcome stays
-            # `ambiguous`, as `_write_state` keeps it after a 503 and a retry.
+            # A prior 503 may have been claimed and posted (`_RETRY_503`), so a refusal now does
+            # not prove it never posted: the outcome stays `ambiguous`, as `_write_state` keeps
+            # it after a 503 and a retry.
             state = "ambiguous" if prior_code in _RETRY_503 else "refused"
             code = prior_code if state == "ambiguous" else refusal
             if state == "ambiguous" and disclosure is not None:
@@ -743,20 +663,20 @@ class SummonsOccasion:
         )
 
     async def flush_staged(self, row: SummonsRow) -> SummonsOutcome:
-        """Retry the flush of a LIVE row left `staged` (the bridge said
-        `too_soon` or answered a 503 before claiming). No model call: the text
-        was already guarded and stored. Past `max_age` it is given up as
-        `failed` rather than posted late."""
+        """Retry the flush of a LIVE row left `staged` (the bridge said `too_soon` or answered a
+        503 before
+        claiming).
+        No model call: the text was already guarded and stored."""
         now = self._clock()
         expired = (
             row.mention_at is None or now - row.mention_at > self._max_age
             or not row.reply_text or not row.comment_id
         )
         if expired or self._mode != "live" or row.comment_id is None:
-            # Past its age, or the operator switched back to dry_run while a
-            # live reply waited: given up, never posted late or against the
-            # mode now in force. (A staged row always has its comment; one
-            # without is refused rather than posted under nothing.)
+            # Past its age, or the operator switched back to dry_run while a live reply waited:
+            # given up, never posted late or against the mode now in force.
+            # (A staged row always has its comment; one without is refused rather than posted
+            # under nothing.)
             code = "expired_staged" if expired else "mode_changed"
             await self._ledger.finish(row.id, "failed", now=now, bridge_code=code)
             outcome = SummonsOutcome("failed", bridge_code=code)
