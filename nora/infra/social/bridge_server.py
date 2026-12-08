@@ -1,37 +1,4 @@
-"""The host-side READ-ONLY bridge between Nora's container and OpenCLI
-(DEC-151).
-
-Nora runs in a Docker container with host networking; `opencli` exists only on
-the host (daemon on localhost:19825, driving an authenticated Chrome via the
-Browser Bridge extension). This process is the narrow seam between them: the
-X and LinkedIn tools (`x_read`, `x_search`, `linkedin_read`,
-`linkedin_search`) POST `{platform, what, target, limit}` to `/read`, and
-this bridge turns that into `opencli <site> <command> <target> -f json` — or
-refuses to.
-
-**This process is the security boundary, and the allowlist below is why.** The
-tool's own validation is layer one, but the tool runs in the container beside
-a model that can be prompt-injected by the very content it fetches — so the
-mapping from a request to an `opencli` argv is re-enforced HERE, host-side, and
-a write verb (`twitter post`/`like`/`follow`/`delete`, `instagram post`/`like`/
-`follow`/`comment`, …) is UNREACHABLE: the command string only ever comes from
-`READ_ONLY_ALLOWLIST`'s values, never from the request, and there is no
-free-form command passthrough anywhere in this module. A refused request
-spawns NO subprocess.
-
-**This process reads NO `nora.config`** — it is not a composition root. It is
-configured by environment variables alone (`OPENCLI_BIN`,
-`NORA_SOCIAL_BRIDGE_PORT`) so it can run as a plain systemd user service on the
-host, tracking whichever checkout the unit points at.
-
-Exit-code mapping follows sysexits, which OpenCLI uses: 0 is a read with a
-JSON body on stdout, 66 (EX_NOINPUT) is «nothing there» → `nothing_found`,
-69 (EX_UNAVAILABLE) / 77 (EX_NOPERM, not logged in) are «could not check» →
-`unavailable`, and anything else — including a timeout — is `unavailable`
-(R-27: an error is never a pass). stderr is logged, NEVER echoed into a
-response body: it can carry session detail, and the response is read by a
-model.
-"""
+"""The host-side READ-ONLY bridge between Nora's container and OpenCLI (DEC-151)."""
 
 from __future__ import annotations
 
@@ -149,12 +116,8 @@ Runner = Callable[[list[str], float], Awaitable[tuple[int | None, str, str]]]
 
 
 async def _spawn_opencli(argv: list[str], timeout_seconds: float) -> tuple[int | None, str, str]:
-    """Run `opencli` as an argv vector — NEVER a shell, never string
-    interpolation into a command line. Never raises: a missing binary or a
-    timeout is `(None, "", "")`, which the handler maps to `unavailable`.
-
-    OpenCLI's own browser-command timeout is 60s; the default 75s here leaves
-    it room to answer rather than being killed mid-read."""
+    """Run `opencli` as an argv vector — NEVER a shell, never string interpolation into a
+    command line."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -224,13 +187,7 @@ _VALIDATORS: MappingProxyType[tuple[str, str], Callable[[str], str | None]] = Ma
 
 
 def _validate_target(site: str, command: str, target: str) -> str | None:
-    """The argument to hand `opencli`, or None to refuse WITHOUT spawning. A
-    command with no validator is refused: nothing is validated by default.
-
-    **A target that starts with `-` is refused for every command.** It sits
-    in the argv as a bare word, so OpenCLI would read it as a FLAG: a company
-    link `/company/-f/` produced `linkedin company -f -f json`, and a search
-    for `--limit` collides with the bridge's own `--limit`."""
+    """The argument to hand `opencli`, or None to refuse WITHOUT spawning."""
     validator = _VALIDATORS.get((site, command))
     value = None if validator is None else validator(target)
     return None if value is None or value.startswith("-") else value
@@ -250,11 +207,7 @@ def _target_args(site: str, command: str, target_arg: str) -> list[str]:
 
 
 def _source_url(site: str, command: str, target_arg: str) -> str | None:
-    """Where the read came from, for provenance on the wrapped content.
-
-    `x.com/i/status/<id>` is X's own canonical id-only status URL. A command
-    this function does not name carries None, and the client falls back to
-    naming the platform as the provenance."""
+    """Where the read came from, for provenance on the wrapped content."""
     if site == "twitter":
         if command == "thread":
             return f"https://x.com/i/status/{target_arg}"
@@ -305,12 +258,7 @@ class SocialBridge:
         return web.json_response({"ok": True})
 
     async def read(self, request: web.Request) -> web.Response:
-        """`{platform, what, target, limit}` → one allowlisted OpenCLI read.
-
-        Every refusal is a 400 with an `unavailable` body and NO subprocess:
-        a request this rejects could only have been constructed around the
-        tool's own validation, which is exactly the case to fail closed on.
-        """
+        """`{platform, what, target, limit}` → one allowlisted OpenCLI read."""
         try:
             body: Any = await request.json()
         except json.JSONDecodeError:

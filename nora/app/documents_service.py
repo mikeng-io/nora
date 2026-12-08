@@ -1,39 +1,4 @@
-"""Publishing a document, and who may read one (ADR 0020).
-
-`DocumentService.publish` is the ONE path a model-written document takes into the
-store, and the order is the point, because each step decides what the next may trust:
-
-1. `check_document` judges the bytes (`nora.documents.check`). A refusal carries
-   findings; a failure of the checker itself is `unavailable`, never a pass.
-2. Every `Image` names a picture by a media code. The code is resolved WITHIN THIS
-   ROOM and to exactly one picture, then rewritten to that picture's full sha256:
-   the stored document holds content addresses, never the short code a model typed.
-3. The rewritten document is checked AGAIN, so what is stored is what was judged, and
-   its canonical form, hash and search text are the ones the checker computed.
-4. A new document or a new revision is written. A revision must be made in the room
-   the document was made in, so a room can never overwrite another room's document.
-
-MEDIA IN A ROOM. A code resolves against the pictures in view in that room, the way
-`media_fetch` resolves one: the room's own message rows (`messages.media_json`, which
-is where an inbound photo lives, and is the same-room rule for free: a photo sent to
-room A is not in room B's rows), and the media index rows born in this room
-(`provenance.platform` and `provenance.conversation_id`: a picture Nora generated, or
-one the computer registered). A code that matches nothing is refused; a code that
-matches more than one picture is refused and the model is told to use a longer one. It
-never picks. A row with no room on it (a sticker, a comprehension-born row) cannot be
-placed, so it never resolves: the rule fails closed.
-
-LIFECYCLE (`set_state`). A document made in this room can be archived, deleted or
-restored by Nora on behalf of a known person, through the same same-room rule a revision
-takes; the store appends a `document_state` row and never touches a revision. A revision
-of a document that is not `active` is refused (`document_not_active`), and `read` answers
-a deleted document like an unknown one, so only `set_state` reaches it, to restore it.
-
-`rooms_named` answers the other question, for the read side: which rooms name a
-person, from the CURRENT policy, so a removal revokes access. A `persons = "*"` room
-names nobody (the policy cannot say who is in it), so only a document's creator reads
-what was made there.
-"""
+"""Publishing a document, and who may read one (ADR 0020)."""
 
 from __future__ import annotations
 
@@ -106,9 +71,7 @@ class ReadResult:
 @dataclass(frozen=True, slots=True)
 class StateResult:
     """`ok` carries the state the document is now in and the one it was in (`changed` is
-    false when it was already there, and nothing was written). `refused` carries a
-    finding: `no_such_document` (unknown here, or another room's), `unknown_person`,
-    `bad_state`. `unavailable` means nothing is known to have changed."""
+    false when it was already there, and nothing was written)."""
 
     status: Literal["ok", "refused", "unavailable"]
     document_id: UUID | None = None
@@ -133,20 +96,15 @@ def rooms_named(policy: Policy, person_id: str) -> frozenset[RoomKey]:
 
 
 def room_names_audience(policy: Policy, platform: str, conversation_id: str) -> bool:
-    """Whether everyone the room `(platform, conversation_id)` names can read a document made in
-    it: true only for an explicit, non-empty `persons` list. A `"*"` room names nobody, so only a
-    document's creator reads what was made there (`may_read`), and an unlisted room names nobody.
-    The caller reads the document room-scoped, so it was made in this room, and `rooms_named`
-    gives each listed person that room's read. Fail closed: anything else is False."""
+    """Whether everyone the room `(platform, conversation_id)` names can read a document made
+    in it: true only for an explicit, non-empty `persons` list."""
     convo = policy.conversation(platform, conversation_id)
     return convo is not None and convo.persons is not None and bool(convo.persons)
 
 
 def room_label(policy: Policy, platform: str, conversation_id: str) -> str:
     """The operator's label of the room `(platform, conversation_id)` names, or "" when no
-    allowed room answers to it. The portal shows it beside a document, but only to someone
-    whose own rooms include it (`nora.web.documents`), so it never names a room to a person
-    who is not in it."""
+    allowed room answers to it."""
     for convo in policy.rooms():
         if convo.platform == platform and conversation_id in convo.ids:
             return convo.label
@@ -250,9 +208,7 @@ class DocumentService:
 
     # ------------------------------------------------------------ catalog, read
     def catalog(self) -> str:
-        """The catalog prompt the checker's schema was generated with: the components, the
-        limits and the rules for writing one, so a model that has not seen them learns them
-        from the tool."""
+        """Return the catalog prompt used to generate the checker schema."""
         return catalog_prompt()
 
     def _named(self, person_id: str | DocumentAuthority | None) -> frozenset[RoomKey]:
@@ -278,13 +234,8 @@ class DocumentService:
         person_id: str | DocumentAuthority | None,
     ) -> StoredDocument | None:
         """The document named by `document_id`, or by the 12-hex `handle` a link carries,
-        when it was made in THIS room (any id the room answers to), in ANY state, and `person_id`
-        may read it (`may_read`); else `None`.
-
-        The ONE resolution `read` and `set_state` share. A handle is matched among this
-        room's documents `person_id` may read, and one that matches none or more than one, like
-        another room's document, one the viewer may not read or an unknown id, is the same `None`:
-        it is never picked."""
+        when it was made in THIS room (any id the room answers to), in ANY state, and
+        `person_id` may read it (`may_read`); else `None`."""
         here = self._room_ids(platform, conversation_id) | {conversation_id}
         named = self._named(person_id)
         current: StoredDocument | None = None
@@ -340,9 +291,7 @@ class DocumentService:
         person_id: str | DocumentAuthority | None = None,
     ) -> ReadResult:
         """The current revision of a document made in THIS room that `person_id` may read,
-        named by its id or by the 12-hex handle its link carries. Another room's document, a
-        document of this room `person_id` may not read, an unknown id, a handle that fits none
-        or two of those, and a deleted document all answer exactly alike (`no_such_document`)."""
+        named by its id or by the 12-hex handle its link carries."""
         try:
             current = await self._in_room(
                 platform=platform, conversation_id=conversation_id,
@@ -373,14 +322,7 @@ class DocumentService:
         state: str,
         handle: str = "",
     ) -> StateResult:
-        """Archive, delete or restore a document made in THIS room, for `person_id`.
-
-        The document is named by its id, or by the 12-hex handle its link carries. The gate
-        is the one a revision takes: a known person, and a document made in this room (any
-        id the room answers to). A handle is resolved among THIS room's documents in any
-        state, and one that matches none or more than one, like another room's document,
-        answers exactly like an unknown id. A deleted document is found here, and only
-        here, so it can be restored."""
+        """Archive, delete or restore a document made in THIS room, for `person_id`."""
         if isinstance(person_id, DocumentAuthority) or not self._is_person(person_id):
             return StateResult(
                 "refused",
@@ -442,13 +384,7 @@ class DocumentService:
 
     async def _fresh_id(self, platform: str, conversation_id: str, person_id: str) -> UUID:
         """A new document id whose 12-hex handle no document its room can read already has,
-        in ANY state: an archived or deleted one counts, because a restore would bring it
-        back and two documents would then share the handle.
-
-        A link resolves its handle among what the viewer may read and refuses a handle that
-        matches two, so a clash would make both documents' links 404 for the whole room
-        forever. 48 bits make one astronomically unlikely, so this is a guard, not a loop of
-        retries: a few draws, then the last one (and a clash is still refused, never picked)."""
+        in ANY state: an archived or deleted one counts, because a restore would bring it…"""
         rooms = frozenset(
             (platform, cid)
             for cid in self._room_ids(platform, conversation_id) | {conversation_id}

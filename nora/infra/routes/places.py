@@ -1,46 +1,4 @@
-"""The place resolver, Google half — a POI NAME becomes coordinates, and NOTHING ELSE.
-
-`route` takes place NAMES (「Yoho Mall」, 「黃大仙祠」, 「打邊爐」) and must turn
-each into a coordinate before it can ask Google for a route
-(DEC-24: coordinates are Nora's working state and never appear in any schema).
-Open transit data (`nora.infra.transit.places`, DEC-41) covers bus STOPS; it
-does not cover arbitrary points of interest, so this half exists and it is
-Google Places Text Search (New).
-
-**THE SCOPE BOUNDARY LIVES HERE, and it is places only — never a person.**
-This is the in-repo half of the hard block: a route query contains
-two locations and they LEAVE THE HOST to Google, so 「陳生屋企」 must never be
-turned into a home address and sent. The mechanical guarantee has two layers,
-and this module is the lower one: it consults **no store that knows a human** —
-not `identity.toml`, not memory, not the roster, not `Persons`. It calls one
-Google endpoint about public places and reads back coordinates. It is
-structurally incapable of resolving a person to a location because it holds
-nothing that maps a person to one. The UPPER layer — refusing a query that
-NAMES a person before this module is ever reached — is R-28, enforced at the
-tool seam (`nora.agent.tools`), where the person roster and the identifier
-scanner both live. Neither layer is sufficient alone; together they hold the block.
-
-**Ambiguity is an answer, not a guess** — the same discipline as transit's
-`near=` (DEC-41). Text Search ranks by relevance, and for a specific name
-(「Yoho Mall」) the top result is the place. But 「打邊爐」 legitimately means
-hundreds of different hotpot restaurants across the territory, and silently
-picking the first is this feature's version of the wrong confident answer. So
-results are clustered by proximity to the top hit: everything within
-`SAME_PLACE_RADIUS_M` is one place (a mall has several entrances Google returns
-as separate points), and `MIN_AMBIGUOUS_OTHERS` or more results FURTHER than
-that with different names make the resolution `ambiguous`, with the distinct
-names returned as candidates for the model to ask about.
-
-**The dining fields are a cheap bonus, and they are TYPED.** Text Search can
-return `rating`, `priceLevel` and `currentOpeningHours.openNow` in the same
-call for a few extra field-mask entries, and those are numbers, an enum and a
-boolean — closer to `listGroups` than to a web page, so they are NOT wrapped
-`untrusted="true"`. Deliberately NOT requested: `reviews`,
-which are STRANGER-WRITTEN free text and would have to be wrapped, and which
-belong to the later composite dining tool rather than to `route` — keeping them
-out of the field mask keeps this both minimal and off the more expensive
-Atmosphere billing SKU.
-"""
+"""The place resolver, Google half — a POI NAME becomes coordinates, and NOTHING ELSE."""
 
 from __future__ import annotations
 
@@ -90,12 +48,7 @@ MAX_RESULTS = 5
 
 @dataclass(frozen=True)
 class Place:
-    """One resolved place. `lat`/`lng` are Nora's working state and never appear
-    in any model-facing schema (DEC-24); they exist to become a route waypoint.
-
-    The three dining fields are all optional because Text Search omits any it
-    has no value for — a bus terminus has no `rating` — and each is typed:
-    `rating` a float, `price_level` Google's enum string, `open_now` a bool."""
+    """One resolved place."""
 
     place_id: str
     name: str
@@ -121,16 +74,7 @@ class Place:
 
 @dataclass(frozen=True)
 class PlaceResolution:
-    """What became of one place name. Four statuses, the routing analogue of
-    transit's `PlaceResolution` (DEC-41):
-
-    * `ok` — `place` is the resolved point (coordinates carried internally).
-    * `ambiguous` — the name matches several distinct places; `could_be` lists
-      them for the model to ask about, and `place` is unset.
-    * `not_found` — Text Search returned zero results for a readable query.
-    * `unavailable` — the call failed, so none of the other three would be
-      honest (R-27's hinge, applied to Google).
-    """
+    """What became of one place name."""
 
     status: str
     asked: str = ""
@@ -139,13 +83,7 @@ class PlaceResolution:
 
 
 class PlaceResolver:
-    """Google Places Text Search (New), and nothing that knows a human.
-
-    Constructed once per process and held by `RouteClient`. No cache: unlike the
-    transit stop datasets (one 1.2 MB file re-pulled per tag), each lookup is a
-    distinct small query for a distinct name, so there is nothing static to
-    hold — every call is a fresh search.
-    """
+    """Google Places Text Search (New), and nothing that knows a human."""
 
     def __init__(
         self,
@@ -163,12 +101,7 @@ class PlaceResolver:
         self._language_code = language_code
 
     async def resolve(self, query: str) -> PlaceResolution:
-        """One place name to a `PlaceResolution`. NEVER raises.
-
-        `regionCode` and `languageCode` bias the search to Hong Kong and to the
-        script the group speaks, so 「黃大仙祠」 resolves to the temple in Wong
-        Tai Sin rather than a same-named place elsewhere.
-        """
+        """One place name to a `PlaceResolution`."""
         text = str(query or "").strip()
         if not text:
             return PlaceResolution(status="not_found", asked=text)
@@ -228,25 +161,8 @@ def parse_places(payload: Any) -> tuple[Place, ...]:
 
 
 def _resolve_from(query: str, places: tuple[Place, ...]) -> PlaceResolution:
-    """Google ranks by relevance, so the top hit is the answer for a NAMED place;
-    ambiguity is reserved for a name that is really a CATEGORY.
-
-    Everything within `SAME_PLACE_RADIUS_M` of the top hit is one place (a
-    venue's several entrances). Among the rest, distinct far places are counted
-    BY NAME — and only `MIN_AMBIGUOUS_OTHERS` or more of them makes the query
-    ambiguous.
-
-    **The threshold is set against the live API.** A pure proximity-cluster
-    rule — ambiguous on the FIRST distinct far result — would flag named
-    landmarks such as 「黃大仙祠」 (two real temples, the famous one ranked first),
-    「香港迪士尼樂園」 (the Chinese and English names of the SAME resort, ~200 m
-    apart), and 「Yoho Mall」 (its named phases). Each has an obvious top result
-    a person means, so returning candidates there is noise, not care. A genuine
-    category — 「打邊爐」, hotpot places scattered across districts — returns
-    many distinct far results and still resolves to `ambiguous`. Trusting
-    Google's top hit for a named place, and asking only when the field is genuinely
-    crowded, is what keeps the tool usable on real Hong Kong queries.
-    """
+    """Google ranks by relevance, so the top hit is the answer for a NAMED place; ambiguity
+    is reserved for a name that is really a CATEGORY."""
     top = places[0]
     far = [
         p for p in places[1:]

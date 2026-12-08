@@ -1,43 +1,4 @@
-"""`Life360Client` — auth, token cache, and one circle read. NEVER raises.
-
-Two facts shape the client: what makes Life360's private API answer, and what
-gets an account banned:
-
-- **The missing ingredient is the Life360 app's User-Agent.** Auth is HTTP Basic
-  with the app's client credential, `grant_type=password`, and that UA; without
-  the UA the token endpoint refuses. Both the credential and the UA are passed
-  in from the environment by the composition root (DEC-8) — this module inlines
-  no secret.
-
-- **The 403-loop is the ban risk, and this client will not hammer.** A `403` on
-  a data call is Life360's stale-token / ban signal. The client re-auths at most
-  ONCE per read, then retries the read exactly once. A `403` that a FRESH token
-  also gets is treated as a BAN signal, not a stale-token signal: the read
-  returns `banned`, an alarm fires, `auth_failures` increments, and NO further
-  re-auth is attempted on that read. The actual exponential back-off — the
-  WAITING — lives in the collector loop, which already sleeps a cadence between
-  reads and lengthens it with `auth_failures`. Keeping the wait
-  there and the "one re-auth per read" here is what bounds the credential-POST
-  rate without a clock or a sleep inside this class.
-
-The token is cached IN MEMORY for the life of the process (one long-running
-daemon holds it fine); it is dropped on a 403 and re-fetched on the next read.
-
-**Token mode** (`access_token`): Life360 refuses the password grant outright for
-some accounts — `403 "Invalid login and password"` with the right password,
-attributed to a verified phone number on the account. The workaround is the
-bearer a life360.com browser login leaves in the
-`LIFE360_AUTH_TOKEN` cookie. Given one, the client uses it as THE token and never
-POSTs the credential at all: there is no grant to fall back to, so a 401/403 on a
-data call is a REJECTED TOKEN — `banned` with its own `token_rejected` alarm, the
-same `auth_failures` back-off, and no re-auth. Only the operator can mint a new
-one, so the loud, distinct signal is the whole recovery path.
-
-Everything degrades to a typed `CircleRead`, never an exception into the loop
-(R-5): transport failure, a non-200, an app-update challenge PAGE (a 200 whose
-body is not JSON — the canary), and a ban are four distinct statuses that
-must never collapse into one.
-"""
+"""`Life360Client` — auth, token cache, and one circle read."""
 
 from __future__ import annotations
 
@@ -78,14 +39,7 @@ TIMEOUT_SECONDS = 8.0
 
 
 class ReadStatus(StrEnum):
-    """How one circle read resolved.
-
-    `banned` and `challenge` are held apart from the generic `unavailable`
-    because the collector alarms differently on each: `challenge` means the
-    wire shape changed under us (a body that is not JSON), `banned` means a
-    fresh token was refused (the ban risk), and both are louder than a plain
-    transport `unavailable`.
-    """
+    """How one circle read resolved."""
 
     OK = "ok"
     UNAVAILABLE = "unavailable"
@@ -134,19 +88,11 @@ class DiscoveredCircle:
 
 
 class Life360DiscoveryError(Exception):
-    """A discovery failure. UNLIKE `read_circle`, `discover` RAISES — it backs the
-    one-shot `nora presence members` CLI, not the daemon loop, and an operator
-    running it wants a clear message and a non-zero exit, not a typed-degraded
-    value he has to inspect."""
+    """A discovery failure."""
 
 
 class Life360Client:
-    """One Life360 account's circle reads, behind the collector.
-
-    Constructed once per process. `metrics` is injected and optional (the same
-    port-layer rule `SqlRecordStore` states): `None` means no counters, correct
-    for unit tests that assert on the returned status.
-    """
+    """One Life360 account's circle reads, behind the collector."""
 
     def __init__(
         self,
@@ -227,13 +173,8 @@ class Life360Client:
         return self._classify(result, now_ms=now_ms)
 
     async def request_location(self, *, circle_id: str, member_id: str) -> bool:
-        """Ask Life360 to ping this member's phone for a FRESH position — the
-        app's silent refresh (DEC-67). `POST .../members/{id}/request` with form
-        `type=location`. Best-effort: True only if Life360 accepted the request
-        (200); False on no token, a non-200, or any transport failure. NEVER
-        raises — the caller falls back to the last stored fix. Re-auths ONCE on a
-        403, the same bound `read_circle` holds so an on-demand request cannot
-        become a credential-POST loop."""
+        """Ask Life360 to ping this member's phone for a FRESH position — the app's silent
+        refresh (DEC-67)."""
         token = self._token
         if token is None:
             token = await self._authenticate()
@@ -265,10 +206,7 @@ class Life360Client:
         )
 
     async def read_places(self, *, circle_id: str, now_ms: int) -> PlacesRead:
-        """Read one circle's saved places. NEVER raises, and holds
-        the identical one-re-auth-per-read discipline as `read_circle` — the two
-        reads share the token, the credential-POST bound, and the ban-class
-        classification, because they share the account whose ban we are bounding."""
+        """Read one circle's saved places."""
         token = self._token
         if token is None:
             token = await self._authenticate()
@@ -398,22 +336,14 @@ class Life360Client:
     _TOKEN_REJECTED = "access token rejected — replace LIFE360_AUTH_TOKEN"  # noqa: S105 — a message, not a secret
 
     def _token_rejected(self, result: HttpResult) -> bool:
-        """Token mode's refusal: a 401/403 on the operator's bearer. Alarmed as
-        `token_rejected` HERE, once per refused call, so the caller only has to
-        route it to its ban path. Always False in password mode, which keeps its
-        own 403 → re-auth-once discipline unchanged."""
+        """Token mode's refusal: a 401/403 on the operator's bearer."""
         if self._access_token is None or result.status not in (401, 403):
             return False
         self._alarm("token_rejected")
         return True
 
     async def _authenticate(self) -> str | None:
-        """POST the password grant with the Basic client credential and the app
-        UA. Returns the access token, or None on any failure (transport, non-200
-        including 403, or a body with no token). A 403 here is a refused
-        credential — alarmed, never retried in a tight loop. In token mode it
-        returns the static token WITHOUT a request: the credential is never
-        POSTed once the operator has handed over a bearer."""
+        """POST the password grant with the Basic client credential and the app UA."""
         if self._access_token is not None:
             self._token = self._access_token
             return self._token
@@ -447,13 +377,7 @@ class Life360Client:
         return token
 
     def _places_banned(self, detail: str, *, alarm: str | None = "banned") -> PlacesRead:
-        """The places-read twin of `_banned`. The three ban-class places outcomes
-        MUST go through here, not construct `PlacesRead(BANNED)` inline: inline
-        construction would skip the `_auth_failures` increment and the `banned`
-        alarm, so a places-endpoint 403 would re-POST the credential every cycle
-        with the collector's back-off unable to engage (DEC-55). The collector
-        ALSO backs its places fetch off on non-OK (`_refresh_places`); this is the
-        visibility half, that is the rate half."""
+        """The places-read twin of `_banned`."""
         self._auth_failures += 1
         if alarm is not None:
             self._alarm(alarm)

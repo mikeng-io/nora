@@ -1,18 +1,4 @@
-"""Nora's computer: the result types of `SandboxRuntime` and the
-scope keys for the unit workspace and legacy room migration.
-
-Every result carries a `status` in R-27's vocabulary plus `denied`:
-
-- `ok`: done. A command that exited non-zero is still `ok`; its `exit_code`
-  says how it went.
-- `nothing_found`: the thing asked about is not there (a file, a match).
-- `denied`: refused as asked (a path outside the workspace, an ambiguous
-  edit, an oversized body, a bad token).
-- `unavailable`: could not be done now (the computer is down, a timeout, an
-  OS error). Never an empty success.
-
-`reason` explains anything that is not `ok`, in words a model can act on.
-"""
+"""Nora's computer result types and workspace scope keys."""
 
 from __future__ import annotations
 
@@ -52,17 +38,8 @@ COMPUTER_AUDIT_STAGES: tuple[str, ...] = (
 
 
 class ComputerCallObserver(Protocol):
-    """What `ComputerdRuntime` and the computer probe tell the outside about
-    computerd, without importing the metrics layer (`nora.infra` sits below
-    `nora.obs`).
-
-    `answered` is the one distinction that matters for an outage: computerd
-    replied with an HTTP 200 and a body (it is there, and Nora can use it, even
-    if the answer is `unavailable` or `denied`), versus nothing usable came back
-    (refused, timed out, a non-200 such as a 401 after a token rotation). A call
-    that answered with `unavailable` is a thing computerd said; one that did
-    not answer is Nora not being able to reach her computer at all.
-    """
+    """What `ComputerdRuntime` and the computer probe tell the outside about computerd,
+    without importing the metrics layer (`nora.infra` sits below `nora.obs`)."""
 
     def call(self, op: str, status: str, answered: bool) -> None: ...
 
@@ -87,9 +64,7 @@ def _production_scope(key: str) -> str:
 
 
 def computer_scope(platform: str, conversation_id: str) -> str:
-    """Legacy room hash, retained only for migration and historical provenance.
-    Group turns use computer_unit_scope; no raw platform ID reaches the VM.
-    """
+    """Return the legacy room hash for migrations and provenance."""
     return _production_scope(f"{platform}:{conversation_id}")
 
 
@@ -109,21 +84,17 @@ DM_SCOPE_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "nora/computer/dm-scope")
 
 def dm_scope_id(person_id: str, anchor_unit: str) -> str | None:
     """The canonical private-DM scope id (`docs/design/people/direct-messages.md`):
-    `uuid5(DM_SCOPE_NAMESPACE, "<person_id>:<anchor_unit>")`, rendered in
-    canonical lowercase hyphenated form. `None` when either half is empty —
-    a DM scope is NEVER minted from a person alone or a guessed unit."""
+    `uuid5(DM_SCOPE_NAMESPACE, "<person_id>:<anchor_unit>")`, rendered in canonical
+    lowercase hyphenated form."""
     if not person_id or not anchor_unit:
         return None
     return str(uuid.uuid5(DM_SCOPE_NAMESPACE, f"{person_id}:{anchor_unit}"))
 
 
 def computer_dm_scope(dm_scope_id: str) -> str:
-    """Opaque canonical-DM workspace key
-    (`docs/design/people/direct-messages.md`  «Ownership and isolation»):
-    `sha256("dm:" + dm_scope_id)[:32]`, the scope id rendered in canonical
-    lowercase hyphenated form. The `(person, anchor unit)` binding that
-    produces `dm_scope_id` is DM admission's — it is resolved by the caller,
-    never inferred here."""
+    """Opaque canonical-DM workspace key (`docs/design/people/direct-messages.md`  «Ownership
+    and isolation»): `sha256("dm:" + dm_scope_id)[:32]`, the scope id rendered in
+    canonical lowercase hyphenated form."""
     return _production_scope(f"dm:{dm_scope_id}")
 
 
@@ -181,13 +152,7 @@ class BytesResult:
 
 @dataclass(frozen=True)
 class BrowseOutcome:
-    """What one delegated browser task came back with.
-    `status` is the R-27 shape the tool reports: `ok` (done, with
-    an `answer`), `nothing_found` (the pages were read and the thing asked
-    for is not there), `unavailable` (the browser could not be used, the
-    budget ran out, or a person must take over: `reason` says which, and
-    `needs_human` is set for the last). `steps` counts the browser actions
-    taken; `url` is where the page ended."""
+    """What one delegated browser task came back with."""
 
     status: str
     answer: str = ""
@@ -241,10 +206,8 @@ class TmuxSession:
 
 @dataclass(frozen=True)
 class ScopeProcess:
-    """One process owned by a scope's user, read from `/proc` by computerd:
-    a job started any way at all (`nohup … &`, a server, a tmux pane's
-    child). `command` is cut to 80 characters; `started` is UTC-aware and
-    `elapsed_seconds` is how long it had run when read."""
+    """One process owned by a scope's user, read from `/proc` by computerd: a job started any
+    way at all (`nohup … &`, a server, a tmux pane's child)."""
 
     pid: int
     command: str
@@ -254,15 +217,8 @@ class ScopeProcess:
 
 @dataclass(frozen=True)
 class StateResult:
-    """What the computer holds for one scope, read fresh:
-    the newest files, newest first, and the tmux sessions.
-
-    `tmux` is None when the sessions could not be listed (`tmux_reason` says
-    why). A reader must take None as UNKNOWN, never as «nothing is running»:
-    the sweeper skips a scope it cannot see rather than expire a session a
-    live job still holds. `files_truncated` says the walk stopped at its cap,
-    so a newer file may be missing. `processes` is the same reading for
-    processes (see `anything_running`)."""
+    """What the computer holds for one scope, read fresh: the newest files, newest first, and
+    the tmux sessions."""
 
     status: SandboxStatus
     files: tuple[StateFile, ...] = ()
@@ -288,11 +244,9 @@ class StateResult:
 
 
 def anything_running(state: StateResult) -> bool | None:
-    """Whether the scope is running a job: a tmux pane with one, ANY
-    process its user owns (a `nohup … &` job has no tmux session at all),
-    or a `run` call still executing on the guest. True as soon as one
-    source shows one; None when none shows one and one could not be read
-    (unknown is never «nothing running»)."""
+    """Whether the scope is running a job: a tmux pane with one, ANY process its user owns (a
+    `nohup … &` job has no tmux session at all), or a `run` call still executing on the
+    guest."""
     tmux_running = state.tmux is not None and any(t.running for t in state.tmux)
     pending_actions = (state.browser or {}).get("pending_actions", 0)
     if (tmux_running or state.processes or (state.runs or 0) > 0
@@ -306,14 +260,9 @@ def anything_running(state: StateResult) -> bool | None:
 
 @dataclass(frozen=True)
 class ComputerToolSettings:
-    """The computer tools' bounds, as a DOMAIN value: `nora.agent` may not
-    import `nora.config`, so the composition root converts `[computer]` into
-    this once (the `ReminderCaps` shape).
-
-    `limits` is the reserved per-command resource slot as `(name, value)`
-    pairs, only the ones the operator set; empty (the shipped default) means
-    nothing is sent. computerd ignores it today (the computer is semi-trusted).
-    """
+    """The computer tools' bounds, as a DOMAIN value: `nora.agent` may not import
+    `nora.config`, so the composition root converts `[computer]` into this once (the
+    `ReminderCaps` shape)."""
 
     run_timeout_seconds: int = 120
     max_run_timeout_seconds: int = 900

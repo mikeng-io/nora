@@ -1,33 +1,4 @@
-"""The Dreamer's instruction store: one doctrine, many objectives, one hash.
-
-The tag path's shape, one layer down. `nora.doctrine.loader` assembles the
-sections that apply to a turn, hashes the assembled text once, and every audit
-row for that turn carries the digest; here the assembly is the Dreamer's own
-doctrine plus the running adaptor's objective, and every row that adaptor writes
-carries `instruction_sha256` over the pair.
-
-**The hash covers the pair, not the objective alone.** A hash of the objective
-names half the input, so an edit to the shared doctrine, which changes every
-adaptor at once, would leave no trace on any row. That is the case the column
-exists to catch.
-
-**Two artifact kinds, because they have different lifetimes.** The
-doctrine is what is true of every Dreamer run and changes when the runtime's
-constraints change; an objective is what one adaptor is for and changes when
-that one job is retuned. Folding the doctrine into each objective would copy the
-read/act line once per adaptor, a hand-maintained catalogue that goes stale
-with nothing to catch it (DEC-29).
-
-**The assembled text names its two halves** (`render_part`): a structural
-boundary between doctrine and objective, as Nora's own doctrine has. It is a
-rendering, not a gate: nothing here validates either half, and the tags carry
-`name` only.
-
-**No gates.** The doctrine's `check_kind_boundaries`,
-`check_normative_register` and `check_authority_graph` encode rules about Nora's
-own prompt — kinds, RFC 2119 register, an authority ordering — and none of them
-means anything for a research objective. `kind` here is descriptive.
-"""
+"""The Dreamer's instruction store: one doctrine, many objectives, one hash."""
 
 from __future__ import annotations
 
@@ -80,29 +51,7 @@ OBJECTIVE_TAG = "dreamer_objective"
 
 
 def render_part(*, tag: str, name: str, body: str) -> str:
-    """Exactly the bytes one half of the assembled prompt contributes.
-
-    `nora.doctrine.loader.render_section`'s shape, and it exists for the same
-    reason: ONE function, so `for_objective` cannot build the text one way and
-    hash it another.
-
-    **`name` and nothing else, where the doctrine's tag also carries
-    `description`.** Nora's doctrine descriptions are authored as prompt text;
-    these are repo metadata (`dreamer.md`'s ends with a note about which loader
-    gates do not run on the file), and rendering them would put that into the
-    system prompt of every Dreamer run.
-
-    `name` is safe to promote because it is the one field already constrained to
-    `NAME_RE` — `nora.instructions.frontmatter` keeps it to a charset that
-    "needs no escaping anywhere" precisely because it is used as an attribute
-    value. It is escaped here regardless, for the reason `nora.domain.prompt`
-    gives: escaping costs nothing and skipping it is the habit R-13 forbids.
-
-    **An attribute says what a part IS, never what it contains.** A `tools="…"`
-    or an `applies_to="…"` here would be the hand-maintained catalogue
-    reinvented in a new location, which is the rule the doctrine loader already
-    writes down for its own tag.
-    """
+    """Exactly the bytes one half of the assembled prompt contributes."""
     return "\n".join((
         f'<{tag} name="{escape_attr(name)}">',
         body.strip("\n"),
@@ -112,18 +61,7 @@ def render_part(*, tag: str, name: str, body: str) -> str:
 
 @dataclass(frozen=True)
 class InstructionSet:
-    """What one adaptor's run is governed by: the assembled text and its identity.
-
-    `text` is what the runtime hands to `system_prompt=`. `sha256` is the value
-    stamped into `instruction_sha256` on every row the run writes. `versions` is
-    `{"dreamer": 3, "room-language": 1}` — the same shape the tag path already
-    logs as `doctrine_versions={…}`, so a trace can be tied to a revision
-    without opening the database.
-
-    Both parts ride one object because they must not be able to disagree: a
-    caller that read the text here and the digest from somewhere else would
-    eventually stamp a row with the hash of instructions it did not send.
-    """
+    """What one adaptor's run is governed by: the assembled text and its identity."""
 
     text: str
     sha256: str
@@ -132,16 +70,8 @@ class InstructionSet:
 
 @dataclass(frozen=True)
 class DreamerSkill:
-    """A skill the Cognition session injects after its instruction, per agenda
-    tool surface (`SessionGuidance`).
-
-    `instructions` is exactly the text injected (the body, its leading and
-    trailing blank lines dropped) and `sha256` is over exactly that, so the
-    value a session row records in `skill_versions` names what the model read;
-    the skill's `name` is the key it is recorded under and the heading it is
-    injected beneath, so the pair names the whole injected part. The file
-    itself is one of the corpus's files, so each load of it is also kept,
-    content-addressed, in `revision_blob` (`nora.app.revisions`)."""
+    """A skill the Cognition session injects after its instruction, per agenda tool surface
+    (`SessionGuidance`)."""
 
     name: str
     instructions: str
@@ -157,31 +87,8 @@ class _Corpus:
 
 
 class DreamerInstructions:
-    """`nora/dreamer/` — `doctrine/` (exactly one file), `objectives/`, and
-    `skills/`, which only the Cognition session reads.
-
-    Every adaptor's instruction is the shared doctrine plus its objective
-    (`for_objective`). The Cognition session is not a Dreamer judge: its
-    objective is its whole instruction (`objective_body`), without the shared
-    doctrine's «you look; you do not act».
-
-    **A skill** is a text the Cognition session injects after its instruction
-    as part of its tool-gated guidance (`DreamerSkill`, `skill`). It lives here, not in
-    `nora/skills/`, so it hot-reloads on the bind mount with the rest of the
-    Dreamer's text and each load of it is recorded with the corpus
-    (`doctrine_revision`, corpus `dreamer`).
-
-    Hot-reloads on mtime through `nora.instructions.reload.DirectoryWatcher`, so
-    an operator editing an objective on the bind mount sees it on the next tick
-    rather than after a rebuild.
-
-    `strict` follows `DoctrineStore`'s meaning — a malformed file aborts the
-    scan, or, lenient, is skipped with a warning. Skipping is not silent
-    tolerance: an objective that fails to parse is simply absent, and
-    `for_objective` refuses to assemble the doctrine on its own, so the adaptor
-    that wanted it fails loudly instead of running against half its
-    instructions.
-    """
+    """`nora/dreamer/` — `doctrine/` (exactly one file), `objectives/`, and `skills/`, which
+    only the Cognition session reads."""
 
     def __init__(
         self, dir: Path, *, reload: str = "mtime", strict: bool = True,
@@ -207,13 +114,7 @@ class DreamerInstructions:
         return self._watcher.loaded()
 
     def for_objective(self, name: str) -> InstructionSet:
-        """The doctrine plus one objective, assembled, hashed and versioned.
-
-        Each half arrives inside its own tag (`render_part`), so the model sees
-        where a second document with different authority begins, matching the
-        XML-framed INPUT that follows as the first user message
-        (`<transcript>`, `<notes>`, `<standing_prior>`, every `ContextBlock`).
-        """
+        """The doctrine plus one objective, assembled, hashed and versioned."""
         corpus = self._current()
         cached = self._cache.get(name)
         if cached is not None:
@@ -242,25 +143,11 @@ class DreamerInstructions:
         return instructions
 
     def objective_body(self, name: str) -> str:
-        """One objective's body, exactly as it is on disk.
-
-        The seam the two observers hold (their `_ObjectiveSource` duck-type): a
-        SOURCE rather than a string, because the text hot-reloads and an
-        observer must re-read it per tick rather than capture it at
-        construction.
-        """
+        """One objective's body, exactly as it is on disk."""
         return self._objective(self._current(), name).body
 
     def _objective(self, corpus: _Corpus, name: str) -> ParsedDocument:
-        """One objective by name, or a refusal that names what IS there.
-
-        An unknown name RAISES rather than assembling the doctrine alone. A
-        Dreamer run against its doctrine and no objective has no research goal
-        at all — it would produce output that looks ordinary and is answering
-        nothing, which is worse than a loud startup failure, and it would stamp
-        those rows with a digest that names an instruction set no adaptor asked
-        for.
-        """
+        """One objective by name, or a refusal that names what IS there."""
         objective = corpus.objectives.get(name)
         if objective is None:
             known = ", ".join(sorted(corpus.objectives)) or "(none)"

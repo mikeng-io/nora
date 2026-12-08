@@ -1,38 +1,4 @@
-"""The refresh-token chain both image OAuth lanes share (DEC-304, DEC-308).
-
-xAI (`xai_oauth.py`) and OpenAI Codex (`openai_codex_oauth.py`) both ROTATE
-the refresh token on use, and a spent one is dead. Everything that follows
-from that is the same for both and lives here once; each lane supplies only
-its token exchange (`_exchange`) and the shape its adapter wants back.
-
-- `.env` (host, immutable, DEC-8) holds ONLY the bootstrap refresh token the
-  operator's login wrote. It is spent by the first refresh and never sent
-  again.
-- The state file (container-writable `./state/`) holds the current access
-  token, the CURRENT refresh token, when it was refreshed, when the access
-  token expires, and the sha256 of the bootstrap token that chain grew from.
-  A state file whose fingerprint does not match `.env` belongs to an older
-  login and is ignored: a fresh login takes over without anyone deleting a
-  file.
-- A state file with no fingerprint names no login. It may hold the LIVE chain
-  (the `.env` token was already rotated into it, so the bootstrap is spent) or
-  a DEAD one (a new login since). So its token is tried first, and only if the issuer
-  refuses it is the `.env` bootstrap spent; whichever succeeds is written
-  back with the fingerprint, and the question never comes up again.
-- A refresh is REFUSED when the state file cannot be written: the rotated
-  token would be lost with the process, and the chain with it.
-- Refreshes serialise in the process (an asyncio lock) and across processes
-  on one host (an `flock` beside the state file), and a process re-reads the
-  file under both before it refreshes: two holders of one rotating token is
-  how one logs the other out.
-- The daemon's keepalive (`nora.app.oauth_keepalive`) refreshes
-  through `refresh()`, which takes the SAME locks as a `generate_image` call,
-  so the keeper and a live call never both spend one token.
-
-Every refresh failure is logged with the lane and the reason, never the
-token, so a dead refresh token is visible. NEVER raises into the caller: a failure is a
-reason string (R-27).
-"""
+"""The refresh-token chain both image OAuth lanes share (DEC-304, DEC-308)."""
 
 from __future__ import annotations
 
@@ -120,10 +86,7 @@ def _release(fd: int) -> None:
 
 
 def _private_or_refused(fd: int, path: Path) -> bool:
-    """Whether the open file `fd` may hold this account's tokens. A regular
-    file another account owns is refused; one readable or writable by group
-    or other is narrowed to 0600 first (a restored or hand-copied file keeps
-    its old mode). Checked on the descriptor, so nothing is read before it."""
+    """Whether the open file `fd` may hold this account's tokens."""
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
@@ -323,15 +286,9 @@ class RotatingOAuthLane:
     async def _acquire(
         self, *, rejected: str = "", since: float | None = None,
     ) -> LaneState | str:
-        """A usable link, refreshing when the access token is near expiry,
-        when the caller reports `rejected` (the token a 401 just refused), or
-        when nothing has been minted after `since` (the keeper's interval).
-
-        Single-flight in the process (asyncio lock) and across processes on
-        the host (flock), re-reading the state file under both: if another
-        process already refreshed, its link is adopted and no second refresh
-        spends the (now dead) refresh token.
-        """
+        """A usable link, refreshing when the access token is near expiry, when the caller
+        reports `rejected` (the token a 401 just refused), or when nothing has been minted
+        after `since` (the keeper's interval)."""
         cached = self._cached
         if not self._unsaved and cached is not None and self._usable(cached, rejected, since):
             return cached

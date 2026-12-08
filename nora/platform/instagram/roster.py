@@ -1,86 +1,4 @@
-"""`InstagramRoster` — who is in one Instagram group, over the bridge's
-`GET /threads/{thread_fbid}/members`.
-
-A 200 is `{room_id, title, is_group, members: [{fbid, igid, username,
-full_name}]}` with no `ok` field: the status says the read
-succeeded. Only `members[].fbid` is read. Any other status is the bridge's
-error envelope and reads as `available=False`; 409 gets its own log line. The
-bodies are pinned by `tests/fixtures/instagram_bridge/members_*`, which the
-bridge's handlers generate.
-
-`nora.domain.ports.RosterSource`'s fourth implementation. Closer to
-`nora.platform.discord.roster.DiscordRoster` than to Signal's, because the read
-is an HTTP call against a service that can be down rather than a wrapper over a
-directory module that already exists — but it holds the same one absolute rule
-both of them do, stated in the port's own docstring: **`roster()` must never
-raise.** The caller is a room-scoped tool running inside a live turn, so an
-unreachable bridge has to become `Roster(available=False)` — «I could not
-look» — and never an empty room, which reads as «there is nobody here» (R-5).
-
-Without a roster, three things fail the same way: `group_members` answers
-`unavailable`, `where_is` cannot establish the room and refuses, and every
-outbound @-mention resolves to nobody so Nora writes «@Name» as plain text with
-no ping and nothing logged.
-
-## Only the fbid goes into `Roster.members`, and that is not an oversight
-
-The bridge returns BOTH ids per member — `fbid`
-(`interop_messaging_user_fbid`, the messaging identity) and `igid` (the public
-Instagram id) — because they are different spaces and different consumers need
-different ones. Exactly one of them belongs in `Roster.members`:
-
-* **A mention can only carry the fbid.** `nora.agent.outbound._recipient`
-  intersects `identity.toml`'s ids with the ones the ROSTER just reported and
-  hands the result to `_preferred_recipient`, whose Instagram branch accepts a
-  bare digit string — which is what BOTH id kinds are. It accepts any bare
-  digit string BY DESIGN: an Instagram id is never validated by shape, because
-  fbids vary in length (15 and 17 digits measured) and no length or prefix rule
-  separates real members from each other.
-  So an igid sitting in the same frozenset
-  is not inert: it is a coin toss on addressing a mention with a number no
-  mention can carry, which is the silent no-ping failure this module exists to
-  end, re-introduced one layer down.
-* **The ingest path already binds on the fbid.** A message's `sender_id` is the
-  fbid (`nora.platform.instagram.parser`), so a person whose `identity.toml`
-  entry carries an igid and no fbid is unmapped on every message they send
-  anyway. Admitting the igid here would not rescue them — it would make the
-  roster disagree with the sender path about who is named, which is worse than
-  either answer alone.
-
-The igid is still on the wire, named, for the social surface and for an
-operator reading a log line. It simply is not a membership token.
-
-## Nora is not in her own roster, by the wire
-
-`Users[]` excludes the viewer, and the bridge filters self as well, so this
-module gets a
-list Nora is already absent from. `nora.agent.room.Room` would have excluded
-her anyway via `self_ids`; both are correct and neither is redundant, because
-one of them is a library's behaviour and the other is Nora's rule.
-
-## An unmapped member is `unnamed`, and `where_is` refusing over it is CORRECT
-
-`RoomView` counts member accounts that resolve to no person as `unnamed`, and
-`Whereis` fails closed on `unnamed > 0` in a room that is not location-trusted:
-an account nobody can name cannot be checked against the
-location circle, so disclosing a fix in that room would be disclosing to a
-stranger. A member missing from `identity.toml` therefore makes location refuse
-— that is the guard working, and the remedy is to map the account, never to
-loosen this module.
-
-**But read the room's `location` flag before relying on that.** DEC-79: the
-flag waives the `unnamed > 0` refusal outright, and it is ON in the Instagram
-room. There, an unnamed account does not
-refuse: the answer is disclosed and the waiver is counted on
-`nora_presence_disclosure_waived_total`. So in THAT room this roster's
-completeness is not what stops a disclosure — only a roster that cannot be
-read at all is, and that asymmetry is deliberate (`whereis.py`: an unnamed
-account is a measurement the operator may overrule, an unreadable roster is no
-measurement to overrule).
-
-The read stays fail-closed regardless. A smaller margin is a reason to keep
-this module strict, not a licence to relax it.
-"""
+"""`InstagramRoster` reads Instagram group members through the bridge."""
 
 from __future__ import annotations
 
@@ -118,19 +36,7 @@ class InstagramRoster:
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
 
     async def roster(self, *, conversation_id: str) -> Roster:
-        """The members of the thread `conversation_id`, or `available=False`.
-
-        `conversation_id` is the SHORT thread id verbatim — the only thread id
-        the transport contract exposes, the one `policy.toml` matches on, and
-        the one every other Instagram route takes
-        (`nora.platform.instagram.ids.conversation_id_for`). The bridge owns
-        the short↔long translation so exactly one piece of code can step in
-        that trap.
-
-        Every failure below is `available=False`. None of them is an empty
-        roster, because a room Nora could not look into and a room with nobody
-        in it must never produce the same value.
-        """
+        """The members of the thread `conversation_id`, or `available=False`."""
         # `.strip()` on a non-str raises, and this line is OUTSIDE the try
         # below — so a caller handing a non-string conversation_id would take
         # `roster()` out through an AttributeError, which the port forbids

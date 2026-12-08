@@ -1,32 +1,4 @@
-"""`LiveAgentRunner` — the real `nora.engagement.stages.invoke.AgentRunner`.
-
-Faking the model for tests is a fake `AgentRunner` passed to
-`EngagementPipeline`'s constructor (see `tests/integration/harness.py`'s
-`FakeAgentRunner` and `tests/unit/test_engagement_pipeline.py`'s
-`ScriptedRunner`), never an `_invoke_fn` hook. This class is the production
-side of that seam: it wraps `nora.agent.factory`'s Strands plumbing so
-`nora.engagement.stages.invoke` never has to import `strands` itself (only
-`nora.agent.**` may — `tests/test_boundaries.py::test_strands_import_boundary`).
-
-Built once at process start around a `nora.agent.factory.ModelSource`, which
-builds ONE MODEL PER TAG over the process-wide `AsyncOpenAI` client (one
-CLIENT per process).
-
-One model per tag because `tool_choice` is per-turn state (`required` until she
-has spoken, `auto` after) and the engagement in-flight lock
-(`nora.engagement.slots`) keys on `(platform, conversation_id)`, so two
-conversations run concurrently: a shared model would apply tag A's relaxation to
-tag B's FIRST call. `tests/test_model_per_tag.py` is the probe.
-
-`models` is typed `Any`, not `nora.agent.factory.ModelSource`, so that this
-module does not need to import strands either — only `nora.app.composition`,
-which builds the source, ever names the SDK type.
-
-The SDK result's text is extracted by `nora.agent.factory.final_text`, not
-here: it reads Strands' `AgentResult.message` content blocks, which this module
-must not import, and the Dreamer needs the identical extraction while
-`nora.agent` may not import `nora.app`.
-"""
+"""`LiveAgentRunner` — the real `nora.engagement.stages.invoke.AgentRunner`."""
 
 from __future__ import annotations
 
@@ -105,14 +77,7 @@ _SEND_REPLY_CHOICE = {"type": "function", "function": {"name": "send_reply"}}
 async def repair_unsent_reply(
     agent: Any, *, limits: dict[str, Any], timeout_seconds: float,
 ) -> Any | None:
-    """Send an already-written answer through send_reply, within the remaining budget.
-
-    Fail-closed, like `factory.draft_from_exhausted_loop`: a failed, timed-out
-    or raising repair returns None and the caller keeps the original prose for
-    the recovery path. It has its OWN timeout because a repair that runs to the
-    turn's `wait_for` is cancelled out from under the prose it was meant to
-    deliver.
-    """
+    """Send an already-written answer through send_reply, within the remaining budget."""
     model = getattr(agent, "model", None)
     if model is None:
         return None
@@ -217,38 +182,8 @@ class LiveAgentRunner:
         follow_up: Callable[[str], str | None] | None = None,
         force_send_reply: bool = False,
     ) -> tuple[str | None, str, TagTrace]:
-        """Run the turn and return Strands' `stop_reason` (R-23) plus a
-        `TagTrace` of what happened.
-
-        **`follow_up`: at most ONE continuation of the same conversation.**
-        Asked once, with the first pass's final prose, after a loop that
-        ended `end_turn` (never after one of R-8's caps, a guardrail, a stop
-        sequence or a stop reason the SDK did not give). A message back is sent as the next user
-        turn to THIS `agent` — the same messages, tools, guard (so the same
-        per-tool budgets: nothing is re-granted) and trace — under what is
-        left of `limits` (`factory.remaining_limits`); None, or a spent cap,
-        ends the turn as before. What the continuation returns replaces the
-        first pass's `stop_reason` and text. It is never asked twice, and
-        the budget draft below never runs after it. The caller decides what
-        the prose means; this layer only continues the conversation.
-
-        The stop reason is the SDK's only signal that a turn was cut off by one
-        of R-8's caps rather than finished; it is returned as a plain
-        `str | None` rather than the SDK's `StopReason` literal for the same
-        reason `model` above is `Any` — this module does not import `strands`.
-
-        `baseline` is captured BEFORE `factory.invoke` runs:
-        `agent.messages` already holds the system prompt and pre-fill by the
-        time `factory.create_agent` returns, and `extract_tag_trace` slices from
-        `baseline` onward. `transcript` is left empty here: this class has no
-        access to the assembled window, only `nora.engagement.stages.invoke.run`
-        does (via `ctx`), and fills it in. `outcome` is PROVISIONAL —
-        `"send_reply"` — because this layer has no visibility into delivery,
-        recovery or veto; `nora.engagement.pipeline` corrects it via
-        `dataclasses.replace` once `deliver.check_outcome` has run. `created_at`
-        is stamped here (frozen dataclass, so `dataclasses.replace`) because the
-        real timestamp is already knowable.
-        """
+        """Run the turn and return Strands' `stop_reason` (R-23) plus a `TagTrace` of what
+        happened."""
         recording = TurnRecording()
         started_at = int(time.time() * 1000)
         agent = factory.create_agent(
@@ -298,22 +233,8 @@ class LiveAgentRunner:
                 agent, guard, limits, force_send_reply, followed_up, stop_reason, text)
             if repaired is not None:
                 result, stop_reason = repaired, _stop_reason_of(repaired)
-            # THE BUDGET-EXHAUSTION DRAFT. The loop hit one of R-8's caps mid-work
-            # and left no prose behind, so the only thing the pipeline could
-            # deliver is a canned apology. One more completion over this agent's
-            # OWN accumulated context turns that into an answer.
-            #
-            # HERE, not in the pipeline, because `agent` is the only thing that
-            # holds the full context and it does not outlive this method. The
-            # pipeline sees the result as a non-empty `final_text` and delivers it
-            # through the branch that already handles DEC-93's recovered prose — no
-            # new delivery path, so R-4/R-6/R-18 and the audit row are untouched.
-            #
-            # Guarded on `text` being empty so this NEVER costs a call on a turn
-            # that already has words: a cut-off that left prose is DEC-93's case
-            # and needs no model. `guard.spoke` is not consulted — a turn that
-            # already sent something has `final_text == ""` too, and the pipeline
-            # checks `deliverer.delivered` before delivering anything from here.
+            # If a budget cap leaves no prose, draft once from the agent's context;
+            # the pipeline delivers it as recovered prose. Skip when text exists.
             drafted = False
             if not followed_up and stop_reason in _BUDGET_STOP_REASONS and not text.strip():
                 text = await factory.draft_from_exhausted_loop(

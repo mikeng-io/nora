@@ -1,61 +1,4 @@
-"""`GoogleDriveSource`: the first `ExternalFilesSource`, Google Drive read-only.
-
-Nora's own Google account (`[google] account`), through her ONE Google identity
-(`nora.infra.google.auth.GoogleCredentials`, shared by every Google service
-she uses). This adapter declares ONE scope, `drive.readonly`
-(`nora.infra.google.scopes`): nothing here can write, comment or share, and
-the Sheets reads accept that scope. The
-vendor's vocabulary (MIME types, `files.export`, the Sheets ranges) lives in
-this module and nowhere above it; the port speaks `ExternalFile`/`FilePart`.
-
-**Calls, all at open time, none at ingest.**
-
-| need | call |
-|---|---|
-| describe | `files.get`, fields `id,name,mimeType,modifiedTime,size,trashed,owners(displayName)` |
-| Google Doc | `files.export` as `text/markdown` |
-| Google Sheet | `spreadsheets.get` (tab names), then `values:batchGet` for every tab |
-| Google Sheet the Sheets API refuses | `files.export` as xlsx |
-| Google Slides | `files.export` as `text/plain` |
-| PDF, docx, xlsx, pptx, plain text | `files.get?alt=media` |
-
-Every body is turned into text by `parse.parse_isolated`: a killable child
-under a deadline, never on the event loop.
-
-`trashed` is requested because Drive answers a file in
-the bin with its metadata, and that is the only "deleted" this account can
-tell apart from "not shared" (both of those are a bare 404, below).
-`supportsAllDrives=true` rides on every Drive call so a shared-drive file
-resolves; the Sheets API has no such parameter. A ref's resource key goes in
-`X-Goog-Drive-Resource-Keys` on every call.
-
-**Never cached.** Every `describe`, `read` and
-`fetch_bytes` fetches afresh: `read` does its own `files.get` for the kind
-rather than trusting an earlier `describe`. The access token is the shared
-credentials' (in memory until its own expiry, a credential, not anything
-fetched through a link); this adapter never holds the client secret or the
-refresh token, and never logs a file id (a log line names the six-hex handle).
-
-**How a failure reads** (`ExternalFileError.status`, reason code):
-
-- 404 (Drive does not say whether the file exists): `refused`, `NOT_SHARED`.
-  It is the common case, a link nobody shared with her, and the fix is the
-  same either way: share it, or send the live link.
-- 403 for a permission reason: `refused`, `NOT_SHARED`; `cannotDownloadFile`
-  and its kin: `refused`, `NO_DOWNLOAD`; `exportSizeLimitExceeded` (Google's
-  10 MB export cap) or more than `max_bytes` downloaded: `refused`,
-  `TOO_LARGE`; a rate limit: `unavailable`.
-- 403 naming an API not enabled (`SERVICE_DISABLED`, `accessNotConfigured`):
-  `unavailable`, `api_disabled`, logged at error for the operator.
-- A parse past its deadline: `refused`, `TOO_SLOW`.
-- `trashed`: `nothing_found`, `DELETED`.
-- No access token (`invalid_grant`, `drive.readonly` not granted to the
-  shared refresh token, the token endpoint down): `unavailable`, with the
-  credentials' reason; the credentials log and count it.
-- 429, 5xx, a transport error, a body that is not JSON: `unavailable`.
-
-Never raises anything but `ExternalFileError`.
-"""
+"""`GoogleDriveSource`: the first `ExternalFilesSource`, Google Drive read-only."""
 
 from __future__ import annotations
 
@@ -160,10 +103,8 @@ _FILE_ID_PATH = re.compile(r"(/drive/v3/files/|/v4/spreadsheets/)[^/?\s\"']+")
 
 
 class _RedactFileIds(logging.Filter):
-    """Replaces the file id in every Drive or Sheets URL `httpx` logs with
-    `<file>`: method, host, verb and status stay, the id never reaches the
-    log. On the LOGGER, so every
-    handler and pytest's capture see the redacted record."""
+    """Replaces the file id in every Drive or Sheets URL `httpx` logs with `<file>`: method,
+    host, verb and status stay, the id never reaches the log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
@@ -254,11 +195,7 @@ def _failure(status: int, body: bytes) -> ExternalFileError:
 
 
 async def _bounded_body(resp: httpx.Response, max_bytes: int) -> bytes:
-    """`resp`'s body, refused (`TOO_LARGE`) the moment it would pass
-    `max_bytes`. Read RAW, so the count is of bytes actually received and
-    nothing is decoded unbounded first; a body the server compressed anyway
-    (gzip or deflate) is inflated here with each step's output capped at what
-    is left of the budget. Any other encoding is not read at all."""
+    """`resp`'s body, refused (`TOO_LARGE`) the moment it would pass `max_bytes`."""
     encoding = resp.headers.get("Content-Encoding", "identity").strip().lower()
     if encoding not in ("identity", "", "gzip", "deflate"):
         raise ExternalFileError("unavailable", f"unexpected content encoding {encoding[:20]}")
