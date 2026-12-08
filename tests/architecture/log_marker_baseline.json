@@ -501,7 +501,6 @@
  "scripts/ingest_self_asset.py": 1,
  "scripts/measure_voice_tool_calls.py": 1,
  "scripts/migrate_media_to_rustfs.py": 1,
- "scripts/signoz_provision.py": 1,
  "scripts/smoke_xai_imagegen.py": 1,
  "tests/architecture/test_agent_skills.py": 4,
  "tests/architecture/test_assess_reports_are_operator_only.py": 1,

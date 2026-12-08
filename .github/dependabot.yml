@@ -36,7 +36,6 @@ updates:
   - /
   - /app
   - /deploy/bridge-projection
-  - /deploy/signoz/collector
   - /deploy/computer
   - /deploy/discord-bridge
   - /deploy/instagram-bridge

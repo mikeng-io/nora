@@ -483,8 +483,7 @@ counter. Absence here means «no event yet», never «not instrumented».)
 
 ## 4. "An alert arrived in the Discord review channel"
 
-SigNoz evaluates the rules in `deploy/signoz/alerts/rules.yaml` (`scripts/
-signoz_provision.py` puts them live; retired `deploy/prometheus/` +
+SigNoz evaluates the rules in `nora-observability:deploy/signoz/alerts/rules.yaml` (`nora-observability:scripts/signoz_provision.py` puts them live; retired `deploy/prometheus/` +
 `deploy/alert-bridge/` in this change) and its slack-format channel posts the
 result into the review channel.
 `PlatformSilent` is the SSE-silence one — no adapter event for 900 seconds — and the
@@ -581,7 +580,7 @@ The container healthcheck only proves the HTTP layer serves (curl exists in
 the image precisely because node:24-trixie-slim ships none). The real detector is
 Nora `/health`'s per-platform `last_event_age_seconds` — the bridge emits
 SSE heartbeats so a dead WhatsApp socket ages that value in a quiet room,
-and the `PlatformSilent` rule alerts on it (`deploy/signoz/alerts/rules.yaml`,
+and the `PlatformSilent` rule alerts on it (`nora-observability:deploy/signoz/alerts/rules.yaml`,
 delivered to the Discord review channel; the old `watchdog.sh` was deleted 2026-09-09). `dropped_events` on the bridge's
 `/health` (and a WARNING in Nora's log) means inbound events were discarded
 while Nora was disconnected — audit rows were lost; that is counted, never
@@ -683,11 +682,12 @@ before; the stop does not wait out a 360 s turn.
 Monitoring reload remains outside the Komodo application release path.
 
 **Putting a rule change live.** The rules live in
-`deploy/signoz/alerts/rules.yaml` and are APPLIED, not bind-mounted, so a rule
+`nora-observability:deploy/signoz/alerts/rules.yaml` and are APPLIED, not bind-mounted, so a rule
 change is: edit the file, run the provisioner against the backend, read back.
 
 ```bash
 export SIGNOZ_API_KEY=...        # the same key provision used (SigNoz UI → API Keys)
+cd ~/workspace/nora-observability   # the nora-observability repo, not this one
 uv run python scripts/signoz_provision.py --api http://localhost:8080
 # upserts are idempotent on the rule name; list returns non-200 -> it stops, never blind-POSTs
 ```
@@ -1241,7 +1241,7 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
 ~/workspace/nora/
   docker-compose.yml        every service: nora, db, signal-cli, whatsapp-bridge,
                             presence, analytics, rustfs, stt,
-                            the SigNoz cutover overlay lives under deploy/signoz/
+                            telemetry-backend overlays live in compose.d/ (nora-observability)
   deploy/signal-cli/        Dockerfile + fetch.sh (16K; the 115MB tarball is
                             fetched on demand, never committed)
   config.toml               deploy cadence: ports, models, timeouts

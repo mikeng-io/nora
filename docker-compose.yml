@@ -1216,9 +1216,9 @@ networks:
   embedder_host:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
-  # The SigNoz wiring (journald logging, the external signoz-network, the
-  # bridge's OTLP endpoint) lives in deploy/signoz/docker-compose.signoz.yaml
-  # and is applied AT CUTOVER, after the backend exists — this file stays
+  # Telemetry-backend wiring (log driver, a shared network, an OTLP endpoint) is
+  # NOT here: the backend's own repo installs it as `compose.d/*.yaml` under the
+  # runtime root, which `scripts/secret_delivery.py` layers on. This file stays
   # deployable alone so a release never depends on an optional stack.
   # SearXNG + Firecrawl network joins REMOVED (DEC-73, 2026-08-08): web_search is
   # Tavily (a public API reached over the default network), web_fetch is gone, so
