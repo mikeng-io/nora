@@ -280,6 +280,12 @@ async def test_live_plan_admits_subject_and_judge_once_without_serializing_crede
         f"Bearer {judge_key}"]
     assert rc == 0 and [row["behavior"] for row in receipt["trials"]] == [PASS]
     assert budgets[0].requests == receipt["usage"]["requests"] == len(models)
+    [events_path] = inputs.evidence.glob("run-*/*/events.jsonl")
+    [budget_record] = [row for row in read_events(events_path.parent)
+                       if row["kind"] == "run_budget_final"]
+    assert budget_record["requests_used"] == len(models)
+    assert budget_record["indeterminate_attempts"] == 0
+    assert budget_record["indeterminate_output_tokens"] == 0
     [receipt_path] = inputs.evidence.glob("run-*/receipt.json")
     retained = receipt_path.with_name("plan.json")
     assert retained.read_bytes() == inputs.plan.read_bytes()

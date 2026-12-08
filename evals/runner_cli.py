@@ -280,6 +280,8 @@ class OfflineRun:
             try:
                 with evidence.capture(trace.get_tracer_provider()):
                     async with stack:
+                        stack.callback(lambda: evidence.record(
+                            "run_budget_final", **budget.as_metadata()))
                         stack.push_async_callback(close_private_blank_templates)
                         runner = Runner(
                             source_url=source_url, subject=spec, model=self.model,

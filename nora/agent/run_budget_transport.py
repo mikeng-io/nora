@@ -16,7 +16,7 @@ import asyncio
 import functools
 import json
 from collections.abc import AsyncIterator, Iterable
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from contextvars import ContextVar
 from typing import Any, Self
 
@@ -107,6 +107,7 @@ class _BoundedStream:
     def __init__(self, inner: Any, budget: RunBudget, reservation: int) -> None:
         self._inner, self._budget, self._reservation = inner, budget, reservation
         self._done = False
+        self._usage: tuple[int, int] | None = None
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         if self._done:
@@ -114,23 +115,21 @@ class _BoundedStream:
             # (`drain_response_async`), which iterates this body a second
             # time. A finished stream has already reconciled and released;
             # a second pass over a replayable body would count the same
-            # usage twice, and over a network body would find no usage and
-            # latch the budget as spent.
+            # usage twice.
             return
         budget = self._budget
-        usage: tuple[int, int] | None = None
         saw_done = False
         pending = b""
-        if hasattr(self._inner, "__aiter__"):
-            it = self._inner.__aiter__()
-        else:
-            sync_it = iter(self._inner)
-
-            async def _adapted() -> AsyncIterator[bytes]:
-                for item in sync_it:
-                    yield item
-            it = _adapted()
         try:
+            if hasattr(self._inner, "__aiter__"):
+                it = self._inner.__aiter__()
+            else:
+                sync_it = iter(self._inner)
+
+                async def _adapted() -> AsyncIterator[bytes]:
+                    for item in sync_it:
+                        yield item
+                it = _adapted()
             while True:
                 left = budget.remaining()
                 if left is not None and left <= 0:
@@ -167,59 +166,42 @@ class _BoundedStream:
                             continue
                         found = _usage_counts(parsed.get("usage"))
                         if found is not None:
-                            usage = found
+                            self._usage = found
                 if saw_done:
                     # The consumer may never ask for another chunk once it
                     # sees [DONE] in these bytes — reconcile and release
                     # BEFORE this yield, not after it.
-                    if usage is None:
-                        raise budget._fail(
-                            "run budget: stream ended without usage")
-                    budget.reconcile(
-                        input_tokens=usage[0], output_tokens=usage[1])
-                    self._release()
+                    self._settle()
                 yield chunk
                 if saw_done:
                     return
-            if usage is not None:
-                budget.reconcile(input_tokens=usage[0],
-                                 output_tokens=usage[1])
-            else:
-                raise budget._fail(
-                    "run budget: stream ended without usage")
-        except (asyncio.CancelledError, GeneratorExit):
-            # A terminal-markered stream already reconciled and released —
-            # the generator's own close afterwards is not a cancellation.
-            if not self._done:
-                budget.invalidate("run budget: stream cancelled")
-            raise
-        except RunBudgetError:
-            raise
-        except Exception as exc:
-            budget.invalidate(
-                f"run budget: stream failed: {type(exc).__name__}")
-            raise
+            self._settle()
         finally:
-            self._release()
+            with suppress(RunBudgetError):
+                self._settle(interrupted=True)
             close = getattr(self._inner, "aclose", None)
             if close is not None:
-                import contextlib
-                with contextlib.suppress(Exception):
+                with suppress(Exception):
                     await close()
 
-    def _release(self) -> None:
-        if not self._done:
-            self._done = True
-            self._budget.release(self._reservation)
+    def _settle(self, *, interrupted: bool = False) -> None:
+        if self._done:
+            return
+        self._done = True
+        budget = self._budget
+        try:
+            if self._usage is not None:
+                budget.reconcile(input_tokens=self._usage[0], output_tokens=self._usage[1])
+            elif interrupted:
+                budget.charge_indeterminate(self._reservation)
+            else:
+                raise budget._fail("run budget: stream ended without usage")
+        finally:
+            budget.release(self._reservation)
 
     async def aclose(self) -> None:
-        # An early close with no terminal marker is indeterminate —
-        # the usage it would have carried never landed. A close after
-        # the terminal reconcile is ordinary cleanup.
-        if not self._done:
-            self._budget.invalidate(
-                "run budget: stream closed before terminal usage")
-        self._release()
+        with suppress(RunBudgetError):
+            self._settle(interrupted=True)
         close = getattr(self._inner, "aclose", None)
         if close is not None:
             await close()
@@ -345,7 +327,7 @@ class _Httpx2CaptureTransport(_CaptureTransport, httpx2.AsyncBaseTransport):
 class _BoundedTransport(httpx.AsyncBaseTransport):
     """`httpx` transport wrapper: one admission per HTTP attempt,
     measured on the FINAL wire body; usage reconciled from the real
-    response; every ending indeterminate is terminal."""
+    response, with a reservation charge for interrupted attempts."""
 
     def __init__(self, inner: Any, budget: RunBudget) -> None:
         self._inner, self._budget = inner, budget
@@ -356,15 +338,14 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
         try:
             body = json.loads(raw) if raw else {}
         except ValueError as exc:
-            budget.invalidate("run budget: non-JSON request body")
             raise budget._fail(
                 "run budget: non-JSON request body — unsupported shape"
             ) from exc
+        if not isinstance(body, dict):
+            raise budget._fail("run budget: non-object request body — unsupported shape")
         _check_body_shape(body, budget)
         ceiling = _declared_ceiling(body)
         if ceiling is None:
-            budget.invalidate(
-                "run budget: request declares no valid output ceiling")
             raise budget._fail(
                 "run budget: request declares no valid output ceiling — "
                 "max_tokens/max_completion_tokens must be a positive "
@@ -379,16 +360,9 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                     _dispatch(self._inner, request), left)
             else:
                 response = await _dispatch(self._inner, request)
-        except (TimeoutError, asyncio.CancelledError):
+        except BaseException:
+            budget.charge_indeterminate(reservation)
             budget.release(reservation)
-            budget.invalidate("run budget: dispatch timed out")
-            raise
-        except RunBudgetError:
-            budget.release(reservation)
-            raise
-        except Exception:
-            budget.release(reservation)
-            budget.invalidate("run budget: dispatch failed")
             raise
         # Response provenance remains available if reading or reconciling fails.
         request.extensions[BOUNDED_RESPONSE_HEADERS] = response.headers
@@ -396,8 +370,8 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
         if "event-stream" in content_type:
             stream = getattr(response, "stream", None)
             if stream is None:
+                budget.charge_indeterminate(reservation)
                 budget.release(reservation)
-                budget.invalidate("run budget: stream without a body")
                 raise RunBudgetError("run budget: stream without a body")
             # The bound stream subclasses whichever base the inner
             # transport answered with — the SDK's default client is
@@ -423,9 +397,8 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                     stream=bound(),
                     request=request)
             except (AttributeError, TypeError) as exc:
+                budget.charge_indeterminate(reservation)
                 budget.release(reservation)
-                budget.invalidate(
-                    "run budget: unwrappable stream response")
                 raise RunBudgetError(
                     "run budget: unwrappable stream response") from exc
         return await self._read_bounded_response(response, reservation)
@@ -434,13 +407,17 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                                      reservation: int) -> Any:
         budget = self._budget
         try:
-            left = budget.remaining()
-            if left is not None and left <= 0:
-                raise budget._fail("run budget: deadline during response")
-            if left is not None:
-                raw_body = await asyncio.wait_for(response.aread(), left)
-            else:
-                raw_body = await response.aread()
+            try:
+                left = budget.remaining()
+                if left is not None and left <= 0:
+                    raise budget._fail("run budget: deadline during response")
+                if left is not None:
+                    raw_body = await asyncio.wait_for(response.aread(), left)
+                else:
+                    raw_body = await response.aread()
+            except BaseException:
+                budget.charge_indeterminate(reservation)
+                raise
             try:
                 parsed = json.loads(raw_body)
             except ValueError:
@@ -459,15 +436,6 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                     f" (status={status} content-type={ctype}"
                     f" body={snippet!r})")
             budget.reconcile(input_tokens=usage[0], output_tokens=usage[1])
-        except RunBudgetError:
-            raise
-        except (TimeoutError, asyncio.CancelledError):
-            budget.invalidate("run budget: response body timed out")
-            raise
-        except Exception as exc:
-            budget.invalidate(
-                f"run budget: response failed: {type(exc).__name__}")
-            raise
         finally:
             budget.release(reservation)
         return response

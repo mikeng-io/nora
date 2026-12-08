@@ -339,7 +339,7 @@ async def test_a_post_preserving_redirect_creates_no_second_attempt(
             services.check()
 
 
-async def test_a_cancelled_dispatch_latches_the_budget(upstream, environment):
+async def test_a_cancelled_dispatch_charges_its_reservation(upstream, environment):
     url, seen = upstream
     async with environment() as services:
         async def hang(request, body):
@@ -353,10 +353,14 @@ async def test_a_cancelled_dispatch_latches_the_budget(upstream, environment):
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(
                         client.chat.completions.create(**_body()), 1.0)
-            # the admitted dispatch reached upstream; its indeterminate
-            # completion is terminal for the budget, never silent
-            assert len(seen["requests"]) == 1
-            assert budget.spent is not None
+                assert budget.output_tokens == 16
+                assert budget.as_metadata()["indeterminate_attempts"] == 1
+                seen["respond"] = None
+                await client.chat.completions.create(**_body())
+            assert len(seen["requests"]) == 2
+            assert budget.output_tokens == 18
+            assert budget.spent is None
+            budget.finished()
         services.check()
 
 
