@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.21.49](https://github.com/mikeng-io/nora/compare/v7.21.48...v7.21.49) (2026-12-08)
+
+
+### Maintenance
+
+* **obs:** move the SigNoz backend to the nora-observability repo ([330426d](https://github.com/mikeng-io/nora/commit/330426d4dd1fe7fa4435a2347c5d0038cd550dd2))
+* **obs:** move the backend cutover and alert docs out; ignore non-file drop-ins ([6c38ded](https://github.com/mikeng-io/nora/commit/6c38ded1319c93888dda2f3573247ba36c4ae401))
+* **obs:** replace the SigNoz overlay hook with a generic compose.d ([c8dc511](https://github.com/mikeng-io/nora/commit/c8dc511252db48436befe239edaca5aa4eaf8782))
+
 ## [7.21.48](https://github.com/mikeng-io/nora/compare/v7.21.47...v7.21.48) (2026-12-08)
 
 
