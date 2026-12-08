@@ -32,7 +32,7 @@ from evals.judge_lock import (
     lock_hash,
     require_calibrated_lock,
 )
-from evals.outcome import ERROR, PASS
+from evals.outcome import ERROR
 from evals.plan import (
     CORPORA,
     REPO,
@@ -48,7 +48,7 @@ from evals.plan import (
     read_source_cut,
     source_option,
 )
-from evals.receipt import ReceiptDirectory, RecordedTrial, trial_axes
+from evals.receipt import ReceiptDirectory, RecordedTrial
 from evals.rubrics import REGISTRY, load_rubrics, rubric_for
 from evals.runner import Runner
 from evals.runner_sdk import run_experiment, trial_name
@@ -312,16 +312,9 @@ async def _execute(
         return [RecordedTrial(trial_name(case, n), corpus, case, result)
                 for (corpus, case, n), result in zip(batch, results, strict=True)]
 
-    records = []
-    for index, trial in enumerate(smoke):
-        result, = await record([trial])
-        records.append(result)
-        if result.result.verdict == ERROR or trial_axes(result.result) != (PASS, PASS):
-            if runner.budget.spent:
-                records.extend(await record(smoke[index + 1:] + rest))
-            return records, {"reason": "smoke_error", "trial": result.id}
-    records.extend(await record(rest))
-    return records, None
+    # Smoke cases run first so their results arrive first; none stops the run. The
+    # plan's request and token caps bound spend, and every ERROR keeps its reason.
+    return await record(smoke) + await record(rest), None
 
 
 def template_commits(root: Path) -> tuple[str, ...]:

@@ -674,12 +674,8 @@ async def test_smoke_receipt_checks_subject_served_identity(tmp_path, inputs_for
     assert trial.get("validity_reason") == reason
     assert trial["subject_served_models"] == sorted(model for model in models if model)
     assert trial["usage"]["requests"] == len(models) + 1 + bool(models)
-    if reason:
-        assert receipt["stopped"] == {"reason": "smoke_error", "trial": "a@1/1"}
-        assert len(receipt["trials"]) == 1
-    else:
-        assert receipt["stopped"] is None
-        assert len(receipt["trials"]) == 2
+    assert receipt["stopped"] is None
+    assert len(receipt["trials"]) == 2
 
 
 def test_plan_excludes_the_cases_another_selector_names(inputs_for, capsys):
