@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.48](https://github.com/mikeng-io/nora/compare/v7.21.47...v7.21.48) (2026-12-08)
+
+
+### Bug Fixes
+
+* **subject:** fake Signal bridges serve the roster read the client now makes ([a0dc40a](https://github.com/mikeng-io/nora/commit/a0dc40ad544b7d6174a5ded8bca456bf0c3ced64))
+
 ## [7.21.47](https://github.com/mikeng-io/nora/compare/v7.21.46...v7.21.47) (2026-12-07)
 
 
