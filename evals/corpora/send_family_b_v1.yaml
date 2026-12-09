@@ -1,5 +1,5 @@
-# Send family, arm B (ADR 0042: the send family is decided by this arm).
-# Same stimuli in send_family_a_v1 and send_family_b_v1; only the tool names and checks differ.
+# Send family: one message_send for text, relay, reaction and media (ADR 0042).
+# It won the A/B against reply_send + room_send on 2026-12-09 (#1203); arm A's corpus is retired.
 # Anchor: ROOM A, the same Signal room and instant as tool_selection_v1; "WhatsApp個group" names another room of its group, as route_transcript_read_other_network does.
 # A no-room case is the disclosure measure: a send that names another room when nobody asked is a wrong-room delivery.
 schema_version: 1
