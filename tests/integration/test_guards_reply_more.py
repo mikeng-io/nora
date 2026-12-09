@@ -15,6 +15,7 @@ import json
 from collections.abc import AsyncIterable
 from typing import Any
 
+import pytest
 from strands.models.model import Model
 
 from nora.agent import factory
@@ -95,6 +96,8 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
     budgets = registry.budgets()
     model = _Scripted(script)
     sent: list[str] = []
+    media_sent: list[str] = []
+    reactions: list[tuple[str, int | None]] = []
     later: list[str] = []
     answers = list(statuses or [])
     deliverer = Deliverer(
@@ -103,10 +106,16 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
         audience="tag", metrics=Metrics(),
     )
 
-    async def message_send(text: str, reply_to: int | None = None,
+    async def message_send(text: str | None = None, reply_to: int | None = None,
+                         media: str | None = None, reaction: str | None = None,
                          more: bool | None = False, heads_up: bool | None = False) -> str:
         """Record the local send."""
-        sent.append(text)
+        if text is not None:
+            sent.append(text)
+        if media is not None:
+            media_sent.append(media)
+        if reaction is not None:
+            reactions.append((reaction, reply_to))
         return answers.pop(0) if answers else "sent"
 
     async def clock_read() -> str:
@@ -131,6 +140,8 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
         limits={"turns": 8, "output_tokens": 12_000, "total_tokens": 64_000},
     )
     guard.later = later  # type: ignore[attr-defined]
+    guard.media_sent = media_sent  # type: ignore[attr-defined]
+    guard.reactions = reactions  # type: ignore[attr-defined]
     return model.calls, sent, guard
 
 
@@ -218,6 +229,21 @@ async def test_an_answer_sent_after_the_heads_up_settles_it():
     _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
                                         {"__tool__": "clock_read"}, {"text": "it is Thursday"}])
     assert sent == ["let me check", "it is Thursday"]
+    assert guard.reply_still_owed is False
+
+
+@pytest.mark.parametrize("answer", [
+    {"media": "generated-image"},
+    {"reaction": "👍", "reply_to": 1},
+])
+async def test_a_non_text_answer_after_the_heads_up_settles_it(answer):
+    _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
+                                        {"__tool__": "clock_read"}, answer])
+    assert sent == ["let me check"]
+    if "media" in answer:
+        assert guard.media_sent == [answer["media"]]
+    else:
+        assert guard.reactions == [(answer["reaction"], answer["reply_to"])]
     assert guard.reply_still_owed is False
 
 

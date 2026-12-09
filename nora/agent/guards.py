@@ -1393,8 +1393,7 @@ class ReplyGuard(HookProvider):
                 result = getattr(event, "result", None)
                 if self._landed(result):
                     self._spoke = True
-                    if key == name:
-                        self._followup_owed = _flag(tool_input, "heads_up")
+                    self._followup_owed = _flag(tool_input, "heads_up")
                     self._turn_is_over |= self._reply_closes_turn(name, tool_input, result)
                 if (key == name and not _flag(tool_input, "more")
                         and not _flag(tool_input, "heads_up")):
