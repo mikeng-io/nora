@@ -728,3 +728,54 @@ def test_the_permissive_policy_names_no_music_channel(tmp_path):
     refuse; it deliberately does NOT override `music_channel_for`, because
     `None` here is the fallback a harness wants."""
     assert permissive_policy().music_channel_for("discord", MUSIC_GUILD) is None
+
+
+_UNITS = """
+[units.nora]
+workspace = "home"
+
+[units.work]
+workspace = "work"
+"""
+_NO_LISTING = TOML.replace('[dm]\npersons = ["miles"]\n', "")
+
+
+@pytest.mark.parametrize("table", ["dm", "admin"])
+def test_a_private_or_admin_listing_needs_a_primary_unit(tmp_path, table):
+    body = _NO_LISTING + _UNITS + f'\n[{table}]\npersons = ["miles"]\n'
+    with pytest.raises(PolicyError, match=rf"\[{table}\].*requires primary"):
+        load_policy(_write(tmp_path, body))
+    policy = load_policy(_write(tmp_path, body.replace('workspace = "home"', (
+        'workspace = "home"\nprimary = true'
+    ))))
+    assert policy.registry.primary_unit().key == "nora"
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_several_units_without_listings_need_no_primary(tmp_path, declared):
+    body = _NO_LISTING.replace('label    = "Work"', 'label    = "Work"\nunit = "work"')
+    if declared:
+        body += _UNITS
+    policy = load_policy(_write(tmp_path, body))
+    assert policy.registry.primary_unit() is None
+    assert {room.unit for room in policy.rooms()} == {"nora", "work"}
+    with pytest.raises(PolicyError, match=r"\[dm\].*requires primary"):
+        load_policy(_write(tmp_path, body + '\n[dm]\npersons = ["miles"]\n'))
+
+
+def test_direct_tools_only_on_the_primary_unit(tmp_path):
+    body = _NO_LISTING + _UNITS.replace(
+        'workspace = "home"', 'workspace = "home"\nprimary = true\ndirect_tools = ["demo"]',
+    )
+    policy = load_policy(_write(tmp_path, body))
+    assert policy.registry.primary_unit().key == "nora"
+    assert policy.registry.direct_tools == {"demo"}
+    with pytest.raises(PolicyError, match=r"\[units\.work\]\.direct_tools.*primary"):
+        load_policy(_write(tmp_path, body + 'direct_tools = []\n'))
+
+
+def test_one_unit_becomes_primary_for_named_listings(tmp_path):
+    policy = load_policy(_write(tmp_path, _NO_LISTING))
+    assert policy.registry.primary_unit() is None
+    policy = load_policy(_write(tmp_path, TOML))
+    assert policy.registry.primary_unit().key == "nora"

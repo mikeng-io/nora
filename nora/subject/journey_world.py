@@ -35,7 +35,7 @@ from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec, build_config
 from nora.subject.recorded_services import RecordedServices
 from nora.testing.causal_protocol import CausalProtocol, texts
-from nora.testing.signal_daemon import FakeSignalDaemon
+from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -325,21 +325,8 @@ class JourneyServices:
         application.router.add_post("/api/v1/rpc", self.daemon.rpc)
 
     def _bridge_app(self) -> web.Application:
-        application = web.Application()
-
-        async def read(request):
-            return web.json_response({
-                "/v1/self": {"primary": "generated-self", "aliases": []},
-                "/v1/health": {"ok": True},
-            }[request.path])
-
-        for path in ("/v1/self", "/v1/health"):
-            application.router.add_get(path, read)
+        application = signal_bridge_reads()
         self._action_routes(application)
-        if self.daemon is None:
-            raise RuntimeError("journey world bridge is unbound")
-        self.daemon.groups = [{"id": "g1", "members": [{"number": "+852111"}]}]
-        application.router.add_post("/v1/reads", self.daemon.bridge_read)
         return application
 
     def _declared_config(self, database_url: str, workdir: Path) -> Any:

@@ -1,0 +1,135 @@
+---
+class: design
+subject: the resource registry, the topology of workspace, unit, space and room that access is granted on
+owns:
+  - topology
+  - resource: "anything Nora can be admitted to or an operator can manage: a workspace, a unit, a space or a room"
+  - resource registry: "the one record of every resource's address, kind, parent and settings, the same in both backends"
+  - resource address: "a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or group room, the identity for a direct room"
+  - space: "one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary"
+  - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
+  - workspace: "a group of units under one operator, an authority scope only and never a read boundary"
+area: identity
+links:
+  - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/identity/rooms.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/cognition/graph.md, rel: uses}
+---
+
+# Resources
+
+A **resource** is anything Nora can be admitted to or an operator can manage. The
+**resource registry** is the one record of every resource: its address, its kind,
+its parent and its settings. [Access](access.md) says who may do what on a
+resource; the registry says what exists and where it sits.
+
+A grant is only as precise as the thing it names. A container that exists only as
+an expansion rule in a file cannot carry a grant, cannot be exported to another
+store, and cannot be checked by a second evaluator. So every level a grant can
+name is a registered resource.
+
+## Topology
+
+```
+workspace          a group of units under one operator: an authority scope only
+└─ unit            a group of people: the read boundary
+   ├─ space        one platform container placed in the unit, such as a Discord server
+   │  └─ room
+   └─ room         one conversation: its transcript, its culture
+      └─ conversation id   one platform thread id; a room may hold several
+
+platform adapter   transport for a network: receives, sends, reports health.
+                   It owns nothing about people and is never an address.
+```
+
+| kind | is | keyed on | comes from |
+|---|---|---|---|
+| workspace | an authority scope, never a read boundary | its declared key | declared |
+| unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
+| space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
+| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: its identity | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
+
+- **An address is a kind and a stable key**, never a display name: workspaces and
+  units carry the key the operator declared, spaces and group rooms their
+  platform's own ids, a direct room its identity. A group room's address is its
+  primary conversation id; its other conversation ids are held with it
+  ([rooms](rooms.md)).
+- **Every resource below a workspace has exactly one parent**, so the reach of a
+  statement is never ambiguous. With no workspace declared, the installation has one
+  default workspace holding every unit.
+- **Containment is verified, never supplied.** The registry places a resource from
+  Nora's own configuration and the platform's own report of where a channel lives,
+  never from a name a caller or a model passes. A channel of a declared space is a
+  room of that space even when the operator also declares it, so one channel is
+  never two resources.
+- **The primary unit** is a setting of exactly one unit. It holds one sealed
+  [direct room](direct-messages.md) per identity allowed `direct`, keyed on that
+  identity; no statement names a direct room and none on the tree reaches one.
+
+## Declared and discovered
+
+Workspaces, units, spaces and individually listed rooms are **declared** by the
+operator. A space's rooms are **discovered**: its platform adapter reports the
+channels the container holds, and each becomes a room of the space, named by its
+channel.
+
+- **Discovery registers; it never grants.** A discovered room is reachable only
+  through what [access](access.md) allows on it or on an ancestor. It is recorded
+  like any registered room ([access](access.md#what-a-statement-gates)).
+- **A declared channel shadows discovery.** When the operator also declares a
+  channel of a space, the declaration supplies its settings; it stays a room of the
+  space, and its access is statements like any room's.
+- An excluded channel is never registered, so no statement can reach it.
+- **The registry is durable.** A discovered room stays registered across restarts.
+  A read that is stale, partial or failed removes nothing and leaves an unseen room
+  unavailable, never empty. Only a complete, fresh read that no longer shows a
+  channel retires it.
+- **A retired resource keeps its statements, inert.** They match nothing while it is
+  retired and apply again if the same address returns; a retired room's history
+  stays where it was.
+- In a Discord space, text, announcement and forum channels are rooms. A collision of
+  channel names fails closed for that channel.
+- A thread, including a forum post, is never a resource. Its messages belong to the
+  parent channel's room and carry the thread's id, so a reply goes back into it.
+
+## Settings
+
+A resource carries settings that describe it. Settings are not grants: who may
+speak, view, talk privately or manage is always a statement in [access](access.md),
+and no setting changes that verdict. Tools and location disclosure gate the room
+itself, whoever is in it. Room settings are for group rooms and spaces; a direct
+room carries none of its own and takes its tools from the primary unit.
+
+| setting | on | means |
+|---|---|---|
+| label and description | group room, space | the room's address within its unit, and what it is for |
+| conversation ids | group room | every platform id the room carries, of which one is primary |
+| ambient | group room, space | whether an ambient offer may run for unaddressed messages ([loop](../cognition/loop.md)). A space can grant all admitted rooms or name individual rooms. Discovered rooms without the grant are mention-only. |
+| tools | group room, space | the tool servers a room may use |
+| location disclosure | group room, space | whether the room may hear where its people are |
+| home room, proactive | group room | the room she acts from for the unit, and whether her own unprompted rows may fire there |
+| voice | group room | this room receives what is spoken in its server's voice channels; at most one per server |
+| music channel | group room | the output-only channel its server's music announcements go to; never a room ([music](../voice/music.md)) |
+| excluded channels | space | channels never registered |
+| primary | unit | the unit that holds the direct rooms |
+| direct-room tools | primary unit | the tool servers its direct rooms may use |
+
+A space's settings are the defaults of its discovered rooms; a declared room's
+settings are its own.
+
+## One registry in both backends
+
+The registry is Nora's, and the operator's configuration declares it under either
+backend. The managed backend receives the registry's containment, so its
+inheritance follows the same tree; a grant store never creates a resource or
+a parent of its own.
+
+- A statement naming an address the registry has never held is refused, not stored.
+- A parent changes only in the registry: an operator edit for a declared resource,
+  the platform's report for a discovered one. Until the managed store reads back
+  the new containment, the resource is unavailable, never denied and never answered
+  from the old parent.
+
+Workspace structure, a unit's workspace and the primary unit change only at a
+restart ([access](access.md#live-policy-change)).

@@ -305,6 +305,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num);
 ADD CONSTRAINT analytics_watermark_pkey PRIMARY KEY (deriver_name, subject_id);
 ADD CONSTRAINT artifacts_pkey PRIMARY KEY (id);
@@ -618,6 +619,7 @@ ADD CONSTRAINT relation_pkey PRIMARY KEY (id);
 ADD CONSTRAINT relation_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES public.legacy_relation(id);
 ADD CONSTRAINT reminders_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rendered_claim_pkey PRIMARY KEY (conversation_id, kind, row_key);
+ADD CONSTRAINT resource_channel_observation_pkey PRIMARY KEY (guild_id, channel_id);
 ADD CONSTRAINT revision_blob_pkey PRIMARY KEY (sha256);
 ADD CONSTRAINT rollup_build_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rollup_colocation_pkey PRIMARY KEY (id);
@@ -1020,6 +1022,7 @@ ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.reminders
 ALTER TABLE ONLY public.rendered_claim
+ALTER TABLE ONLY public.resource_channel_observation
 ALTER TABLE ONLY public.revision_blob
 ALTER TABLE ONLY public.rollup_build
 ALTER TABLE ONLY public.rollup_colocation
@@ -2388,6 +2391,7 @@ CREATE TABLE public.reasoning_strip_log (
 CREATE TABLE public.registry (
 CREATE TABLE public.reminders (
 CREATE TABLE public.rendered_claim (
+CREATE TABLE public.resource_channel_observation (
 CREATE TABLE public.revision_blob (
 CREATE TABLE public.rollup_build (
 CREATE TABLE public.rollup_colocation (
@@ -2521,6 +2525,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.prese
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.profile FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.registry FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id', 'unit');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.reminders FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.resource_channel_observation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('guild_id', 'channel_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_build FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_colocation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_daybook FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -2609,6 +2614,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_trip
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.profile FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.registry FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.reminders FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.resource_channel_observation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_build FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_colocation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_daybook FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3642,6 +3648,7 @@ caption text,
 cause text DEFAULT 'infra'::text NOT NULL,
 challenge_id uuid NOT NULL,
 challenge_id uuid NOT NULL,
+channel_id text NOT NULL,
 check_model text,
 checkpoint jsonb,
 checkpoint_at timestamp with time zone,
@@ -4192,6 +4199,7 @@ grounded boolean NOT NULL,
 guarantee text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
+guild_id text NOT NULL,
 head_observation_id bigint,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
@@ -4712,6 +4720,7 @@ model_calls integer NOT NULL,
 model_id text,
 model_route text,
 name text CONSTRAINT entity_name_not_null NOT NULL,
+name text NOT NULL,
 name text,
 name text,
 named_persons text[] DEFAULT '{}'::text[],
@@ -5321,6 +5330,7 @@ recurrence_until timestamp with time zone,
 ref text CONSTRAINT signal_ref_not_null NOT NULL,
 refusal_detail text,
 refusal_reason text,
+registered boolean NOT NULL
 registered_at timestamp with time zone DEFAULT now() NOT NULL,
 rel text CONSTRAINT relation_rel_not_null NOT NULL,
 rel text NOT NULL,
@@ -5403,6 +5413,7 @@ result_url text,
 results jsonb DEFAULT '[]'::jsonb NOT NULL,
 retire_reason text,
 retired boolean DEFAULT false NOT NULL,
+retired boolean NOT NULL,
 retired_at bigint,
 retired_at timestamp with time zone
 retired_at timestamp with time zone,

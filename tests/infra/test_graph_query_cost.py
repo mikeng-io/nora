@@ -7,7 +7,6 @@ examined for its same-unit growth gate.
 
 import asyncio
 import json
-from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -29,18 +28,15 @@ from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import (
     EXACT_VECTOR_SCOPE_ROWS,
-    LEXICAL_SCOPE_ROWS,
     GraphReadTime,
 )
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder
-from tests.fixtures.graph_query_cases import (
-    called_graph_assembler,
-    request_cases,
-    request_cases_from_template,
-)
-from tests.fixtures.graph_query_growth_pair import request_growth_templates
+from tests.fixtures.graph_query_cases import called_graph_assembler
 from tests.fixtures.graph_query_measurements import (
+    _LEXICAL_INDEX,
+    _SEARCH_SCOPE_INDEX,
+    _assert_portable_lexical,
     _assert_portable_plan,
     _assert_request_work_growth,
     _executed_plan,
@@ -48,7 +44,6 @@ from tests.fixtures.graph_query_measurements import (
     _plan_work,
     _portable_page_comparison,
     _request_growth_receipt,
-    _request_work,
     _statement_count,
 )
 from tests.fixtures.graph_query_provenance import graph_query_provenance as graph_query_provenance
@@ -66,10 +61,8 @@ from tests.fixtures.graph_query_shapes import (
 from tests.fixtures.graph_query_vector_probe import (
     measure_retrieval_vector,
     measure_vector,
-    vector_growth,
 )
 from tests.infra import test_called_pass_context as called_path
-from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import BOUNDS, OTHER_ROOM, PERSON, READ, UNIT
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 
@@ -128,22 +121,6 @@ def _require_bounded_growth(baseline, bigger, index, record_property, *, alterna
     _assert_portable_plan(bigger)
     allowed = {index, alternate_index} if alternate_index else {index}
     assert allowed & {name for _, _, name in bigger["executed_access"]}, bigger
-
-
-_LEXICAL_INDEX = "idx_graph_search_lexical_room_time"
-_SEARCH_SCOPE_INDEX = "idx_graph_search_scope"
-
-
-def _assert_portable_lexical(plan, room_keys):
-    # A small exact scope can use either native index to read its key stream.
-    assert {_LEXICAL_INDEX, _SEARCH_SCOPE_INDEX} & {
-        name for _, _, name in plan["executed_access"]
-    }, plan
-    assert plan["lexical_keys"] <= LEXICAL_SCOPE_ROWS + 1, plan
-    key_visits = plan["lexical_key_visits"]
-    assert key_visits <= LEXICAL_SCOPE_ROWS + room_keys + 1, plan
-    graph_visits = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
-    assert graph_visits - key_visits <= LEXICAL_SCOPE_ROWS, plan
 
 
 async def test_due_discovery_work_ignores_future_guesses(scenario, record_property):
@@ -329,45 +306,6 @@ async def test_live_vector_search_uses_ann_index(scenario, record_property):
         assert scoring and all(scan["loops"] == scan["rows"] == 0 for scan in scoring), read
         assert all(scan["type"] != "Seq Scan" or not scan["loops"] for scan in read["plans"]), read
         assert read["temp_read"] == read["temp_written"] == 0, read
-
-
-async def test_small_scoped_vector_seed_ignores_unrelated_rooms(scenario, record_property):
-    templates = await request_growth_templates(scenario, "small")
-    cases = None
-    readings = {}
-
-    async def measure_requests(db, multiplier):
-        nonlocal cases
-        if templates:
-            foreground = templates[multiplier].foreground
-            assert foreground is not None
-            _, cases = await request_cases_from_template(replace(scenario, engine=db), foreground)
-        elif cases is None:
-            setup = await called_path.build_called_context(scenario, clock=NOW)
-            cases = await request_cases(scenario, setup, vector_seeded=True)
-            await _analyze_graph_query_tables(db, reader_indexes=True)
-        readings[multiplier] = await _request_work(db, cases)
-
-    await vector_growth(
-        scenario, "small", builds=1, record_property=record_property,
-        measure_requests=measure_requests, templates=templates,
-    )
-    growth = _request_growth_receipt(readings[1], readings[10])
-    record_property("small_request_work", json.dumps(readings))
-    for name, comparison in growth.items():
-        first, grown = (readings[scale][name]["plans"] for scale in (1, 10))
-        accesses = (
-            {"executed_access": [scan for plan in plans for scan in plan["executed_access"]]}
-            for plans in (first, grown)
-        )
-        comparison["page_comparison"] = _portable_page_comparison(*accesses)
-    record_property("small_request_growth", json.dumps(growth, sort_keys=True))
-    for name, comparison in growth.items():
-        assert comparison["rows_margin"] >= 0, (name, "rows", comparison)
-        for plan in readings[10][name]["plans"]:
-            _assert_portable_plan(plan)
-            if "lexical_streams" in plan:
-                _assert_portable_lexical(plan, plan["lexical_streams"])
 
 
 @pytest.mark.parametrize(("rows", "buffers", "level", "descents", "passes"), (

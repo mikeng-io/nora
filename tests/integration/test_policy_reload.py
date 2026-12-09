@@ -221,3 +221,83 @@ async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, 
     finally:
         await deps.background.cancel_all()
         await deps.audit.aclose()
+
+
+_PRIMARY_UNITS = """
+[units.nora]
+workspace = "home"
+primary = true
+direct_tools = ["first"]
+
+[units.work]
+workspace = "work"
+primary = false
+"""
+
+
+@pytest.mark.parametrize("change", ["marked unit", "first private listing"])
+async def test_a_change_in_effective_primary_refuses_the_whole_policy(cfg, monkeypatch, change):
+    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    original = room("g1", "First")
+    if change == "marked unit":
+        original += _PRIMARY_UNITS
+        candidate = (
+            room("g2", "Second") + _PRIMARY_UNITS.replace("primary = true", "primary = false", 1)
+            .replace('direct_tools = ["first"]\n', "")
+            .replace('workspace = "work"\nprimary = false', 'workspace = "work"\nprimary = true')
+        )
+    else:
+        candidate = room("g2", "Second") + '\n[dm]\npersons = ["miles"]\n'
+    cfg.policy_file.write_text(original)
+    deps = await build_dependencies(cfg)
+    try:
+        boot = deps.config_reload.policy.current
+        cfg.policy_file.write_text(candidate)
+        await reloaded(deps, "policy.toml", "restart_required")
+        assert deps.config_reload.policy.current is boot
+        assert deps.config_reload.status()["policy"]["stale"]
+        assert await admitted(deps, "g1")
+        assert not await admitted(deps, "g2")
+    finally:
+        await deps.background.cancel_all()
+        await deps.audit.aclose()
+
+
+async def test_direct_tools_and_listings_reload_without_moving_primary(cfg, monkeypatch):
+    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    original = room("g1", "First") + _PRIMARY_UNITS
+    cfg.policy_file.write_text(original)
+    deps = await build_dependencies(cfg)
+    try:
+        registry = deps.config_reload.policy.registry
+        assert registry.direct_tools == {"first"}
+        primary = registry.primary_unit()
+        assert primary is not None
+        cfg.policy_file.write_text(
+            original.replace('direct_tools = ["first"]', 'direct_tools = ["next"]')
+            + '\n[dm]\npersons = ["miles"]\n'
+        )
+        await reloaded(deps, "policy.toml", "applied")
+        assert deps.config_reload.policy.registry.primary_unit() == primary
+        assert deps.config_reload.policy.registry.direct_tools == {"next"}
+        assert deps.config_reload.policy.dm_persons == {"miles"}
+        assert not deps.config_reload.status()["policy"]["stale"]
+    finally:
+        await deps.background.cancel_all()
+        await deps.audit.aclose()
+
+
+async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
+    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    deps = await build_dependencies(cfg)
+    try:
+        assert deps.config_reload.policy.registry.primary_unit() is None
+        second = room("g2", "Second") + 'unit = "work"\n'
+        cfg.policy_file.write_text(room("g1", "First") + second)
+        await reloaded(deps, "policy.toml", "applied")
+        assert deps.config_reload.policy.registry.primary_unit() is None
+        assert deps.config_reload.policy.unit_workspaces() == {"nora": "default", "work": "default"}
+        assert await admitted(deps, "g2")
+    finally:
+        await deps.background.cancel_all()
+        await deps.audit.aclose()

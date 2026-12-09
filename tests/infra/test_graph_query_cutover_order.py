@@ -19,6 +19,7 @@ from nora.infra.sql.graph_revocations import read_revocations_in
 from nora.infra.sql.migrations.search_room_key import backfill_room_key
 from nora.infra.sql.migrations_runner import (
     alembic_config,
+    current_heads,
     current_revision,
     head_revision,
     prepare_claim_revocations,
@@ -200,7 +201,7 @@ async def test_claim_backfill_lock_exhaustion_preserves_unready_seed(pg_url, mon
         assert not await _backfill_output(engine, _PREPARATION_STEPS["claim"][3])
         with pytest.raises(RuntimeError, match="claim revocation preparation is incomplete"):
             await asyncio.to_thread(run_migrations, pg_url)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0193_claim_revocations"
+        assert "0193_claim_revocations" in await asyncio.to_thread(current_heads, pg_url)
         await backfill_claim_revocations(engine)
         assert await _backfill_output(engine, _PREPARATION_STEPS["claim"][3]) == [
             ("cutover-1", "cutover-claim-writer:1"),
@@ -298,16 +299,16 @@ async def test_lexical_room_activation_requires_the_prepared_index(pg_url):
             command.downgrade, alembic_config(pg_url), "0202_search_short_vector_ready",
         )
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0209_media_revocation_keys"
+        assert "0209_media_revocation_keys" in await asyncio.to_thread(current_heads, pg_url)
         await asyncio.to_thread(run_migrations, pg_url)
         assert await asyncio.to_thread(current_revision, pg_url) == head_revision()
     finally:
         await engine.dispose()
 
 
-async def test_claim_revocation_cutover_fills_the_index_without_rewriting_history(pg_url):
-    await asyncio.to_thread(command.downgrade, alembic_config(pg_url), "0192_replay_ready")
-    engine = create_sql_engine(pg_url)
+async def test_claim_revocation_cutover_fills_the_index_without_rewriting_history(empty_pg_url):
+    await asyncio.to_thread(command.upgrade, alembic_config(empty_pg_url), "0192_replay_ready")
+    engine = create_sql_engine(empty_pg_url)
     try:
         graph = SqlCognitiveGraph(engine)
         await graph.create(CLAIM, claim_values("cutover-before"))
@@ -323,13 +324,13 @@ async def test_claim_revocation_cutover_fills_the_index_without_rewriting_histor
             before = (await conn.execute(history)).all()
             old_overlay = await read_revocations_in(conn)
         await asyncio.to_thread(
-            command.upgrade, alembic_config(pg_url), "0193_claim_revocations",
+            command.upgrade, alembic_config(empty_pg_url), "0193_claim_revocations",
         )
         with pytest.raises(RuntimeError, match="claim revocation preparation is incomplete"):
-            await asyncio.to_thread(run_migrations, pg_url)
-        await asyncio.to_thread(prepare_claim_revocations, pg_url)
-        await asyncio.to_thread(prepare_claim_revocations, pg_url)
-        await asyncio.to_thread(run_migrations, pg_url)
+            await asyncio.to_thread(run_migrations, empty_pg_url)
+        await asyncio.to_thread(prepare_claim_revocations, empty_pg_url)
+        await asyncio.to_thread(prepare_claim_revocations, empty_pg_url)
+        await asyncio.to_thread(run_migrations, empty_pg_url)
         async with engine.connect() as conn:
             assert (await conn.execute(history)).all() == before
             assert (await read_revocations_in(conn)).keys == old_overlay.keys
@@ -352,7 +353,7 @@ async def test_graph_query_cutover_order(pg_url, monkeypatch):
                 with pytest.raises(RuntimeError, match=r"0185_registry_route.*2 attempts"):
                     await asyncio.to_thread(prepare_graph_query_schema, pg_url)
             assert monotonic() - started < 5
-        assert await asyncio.to_thread(current_revision, pg_url) == _BASE
+        assert _BASE in await asyncio.to_thread(current_heads, pg_url)
         await _cancel_concurrent_index(engine, pg_url)
         async with engine.begin() as conn:
             await conn.execute(sa.text("""
@@ -360,7 +361,7 @@ async def test_graph_query_cutover_order(pg_url, monkeypatch):
                 VALUES ('cutover-1', 'original', now(), '{"prior":"messages"}')
             """))
         await asyncio.to_thread(prepare_graph_query_schema, pg_url)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0191_replay_membership"
+        assert "0191_replay_membership" in await asyncio.to_thread(current_heads, pg_url)
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "INSERT INTO registry (id, unit, kind) VALUES ('late', 'cutover-1', 'entity')"
@@ -517,7 +518,7 @@ async def test_online_preparation_analyzes_graph_reads_before_activation(pg_url)
         async with engine.begin() as conn:
             await _compatible_insert(conn, 1)
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-        assert await asyncio.to_thread(current_revision, pg_url) == "0209_media_revocation_keys"
+        assert "0209_media_revocation_keys" in await asyncio.to_thread(current_heads, pg_url)
         tables = {"claim", "graph_search", "registry", "row_history", "source_health",
                   "graph_claim_revocation", "graph_aggregate_revocation",
                   "graph_replay_ready_input", "graph_replay_receipt_input"}

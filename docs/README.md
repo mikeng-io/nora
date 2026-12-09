@@ -29,6 +29,7 @@
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons graded by consequences |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and the debrief |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
+| design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
@@ -40,6 +41,13 @@
 | design | [design/documents/README.md](design/documents/README.md) | a document is a closed JSON specification Nora writes for a reader and a fixed portal renders |
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, room scope, revisions and lifecycle |
+| design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
+| design | [design/identity/access.md](design/identity/access.md) | the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it |
+| design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
+| design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
+| design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
+| design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
+| design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
 | design | [design/location/README.md](design/location/README.md) | location, reading where people have been and grounding journeys, places and live conditions |
 | design | [design/media/README.md](design/media/README.md) | media, the images, audio and video Nora holds, reads and makes |
 | design | [design/media/comprehension.md](design/media/comprehension.md) | media reading, one model pass per item, rendered by one join |
@@ -48,12 +56,6 @@
 | design | [design/media/presentation.md](design/media/presentation.md) | how media and its readings are put to the model and to people |
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
-| design | [design/people/README.md](design/people/README.md) | people, units and rooms, who Nora recognises and where she speaks with them |
-| design | [design/people/authority.md](design/people/authority.md) | admission, scoped grants and the one management boundary that changes them |
-| design | [design/people/direct-messages.md](design/people/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
-| design | [design/people/identity.md](design/people/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
-| design | [design/people/linking.md](design/people/linking.md) | how two platform accounts become one identity, by both holders' consent |
-| design | [design/people/rooms.md](design/people/rooms.md) | the topology of unit, room and conversation, and how a room is resolved, addressed and listed |
 | design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |
 | design | [design/platform/instagram.md](design/platform/instagram.md) | how Instagram group messaging joins Nora through the instagram bridge |
@@ -118,6 +120,7 @@
 | adr | [adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md](adr/0038-bound-automatic-validation-and-run-full-tests-on-demand.md) | Bound automatic validation and run full tests on demand |
 | adr | [adr/0039-nora-assets-and-nora-site-leave-this-repo.md](adr/0039-nora-assets-and-nora-site-leave-this-repo.md) | Her art and the public site leave this repository |
 | adr | [adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md](adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md) | Every release is a patch; minor and major are owner milestones; the deploy checks the host |
+| adr | [adr/0042-every-tool-name-is-canonical.md](adr/0042-every-tool-name-is-canonical.md) | Every tool name is canonical; the whole catalog cuts over at once, with no exemptions or aliases |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
@@ -135,6 +138,7 @@
 | engineering | [engineering/bridge-acceptance.md](engineering/bridge-acceptance.md) | the build order and executable acceptance for the platform bridges' durable handoff |
 | engineering | [engineering/code-map.md](engineering/code-map.md) | how the code is grouped by area and layer, and where each package lives |
 | engineering | [engineering/code-standards.md](engineering/code-standards.md) | the code standards every change follows |
+| engineering | [engineering/comments.md](engineering/comments.md) | what changed source comments and docstrings may contain |
 | engineering | [engineering/computer-unit-migration.md](engineering/computer-unit-migration.md) | the offline cutover that moves room workspaces to unit workspaces, and how it is checked |
 | engineering | [engineering/conventions-rationale.md](engineering/conventions-rationale.md) | why the repository conventions are shaped the way they are |
 | engineering | [engineering/conventions.md](engineering/conventions.md) | the repository conventions for branches, commits, PRs and merges |

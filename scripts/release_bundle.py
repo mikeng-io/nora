@@ -44,7 +44,7 @@ REUSE_RECIPES = {
     'voice-wake': 'fd5ee73065eab7b09c4bf08805c21573bce5296cc1bbdf7b7bf5b1218fe9449b',
     'signal-bridge': 'b5431893d60b9a2a732b7027358bb93724e7312b62904941b13c71587020a4e2',
     'discord-bridge': '3cc65dcaa72c4aed758f0feb217cac20dff60c7f23e09a7cf62ae2486bd9f787',
-    'whatsapp-bridge': '87c1750d428b4b95dabd2a3fb4e1f06926611e1044fce330b93d40ba0f131bfc',
+    'whatsapp-bridge': '69bd5498e547b6f01168737070db1b403b868013461fe9c82a9705c6c6b13923',
     'instagram-bridge': '05604eae52ed58fae938b6044f0915f94369ae46e23697af53ed6dcc4c5039cf',
     'bridge-projection': 'a462cc260c45ee373a39d1af772daa24da76b030463a79217dba5bada41a2c85',
 }
@@ -191,19 +191,21 @@ def validate_release(tag: str, repo: str, *, checkout: bool = True) -> str:
 
 
 def require_ci(repo: str, commit: str) -> None:
-    """Only the latest exact-source master push run of the repository CI counts."""
-    result = api(repo, 'actions/workflows/ci.yml/runs'
-                 f'?branch=master&event=push&head_sha={commit}&per_page=1')
-    runs = result['workflow_runs']
-    if not result['total_count'] or len(runs) != 1:
-        raise ValueError('successful trusted CI required for the exact source')
-    ci = runs[0]
-    if not (ci['head_sha'] == commit and ci['head_branch'] == 'master'
-            and ci['event'] == 'push' and ci['path'] == '.github/workflows/ci.yml'
-            and ci['repository']['full_name'] == repo
-            and ci['head_repository']['full_name'] == repo
-            and ci['status'] == 'completed' and ci['conclusion'] == 'success'):
-        raise ValueError('successful trusted CI required for the exact source')
+    """Require both latest exact-source master push runs."""
+    for workflow in ('ci.yml', 'complete.yml'):
+        result = api(repo, f'actions/workflows/{workflow}/runs'
+                     f'?branch=master&event=push&head_sha={commit}&per_page=1')
+        runs = result['workflow_runs']
+        error = f'successful trusted CI required for the exact source ({workflow})'
+        if not result['total_count'] or len(runs) != 1:
+            raise ValueError(error)
+        ci = runs[0]
+        if not (ci['head_sha'] == commit and ci['head_branch'] == 'master'
+                and ci['event'] == 'push' and ci['path'] == f'.github/workflows/{workflow}'
+                and ci['repository']['full_name'] == repo
+                and ci['head_repository']['full_name'] == repo
+                and ci['status'] == 'completed' and ci['conclusion'] == 'success'):
+            raise ValueError(error)
 
 
 def select(repo: str, channel: str, tag: str, candidate: str) -> dict:

@@ -5,6 +5,29 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      level:
+        description: Select the named failure rerun
+        type: choice
+        options: [default, named]
+        default: default
+      tests:
+        description: Up to 50 whitespace-separated failed test IDs or files
+        type: string
+      repeat:
+        description: Number of repeats (1–50)
+        type: string
+        default: '1'
+      context:
+        description: Replay the node, its file or its recorded worker order
+        type: choice
+        options: [node, file, worker]
+        default: node
+      stress:
+        description: Run with fixed CPU load
+        type: choice
+        options: ['off', 'on']
+        default: 'off'
 
 permissions:
   contents: read
@@ -15,6 +38,7 @@ concurrency:
 
 jobs:
   classify:
+    if: inputs.level != 'named'
     runs-on: ubuntu-latest
     timeout-minutes: 1
     outputs:
@@ -33,19 +57,14 @@ jobs:
 
   python:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['python']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['python']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.4'
-          python-version: '3.12'
-          enable-cache: false
-      - run: uv sync --frozen --extra evals
+      - uses: ./.github/actions/setup-python-env
       - run: make lint typecheck imports
       - name: Changed documents follow docs/engineering/documents.md
         if: github.event_name == 'pull_request'
@@ -55,7 +74,7 @@ jobs:
 
   contracts:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['contracts']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['contracts']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -68,12 +87,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.4'
-          python-version: '3.12'
-          enable-cache: false
-      - run: uv sync --frozen --extra evals
+      - name: Check the known-red ledger
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci_plan ledger --base "$BASE_SHA"
+      - uses: ./.github/actions/setup-python-env
+      - name: Changed comments follow docs/engineering/comments.md
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: uv run python -m scripts.check_comments --base "$BASE_SHA" --base-ref "$BASE_REF"
       - name: Architecture and documentation contracts
         if: github.event_name == 'workflow_dispatch' && needs.classify.outputs.readers != '"ALL"' && needs.classify.outputs.docs_only != 'true' && needs.classify.result == 'success'
         run: >-
@@ -100,12 +126,20 @@ jobs:
           tests/test_boundaries.py tests/test_deploy_assets.py
           tests/unit/test_release_deployment.py tests/unit/test_verify_deploy.py
       - name: Fast backend baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
         if: github.event_name != 'workflow_dispatch'
         run: uv run python -m scripts.ci_fast_tests
+      - name: Upload fast backend baseline results
+        if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fast-backend-baseline-${{ github.run_attempt }}
+          path: backend-results/
 
   graph-reader-pins:
     needs: classify
-    if: ${{ always() && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
+    if: ${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -136,7 +170,7 @@ jobs:
 
   portal:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
@@ -152,7 +186,7 @@ jobs:
 
   whatsapp-bridge:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -167,7 +201,7 @@ jobs:
 
   portal-browser:
     needs: classify
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-browser']) }}
+    if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['portal-browser']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 15 }}
     permissions:
@@ -180,15 +214,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.4'
-          python-version: '3.12'
-          enable-cache: false
+      - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.22.1'
-      - run: uv sync --frozen --extra evals
       - run: npm ci --prefix app
       - name: Install the pinned Chromium the portal driver launches
         run: npm exec --prefix app -- playwright install --with-deps chromium
@@ -215,7 +244,7 @@ jobs:
 
   go:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['go']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['go']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     strategy:
@@ -236,7 +265,7 @@ jobs:
 
   dependency-review:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
@@ -253,7 +282,7 @@ jobs:
 
   codeql-python:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-python']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-python']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -265,12 +294,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: python
           build-mode: none
           config-file: ./.github/codeql/config.yml
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:python
           output: .codeql-results
@@ -279,7 +308,7 @@ jobs:
 
   codeql-javascript:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-javascript']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-javascript']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -291,12 +320,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: javascript-typescript
           build-mode: none
           config-file: ./.github/codeql/config.yml
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:javascript-typescript
           output: .codeql-results
@@ -305,7 +334,7 @@ jobs:
 
   codeql-go:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-go']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-go']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -324,14 +353,14 @@ jobs:
         with:
           go-version-file: ${{ matrix.module }}/go.mod
           cache-dependency-path: ${{ matrix.module }}/go.sum
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: go
           build-mode: manual
           config-file: ./.github/codeql/config.yml
       - run: go build ./...
         working-directory: ${{ matrix.module }}
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:go/module:${{ matrix.module }}
           output: .codeql-results
@@ -340,7 +369,7 @@ jobs:
 
   codeql-actions:
     needs: classify
-    if: ${{ always() && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-actions']) }}
+    if: ${{ always() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-actions']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     permissions:
@@ -352,12 +381,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: actions
           build-mode: none
           config-file: ./.github/codeql/config.yml
-      - uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:actions
           output: .codeql-results
@@ -366,12 +395,14 @@ jobs:
 
   ory:
     needs: classify
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory']) }}
+    if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
       contents: read
       actions: read
+    outputs:
+      acceptance_attempt: ${{ steps.backend.outputs.attempt }}
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
@@ -379,12 +410,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.4'
-          python-version: '3.12'
-          enable-cache: false
-      - run: uv sync --frozen --extra evals
+      - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -413,6 +439,7 @@ jobs:
           tests/contract/test_admission_probe_contract.py
           tests/infra/test_managed_admission_sql.py
           tests/integration/test_managed_admission_ory.py
+          tests/integration/test_managed_operator_bootstrap_ory.py
           tests/integration/test_managed_identity_journey.py
           tests/integration/test_managed_runtime_recovery.py
           tests/integration/test_managed_community_cost.py
@@ -443,7 +470,8 @@ jobs:
         run: |
           npm ci --prefix app
           npm exec --prefix app -- playwright install --with-deps chromium
-      - name: Selected backend acceptance
+      - id: backend
+        name: Selected backend acceptance
         if: github.event_name == 'workflow_dispatch'
         env:
           READERS: ${{ needs.classify.outputs.readers }}
@@ -451,11 +479,14 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
+          NORA_TEST_INSTALLED_ORY=1 uv run pytest -s -q -o junit_family=xunit1 \
+            --junitxml=backend-results/installed-ory.xml \
+            tests/unit/test_installed_ory.py tests/integration/test_installed_ory_docker.py
           uv run python - <<'PYTEST'
           import json, os, subprocess, sys
+          from pathlib import Path
           targets = json.loads(os.environ['READERS'])
           if targets != 'ALL' and os.environ.get('TESTMON') == 'true':
-              from pathlib import Path
               if Path('.testmondata').is_file():
                   done = subprocess.run(
                       [sys.executable, 'scripts/affected_tests.py', '--base', os.environ['BASE_SHA']],
@@ -480,23 +511,24 @@ jobs:
           if command is not None:
               if os.environ.get('EVENT_NAME') in ('push', 'schedule', 'workflow_dispatch'):
                   command.append('--testmon')
-              subprocess.run(command, check=True)
+              def record_exit(code):
+                  results = Path('backend-results')
+                  results.mkdir(exist_ok=True)
+                  (results / 'pytest-exit').write_text(str(code))
+                  if 'GITHUB_OUTPUT' in os.environ:
+                      with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
+                          print(f"attempt={os.environ['GITHUB_RUN_ATTEMPT']}", file=output)
+                          print(f"pytest_exit={code}", file=output)
+              try:
+                  subprocess.run(command, check=True)
+              except subprocess.CalledProcessError as exc:
+                  record_exit(exc.returncode)
+                  if exc.returncode != 1 or os.environ.get('EVENT_NAME') != 'workflow_dispatch':
+                      raise
+              else:
+                  record_exit(0)
           PYTEST
 
-      - id: dephash
-        # a partial record (failed run) would lie about coverage: upload only
-        # when every previous step succeeded
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && success() }}
-        run: echo "hash=$(uv run python -m scripts.testmon_record hash)" >> "$GITHUB_OUTPUT"
-      - name: Upload dependency record
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && success() }}
-        with:
-          name: testmon-data-${{ steps.dephash.outputs.hash }}-${{ github.sha }}
-          path: .testmondata
-          retention-days: 30
-          include-hidden-files: true
-          if-no-files-found: error
       - name: Per-file durations
         if: ${{ !cancelled() }}
         run: |
@@ -522,7 +554,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: backend-acceptance
+          name: backend-acceptance-${{ github.run_attempt }}
           path: |
             backend-results/*
             test-durations.json
@@ -536,7 +568,7 @@ jobs:
 
   ory-journey:
     needs: classify
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory-journey']) }}
+    if: ${{ always() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory-journey']) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
     permissions:
@@ -549,12 +581,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.13.4'
-          python-version: '3.12'
-          enable-cache: false
-      - run: uv sync --frozen --extra evals
+      - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
         if: github.event_name == 'workflow_dispatch'
         run: |
@@ -630,7 +657,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: backend-acceptance-ory-journey
+          name: backend-acceptance-ory-journey-${{ github.run_attempt }}
           path: |
             backend-results/*
             test-durations.json
@@ -642,18 +669,79 @@ jobs:
         if: always() && steps.ory.outcome != 'skipped' && steps.ory.outcome != ''
         run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml down -v
 
+  named:
+    if: github.event_name == 'workflow_dispatch' && inputs.level == 'named'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate named selection against hosted failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAMED_TESTS: ${{ inputs.tests }}
+          NAMED_REPEAT: ${{ inputs.repeat }}
+          NAMED_CONTEXT: ${{ inputs.context }}
+          NAMED_STRESS: ${{ inputs.stress }}
+        run: python3 -m scripts.ci_plan named plan named-plan.json named-results
+      - uses: ./.github/actions/setup-python-env
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.1'
+      - name: Install backend test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y redis-server
+          npm ci --prefix app
+          npm exec --prefix app -- playwright install --with-deps chromium
+      - name: Start disposable pinned Ory services
+        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
+      - name: Run named tests
+        env:
+          NORA_TEST_CHROME_REQUIRED: '1'
+        run: |
+          NORA_TEST_CHROME="$(node -e 'process.stdout.write(require("./app/node_modules/playwright").chromium.executablePath())')"
+          export NORA_TEST_CHROME
+          uv run python -m scripts.ci_plan named run named-plan.json named-results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('named-results/report.json') != '' }}
+        with:
+          name: named-acceptance-${{ github.run_attempt }}
+          path: named-results/
+          if-no-files-found: error
+
   checks:
-    timeout-minutes: 1
-    if: always()
+    timeout-minutes: >-
+      ${{ github.event_name == 'workflow_dispatch' && 5 ||
+          github.event_name == 'push' && 3 || 1 }}
+    if: ${{ always() && inputs.level != 'named' }}
     needs: [classify, python, contracts, graph-reader-pins, ory, ory-journey, portal, portal-browser, whatsapp-bridge, go, dependency-review, codeql-python, codeql-javascript, codeql-go, codeql-actions]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/setup-python-env
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          venv-on-path: 'true'
+      - name: Download backend test reports
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-acceptance-*
+          path: backend-reports
       - name: Reject failed, cancelled, missing or unexpectedly skipped selected jobs
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 -m scripts.ci_plan verify
+          GH_TOKEN: ${{ github.event_name == 'workflow_dispatch' && github.token || '' }}
+        run: python3 -m scripts.ci_plan verify automatic

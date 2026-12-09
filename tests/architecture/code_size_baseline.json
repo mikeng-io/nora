@@ -1311,7 +1311,7 @@
  "nora/persons.py": {
   "comment_blocks": 9,
   "functions": {
-   "load_persons": 145
+   "load_persons": 144
   },
   "internal_docstrings": 1
  },
@@ -1502,12 +1502,8 @@
   "internal_docstrings": 4
  },
  "nora/policy.py": {
-  "comment_blocks": 23,
-  "file_lines": 1090,
-  "functions": {
-   "load_policy": 274
-  },
-  "internal_docstrings": 7
+  "comment_blocks": 7,
+  "internal_docstrings": 3
  },
  "nora/presence/__main__.py": {
   "comment_blocks": 3,
@@ -1619,9 +1615,8 @@
   "comment_blocks": 2
  },
  "scripts/affected_tests.py": {
-  "comment_blocks": 2,
-  "file_lines": 837,
-  "internal_docstrings": 11
+  "comment_blocks": 1,
+  "internal_docstrings": 5
  },
  "scripts/backtest_presence_forecast.py": {
   "comment_blocks": 1
@@ -1633,7 +1628,6 @@
   "comment_blocks": 1
  },
  "scripts/ci_plan.py": {
-  "comment_blocks": 2,
   "internal_docstrings": 3
  },
  "scripts/engineering_dispatch.py": {
@@ -1675,13 +1669,6 @@
  "scripts/secret_delivery.py": {
   "comment_blocks": 1
  },
- "scripts/signoz_provision.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "scripts/testmon_record.py": {
-  "internal_docstrings": 1
- },
  "scripts/verify-deploy.py": {
   "comment_blocks": 1
  },
@@ -1692,7 +1679,7 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "tests/architecture/test_ci_plan.py": {
+ "tests/architecture/test_ci_release_eligibility.py": {
   "internal_docstrings": 1
  },
  "tests/architecture/test_computer_metrics_are_primed.py": {
@@ -1858,7 +1845,7 @@
   "comment_blocks": 1
  },
  "tests/conftest.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "internal_docstrings": 1
  },
  "tests/contract/test_audit_store_contract.py": {
@@ -2557,7 +2544,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 1022,
+  "file_lines": 1024,
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_host_lock.py": {
@@ -2577,7 +2564,7 @@
  },
  "tests/unit/test_fire_path.py": {
   "comment_blocks": 11,
-  "file_lines": 2379,
+  "file_lines": 2376,
   "internal_docstrings": 5
  },
  "tests/unit/test_generate_image_description.py": {
@@ -2757,14 +2744,14 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 2,
-  "file_lines": 1348
+  "file_lines": 1347
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,
   "internal_docstrings": 2
  },
  "tests/unit/test_room_management.py": {
-  "file_lines": 980
+  "file_lines": 965
  },
  "tests/unit/test_routine_read.py": {
   "internal_docstrings": 3
@@ -2785,9 +2772,6 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_state.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_signoz_config.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_signoz_telemetry.py": {
@@ -2814,9 +2798,6 @@
   "file_lines": 894
  },
  "tests/unit/test_summons_reads_the_post.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_testmon_record.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_the_judge_can_remove_a_pass.py": {

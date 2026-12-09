@@ -97,7 +97,8 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
 - **unit** — the read boundary. A row is read only inside its unit. Each Nora
   has one **primary** unit, her home circle; other units are **affiliates**,
   helper or ad hoc circles, each still its own boundary. A person's DM with
-  Nora is a room of her primary unit.
+  Nora happens in their sealed [direct room](../identity/direct-messages.md) of her
+  primary unit.
 - **origin room** — where the row was established, which governs where it may
   render and where an act about it lands.
 - **persons** — the people it concerns, by id.
@@ -140,8 +141,9 @@ row inspectable.
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
-Registered [identities](../people/README.md),
-rooms, units and Nora have code-resolved pointers to authored identity and policy;
+Registered [identities](../identity/README.md),
+rooms, units and Nora have code-resolved pointers to their identity and
+[resource](../identity/resources.md) records;
 no model proposes, merges or retires those canonical records. Each unit has its
 own graph pointer to a canonical identity, preserving that unit's disclosure
 boundary. A sender code cannot resolve stays unresolved on the item. Other

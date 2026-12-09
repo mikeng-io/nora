@@ -176,25 +176,20 @@ def test_a_broken_attribute_read_never_costs_the_span(rig, monkeypatch):
     assert "engagement" in _attrs(exporter)
 
 
-def test_the_provider_that_setup_registers_carries_the_processor(monkeypatch):
+def test_the_provider_that_setup_registers_carries_the_processor(registered_trace_providers):
     """As in `test_setup_agent_tracing_registers_the_provider_
     globally`: a class that exists and is tested alone proves nothing about the
     provider the deployment runs. Read the EFFECT through the provider setup
     hands to `set_tracer_provider`."""
-    registered: list[TracerProvider] = []
-    monkeypatch.setattr(telemetry.trace, "set_tracer_provider", registered.append, raising=True)
     telemetry.setup_agent_tracing(
         sampler=build_sampler(), service_name="nora", exporter="console",
         endpoint="", headers_env="",
     )
     exporter = InMemorySpanExporter()
-    provider = registered[0]
-    try:
-        provider.add_span_processor(SimpleSpanProcessor(exporter))
-        with provider.get_tracer("t").start_as_current_span(
-            "engagement", attributes={"nora.conversation_id": "g1/c2"},
-        ):
-            pass
-        assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"
-    finally:
-        provider.shutdown()
+    provider = registered_trace_providers[0]
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    with provider.get_tracer("t").start_as_current_span(
+        "engagement", attributes={"nora.conversation_id": "g1/c2"},
+    ):
+        pass
+    assert _attrs(exporter)["engagement"]["session.id"] == "g1/c2"

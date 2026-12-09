@@ -53,9 +53,9 @@ BEHIND = "0184_presence_fix_unit"
 
 
 @pytest.fixture
-async def behind_source(clean_pg_url):
-    await asyncio.to_thread(command.downgrade, alembic_config(clean_pg_url), BEHIND)
-    return clean_pg_url
+async def behind_source(empty_pg_url):
+    await asyncio.to_thread(command.upgrade, alembic_config(empty_pg_url), BEHIND)
+    return empty_pg_url
 
 
 async def test_source_cut_checks_forgets_before_the_overlay_migration(behind_source):
@@ -138,7 +138,7 @@ async def test_a_kept_template_outlives_its_run_and_only_its_key_reuses_it(
 async def test_registered_template_adopts_history_before_the_trial_seed(
     clean_pg_url, pg_template, tmp_path,
 ):
-    await _cut_before_registration(clean_pg_url, tmp_path)
+    await _cut_before_registration(clean_pg_url, tmp_path, embed_pointers=True)
     async with AsyncExitStack() as stack:
         templates = RegisteredTemplates(stack, keep=True, revocation_authority_url=clean_pg_url)
         stack.push_async_callback(drop_kept, clean_pg_url)
@@ -156,7 +156,7 @@ async def test_registered_template_adopts_history_before_the_trial_seed(
         )
         try:
             async with engine.begin() as conn:
-                inherited, = (await conn.execute(state)).all()
+                inherited = (await conn.execute(state.where(row.graph_id == GRAPH_ID))).one()
                 assert tuple(inherited)[:3] == (GRAPH_ID, fingerprint(MODEL), CUT_MS)
                 # Give the trial one fresh search input matching the source's worker state.
                 await conn.execute(sa.insert(REGISTRY).values(
@@ -168,7 +168,7 @@ async def test_registered_template_adopts_history_before_the_trial_seed(
                     graph_id="trial-seed", unit=UNIT, origin_room=ROOM[1],
                 ))
                 assert await conn.scalar(sa.select(row.graph_id).where(
-                    row.embedding.is_(None), row.embed_attempts == 0,
+                    row.graph_id == "trial-seed", row.embedding.is_(None), row.embed_attempts == 0,
                 )) == "trial-seed"
             await index_sandbox(
                 url, source_url=clean_pg_url, model_id=MODEL, projection="inherit",

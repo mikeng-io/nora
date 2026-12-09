@@ -16,7 +16,7 @@ from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject.sandbox_index import _adoptable_state, _apply_index_image, index_image
-from tests.infra.test_graph_search import _graph_row, _indexed, _message, worker
+from tests.infra.test_graph_search import _POINTER_ROWS, _graph_row, _indexed, _message, worker
 from tests.infra.test_graph_search import engine as graph_test_engine
 from tests.infra.test_graph_search import llama as graph_llama
 from tests.infra.test_item_registration import _PERSON, _UNIT, _registration
@@ -46,7 +46,7 @@ def _worker_state(row):
 async def test_graph_search_short_vector_tracks_worker_and_projection(engine, llama):
     _, url = llama
     gid = await _message(engine)
-    assert await worker(engine, url).run_once() == 1
+    assert await worker(engine, url).run_once() == 3
     match = sa.text("""
         SELECT embedding_prefix = subvector(embedding, 1, 256)::halfvec(256)
           FROM graph_search WHERE unit = :unit AND graph_id = :id
@@ -116,7 +116,8 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
     sentinel = "synthetic revoked sentinel"
     gid = await _message(engine, sentinel)
     async with engine.connect() as conn:
-        picked, = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        picks = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        picked, = [item for item in picks if item.id == gid]
     assert picked.id == gid and picked.text == sentinel
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit=_UNIT, author=_PERSON, targets=(gid,), at=datetime.now(UTC))
@@ -132,13 +133,14 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
     async with engine.begin() as conn:
         await conn.execute(sa.insert(GRAPH_SEARCH).values(graph_id=gid, unit=_UNIT, text=sentinel))
     async with engine.connect() as conn:
-        assert not await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        picks = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        assert {item.id for item in picks} == set(_POINTER_ROWS)
     async with engine.connect() as conn:
         assert not await _adoptable_state(
             conn, "generated-model", unit=_UNIT, eligible_text={sentinel},
         )
     good = await _message(engine, "synthetic permitted control")
-    assert await worker(engine, url).run_once() == 1
+    assert await worker(engine, url).run_once() == 3
     assert (await _graph_row(engine, good))["embedding"] is not None
 
 
@@ -179,7 +181,8 @@ async def test_forget_can_commit_while_embedder_is_running(engine, llama):
     _, url = llama
     gid = await _message(engine, "synthetic embedder in flight")
     async with engine.connect() as conn:
-        picked, = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        picks = await graph_search_embed.pick(conn, limit=10, now_ms=1_800_000_000_000)
+        picked, = [item for item in picks if item.id == gid]
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
 
     async def embed_document(text):

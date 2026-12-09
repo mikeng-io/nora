@@ -101,7 +101,6 @@ async def _graph_accounts(engine: Any, item_id: str) -> None:
         (NORA_ENTITY, "nora", "Nora", "nora", "nora"),
         (UNIT_ENTITY, "nora", "nora", "unit", "nora"),
         ("nora:room:signal:g1", "nora", "g1", "room", "signal:g1"),
-        (MILES_ENTITY, "nora", "Miles", "identity", "miles_novak"),
         ("nora:identity:bo", "nora", "Bo", "identity", "bo"),
         ("elsewhere:nora:nora", "elsewhere", "Nora", "nora", "nora"),
         ("elsewhere:identity:miles_novak", "elsewhere", "Miles", "identity",
@@ -109,22 +108,20 @@ async def _graph_accounts(engine: Any, item_id: str) -> None:
     ):
         await entity(eid, unit, name, kind, ref)
 
-    # Each subject's account as of T: the unit's claim cites the tag item so
-    # the called pass reaches it (a pointer's neighbours travel `about` only);
-    # Nora's and Miles's claims sit `about` anchored pointers.
+    # Unit and Miles claims cite the triggering item. Profiles select by about edge.
     await claim("claim:unit:account", "a close group of cyclists", unit="nora",
                 at_ms=BEFORE_MS - 5 * HOUR, about=UNIT_ENTITY, cite=item_id)
     await claim("claim:nora:account", "she answers short and dry", unit="nora",
                 at_ms=BEFORE_MS - 3 * HOUR, about=NORA_ENTITY)
     await claim("claim:miles:account", "Miles plans, then waits", unit="nora",
-                at_ms=BEFORE_MS - 2 * HOUR, about=MILES_ENTITY)
+                at_ms=BEFORE_MS - 2 * HOUR, about=MILES_ENTITY, cite=item_id)
     # Asserted after the instant: reached but outside the read's window.
     await claim("claim:unit:after", "AFTER: the unit changed", unit="nora",
                 at_ms=BEFORE_MS + HOUR, about=UNIT_ENTITY, cite=item_id)
     await claim("claim:nora:after", "AFTER: she changed", unit="nora",
                 at_ms=BEFORE_MS + HOUR, about=NORA_ENTITY)
     await claim("claim:miles:after", "AFTER: Miles stopped", unit="nora",
-                at_ms=BEFORE_MS + HOUR, about=MILES_ENTITY)
+                at_ms=BEFORE_MS + HOUR, about=MILES_ENTITY, cite=item_id)
     # The room does not list Bo: his pointer is never an anchor.
     await claim("claim:bo:account", "UNLISTED: Bo is loud", unit="nora",
                 at_ms=BEFORE_MS - HOUR, about="nora:identity:bo")
@@ -190,6 +187,11 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
     )
     engine = create_sql_engine(clean_pg_url)
     try:
+        async with engine.begin() as conn:
+            await SqlCognitiveGraph.pointers_in(
+                conn, {(UNIT, "identity", "miles_novak")},
+                historical_at=datetime.fromtimestamp((BEFORE_MS - 3 * HOUR) / 1000, tz=UTC),
+            )
         async with offline_subject(SubjectSpec(
             database_url=clean_pg_url, workdir=tmp_path / "live",
             room=source.room, policy=source.policy, identity=source.identity,
@@ -198,10 +200,10 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
             await live.deps.audit.append(
                 message=tag, person_id="miles_novak")
         async with engine.connect() as conn:
-            item_id = (await conn.execute(sa.text(
-                "SELECT graph_id FROM messages WHERE conversation_id = :c "
+            row_id, item_id = (await conn.execute(sa.text(
+                "SELECT id, graph_id FROM messages WHERE conversation_id = :c "
                 "AND body = :b"
-            ), {"c": ROOM[1], "b": "@nora what is the plan"})).scalar_one()
+            ), {"c": ROOM[1], "b": "@nora what is the plan"})).one()
         await _graph_accounts(engine, item_id)
         at = await _clock(engine)
     finally:
@@ -219,7 +221,7 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
             policy=source.policy, identity=source.identity, now=NOW,
         )) as restored,
     ):
-        blocks = await render_tag_blocks(restored, message=tag, now=NOW)
+        blocks = await render_tag_blocks(restored, message=tag, now=NOW, row_id=row_id)
 
     assert "a close group of cyclists" in blocks[
         "profile of=" + UNIT_ENTITY]

@@ -1,22 +1,7 @@
-"""The in-room `!!!member` command and `member_update` tool reach the ONE
-authenticated invocation — and nothing else can.
+"""The room command and tool share one authenticated management invocation.
 
-`docs/design/people/authority.md` «In-room management», over
-the in-memory fakes:
-
-- the actor is the transport-verified sender resolved live — body text,
-  quoted content and caller-supplied fields cannot move the effect to
-  another person or another room, and a request carries no actor/scope
-  field at all;
-- every submit re-runs `AccountSessions.check` inside the mutation gate:
-  a delegation revoked between two messages refuses at commitment, a
-  suspended/down identity is `denied`/`unavailable`, never a silent apply;
-- file mode is an authoritative `denied`, an outage is `unavailable`,
-  edits/touches are not fresh instructions, ambiguous targets ask rather
-  than guess, and a redelivered message replays its journaled effect
-  instead of applying twice;
-- the tool adapter shares this object: same store, same outcomes, and it
-  answers `unavailable` unwired.
+These cases cover actor custody, revocation at commit, unavailable access
+and replay of a recorded effect after redelivery.
 """
 
 from __future__ import annotations

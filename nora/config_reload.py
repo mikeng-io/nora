@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from nora.domain.ports import ChannelDirectory
+from nora.domain.resource_registry import DiscoveredRooms
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
 from nora.policy import Policy, load_policy
@@ -129,19 +130,19 @@ class ReloadFiles:
         policy_channels: ChannelDirectory | None = None,
     ) -> None:
         self.persons = LivePersons(load_persons(identity_path))
-        # The ONE channel directory follows every swap: a server entry's rooms
-        # are runtime discovery, not file content, so each candidate — boot
-        # and every reload — expands through the same live source.
-        policy_loader = (
-            load_policy if policy_channels is None
-            else lambda p: load_policy(p, channels=policy_channels)
-        )
+        self.discovered_rooms = DiscoveredRooms() if policy_channels is not None else None
+
+        def policy_loader(path: Path) -> Policy:
+            return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms)
+
         self.policy = LivePolicy(policy_loader(policy_path))
         validate_pair(self.persons, ai_peer)
         validate_persons(self.persons)
         boot_policy = self.policy.current
 
         def check_policy(candidate: Policy) -> None:
+            if candidate.registry.primary_unit() != boot_policy.registry.primary_unit():
+                raise RestartRequiredError("policy.units primary unit")
             if (candidate.units_declared, candidate._unit_workspace) != (
                 boot_policy.units_declared, boot_policy._unit_workspace,
             ):

@@ -65,6 +65,19 @@ def test_the_python_phase_runs_this_interpreters_pytest_gate():
                        "tests/unit/test_x.py::test_a", "-k", "b"]
 
 
+def test_python_phase_leaves_waiting_to_mutates_retry_loop(monkeypatch):
+    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "300")
+
+    def run(command, **kwargs):
+        assert kwargs.get("env", {}).get("NORA_TEST_WAIT_SECONDS") == "0"
+        return _proc(command, 0, _GREEN)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    phase = mutate.run("tests/unit/test_x.py::test_a")
+    assert phase.verdict == "green"
+    assert mutate.os.environ["NORA_TEST_WAIT_SECONDS"] == "300"
+
+
 @pytest.mark.parametrize(("rc", "out", "err", "verdict"), [
     (0, "3 passed in 0.4s", "", "green"),
     (1, "1 failed, 2 passed in 0.5s", "", "red"),

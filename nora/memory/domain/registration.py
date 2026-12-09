@@ -198,6 +198,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "registry": "graph kind",
     "reminders": "legacy",
     "rendered_claim": "legacy",
+    "resource_channel_observation": "operational",
     "revision_blob": "blob storage",
     "rollup_build": "operational",
     "rollup_fold_state": "operational",

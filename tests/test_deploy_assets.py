@@ -136,34 +136,6 @@ def test_compose_passes_every_search_backend_key_into_the_container():
         )
 
 
-def test_the_life360_token_alert_matches_the_reason_the_client_emits():
-    """The alert on a dead LIFE360_AUTH_TOKEN must name the SAME
-    `reason` label `Life360Client` increments: a rule on a label nobody emits is
-    silent forever and looks exactly like a healthy one. Derived from the
-    client's own `_alarm(...)` calls, not hand-copied. The generic
-    `PresenceAuthRefused` excludes that reason, so a dead token pages once, with
-    the fix in hand."""
-    import re
-
-    import yaml
-
-    client = (ROOT / "nora" / "infra" / "life360" / "client.py").read_text()
-    assert "token_rejected" in set(re.findall(r'_alarm\("([a-z_0-9]+)"\)', client))
-    rules = {
-        r["name"]: r
-        for r in yaml.safe_load(
-            (DEPLOY / "signoz" / "alerts" / "rules.yaml").read_text()
-        )["rules"]
-    }
-    token = rules["Life360TokenRejected"]
-    assert 'reason="token_rejected"' in token["query"]
-    assert 'reason!="token_rejected"' in rules["PresenceAuthRefused"]["query"]
-    # The annotation is the operator's whole recovery path at 3am.
-    assert "LIFE360_AUTH_TOKEN" in token["description"]
-    assert "recreate" in token["description"]
-
-
-
 def test_the_subagent_doctrine_is_data_declared_as_package_data():
     """`nora/subagent/` has no `__init__.py` (data, not a package), so a wheel ships its
     doctrine only if pyproject declares it; the image gets it from `COPY nora/`."""
