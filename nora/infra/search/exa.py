@@ -57,12 +57,10 @@ httpStatusCode}}]}`. A URL Exa could not crawl comes back with an EMPTY
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
-import aiohttp
-
+from ._http import POST_FAILED, post_json
 from ._shared import (
     MAX_IMAGE_LINKS,
     UNAVAILABLE_FETCH,
@@ -324,21 +322,12 @@ class ExaSearchProvider:
         their own `unavailable` payload — 401 (bad key), 422 (bad param), 429
         (rate limit) and a non-JSON body all land here, and the key never rides
         in a log line."""
-        headers = {"x-api-key": self._api_key, "Content-Type": "application/json"}
-        timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
-        async with (
-            aiohttp.ClientSession(timeout=timeout) as session,
-            session.post(url, json=body, headers=headers) as response,
-        ):
-            text = await response.text()
-            if response.status != 200:
-                log.warning("%s answered %s", what, response.status)
-                return None
-        try:
-            return json.loads(text)
-        except ValueError:
-            log.warning("%s did not return JSON", what)
-            return None
+        payload = await post_json(
+            url, body,
+            headers={"x-api-key": self._api_key, "Content-Type": "application/json"},
+            timeout_seconds=self._timeout_seconds, log=log, label=what,
+        )
+        return None if payload is POST_FAILED else payload
 
     @staticmethod
     def _request_chars(max_chars: int) -> int:
