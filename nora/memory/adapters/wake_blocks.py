@@ -24,18 +24,8 @@ def wake_blocks(
                             if id_ in rows and rows[id_].kind == "intention"
                             and rows[id_].state == "open")
 
-    by_member = {
-        cite.graph_id: row for row in rows.values() if row.source == "graph_exchange"
-        for cite in row.evidence
-    }
-    rendered: set[str] = set()
-
     def stimulus_rows(stimulus: GraphStimulus) -> str:
-        row = by_member.get(stimulus.graph_id, rows[stimulus.graph_id])
-        if row.graph_id in rendered:
-            return ""
-        rendered.add(row.graph_id)
-        return builder.graph_rows((row,))
+        return builder.graph_rows((rows[stimulus.graph_id],))
 
     def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
         return (
@@ -57,7 +47,6 @@ def wake_blocks(
         s for s in stimuli
         if s.kind == "verdict" and rows[s.graph_id].source == "intention_verdict"
     )
-    rendered.clear()
     evidence = render_elements(
         (*verdicts, *corrections), tag="item", attrs=stimulus_attrs, body=stimulus_rows,
     )
@@ -77,5 +66,4 @@ def wake_blocks(
     )
     shown = {s.graph_id for s in stimuli} | {row.graph_id for row in open_intentions}
     shown.update(row.graph_id for row in previous)
-    shown.update(by_member[s.graph_id].graph_id for s in stimuli if s.graph_id in by_member)
     return blocks, frozenset(shown), tuple(s.graph_id for s in stimuli)

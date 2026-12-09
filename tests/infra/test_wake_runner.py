@@ -1,6 +1,7 @@
 """Run the wake with a scripted model, scoped Postgres rows and its real tools."""
 
 import json
+import re
 from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -268,11 +269,13 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     ) == WakeClosed()
     evidence = model.prompt().split("<lesson_evidence", 1)[1].split("</lesson_evidence>")[0]
     assert "Intention verdicts and possible corrections" in evidence
-    assert verdict.graph_id in evidence and 'kind="verdict"' in evidence
+    handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
+    assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
+    assert verdict.graph_id not in evidence and 'kind="verdict"' in evidence
     assert '"intention_id": "claimed-deadline"' in evidence
     assert '"ending": "unknown"' in evidence
     assert f'"ended_at": "{deadline.isoformat()}"' in evidence
-    assert f"owed_to={PERSON}" in evidence
+    assert f"owed_to={scenario.persons.by_person[PERSON].name}" in evidence
     assert "unclaimed-deadline" not in evidence
     assert "Please use the original title next time." in evidence
     assert "Please use my own title next time." not in evidence

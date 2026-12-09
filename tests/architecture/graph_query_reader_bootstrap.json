@@ -2490,8 +2490,8 @@
     "proof": "Selects only aggregate recording-time maxima for the synthetic clock. The build runner uses them as durable source bounds; separate statement guards select the fact inputs."
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory._deleted",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery._deleted",
     "fingerprint": "07598721c3586821cdb4",
     "count": 1,
     "tables": "message_delete",
@@ -2499,8 +2499,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory._query",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery._query",
     "fingerprint": "2d409d9f771e22cfbcc0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -2508,8 +2508,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory._query",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery._query",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -2517,8 +2517,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory._query",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery._query",
     "fingerprint": "bbb6fb73fb8fa43d1cf7",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -2526,8 +2526,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory._query",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery._query",
     "fingerprint": "e0f541b9ea5570ab68a0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -2535,8 +2535,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory.by_refs",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery.by_refs",
     "fingerprint": "a3a1fcecda4f237f0e9a",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -2544,8 +2544,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory.by_refs",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery.by_refs",
     "fingerprint": "c3178e0b2f3138a0b5f4",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -2553,8 +2553,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory.by_refs",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery.by_refs",
     "fingerprint": "d741db4557be702d2d84",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -2562,8 +2562,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.transcript_history",
-    "symbol": "SqlTranscriptHistory.own_sends",
+    "module": "nora.infra.sql.record_query",
+    "symbol": "SqlRecordQuery.own_sends",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages",
