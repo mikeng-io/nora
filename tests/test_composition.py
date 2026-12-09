@@ -29,6 +29,7 @@ from nora.platform.registry import MediaSourceRegistry
 from nora.platform.signal.media import SignalMediaSource
 from tests.builders import override_config
 from tests.conftest import RUSTFS_TEST_PASSWORD, RUSTFS_TEST_USER
+from tests.fakes import StaticTranscriptGraph
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -1338,14 +1339,7 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     deps = await build_dependencies(override_config(cfg, {"doctrine.dir": directory}))
     registry = deps.engagement._tool_registry
 
-    class _TranscriptGraph:
-        async def transcript_history(self, room, conversation_id, scope, now, words, *, self_name):
-            return {
-                "status": "ok", "coverage": "complete", "match_count": 1,
-                "said_by": [{"who": self_name, "line": "I checked the venue"}],
-            }
-
-    registry._graph_retrieval = _TranscriptGraph()
+    registry._graph_retrieval = StaticTranscriptGraph()
     own = TranscriptRow(id=1, sender_id="self", sender_name="PreviousLabel", ts=1,
                         body="I checked the venue", is_nora=True,
                         delivery_status=DeliveryStatus.SENT, raw_json=None)

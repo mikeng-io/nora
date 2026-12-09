@@ -72,7 +72,7 @@ _COMPOSITIONS = (
     (
         _sites(_SEARCH, ("projected_graph_search_rows", "12759efaa3653604d486"),
                ("projected_graph_search_rows", "f4268ff104f0cdc71c65")),
-        _nodes(_SEARCH, _projection="da700170263e1413bb95", _projection_sql="2e4ac2629f643170d1e9",
+        _nodes(_SEARCH, _projection="5e8a3201378474f0c963", _projection_sql="2e4ac2629f643170d1e9",
                projected_graph_search_rows="1f56612bcdd1bee14b17")
         | _nodes("nora.infra.sql.migrations.versions.0188_graph_search_scope",
                  _projection="a56819cb25a8b64c8317"),

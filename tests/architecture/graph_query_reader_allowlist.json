@@ -1768,7 +1768,7 @@
       "to": "excused",
       "reason": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
       "proof_kind": "structural-statement",
-      "owner": "318db1aad1a0058bc9e6"
+      "owner": "b3bc6db7c3c9c24b4a36"
     }
   },
   {
@@ -6076,6 +6076,17 @@
     "reachable_from": null,
     "proof": "Resolves native parent keys and identity placement for the locked item page.",
     "excuse": "unregistered-intake"
+  },
+  {
+    "module": "nora.memory.adapters.register_stored",
+    "symbol": "_rebuild_graph_projection",
+    "fingerprint": "e8e5c29ef6fc51498750",
+    "count": 1,
+    "guard": "excused",
+    "excuse": "write-base",
+    "proof": "The declared stored-row registration rebuild enumerates registry units only to bound the graph_search rows this same job rewrites; no turn or model-facing read consumes it.",
+    "owner": "22243e7b49304680c2d9",
+    "reachable_from": null
   },
   {
     "module": "nora.memory.adapters.stored_row_registration",

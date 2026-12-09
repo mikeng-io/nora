@@ -795,9 +795,10 @@ async def test_exchange_index_preserves_speaker_boundaries_and_byte_budget(engin
     assert len(indexed.encode()) <= MAX_EXCHANGE_TEXT_BYTES
 
 
-async def test_every_visible_message_is_cited_by_exactly_one_live_exchange(engine):
+async def test_every_message_that_reached_the_room_is_cited_by_exactly_one_live_exchange(engine):
     from dataclasses import replace
 
+    from nora.domain.models import DeliveryStatus
     from nora.infra.sql.audit import SqlRecordStore
 
     registration = _registration()
@@ -812,11 +813,19 @@ async def test_every_visible_message_is_cited_by_exactly_one_live_exchange(engin
     late = await store.append(message=replace(
         first, timestamp=base + 30_000, body="Generated late arrival",
     ))
+    failed = await store.append(
+        message=replace(first, timestamp=base + 40_000, body="Generated failed send"),
+        is_nora=True, delivery_status=DeliveryStatus.FAILED,
+    )
     async with engine.connect() as conn:
-        visible = sa.select(MESSAGES.c.id, MESSAGES.c.graph_id, MESSAGES.c.ts).where(
-            MESSAGES.c.id.in_([*rows, late]), MESSAGES.c.graph_id.is_not(None),
+        reached = sa.select(MESSAGES.c.id, MESSAGES.c.graph_id, MESSAGES.c.ts).where(
+            MESSAGES.c.id.in_([*rows, late, failed]), MESSAGES.c.graph_id.is_not(None),
+            sa.or_(MESSAGES.c.is_nora == 0, MESSAGES.c.delivery_status == "sent"),
         )
-        message_rows = (await conn.execute(visible)).all()
+        message_rows = (await conn.execute(reached)).all()
+        failed_graph_id = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(
+            MESSAGES.c.id == failed,
+        ))
         counts = dict((await conn.execute(
             sa.select(EDGE.c.dst_id, sa.func.count())
             .select_from(EDGE.join(
@@ -837,5 +846,7 @@ async def test_every_visible_message_is_cited_by_exactly_one_live_exchange(engin
             GRAPH_EXCHANGE.c.members.contains([newest.graph_id]),
         ))
     assert len(message_rows) == 27
+    assert failed not in [row.id for row in message_rows]
+    assert failed_graph_id is not None and failed_graph_id not in counts
     assert set(counts.values()) == {1} and len(counts) == len(message_rows)
     assert newest_exchange == newest.ts
