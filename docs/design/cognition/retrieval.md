@@ -55,7 +55,8 @@ A read searches what Nora can answer from, never the raw record row by row.
 - A graph read's exact-term coverage is over the conversation's exchanges,
   which hold every recorded message ([observation](observation.md#aggregates)),
   and over the understood rows. The words as written and who wrote them are the
-  transcript tools' read ([surface](surface.md#tools)), not a graph read.
+  transcript tools' read ([surface](surface.md#tools)): a query-engine read of
+  the message tables, not retrieval.
 
 ## Worked example
 
