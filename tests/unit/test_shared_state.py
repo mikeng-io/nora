@@ -167,59 +167,6 @@ async def test_a_source_that_raises_is_unavailable_never_nothing_found():
     assert view.status == "unavailable"
     assert ("ledger", "unavailable") in view.sources
 
-
-
-
-async def test_a_destination_read_applies_the_real_ledger_permit():
-    """The only narrower-than-unit rule is the ledger's own `ledger_permits`,
-    run against a real `RenderRoom` and `LedgerEntry`: an unnamed listener
-    in the destination room withholds a room-scoped ledger entry — existence,
-    never content, and no raw room ids — while other kinds stay unit-visible."""
-    from nora.agent.standing_ledger import ledger_permits
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.standing_ledger import LedgerEntry
-
-    class _Ledger:
-        async def read(self, unit, platform, conversation_id):
-            return (entry,) if (platform, conversation_id) == ROOM_B else ()
-
-    entry = LedgerEntry(
-        id="d1", kind="decision", unit="u1", scope="room",
-        platform="signal", conversation_id="room-b",
-        revision=1, status="open", subject="pick the venue",
-        opened_at=T0_MS - 60_000, last_revised_at=T0_MS - 60_000,
-        body="we lean toward the pier",
-    )
-    target = RenderRoom(
-        RoomFacts(
-            "signal", frozenset({"room-a"}), "u1",
-            frozenset({"kit", "ana"}), primary_id="room-a", label="room-a",
-        ),
-        live=LiveRoom(frozenset({"kit", "ana"}), unnamed=1),
-        mode="off",
-    )
-
-    def permit(e):
-        return ledger_permits(e, target)
-
-    view = await read_shared(
-        unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-        room=ROOM_A, permit=permit,
-        ledger=_Ledger(),
-        record_query=_Sends([
-            _send(10, T0_MS - 30_000),
-            SimpleNamespace(platform="signal", conversation_id="room-b",
-                            row=_send(11, T0_MS - 60_000).row),
-        ]),
-    )
-    decision = next(e for e in view.entries if e.kind == "decision")
-    assert decision.permitted is False
-    # Unit-internal knowledge stays whole for the other kinds (DEC-231):
-    # the send in the other room is readable to this unit's destination.
-    send = next(e for e in view.entries if e.kind == "send")
-    assert send.permitted is True
-
-
 async def test_a_unit_read_sees_every_room():
     """The session's read is the unit itself (DEC-231): nothing is
     withheld — the same stores, one boundary wider."""

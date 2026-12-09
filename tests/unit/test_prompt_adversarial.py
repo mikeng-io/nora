@@ -356,8 +356,6 @@ async def test_a_body_cannot_hold_a_character_xml_cannot_represent(
 #: parsers write the sender's own profile string to `sender_name` unsanitised.
 _GUARDS_THE_COLLAPSED_NAME = (
     "prefill.volatile",
-    "debrief.fold",
-    "debrief.turn",
 )
 
 #: Builders that spell `person_name or sender_name or …` by hand test the RAW

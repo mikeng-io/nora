@@ -10,8 +10,8 @@ import pytest
 from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
 from nora.doctrine.loader import Doctrine
+from nora.engagement.debrief_types import Completion
 from nora.engagement.stages import graph_debrief
-from nora.engagement.stages.debrief import Completion
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.item_registration import (

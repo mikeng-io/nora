@@ -156,8 +156,8 @@ async def ask_text(
 ) -> StructuredResult:
     """One call returning TEXT, through the SDK, with no loop and no tools.
 
-    The debrief and the standing fold want prose-or-JSON in the body rather
-    than a validated object, so they get this instead of `ask_structured` —
+    Some callers want prose-or-JSON in the body rather than a validated object,
+    so they get this instead of `ask_structured` —
     same agent construction, same system/user split, no tool specification in
     the request at all. `content` is the model's text; `finish_reason` is
     translated into the raw-completion vocabulary its callers already check.
@@ -168,9 +168,8 @@ async def ask_text(
 
     `trace_attributes` rides `Agent`'s own `trace_attributes` kwarg, which the
     SDK's event loop copies onto both the agent span and the `chat`
-    model-invoke span underneath it. That is what lets `tag_id` and
-    `conversation_id` land on the actual model-call span (see
-    `nora.engagement.stages.debrief`).
+    model-invoke span underneath it. That is what lets call-specific attributes
+    land on the actual model-call span.
 
     `MaxTokensReachedException` is caught here, matching `nora.agent.
     factory.invoke`'s catch for the tag turn. Strands' event loop raises it on
@@ -178,8 +177,8 @@ async def ask_text(
     `stop == "max_tokens"` branch below can never fire for a genuine cutoff.
     Without the catch, a call that hits the token ceiling would raise into its
     caller's outer exception handling and count as a hard error rather than the
-    `finish_reason="length"` outcome `nora.engagement.stages.debrief._check`
-    refuses cleanly. The partial text is recovered from `agent.messages` the
+    `finish_reason="length"` outcome its caller can handle cleanly. The partial
+    text is recovered from `agent.messages` the
     way `factory.invoke` does (Strands appends it before raising), with the
     same exclusion for the SDK's canned tool-recovery notice — moot here since
     `ask_text` never grants tools, kept for parity.

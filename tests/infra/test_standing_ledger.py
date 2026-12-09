@@ -11,7 +11,6 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from nora.agent.standing_ledger import ledger_permits
 from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
 from nora.domain.lineage import message as origin_message
 from nora.domain.models import NormalizedMessage
@@ -19,7 +18,7 @@ from nora.domain.note_body import Shown, ShownMessage
 from nora.domain.standing_ledger import LedgerOp
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_record import DisclosureRequirement
-from nora.engagement.stages import debrief
+from nora.engagement.debrief_types import Completion
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config
@@ -276,16 +275,6 @@ async def test_existing_entry_without_base_is_refused(ledger, ledger_db):
     assert len(await ledger.history(unit="u", kind="decision", id=entry.id)) == 1
 
 
-async def test_unit_entry_lineage_denies_extra_or_unknown_listener(ledger, ledger_db):
-    entry, _ = await plant(ledger, ledger_db)
-    assert ledger_permits(entry, target("room-b"))
-    assert not ledger_permits(entry, target("room-b", people=frozenset({"kit", "new-member"})))
-    assert not ledger_permits(entry, target("room-b", unnamed=1))
-    assert not ledger_permits(entry, target("room-a", unnamed=1))
-    assert not ledger_permits(entry, replace(target("room-b"), live=None))
-    assert not ledger_permits(entry, target("room-c"))
-
-
 @pytest.mark.parametrize("restriction", ["exclusion", "location", "unresolved"])
 async def test_cited_turn_exclusions_and_location_survive_in_entry(ledger, ledger_db, restriction):
     from nora.domain.tag_trace import TagTrace
@@ -339,12 +328,6 @@ async def test_cited_turn_exclusions_and_location_survive_in_entry(ledger, ledge
         assert got.refusal.reason == "unknown_turn"
     else:
         assert got.entry is not None
-        assert not ledger_permits(got.entry, target("room-b", people=frozenset({"ana"})))
-        if req.exclude_persons:
-            assert ledger_permits(got.entry, target("room-b"))
-        else:
-            allowed = replace(target("room-b", location=True), circles=(frozenset({"kit"}),))
-            assert ledger_permits(got.entry, allowed)
 
 
 async def test_cross_unit_citations_and_uncited_claims_are_refused(ledger, ledger_db):
@@ -518,7 +501,7 @@ class _FoldClient:
     """One canned answer, through the `ModelClient` seam `fold_unit` calls."""
 
     def __init__(self, content: str, finish: str = "stop"):
-        self.completion = debrief.Completion(content, finish)
+        self.completion = Completion(content, finish)
         self.prompts: list = []
 
     async def complete(self, *, system: str, prompt: str, **kwargs) -> Any:

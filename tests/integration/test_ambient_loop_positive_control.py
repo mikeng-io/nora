@@ -32,8 +32,8 @@ from nora.app.fire import SENT, FirePath, participation_occasion
 from nora.app.runtime import BackgroundTasks
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import DeliveryStatus
+from nora.engagement.debrief_types import Completion as DebriefCompletion
 from nora.engagement.slots import ConversationSlots
-from nora.engagement.stages import debrief
 from nora.infra.sql import SqlRecordStore, create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import DEBRIEF_OBLIGATION, NORA_PASS_OUTPUT
 from nora.infra.sql.item_registration import (
@@ -102,12 +102,12 @@ class _ScriptedDebriefClient:
 
     async def complete(
         self, *, system: str, prompt: str, trace_attributes=None,
-    ) -> debrief.Completion:
+    ) -> DebriefCompletion:
         if system == self._objective:
             self.calls.append(prompt)
-            return debrief.Completion(content='{"operations":[]}', finish_reason="stop")
+            return DebriefCompletion(content='{"operations":[]}', finish_reason="stop")
         self.other_calls.append(prompt)
-        return debrief.Completion(content="{}", finish_reason="stop")
+        return DebriefCompletion(content="{}", finish_reason="stop")
 
 
 class _Clock:

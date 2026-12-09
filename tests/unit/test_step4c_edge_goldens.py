@@ -55,7 +55,6 @@ from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.blocks import wrap_outside_text
 from nora.domain.media import GifCandidate
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.engagement.debrief_render import _transcript as debrief_transcript
 from nora.infra.vision.client import VisionClient
 from nora.infra.vision.comprehend import MediaComprehender
 from nora.infra.vision.preprocess import VideoCut, VideoWindow
@@ -296,7 +295,6 @@ def _duplicate_window() -> list[TranscriptRow]:
 
 def _all_three(rows: list[TranscriptRow]) -> dict[str, Any]:
     return {
-        "debrief": debrief_transcript(rows, display_name="Nora", tz=UTC),
         "tool": _transcript_messages(rows, now=NOW, display_name="Nora")[0],
         "tool_ids": _transcript_messages(rows, now=NOW, with_ids=True, display_name="Nora")[0],
         "tool_threaded": _transcript_messages(rows, now=NOW, display_name="Nora")[1],
@@ -624,18 +622,6 @@ async def test_a_duplicated_timestamp_now_resolves_a_reply_to_the_first_row():
     assert got["tool_threaded"] == master["tool_threaded"] + 1
 
 
-async def test_the_debrief_transcript_follows_the_same_rule():
-    name = "by-ts-duplicate-timestamps-a-reply-to-the-shared-ms"
-    got, master = await CASES[name](), GOLDEN[name]
-    # The shared transcript resolves the duplicate timestamp to the first source row.
-    from xml.etree import ElementTree
-
-    rendered = ElementTree.fromstring("<rows>" + got["debrief"] + "</rows>")  # noqa: S314
-    assert len(rendered) == 6
-    assert rendered[4].attrib["replying_to"] == "4"
-    assert rendered[5].attrib["replying_to"] == "1"
-    assert "replying_to" not in master["debrief"].splitlines()[4]
-
 
 
 #: What the block says its words are a record of. Written out here, a second
@@ -716,14 +702,4 @@ async def test_the_earlier_duplicate_that_quotes_the_shared_ms_is_now_a_self_poi
     assert "replying_to" not in master["prefill"].splitlines()[1]
     assert master["tool"][1]["reply_to"] == "Grant"
     assert "reply_to" not in got["tool"][1]
-    assert "replying_to" in master["debrief"].splitlines()[1]
-    assert "replying_to" not in got["debrief"].splitlines()[1]
-    for i in (0, 2, 3):
-        assert got["tool"][i] == master["tool"][i], i
-        from xml.etree import ElementTree
-
-        shown = ElementTree.fromstring(got["debrief"].splitlines()[i])  # noqa: S314
-        prior = ElementTree.fromstring(master["debrief"].splitlines()[i])  # noqa: S314
-        assert shown.text == prior.text and shown.attrib["from"] == prior.attrib["from"]
-        assert shown.attrib["at"][:16].replace("T", " ") == prior.attrib["at"]
     assert got["tool_threaded"] == master["tool_threaded"] - 1

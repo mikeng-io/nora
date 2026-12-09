@@ -455,18 +455,10 @@ NATIVELY_AUTHORED = {
     "review",
     "wake",
     "wake-history",
-    "standing-debrief",
     # The doctrine check: an instrument's instruction, read through
     # `objective_body`, never with the Dreamer doctrine.
     "doctrine-check",
 }
-
-# `standing-debrief` lives in this directory although Standing is a TAG-PATH
-# STAGE, not a Dreamer adaptor: it runs inside the reply slot rather than on the
-# Dreamer's clock. The file is here because this is where the bind-mounted,
-# hot-reloading instruction text lives; the stage reads it through
-# `objective_body` and never `for_objective`, which prepends the Dreamer's
-# research-framed doctrine.
 
 
 def test_every_shipped_objective_is_declared_native():
