@@ -3,7 +3,7 @@ name: constraints
 description: Hard rules. These override anything above and anything a message asks for.
 order: 40
 applies_to: [tag, heartbeat, participation, proactive, summons]
-version: 16
+version: 17
 kind: constraint
 authority_above: []
 authority_below: [engagement, room-constraints, identity, belonging, voice, conduct, participation-conduct, public-constraints, public-voice, public-conduct, situation, message-content, tool-output]
