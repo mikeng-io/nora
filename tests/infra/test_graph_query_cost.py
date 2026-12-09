@@ -28,13 +28,15 @@ from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import (
     EXACT_VECTOR_SCOPE_ROWS,
-    LEXICAL_SCOPE_ROWS,
     GraphReadTime,
 )
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.fixtures.graph_query_cases import called_graph_assembler
 from tests.fixtures.graph_query_measurements import (
+    _LEXICAL_INDEX,
+    _SEARCH_SCOPE_INDEX,
+    _assert_portable_lexical,
     _assert_portable_plan,
     _assert_request_work_growth,
     _executed_plan,
@@ -119,22 +121,6 @@ def _require_bounded_growth(baseline, bigger, index, record_property, *, alterna
     _assert_portable_plan(bigger)
     allowed = {index, alternate_index} if alternate_index else {index}
     assert allowed & {name for _, _, name in bigger["executed_access"]}, bigger
-
-
-_LEXICAL_INDEX = "idx_graph_search_lexical_room_time"
-_SEARCH_SCOPE_INDEX = "idx_graph_search_scope"
-
-
-def _assert_portable_lexical(plan, room_keys):
-    # A small exact scope can use either native index to read its key stream.
-    assert {_LEXICAL_INDEX, _SEARCH_SCOPE_INDEX} & {
-        name for _, _, name in plan["executed_access"]
-    }, plan
-    assert plan["lexical_keys"] <= LEXICAL_SCOPE_ROWS + 1, plan
-    key_visits = plan["lexical_key_visits"]
-    assert key_visits <= LEXICAL_SCOPE_ROWS + room_keys + 1, plan
-    graph_visits = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
-    assert graph_visits - key_visits <= LEXICAL_SCOPE_ROWS, plan
 
 
 async def test_due_discovery_work_ignores_future_guesses(scenario, record_property):

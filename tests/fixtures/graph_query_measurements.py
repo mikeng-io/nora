@@ -12,6 +12,7 @@ from time import perf_counter
 
 import sqlalchemy as sa
 
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS
 from tests.fixtures.graph_query_legacy import WALL_STABILITY_SAMPLES
 
 _request = ContextVar[object | None]("graph_cost_request", default=None)
@@ -344,6 +345,22 @@ def _assert_portable_plan(plan):
     assert not any(relation == "graph_search" and kind == "Seq Scan"
                    for relation, kind, _ in plan["executed_access"]), plan
     assert plan["temp_read"] == plan["temp_written"] == 0, plan
+
+
+_LEXICAL_INDEX = "idx_graph_search_lexical_room_time"
+_SEARCH_SCOPE_INDEX = "idx_graph_search_scope"
+
+
+def _assert_portable_lexical(plan, room_keys):
+    # A small exact scope can use either native index to read its key stream.
+    assert {_LEXICAL_INDEX, _SEARCH_SCOPE_INDEX} & {
+        name for _, _, name in plan["executed_access"]
+    }, plan
+    assert plan["lexical_keys"] <= LEXICAL_SCOPE_ROWS + 1, plan
+    key_visits = plan["lexical_key_visits"]
+    assert key_visits <= LEXICAL_SCOPE_ROWS + room_keys + 1, plan
+    graph_visits = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
+    assert graph_visits - key_visits <= LEXICAL_SCOPE_ROWS, plan
 
 
 async def _executed_plan(conn, sql, args):
