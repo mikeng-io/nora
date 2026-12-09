@@ -1035,8 +1035,7 @@ class ReplyGuard(HookProvider):
             not send or message_mode != "message_send"
             or (tool_input or {}).get("reply_to") is not None
             or (tool_input or {}).get("caption") is not None
-            or _flag(tool_input or {}, "more")
-            or _flag(tool_input or {}, "heads_up")
+            or _flag(tool_input or {}, "more") or _flag(tool_input or {}, "heads_up")
         ):
             return self._veto("R-3", "Send the recovered text here without other arguments.")
 

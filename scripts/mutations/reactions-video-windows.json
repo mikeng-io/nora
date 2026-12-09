@@ -30,8 +30,8 @@
   {
     "name": "a reaction closes the turn even when more is set",
     "file": "nora/agent/guards.py",
-    "old": "            if _MORE.validate_python(tool_input.get(\"more\")):\n                return False",
-    "new": "            if False and _MORE.validate_python(tool_input.get(\"more\")):\n                return False",
+    "old": "        if _flag(tool_input, \"more\") or _flag(tool_input, \"heads_up\"):\n            return False",
+    "new": "        if _flag(tool_input, \"heads_up\"):\n            return False",
     "target": "tests/test_guards_terminal.py::test_attachment_or_reaction_delivery_respects_more_and_failed_delivery[reaction]"
   },
   {
