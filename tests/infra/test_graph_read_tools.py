@@ -86,6 +86,8 @@ async def test_search_anchors_the_person_pointer_without_registering_one(scenari
     search = specs(scenario)["graph_search"]
     unmatched = await search("Unmatched phrase", person="Fixture reader")
     assert unmatched["status"] == "nothing_found"
+    assert "reaches back" not in unmatched["note"]
+    assert "not that it was never said" in unmatched["note"]
     found = await search(person="Fixture reader")
     assert found["status"] == "ok"
     assert ["entity", "person-here"] in found["keys"]
@@ -425,6 +427,8 @@ async def test_exact_coverage_counts_scoped_rows_at_the_requested_bound(
         exact_terms=[term], since="2026-11-01", until="2026-11-01",
     )
     assert "Complete exact-term coverage for 2026-11-01 to 2026-11-01" in reply["note"]
+    assert "Other wordings and other dates are not covered" in reply["note"]
+    assert ("not that it was never said" in reply["note"]) == (count == 0)
     assert reply["match_count"] == count
 
 

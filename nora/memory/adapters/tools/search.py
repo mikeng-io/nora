@@ -162,6 +162,13 @@ class GraphReadTools:
         return result.values[0].graph_id if result.values else None
 
 
+#: What a read that did not find something licenses her to say (one wording, every note).
+_NOT_FOUND_IS_NOT_NEVER = (
+    " Something missing here may still have been said: say you did not find it,"
+    " not that it was never said."
+)
+
+
 def _read_payload(
     result: RetrievalResult, rows: str, start: datetime, end: datetime,
     search: bool, subject_note: str, already_in_pass: bool, *, kind: SearchKind | None,
@@ -173,7 +180,10 @@ def _read_payload(
             f"At least {result.match_count_at_least}" if result.match_count_at_least is not None
             else str(result.match_count)
         )
-        note = f"{label} exact-term coverage for {window}. {count} matching rows."
+        note = (
+            f"{label} exact-term coverage for {window}: {count} rows contain these exact"
+            " words. Other wordings and other dates are not covered."
+        )
         if kind is None:
             note += (
                 " This covers messages and indexed exchanges, claims, entities, pages, "
@@ -190,13 +200,14 @@ def _read_payload(
         reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
         note = (
             f"Graph read is partial: {reasons}. These are the closest matches only; more"
-            " exist past the read limit. Something missing here may still have been said:"
-            " say you did not find it, not that it was never said."
+            " exist past the read limit."
         )
     elif result.status == "nothing_found":
-        note = f"No graph rows matched in this scope, which reaches back to {_day(start)}."
+        note = f"No graph rows matched in {window}."
     else:
         note = "These graph rows matched in this scope."
+    if not result.rows or result.status == "partial":
+        note += _NOT_FOUND_IS_NOT_NEVER
     if result.cause == "aggregate_input_revoked":
         note += " Some computed rows depend on evidence that is no longer available."
     if result.raw_fallback:

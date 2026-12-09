@@ -341,8 +341,14 @@ def downloaded_attempts(
 ) -> list[Results]:
     """Each attempt's reports; a sharded run needs every one of its `count` shards."""
     if sharded:
+        names = [path.name for path in directory.iterdir() if path.is_dir()]
+        if not names and any(path.is_file() for path in directory.iterdir()):
+            # download-artifact unpacks a lone pattern match into `directory` itself.
+            lone = f"{SHARD_REPORT}-0-{current}"
+            return _sharded_attempts(
+                [lone], current, lambda _: _local_report(directory, sharded=True), count)
         return _sharded_attempts(
-            (path.name for path in directory.iterdir() if path.is_dir()),
+            names,
             current,
             lambda name: _local_report(directory / name, sharded=True),
             count,
