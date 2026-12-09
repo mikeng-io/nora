@@ -1,4 +1,4 @@
-"""Case bridges serve `/v1/self`, `/v1/health` and ledger-backed `/v1/actions`.
+"""Case bridges serve `/v1/self`, `/v1/health`, attachment custody and ledger-backed `/v1/actions`.
 Signal serves its case roster via `/v1/reads` or `listGroups`. Discord serves
 cache reads and the private channel snapshot. WhatsApp serves `/v1/reads` rosters.
 Instagram serves `/threads/{id}/members` and direct-mode `/health` identity.

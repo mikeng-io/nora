@@ -14,10 +14,10 @@
     "target": "tests/integration/subject/test_bridge_stubs.py::test_signal_attachment_custody_round_trips_the_production_upload"
   },
   {
-    "name": "undeclared bridge routes stay fail-closed",
-    "file": "nora/subject/bridge_stubs.py",
-    "old": "        self.environment.unrecorded_response(\"bridge\", request)\n",
-    "new": "        pass\n",
+    "name": "missing bridge routes record an unrecorded response",
+    "file": "nora/subject/environment.py",
+    "old": "            if request.match_info.http_exception is not None:\n",
+    "new": "            if False:\n",
     "target": "tests/integration/subject/test_bridge_stubs.py::test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call"
   },
   {
