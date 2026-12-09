@@ -428,6 +428,15 @@ async def test_exact_coverage_counts_scoped_rows_at_the_requested_bound(
     assert reply["match_count"] == count
 
 
+async def test_exact_item_search_reports_unmeasured_families(scenario):
+    term = "generated measured message"
+    await scenario.item("item:literal", body=term)
+    result = await specs(scenario)["graph_search"](kind="item", exact_terms=[term])
+    assert result["status"] == "partial" and result["match_count_at_least"] == 1, result
+    assert result["keys"] == [["item", "item:literal"]]
+    assert "match_count" not in result
+
+
 async def test_ranked_search_returns_derived_rows_and_keeps_literal_items(scenario):
     term = "generated-radio"
     await scenario.claim("claim:matching", content={"text": term})

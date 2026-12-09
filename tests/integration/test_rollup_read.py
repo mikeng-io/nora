@@ -22,6 +22,7 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.schema import (
     MESSAGES,
     PRESENCE_DERIVED_PLACES,
+    PRESENCE_PLACES,
     PRESENCE_STAYS,
     PRESENCE_TRIPS,
     ROLLUP_BUILD,
@@ -393,15 +394,40 @@ async def test_graph_search_folds_the_rollup_kind_and_calendar_window(engine, tm
     assert empty["status"] == "nothing_found"
 
 
-@pytest.mark.parametrize("kind", ["outing", "aggregate"])
-async def test_graph_search_counts_a_term_present_only_in_a_rollup(engine, tmp_path, kind):
+@pytest.mark.parametrize(("kind", "status", "count_field"), [
+    ("outing", "ok", "match_count"),
+    ("aggregate", "partial", "match_count_at_least"),
+])
+async def test_graph_search_counts_a_term_present_only_in_a_rollup(
+    engine, tmp_path, kind, status, count_field,
+):
     await _store_rollup_pair(engine, "outing")
     tool = _tool(engine, tmp_path)
     result = await tool._tool_func(
         kind=kind, since=DAY0, until=DAY0, exact_terms=[_CONTROL_ROLLUP],
     )
-    assert result["status"] == "ok" and result["match_count"] == 1
+    assert result["status"] == status and result[count_field] == 1
     assert _CONTROL_ROLLUP in result["rows"] and _FORGOTTEN_ROLLUP not in result["rows"]
+
+
+async def test_exact_aggregate_search_reports_unmeasured_families(engine, tmp_path):
+    await _store_rollup_pair(engine, "outing")
+    term = "Generated label exclusive to a saved place"
+    graph_id = "generated-saved-place"
+    at = _ts(_t(0, 12))
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=graph_id, unit=UNIT.unit, kind="aggregate", table_name=PRESENCE_PLACES.name,
+        ))
+        await conn.execute(sa.insert(PRESENCE_PLACES).values(
+            **{**ROWS["presence_places"](0), "unit": UNIT.unit, "name": term},
+            graph_id=graph_id, occurred_at=at, asserted_at=at, valid_from=at,
+        ))
+    result = await _tool(engine, tmp_path)._tool_func(
+        kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term],
+    )
+    assert result["status"] == "partial" and result["match_count_at_least"] == 0, result
+    assert "match_count" not in result
 
 
 async def test_no_current_build_is_unavailable_not_nothing_found(engine, tmp_path):

@@ -15,7 +15,7 @@ from nora.memory.adapters.query_engine_rows import _stay_label
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
-from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS
+from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import (
     SEARCH_KINDS,
     Candidates,
@@ -120,15 +120,21 @@ async def exact_matches(
         raise RetrievalUnavailableError("history_search_index_unavailable")
     s = GRAPH_SEARCH.c
     messages_only = request.kind == "message" or bool(request.sender_ids)
+    kinds = SEARCH_KINDS[request.kind] if request.kind is not None else ()
+    rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
+    indexed_kinds = set(kinds).intersection(SEARCHABLE_SOURCES).difference(rollups)
+    unmeasured = bool(request.exact_terms and set(kinds).difference(rollups, indexed_kinds))
+    if unmeasured and not (rollups or indexed_kinds):
+        raise RetrievalUnavailableError("exact_term_scope_unavailable")
     indexed = _indexed(read, request)
     if request.exact_terms:
         indexed = indexed.where(_literal(s.text, request.exact_terms))
+        if kinds:
+            indexed = indexed.where(s.table_name.in_(sorted(indexed_kinds)))
     if request.kind in ("message", None) or (request.kind == "item" and request.exact_terms):
         messages = _messages(read, request)
         statement = messages if messages_only else indexed.union_all(messages)
     else:
-        kinds = SEARCH_KINDS[request.kind]
-        rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
         needs_build = rollups and (
             request.exact_terms or all("build_id" in METADATA.tables[kind].c for kind in kinds)
         )
@@ -136,8 +142,8 @@ async def exact_matches(
             raise RetrievalUnavailableError("rollup_build_unavailable")
         if request.exact_terms:
             selects = [_kind_statement(read, kind, request) for kind in rollups]
-            if set(kinds) - set(rollups):
-                selects.append(indexed.where(s.table_name.not_in(rollups)))
+            if indexed_kinds:
+                selects.append(indexed)
         else:
             selects = [_kind_statement(read, kind, request) for kind in kinds]
         statement = selects[0] if len(selects) == 1 else sa.union_all(*selects)
@@ -159,7 +165,7 @@ async def exact_matches(
                     return tuple(kept), count, False, unavailable
     except TimeoutError:
         return tuple(kept), count, False, unavailable
-    return tuple(kept), count, True, unavailable
+    return tuple(kept), count, not unmeasured, unavailable
 
 
 def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) -> sa.Select[Any]:

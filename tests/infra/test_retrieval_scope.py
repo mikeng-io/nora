@@ -190,10 +190,12 @@ async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(s
     assert result.rows[0].origin_room == f"signal:{DM}"
 
 
-async def test_dm_exchange_is_visible_only_in_its_dm(scenario) -> None:
+@pytest.mark.parametrize("with_lineage", [True, False], ids=["with-lineage", "without-lineage"])
+async def test_dm_exchange_is_visible_only_in_its_dm(scenario, with_lineage) -> None:
+    lineage = Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json() if with_lineage else {}
     await scenario.item(
         "dm-exchange-message", "fixture sealed phrase", room=DM, dm=True, person=OTHER,
-        lineage=Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json(),
+        lineage=lineage,
     )
     async with scenario.engine.begin() as conn:
         await SqlExchanges().rebuild_exchanges(conn)
