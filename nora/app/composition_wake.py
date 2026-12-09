@@ -26,7 +26,7 @@ from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.obs.metrics import Metrics
@@ -56,7 +56,7 @@ def build_wake(
 
     zone = ZoneInfo(cfg.cognition.timezone)
     floor = WakeRoomFloor(
-        policy, access, room_for, SqlRecordQuery(engine), audit, presence, documents, screen,
+        policy, access, room_for, SqlTranscriptHistory(engine), audit, presence, documents, screen,
         display_name=cfg.doctrine.display_name, record_chars=cfg.cognition.record_chars,
         media_join=media_join,
     )

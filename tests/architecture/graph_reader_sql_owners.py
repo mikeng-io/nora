@@ -8,6 +8,7 @@ ENGINE_SQL_OWNERS = (
             "read_routes",
             "read_versions",
             "_row_revoked",
+            "_stay_label",
             "_live_rows",
             "_entity_has_successor",
             "_history_rows",
@@ -89,12 +90,15 @@ ENGINE_SQL_OWNERS = (
 WRITE_SQL_OWNERS = {
     ("nora.infra.sql.audit", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
+    ("nora.infra.sql.registry_routes", "_stage"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
 } | {
     ("nora.infra.sql.graph_exchanges", name)
     for name in (
         "SqlExchanges.lock_message", "SqlExchanges.refresh_message",
         "SqlExchanges.rebuild_exchanges",
-        "SqlExchanges._refresh_room", "SqlExchanges._messages", "_write_edges",
+        "SqlExchanges._refresh_room", "SqlExchanges._refold", "SqlExchanges._retire",
+        "SqlExchanges._messages", "_write_edges",
     )
 }

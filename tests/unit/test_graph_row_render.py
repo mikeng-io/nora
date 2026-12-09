@@ -129,3 +129,12 @@ def test_missing_claim_support_renders_as_unknown() -> None:
     line = render_graph_row(replace(CLAIM, support=None), **RENDER)
     assert "support=unknown" in line
     assert "support=0" not in line
+
+
+def test_exchange_rows_bound_the_utf8_rendering() -> None:
+    from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
+
+    row = replace(ITEM, kind="aggregate", source="graph_exchange", content="橋" * 6000)
+    line = render_graph_row(row, **RENDER)
+    assert "橋" in line
+    assert len(line.encode()) <= MAX_EXCHANGE_TEXT_BYTES

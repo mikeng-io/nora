@@ -37,7 +37,7 @@ from nora.domain.observations import (
     SourceScope,
     target_key,
 )
-from nora.domain.record_query import RecordQuery
+from nora.domain.transcript_history import RecordQuery
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_revocations import (
@@ -47,7 +47,7 @@ from nora.infra.sql.graph_revocations import (
 )
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
 
@@ -355,7 +355,7 @@ async def test_record_query_matches_the_annotation(stores, request):
     await records.append_reaction(
         message_id=mid, message=_touch(emoji="👍", sender="u2"),
         person_id=None)
-    hits, _more, _near = await SqlRecordQuery(engine).query(
+    hits, _more, _near = await SqlTranscriptHistory(engine).query(
         RecordQuery(
             rooms=((SCOPE.platform, SCOPE.conversation_id),),
             start_ms=0, end_ms=NOW * 2))

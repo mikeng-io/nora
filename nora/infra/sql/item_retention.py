@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
@@ -54,9 +55,14 @@ async def _lock_candidates(
 ) -> list[sa.RowMapping]:
     c = table.c
     pk = tuple(table.primary_key)
-    candidates = (await conn.execute(
-        sa.select(*pk, c.graph_id, c.unit).where(*where).order_by(*pk).limit(limit),
-    )).mappings().all()
+    room_columns = (c.platform, c.conversation_id) if table is MESSAGES else ()
+    candidates = (await conn.execute(sa.select(
+        *pk, c.graph_id, c.unit, *room_columns,
+    ).where(*where).order_by(*pk).limit(limit))).mappings().all()
+    if table is MESSAGES:
+        rooms = {(r["unit"], r["platform"], r["conversation_id"]) for r in candidates if r["unit"]}
+        for room in sorted(rooms):
+            await SqlExchanges.lock(conn, room)
     # A source upsert registers first. Use the same lock order and recheck
     # the expiry predicate in case the source was refreshed while we waited.
     registry = REGISTRY.c
@@ -173,6 +179,8 @@ async def tombstone_items(
         removed.append(row)
         expired.extend(items)
     await _record_coverage(conn, expired)
+    if table is MESSAGES:
+        await SqlExchanges().refresh_removed(conn, removed)
     return removed
 
 

@@ -373,8 +373,13 @@ async def _prune_graph(conn: AsyncConnection) -> None:
         WITH removed AS (
             DELETE FROM edge e USING trial_delta d
             WHERE d.table_name = 'registry' AND d.image IS NULL
-              AND (e.src_id, e.unit) = (d.row_key->>'id', d.row_key->>'unit')
-              AND e.type = 'about' AND e.basis = 'computed' AND e.writer = 'SqlCognitiveGraph'
+              AND e.unit = d.row_key->>'unit' AND e.basis = 'computed'
+              AND (
+                  (e.writer = 'SqlCognitiveGraph' AND e.type = 'about'
+                   AND e.src_id = d.row_key->>'id')
+                  OR (e.writer = 'SqlExchanges'
+                      AND d.row_key->>'id' IN (e.id, e.src_id, e.dst_id))
+              )
             RETURNING e.id, e.unit
         )
         INSERT INTO trial_delta (table_name, row_key)

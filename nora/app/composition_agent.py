@@ -18,8 +18,6 @@ from nora.domain.subagent import SUBAGENT_KIND
 from nora.infra.parking import ParkingClient, StreetParkingClient
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
-from nora.infra.sql.record_query import SqlRecordQuery
-from nora.infra.sql.rollup_read import SqlRollupRead
 from nora.infra.sql.social_stream import readable_social_store
 from nora.infra.sql.video_readings import SqlVideoReadingStore
 from nora.infra.transit.client import TransitClient
@@ -244,7 +242,7 @@ def _memory_tool_args(
     lineage: Any,
     graph_retrieval: Any,
 ) -> Any:
-    """Graph tools and the current Rollup read."""
+    """Scoped graph tools and profiles."""
     import nora.memory as memory_area
 
     return {
@@ -253,7 +251,6 @@ def _memory_tool_args(
         # the engagement turn always reads the graph whose IDs the tool takes.
         "memory_intake": memory_area.wire.memory_intake(engine),
         "lineage": lineage,
-        "rollup": SqlRollupRead(engine),
         # Room profiles are read through the turn's graph scope.
         "profile_reader": profile_reader,
     }
@@ -261,16 +258,10 @@ def _memory_tool_args(
 
 def _record_tool_args(
     cfg: Any, engine: Any, observation_store: Any, persons: Any,
-
 ) -> Any:
 
-    """The Record surface's tools: queries, observations, social items, call log."""
+    """The Record surface's tools: observations, social items and call log."""
     return {
-        # `[record_query] enabled` (ships off): without the read the registry
-        # withholds the tool from every turn.
-        "record": SqlRecordQuery(engine) if cfg.record_query.enabled else None,
-        # `record_query`'s typed `kind` branch (docs/design/platform/observations.md
-        # 05): the same store the bridge writes; `None` only in a harness.
         "observations": observation_store,
         # `social_read`: the social stream's recorded items, a SELECT, so no flag (an empty
         # Record answers `nothing_found`). Its store leaves out every item of a person whose

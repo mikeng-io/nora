@@ -1,14 +1,4 @@
-"""`rollup_read` over a REAL Rollup build.
-
-The world is the rollup gate's own: two members' fixes and polls, their unit's
-messages, replies, reactions and Nora's sends, folded by the real builder
-(`tests/integration/test_rollup_builds.py`). The store reads what that build
-holds, and the tool reads it under lineage for the room it is bound to.
-
-What each test would catch if its behaviour were reverted is named in
-`scripts/mutations/cognition-reads.json`. Rooms, people and places are
-placeholders.
-"""
+"""Scoped graph reads of generated Rollup builds."""
 
 from __future__ import annotations
 
@@ -25,13 +15,10 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
-from nora.domain.rollup_read import RollupReadQuery
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.mobility import SqlMobilityStore
-from nora.infra.sql.rollup_read import SqlRollupRead
-from nora.infra.sql.rollups import SqlRollupStore
 from nora.infra.sql.schema import (
     MESSAGES,
     PRESENCE_DERIVED_PLACES,
@@ -51,7 +38,7 @@ from nora.testing import FakeRecordStore, FakeRosterSource
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _registration
 from tests.integration.snapshot_rows import ROWS
-from tests.integration.test_rollup_builds import _START, _WATERMARK, UNIT, _runner, _seed, _t, _ts
+from tests.integration.test_rollup_builds import _WATERMARK, UNIT, _runner, _t, _ts
 
 DAY = 86_400_000
 NOW = datetime(2026, 9, 30, 4, 0, tzinfo=UTC)
@@ -116,13 +103,6 @@ async def engine(clean_pg_url):
         yield eng
     finally:
         await eng.dispose()
-
-
-@pytest.fixture
-async def built(engine):
-    """The seeded world, built once and switched current; returns the build id."""
-    await _seed(engine, SqlMobilityStore(engine))
-    return await _runner(engine).rebuild(through_ms=_WATERMARK)
 
 
 def _world(tmp_path):
@@ -404,149 +384,6 @@ async def _read_daybook_pair(engine, tmp_path):
     return out
 
 
-def _q(kind, subjects=("a",), *, start=_START, end=_WATERMARK, **kw):
-    return RollupReadQuery(
-        kind=kind, unit="friends", subjects=tuple(subjects), start_ms=start, end_ms=end, **kw,
-    )
-
-
-# ---- the store: the current build, the unit, no coordinate ---------------------------------------
-
-async def test_every_kind_reads_typed_rows_from_the_current_build_and_no_row_has_a_coordinate(
-    engine, built,
-):
-    store = SqlRollupRead(engine)
-    seen = {}
-    for kind, subjects in (("stay", ("a",)), ("trip", ("a",)), ("colocation", ("a", "b")),
-                           ("outing", ("a", "b")), ("daybook", ("a",)), ("tie", ("a", "b"))):
-        got = await store.read(_q(kind, subjects, match="all"))
-        assert got.build_id == built and got.through_ms == _WATERMARK, kind
-        assert got.rows, f"{kind}: the fixture must produce it"
-        seen[kind] = got.rows
-        for row in got.rows:
-            assert row.kind == kind
-            assert row.valid_from_ms <= row.valid_to_ms
-            assert row.lineage.section("row"), "unknown lineage would pass nowhere"
-            assert not {"lat", "lng"} & set(row.fields), (kind, row.fields)
-    # the citation key, exactly as `Citation` documents it
-    assert {r.subject for r in seen["stay"]} == {"a"}
-    assert {r.subject for r in seen["outing"]} == {"friends|a,b"}
-    assert {r.subject for r in seen["daybook"]} == {"friends|a"}
-    assert {r.subject for r in seen["tie"]} == {"friends|a,b"}
-
-
-async def test_a_row_resolves_by_its_own_key_after_it_is_read(engine, built):
-    """The row carries `(kind, subject, interval)` and that key resolves
-    against the current build, so a note can cite what it was shown."""
-    from nora.domain.rollup import Citation
-
-    store = SqlRollupRead(engine)
-    for kind, subjects in (("outing", ("a", "b")), ("stay", ("a",)), ("daybook", ("a",))):
-        (first, *_rest) = (await store.read(_q(kind, subjects, match="all"))).rows
-        resolved = await SqlRollupStore(engine).resolve(
-            Citation(first.kind, first.subject, first.valid_from_ms, first.valid_to_ms),
-        )
-        assert not resolved.unsupported, kind
-
-
-@pytest.mark.parametrize("kind, table, column", [
-    ("daybook", "rollup_daybook", "person_id"), ("stay", "presence_stays", "subject_id"),
-])
-async def test_a_superseded_build_is_never_read(engine, built, kind, table, column):
-    """A rebuild switches the pointer and keeps the old rows; the read is the
-    CURRENT build's alone, for a unit rollup and a person-scoped one."""
-    store = SqlRollupRead(engine)
-    first = (await store.read(_q(kind))).rows
-    second_build = await _runner(engine).rebuild(through_ms=_WATERMARK)
-    assert second_build != built
-    async with engine.connect() as conn:
-        stored = (await conn.execute(sa.text(
-            f"SELECT count(*) FROM {table} WHERE {column} = 'a'"  # noqa: S608 (test constants)
-        ))).scalar_one()
-    again = await store.read(_q(kind))
-    assert again.build_id == second_build
-    assert len(again.rows) == len(first) and stored == 2 * len(first)   # two builds stored
-
-
-async def test_a_message_hidden_after_a_build_stops_counting_at_the_next_one(engine, built):
-    """Withdrawal: the unit rollups' inputs exclude hidden
-    messages, so a hidden message is absent from the row once it is
-    recomputed, and `through` says how fresh the rows read are."""
-    store = SqlRollupRead(engine)
-    before = (await store.read(_q("daybook"))).rows
-    assert sum(r.fields["messages"] for r in before) > 0
-    async with engine.begin() as conn:
-        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.person_id == "a")
-                           .values(hidden_at=1))
-    await _runner(engine).rebuild(through_ms=_WATERMARK)
-    after = await store.read(_q("daybook"))
-    assert sum(r.fields["messages"] for r in after.rows) == 0
-    ties = (await store.read(_q("tie", ("a", "b"), match="all"))).rows
-    assert sum(r.fields["replies"][1] for r in ties) == 0          # b's replies quoted a's
-
-
-async def test_the_unit_is_the_read_boundary(engine, built):
-    store = SqlRollupRead(engine)
-    other = await store.read(RollupReadQuery(
-        kind="daybook", unit="elsewhere", subjects=("a",), start_ms=_START, end_ms=_WATERMARK,
-    ))
-    assert other.build_id == built and other.rows == ()
-
-
-async def test_the_interval_overlaps_and_the_page_says_when_there_is_more(engine, built):
-    store = SqlRollupRead(engine)
-    day0 = await store.read(_q("daybook", end=_t(1, 0)))
-    assert [r.fields["local_date"] for r in day0.rows] == [DAY0]
-    before = await store.read(_q("daybook", start=_START - 30 * DAY, end=_START - DAY))
-    assert before.rows == () and before.build_id == built     # an empty interval, a real build
-    paged = await store.read(_q("daybook", limit=1))
-    assert len(paged.rows) == 1 and paged.more is True
-    assert (await store.read(_q("daybook", limit=2))).more is False
-
-
-async def test_a_history_past_ninety_days_is_readable_where_location_query_stops(engine, built):
-    """`rollup_read` is not capped at `location_query`'s 90 days. A stay 200 days
-    before now is returned; the presence store's own window read clamps at 90
-    and does not hold it."""
-    old_start = int(NOW.timestamp() * 1000) - 200 * DAY
-    async with engine.begin() as conn:
-        build = (await conn.execute(sa.text(
-            "SELECT id FROM rollup_build WHERE status = 'current'"))).scalar_one()
-        await conn.execute(sa.insert(PRESENCE_STAYS).values(
-            subject_id="a", person_id="a", circle_id="c1", started_ts=old_start,
-            ended_ts=old_start + 3_600_000, lat=22.3, lng=114.1, radius_m=100.0,
-            fix_count=3, build_id=build, build_lineage=[["presence", "a", None]],
-        ))
-    rows = (await SqlRollupRead(engine).read(
-        _q("stay", start=old_start - DAY, end=old_start + DAY))).rows
-    assert [r.valid_from_ms for r in rows] == [old_start]
-    windowed = await SqlMobilityStore(engine).stays_for_subject_window(
-        subject_id="a", window_ms=300 * DAY,
-    )
-    assert old_start not in {s["started_ts"] for s in windowed}      # the 90-day clamp
-
-
-async def test_no_current_build_is_no_build_not_an_empty_interval(engine):
-    got = await SqlRollupRead(engine).read(_q("daybook"))
-    assert got.build_id is None and got.rows == ()
-
-
-async def test_reading_starts_no_build(engine, built):
-    """A Rollup read must not trigger a rebuild (`READ_TOOL_AUDIT`)."""
-    async with engine.connect() as conn:
-        def builds():
-            return conn.execute(sa.text("SELECT id, status FROM rollup_build ORDER BY id"))
-
-        before = [tuple(r) for r in await builds()]
-    store = SqlRollupRead(engine)
-    for kind in ("stay", "daybook", "tie"):
-        await store.read(_q(kind, ("a", "b"), match="any"))
-    async with engine.connect() as conn:
-        after = [tuple(r) for r in await conn.execute(sa.text(
-            "SELECT id, status FROM rollup_build ORDER BY id"))]
-    assert after == before == [(built, "current")]
-
-
 async def test_graph_search_folds_the_rollup_kind_and_calendar_window(engine, tmp_path):
     await _store_rollup_pair(engine, "outing")
     result = await _call(_tool(engine, tmp_path), kind="outing", subject="Ada", interval=DAY0)
@@ -556,15 +393,18 @@ async def test_graph_search_folds_the_rollup_kind_and_calendar_window(engine, tm
     assert empty["status"] == "nothing_found"
 
 
+@pytest.mark.parametrize("kind", ["outing", "aggregate"])
+async def test_graph_search_counts_a_term_present_only_in_a_rollup(engine, tmp_path, kind):
+    await _store_rollup_pair(engine, "outing")
+    tool = _tool(engine, tmp_path)
+    result = await tool._tool_func(
+        kind=kind, since=DAY0, until=DAY0, exact_terms=[_CONTROL_ROLLUP],
+    )
+    assert result["status"] == "ok" and result["match_count"] == 1
+    assert _CONTROL_ROLLUP in result["rows"] and _FORGOTTEN_ROLLUP not in result["rows"]
+
+
 async def test_no_current_build_is_unavailable_not_nothing_found(engine, tmp_path):
     result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada", interval=DAY0)
     assert result["status"] == "unavailable"
     assert "rollup_build_unavailable" in result["note"]
-
-
-@pytest.mark.parametrize("kind", ["stay", "trip", "daybook", "colocation", "outing", "tie"])
-async def test_the_store_refuses_an_empty_subject_set_it_never_reads_it_as_all(
-    engine, built, kind,
-):
-    with pytest.raises(ValueError, match="at least one subject"):
-        await SqlRollupRead(engine).read(_q(kind, subjects=()))

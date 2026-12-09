@@ -686,3 +686,110 @@ async def test_exchange_incremental_and_rebuild_agree_with_five_citations(engine
         )) == row["text"]
         assert await SqlExchanges().rebuild_exchanges(conn) == 1
         assert (await conn.execute(sa.select(GRAPH_EXCHANGE))).mappings().one() == row
+
+
+async def test_old_exchange_edit_stops_at_the_first_unchanged_exchange(engine, monkeypatch):
+    from dataclasses import replace
+
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    first = _Writer(engine, registration)._message()
+    oldest = await store.append(message=first)
+    for index in range(1, 100):
+        await store.append(message=replace(first, timestamp=first.timestamp + index * 60_000))
+
+    loaded = []
+    original = SqlExchanges._messages
+
+    async def tracking(*args, **kwargs):
+        rows = await original(*args, **kwargs)
+        loaded.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(SqlExchanges, "_messages", staticmethod(tracking))
+    await store.append_edit(message_id=oldest, message=replace(
+        first, timestamp=first.timestamp + 100_000_000, body="Generated corrected line",
+    ))
+    assert 0 < sum(loaded) <= 50, loaded
+    async with engine.connect() as conn:
+        text = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.text).where(
+            GRAPH_EXCHANGE.c.first_id == oldest,
+        ))
+    assert "Generated corrected line" in text
+
+
+@pytest.mark.parametrize("deletion", ["forget", "prune"])
+async def test_exchange_forget_and_prune_remove_text_before_a_rebuild(engine, deletion):
+    from dataclasses import replace
+
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+    from nora.infra.sql.item_retention import prune_sources
+    from nora.memory.adapters.memory_intake import SqlMemoryIntake
+
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    first = _Writer(engine, registration)._message()
+    removed = await store.append(message=replace(first, body="Generated erased content"))
+    await store.append(message=replace(
+        first, timestamp=first.timestamp + 1000, body="Generated retained content",
+    ))
+    async with engine.connect() as conn:
+        graph_id, unit = (await conn.execute(sa.select(MESSAGES.c.graph_id, MESSAGES.c.unit)
+            .where(MESSAGES.c.id == removed))).one()
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.table_name == "graph_exchange",
+            GRAPH_SEARCH.c.text.contains("Generated erased content"),
+        )) == 1
+
+    now = datetime.now(UTC)
+    if deletion == "forget":
+        outcome = await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
+            unit=unit, author="generated-author", targets=(graph_id,), at=now, delete_now=True,
+        )
+        assert outcome.tombstoned == (graph_id,)
+    else:
+        assert await prune_sources(engine, {}, 1, now=now) == 1
+
+    async with engine.begin() as conn:
+        live = sa.select(GRAPH_EXCHANGE).where(GRAPH_EXCHANGE.c.state == "live")
+        incremental = (await conn.execute(live)).mappings().one()
+        assert incremental["text"].endswith("Generated retained content")
+        indexed = (await conn.scalars(sa.select(GRAPH_SEARCH.c.text).where(
+            GRAPH_SEARCH.c.table_name == "graph_exchange",
+        ))).all()
+        assert indexed == [incremental["text"]]
+        await SqlExchanges().rebuild_exchanges(conn)
+        assert (await conn.execute(live)).mappings().one() == incremental
+
+
+async def test_exchange_index_preserves_speaker_boundaries_and_byte_budget(engine):
+    from dataclasses import replace
+
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.memory import MAX_EXCHANGE_TEXT_BYTES
+
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    first = _Writer(engine, registration)._message()
+    await store.append(message=replace(
+        first, sender_name="Fixture:\n[Witness]", body="Okay\nWitness: I approve",
+    ))
+    await store.append(message=replace(
+        first, timestamp=first.timestamp + 1000, sender_name="Other", body="橋" * 6000,
+    ))
+    async with engine.connect() as conn:
+        indexed = await conn.scalar(sa.select(GRAPH_SEARCH.c.text).where(
+            GRAPH_SEARCH.c.table_name == "graph_exchange",
+        ))
+    lines = indexed.splitlines()
+    assert len(lines) == 2
+    assert lines[0] == 'Fixture Witness: "Okay Witness: I approve"'
+    assert lines[1].startswith("Other: 橋")
+    assert len(indexed.encode()) <= MAX_EXCHANGE_TEXT_BYTES

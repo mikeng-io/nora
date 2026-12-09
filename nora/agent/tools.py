@@ -63,8 +63,6 @@ from nora.agent.surface import ToolShelf
 from nora.agent.tool_deps import ToolDeps
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
-    RecordQuerySource,
-    RollupReadSource,
     RoomDirectory,
     SocialItemsSource,
 )
@@ -332,19 +330,11 @@ def build_tool_specs(
     # every test that does not care) makes `room_list` and named transcript reads answer
     # `unavailable`, never an empty list of rooms.
     rooms: RoomDirectory | None = None,
-    # `record_query`'s two collaborators:
-    # the Record read, and the process's one `LineagePolicy` (who each room of
-    # the policy is, `nora.app.assembler.lineage_policy`). `None` for either
     # (offline, eval, every test that does not care) answers `unavailable`.
-    record: RecordQuerySource | None = None,
     # Typed platform observations for poll and observation reads.
     # `None` answers `unavailable`, never «no such objects».
     observations: Any = None,
     lineage: LineagePolicy | None = None,
-    # Current Rollup rows.
-    # `None` (offline, eval, every tag
-    # path) answers `unavailable`; both tools are Dreamer-only besides.
-    rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
     # `social_read`'s read of the social stream's Record. `None` answers
     # `unavailable`; the registry withholds the tool before that matters.
@@ -478,10 +468,8 @@ def build_tool_specs(
         shelf=shelf,
         on_rows=on_rows,
         rooms=rooms,
-        record=record,
         observations=observations,
         lineage=lineage,
-        rollup=rollup,
         profile_reader=profile_reader,
         social_items=social_items,
         subagent=subagent,
@@ -602,9 +590,7 @@ def build_tools(
     rooms: RoomDirectory | None = None,
     clock: Callable[[], datetime] | None = None,
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
-    record: RecordQuerySource | None = None,
     lineage: LineagePolicy | None = None,
-    rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
     # Source state for `poll_list`, `poll_read` and `observation_query`, plus
     # the source events a transcript read carries.
@@ -647,7 +633,7 @@ def build_tools(
         voice_source=voice_source, presence=presence, on_rows=on_rows,
         describe_max_bytes=describe_max_bytes, video_chunk_seconds=video_chunk_seconds,
         video_max_chunks=video_max_chunks, media_join=media_join, rooms=rooms, clock=clock,
-        record=record, lineage=lineage, rollup=rollup,
+        lineage=lineage,
         profile_reader=profile_reader, observations=observations, social_items=social_items,
         subagent=subagent, video=video, video_ref_kinds=video_ref_kinds,
         graph_retrieval=graph_retrieval, pass_scope=pass_scope,

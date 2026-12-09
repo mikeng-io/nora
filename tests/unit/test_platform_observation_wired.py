@@ -160,11 +160,6 @@ def _prompt(ctx: Any, *, display_name: str = "Nora") -> str:
     return next(block.render() for block in blocks if block.name == "transcript")
 
 
-class _NoRecord:
-    async def query(self, q: Any) -> tuple[tuple, bool, frozenset[int]]:
-        return (), False, frozenset()
-
-
 def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
            platform: str = "signal") -> dict[str, Any]:
     tools = build_tools(
@@ -177,7 +172,7 @@ def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
             kmb_base_url="http://127.0.0.1:1",
             mtr_schedule_url="http://127.0.0.1:1/s",
             mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5),
-        clock=lambda: NOW, record=_NoRecord(),
+        clock=lambda: NOW,
         lineage=LineagePolicy(rooms=(), mode="off"),
         observations=store)
     return {t.tool_name: t for t in tools}

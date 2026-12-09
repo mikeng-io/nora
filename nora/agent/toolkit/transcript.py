@@ -122,7 +122,7 @@ def _transcript_messages(
         if r.reactions is not None and r.reactions.recorded:
             # Additive provenance (platform-observations, first reactions slice):
             # the same fold the prompt annotates with. `reactions` carries the
-            # standing counts `record_query` defined, each stored emoji projected
+            # standing reaction counts, each stored emoji projected
             pairs = r.reactions.display_counts
             if r.reactions.coverage == "partial":
                 item["reactions_partial"] = True
@@ -199,53 +199,11 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
     return int(moment.timestamp() * 1000)
 
 
-_OBSERVATION_KINDS = (
-    "poll",
-    "room",
-    "membership",
-    "pin",
-    "artifact",
-    "reaction",
-    "message_metadata",
-)
-
 _DISCOVERY_LIMIT = 20
 
 _HISTORY_LIMIT = 50
 
-_RECORD_SOURCE_MAX = 24
-
 _TARGET_MAX = 8
-
-_RECORD_QUERY_TIME = (
-    'I could not read that time. Give it as "YYYY-MM-DD HH:MM" Hong Kong time, '
-    'or "YYYY-MM-DD" for a whole day.'
-)
-
-_RECORD_QUERY_NO_AUTHOR = (
-    "Nobody in this conversation goes by that. Check the name with "
-    "member_search; do not guess who was meant."
-)
-
-_RECORD_QUERY_NONE = (
-    "No recorded message in that stretch matches. Say you found none there, "
-    "not that it was never said."
-)
-
-_RECORD_QUERY_WITHHELD = " Rooms whose people are not all in this conversation were not searched."
-
-_RECORD_QUERY_MORE = (
-    "More messages matched than are shown. Narrow start and end, or add author or text."
-)
-
-_RECORD_QUERY_DELETED = (
-    "A message marked deleted was taken back by its author: say it was deleted, never what it said."
-)
-
-_RECORD_QUERY_NEAR = (
-    "A message marked near has words close to these but not these words; do "
-    "not quote it as saying them."
-)
 
 _OBSERVATION_AS_OF_TARGET = "An as-of read does not attach the affected message's current text."
 
@@ -257,31 +215,6 @@ _REACTIONS_NOTE = (
     "`reactions_more` how many standing reactions were left out, and "
     "`reactions_at` the newest recorded reaction event's time."
 )
-
-
-def _start_bound(start: str, now: datetime) -> int:
-    """`start` as an INCLUSIVE epoch-ms bound on `ts`: the beginning of the"""
-    text = re.sub(r"\((?:just now|\d+[mhd] ago)\)", " ", str(start))
-    text = re.sub(r"(?<=\d)T(?=\d)", " ", text)
-    text = " ".join(_BEFORE_FOLDED.sub(" ", text).split())
-    shape = _BEFORE_SHAPE.fullmatch(text)
-    if shape is None:
-        raise ValueError(start)
-    day, minute, second, millis = shape.groups()
-    moment = datetime.strptime(
-        f"{day} {minute or '00:00'}:{second or '00'}",
-        "%Y-%m-%d %H:%M:%S",
-    ).replace(tzinfo=_HKT)
-    if millis is not None:
-        moment += timedelta(milliseconds=int(millis))
-    return int(moment.timestamp() * 1000)
-
-
-def _record_interval(start: str, end: str | None, now: datetime) -> tuple[int, int]:
-    """`record_query`'s `[start, end)` in epoch ms. `end` is `_before_bound`'s"""
-    upper = _before_bound(end, now) if end is not None else None
-    now_ms = int(now.timestamp() * 1000)
-    return _start_bound(start, now), (upper if upper is not None else now_ms + 1)
 
 
 _BEFORE_UNREADABLE = (

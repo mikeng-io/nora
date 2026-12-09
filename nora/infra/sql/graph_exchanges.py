@@ -11,15 +11,41 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.blocks import speaker_label
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
-from nora.memory import exchanges
+from nora.memory import (
+    MAX_EXCHANGE_MESSAGES,
+    MAX_EXCHANGE_TEXT_BYTES,
+    clip_exchange_text,
+    exchanges,
+)
 
 Room = tuple[str, str, str]
+Position = tuple[int, int]
+
+
+def _exchange_text(rows: list[sa.RowMapping]) -> str:
+    line_bytes = MAX_EXCHANGE_TEXT_BYTES // len(rows) - 1
+    lines = []
+    for row in rows:
+        name = speaker_label(row["sender_name"] or "Unknown", markup=False)
+        prefix = f"{clip_exchange_text(name, 80)}: "
+        body = row["line"] or ""
+        available = line_bytes - len(prefix.encode("utf-8"))
+        # Quote body text that could be read as another speaker.
+        flat = " ".join(body.splitlines())
+        if flat != body or ":" in flat or "\uff1a" in flat:
+            flat = flat.replace('"', '”')
+            body = f'"{clip_exchange_text(flat, available - 2)}"'
+        else:
+            body = clip_exchange_text(flat, available)
+        lines.append(prefix + body)
+    return "\n".join(lines)
 
 
 class SqlExchanges:
@@ -47,10 +73,21 @@ class SqlExchanges:
             m.unit, m.platform, m.conversation_id, m.ts,
         ).where(m.id == message_id, m.unit.is_not(None)))).one_or_none()
         if row is not None:
+            before = row.ts if old_ts is None else old_ts
             await self._refresh_room(
                 conn, (row.unit, row.platform, row.conversation_id),
-                changed=(min(row.ts, old_ts) if old_ts is not None else row.ts, message_id),
+                changed=(min(row.ts, before), message_id),
+                through=(max(row.ts, before), message_id),
             )
+
+    async def refresh_removed(self, conn: AsyncConnection, rows: list[sa.RowMapping]) -> None:
+        rooms: dict[Room, list[Position]] = {}
+        for row in rows:
+            if row["unit"] is not None:
+                room = row["unit"], row["platform"], row["conversation_id"]
+                rooms.setdefault(room, []).append((row["ts"], row["id"]))
+        for room, points in sorted(rooms.items()):
+            await self._refresh_room(conn, room, changed=min(points), through=max(points))
 
     async def rebuild_exchanges(
         self, conn: AsyncConnection, *, before_room: Callable[[], Awaitable[None]] | None = None,
@@ -71,38 +108,75 @@ class SqlExchanges:
         return total
 
     async def _refresh_room(
-        self, conn: AsyncConnection, room: Room, *, changed: tuple[int, int] | None = None,
+        self, conn: AsyncConnection, room: Room, *,
+        changed: Position | None = None, through: Position | None = None,
     ) -> int:
         e = GRAPH_EXCHANGE.c
         key = (e.unit == room[0], e.platform == room[1], e.conversation_id == room[2])
         start = sa.tuple_(e.first_ts, e.first_id)
-        previous = None
+        beginning = None
         if changed is not None:
             # The predecessor can absorb a late arrival or the first message of a removed exchange.
             previous = (await conn.execute(sa.select(e.first_ts, e.first_id).where(
                 *key, e.state == "live", start < changed,
             ).order_by(e.first_ts.desc(), e.first_id.desc()).limit(1))).one_or_none()
-        beginning = tuple(previous) if previous is not None else None
-        suffix = () if beginning is None else (start >= beginning,)
-        old = set(await conn.scalars(sa.select(e.graph_id).where(*key, e.state == "live", *suffix)))
-        fresh = set()
-        rows = await self._messages(conn, room, beginning)
-        for members in exchanges((row["ts"], row) for row in rows):
+            if previous is not None:
+                beginning = (previous.first_ts, previous.first_id)
+        if through is None:
+            rows = await self._messages(conn, room, beginning)
+            fresh = {
+                await self._write(conn, room, members)
+                for members in exchanges((row["ts"], row) for row in rows)
+            }
+            cutoff = None
+        else:
+            fresh, cutoff = await self._refold(conn, room, beginning, through)
+        span = [start >= beginning] if beginning is not None else []
+        if cutoff is not None:
+            span.append(start < cutoff)
+        await self._retire(conn, room, *key, *span, e.graph_id.not_in(fresh))
+        return len(fresh)
+
+    async def _refold(
+        self, conn: AsyncConnection, room: Room, beginning: Position | None, through: Position,
+    ) -> tuple[set[str], Position | None]:
+        e = GRAPH_EXCHANGE.c
+        fresh: set[str] = set()
+        while rows := await self._messages(conn, room, beginning, limit=MAX_EXCHANGE_MESSAGES + 1):
+            members = next(exchanges((row["ts"], row) for row in rows))
+            first = members[0]["ts"], members[0]["id"]
+            if first > through:
+                stored = await conn.scalar(sa.select(e.members).where(
+                    e.unit == room[0], e.platform == room[1], e.conversation_id == room[2],
+                    e.first_ts == first[0], e.first_id == first[1], e.state == "live",
+                ))
+                if stored == [row["graph_id"] for row in members]:
+                    return fresh, first
             fresh.add(await self._write(conn, room, members))
+            if len(rows) == len(members):
+                break
+            next_row = rows[len(members)]
+            beginning = next_row["ts"], next_row["id"]
+        return fresh, None
+
+    @staticmethod
+    async def _retire(
+        conn: AsyncConnection, room: Room, *where: sa.ColumnElement[bool],
+    ) -> None:
+        e = GRAPH_EXCHANGE.c
         # Tombstones preserve the endpoints of prior citations and inferred links.
-        if retired := old - fresh:
-            await conn.execute(sa.update(GRAPH_EXCHANGE).where(
-                e.unit == room[0], e.graph_id.in_(retired),
-            ).values(state="tombstoned", text="", members=[]))
+        retired = (await conn.scalars(sa.update(GRAPH_EXCHANGE).where(
+            *where, e.state == "live",
+        ).values(state="tombstoned", text="", members=[]).returning(e.graph_id))).all()
+        if retired:
             r = REGISTRY.c
             await conn.execute(sa.update(REGISTRY).where(
                 r.unit == room[0], r.id.in_(retired),
             ).values(state="tombstoned", content_hash=r.id, tombstoned_at=sa.func.now()))
-        return len(fresh)
 
     @staticmethod
     async def _messages(
-        conn: AsyncConnection, room: Room, beginning: tuple[int, ...] | None,
+        conn: AsyncConnection, room: Room, beginning: Position | None, *, limit: int | None = None,
     ) -> list[sa.RowMapping]:
         from nora.infra.sql.audit import _latest_edit
 
@@ -121,7 +195,7 @@ class SqlExchanges:
             sa.or_(m.is_nora == 0, m.delivery_status == "sent"),
             ~sa.exists(sa.select(d.id).where(d.message_id == m.id, graph_visible(MESSAGE_DELETE))),
             *since,
-        ).order_by(m.ts, m.id)
+        ).order_by(m.ts, m.id).limit(limit)
         return list((await conn.execute(statement)).mappings())
 
     @staticmethod
@@ -154,9 +228,7 @@ class SqlExchanges:
             "first_ts": first["ts"], "first_id": first["id"],
             "last_ts": last["ts"], "last_id": last["id"],
             "members": [entry["graph_id"] for entry in rows],
-            "text": "\n".join(
-                f'{entry["sender_name"] or "Unknown"}: {entry["line"] or ""}' for entry in rows
-            ),
+            "text": _exchange_text(rows),
         }
         statement = insert(GRAPH_EXCHANGE).values(row)
         changes = {

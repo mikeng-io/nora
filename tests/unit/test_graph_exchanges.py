@@ -13,3 +13,18 @@ def test_exchange_boundaries_on_a_measured_fixture():
 
     episodes = list(exchanges((at * 1000, index) for index, at in enumerate(timestamps)))
     assert episodes == [list(range(5)), list(range(5, 29)), [29]]
+
+
+def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
+    from nora.memory import ActAuthority
+    from nora.memory.adapters.tools.intentions import resolve_operation_handles
+    from nora.memory.app.act_scope import act_event, graph_handles
+
+    identity = "a" * 64
+    with act_event("fixture", ActAuthority("fixture"), shown=frozenset({identity})):
+        operation = {"about": ["a"], "citations": ["a"]}
+        assert resolve_operation_handles(operation) == operation
+        assert graph_handles({identity}) == {identity: "a"}
+        resolved = resolve_operation_handles(operation)
+        assert resolved == {"about": [identity], "citations": [identity]}
+        assert resolve_operation_handles({"about": ["aa"]}) == {"about": ["aa"]}

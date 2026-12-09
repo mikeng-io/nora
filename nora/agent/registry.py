@@ -46,8 +46,6 @@ from nora.agent.catalog.groups import (
 from nora.agent.toolkit.clock import utc_now
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
-    RecordQuerySource,
-    RollupReadSource,
     RoomDirectory,
     SocialItemsSource,
 )
@@ -316,12 +314,7 @@ class ToolRegistry:
         # `DocumentPublisher`. `None` withholds both tools.
         documents: DocumentPublisher | None = None,
         budget_overrides: Mapping[str, int] | None = None,
-        # `record_query`'s Record read and the process's one `LineagePolicy`.
-        # Process-lifetime, like `rooms`: the per-turn part (which room) is the
-        # turn's own `conversation_id`. `None` answers `unavailable`.
-        record: RecordQuerySource | None = None,
         lineage: LineagePolicy | None = None,
-        rollup: RollupReadSource | None = None,
         # Scoped graph profiles for room_list.
         profile_reader: GraphProfileReader | None = None,
         # `social_read`'s read of the social stream's Record: `None` withholds it.
@@ -359,10 +352,8 @@ class ToolRegistry:
         self._engagement_graph_retrieval = engagement_graph_retrieval
         self._intention_admission = intention_admission
         self._memory_intake = memory_intake
-        self._record = record
         self._documents = documents
         self._lineage = lineage
-        self._rollup = rollup
         self._profile_reader = profile_reader
         self._social_items = social_items
         # Tools with missing dependencies are omitted from every surface
@@ -975,7 +966,6 @@ class ToolRegistry:
             links=links,
             relay=self._relay,
             rooms=self._rooms,
-            record=self._record,
             observations=self._observations,
             graph_retrieval=(self._engagement_graph_retrieval if engagement
                              else self._graph_retrieval),
@@ -985,7 +975,6 @@ class ToolRegistry:
             ),
             memory_intake=self._memory_intake,
             lineage=self._lineage,
-            rollup=self._rollup,
             profile_reader=self._profile_reader,
             social_items=self._social_items,
             versions=self._versions, releases=self._releases,

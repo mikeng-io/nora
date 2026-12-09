@@ -145,3 +145,15 @@ def test_graph_and_observation_reads_own_the_retired_tool_capabilities():
     assert {retired_room_tool, "rollup_read", "record_query", "room_state_read"}.isdisjoint(
         NATIVE_TOOLS
     )
+
+
+def test_retired_source_reads_have_no_runtime_tool_wiring():
+    from importlib.util import find_spec
+    from inspect import signature
+
+    from nora.agent.registry import ToolRegistry
+
+    assert {"rollup", "record"}.isdisjoint(signature(ToolRegistry).parameters)
+    for module in ("nora.agent.rollup_read", "nora.infra.sql.rollup_read",
+                   "nora.infra.sql.record_query"):
+        assert find_spec(module) is None

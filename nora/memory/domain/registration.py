@@ -86,6 +86,7 @@ ROLLUP_CONTENT_FIELDS = MappingProxyType({
 })
 
 SEARCHABLE_SOURCES = MappingProxyType({
+    "messages": ("body",),
     "graph_exchange": ("text",),
     "fetched_pages": ("url",),
     "social_item": ("caption", "alt_text"),

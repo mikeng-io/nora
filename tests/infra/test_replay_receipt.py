@@ -440,8 +440,8 @@ async def test_items_from_two_rooms_are_batched_and_read_in_their_respective_roo
     ]
     agendas = [call.prompt().split("</agenda>", 1)[0].split("<agenda", 1)[1]
                for call in model.models]
-    assert "first | basis" in agendas[0] and "second | basis" not in agendas[0]
-    assert "second | basis" in agendas[1] and "first | basis" not in agendas[1]
+    assert "first | " in agendas[0] and "second | " not in agendas[0]
+    assert "second | " in agendas[1] and "first | " not in agendas[1]
 
 
 async def test_roomless_items_use_the_home_room_and_a_unit_without_one_counts_them(scenario):

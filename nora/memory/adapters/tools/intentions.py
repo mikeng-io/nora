@@ -139,7 +139,7 @@ def resolve_operation_handles(raw: object) -> object:
     lists = {"citations", "draws_on", "rests_on", "serves", "about"}
     return {
         key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
-        else [resolve_graph_handle(item) if isinstance(item, str)
+        else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
               else resolve_operation_handles(item) for item in value]
         if key in lists and isinstance(value, list)
         else resolve_operation_handles(value) if isinstance(value, dict)

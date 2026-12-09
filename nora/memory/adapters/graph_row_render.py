@@ -11,6 +11,7 @@ from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.lineage import RoomFacts
 from nora.domain.prompt import age, stamp
 from nora.memory.app.act_scope import graph_handles, remember_internal
+from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.retrieval import RetrievedRow
 
@@ -183,12 +184,25 @@ def render_graph_rows(
 ) -> str:
     """Render the rows selected for the reading room, with ages against the pass clock."""
     handles = row_handles(rows)
-    return render_rows(
+    rendered = render_rows(
         rows, style=RowStyle(), speaker=lambda row: row.kind,
         body=lambda row: _line(
             row, now, reading_room, dm_rooms, show_distance, due, handles, names or {},
         ),
     )
+    if not any(row.source == "graph_exchange" for row in rows):
+        return rendered
+    return "\n".join(
+        _clip_escaped_exchange(line) if row.source == "graph_exchange" else line
+        for row, line in zip(rows, rendered.split("\n"), strict=True)
+    )
+
+
+def _clip_escaped_exchange(line: str) -> str:
+    clipped = clip_exchange_text(line)
+    if clipped != line and clipped.rfind("&") > clipped.rfind(";"):
+        clipped = clipped.rsplit("&", 1)[0]
+    return clipped
 
 
 def render_graph_row(

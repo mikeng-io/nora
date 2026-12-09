@@ -121,10 +121,10 @@
  },
  "nora/agent/guards.py": {
   "comment_blocks": 36,
-  "file_lines": 1452,
+  "file_lines": 1449,
   "functions": {
    "Deliverer.deliver": 275,
-   "ReplyGuard.evaluate": 187
+   "ReplyGuard.evaluate": 184
   },
   "internal_docstrings": 10
  },
@@ -180,9 +180,9 @@
  },
  "nora/agent/registry.py": {
   "comment_blocks": 24,
-  "file_lines": 1154,
+  "file_lines": 1143,
   "functions": {
-   "ToolRegistry.__init__": 340
+   "ToolRegistry.__init__": 333
   },
   "internal_docstrings": 5
  },
@@ -191,9 +191,6 @@
   "functions": {
    "Relay.send": 149
   }
- },
- "nora/agent/rollup_read.py": {
-  "internal_docstrings": 3
  },
  "nora/agent/room.py": {
   "comment_blocks": 2,
@@ -239,11 +236,14 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
+ "nora/agent/toolkit/interval.py": {
+  "internal_docstrings": 1
+ },
  "nora/agent/tools.py": {
-  "comment_blocks": 13,
+  "comment_blocks": 12,
   "functions": {
-   "build_tool_specs": 338,
-   "build_tools": 124
+   "build_tool_specs": 327,
+   "build_tools": 121
   }
  },
  "nora/agent/video_desk.py": {
@@ -409,7 +409,7 @@
  },
  "nora/config.py": {
   "comment_blocks": 69,
-  "file_lines": 3595,
+  "file_lines": 3572,
   "internal_docstrings": 13
  },
  "nora/doctrine/loader.py": {
@@ -544,8 +544,8 @@
   "internal_docstrings": 5
  },
  "nora/domain/models.py": {
-  "comment_blocks": 33,
-  "file_lines": 846
+  "comment_blocks": 32,
+  "file_lines": 812
  },
  "nora/domain/music.py": {
   "comment_blocks": 2
@@ -608,9 +608,6 @@
  },
  "nora/domain/rollup.py": {
   "file_lines": 1136
- },
- "nora/domain/rollup_read.py": {
-  "comment_blocks": 1
  },
  "nora/domain/run_budget.py": {
   "comment_blocks": 2
@@ -1104,9 +1101,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 5
  },
- "nora/infra/sql/record_query.py": {
-  "comment_blocks": 2
- },
  "nora/infra/sql/reminders.py": {
   "comment_blocks": 1,
   "internal_docstrings": 5
@@ -1148,6 +1142,9 @@
  },
  "nora/infra/sql/tag_traces.py": {
   "comment_blocks": 1
+ },
+ "nora/infra/sql/transcript_history.py": {
+  "comment_blocks": 2
  },
  "nora/infra/steam.py": {
   "internal_docstrings": 1
@@ -2034,6 +2031,9 @@
  "tests/integration/snapshot_rows.py": {
   "comment_blocks": 2
  },
+ "tests/integration/subject/test_eval_index_restore.py": {
+  "file_lines": 802
+ },
  "tests/integration/test_bridge_deferred.py": {
   "internal_docstrings": 1
  },
@@ -2177,7 +2177,7 @@
   "internal_docstrings": 7
  },
  "tests/offline_eval_support.py": {
-  "comment_blocks": 13,
+  "comment_blocks": 12,
   "internal_docstrings": 1
  },
  "tests/offline_pipeline.py": {
@@ -2205,7 +2205,7 @@
  },
  "tests/test_composition.py": {
   "comment_blocks": 5,
-  "file_lines": 1353,
+  "file_lines": 1351,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {
@@ -2237,7 +2237,7 @@
  },
  "tests/test_doctrine_content.py": {
   "comment_blocks": 6,
-  "file_lines": 915,
+  "file_lines": 912,
   "internal_docstrings": 2
  },
  "tests/test_doctrine_loader.py": {
@@ -2564,7 +2564,7 @@
  },
  "tests/unit/test_fire_path.py": {
   "comment_blocks": 11,
-  "file_lines": 2376,
+  "file_lines": 2375,
   "internal_docstrings": 5
  },
  "tests/unit/test_headers_goldens.py": {
@@ -2717,7 +2717,7 @@
  },
  "tests/unit/test_platform_observation_wired.py": {
   "comment_blocks": 1,
-  "file_lines": 1105
+  "file_lines": 1107
  },
  "tests/unit/test_pr584_astra_readiness.py": {
   "internal_docstrings": 1
@@ -2766,9 +2766,6 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_assembly_goldens.py": {
-  "internal_docstrings": 1
- },
- "tests/unit/test_shared_state.py": {
   "internal_docstrings": 1
  },
  "tests/unit/test_signoz_telemetry.py": {

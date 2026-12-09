@@ -104,7 +104,7 @@ def _handle_token(key: str) -> str:
     return segments[2] if pointer else suffix if hashed else key
 
 
-def resolve_graph_handle(value: str) -> str:
+def resolve_graph_handle(value: str, *, allow_prefix: bool = True) -> str:
     active = _active_pass.get()
     key = value.removeprefix("graph:")
     if active is not None:
@@ -112,9 +112,10 @@ def resolve_graph_handle(value: str) -> str:
             if handle == key:
                 return graph_id
         # A presentation can be assembled just before the act pass is entered.
-        matches = [graph_id for graph_id in active.shown if _handle_token(graph_id).startswith(key)]
-        if key and len(matches) == 1:
-            return matches[0]
+        if allow_prefix:
+            matches = [key_id for key_id in active.shown if _handle_token(key_id).startswith(key)]
+            if key and len(matches) == 1:
+                return matches[0]
     return key
 
 

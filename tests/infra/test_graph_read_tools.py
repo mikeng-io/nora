@@ -128,6 +128,17 @@ async def test_person_filter_applies_even_without_a_pointer(scenario):
     assert found["keys"] == [["claim", "claim:here"]]
 
 
+async def test_literal_candidate_cap_reports_a_lower_bound(scenario, monkeypatch):
+    from nora.memory.adapters import query_engine_matches
+
+    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    for index in range(3):
+        await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
+    result = await specs(scenario)["graph_search"](exact_terms=["generated repeated phrase"])
+    assert result["status"] == "partial"
+    assert result["match_count_at_least"] == 2 and "match_count" not in result
+
+
 async def test_read_returns_neighbours_only_up_to_the_requested_depth(scenario):
     await scenario.claim("claim:base")
     await scenario.item("item:support")

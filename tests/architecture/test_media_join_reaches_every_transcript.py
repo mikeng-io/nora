@@ -162,7 +162,7 @@ _NOT_A_RAW_READER = {
     "nora/infra/sql/audit.py": "defines the record store's own reads, is not a caller of them",
     # The Record read behind `record_query`, a store like `audit.py`. Its one caller, the tool in
     # `nora/agent/tools.py`, runs the rows through the shared `MediaJoin`.
-    "nora/infra/sql/record_query.py": (
+    "nora/infra/sql/transcript_history.py": (
         "a store read; its one caller, record_query, joins the rows it returns"
     ),
     # The Rollup reads a member's body only to ask whether it names her

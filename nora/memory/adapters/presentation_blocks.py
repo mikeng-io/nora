@@ -13,7 +13,6 @@ from nora.memory.adapters.graph_row_render import (
     render_open_intention,
     render_related_rows,
 )
-from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
 
@@ -77,10 +76,7 @@ class GraphPresentationBlocks:
     def render_profile(
         self, subject: EntityAnchor, selected: Profile,
     ) -> tuple[ContextBlock, tuple[str, ...]]:
-        subject_id = (
-            graph_handles({subject.graph_id})[subject.graph_id] if subject.graph_id
-            else subject.pointer_ref or ""
-        )
+        subject_id = subject.graph_id or subject.pointer_ref or ""
         attrs: tuple[tuple[str, str], ...] = (("of", subject_id),)
         if selected.name is not None:
             attrs += (("name", selected.name),)

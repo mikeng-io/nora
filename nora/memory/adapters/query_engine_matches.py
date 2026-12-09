@@ -11,9 +11,11 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, REG
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
+from nora.memory.adapters.query_engine_rows import _stay_label
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
+from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS
 from nora.memory.domain.retrieval import (
     SEARCH_KINDS,
     Candidates,
@@ -124,27 +126,37 @@ async def exact_matches(
     if request.kind in ("message", None) or (request.kind == "item" and request.exact_terms):
         messages = _messages(read, request)
         statement = messages if messages_only else indexed.union_all(messages)
-    elif not request.exact_terms:
-        kinds = SEARCH_KINDS[request.kind]
-        if (
-            all("build_id" in METADATA.tables[kind].c for kind in kinds)
-            and await read._conn.scalar(sa.select(current_build_id())) is None
-        ):
-            raise RetrievalUnavailableError("rollup_build_unavailable")
-        selects = [_kind_statement(read, kind, request) for kind in kinds]
-        statement = selects[0] if len(selects) == 1 else sa.union_all(*selects)
     else:
-        statement = indexed
+        kinds = SEARCH_KINDS[request.kind]
+        rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
+        needs_build = rollups and (
+            request.exact_terms or all("build_id" in METADATA.tables[kind].c for kind in kinds)
+        )
+        if needs_build and await read._conn.scalar(sa.select(current_build_id())) is None:
+            raise RetrievalUnavailableError("rollup_build_unavailable")
+        if request.exact_terms:
+            selects = [_kind_statement(read, kind, request) for kind in rollups]
+            if set(kinds) - set(rollups):
+                selects.append(indexed.where(s.table_name.not_in(rollups)))
+        else:
+            selects = [_kind_statement(read, kind, request) for kind in kinds]
+        statement = selects[0] if len(selects) == 1 else sa.union_all(*selects)
     kept: list[GraphRow] = []
     count = 0
+    scanned = 0
     unavailable = False
     try:
         async with asyncio.timeout_at(read._deadline):
-            async for keys in _stream(read, statement):
+            async for keys in _stream(read, statement.limit(LEXICAL_SCOPE_ROWS + 1)):
+                remaining = LEXICAL_SCOPE_ROWS - scanned
+                scanned += len(keys)
+                keys = keys[:remaining]
                 rows, missing = await _admitted(read, keys)
                 unavailable |= missing
                 count += len(rows)
                 kept = sorted((*kept, *rows), key=_priority)[:limit]
+                if scanned > LEXICAL_SCOPE_ROWS:
+                    return tuple(kept), count, False, unavailable
     except TimeoutError:
         return tuple(kept), count, False, unavailable
     return tuple(kept), count, True, unavailable
@@ -184,6 +196,13 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
             explicit = sa.or_(explicit, c.person_a.in_(request.person_ids),
                               c.person_b.in_(request.person_ids))
         statement = statement.where(explicit)
+    if request.exact_terms:
+        fields = (_stay_label(c, read.unit),) if kind == "presence_stays" else (
+            tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind])
+        )
+        statement = statement.where(sa.or_(*(
+            _literal(sa.cast(field, sa.Text), request.exact_terms) for field in fields
+        )))
     return statement
 
 
@@ -242,16 +261,18 @@ async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int)
     if not subjects:
         return Candidates()
     c, e = CLAIM.c, EDGE.c
-    # Begin with claims and probe the source index for each claim's own about edges.
-    about = sa.select(e.id).where(
-        e.unit == c.unit, e.src_id == c.id, e.dst_id.in_(subjects), e.type == "about",
+    about = sa.select(e.src_id).where(
+        e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
         e.state == "live", graph_visible(EDGE),
-    ).limit(1).correlate(CLAIM).lateral()
-    query = sa.select(c.id).select_from(CLAIM.join(about, sa.true())).where(
-        c.unit == read.unit, c.state.in_(("live", "awaiting_weighing")),
+    ).distinct().subquery()
+    claim = sa.select(c.id, c.asserted_at).where(
+        c.unit == read.unit, c.id == about.c.src_id, c.state.in_(("live", "awaiting_weighing")),
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
         graph_visible(CLAIM),
-    ).order_by(c.asserted_at.desc(), c.id)
+    ).limit(1).lateral()
+    query = sa.select(claim.c.id).select_from(about.join(claim, sa.true())).order_by(
+        claim.c.asserted_at.desc(), claim.c.id,
+    )
     found: list[str] = []
     async with asyncio.timeout_at(read._deadline):
         async for keys in _stream(read, query):

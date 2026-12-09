@@ -32,7 +32,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from tests.fakes import SinkSender
-from tests.unit.record_query_support import NOW, ROOM, _Record, _stream
+from tests.unit.record_query_support import NOW, ROOM, _stream
 from tests.unit.record_query_support import policy as policy
 
 PERSON = 'p1'
@@ -75,7 +75,7 @@ async def _tools(policy, *, on_rows=None, services=None, record=None):
         transit_source=TransitClient(kmb_base_url='http://127.0.0.1:1',
             mtr_schedule_url='http://127.0.0.1:1/s', mtr_routes_url='http://127.0.0.1:1/r.csv',
             timeout_seconds=0.5),
-        clock=lambda: NOW, record=record or _Record(),
+        clock=lambda: NOW,
         rooms=PresenceReader(policy=policy, adapters={}), lineage=LineagePolicy.from_policy(policy),
         on_rows=on_rows)
     return services, {t.tool_name: t for t in tools}, room

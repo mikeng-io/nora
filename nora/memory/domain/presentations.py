@@ -328,7 +328,7 @@ def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedR
         cite.graph_id for row in result.rows if row.source == "graph_exchange"
         for cite in row.evidence
     }
-    derived = {"claim", "entity", "aggregate"}
+    derived = {"claim", "aggregate"}
     return tuple(sorted(order_rows(
         row for row in result.rows
         if row.kind in {*derived, "item"} and row.graph_id not in shown

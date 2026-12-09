@@ -183,6 +183,16 @@ def _row_revoked(
     return revoked
 
 
+def _stay_label(c: Any, unit: str) -> sa.ScalarSelect[str]:
+    place = PRESENCE_DERIVED_PLACES.c
+    return sa.select(place.label).where(
+        place.id == c.place_id, place.unit == unit,
+        ~sa.func.nora_graph_revoked(unit, place.graph_id),
+        place.excluded_identities.contained_by(c.excluded_identities),
+        place.lineage == c.lineage,
+    ).scalar_subquery()
+
+
 def _live_rows(
     source: str,
     unit: str,
@@ -199,13 +209,7 @@ def _live_rows(
     revoked = _row_revoked(unit, source, key, native, c.get("claim_id"), c.get("message_id"))
     source_table = table
     if source == "presence_stays" and content:
-        place = PRESENCE_DERIVED_PLACES.c
-        label = sa.select(place.label).where(
-            place.id == c.place_id, place.unit == unit,
-            ~sa.func.nora_graph_revoked(unit, place.graph_id),
-            place.excluded_identities.contained_by(c.excluded_identities),
-            place.lineage == c.lineage,
-        ).scalar_subquery()
+        label = _stay_label(c, unit)
         image = image.op("||")(sa.func.jsonb_build_object(
             "place_label", sa.func.coalesce(label, "unlabelled place"), type_=JSONB,
         ))

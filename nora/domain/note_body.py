@@ -89,7 +89,7 @@ _BULLET = re.compile(r"^[-*+] (.*)$")
 _CITED = re.compile(r"^(?P<rest>.*?)\s*\[(?P<ids>[^\[\]]*)\]$")
 _IDS = re.compile(r"^\s*[0-9]+(\s*,\s*[0-9]+)*\s*$")
 #: A Rollup key cited inside a line's trailing brackets: `rollup(<kind>|<subject>|
-#: <from>/<to>)`, the `(kind, subject, interval)` `rollup_read` shows a row by.
+#: <from>/<to>)`, the `(kind, subject, interval)` identifies a rollup.
 #: A group holds message ids, keys, or both.
 _ROLLUP_KEY = re.compile(r"rollup\(([^()\[\]]*)\)")
 _TURN_KEY = re.compile(r"turn\((t[0-9]+)\)")
@@ -426,7 +426,7 @@ def split_sections(
 
 def rollup_key(kind: str, subject: str, start: str, end: str) -> str:
     """The text a note cites a Rollup row by, inside `rollup(...)`: the same
-    `(kind, subject, interval)` `rollup_read` prints for the row (`kind`,
+    `(kind, subject, interval)` identifies the rollup row (`kind`,
     `subject`, `from`, `to`)."""
     return f"{kind}|{subject}|{start}/{end}"
 
@@ -476,7 +476,7 @@ def _check_ids(
             raise NoteBodyError(
                 "unknown_rollup_key",
                 f"{item!r} cites rollup({key}), a Rollup row this write did not read; "
-                f"cite the `kind`, `subject`, `from` and `to` of a row rollup_read returned",
+                f"cite the `kind`, `subject`, `from` and `to` of the rollup row",
             )
     for i in ids:
         row = rendered.get(i)

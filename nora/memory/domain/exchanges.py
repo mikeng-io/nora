@@ -3,8 +3,14 @@
 from collections.abc import Iterable, Iterator
 from typing import TypeVar
 
+# E6 exchange boundaries: https://github.com/mikeng-io/nora/pull/1204#issuecomment-7546189672
 EXCHANGE_GAP_MS = 10 * 60 * 1000
 MAX_EXCHANGE_MESSAGES = 24
+MAX_EXCHANGE_TEXT_BYTES = 4096
+
+
+def clip_exchange_text(text: str, limit: int = MAX_EXCHANGE_TEXT_BYTES) -> str:
+    return text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
 
 _Message = TypeVar("_Message")
 

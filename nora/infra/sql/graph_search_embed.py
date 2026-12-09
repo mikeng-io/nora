@@ -34,6 +34,7 @@ async def pick(
         .join(REGISTRY, (row.graph_id == identity.id) & (row.unit == identity.unit))
         .where(
             row.embedding.is_(None), embed_due(row, now_ms), identity.state == "live",
+            row.table_name.is_distinct_from("graph_exchange"),
             not_revoked(),
         )
         .order_by(row.embed_attempts, identity.registered_at.desc(), row.graph_id, row.unit)

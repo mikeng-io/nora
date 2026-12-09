@@ -41,6 +41,9 @@ from nora.memory.domain.authored_output import without_reasoning as without_reas
 from nora.memory.domain.debrief import MAX_SLOT_ATTEMPTS as MAX_SLOT_ATTEMPTS
 from nora.memory.domain.debrief import DebriefObligation as DebriefObligation
 from nora.memory.domain.debrief import ProposalId as ProposalId
+from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_MESSAGES
+from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES as MAX_EXCHANGE_TEXT_BYTES
+from nora.memory.domain.exchanges import clip_exchange_text as clip_exchange_text
 from nora.memory.domain.exchanges import exchanges as exchanges
 from nora.memory.domain.graph import EdgeType as EdgeType
 from nora.memory.domain.graph import PointerKind as PointerKind

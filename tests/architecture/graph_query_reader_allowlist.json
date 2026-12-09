@@ -3118,8 +3118,8 @@
     }
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._deleted",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._deleted",
     "fingerprint": "07598721c3586821cdb4",
     "count": 1,
     "tables": "message_delete",
@@ -3127,8 +3127,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "2d409d9f771e22cfbcc0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3136,8 +3136,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3145,8 +3145,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "bbb6fb73fb8fa43d1cf7",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3154,8 +3154,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "e0f541b9ea5570ab68a0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3163,8 +3163,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.by_refs",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.by_refs",
     "fingerprint": "a3a1fcecda4f237f0e9a",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -3172,8 +3172,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.by_refs",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.by_refs",
     "fingerprint": "c3178e0b2f3138a0b5f4",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -3181,8 +3181,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.by_refs",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.by_refs",
     "fingerprint": "d741db4557be702d2d84",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -3190,8 +3190,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.own_sends",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.own_sends",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages",
@@ -3279,32 +3279,6 @@
       }
     },
     "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.infra.sql.rollup_read",
-    "symbol": "SqlRollupRead._person_select",
-    "fingerprint": "a12c582343abc7b6679e",
-    "count": 1,
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.rollup_read",
-    "symbol": "SqlRollupRead._select",
-    "fingerprint": "e10b69757b6428867415",
-    "count": 1,
-    "tables": "rollup_colocation, rollup_outing, rollup_daybook, rollup_tie, presence_derived_places, presence_stays",
-    "purpose": "Current build by people/window; audience tools and subject web scope differ",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.rollup_read",
-    "symbol": "SqlRollupRead.read",
-    "fingerprint": "dc4bc505680b1c2d81b4",
-    "count": 1,
-    "census_omission": true,
-    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.rollup_writes",

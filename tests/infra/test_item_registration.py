@@ -385,7 +385,7 @@ async def test_item_writer_rolls_back_after_registry_insert(
         count = (await conn.execute(sa.select(sa.func.count()).select_from(table))).scalar_one()
         registered = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY))
     prerequisites = {
-        "message_edit": 5, "message_reaction": 5, "message_delete": 5,
+        "message_edit": 9, "message_reaction": 9, "message_delete": 9,
         "social_item_count": 3, "social_item_state": 3,
         "nora_act_outcome": 5, "watch_result": 3, "dispute": 1,
     }

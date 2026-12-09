@@ -161,7 +161,7 @@ def _readable_rooms(
     *,
     all_rooms: bool,
 ) -> tuple[list[RoomFacts], int]:
-    """The rooms `record_query` may read for `here`, and how many of the"""
+    """The rooms a scoped read may reach for `here`, and how many of the"""
     if not all_rooms:
         return [here], 0
     rooms: list[RoomFacts] = []

@@ -638,3 +638,27 @@ async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edg
     profiles = await assembler.read_profiles(READ, {key: "Fixture reader"}, NOW)
     assert profiles[key].profile.status == "ok"
     assert "claim:positive-control" in str(profiles[key].block())
+
+
+async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
+    import sqlalchemy as sa
+
+    from tests.infra.test_retrieval_scope import READ
+
+    await pointers(scenario)
+    await scenario.claim("claim:profile-about", exposure="external")
+    await write_edge(scenario, "claim:profile-about", "person-here", "about")
+    statements = []
+
+    def capture(_conn, _cursor, statement, *_args):
+        statements.append(statement)
+
+    engine = scenario.engine.sync_engine
+    sa.event.listen(engine, "before_cursor_execute", capture)
+    key = ("identity", PERSON)
+    try:
+        profiles = await _assembler(scenario).read_profiles(READ, {key: "Fixture reader"}, NOW)
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", capture)
+    assert "claim:profile-about" in str(profiles[key].block())
+    assert any("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql for sql in statements)

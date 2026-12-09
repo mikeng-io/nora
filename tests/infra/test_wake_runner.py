@@ -31,7 +31,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActRefused, WakeClaim, WakeClosed, WakeFailed, declare_act, wire
 from nora.memory.adapters.wake_claims import SqlWakeClaims
@@ -91,7 +91,7 @@ def runner(
     revisions = RuntimeRevisions({}, scenario.policy, scenario.persons)
     records = SqlRecordStore(scenario.engine)
     floor = WakeRoomFloor(
-        scenario.policy, access, room_for, SqlRecordQuery(scenario.engine), records,
+        scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine), records,
         PresenceReader(policy=scenario.policy, adapters={}, rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
         display_name="Nora", record_chars=4000,

@@ -305,7 +305,7 @@ def _make_observation_query(deps):
         kind: ObjectKind | None = None,
         object: str | None = None, history: bool = False, at_id: int | None = None,
     ) -> dict:
-        """Read recorded room objects, their changes, or their earlier state.
+        """Read recorded room objects when someone asks what changed or what was true earlier.
 
         With no arguments, summarizes the recorded room name, members and pins.
         Returns source state or events with times and coverage.

@@ -16,6 +16,7 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors, RetrievalBounds
@@ -187,6 +188,29 @@ async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(s
     )
     assert [row.graph_id for row in result.rows] == ["dm-claim"]
     assert result.rows[0].origin_room == f"signal:{DM}"
+
+
+async def test_dm_exchange_is_visible_only_in_its_dm(scenario) -> None:
+    await scenario.item(
+        "dm-exchange-message", "fixture sealed phrase", room=DM, dm=True, person=OTHER,
+        lineage=Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json(),
+    )
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+    svc = scenario.service()
+    request = RetrievalAnchors(kind="exchange", exact_terms=("sealed phrase",))
+    async def search(room):
+        return await svc.search(
+            ReadingRoom("signal", room), request, BOUNDS,
+            concerns=frozenset(), as_of=None, already_shown=frozenset(), now=AT,
+        )
+    allowed = await search(DM)
+    assert allowed.match_count == 1 and "sealed phrase" in allowed.rows[0].content
+    denied = await search(OTHER_ROOM)
+    assert denied.status == "nothing_found" and denied.match_count == 0 and not denied.rows
+    direct = await svc.retrieve(ReadingRoom("signal", OTHER_ROOM),
+                                references(allowed.rows[0].graph_id), BOUNDS)
+    assert direct.status == "nothing_found" and not direct.rows
 
 
 async def test_social_opt_out_applies_inside_sql_scope(scenario) -> None:

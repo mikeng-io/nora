@@ -717,7 +717,8 @@ class SqlGraphRead:
             return False
         origin = image.get("origin_room")
         dm = origin in audience.dm_rooms or image.get("conversation_type") == "dm"
-        if route.kind == "item" and dm and (not scope.is_dm or origin not in audience.aliases):
+        raw_room_text = route.kind == "item" or route.source == "graph_exchange"
+        if raw_room_text and dm and (not scope.is_dm or origin not in audience.aliases):
             return False
         if isinstance(person := image.get("person"), str) and self._social.get(person, False):
             return False

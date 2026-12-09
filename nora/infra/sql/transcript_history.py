@@ -1,30 +1,6 @@
-"""`SqlRecordQuery` — the Record read behind `record_query`.
+"""Read scoped transcript windows, references and prior sends.
 
-One method: the messages of some rooms in an interval, optionally one
-person's, optionally matching some text, each with its newest edit folded in
-(`transcript_select`, the one select every transcript read shares), its
-reactions and whether it was deleted.
-
-**Which rooms is the caller's decision, made before this runs.** This store
-reads exactly the `(platform, conversation_id)` pairs it is handed; the
-lineage predicate (`nora.agent.lineage`) chose them for the turn's room. A
-store that filtered afterwards would have read another room's words into the
-process first.
-
-**Lexical search is pg_trgm**: a message matches when its CURRENT text (its
-newest edit, else its body) CONTAINS the words (`ilike`, the note tier's
-operator and reason, `nora.infra.sql.notes`), or when pg_trgm's word
-similarity finds them inside it at `WORD_SIMILARITY_MIN` or above. The second
-half is the word-similarity operator: a CJK run is one token to full-text search, and
-plain `similarity` scored the true in-sentence match 0.18, under its own
-default. Containment ranks first, then word similarity, then the newest; a
-hit that does not contain the words is marked `near`.
-`idx_messages_body_trgm` (migration `0073_lineage`) serves both operators on
-unedited messages. **A deleted message never matches text, and an earlier
-version of an edited one is never searched**: a hit is a claim that the words
-are there, and it would make that claim about words their author took back.
-
-`__init__(self, engine)` and nothing else, the house shape for a store.
+Lexical matches use the current edit and exclude withdrawn words.
 """
 
 from __future__ import annotations
@@ -36,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.record_query import (
+from nora.domain.transcript_history import (
     RECORD_QUERY_MAX,
     RECORD_REF_TABLES,
     RecordHit,
@@ -52,7 +28,7 @@ from nora.infra.sql.audit import (
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 
-__all__ = ["WORD_SIMILARITY_MIN", "SqlRecordQuery"]
+__all__ = ["WORD_SIMILARITY_MIN", "SqlTranscriptHistory"]
 
 #: pg_trgm's word similarity at which a message counts as mentioning the
 #: words. 0.5 fits the real case, a three-character
@@ -62,7 +38,7 @@ __all__ = ["WORD_SIMILARITY_MIN", "SqlRecordQuery"]
 WORD_SIMILARITY_MIN = 0.5
 
 
-class SqlRecordQuery:
+class SqlTranscriptHistory:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
@@ -72,12 +48,7 @@ class SqlRecordQuery:
         *,
         as_of_ms: int | None = None,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
-        """The hits, oldest first; whether more matched than were returned;
-        and the ids of hits that only NEAR-match `q.text` (no literal
-        containment). No rooms, or a non-positive limit, reads nothing.
-        `as_of_ms` folds edits, reactions and deletes at the caller's instant
-        and caps the window at it — the same bound `by_refs` carries, for the
-        one `record_query` branch a session's bound clock replays."""
+        """Find matching transcript rows through the given time in the supplied rooms."""
         return await self._query(q, as_of_ms=as_of_ms, limit=max(0, min(q.limit, RECORD_QUERY_MAX)))
 
     async def context_rows(
@@ -215,26 +186,9 @@ class SqlRecordQuery:
         self, refs: Sequence[tuple[str, int]], rooms: Sequence[tuple[str, str]],
         *, as_of_ms: int | None = None,
     ) -> tuple[RecordRefHit, ...]:
-        """The messages the `(table, row id)` refs of message stimuli name
-        (`messages`, `message_reaction`, `message_delete`), read for the
-        Cognition session's grounding.
-
-        Not `record_query`: no interval, no search, and NOT behind
-        `[record_query] enabled`, which decides whether a MODEL is offered a
-        tool, not whether code may read the rows that raised its own stimuli.
-        The caller's rooms are the whole boundary, as for `query` (a row of a
-        room not listed is never selected), and the withdrawal cascade's hidden
-        rows are excluded by the same `transcript_select` every read shares. A
-        ref that names nothing readable (hidden, another room, gone) simply has
-        no hit; the caller counts it, it never guesses one.
-
-        `as_of_ms` reads the rows as they stood at that instant — WITH the
-        historical session's evidence time: the newest edit no later than T,
-        platform deletes recorded later than T not yet applied, reactions
-        later than T absent. `hidden` is a CURRENT withdrawal, never an
-        event-time fold: a hidden row stays out at every instant (see
-        `transcript_select`). None (every live caller) is the current
-        state."""
+        """Resolve event references within the supplied rooms at the caller's cut.
+        Withheld and withdrawn rows have no result.
+        """
         if not refs or not rooms:
             return ()
         in_rooms: sa.ColumnElement[bool] = sa.or_(*(

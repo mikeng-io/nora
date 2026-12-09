@@ -11,11 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, content_digest, dependent_claims
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
@@ -63,6 +64,7 @@ class SqlMemoryIntake:
         blocked: list[BlockedTarget] = []
         async with self._engine.begin() as conn:
             await lock_claim_unit(conn, unit)
+            exchange_sources = await self._lock_exchange_sources(conn, unit, targets)
             planes = await self._registration.planes(
                 conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
             )
@@ -87,7 +89,25 @@ class SqlMemoryIntake:
                 **planes, author=author, targets=list(targets), delete_now=delete_now,
                 blocked=[asdict(target) for target in blocked],
             ))
+            await SqlExchanges().refresh_removed(
+                conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
+            )
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
+
+    @staticmethod
+    async def _lock_exchange_sources(
+        conn: AsyncConnection, unit: str, targets: tuple[str, ...],
+    ) -> list[sa.RowMapping]:
+        m = MESSAGES.c
+        selected = sa.select(m.unit, m.platform, m.conversation_id, m.ts, m.id, m.graph_id).where(
+            m.unit == unit, m.graph_id.in_(targets),
+        )
+        rows = (await conn.execute(selected)).mappings().all()
+        if not rows:
+            return []
+        for platform, room in sorted({(row["platform"], row["conversation_id"]) for row in rows}):
+            await SqlExchanges.lock(conn, (unit, platform, room))
+        return list((await conn.execute(selected)).mappings())
 
     async def dispute(
         self, *, unit: str, author: str, claim_id: str, at: datetime,
