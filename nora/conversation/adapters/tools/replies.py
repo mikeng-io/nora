@@ -303,9 +303,10 @@ def _make_message_send(deps):
 
     async def dispatch(text, room, reply_to, media, reaction, caption) -> dict:
         parts = (text, media, reaction)
+        # A blank local text goes on so the Deliverer refuses and counts it.
         if sum(part is not None for part in parts) != 1 or any(
-            part is not None and not part.strip() for part in parts
-        ):
+            part is not None and not part.strip() for part in (media, reaction)
+        ) or (room is not None and text is not None and not text.strip()):
             return {"status": "refused", "note": "Choose one non-empty text, media or reaction."}
         if caption is not None and media is None:
             return {"status": "refused", "note": "A caption requires media."}
