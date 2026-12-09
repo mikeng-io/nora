@@ -15,7 +15,8 @@ owns: []
 ## Context
 
 ADR 0015 named new tools `<domain>_<verb>` but froze every older name. By the
-Cognitive Graph cutover, the catalog's 80 tools used both conventions:
+Cognitive Graph cutover, the 81 tools (80 in the catalog, plus the wake's
+`graph_propose`) used both conventions:
 - the graph's own tools were spread over four prefixes: `memory_search`,
   `intention_commit`, `profile_dispute`, `graph_propose`;
 - the readers kept the name of the legacy memory subject that phase 6 removes;
@@ -29,7 +30,9 @@ have measured Nora against names the cutover was meant to retire.
 
 - **One canonical table, below; no exemptions, no aliases.** The exempt
   snapshot in `tests/architecture/test_tool_names.py` is deleted, and every
-  name must match `<domain>_<verb>`.
+  name Nora defines must match `<domain>_<verb>`. A tool a framework vends
+  under its own fixed name (today only Strands' `skills`) is outside the rule
+  by that property, not by a list; replacing it is its own decision.
 - **The domain is the subject the tool works on.** Every tool that reads or
   writes graph rows has the domain `graph`, whichever pass offers it.
 - **Cut over at once.** Code, doctrine, skills, tests, eval corpora and docs
@@ -39,12 +42,23 @@ have measured Nora against names the cutover was meant to retire.
   nothing to reason over) and `play` (starts a track).
 - **Unify where two tools did one job:**
   - `room_read` (another room's messages) becomes `transcript_read` with a
-    room;
+    room, and the name `room_read` is retired, not reused;
   - `place_info` and `reverse_geocode` become `place_read`, by name or by
     coordinate;
+  - `send_gif` becomes `media_send`, which sends a found GIF like any other
+    media;
   - the six music controls become four;
   - `rollup_read` and `record_query`'s message search fold into `graph_search`
-    with the graph read rewrite (cognition [retrieval](../design/cognition/retrieval.md)).
+    with the graph read rewrite (cognition [retrieval](../design/cognition/retrieval.md));
+    the rest of `record_query` (object history, as-of state, artifacts,
+    reactions, message metadata) becomes `observation_query`.
+- **The send family is decided by a `tool_selection` arm**, the one question
+  this table leaves open. Arm A keeps a reply and a cross-room delivery apart:
+  `reply_send` (answers the calling room and ends the turn) and `room_send`
+  (delivers to another room of the group). Arm B unifies every send, reply,
+  cross-room, media and reaction, into one `message_send`. Arm A is built
+  first; arm B is measured against it, and only the winner ships. Arm B also
+  rewrites the reply-target, terminality and prose-recovery rules it touches.
 
 | today | canonical |
 |---|---|
@@ -54,22 +68,20 @@ have measured Nora against names the cutover was meant to retire.
 | `intention_commit` | `graph_commit` |
 | `profile_dispute` | `graph_dispute` |
 | `rollup_read` | `graph_search` (aggregates) |
-| `record_query` | `graph_search` (messages); object history stays in `room_read` and `poll_read` |
+| `record_query` | `graph_search` (messages); `observation_query` (objects and their history) |
 | `send_reply` | `reply_send` |
-| `send_to` | `message_send` |
-| `send_gif` | `gif_send` |
+| `send_to` | `room_send` (arm A) |
+| `send_gif` | `media_send` |
 | `search_gifs` | `gif_search` |
 | `load_transcript` | `transcript_read` |
 | `room_read` | `transcript_read` (with a room) |
 | `who_said` | `transcript_search` |
-| `room_state_read` | `room_read` |
 | `load_tools` | `tool_load` |
-| `skills` | `skill_read` |
 | `now` | `clock_read` |
 | `calculate` | `math_run` |
 | `lookup_person` | `member_search` |
 | `group_members` | `member_list` |
-| `online_now` | `presence_read` |
+| `online_now` | `activity_read` |
 | `where_is` | `location_read` |
 | `where_been` | `location_query` |
 | `saved_places` | `place_list` |
@@ -91,7 +103,8 @@ Unchanged names already match the rule:
   and `instagram_*` families;
 - `web_search`, `web_fetch`, `web_browse`, `file_fetch`;
 - `media_fetch`, `media_search`, `media_send`, `video_create`, `reaction_send`;
-- `room_list`, `social_read`, `routine_read`, `member_update`;
+- `room_list`, `room_state_read`, `social_read`, `routine_read`, `member_update`;
+- `skills`, vended by the framework (above);
 - `checkpoint_update`, `version_list`, `version_read`.
 
 ## Consequences
@@ -99,8 +112,16 @@ Unchanged names already match the rule:
 - One `tool_selection` arm measures the cutover. A misroute it shows is
   repaired in the tool's description, not by restoring an old name.
 - Recorded traces and receipts from before the cutover keep the names they
-  were recorded with. A report reads them as history.
-- A new tool joins the table in the PR that adds it.
+  were recorded with. A report reads them as history; no retired name is
+  reused with a new meaning.
+- After this change the catalog is the table: a new tool is named by the rule
+  that `tests/architecture/test_tool_names.py` enforces, without editing this
+  ADR.
+
+**Worse.** One cutover forfeits ADR 0004's attribution: when the arm moves,
+it cannot say which rename moved it. Doctrine, skills, tests, corpora and
+dashboards churn in one change, and every trace from before reads under the
+old names.
 
 **The reading that would reopen this:** a `tool_selection` arm where a renamed
 tool routes measurably worse, and its description cannot repair it.

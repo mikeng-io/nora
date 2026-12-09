@@ -80,7 +80,8 @@ revisions or sources unrelated to the request.
 
   Lexical search ranks a scope exactly when it can examine the scope within
   the read's budget. Otherwise it ranks the newest part of the scope it can
-  examine and answers partial.
+  examine and answers partial. An exact-term scan is the lexical search over
+  the whole scope that decides a read's [coverage](retrieval.md#rules).
 
   Vector search orders a scope exactly by the indexed vector prefix when it
   can examine the scope within the read's budget. The engine answers the
@@ -90,7 +91,8 @@ revisions or sources unrelated to the request.
   on each candidate. Approximate search does not claim the nearest match in
   the unit. When scope, exclusions or forget requests reject candidates and
   the search's breadth is reached before the request's slots are filled, the
-  answer is partial.
+  answer says how many slots stayed empty; vector ranking never decides
+  coverage.
 
 - Every operation runs under its own work bound. Candidates left unexamined
   when a bound is reached make the answer partial, never a silent omission and

@@ -42,8 +42,8 @@ file owns the registry the surface is drawn from and the contract of a tool's re
 
 A catalogue line is the opening of the tool's own description, spent on telling confusable siblings
 apart; it states no cap on the work. A fully resident surface already carries every description and
-adds no second capability block. Naming, description levels and their measurement follow
-[the tool-surface decision](../../adr/0015-tool-surface-policy-v2.md).
+adds no second capability block. Names follow [the canonical table](../../adr/0042-every-tool-name-is-canonical.md);
+description levels and their measurement follow [the tool-surface decision](../../adr/0015-tool-surface-policy-v2.md).
 
 ## Deferral
 

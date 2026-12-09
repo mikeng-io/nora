@@ -65,7 +65,7 @@ poller. Every other stage runs inside a pass.
 | | **stimulate** | code | makes the change a durable stimulus |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
-| | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind, so an exchange in chat and a play session reach the same entity; code admits them |
+| | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
 | | **rediscover** | code → model | returns each admitted row's neighbours; discovery continues from them |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |
@@ -157,7 +157,7 @@ before the room's slot is released.
 - **Re-judges** what it reads rather than appending: each open intention it
   touches is kept, revised or dropped against this pass.
 - **Writes** only intentions and their edges, as `graph_commit` operations through
-  `commit`'s admission. Every citation is an item of this pass; a stale base is
+  commit's admission. Every citation is an item of this pass; a stale base is
   refused; deliveries pass the delivery arbitration.
 - **Proposes, never performs, a close.** A `close` names its witness — the
   closing evidence its condition's form requires ([graph](graph.md)); admission

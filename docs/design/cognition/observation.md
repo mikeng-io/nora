@@ -2,6 +2,7 @@
 class: design
 subject: "sources, aggregates and stimuli"
 owns:
+  - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
   - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means"
 area: cognition
 links:
@@ -74,7 +75,9 @@ windows), aggregates (routines, relationships, counts) and baselines.
   survives a rebuild.
 - An **exchange** is a room's consecutive messages read as one unit: one
   person's burst of fragments, or a back-and-forth. Code cuts it at a quiet gap
-  and carries who spoke and when; it cites its messages. Search and the
+  or a size bound and carries who spoke and when; it cites its messages, and
+  edits and deletions fold in on rebuild. Its semantic key is its room and
+  first message, so edges to and from it survive a rebuild. Search and the
   reflection loop read exchanges, so "hi" "?" "ap?" "en?" is one question, not
   four rows.
 - A **current head** — a poll's tally, a room's membership, its pins — is an

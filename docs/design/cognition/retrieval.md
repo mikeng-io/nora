@@ -21,7 +21,7 @@ everything it may see.
 |---|---|---|
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons, exclusions and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
-| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the search index, and counts the rows in scope that contain the query's exact terms; conversation is indexed as [exchanges](observation.md#aggregates), not lone messages; each hit is resolved along its revision chain to its current revision, inside the scope |
+| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the search index, and scans the scope for the terms the read names as exact; conversation is indexed as [exchanges](observation.md#aggregates), not lone messages; each hit is resolved along its revision chain to its current revision, inside the scope |
 | **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
 | **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
@@ -73,21 +73,27 @@ the read partial.
 - A read marks rows the pass was already shown and states how many were new;
   repeats are metadata, never a status.
 - **Derived before raw.** Claims, entities and aggregates come before the
-  items they cite. An item stands in for missing understanding only when no
-  derived row answers, and the read says so.
+  items they cite. A derived row answers when it is linked to the read's
+  anchors or contains its exact terms; a vector neighbour alone answers
+  nothing. Items stand in only when no derived row answers, and the read says
+  so. Newer items about a returned claim's subject still come with it (above).
 - **A row carries what its judgement turns on, and nothing else:** its
   content, who it concerns and how (author, depicted, participant), when it
-  happened as a calendar time, and one short handle a read tool can follow.
-  Basis, confidence, assertion time, state and edges appear only when they
-  differ from an observed, live item's defaults: an inferred claim shows its
-  reasoning and confidence, a retired row its state. A full row id, an empty
-  edge list or a store name is never shown.
-- **Coverage is measured, not assumed.** A read is complete when every row in
-  scope that contains the query's exact terms was returned or counted, so
-  "nothing in scope says X" is a result the model can report. A read is
-  partial only when a matching row was dropped at a bound. Rows that merely
-  fill a bound do not make it partial. The read states the window it
-  searched.
-- **What is known about an entity is read from the claims about it**, never by
-  walking every item that is about it. An entity with no claims returns an
-  empty, complete profile.
+  happened as a calendar time, and one short handle that every graph read and
+  write tool resolves inside the pass. An open intention also carries what
+  would close or end it, and a situation claim its staleness. Basis,
+  confidence, assertion time, state and edges appear only when they differ
+  from an observed, live item's defaults: an inferred claim shows its
+  reasoning and confidence, a retired row its state. A full row id or a store
+  name is never shown.
+- **Coverage is measured, not assumed.** A read that names exact terms scans
+  its whole scope for them. It is complete when the scan finished within its
+  budget and every row containing a term was returned or counted, so "nothing
+  in scope says X" is a result the model can report. It is partial when the
+  scan stopped at a bound or a matching row was dropped. Ranked text and
+  vector candidates that fill the returned slots decide what is shown, never
+  coverage. The read states the window it searched.
+- **A profile reads the claims about its entity**, never every item about it,
+  so an entity with no claims has an empty, complete profile. Reading an
+  entity's neighbourhood, such as the exchanges and play sessions about a
+  game, walks its `about` edges under the read's bounds.

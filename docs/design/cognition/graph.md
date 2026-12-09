@@ -143,8 +143,12 @@ rooms, units and Nora have code-resolved pointers to authored identity and polic
 no model proposes, merges or retires those canonical records. Each unit has its
 own graph pointer to a canonical identity, preserving that unit's disclosure
 boundary. A sender code cannot resolve stays unresolved on the item. Other
-entities are inferred and exist only as endpoints of admitted, evidenced edges;
-a graph entity or inferred same-as claim never establishes account ownership.
+entities are inferred and exist only as endpoints of admitted, evidenced edges,
+except a thing a platform names by a stable key (a game's or a track's id),
+which code resolves when an item carries that key. A chat mention links to that
+entity by an inferred `about` edge; a judged sameness is a claim, never a merge
+of the code-resolved entity. A graph entity or inferred same-as claim never
+establishes account ownership.
 
 ### Intentions
 
