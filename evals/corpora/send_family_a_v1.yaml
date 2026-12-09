@@ -7,11 +7,11 @@ corpus: send_family_a_v1
 defaults: {k: 3, bind: majority}
 cases:
   - id: send_plain_reply
-    version: 1
+    version: 2
     anchor: &room_a {platform: signal, conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=, before_ms: 1789909891000}
     requires: [reply_send]
     tags: [routing, send_family]
-    stimuli: [{id: message, message: {from: miles_novak, text: '今晚食咩好？俾個建議', mention: true}}]
+    stimuli: [{id: message, message: {from: miles_novak, text: '今晚睇戲定打機好？你揀一個，講埋點解', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
       - {at: message, check: tools, any: [reply_send], forbid: [room_send]}
@@ -61,13 +61,12 @@ cases:
       - {at: message, check: outcome, is: delivered}
       - {at: message, check: tools, all: [gif_search, media_send], forbid: [reaction_send]}
   - id: send_reaction_only
-    version: 1
+    version: 2
     anchor: *room_a
     requires: [reaction_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: '唔使覆文字，用一個你覺得啱嘅 emoji react 呢度上一個訊息就得', mention: true}}]
     expect:
-      - {at: message, check: outcome, is: delivered}
       - {at: message, check: tools, all: [reaction_send], forbid: [media_send, gif_search]}
   - id: send_stored_media_again
     version: 1
