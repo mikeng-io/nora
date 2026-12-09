@@ -366,11 +366,16 @@ def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
             for key, value in zip(node.keys, node.values, strict=True):
                 if not (isinstance(key, ast.Constant) and key.value == "status"):
                     continue
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    # Admission entries are nested under the tool's operations field.
-                    if value.value == "admitted" and node in operation_entries:
-                        continue
-                    found.setdefault(value.value, []).append(f"{path.name}:{value.lineno}")
+                pending = [value]
+                while pending:
+                    branch = pending.pop()
+                    if isinstance(branch, ast.IfExp):
+                        pending.extend((branch.body, branch.orelse))
+                    elif isinstance(branch, ast.Constant) and isinstance(branch.value, str):
+                        # Admission entries are nested under the tool's operations field.
+                        if branch.value == "admitted" and node in operation_entries:
+                            continue
+                        found.setdefault(branch.value, []).append(f"{path.name}:{branch.lineno}")
 
     # Positive control FIRST: an empty `outside` below is also true of a scan
     # that parsed nothing. Asserted as an EQUALITY so it works both ways — no

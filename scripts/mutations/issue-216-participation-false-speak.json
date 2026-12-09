@@ -30,15 +30,15 @@
   {
     "name": "#216 the set is reads-that-declare-three-states, not every read",
     "file": "nora/agent/registry.py",
-    "old": "            if spec.read_only and spec.output_contract == \"three_state\"",
+    "old": "            if spec.read_only and spec.output_contract in {\"three_state\", \"messages\"}",
     "new": "            if spec.read_only",
-    "target": "tests/unit/test_participation_false_speak.py::test_a_status_free_result_is_not_a_lookup"
+    "target": "tests/unit/test_participation_false_speak.py::test_lookup_tools_is_the_reads_that_declare_the_three_states"
   },
   {
     "name": "#216 the set is reads only, not every three-state tool",
     "file": "nora/agent/registry.py",
-    "old": "            if spec.read_only and spec.output_contract == \"three_state\"",
-    "new": "            if spec.output_contract == \"three_state\"",
+    "old": "            if spec.read_only and spec.output_contract in {\"three_state\", \"messages\"}",
+    "new": "            if spec.output_contract in {\"three_state\", \"messages\"}",
     "target": "tests/unit/test_participation_false_speak.py::test_lookup_tools_is_the_reads_that_declare_the_three_states"
   },
   {

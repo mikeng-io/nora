@@ -306,9 +306,9 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     # it is a time the person SAID («yesterday») or one printed on a row she
     # was handed (`when`), the same class as `reply_to` below. A value nobody
     # can read, or a time after now, reads the newest rows exactly as before.
-    assert set(
-        wiring["tools"]["transcript_read"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"limit", "before", "thread", "kind"}
+    transcript_schema = wiring["tools"]["transcript_read"].tool_spec["inputSchema"]["json"]
+    assert set(transcript_schema["properties"]) == {"limit", "before", "thread", "kind", "room"}
+    assert "room" not in transcript_schema.get("required", [])
     # `reply_to` is the one thing DEC-24 permits that looks like what it
     # forbids. The rule is against a parameter the model must INVENT — a
     # conversation id it cannot know, a limit nothing downstream honours
@@ -400,7 +400,7 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
                                        "heads_up": False}),
         ("transcript_read", {"conversation_id": "gEVIL", "limit": 5},
-         {"limit": 5, "before": None, "thread": None, "kind": "all"}),
+         {"limit": 5, "before": None, "thread": None, "kind": "all", "room": None}),
     ):
         assert wiring["tools"][name]._metadata.validate_input(supplied) == expected
 
@@ -820,7 +820,7 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
 # things the tool is responsible for that the pure function is not.
 
 
-async def test_calculate_hands_back_the_expression_beside_the_result(wiring):
+async def test_math_run_hands_back_the_expression_beside_the_result(wiring):
     """DEC-31's shape. A model that divides by 5 when there were 6 people is
     still wrong, and this tool cannot fix that — the expression is what makes
     the mistake visible to somebody reading the trace instead of only to the
@@ -831,7 +831,7 @@ async def test_calculate_hands_back_the_expression_beside_the_result(wiring):
     assert out["result"] == "247.5"
 
 
-async def test_calculate_is_counted_by_how_it_answered(wiring):
+async def test_math_run_is_counted_by_how_it_answered(wiring):
     """`ok` and `refused` counted apart. A refusal counted as `ok` would make
     «is the model writing expressions she can actually evaluate» unanswerable
     from `/metrics`, which is the DEC-31 failure in a new place."""
@@ -842,7 +842,7 @@ async def test_calculate_is_counted_by_how_it_answered(wiring):
     assert metrics.get("nora_tool_calls_total", tool="math_run", status="refused") == 1
 
 
-async def test_calculate_never_raises_into_the_agent_loop(wiring):
+async def test_math_run_never_raises_into_the_agent_loop(wiring):
     """The rule the whole module is built around: an exception here costs the
     entire reply, and a turn that dies is silent rather than wrong (R-5)."""
     for expression in ("2**9999999999", "(1).__class__", "1 +", "", "1/0",
@@ -852,7 +852,7 @@ async def test_calculate_never_raises_into_the_agent_loop(wiring):
         assert out["note"], expression
 
 
-async def test_calculate_does_not_echo_an_identifier_back_at_the_model(wiring):
+async def test_math_run_does_not_echo_an_identifier_back_at_the_model(wiring):
     """`expression` is MODEL-SUPPLIED, and `+85290000101 + 0` is real
     arithmetic — a unary plus on an integer. `_asked_about` exists because a
     model does put phone numbers in a string parameter, and the same hole is
@@ -874,7 +874,7 @@ async def test_calculate_does_not_echo_an_identifier_back_at_the_model(wiring):
     ))["expression"] == "1485/7"
 
 
-async def test_calculate_needs_none_of_the_tags_collaborators(wiring):
+async def test_math_run_needs_none_of_the_tags_collaborators(wiring):
     """It is a pure function: no store, no daemon, no Honcho, no clock. That
     is why `unavailable` has no branch — there is nothing to be unavailable —
     and why breaking every collaborator changes nothing about its answer."""
@@ -890,7 +890,7 @@ async def test_calculate_needs_none_of_the_tags_collaborators(wiring):
     assert out["split"]["leftover"] == "0.02"
 
 
-async def test_every_calculate_refusal_carries_a_dash_free_note_with_the_retry_rule(wiring):
+async def test_every_math_run_refusal_carries_a_dash_free_note_with_the_retry_rule(wiring):
     """ADR 0015 §3/§6: the description only NAMES `refused`; what to do with
     one is the result's `note`. Every refusal path in `arithmetic` is driven
     here, so a path that loses its sentence, or the tool's retry rule, reds."""
@@ -900,10 +900,10 @@ async def test_every_calculate_refusal_carries_a_dash_free_note_with_the_retry_r
         out = await _call(wiring["tools"]["math_run"], expression=expression)
         assert out["status"] == "refused", expression
         assert "—" not in out["note"] and "–" not in out["note"], expression
-        assert "call calculate again" in out["note"], expression
+        assert "call math_run again" in out["note"], expression
 
 
-async def test_a_calculate_ok_note_appears_only_with_a_split(wiring):
+async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
     """The leftover rule that left the description arrives with the `split` it
     is about, and an even answer carries no note at all."""
     split = await _call(wiring["tools"]["math_run"], expression="1485/7")
@@ -913,7 +913,7 @@ async def test_a_calculate_ok_note_appears_only_with_a_split(wiring):
     assert "note" not in even
 
 
-async def test_weather_is_unavailable_without_a_provider(wiring):
+async def test_weather_read_is_unavailable_without_a_provider(wiring):
     """The wiring path: this fixture wires no `weather_source`
     (the offline/`[weather]` off shape), so the closure must answer `unavailable`
     — never crash, never a bare empty — the same inert-by-config state keyless

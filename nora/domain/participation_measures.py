@@ -27,7 +27,7 @@ escaped.
 The one exception in the schema is `note.anchor_date`, which is a `YYYYMMDD`
 CALENDAR DAY and not epoch anything — it is converted at the boundary by
 `anchor_bounds_ms`, and doing that conversion is not optional: comparing a
-raw `20260914` against a `clock_read` of `1_789_...` silently classifies EVERY
+raw `20260914` against a `now` of `1_789_...` silently classifies EVERY
 anchored note as expired.
 
 **Everything here is pure.** Inputs are rows; there is no store, no clock and no
@@ -227,7 +227,7 @@ def expiry_without_action(
 ) -> Measure:
     """A note passed its `anchor_date` while still open, and she never raised it.
 
-    `clock_read` is EPOCH MILLISECONDS. `anchor_date` is NOT — it is a `YYYYMMDD`
+    `now` is EPOCH MILLISECONDS. `anchor_date` is NOT — it is a `YYYYMMDD`
     calendar day, converted here by `anchor_bounds_ms`, and a note counts as
     passed only once the LAST instant of that day is behind us: an arrangement
     for today is not missed at 00:01.

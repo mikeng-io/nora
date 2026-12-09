@@ -260,7 +260,7 @@ def test_a_behavioral_measurement_refuses_an_ordinary_corpus(tmp_path, monkeypat
   entry: tag
   expect: reply
   input: generated arithmetic
-  metadata: {tools: [calculate]}
+  metadata: {tools: [math_run]}
   snapshot: {platform: signal, conversation_id: g1, before_ms: 1}
 """)
     monkeypatch.setattr(scenarios, "_CORPORA", tmp_path)

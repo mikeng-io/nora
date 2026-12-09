@@ -32,7 +32,7 @@ TERMINAL = ToolRegistry().terminal_tools()
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -42,7 +42,7 @@ async def _now() -> str:
 
 def _tool():
     """A real Strands tool object, built the way production builds one."""
-    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=99))
 
 

@@ -1090,7 +1090,7 @@ _WRITTEN = "created"
 async def _sandbox_for(spec: Spec, now: datetime) -> AsyncIterator[str]:
     """The case's own database: empty and migrated (`sandbox_database`, the
     snapshot path seeds it after `obtain()`), or already holding every
-    restorable store as of `clock_read` (`sandbox_as_of`, `Spec.full_restore`).
+    restorable store as of `now` (`sandbox_as_of`, `Spec.full_restore`).
     Both are cloned from the same blank template and dropped on exit."""
     if spec.full_restore:
         async with sandbox_as_of(

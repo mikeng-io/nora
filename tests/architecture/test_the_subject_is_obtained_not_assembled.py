@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: pipeline builder that grows one parameter per caller ends with callers each
 #: forgetting a different thing; the pin exists to force the argument.
 #:
-#: `clock_read`: WHAT TIME IT IS is not part of Nora — it is the world reaching her,
+#: `now`: WHAT TIME IT IS is not part of Nora — it is the world reaching her,
 #: exactly as a message is. For the proactive adaptor the time IS the question it
 #: answers (is this due, has this gone stale), so a case that cannot state it cannot
 #: ask that adaptor anything; it can only watch it answer about today.

@@ -82,7 +82,7 @@ async def engine(_db: str) -> AsyncIterator[Any]:
         async with eng.begin() as conn:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             for table in (
-                "messages", "profile", "profile_line", "graph_dispute",
+                "messages", "profile", "profile_line", "profile_dispute",
                 "culture", "culture_revision", "row_history", "memory_node",
                 "memory_edge", "memory_projection_queue",
             ):

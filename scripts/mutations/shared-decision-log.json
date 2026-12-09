@@ -23,8 +23,8 @@
   {
     "name": "#199 the tag path records its outcome",
     "file": "nora/engagement/pipeline.py",
-    "old": "                    verdict=(\n                        \"replied\" if delivered\n                        else \"silent\" if real_outcome == \"silent\"\n                        else \"failed\"\n                    ),\n                    reason=real_outcome,",
-    "new": "                    verdict=\"failed\",\n                    reason=real_outcome,",
+    "old": "                    verdict=(\n                        \"replied\" if delivered\n                        else \"silent\" if real_outcome == \"silent\"\n                        else \"failed\"\n                    ),\n                    reason=_outcome_label(trace),",
+    "new": "                    verdict=\"failed\",\n                    reason=_outcome_label(trace),",
     "target": "tests/unit/test_engagement_pipeline.py::test_a_tag_turn_that_replies_is_written_to_the_decision_log"
   },
   {

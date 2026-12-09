@@ -228,7 +228,7 @@ async def test_every_tool_leaves_exactly_one_line_naming_itself(wiring):
     assert len(named) == 6
 
 
-async def test_no_calculate_line_carries_the_expression_the_model_wrote(wiring):
+async def test_no_math_run_line_carries_the_expression_the_model_wrote(wiring):
     """`_log_call` takes COUNTS and statuses, never the model's own argument,
     and `math_run`'s argument is no different from `member_search`'s `name`.
 

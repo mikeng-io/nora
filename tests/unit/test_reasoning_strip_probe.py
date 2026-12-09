@@ -46,7 +46,7 @@ BUDGETS = {"clock_read": 4}
 LIMITS = {"turns": 5, "output_tokens": 12_000, "total_tokens": 64_000}
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -169,7 +169,7 @@ async def _drive(
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
         audience="tag", metrics=metrics,
     )
-    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=budgets["clock_read"]))
     # THROUGH `invoke.run`, not straight into `LiveAgentRunner`. The stage is
     # what owns the `await watch.flush()` on the tag and participation paths,
@@ -372,7 +372,7 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
         audience="tag", metrics=metrics,
     )
-    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=BUDGETS["clock_read"]))
     await invoke.run(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),

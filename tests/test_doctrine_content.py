@@ -259,11 +259,8 @@ def test_no_doctrine_file_carries_a_tool_catalogue():
     tool, and adding an eighth tool can never again silently falsify the
     doctrine.
 
-    A tool is "named" here if it appears backticked (`about`) or as a bare
-    snake_case identifier (transcript_read) — the two forms a catalogue is written
-    in. Matching the bare word alone would be useless: `clock_read` and `about` are
-    also ordinary English, and `identity.md` says "I don't know" and "what you
-    remember" in prose that is exactly what this file is supposed to encourage.
+    The check catches backticked tool names and bare snake_case identifiers.
+    Ordinary English words in prose are allowed.
     """
     from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
 

@@ -50,7 +50,7 @@ TERMINAL = frozenset({"clock_read"})
 LIMITS = {"turns": 6, "output_tokens": 12_000, "total_tokens": 64_000}
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -145,7 +145,7 @@ def _ctx() -> TagContext:
 
 
 async def _run_tag(runner: LiveAgentRunner, tag: str) -> None:
-    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=2, terminal=True))
     await runner.invoke(
         doctrine=_doctrine(tag), tools=[tool], pre_fill=[],

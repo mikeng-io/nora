@@ -229,7 +229,7 @@ def derive_progress(events: Sequence[ComputerEvent], *, capped: bool = False) ->
 
 
 def age(then: datetime, now: datetime) -> str:
-    """How long before `clock_read` `then` was, as a person says it («12 min ago»)."""
+    """How long before `now` `then` was, as a person says it («12 min ago»)."""
     return ago(int((now - then).total_seconds() * 1000))
 
 
@@ -271,7 +271,7 @@ class ComputerSessionStore(Protocol):
         actor: str, tag_id: str, now: datetime, open_new: bool = True,
     ) -> tuple[ComputerSession, bool] | None:
         """The room's open session, its `last_activity_at` and `updated_at`
-        moved to `clock_read`; or, when there is none and `open_new`, a new one
+        moved to `now`; or, when there is none and `open_new`, a new one
         opened with `objective`. True when it was opened by this call. None
         when there is none and `open_new` is false: a background actor only
         continues a session a live turn opened (docs/design/computer/sandbox.md). Atomic:

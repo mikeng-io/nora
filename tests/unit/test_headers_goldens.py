@@ -25,7 +25,7 @@ substring of it:
   `pre_fill` as the runner receives them.
 
 One quirk is pinned, not fixed: the summons' head prints the clock's own digits
-under a literal `UTC` whatever zone `clock_read` carries.
+under a literal `UTC` whatever zone `now` carries.
 
 The summons' head escapes the summoner's username. A handle can only be
 `[A-Za-z0-9._]{1,30}` (`is_handle`) and `escape` is the identity on those, so no

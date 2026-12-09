@@ -430,8 +430,8 @@ class SummonsHead:
     """What she is reading, in our own sentences: the first line of the summons'
     prompt, outside every block (a block cannot render without an opening tag).
 
-    `clock_read` prints its own digits under a literal `UTC`, whatever zone it carries:
-    the summons' context is built from a UTC clock, and a zone-aware non-UTC `clock_read`
+    `now` prints its own digits under a literal `UTC`, whatever zone it carries:
+    the summons' context is built from a UTC clock, and a zone-aware non-UTC `now`
     would be mislabelled (pinned by the goldens, not changed here).
 
     `summoned_by` is `@username` or `someone`. It is escaped, and escaping it

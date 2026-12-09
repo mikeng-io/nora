@@ -460,8 +460,8 @@ def with_readings(
     ctx: SummonsContext, readings: tuple[ItemReading, ...], *, now: datetime,
 ) -> SummonsContext:
     """`ctx` with what each of its items shows, one reading per item in the
-    context's own order, and `clock_read` moved to when the reading ENDED: the read
-    can take minutes, and every age she is shown is measured from `clock_read`. A
+    context's own order, and `now` moved to when the reading ENDED: the read
+    can take minutes, and every age she is shown is measured from `now`. A
     count that does not match is a wiring bug and raises: a reading pinned to
     the wrong item is worse than none."""
     if len(readings) != len(ctx.items):

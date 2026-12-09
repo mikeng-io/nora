@@ -241,7 +241,8 @@ def test_the_list_is_derived_from_the_registry_and_names_real_tools(tmp_path):
     assert "room_list" not in granted_names(rig.registry)
 
 
-async def test_worker_transcript_cannot_read_a_named_room(tmp_path, monkeypatch):
+@pytest.mark.parametrize("room", ["Another room", ""])
+async def test_worker_transcript_cannot_read_an_explicit_room(tmp_path, monkeypatch, room):
     rig = _Rig(tmp_path)
 
     async def fail_if_called(**kwargs):
@@ -254,8 +255,10 @@ async def test_worker_transcript_cannot_read_a_named_room(tmp_path, monkeypatch)
     )
     transcript = next(tool for tool in tools if tool.tool_name == "transcript_read")
     assert "messages" in await transcript._tool_func()
-    denied = await transcript._tool_func(room="Another room")
-    assert denied["status"] == "unavailable"
+    arguments = transcript._metadata.validate_input({"room": room})
+    assert arguments["room"] == room
+    denied = await transcript._tool_func(**arguments)
+    assert denied == {"status": "unavailable", "note": "A worker only reads its launching room."}
 
 
 async def test_a_surface_that_holds_a_tool_off_the_list_is_refused(tmp_path, monkeypatch):

@@ -134,9 +134,9 @@
  },
  {
   "name": "a media_send caption is not stripped of media markers",
-  "file": "nora/conversation/adapters/tools/replies.py",
-  "old": "        caption = _strip_media_markers(caption)\n",
-  "new": "",
+  "file": "nora/media/adapters/tools/search.py",
+  "old": "    caption = _strip_media_markers(caption)\n    record_text =",
+  "new": "    record_text =",
   "target": "tests/test_tools.py::test_a_gif_caption_is_stripped_of_media_markers_like_a_reply"
  },
  {

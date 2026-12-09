@@ -111,7 +111,7 @@ async def render_tag_blocks(
     row_id: int | None = None,
 ) -> dict[str, str]:
     """The blocks a tag turn answering `message` would be handed, rendered by
-    the production assembler and renderer from `subject`'s stores at `clock_read`.
+    the production assembler and renderer from `subject`'s stores at `now`.
 
     `message` must already be in the subject's record (a tag turn reads a
     window that ends with the tagging line), and `row_id` is its `messages.id`

@@ -1440,11 +1440,11 @@ class FirePath:
                     platform=platform, audience=audience,
                 )
         if self._tag_trace_store is not None:
-            from nora.domain.tag_trace import TagTrace
+            from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
             convo = (self._policy.conversation(platform, ctx.message.conversation_id)
                      if self._policy else None)
             outcome = ("timeout" if failure == FAILED_TIMEOUT else "llm_error") if failure else (
-                "reply_send" if deliverer.delivered else "silent"
+                TOOL_DELIVERY_OUTCOME if deliverer.delivered else "silent"
             )
             trace = trace or captured.trace or TagTrace(
                 tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,

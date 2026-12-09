@@ -116,7 +116,7 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
         sent.append(text)
         return answers.pop(0) if answers else "sent"
 
-    async def now() -> str:
+    async def clock_read() -> str:
         """Time.
 
         Returns: a string.
@@ -126,14 +126,14 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
 
     tool = adapt(ToolSpec(name="reply_send", description="", schema={}, call=reply_send,
                           budget=budgets["reply_send"]))
-    now_tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=now,
+    clock_read_tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=clock_read,
                               budget=budgets["clock_read"]))
     guard = ReplyGuard(
         conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
         deliverer=deliverer, metrics=Metrics(),
     )
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
-        doctrine=_doctrine(), tools=[tool, now_tool], pre_fill=[], guard=guard,
+        doctrine=_doctrine(), tools=[tool, clock_read_tool], pre_fill=[], guard=guard,
         tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={},
         limits={"turns": 8, "output_tokens": 12_000, "total_tokens": 64_000},
     )

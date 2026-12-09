@@ -1085,7 +1085,7 @@ class EngagementPipeline:
             # `except`, having reached `invoke.run`'s return but never the
             # `dataclasses.replace` correction a few lines above. Left alone,
             # the `finally`'s unconditional save would persist that trace with
-            # its STILL-PLACEHOLDER `"reply_send"` outcome — a turn that
+            # its STILL-PLACEHOLDER delivery outcome — a turn that
             # actually crashed and delivered nothing would be retained as if
             # it succeeded normally, a false positive the fold would read as
             # fact. This branch cannot know for certain what (if

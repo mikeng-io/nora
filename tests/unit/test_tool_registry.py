@@ -475,7 +475,7 @@ def test_budgets_match_todays_table():
     }
 
 
-def test_calculate_is_not_terminal_and_ends_no_turn():
+def test_math_run_is_not_terminal_and_ends_no_turn():
     """`terminal` truncates a turn when it is wrong, and arithmetic is the
     middle of an answer rather than the end of one — she works a total out and
     then still has to say it. `time_shiftable` has no meaning here either way:
@@ -583,7 +583,7 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     assert {s.time_shiftable for s in specs} <= {None, False, True}
 
 
-def test_transit_is_declared_live_only_and_not_terminal():
+def test_transit_read_is_declared_live_only_and_not_terminal():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     assert NATIVE_TOOLS["transit_read"].time_shiftable is False
     assert NATIVE_TOOLS["transit_read"].terminal is False

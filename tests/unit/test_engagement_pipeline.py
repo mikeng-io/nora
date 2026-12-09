@@ -777,7 +777,7 @@ async def test_the_never_silent_fallback_delivers_when_the_loop_is_cut_off():
 # ---------------------------------------------------------------------------
 
 
-async def test_a_normal_reply_send_is_saved_with_outcome_reply_send():
+async def test_a_reply_send_delivery_is_saved_with_the_delivery_outcome():
     adapter = _FakeAdapter()
     pipeline, _metrics, _audit, background = _build_pipeline(adapter=adapter)
 
@@ -843,11 +843,11 @@ async def test_a_vetoed_turn_is_saved_with_outcome_vetoed():
     assert saved[0].outcome == "vetoed"
 
 
-async def test_a_never_silent_fallback_delivery_is_saved_with_outcome_reply_send():
+async def test_a_never_silent_fallback_is_saved_with_the_delivery_outcome():
     """The canned budget-exhausted fallback is DELIVERED (`deliverer.delivered`
     is True) but is not `"recovered"` — `recovered_delivered` only flips for the
     DEC-93 prose-recovery branch, never the fallback branch, so this lands on
-    `"reply_send"`, the same bucket a normal tool-routed reply does. (The
+    `TOOL_DELIVERY_OUTCOME`, the same bucket a normal tool-routed reply does. (The
     fallback text itself is not attributed to her as authored words, but
     `TagTrace.outcome` only has six values to choose from and none of
     them is "fallback"; this is the documented judgment call, not an oversight.)"""
@@ -957,7 +957,7 @@ class _FaultingMetricsAfterInvoke:
 
 async def test_a_crash_after_invoke_run_never_saves_a_stale_placeholder_outcome():
     """A fault landing between `invoke.run` returning and the outcome correction
-    must not leave `trace` bound with its PLACEHOLDER `"reply_send"` outcome:
+    must not leave `trace` bound with its placeholder delivery outcome:
     the `except BaseException` handler absorbs the fault (as R-5 requires) and
     resets `trace`, so the unconditional `finally` save does not persist a turn
     that crashed and delivered nothing as if it had succeeded normally.
@@ -985,7 +985,7 @@ async def test_a_crash_after_invoke_run_never_saves_a_stale_placeholder_outcome(
     # R-5 held: the outer `except BaseException` absorbed the fault silently.
     assert metrics.get("nora_silent_failures_total", reason="handler_error") == 1
     assert _held(pipeline) is False
-    # Nothing saved at all, rather than a stale "reply_send".
+    # No trace is retained with a stale delivery outcome.
     assert pipeline._tag_trace_store.saved == []
 
 
@@ -2449,7 +2449,7 @@ async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
 async def test_nora_engagement_outcomes_total_counts_a_reply_send_turn():
     """The standing outcome counter: one increment per admitted tag, labelled with
     the turn's real disposition. Positive control for the ordinary path —
-    `outcome=TOOL_DELIVERY_OUTCOME` — paired with the
+    `outcome="reply_send"` — paired with the
     recovered/silent/no-store controls below so a `== 0` reading anywhere in
     this file can be told apart from an instrument that never fires."""
     pipeline, metrics, _audit, background = _build_pipeline()

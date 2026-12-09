@@ -48,11 +48,11 @@ def local_zone() -> ZoneInfo | None:
 
 
 def zone_key(now: datetime) -> str | None:
-    """The IANA name of the zone `clock_read` is stated in, or None.
+    """The IANA name of the zone `now` is stated in, or None.
 
     A `ZoneInfo`-aware clock carries its own key. `local_now()` carries only an
     offset and an abbreviation, so the process's own zone is named for it, and
-    only when that zone's offset at `clock_read` IS `clock_read`'s offset: a clock stated in
+    only when that zone's offset at `now` IS `now`'s offset: a clock stated in
     some other zone gets no name rather than the wrong one."""
     key = getattr(now.tzinfo, "key", None)
     if isinstance(key, str) and key:

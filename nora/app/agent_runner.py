@@ -243,7 +243,7 @@ class LiveAgentRunner:
         `baseline` onward. `transcript` is left empty here: this class has no
         access to the assembled window, only `nora.engagement.stages.invoke.run`
         does (via `ctx`), and fills it in. `outcome` is PROVISIONAL —
-        `"reply_send"` — because this layer has no visibility into delivery,
+        `TOOL_DELIVERY_OUTCOME` — because this layer has no visibility into delivery,
         recovery or veto; `nora.engagement.pipeline` corrects it via
         `dataclasses.replace` once `deliver.check_outcome` has run. `created_at`
         is stamped here (frozen dataclass, so `dataclasses.replace`) because the

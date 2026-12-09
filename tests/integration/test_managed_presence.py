@@ -566,7 +566,9 @@ async def test_current_circle_reads_fold_old_fixes_without_rewriting_history(cas
     assert [row["person_id"] for row in await _fixes(case)] == [PERSON]
 
 
-async def test_public_weather_and_route_do_not_require_circle_availability(case, location):
+async def test_public_weather_read_and_route_search_do_not_require_circle_availability(
+    case, location,
+):
     from dataclasses import replace
 
     from nora.location.adapters.tools import build

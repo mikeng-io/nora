@@ -13,9 +13,9 @@ or schedules. So the list is one allowlist, derived where the registry can answe
   destination but `keep` by the tool itself, for this actor), and
   `document_publish`. `skills` is the model's on-demand know-how and is wired by
   the agent factory, not built here, so it is in `granted_names` for the guard only.
-- `NOT_LOOKUPS` is what is read-only and still not the worker's: every read that
-  leaves the room (`room_list`, `transcript_read`), the
-  social reads, and the reads that only make sense to a live turn.
+- `NOT_LOOKUPS` excludes the room directory, cross-room graph reads, social
+  reads, and tools reserved for a live turn. Workers can use `transcript_read`
+  in their launching room. The tool refuses an explicit room for a worker.
 - `NEVER` is what must never be held, stated so a test can walk it and so `build`
   can refuse a surface that contains one. It is a CHECK on the allowlist, not the
   list itself: a tool added to the registry later is absent here until someone

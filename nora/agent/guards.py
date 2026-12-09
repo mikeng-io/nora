@@ -1008,12 +1008,9 @@ class ReplyGuard(HookProvider):
         if bad_arguments is not None:
             return self._veto("R-99", bad_arguments)
 
-        # R-3: scope is held by construction (DEC-21) and, since DEC-24, not even
-        # expressible: no tool declares a conversation parameter, so
-        # `transcript_read` reads the closure value and `reply_send` calls
-        # `deliverer.deliver(text)` against a target its `Deliverer` bound at
-        # construction. Vetoing on a value that changes nothing protects nothing
-        # and makes a weak model unable to speak at all.
+        # R-3 and DEC-24 bind the conversation ID at construction. `reply_send`
+        # uses the Deliverer's target. `transcript_read` resolves an optional
+        # room label inside the unit and refuses that argument for workers.
         #
         # This is not dead code (R-17: a counter that can never increment is
         # indistinguishable from a deleted one). The hook fires on the RAW

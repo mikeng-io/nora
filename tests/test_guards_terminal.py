@@ -219,7 +219,7 @@ class _Persons:
 # ---- the SDK half: the cancellation really stops the real loop -------------
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -286,7 +286,7 @@ async def _drive(*, terminal, budgets=None) -> _AlwaysCallsNow:
         canary="C", tag_id="t1", nora_sender_id="nora", message_cap=1, audience="tag",
         metrics=Metrics(),
     )
-    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=budgets["clock_read"]))
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
         doctrine=_doctrine(), tools=[tool], pre_fill=[],

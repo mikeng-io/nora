@@ -39,6 +39,7 @@ from nora.domain.ports import (
     SteamPlayerState,
 )
 from nora.domain.reminders import Reminder, ReminderState
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy, permissive_policy
@@ -50,6 +51,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.fakes import FakeRecordStore
+from nora.testing.tag_traces import FakeTagTraceStore
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
 
@@ -320,12 +322,7 @@ class _FireAdapter:
 
 
 class _HangsAfterSending(FakeAgentRunner):
-    """Replays its script, then hangs past `[heartbeat] timeout_seconds`.
-
-    The shape a slow LAST model call really has, and the one exit path with no
-    stop reason at all — the invocation never returned, so there is nothing to
-    ask it how the loop ended.
-    """
+    """Replays its script, then hangs before returning a stop reason."""
 
     async def invoke(self, **kwargs: object) -> str | None:
         result = await super().invoke(**kwargs)
@@ -361,6 +358,7 @@ def _fire_path(
     shared=None,
     standing_store_timeout_seconds: float = 5.0,
     decisions=None,
+    tag_trace_store=None,
     policy=None,
     defer_tools: bool = False, ambient=None, clock=lambda: T0,
 ) -> FirePath:
@@ -375,6 +373,7 @@ def _fire_path(
         persons=persons,
         records=records if records is not None else FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics, runner=runner,
+        tag_trace_store=tag_trace_store,
         adapters=adapters if adapters is not None else {
             "signal": adapter if adapter is not None else _FireAdapter()
         },
@@ -390,18 +389,28 @@ def _fire_path(
     )
 
 
+async def test_a_delivered_fire_turn_retains_its_trace(persons, doctrine_store, metrics):
+    adapter = _FireAdapter()
+    traces = FakeTagTraceStore()
+    path = _fire_path(
+        doctrine_store=doctrine_store, persons=persons, metrics=metrics,
+        adapter=adapter, runner=FakeAgentRunner(_send_turns("The job is ready")),
+        tag_trace_store=traces,
+    )
+    occasion = _job_occasion()
+
+    assert await path.speak(occasion) == fire_module.SENT
+    assert adapter.texts == ["The job is ready"]
+    [trace] = await traces.recent(conversation_id=occasion.conversation_id, limit=2)
+    assert trace.outcome == TOOL_DELIVERY_OUTCOME
+    assert trace.occasion == "fire"
+    assert trace.sent_message_ids
+
+
 async def test_a_fire_turn_cut_off_between_messages_is_counted_as_partial(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """DEC-42's observable, on the path that needs it most.
-
-    Two of three messages went out and the loop was cut off by R-8's
-    token cap. Everything else about this turn looks successful — `delivered` is
-    True, the outcome is `sent`, the row is DONE — so nothing R-23 built can see
-    it. `nora_partial_replies_total`'s own spec says "every increment here is a
-    message the group was meant to receive"; without this the sentence is
-    unreachable for a fire turn.
-    """
+    """DEC-42 counts the reply as partial when the token cap stops R-8's turn after two sends."""
     adapter = _FireAdapter()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
@@ -423,12 +432,7 @@ async def test_a_fire_turn_cut_off_between_messages_is_counted_as_partial(
 async def test_a_timeout_after_the_reminder_went_out_is_a_partial_delivery(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """The contradiction `docs/operations/runbook.md` sends an operator into: the invoke stage
-    counts `invocation_timeout` for a turn that was NOT silent, while `_turn`
-    sees `delivered` and answers `sent`. Both readings are right about
-    different halves — and only `nora_partial_replies_total` says the group got
-    part of a thought.
-    """
+    """A timeout after delivery records both the invocation error and the partial send."""
     adapter = _FireAdapter()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
@@ -466,12 +470,7 @@ async def test_a_complete_fire_turn_is_never_counted_as_partial(
 async def test_the_two_shared_llm_series_say_the_heartbeat_was_speaking(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """A fire turn must not silently move a tag-path series. The histogram would
-    mix samples bounded by `[heartbeat] timeout_seconds` with tag samples bounded
-    by `[llm] timeout_seconds`, and the alarm on
-    `nora_llm_stop_reason_total{reason=~"limit_.*"}` could not aim an
-    investigation at a turn it cannot attribute to a path.
-    """
+    """Fire latency is bounded by the heartbeat timeout and counted under that audience."""
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
         runner=FakeAgentRunner(_send_turns("記得食藥")),

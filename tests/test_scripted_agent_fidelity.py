@@ -70,7 +70,7 @@ def _guard() -> _Recording:
                       terminal=frozenset(), metrics=Metrics())
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -79,7 +79,7 @@ async def _now() -> str:
 
 
 def _tool():
-    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=1))
 
 
@@ -147,7 +147,7 @@ async def test_the_real_sdk_fires_after_tool_for_a_call_the_guard_cancelled():
     ran, cancelled = guard.seen[0], guard.seen[1]
     assert ran == ("clock_read", None)
     assert cancelled[0] == "clock_read"
-    assert isinstance(cancelled[1], str) and "already called now" in cancelled[1]
+    assert isinstance(cancelled[1], str) and "already called clock_read" in cancelled[1]
 
 
 # ---- the double half -------------------------------------------------------
@@ -168,7 +168,7 @@ async def test_the_scripted_double_fires_the_same_after_tool_for_a_cancelled_cal
     ran, cancelled = guard.seen[0], guard.seen[1]
     assert ran == ("clock_read", None)
     assert cancelled[0] == "clock_read"
-    assert isinstance(cancelled[1], str) and "already called now" in cancelled[1]
+    assert isinstance(cancelled[1], str) and "already called clock_read" in cancelled[1]
 
 
 async def test_the_double_never_runs_the_tool_it_cancelled():
@@ -253,7 +253,7 @@ async def test_the_double_relaxes_tool_choice_after_a_terminal_verb_runs():
         ScriptedTurn(tool_calls=[("clock_read", {})]),
         ScriptedTurn(tool_calls=[("clock_read", {})]),
     ])
-    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=2, terminal=True))
     await runner.invoke(tools=[tool], guard=guard, limits=None)
     assert runner.tool_choices == ["required", "auto"]
@@ -264,7 +264,7 @@ async def test_each_invocation_gets_its_own_scripted_model():
     second tag would start where the first left off — `auto` on its first call,
     which can answer in prose and send nothing."""
     runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("clock_read", {})])])
-    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=2, terminal=True))
     guard_kwargs = {
         "conversation_id": "g1",

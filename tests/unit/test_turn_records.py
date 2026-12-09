@@ -85,11 +85,11 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
     from tests.fakes import FixedModelSource, dreamer_runtime_for
     from tests.test_agent_runner_stop_reason import RETRY, _doctrine, _StubModel
 
-    async def now() -> str:
+    async def clock_read() -> str:
         """Read the current clock."""
         return datetime.now(UTC).isoformat()
 
-    tool = adapt(in_room(ToolSpec(name="clock_read", description="", schema={}, call=now),
+    tool = adapt(in_room(ToolSpec(name="clock_read", description="", schema={}, call=clock_read),
                          platform="signal", conversation_id="room-a"))
     model = _StubModel(tokens_per_call=10, tool_use_calls=1)
     if occasion == "tag":

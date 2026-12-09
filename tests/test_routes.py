@@ -469,7 +469,7 @@ class _RecordingClient:
                 "legs": [], "note": "ok"}
 
 
-async def test_a_route_naming_a_person_is_refused_before_egress():
+async def test_route_search_refuses_a_person_before_egress():
     """R-28. A route query with a person's name or nickname in origin/
     destination is refused BEFORE any HTTP call — 「由陳生屋企去我公司」 must
     never resolve a person to a home address and send it to Google.
@@ -494,7 +494,7 @@ async def test_a_route_naming_a_person_is_refused_before_egress():
     assert client.calls == [("天水圍站", "Yoho Mall")]
 
 
-async def test_an_identifier_in_a_route_argument_is_refused_before_egress():
+async def test_route_search_refuses_an_identifier_before_egress():
     """The shared floor: a phone number in origin/destination never leaves."""
     client = _RecordingClient()
     wiring = _tool_wiring(client)
@@ -503,7 +503,7 @@ async def test_an_identifier_in_a_route_argument_is_refused_before_egress():
     assert client.calls == []
 
 
-async def test_a_raw_coordinate_in_a_route_argument_is_refused_before_egress():
+async def test_route_search_refuses_a_raw_coordinate_before_egress():
     """R-28: a raw lat,lng — the shape a stored Life360
     position has — must never leave in a route argument. Refused before any HTTP
     call; revert `_looks_like_coordinate` in `nora.location.adapters.tools.routes.route` and the
@@ -754,7 +754,7 @@ def _assert_noted(case: str, out: dict) -> None:
     assert not any(d in out["note"] for d in _DASHES), case
 
 
-async def test_every_non_ok_route_carries_a_dash_free_note(google):
+async def test_every_non_ok_route_search_carries_a_dash_free_note(google):
     """The description only NAMES route's statuses; what to say for each is
     the result's `note`. Every non-ok branch, the tool's own and the client's,
     is driven here, so one that loses its sentence goes red."""
@@ -791,7 +791,7 @@ async def test_every_non_ok_route_carries_a_dash_free_note(google):
                   await _call(live, origin="天水圍站", destination="Yoho Mall"))
 
 
-async def test_an_ok_route_note_carries_the_link_rule_with_the_link(google):
+async def test_an_ok_route_search_note_carries_the_link_rule_with_the_link(google):
     """«Paste maps_url exactly» is not in the description; it arrives with the
     link it is about, beside the client's own leg-reading note."""
     out = await _call(_tool_wiring(google.client)["route_search"],

@@ -160,9 +160,7 @@ def test_the_model_is_told_the_same_ceiling_the_clamp_enforces():
     `__doc__` would be None. So the literal is checked here instead. A clamp
     the model is not told about produces a silently truncated answer it thinks
     is complete."""
-    # Twice: `transcript_read` and `transcript_read` share the clamp; after the ADR
-    # 0037 split they live in `conversation`'s area adapters. «recent» is not
-    # in the wording because `before` makes the window movable.
+    # Both modes share the one transcript_read schema.
     from tests.tool_view import _tool_source_paths
 
     count = sum(
@@ -171,4 +169,4 @@ def test_the_model_is_told_the_same_ceiling_the_clamp_enforces():
         )
         for path in _tool_source_paths()
     )
-    assert count == 2
+    assert count == 1

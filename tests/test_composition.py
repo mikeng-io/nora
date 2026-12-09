@@ -264,24 +264,22 @@ async def test_the_runtime_context_carries_the_configured_language_tag(cfg):
     assert "language: \n" not in deps.doctrine.runtime_context
 
 
-async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_path):
-    """The catalogue gate's backticked half is inert without `tool_names`, and an inert gate
-    that nobody notices is worse than no gate.
-
-    It has to be a tool whose name is an ordinary English word, such as `clock_read`.
-    Every other native is snake_case, which the STRUCTURAL detector catches on its own, so
-    injecting one of those would make this pass whether or not `tool_names` was ever
-    handed over.
-    """
+async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_path, monkeypatch):
+    """Only supplying the catalogue lets the loader recognize the single-word name."""
     import shutil
 
+    from nora.agent.registry import ToolRegistry
 
+    tool_names = ToolRegistry.tool_names
+    monkeypatch.setattr(
+        ToolRegistry, "tool_names", lambda registry: (*tool_names(registry), "about"),
+    )
     d = tmp_path / "doctrine"
     shutil.copytree(ROOT / "nora" / "doctrine", d)
     conduct = d / "rooms" / "conduct.md"
     conduct.write_text(conduct.read_text().replace(
         "# Ground your understanding",
-        "Reach for `clock_read` when you need to.\n\n# Ground your understanding", 1))
+        "Reach for `about` when you need to.\n\n# Ground your understanding", 1))
     with pytest.raises(StartupError, match="may not name a tool"):
         await build_dependencies(override_config(cfg, {"doctrine.dir": d}))
 

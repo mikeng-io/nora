@@ -103,7 +103,7 @@ RULE_TESTS = {
     # locations that leave the host to Google; a person's name or a resolved
     # position in origin/destination is a hard block, refused before any HTTP
     # call (DEC-46).
-    "R-28": "test_a_route_naming_a_person_is_refused_before_egress",
+    "R-28": "test_route_search_refuses_a_person_before_egress",
     # R-2/R-2b: DEC-40 made `reply_send`'s budget the rule (not one message), and
     # both named tests assert that invariant. A new key would leave the old one
     # pointing at a rule nobody enforces.

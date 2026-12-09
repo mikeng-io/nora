@@ -36,7 +36,7 @@ class _Clock:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def now(self) -> str:
+    async def clock_read(self) -> str:
         """The current time.
 
         Returns: a fixed string.
@@ -140,7 +140,8 @@ async def _invoke_traced(
     return await runner.invoke(
         doctrine=_doctrine(),
         tools=[
-            adapt(ToolSpec(name="clock_read", description="", schema={}, call=clock.now, budget=1)),
+            adapt(ToolSpec(name="clock_read", description="", schema={}, call=clock.clock_read,
+                           budget=1)),
             adapt(ToolSpec(name="reply_send", description="", schema={}, call=send,
                            budget=reply_send_budget)),
         ],

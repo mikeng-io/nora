@@ -605,7 +605,7 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
         "written_at": MS0 + n, "written_by_session": "test",
     },
     # One dispute of a Profile line.
-    "graph_dispute": lambda n: {
+    "profile_dispute": lambda n: {
         "id": _uuid("pd", n), "profile_key": f"u#character:p{n}", "line_id": None,
         "disputed_by": f"p{n}", "kind": "dispute", "claim": f"not so {n}",
         "message_id": n + 1, "unit": "u", "written_at": MS0 + n,

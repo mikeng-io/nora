@@ -644,7 +644,7 @@
  "tests/unit/test_eval_backbone.py": 1,
  "tests/unit/test_external_files_wiring.py": 1,
  "tests/unit/test_file_fetch_tool.py": 3,
- "tests/unit/test_fire_path.py": 16,
+ "tests/unit/test_fire_path.py": 14,
  "tests/unit/test_honcho_closed_probe.py": 1,
  "tests/unit/test_image_create_description.py": 2,
  "tests/unit/test_ingest_edit_path.py": 2,

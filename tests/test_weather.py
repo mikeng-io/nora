@@ -210,7 +210,7 @@ def test_an_ok_note_leads_with_a_warning_only_when_there_is_one():
         assert "—" not in out["note"] and "–" not in out["note"]
 
 
-async def test_every_non_ok_weather_carries_a_dash_free_note():
+async def test_every_non_ok_weather_read_carries_a_dash_free_note():
     """Both `unavailable` paths (unwired, provider down) carry a note. The
     provider is a fault-only double: the tool folds a raise and a `None` into
     the same `_WEATHER_OFF`."""

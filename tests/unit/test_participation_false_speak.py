@@ -295,10 +295,7 @@ def test_the_rule_is_off_unless_a_caller_arms_it():
 
 
 def test_a_status_free_result_is_not_a_lookup():
-    """`transcript_read` is `read_only` and deliberately carries NO status —
-    its empty list IS the answer (ADR 0009). It is out of `lookup_tools()`
-    by declaration, and this pins the consequence: reading older messages and
-    then speaking is not "went looking and came back empty"."""
+    """The guard excludes a current-room transcript read from R-97 (ADR 0009)."""
     guard = _guard()
     guard._after_tool(_After("transcript_read"))
     assert guard.evaluate("reply_send", {"text": "Grant said it earlier"}) is None
@@ -318,6 +315,7 @@ def test_lookup_tools_is_the_reads_that_declare_the_three_states():
     assert lookups, "R-97 armed on an empty set could never fire"
     assert {"transcript_search", "graph_search", "weather_read", "transcript_read"} <= lookups
     assert "graph_commit" not in lookups              # three_state, but a WRITE
+    assert "clock_read" not in lookups               # read-only, with no status
     assert "reply_send" not in lookups
     # And the set really is derived from the table, not a copy of it: every
     # member declares both fields.

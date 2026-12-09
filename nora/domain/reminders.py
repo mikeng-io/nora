@@ -15,7 +15,7 @@ convention, because the two implementations cannot agree by accident:
   and "09:00" from the other.
 - A NAIVE datetime has no instant at all. asyncpg would resolve it in the CLIENT
   HOST's zone — a deployment fact, not a domain one — and the fake would keep it
-  naive and then raise `TypeError` comparing it to an aware `clock_read`. Neither is an
+  naive and then raise `TypeError` comparing it to an aware `now`. Neither is an
   answer, so `ensure_utc` REFUSES it: `NaiveDatetimeError`, loudly, at the port.
 
 `ensure_utc`/`normalise_reminder` below are the single implementation of that
@@ -585,7 +585,7 @@ def occurrence_at(*, anchor: datetime, rule: RecurrenceRule, index: int) -> date
 
 
 def _floor_index(*, anchor: datetime, rule: RecurrenceRule, now: datetime) -> int:
-    """A LOWER BOUND on the index of the last occurrence at or before `clock_read`.
+    """A LOWER BOUND on the index of the last occurrence at or before `now`.
 
     Exists so catch-up after a long outage is arithmetic rather than a loop: a
     daily series that has been down for a year is one subtraction here plus at
@@ -596,7 +596,7 @@ def _floor_index(*, anchor: datetime, rule: RecurrenceRule, now: datetime) -> in
     """
     # Duration rules floor by division, which is exact rather than approximate
     # — the step never varies, so there is nothing for the caller's walk to
-    # correct. `max(0, ...)` because `clock_read` before the anchor is a real state
+    # correct. `max(0, ...)` because `now` before the anchor is a real state
     # (a series created with lead time) and a negative index is not.
     period = rule.period_seconds
     if period is not None:
@@ -625,7 +625,7 @@ def plan_successor(reminder: Reminder, *, now: datetime) -> Reminder | None:
     ends here (and always None for a one-shot).
 
     THE CATCH-UP RULE: the successor is the first occurrence STRICTLY AFTER
-    `clock_read`, not the one after this row's `due_at`. A process that was down for
+    `now`, not the one after this row's `due_at`. A process that was down for
     three days therefore fires the one overdue row once and then resumes on the
     next future occurrence — the three it slept through are consumed, never
     replayed. A burst of missed reminders arriving at once is worse than the
@@ -753,7 +753,7 @@ class ReminderStore(Protocol):
         batch boundary makes the BATCH's membership unspecified, not just its
         order.
 
-        `clock_read` must be timezone-aware. `limit` is the tick's batch size and must
+        `now` must be timezone-aware. `limit` is the tick's batch size and must
         be >= 1; below that raises `ValueError` rather than each store guessing
         (see `check_limit`).
         """
@@ -834,7 +834,7 @@ class ReminderStore(Protocol):
         mints one, and the series stops exactly where the decision to stop it
         was made.
 
-        `clock_read` is the claim instant, and it is a PARAMETER for the reason it is
+        `now` is the claim instant, and it is a PARAMETER for the reason it is
         one on `due()` and `sweep_firing()`: the catch-up rule
         (`plan_successor`) is a comparison against it, and a store reading its
         own wall clock would put that rule beyond a test's reach and let the
@@ -887,7 +887,7 @@ class ReminderStore(Protocol):
         """Boot recovery. FIRING rows resolve to FAILED and are never re-fired
         (at-most-once). Returns how many.
 
-        `clock_read` is STAMPED ONTO `fired_at`, for the same reason `mark` stamps it
+        `now` is STAMPED ONTO `fired_at`, for the same reason `mark` stamps it
         on every other terminal write: `fired_at` records when the reminder was
         HANDLED, not when it spoke. A swept row is exactly the one an operator
         asks that of — "when did the crash eat this?" — and it is the one row

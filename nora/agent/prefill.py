@@ -60,7 +60,7 @@ def _now_line(now: datetime | None) -> str:
     it does not need one, and a model that does not know the time also does
     not know that it doesn't. It is short and cannot fail.
 
-    `clock_read` is injected rather than read from the clock here so a test can pin
+    `now` is injected rather than read from the clock here so a test can pin
     it.
 
     It names the zone and the place the zone is named for, because «HKT» alone

@@ -365,7 +365,7 @@ async def test_the_whole_reads_budget_ends_every_look_still_running(world):
 
 
 async def test_the_ages_she_reads_are_measured_after_the_reading(world):
-    """A read can take minutes: `clock_read` in her context is the clock AFTER it,
+    """A read can take minutes: `now` in her context is the clock AFTER it,
     not when the card was picked up."""
     ticks = iter([NOW, NOW + timedelta(minutes=3)])
     world.items(_image(0))

@@ -1,7 +1,7 @@
 """`DocumentsView`: what the `<documents>` block renders.
 
 A plain value the reader builds and the renderer only formats, the shape
-`nora.domain.computer_context` gives `<computer>`. It carries `clock_read` so every age is
+`nora.domain.computer_context` gives `<computer>`. It carries `now` so every age is
 computed against the moment the turn read, never the moment the prompt was rendered.
 """
 

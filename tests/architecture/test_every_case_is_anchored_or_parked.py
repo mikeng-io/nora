@@ -5,7 +5,7 @@ There is no third
 assembly. This pins that at the corpus surface, where it decays first:
 
 - the loader refuses every key that would smuggle an assembly in (`knows`,
-  `config`, `policy`, `room`, `clock_read`, a `transcript_limit` or a stated
+  `config`, `policy`, `room`, `now`, a `transcript_limit` or a stated
   `culture_key`/`unit` inside `snapshot:`) — so a case cannot say what she
   knows except by naming where and when;
 - every case in every corpus is anchored, parked with a reason, or counted as

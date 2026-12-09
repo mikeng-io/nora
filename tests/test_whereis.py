@@ -977,7 +977,7 @@ class _RecordingRoute:
                 "mode": "TRANSIT", "duration_seconds": 60, "legs": []}
 
 
-def _route_tool(persons, store, *, members):
+def _route_search_tool(persons, store, *, members):
     rec = _RecordingRoute()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
@@ -992,7 +992,7 @@ def _route_tool(persons, store, *, members):
 
 async def test_a_subset_room_hands_the_route_client_the_saved_place_map(persons, store):
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool, rec = _route_tool(persons, store, members=(MILES, GRANT, NORA))
+    tool, rec = _route_search_tool(persons, store, members=(MILES, GRANT, NORA))
     out = await tool._tool_func(origin="home", destination="Yoho Mall")
     assert out["status"] == "ok"
     assert rec.local_places is not None
@@ -1006,7 +1006,7 @@ async def test_a_non_subset_room_hands_the_route_client_no_map(persons, store):
     passes None, so «Home» falls through to Google's public lookup — the guarded
     name is never resolved locally."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool, rec = _route_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
+    tool, rec = _route_search_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
     out = await tool._tool_func(origin="home", destination="Yoho Mall")
     assert out["status"] == "ok"
     assert rec.local_places is None

@@ -265,7 +265,7 @@ def test_a_long_outage_skips_the_missed_occurrences_instead_of_bursting():
     skipped occurrences are CONSUMED — index 11, not index 1 — so an outage
     cannot lengthen the series past the two weeks it was asked for.
 
-    `clock_read` is an hour PAST the tenth occurrence, so ten have gone by and the
+    `now` is an hour PAST the tenth occurrence, so ten have gone by and the
     first one still in the future is the eleventh.
     """
     rule = _rule(Recurrence.DAILY, count=30)
