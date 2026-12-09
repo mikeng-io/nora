@@ -219,9 +219,9 @@ async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
     assert line.strength["location_subjects"] == ["p-kit"]
     assert not await profile_lines_for((replace(line, strength={}),), shared, Room())
     scope = MemoryScope(units=("u1",), rooms=("signal:room-a",),
-        listed_here=frozenset({"p-lee", "p-kit"}), people_here=frozenset({"p-lee"}),
-        exclude_strict=False, presence_persons=frozenset({"p-kit"}), social_off=frozenset(),
-        profile_render=True)
+        listed_here=frozenset({"p-lee"}), people_here=frozenset({"p-lee"}),
+        exclude_strict=False, presence_persons=frozenset({"p-lee", "p-kit"}),
+        social_off=frozenset(), profile_render=True)
     assert "p-kit" in scope.presence_persons
     assert not in_scope(IndexedNode("stay", "visit", persons=("p-kit",)), scope)
     node = IndexedNode("profile_line", "collective", unit="u1", location=True,
