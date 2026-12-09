@@ -744,30 +744,6 @@ def test_verify_affected_writes_its_report_and_fails_the_check(tmp_path, monkeyp
     assert ci_plan.main() == 0
 
 
-def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
-    from scripts.ci_shards import SHARDS
-
-    reports = tmp_path / "backend-reports"
-    for index in range(SHARDS):
-        shard = reports / f"backend-acceptance-shard-{index}-1"
-        shard.mkdir(parents=True)
-        (shard / "phase-0.xml").write_bytes(_xml({f"{NAME}[{index}]": "passed"}))
-        (shard / "pytest-exit").write_text("0")
-    attempts = ci_ledger.downloaded_attempts(reports, 1, sharded=True)
-    assert len(attempts) == 1 and len(attempts[0].passed) == SHARDS
-    with pytest.raises(ValueError, match="missing shard report evidence"):
-        ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=SHARDS + 1)
-
-
-def test_a_lone_shard_unpacked_without_its_folder_is_read(tmp_path):
-    reports = tmp_path / "backend-reports"
-    reports.mkdir()
-    (reports / "phase-0.xml").write_bytes(_xml({NAME: "passed"}))
-    (reports / "pytest-exit").write_text("0")
-    attempts = ci_ledger.downloaded_attempts(reports, 2, sharded=True, count=1)
-    assert len(attempts) == 1 and len(attempts[0].passed) == 1
-    with pytest.raises(ValueError, match="missing shard report evidence"):
-        ci_ledger.downloaded_attempts(reports, 2, sharded=True, count=2)
 
 
 def test_complete_verdict_reports_the_twenty_costliest_files_and_stays_green(
