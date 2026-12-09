@@ -10,7 +10,7 @@ from typing import Literal, Protocol
 
 from nora.domain.lineage import LiveRoom
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
-from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
 
 RetrievalStatus = Literal["ok", "partial", "nothing_found", "unavailable"]
 RetrievalLimit = Literal["rows", "depth", "fan_out", "time_window"]
@@ -35,6 +35,7 @@ SEARCH_KINDS: Mapping[SearchKind, tuple[str, ...]] = {
     "outing": ("rollup_outing",),
     "tie": ("rollup_tie",),
 }
+DEFAULT_EXACT_SEARCH_SOURCES = frozenset(SEARCHABLE_SOURCES) | {"messages"}
 
 
 @dataclass(frozen=True, slots=True)

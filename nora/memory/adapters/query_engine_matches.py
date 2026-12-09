@@ -17,6 +17,7 @@ from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import (
+    DEFAULT_EXACT_SEARCH_SOURCES,
     SEARCH_KINDS,
     Candidates,
     RetrievalAnchors,
@@ -120,7 +121,7 @@ async def exact_matches(
         raise RetrievalUnavailableError("history_search_index_unavailable")
     s = GRAPH_SEARCH.c
     messages_only = request.kind == "message" or bool(request.sender_ids)
-    kinds = SEARCH_KINDS[request.kind] if request.kind is not None else ()
+    kinds = SEARCH_KINDS[request.kind] if request.kind is not None else DEFAULT_EXACT_SEARCH_SOURCES
     rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
     indexed_kinds = set(kinds).intersection(SEARCHABLE_SOURCES).difference(rollups)
     unmeasured = bool(request.exact_terms and set(kinds).difference(rollups, indexed_kinds))
@@ -128,9 +129,9 @@ async def exact_matches(
         raise RetrievalUnavailableError("exact_term_scope_unavailable")
     indexed = _indexed(read, request)
     if request.exact_terms:
-        indexed = indexed.where(_literal(s.text, request.exact_terms))
-        if kinds:
-            indexed = indexed.where(s.table_name.in_(sorted(indexed_kinds)))
+        indexed = indexed.where(
+            _literal(s.text, request.exact_terms), s.table_name.in_(sorted(indexed_kinds)),
+        )
     if request.kind in ("message", None) or (request.kind == "item" and request.exact_terms):
         messages = _messages(read, request)
         statement = messages if messages_only else indexed.union_all(messages)

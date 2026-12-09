@@ -146,7 +146,9 @@ class GraphReadTools:
                 cause = "statement_failed"
             return {"status": "unavailable", "note": f"Graph read unavailable: {cause}."}
 
-        return _read_payload(result, rows, start, end, search, subject_note, shown is not None)
+        return _read_payload(
+            result, rows, start, end, search, subject_note, shown is not None, kind=anchors.kind,
+        )
 
     async def _pointer(
         self, reading: ReadingRoom, concerns: frozenset[str], time: GraphReadTime, identity: str,
@@ -162,7 +164,7 @@ class GraphReadTools:
 
 def _read_payload(
     result: RetrievalResult, rows: str, start: datetime, end: datetime,
-    search: bool, subject_note: str, already_in_pass: bool,
+    search: bool, subject_note: str, already_in_pass: bool, *, kind: SearchKind | None,
 ) -> dict:
     window = f"{_day(start)} to {_day(end)}"
     if result.coverage is not None:
@@ -172,6 +174,12 @@ def _read_payload(
             else str(result.match_count)
         )
         note = f"{label} exact-term coverage for {window}. {count} matching rows."
+        if kind is None:
+            note += (
+                " This covers messages and indexed exchanges, claims, entities, pages, "
+                "social posts, her own outputs, and intentions."
+                " Places, stays, and other rollups require an explicit kind."
+            )
         if result.coverage == "partial":
             note += " The result reached a bound."
     elif search and result.status == "partial":
@@ -232,7 +240,7 @@ def _make_graph_search(deps):
         conversation, or computed episodes beyond the current context.
 
         Returns ok, partial, nothing_found or unavailable, with a note.
-        Give exact terms to measure literal coverage.
+        Exact terms cover messages and indexed sources by default. Rollups require a kind.
 
         Args:
             query: Topic or phrase to find.

@@ -410,7 +410,7 @@ async def test_graph_search_counts_a_term_present_only_in_a_rollup(
     assert _CONTROL_ROLLUP in result["rows"] and _FORGOTTEN_ROLLUP not in result["rows"]
 
 
-async def test_exact_aggregate_search_reports_unmeasured_families(engine, tmp_path):
+async def test_exact_search_names_default_scope_and_reports_unmeasured_aggregates(engine, tmp_path):
     await _store_rollup_pair(engine, "outing")
     term = "Generated label exclusive to a saved place"
     graph_id = "generated-saved-place"
@@ -423,11 +423,20 @@ async def test_exact_aggregate_search_reports_unmeasured_families(engine, tmp_pa
             **{**ROWS["presence_places"](0), "unit": UNIT.unit, "name": term},
             graph_id=graph_id, occurred_at=at, asserted_at=at, valid_from=at,
         ))
-    result = await _tool(engine, tmp_path)._tool_func(
-        kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term],
+    search = _tool(engine, tmp_path)._tool_func
+    default = await search(since=DAY0, until=DAY0, exact_terms=[term])
+    assert default["status"] == "nothing_found" and default["match_count"] == 0, default
+    assert default["coverage"] == "complete"
+    assert (
+        "This covers messages and indexed exchanges, claims, entities, pages, "
+        "social posts, her own outputs, and intentions." in default["note"]
     )
-    assert result["status"] == "partial" and result["match_count_at_least"] == 0, result
-    assert "match_count" not in result
+    assert "Places, stays, and other rollups require an explicit kind." in default["note"]
+    assert "all graph rows" not in default["note"].lower()
+
+    aggregate = await search(kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term])
+    assert aggregate["status"] == "partial" and aggregate["match_count_at_least"] == 0, aggregate
+    assert "match_count" not in aggregate
 
 
 async def test_no_current_build_is_unavailable_not_nothing_found(engine, tmp_path):
