@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import aiohttp
 import pytest
+import sqlalchemy as sa
 from aiohttp import web
 
+from evals.case import World
+from nora.domain.actions import ActionOwner
+from nora.domain.models import ConversationTarget
+from nora.infra.sql import create_sql_engine
+from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
+from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.instagram.self_id import derive_identity, read_username
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
@@ -81,6 +91,90 @@ async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_
             statuses.append(status)
     assert statuses == [404]
     assert [row["cause"] for row in env.denied] == ["external_response_not_recorded"]
+
+
+async def test_whatsapp_roster_is_unavailable_and_other_reads_are_undeclared(clean_pg_url):
+    platform = "whatsapp"
+    service = f"platforms.{platform}.base_url"
+    stubs = BridgeStubs({platform: "up"}, {})
+    env = IsolatedServices(database_url=clean_pg_url,
+                           applications={service: _app(stubs, platform)}, promote_denials=True)
+    stubs.environment = env
+    with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
+        async with env, aiohttp.ClientSession() as session:
+            url = env.urls[service]
+            params = {"conversation_id": "100000001@g.us"}
+            async with session.post(
+                url + "/v1/reads", json={"op": "roster", "params": params},
+            ) as r:
+                assert r.status == 200
+                assert await r.json() == {"available": False, "members": []}
+            async with session.post(
+                url + "/v1/reads", json={"op": "unknown", "params": params},
+            ) as r:
+                assert r.status == 400
+            assert await _get(url, "/v1/unknown") == (404, None)
+    assert [(row["operation"], row["method"]) for row in env.denied] == [
+        ("unrecorded_response", "POST"), ("unrecorded_response", "GET"),
+    ]
+
+
+@pytest.mark.parametrize(("platform", "room", "transport", "op", "state"), [
+    pytest.param("whatsapp", "100000001@g.us", "reconnecting", "send", "rejected", id="reconnect"),
+    pytest.param("whatsapp", "100000001@g.us", "up", "react", "uncertain", id="whatsapp-react"),
+    pytest.param("instagram", "12345", "up", "react", "uncertain", id="instagram-react"),
+])
+async def test_bridge_action_ledger_honors_case_transport_and_outcome(
+    clean_pg_url, platform, room, transport, op, state,
+):
+    # Probe the action after admission: a room_send preflight would stop at degraded health.
+    world = World({}, {}, {platform: transport}, {platform: "generated-self"},
+                  actions={platform: {op: "uncertain"}})
+    stubs = BridgeStubs(world.transports, world.handles)
+    service = f"platforms.{platform}.base_url"
+    env = IsolatedServices(database_url=clean_pg_url,
+                           applications={service: _app(stubs, platform)}, promote_denials=True)
+    stubs.environment = env
+    engine = create_sql_engine(clean_pg_url)
+    store = SqlBridgeStore(engine)
+    runtime = SimpleNamespace(store=store, readers=[
+        SimpleNamespace(_platform=platform, _account_key="default"),
+    ])
+    stubs.wire_actions(runtime, lambda: 1, world.actions)
+    try:
+        async with engine.begin() as conn:
+            pending_id = await conn.scalar(MESSAGES.insert().values(
+                platform=platform, conversation_id=room, conversation_type="group",
+                sender_id="generated-self", ts=1, body="Generated outbound text.", is_nora=1,
+                delivery_status="pending",
+            ).returning(MESSAGES.c.id))
+        async with env:
+            url = env.urls[service]
+            client = BridgeAdapter(platform, BridgeEndpoint(url, "test"),
+                                   owner=ActionOwner("live_invocation", str(pending_id)))
+            target = ConversationTarget(platform, room, "group")
+            try:
+                if op == "send":
+                    result = await client.send(target=target, text="Generated outbound text.")
+                else:
+                    result = await client.react(target=target, emoji="👍", to_author="generated",
+                                                to_timestamp=1, to_message_id="generated-id")
+            finally:
+                await client.close()
+            assert not result.ok
+
+            async with engine.connect() as conn:
+                (row,) = (await conn.execute(sa.select(BRIDGE_ACTION).where(
+                    BRIDGE_ACTION.c.message_id == pending_id,
+                ))).mappings().all()
+            assert (row["platform"], row["state"], row["op"]) == (platform, state, op)
+            assert row["completed_at"] is not None
+            if transport == "reconnecting":
+                assert row["error"]["kind"] == "transport"
+            status, body = await _get(url, f"/v1/actions/{row['action_id']}")
+            assert status == 200 and body["state"] == state
+    finally:
+        await engine.dispose()
 
 
 async def test_a_malformed_action_is_an_undeclared_call_and_a_missing_ledger_is_unwired(

@@ -1,12 +1,8 @@
-"""Isolated platform bridges, built from a case world's transports and handles.
-
-Each stub stands at the HTTP boundary the production clients already use:
-identity at `/v1/self`, liveness at `/v1/health`, Instagram's direct-mode
-`GET /health`, Signal's effects at `/v1/actions` through the production
-action ledger, and the Discord bridge's `channels` read from the deployment's
-private channel snapshot (`NORA_EVAL_DISCORD_CHANNELS`). Any other request a
-stub does not serve is an undeclared world call, which the environment records
-and fails the trial on.
+"""Case bridges serve `/v1/self`, `/v1/health` and ledger-backed `/v1/actions`.
+Signal serves its case roster via `/v1/reads` or `listGroups`. Discord serves
+cache reads and the private channel snapshot. WhatsApp serves `/v1/reads` rosters.
+Instagram serves `/threads/{id}/members` and direct-mode `/health` identity.
+Undeclared requests fail the trial.
 """
 
 from __future__ import annotations
@@ -34,7 +30,8 @@ from nora.subject.eval_evidence import EvidenceError
 #: A transport state -> the `/v1/health` body (`ok`, `degraded`) the client reads.
 _HEALTH = {"up": (True, False), "reconnecting": (False, False), "needs_a_person": (False, True)}
 _PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram"})
-SIGNAL_OPS = frozenset({"send", "react"})
+ACTION_OPS = frozenset({"send", "react"})
+ACTION_OUTCOME_PLATFORMS = frozenset({"signal", "whatsapp", "instagram"})
 DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"
 GuildChannels = Mapping[str, Mapping[str, str]]
 
@@ -58,7 +55,7 @@ def discord_channels() -> GuildChannels | None:
 
 
 class BridgeStubs:
-    """Serve one case's declared bridge state; Signal's actions land in the owned ledger."""
+    """Serve one case's declared bridge state and settle actions in its ledger."""
 
     def __init__(self, transports: Mapping[str, str], handles: Mapping[str, str],
                  channels: GuildChannels | None = None) -> None:
@@ -83,11 +80,11 @@ class BridgeStubs:
     ) -> None:
         """Bind case-owned bridge sends and reactions to the production action ledger."""
         for reader in runtime.readers:
-            if reader._platform in {"signal", "discord"}:
+            if reader._platform in _PLATFORMS:
                 self._actions[reader._platform] = DurableActionService(
                     store=runtime.store, platform=reader._platform, account_key=reader._account_key,
                     execute=partial(self._execute, reader._platform, clock_ms, outcomes),
-                    receipt_intents=frozenset, ops=SIGNAL_OPS,
+                    receipt_intents=frozenset, ops=ACTION_OPS,
                 )
 
     async def _execute(
@@ -118,7 +115,7 @@ class BridgeStubs:
         return [dict(zip(("number", "uuid", "username"), sorted(ids), strict=False))
                 for ids in members]
 
-    async def _bridge_roster(self, request: web.Request) -> web.Response:
+    async def _bridge_roster(self, platform: str, request: web.Request) -> web.Response:
         try:
             body = await request.json()
         except ValueError:
@@ -128,8 +125,22 @@ class BridgeStubs:
         params = body.get("params")
         if not isinstance(params, dict) or not isinstance(params.get("conversation_id"), str):
             return self._undeclared(request)
-        members = await self._signal_members(params["conversation_id"])
-        return web.json_response({"available": members is not None, "members": members or []})
+        room = params["conversation_id"]
+        if platform == "whatsapp":
+            roster = await self._read_roster(platform, room)
+            members = [sorted(ids) for ids in roster] if roster is not None else None
+            return web.json_response({"available": members is not None, "members": members or []})
+        signal_members = await self._signal_members(room)
+        return web.json_response({
+            "available": signal_members is not None, "members": signal_members or [],
+        })
+
+    @staticmethod
+    async def _instagram_roster(_request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"code": "unavailable", "message": "No recorded Instagram roster"}},
+            status=503,
+        )
 
     async def _signal_directory(self, request: web.Request) -> web.Response:
         try:
@@ -189,6 +200,10 @@ class BridgeStubs:
             body = None
         if not isinstance(body, dict):
             return self._undeclared(request)
+        if platform in {"whatsapp", "instagram"}:
+            op = body.get("op")
+            if not isinstance(op, str) or op not in ACTION_OPS:
+                return self._undeclared(request)
         actions = self._actions.get(platform)
         if actions is None:
             raise EvidenceError("bridge stub has no action ledger")
@@ -215,6 +230,11 @@ class BridgeStubs:
         handle = self.handles.get(platform, fallback_handle)
         if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
             return
+        if not recorded:
+            if platform == "whatsapp":
+                app.router.add_post("/v1/reads", partial(self._bridge_roster, platform))
+            if platform == "instagram":
+                app.router.add_get("/threads/{room}/members", self._instagram_roster)
         if platform == "instagram" and direct:
             if handle is not None:
                 app.router.add_get("/health", self._instagram_health(state, handle))
@@ -232,14 +252,14 @@ class BridgeStubs:
             app.router.add_get("/v1/self", identity)
         if platform == "discord" and not recorded:
             app.router.add_post("/v1/reads", self._discord_reads)
-        if platform == "signal" or (platform == "discord" and not direct):
+        if platform == "signal" or not direct:
             app.router.add_post("/v1/actions", partial(self._action, platform))
             app.router.add_get("/v1/actions/{action_id}", partial(self._action_status, platform))
         if platform == "signal" and "signal" in self._rosters:
             if direct:
                 app.router.add_post("/api/v1/rpc", self._signal_directory)
             else:
-                app.router.add_post("/v1/reads", self._bridge_roster)
+                app.router.add_post("/v1/reads", partial(self._bridge_roster, platform))
 
     @staticmethod
     def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:
