@@ -13,6 +13,7 @@ from nora.agent.toolkit.media import (
     _stored_reading,
 )
 from nora.agent.toolkit.results import HELD, _send_status
+from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.media import (
     HANDLE_CHARS,
     MediaObject,
@@ -196,7 +197,7 @@ def _make__media_search_room(deps):
             "who sent one."
             if shown
             else "No stored photo description matched. If you need a photo someone posted, "
-            "read this chat's image messages with load_transcript."
+            "read this chat's image messages with transcript_read."
         )
         if unread:
             note += (
@@ -265,18 +266,30 @@ def _make_media_send(deps):
     media_store = deps.media_store
     _in_library = deps._in_library
 
-    async def media_send(handle: str) -> dict:
-        """Send a previously stored media object (from `media_search`) to this
-        chat. Call this when the room wants the media itself, not just its
-        description.
+    gif_candidates = deps.gif_candidates
+    giphy_source = deps.giphy_source
+    gif_query = deps.gif_query
 
-        Returns `status`: ok, held_for_review, nothing_found, ambiguous or
-        unavailable, with a `note` on how to report it.
+    async def media_send(handle: str, caption: str = "", more: bool = False) -> dict:
+        """Send stored media or a GIF to this chat. Call this when the room
+        wants the media itself or a GIF would make the right reply.
+
+        Use a handle from media_search (library scope) or a candidate id from
+        gif_search this turn. A photo somebody sent cannot be sent.
+        The turn ends after delivery unless you pass more=true.
+
+        Returns status: ok, held_for_review, nothing_found, ambiguous or unavailable.
 
         Args:
-            handle: the handle of your own stored media from `media_search`
-                (library scope). A photo somebody sent cannot be sent.
+            handle: A stored media handle or a GIF candidate id from this turn.
+            caption: Optional text to send with the media.
+            more: True when more work is needed in this turn.
         """
+        if giphy_source is not None and handle in gif_candidates:
+            return await _deliver_gif(
+                giphy_source, gif_candidates[handle], gif_query[0], caption, deliverer,
+            )
+        caption = _strip_media_markers(caption)
         if media_store is None or blob_store is None:
             return {
                 "status": "unavailable",
@@ -335,7 +348,7 @@ def _make_media_send(deps):
         modality = top if top in ("image", "video", "audio") else "file"
         held_before = deliverer.held_count
         sent = await deliverer.deliver(
-            "",
+            caption,
             source="tool",
             attachments=(
                 OutboundAttachment(
@@ -344,7 +357,7 @@ def _make_media_send(deps):
                     filename=filename,
                 ),
             ),
-            record_text=f"[{modality} {meta.handle}] (resent)",
+            record_text=f"{caption.strip()} [{modality} {meta.handle}] (resent)".strip(),
             record_metadata={"media": {"type": modality, "sha256": meta.sha256, "resent": True}},
         )
         status = _send_status(deliverer, sent=sent, held_before=held_before)
@@ -362,3 +375,40 @@ def _make_media_send(deps):
         return {"status": "ok", "handle": meta.handle}
 
     return media_send
+
+
+async def _deliver_gif(giphy_source, candidate, query: str, caption: str, deliverer) -> dict:
+    attachment = await giphy_source.fetch(candidate=candidate)
+    if attachment is None:
+        raise RuntimeError("GIF unavailable; reply in words instead.")
+    # A caption is visible reply text exactly as `reply_send`'s is, so it
+    # gets the same hard strip: a media marker the model quoted
+    # (`[image a3f2c1]`, `[cover image …]`) never reaches the room.
+    caption = _strip_media_markers(caption)
+    record_text = f"{caption.strip()} [GIF: {query or candidate.title}]".strip()
+    held_before = deliverer.held_count
+    sent = await deliverer.deliver(
+        caption,
+        source="tool",
+        attachments=(attachment,),
+        record_text=record_text,
+        record_metadata={
+            "media": {"provider": candidate.provider, "id": candidate.id, "type": "gif"}
+        },
+    )
+    # A HOLD must not raise. The raise below tells the model the GIF failed and to
+    # "reply in words instead" — but a hold holds the words too, so the fallback
+    # would be a second held send and another model call: a loop.
+    status = _send_status(deliverer, sent=sent, held_before=held_before)
+    if status == "unavailable":
+        return {"status": "unavailable", "note": "This pass cannot deliver a reply."}
+    if status == HELD:
+        return {
+            "status": "held_for_review",
+            "note": "The GIF is chosen and my part is DONE. A review mode "
+            "or this room's cooldown held the send. Do not reply "
+            "in words instead; that would be held too.",
+        }
+    if not sent:
+        raise RuntimeError("GIF delivery failed; reply in words instead.")
+    return {"status": "ok"}

@@ -1,5 +1,5 @@
 """`FakeMemoryIndex`: the memory index's read in memory, for the walk's unit
-tests (`nora.agent.memory_search`). It answers through
+tests (`nora.agent.graph_search`). It answers through
 `nora.domain.memory_index.in_scope` and `narrowed`, the Python statement of the filter
 `SqlMemoryIndex` writes in SQL, and `tests/contract/test_memory_index_contract.py`
 runs both against the same graph, so the fake cannot drift from the store.

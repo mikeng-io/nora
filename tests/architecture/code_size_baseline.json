@@ -120,7 +120,7 @@
   "file_lines": 921
  },
  "nora/agent/guards.py": {
-  "comment_blocks": 38,
+  "comment_blocks": 36,
   "file_lines": 1452,
   "functions": {
    "Deliverer.deliver": 275,
@@ -180,7 +180,7 @@
  },
  "nora/agent/registry.py": {
   "comment_blocks": 24,
-  "file_lines": 1168,
+  "file_lines": 1156,
   "functions": {
    "ToolRegistry.__init__": 342
   },
@@ -667,7 +667,7 @@
  },
  "nora/engagement/pipeline.py": {
   "comment_blocks": 40,
-  "file_lines": 1241,
+  "file_lines": 1240,
   "functions": {
    "EngagementPipeline._run_turn": 650
   },
@@ -920,6 +920,10 @@
    "project_source": 235
   }
  },
+ "nora/infra/sql/graph_read.py": {
+  "comment_blocks": 3,
+  "internal_docstrings": 5
+ },
  "nora/infra/sql/history.py": {
   "comment_blocks": 5
  },
@@ -945,10 +949,6 @@
   "comment_blocks": 7,
   "file_lines": 2698,
   "internal_docstrings": 40
- },
- "nora/infra/sql/memory_read.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 5
  },
  "nora/infra/sql/migrations/env.py": {
   "comment_blocks": 2,
@@ -1839,7 +1839,7 @@
   "comment_blocks": 3
  },
  "tests/architecture/test_tool_names.py": {
-  "comment_blocks": 9
+  "comment_blocks": 8
  },
  "tests/architecture/test_tools_and_sender_share_one_link_carrier.py": {
   "comment_blocks": 1
@@ -2077,7 +2077,7 @@
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
-   "test_current_reads_measure_real_requests_and_recheck_remote_lifecycle": 129
+   "test_current_reads_measure_real_requests_and_recheck_remote_lifecycle": 131
   }
  },
  "tests/integration/test_managed_identity_journey.py": {
@@ -2288,6 +2288,11 @@
   "comment_blocks": 1,
   "internal_docstrings": 1
  },
+ "tests/test_location_query.py": {
+  "comment_blocks": 2,
+  "file_lines": 932,
+  "internal_docstrings": 2
+ },
  "tests/test_logging.py": {
   "comment_blocks": 1
  },
@@ -2328,8 +2333,8 @@
   "internal_docstrings": 1
  },
  "tests/test_prefill.py": {
-  "comment_blocks": 4,
-  "file_lines": 1018,
+  "comment_blocks": 3,
+  "file_lines": 1002,
   "internal_docstrings": 2
  },
  "tests/test_relay.py": {
@@ -2396,8 +2401,8 @@
   "comment_blocks": 1
  },
  "tests/test_tool_surface_policy.py": {
-  "comment_blocks": 17,
-  "file_lines": 1367,
+  "comment_blocks": 16,
+  "file_lines": 1343,
   "functions": {
    "_classify_value": 143
   },
@@ -2405,10 +2410,13 @@
  },
  "tests/test_tools.py": {
   "comment_blocks": 10,
-  "file_lines": 1790,
+  "file_lines": 1818,
   "internal_docstrings": 1
  },
  "tests/test_tracing.py": {
+  "comment_blocks": 2
+ },
+ "tests/test_transcript_search.py": {
   "comment_blocks": 2
  },
  "tests/test_transit.py": {
@@ -2431,20 +2439,15 @@
  "tests/test_whatsapp_send.py": {
   "comment_blocks": 2
  },
- "tests/test_where_been.py": {
-  "comment_blocks": 2,
-  "file_lines": 930,
-  "internal_docstrings": 2
- },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
   "file_lines": 1254
  },
- "tests/test_who_said.py": {
-  "comment_blocks": 2
- },
  "tests/unit/nora_computer_harness.py": {
   "comment_blocks": 2
+ },
+ "tests/unit/test_activity_read.py": {
+  "internal_docstrings": 2
  },
  "tests/unit/test_adoption.py": {
   "internal_docstrings": 1
@@ -2567,12 +2570,12 @@
   "file_lines": 2376,
   "internal_docstrings": 5
  },
- "tests/unit/test_generate_image_description.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
  "tests/unit/test_headers_goldens.py": {
   "file_lines": 821,
+  "internal_docstrings": 1
+ },
+ "tests/unit/test_image_create_description.py": {
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "tests/unit/test_ingest_pipeline.py": {
@@ -2686,9 +2689,6 @@
  },
  "tests/unit/test_offline_pipeline_assembler.py": {
   "internal_docstrings": 1
- },
- "tests/unit/test_online_now.py": {
-  "internal_docstrings": 2
  },
  "tests/unit/test_outbound_composer.py": {
   "comment_blocks": 1,
@@ -2808,10 +2808,10 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_tool_registry.py": {
-  "comment_blocks": 14,
-  "file_lines": 1025,
+  "comment_blocks": 16,
+  "file_lines": 1048,
   "functions": {
-   "test_budgets_match_todays_table": 175
+   "test_budgets_match_todays_table": 170
   },
   "internal_docstrings": 1
  },

@@ -1,4 +1,4 @@
-"""`ParkingClient` — real-time HK car-park vacancy behind the `parking_status`
+"""`ParkingClient` — real-time HK car-park vacancy behind the `parking_read`
 tool, from the Transport Department's open-data feed (data.gov.hk, hk-td-tis_5).
 
 The feed is a small index plus one tiny JSON per car park:
@@ -66,9 +66,9 @@ class ParkingClient:
     async def vacancy(self, *, name: str, strict: bool = False) -> dict[str, Any] | None:
         """Vacancy for one named venue, or None (unavailable / not found).
 
-        `strict=True` (find_parking's cross-ref) requires an EXACT index
+        `strict=True` (parking_search's cross-ref) requires an EXACT index
         match — a Google-named lot must never attach another car park's
-        vacancy through the substring fallback. `parking_status` (a user
+        vacancy through the substring fallback. `parking_read` (a user
         naming a spot) keeps the fallback, where a distinctive substring is
         the user experience.
 
@@ -136,7 +136,7 @@ class ParkingClient:
         }
         if opening_status:
             # `opening_status`, NOT `status`: the R-27 axis owns the `status`
-            # key, and `parking_status` spreads this dict under its own
+            # key, and `parking_read` spreads this dict under its own
             # `{"status": "ok", **data}` — a feed value written into `status`
             # would overwrite the contract's `ok` and fail the output-contract
             # validator. The opening status

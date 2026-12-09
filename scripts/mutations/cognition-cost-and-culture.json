@@ -46,7 +46,7 @@
     "file": "nora/agent/whereis.py",
     "old": "    if content_checks and view.unnamed > 0 and not location_trusted:\n        return \"unnamed\"\n",
     "new": "",
-    "target": "tests/test_where_been.py::test_where_been_refuses_an_unnamed_account"
+    "target": "tests/test_location_query.py::test_location_query_refuses_an_unnamed_account"
   },
   {
     "name": "1 ride-along: a floor's wake leaves the pending rollups behind",

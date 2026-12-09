@@ -23,9 +23,9 @@ from tests.unit.test_engagement_egress import PRIVATE, _authority, _show
 
 ROOT = Path(__file__).resolve().parents[2] / "nora"
 OUTSIDE = frozenset({
-    "computer_import", "file_fetch", "find_parking", "generate_image", "instagram_read",
-    "instagram_search", "linkedin_read", "linkedin_search", "media_fetch", "place_info",
-    "play_music", "reverse_geocode", "route", "search_gifs", "transit", "video_create",
+    "computer_import", "file_fetch", "parking_search", "image_create", "instagram_read",
+    "instagram_search", "linkedin_read", "linkedin_search", "media_fetch", "place_read",
+    "music_play", "route_search", "gif_search", "transit_read", "video_create",
     "web_fetch", "web_search", "x_read", "x_search",
 })
 OUTSIDE_SOURCES = frozenset({
@@ -40,15 +40,14 @@ LOCAL_SOURCES = frozenset({
 })
 # These exemptions end if a wired provider starts sending the model argument.
 LOCAL_ARGUMENTS = {
-    "parking_status": "parking_source",
-    "weather": "weather_source",
-    "send_gif": "giphy_source",  # Fetches an already issued candidate; Deliverer scans the caption.
-    "where_is": "geocoder",  # An unused collaborator; the person is resolved locally.
-    "music_status": "music",
-    "set_music_volume": "music",
-    "skip_music": "music",
-    "stop_music": "music",
-    "top_music": "music",
+    "parking_read": "parking_source",
+    "weather_read": "weather_source",
+    # Fetches an already issued candidate. Deliverer scans the caption.
+    "media_send": "giphy_source",
+    "location_read": "geocoder",  # An unused collaborator; the person is resolved locally.
+    "music_read": "music",
+    "music_update": "music",
+    "music_cancel": "music",
 }
 
 
@@ -94,25 +93,25 @@ PLACE = "Central Library"
 PERSON = PersonRef("test-person", "Juniper")
 
 # A bare name or a non-identifier handle can pass. Name screens follow the content-filter decision.
-# reverse_geocode has only float arguments. Its coordinate provenance is a separate boundary.
+# The coordinate form of place_read has a separate provenance boundary.
 PROBES = {
     "computer_import": ("link", FILE_URL, "files", {}),
     "file_fetch": ("link", FILE_URL, "files", {}),
-    "find_parking": ("place", PLACE, "locate", {}),
-    "generate_image": ("prompt", "A painting of a lighthouse", "generate", {}),
+    "parking_search": ("place", PLACE, "locate", {}),
+    "image_create": ("prompt", "A painting of a lighthouse", "generate", {}),
     "instagram_read": ("link", "https://www.instagram.com/example/", "social", {}),
     "instagram_search": ("query", "example", "social", {}),
     "linkedin_read": ("link", "https://www.linkedin.com/in/example/", "linkedin", {}),
     "linkedin_search": ("query", "example", "linkedin", {}),
     "media_fetch": ("question", "What colour is the boat?", "files", {"url": FILE_URL}),
-    "parking_status": ("name", "Harbour Car Park", "vacancy", {}),
-    "place_info": ("name", PLACE, "place", {}),
-    "play_music": ("query", "Ocean overture", "play", {}),
-    "route": ("origin", PLACE, "route", {"destination": "Town Hall"}),
-    "search_gifs": ("query", "a little wave", "gifs", {}),
-    "transit": ("near", PLACE, "arrivals", {"route": "1A"}),
+    "parking_read": ("name", "Harbour Car Park", "vacancy", {}),
+    "place_read": ("name", PLACE, "place", {}),
+    "music_play": ("query", "Ocean overture", "play", {}),
+    "route_search": ("origin", PLACE, "route", {"destination": "Town Hall"}),
+    "gif_search": ("query", "a little wave", "gifs", {}),
+    "transit_read": ("near", PLACE, "arrivals", {"route": "1A"}),
     "video_create": ("prompt", "A boat at sunrise", "video", {}),
-    "weather": ("place", "Kowloon", "weather", {}),
+    "weather_read": ("place", "Kowloon", "weather", {}),
     "web_fetch": ("url", "https://example.org/public", "fetch", {}),
     "web_search": ("query", "ferry timetables", "search", {}),
     "x_read": ("link", "https://x.com/example", "social", {}),
@@ -162,7 +161,7 @@ def _world(*, content_checks=True):
         content_checks=content_checks,
         unit_for=lambda *_: "unit", transit_source=SimpleNamespace(arrivals=calls["arrivals"]),
         route_source=SimpleNamespace(
-            route=calls["route"], place_info=calls["place"],
+            route=calls["route"], place_read=calls["place"],
             _resolver=SimpleNamespace(resolve=calls["locate"]),
         ),
         fetch_source=SimpleNamespace(fetch=calls["fetch"]),
@@ -184,7 +183,7 @@ def _world(*, content_checks=True):
 
 @pytest.mark.parametrize("name", sorted(PROBES))
 async def test_provider_tools_refuse_phone_before_the_client(name):
-    assert set(PROBES) == (OUTSIDE - {"reverse_geocode"}) | {"weather", "parking_status"}
+    assert set(PROBES) == OUTSIDE | {"weather_read", "parking_read"}
     tools, calls, files = _world()
     argument, public, backend, kwargs = PROBES[name]
 

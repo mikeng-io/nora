@@ -28,10 +28,10 @@
   "target": "tests/unit/test_engagement_pipeline.py::test_a_spoken_tag_is_handed_the_voice_tools_and_a_typed_one_is_not"
  },
  {
-  "name": "play_music drops its voice declaration",
+  "name": "music_play drops its voice declaration",
   "file": "nora/agent/catalog/entries/voice.py",
-  "old": "output_contract=\"three_state\",\n        level=2,\n        hot_on=frozenset({\"voice\"}),\n    ),\n    \"skip_music\"",
-  "new": "                             output_contract=\"three_state\", level=2),\n    \"skip_music\"",
+  "old": "output_contract=\"three_state\",\n        level=2,\n        hot_on=frozenset({\"voice\"}),\n    ),\n    \"music_cancel\"",
+  "new": "                             output_contract=\"three_state\", level=2),\n    \"music_cancel\"",
   "target": "tests/unit/test_tool_surface.py::test_the_voice_members_are_the_measured_ones"
  },
  {

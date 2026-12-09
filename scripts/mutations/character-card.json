@@ -92,7 +92,7 @@
   },
   {
     "name": "location profile search obeys the existing presence scope",
-    "file": "nora/infra/sql/memory_read.py",
+    "file": "nora/infra/sql/graph_read.py",
     "old": "_profile_location(PROFILE_LINE.c),",
     "new": "sa.false(),",
     "target": "tests/infra/test_memory_projection_profile.py::test_location_profile_search_uses_existing_presence_scope"
@@ -106,7 +106,7 @@
   },
   {
     "name": "collective SQL reads check the cited presence subjects",
-    "file": "nora/infra/sql/memory_read.py",
+    "file": "nora/infra/sql/graph_read.py",
     "old": "source_subjects.contained_by(\n                                 sa.func.to_jsonb(_array(scope.presence_persons)))",
     "new": "sa.true()",
     "target": "tests/infra/test_memory_projection_profile.py::test_collective_location_search_uses_the_cited_presence_subject"

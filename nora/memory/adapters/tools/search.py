@@ -170,10 +170,10 @@ _GRAPH_NOTES = {
 }
 
 
-def _make_memory_search(deps):
+def _make_graph_search(deps):
     graph, metrics, room, scope = deps.graph_retrieval, deps.metrics, deps.room, deps.pass_scope
 
-    async def memory_search(
+    async def graph_search(
         query: str, person: str | None = None, since: str | None = None,
         until: str | None = None, depth: int = 2,
     ) -> dict:
@@ -192,26 +192,26 @@ def _make_memory_search(deps):
         since_at = _memory_day(since, end=False) if since is not None else None
         until_at = _memory_day(until, end=True) if until is not None else None
         if (since is not None and since_at is None) or (until is not None and until_at is None):
-            _record_room(metrics, "memory_search", "unavailable", reason="bad_date")
+            _record_room(metrics, "graph_search", "unavailable", reason="bad_date")
             return {"status": "unavailable", "note": "Use ISO dates for since and until."}
         if graph is None or room is None:
-            _record_room(metrics, "memory_search", "unavailable", reason="unwired")
+            _record_room(metrics, "graph_search", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
             anchors=RetrievalAnchors(query=query), depth=depth,
             identity=person, since=since_at, until=until_at, content_checks=deps.content_checks,
         )
-        _record_room(metrics, "memory_search", result["status"])
+        _record_room(metrics, "graph_search", result["status"])
         return _with_note(result, _GRAPH_NOTES)
 
-    return memory_search
+    return graph_search
 
 
-def _make_memory_read(deps):
+def _make_graph_read(deps):
     graph, metrics, room, scope = deps.graph_retrieval, deps.metrics, deps.room, deps.pass_scope
 
-    async def memory_read(id: str, depth: int = 1) -> dict:
+    async def graph_read(id: str, depth: int = 1) -> dict:
         """Read a graph row and its neighbours. Call this when you have a graph
         ID and need to inspect it or its connections.
 
@@ -222,14 +222,14 @@ def _make_memory_read(deps):
             depth: Maximum hops from the requested row.
         """
         if graph is None or room is None:
-            _record_room(metrics, "memory_read", "unavailable", reason="unwired")
+            _record_room(metrics, "graph_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
             anchors=RetrievalAnchors(graph_ids=(id,)), depth=depth,
             content_checks=deps.content_checks,
         )
-        _record_room(metrics, "memory_read", result["status"])
+        _record_room(metrics, "graph_read", result["status"])
         return _with_note(result, _GRAPH_NOTES)
 
-    return memory_read
+    return graph_read

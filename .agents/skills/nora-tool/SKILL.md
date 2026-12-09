@@ -29,10 +29,8 @@ it does not restate the reasons. Every tool lives in its area's adapter (`nora/<
 1. `<domain>_<verb>`, `[a-z0-9_]`, at most 64 characters. The verb comes from
    `VERBS` in `tests/architecture/test_tool_names.py`; read it there. A new verb
    goes into that constant in a PR that says why none of the existing ones fits.
-2. **Never rename an existing tool** without a `tool_selection` run that shows the
-   current name causing a misroute (0004). One rename at a time. A renamed or
-   removed name goes into `_RENAMED_SINCE`; never edit `_SNAPSHOT_2026_09_24`
-   (its digest is pinned).
+2. **Use the canonical naming rule in ADR 0042.** A rename changes every
+   caller and surface together. Measure the change with `tool_selection`.
 3. **A new same-domain pair** (`instagram_read` beside `instagram_search`) gets
    cases in `evals/corpora/tool_selection.yaml` naming the sibling in
    `not_tools`, so its routing is measured, not assumed.

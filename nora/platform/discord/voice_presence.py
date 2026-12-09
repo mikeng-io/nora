@@ -3,7 +3,7 @@ implementation. Answers "who is in a voice channel
 right now" from the LIVE client's guild cache — the same `member.voice`
 read `DiscordMusicToolBridge` makes before joining, pointed at every guild
 the client can see instead of one conversation's guild, because the
-`online_now` question is room-scoped, not channel-scoped.
+`activity_read` question is room-scoped, not channel-scoped.
 
 Zero new intents: `voice_states` is already in `Intents.default()`
 (`adapter.py`), which is what keeps `member.voice` populated. Voice

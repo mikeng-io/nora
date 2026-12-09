@@ -3,7 +3,7 @@ every session read in — and the temporal bound the reads themselves carry.
 
 The wrapper's job shrank: the BOUND is the session's clock, which every built
 read derives its as-of ceiling from (`ToolRegistry.with_clock` binds
-`now_fn`; `load_transcript`/`room_read`/`record_query` then fold rows,
+`now_fn`; `transcript_read`/`transcript_read`/`record_query` then fold rows,
 edits, reactions, deletes and source events at it — see the `_read_window`
 test below, which proves the bound reaches the store seam, not merely a
 rewritten argument string). What the wrapper still owns is the honest

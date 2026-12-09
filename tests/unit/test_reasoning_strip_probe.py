@@ -36,7 +36,7 @@ from tests.fakes import FixedModelSource, SinkSender
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 TARGET = ConversationTarget("signal", "g1", "group")
-BUDGETS = {"now": 4}
+BUDGETS = {"clock_read": 4}
 # Five turns of rope, so nothing here is bounded by R-8: the loop stops
 # because the MODEL stops, which is what keeps the call counts below a
 # property of this probe rather than of the budget. It also keeps the
@@ -46,7 +46,7 @@ BUDGETS = {"now": 4}
 LIMITS = {"turns": 5, "output_tokens": 12_000, "total_tokens": 64_000}
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -55,7 +55,7 @@ async def _now() -> str:
 
 
 class _ScriptedModel(Model):
-    """Calls `now` on every pass, optionally emitting its reasoning first.
+    """Calls `clock_read` on every pass, optionally emitting its reasoning first.
 
     `reasons=True` is what a model at `reasoning_effort != "none"` does, and
     what the OmniRoute transport then cannot carry into the SECOND request:
@@ -101,7 +101,7 @@ class _ScriptedModel(Model):
             yield {"contentBlockStop": {}}
         if self.calls <= self._tool_passes:
             yield {"contentBlockStart": {"start": {"toolUse": {
-                "name": "now", "toolUseId": f"t{self.calls}"}}}}
+                "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
             yield {"contentBlockStop": {}}
             yield {"messageStop": {"stopReason": "tool_use"}}
@@ -169,8 +169,8 @@ async def _drive(
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
         audience="tag", metrics=metrics,
     )
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
-                          budget=budgets["now"]))
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
+                          budget=budgets["clock_read"]))
     # THROUGH `invoke.run`, not straight into `LiveAgentRunner`. The stage is
     # what owns the `await watch.flush()` on the tag and participation paths,
     # so driving the runner directly would leave the one line that turns a
@@ -275,19 +275,19 @@ async def test_the_provenance_on_the_row_is_read_off_the_model_not_from_config()
 async def test_a_cancelled_model_call_is_not_an_opportunity():
     """The pass `ReplyGuard` refuses is never formatted, so it strips nothing.
 
-    `now` is declared TERMINAL here, so the guard cancels the second pass —
+    `clock_read` is declared TERMINAL here, so the guard cancels the second pass —
     and at that moment `agent.messages` holds exactly the reasoning-carrying
     assistant message a naive watch would count. A request that is never sent
     has no reasoning to lose. This is what holds the watch's registration
     AFTER the guard in `factory.create_agent`: reorder them and the cancelled
     pass is counted, inflating both halves of the ratio on most tag turns.
     """
-    # `now` terminal at a budget of ONE, so the turn is over the moment it
+    # `clock_read` terminal at a budget of ONE, so the turn is over the moment it
     # has run — the same declaration `tests/test_guards_terminal.py` uses
     # for its own cancellation probe. DEC-42 ends a turn when no terminal
     # verb can be called AGAIN, so a budget of 4 would not cancel anything.
     model, _, store, metrics = await _drive(
-        reasons=True, terminal={"now"}, budgets={"now": 1},
+        reasons=True, terminal={"clock_read"}, budgets={"clock_read": 1},
     )
     assert model.calls == 1, "the guard did not cancel; this control proves nothing"
     assert store.rows == [], (
@@ -372,8 +372,8 @@ async def test_the_budget_exhaustion_draft_is_counted_into_the_same_row():
         canary="C", tag_id="tag-1", nora_sender_id="nora", message_cap=1,
         audience="tag", metrics=metrics,
     )
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
-                          budget=BUDGETS["now"]))
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
+                          budget=BUDGETS["clock_read"]))
     await invoke.run(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
         doctrine=_doctrine(), tools=[tool], pre_fill=[],
@@ -410,8 +410,8 @@ def _handle(*, audience: str, store: Any):
     return deliver.build(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora",
-        conversation_id="g1", budgets={"send_reply": 1},
-        terminal={"send_reply"}, metrics=Metrics(), audience=audience,
+        conversation_id="g1", budgets={"reply_send": 1},
+        terminal={"reply_send"}, metrics=Metrics(), audience=audience,
         composer=None, reasoning_strip_store=store,
     )
 

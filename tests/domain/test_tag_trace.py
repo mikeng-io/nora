@@ -1,6 +1,6 @@
 import pytest
 
-from nora.domain.tag_trace import VALID_OUTCOMES, TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES, TagTrace
 
 
 def test_a_tag_trace_holds_messages_transcript_and_outcome():
@@ -9,11 +9,11 @@ def test_a_tag_trace_holds_messages_transcript_and_outcome():
         conversation_id="c1",
         messages=({"role": "user", "content": [{"text": "hi"}]},),
         transcript=(),
-        outcome="send_reply",
+        outcome=TOOL_DELIVERY_OUTCOME,
         created_at=1_723_000_000_000,
     )
     assert trace.tag_id == "t1"
-    assert trace.outcome == "send_reply"
+    assert trace.outcome == TOOL_DELIVERY_OUTCOME
     assert trace.messages == ({"role": "user", "content": [{"text": "hi"}]},)
 
 
@@ -31,7 +31,7 @@ def test_an_unknown_outcome_is_refused():
 
 def test_valid_outcomes_matches_the_spec_six():
     assert frozenset({
-        "send_reply",
+        TOOL_DELIVERY_OUTCOME,
         "recovered",
         "silent",
         "vetoed",

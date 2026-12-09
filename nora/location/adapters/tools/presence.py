@@ -17,7 +17,7 @@ from nora.location.app.circles import record_result as _record
 log = logging.getLogger("nora.tools")
 
 
-def _make_where_is(deps):
+def _make_location_read(deps):
     content_checks = deps.content_checks
     geocoder = deps.geocoder
     location_trusted = deps.location_trusted
@@ -26,7 +26,7 @@ def _make_where_is(deps):
     refresher = deps.refresher
     room = deps.room
 
-    async def where_is(person: str) -> dict:
+    async def location_read(person: str) -> dict:
         """Where somebody in this conversation is RIGHT NOW: a live reading, not a pattern.
         Call this when somebody asks where a person is.
 
@@ -44,7 +44,7 @@ def _make_where_is(deps):
             # Presence not wired (offline/eval compositions, or `[presence]`
             # disabled / identity.toml carrying no circle). `unavailable`, never a
             # silent empty — a wiring gap must look like «I could not check», not
-            _record(metrics, "where_is", "unavailable")
+            _record(metrics, "location_read", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check where people are right now. Say you have no "
@@ -70,20 +70,20 @@ def _make_where_is(deps):
                 person,
             )
             if str(out.get("status", "")) == "ok":
-                _record(metrics, "where_is", "ok", age_seconds=out.get("age_seconds"))
-                # `where_is` carries NO address (position + saved place +
+                _record(metrics, "location_read", "ok", age_seconds=out.get("age_seconds"))
+                # `location_read` carries NO address (position + saved place +
                 # lat/lng only), so the disclosed-live-address set (R-57) is
-                # filled by `reverse_geocode`: the tool that resolves a
+                # filled by `place_read`: the tool that resolves a
                 return out
             results.append(out)
         answer = next(
             (r for r in results if r.get("status") != "refused"),
             results[0],
         )
-        _record(metrics, "where_is", str(answer.get("status", "unavailable")))
+        _record(metrics, "location_read", str(answer.get("status", "unavailable")))
         return answer
 
-    return where_is
+    return location_read
 
 
 def _make__been_clock(deps):
@@ -115,7 +115,7 @@ def _make__resolve_bound_place(deps):
     _presence_audience = _make__presence_audience(deps)
 
     async def _resolve_bound_place(place_id: int) -> tuple[Any, str | None]:
-        """A derived place for `route`, or `None` when this room may not be"""
+        """A derived place for `route_search`, or `None` when this room may not be"""
         circles = await reader_for(deps).read()
         if mobility is None or not circles:
             return None, None
@@ -138,7 +138,7 @@ def _make__resolve_bound_place(deps):
             _, refusal = await _presence_audience(
                 circle,
                 None,
-                tool="route",
+                tool="route_search",
                 anyone="where anyone's places are",
                 people_phrase="people's places",
             )

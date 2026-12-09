@@ -1,11 +1,11 @@
-"""DEC-42: a `send_reply` ends the turn unless it carried `more=true`, so the
+"""DEC-42: a `reply_send` ends the turn unless it carried `more=true`, so the
 relaxed loop does not spend one more FULL model call after the first message
 just so she could send a second.
 
 Every probe here drives the REAL Strands loop with the REAL `ReplyGuard` and
 the registry's real budgets and terminal set, and counts model calls, which is
 the cost being bounded. The model is scripted: call N emits the N-th
-`send_reply` input, then plain text once the script runs out (what `auto`
+`reply_send` input, then plain text once the script runs out (what `auto`
 allows after she has spoken).
 """
 
@@ -56,7 +56,7 @@ class _Scripted(Model):
         yield {"messageStart": {"role": "assistant"}}
         if i < len(self.script):
             step = dict(self.script[i])
-            name = step.pop("__tool__", "send_reply")
+            name = step.pop("__tool__", "reply_send")
             yield {"contentBlockStart": {"start": {"toolUse": {
                 "name": name, "toolUseId": f"t{i}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {
@@ -99,11 +99,11 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
     answers = list(statuses or [])
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
-        canary="C", tag_id="t1", nora_sender_id="nora", message_cap=budgets["send_reply"],
+        canary="C", tag_id="t1", nora_sender_id="nora", message_cap=budgets["reply_send"],
         audience="tag", metrics=Metrics(),
     )
 
-    async def send_reply(text: str, reply_to: int | None = None,
+    async def reply_send(text: str, reply_to: int | None = None,
                          more: bool | None = False, heads_up: bool | None = False) -> str:
         """Send.
 
@@ -116,7 +116,7 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
         sent.append(text)
         return answers.pop(0) if answers else "sent"
 
-    async def now() -> str:
+    async def clock_read() -> str:
         """Time.
 
         Returns: a string.
@@ -124,16 +124,16 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
         later.append("ran")
         return "Thursday"
 
-    tool = adapt(ToolSpec(name="send_reply", description="", schema={}, call=send_reply,
-                          budget=budgets["send_reply"]))
-    now_tool = adapt(ToolSpec(name="now", description="", schema={}, call=now,
-                              budget=budgets["now"]))
+    tool = adapt(ToolSpec(name="reply_send", description="", schema={}, call=reply_send,
+                          budget=budgets["reply_send"]))
+    clock_read_tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=clock_read,
+                              budget=budgets["clock_read"]))
     guard = ReplyGuard(
         conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
         deliverer=deliverer, metrics=Metrics(),
     )
     await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
-        doctrine=_doctrine(), tools=[tool, now_tool], pre_fill=[], guard=guard,
+        doctrine=_doctrine(), tools=[tool, clock_read_tool], pre_fill=[], guard=guard,
         tag_message="<tag_message/>", ctx=_ctx(), trace_attributes={},
         limits={"turns": 8, "output_tokens": 12_000, "total_tokens": 64_000},
     )
@@ -164,7 +164,7 @@ async def test_more_true_then_declining_is_a_normal_stop():
 
 
 async def test_the_budget_still_caps_at_three():
-    cap = ToolRegistry().budgets()["send_reply"]
+    cap = ToolRegistry().budgets()["reply_send"]
     assert cap == 3
     script = [{"text": f"m{i}", "more": True} for i in range(5)]
     calls, sent, _ = await _drive(script)
@@ -187,13 +187,13 @@ async def test_a_held_send_ends_the_turn():
 
 async def test_work_after_the_reply_runs_when_more_is_true():
     """The relaxed call is also where a note or a publish happens."""
-    _calls, sent, guard = await _drive([{"text": "a", "more": True}, {"__tool__": "now"}])
+    _calls, sent, guard = await _drive([{"text": "a", "more": True}, {"__tool__": "clock_read"}])
     assert sent == ["a"]
     assert guard.later == ["ran"]
 
 
 async def test_work_after_the_reply_is_dropped_without_more():
-    calls, sent, guard = await _drive([{"text": "a"}, {"__tool__": "now"}])
+    calls, sent, guard = await _drive([{"text": "a"}, {"__tool__": "clock_read"}])
     assert (calls, sent, guard.later) == (1, ["a"], [])
 
 
@@ -216,14 +216,14 @@ async def test_a_heads_up_keeps_the_turn_open_and_owes_its_answer():
     """The pipeline's recovery reads this: without it a delivered heads-up
     would disable DEC-93's recovery and the prose answer would be dropped."""
     _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
-                                        {"__tool__": "now"}])
+                                        {"__tool__": "clock_read"}])
     assert sent == ["let me check"] and guard.later == ["ran"]
     assert guard.reply_still_owed is True
 
 
 async def test_an_answer_sent_after_the_heads_up_settles_it():
     _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
-                                        {"__tool__": "now"}, {"text": "it is Thursday"}])
+                                        {"__tool__": "clock_read"}, {"text": "it is Thursday"}])
     assert sent == ["let me check", "it is Thursday"]
     assert guard.reply_still_owed is False
 
@@ -232,7 +232,7 @@ async def test_an_answer_with_more_then_a_note_owes_nothing():
     """Inferring the heads-up from «a `more=true` send, then work» would read
     this as owed, and closing prose after the note would reach the room."""
     _calls, sent, guard = await _drive([{"text": "it is Thursday", "more": True},
-                                        {"__tool__": "now"}])
+                                        {"__tool__": "clock_read"}])
     assert sent == ["it is Thursday"] and guard.later == ["ran"]
     assert guard.reply_still_owed is False
 

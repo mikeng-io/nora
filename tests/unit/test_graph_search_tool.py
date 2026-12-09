@@ -2,12 +2,12 @@
 
 from nora.agent.registry import ToolRegistry
 
-_READS = {"memory_search", "memory_read"}
+_READS = {"graph_search", "graph_read"}
 
 
 
 
 def test_graph_read_arguments_use_graph_ids_and_have_no_kind_filters():
     params = ToolRegistry().tool_param_names()
-    assert params["memory_read"] == {"id", "depth"}
-    assert params["memory_search"] == {"query", "person", "since", "until", "depth"}
+    assert params["graph_read"] == {"id", "depth"}
+    assert params["graph_search"] == {"query", "person", "since", "until", "depth"}

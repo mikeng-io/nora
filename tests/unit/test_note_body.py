@@ -311,7 +311,7 @@ def test_a_note_revision_s_citations_are_what_a_memo_s_column_would_hold():
     assert citations_in("## Decided\n## Open\n") == ()
 
 
-def test_a_rollup_row_does_not_say_who_said_a_line():
+def test_a_rollup_row_does_not_say_transcript_search_a_line():
     """A Rollup row is who was where, never who said what: an attributed line
     resting only on one would name an author nothing shows."""
     assert _refused(

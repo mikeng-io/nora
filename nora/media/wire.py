@@ -206,7 +206,7 @@ class SearchWiring:
 
 def search(cfg) -> SearchWiring:
     # `web_search`/`web_fetch` (DEC-73/DEC-116) are wired ONLY when `[search] enabled` AND
-    # the SELECTED backend's key is present — the `route`-keyless gate. Off (or keyless)
+    # the SELECTED backend's key is present — the `route_search`-keyless gate. Off (or keyless)
     # leaves the registry without a provider and both tools answer `unavailable` (R-5),…
     search_client = search_provider(cfg)
     # `web_fetch`'s OWN backend (`[search] fetch_provider`): None means the
@@ -225,8 +225,8 @@ class ImagesWiring:
 
 def images(cfg, metrics) -> ImagesWiring:
     # Image generation ([image_gen], DEC-137): enabled AND refresh token present → build the
-    # lane (the same keyless-`enabled` gate `route` uses). Off (or tokenless) leaves the
-    # `generate_image` tool answering `unavailable` — never a crash, never `nothing_found`…
+    # lane (the same keyless-`enabled` gate `route_search` uses). Off (or tokenless) leaves the
+    # `image_create` tool answering `unavailable` — never a crash, never `nothing_found`…
     image_refs_allowed = cfg.image_gen.enabled and cfg.image_gen.allow_reference_images
     # Image custody: generated images are stored in Nora's
     # OWN blob_store (rustfs) and sent as platform attachments.

@@ -65,7 +65,7 @@ def test_catalog_is_sorted_by_name():
 
 @pytest.mark.parametrize(
     "name",
-    ["now", "media_fetch", "web_fetch", "send_reply", "profile_dispute"],
+    ["clock_read", "media_fetch", "web_fetch", "reply_send", "graph_dispute"],
 )
 def test_representative_tools_present(name):
     """Spot-check a spread of tool kinds (clock, media, web, delivery,

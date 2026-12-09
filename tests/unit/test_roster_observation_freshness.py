@@ -359,11 +359,11 @@ class TestDirectSeamsStampTheReadItself:
     async def test_signal_direct_stamps_the_daemons_answer(self, monkeypatch):
         services, _ = _graph()
 
-        async def group_members(**kw):
+        async def member_list(**kw):
             return {GROUP: (signal_member(1),)}
 
         monkeypatch.setattr(
-            directory, "group_members", group_members)
+            directory, "member_list", member_list)
         platforms = SimpleNamespace(
             discord=SimpleNamespace(mode="direct"),
             signal=SimpleNamespace(

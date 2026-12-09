@@ -6,7 +6,7 @@ declared argument names and the result-size caps; a pass holds no per-tool call
 ceiling), the `SESSION_TOKENS` spend handoff and the trace annotations a
 pass's outcome is read by. A `ToolSurface` hand is unwrapped here: its resident
 tools are what the agent holds, its hooks (the shelf loader) register on the
-agent, and a shelved set earns the loop one extra turn for the `load_tools` call
+agent, and a shelved set earns the loop one extra turn for the `tool_load` call
 itself.
 
 The model is resolved by the runtime's `ModelSource`, built by the composition

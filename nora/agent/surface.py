@@ -8,18 +8,18 @@ Two value objects and one per-turn holder:
 - `ToolScope` — WHICH tools this occasion may see. Pure: a platform, whether
   the Dreamer built it, and an optional grant ceiling. Nothing here is Strands.
 - `ToolShelf` — the tools held OUT of the model's `tools` array this turn,
-  which `load_tools` registers on demand. Per turn by
+  which `tool_load` registers on demand. Per turn by
   construction: it is created inside `surface()` and dies with the agent that
   was handed it, so a loaded schema can never leak into another room's turn or
   silently regrow the resident set over the process's life.
 - `ToolSurface` — the result: the resident tools, the shelf, and the catalogue
   lines, all derived from ONE admitted set. The catalogue lists exactly the
-  tools the scope admits, and `load_tools` can fetch exactly the tools on the
+  tools the scope admits, and `tool_load` can fetch exactly the tools on the
   shelf, so the catalogue cannot name a tool the turn cannot reach.
 
 This module does not import `strands` (ADR 0008): the tools it holds are
 opaque objects the registry adapted, and registration goes through the agent
-the framework hands `load_tools` at call time.
+the framework hands `tool_load` at call time.
 """
 
 from __future__ import annotations
@@ -38,8 +38,7 @@ from nora.obs.tracing import record_eval_event
 #: platform too, but shipping them elsewhere costs prompt tokens for a tool
 #: that can only answer `unavailable` there.
 DISCORD_ONLY_TOOLS: frozenset[str] = frozenset({
-    "play_music", "skip_music", "top_music", "stop_music", "music_status",
-    "set_music_volume",
+    "music_play", "music_cancel", "music_update", "music_read",
 })
 
 #: Tools used by the Cognition session.
@@ -77,9 +76,9 @@ TAG_ONLY_TOOLS: frozenset[str] = frozenset({
 
 
 #: Refused on a RELAYED turn (`ToolScope.relay`). A relayed turn carries words that arrived from
-#: another room, so `send_to` there would pass them on into a third room: a chain of relays
+#: another room, so `room_send` there would pass them on into a third room: a chain of relays
 #: (8765_44837). The tool is also refused in its own body, so the surface is not the only guard.
-RELAY_REFUSED_TOOLS: frozenset[str] = frozenset({"send_to"})
+RELAY_REFUSED_TOOLS: frozenset[str] = frozenset({"room_send"})
 
 
 #: The sub-agent worker's own tools: offered to a worker and to nothing else.
@@ -140,8 +139,8 @@ class ToolShelf:
     """The tools held out of this turn's `tools` array, loadable by name.
 
     Mutable only between `surface()` building the tools and handing them over:
-    `load_tools` is built in the same pass as the tools it will fetch, so the
-    shelf is created empty, closed over by `load_tools`, and stocked once the
+    `tool_load` is built in the same pass as the tools it will fetch, so the
+    shelf is created empty, closed over by `tool_load`, and stocked once the
     held set is known. Nothing restocks it afterwards.
     """
 
@@ -165,7 +164,7 @@ class ToolSurface:
     """One occasion's tools for one turn.
 
     `tools` is what `Agent(tools=...)` receives: the resident tools, then
-    `load_tools` when anything is on the shelf, then the admitted MCP groups.
+    `tool_load` when anything is on the shelf, then the admitted MCP groups.
     `catalogue` is the model-facing index — one line per admitted native tool,
     `*` marking the resident ones — rendered lazily, because nothing reads it
     until the catalogue block is placed in a prompt, and rendering it
@@ -230,7 +229,7 @@ class ToolSurface:
     def limits(self, base: Mapping[str, Any]) -> dict[str, Any]:
         """The loop's R-8 caps for THIS surface.
 
-        A deferred turn spends one model call on `load_tools` before the call
+        A deferred turn spends one model call on `tool_load` before the call
         that uses what it loaded, and `turns` is a shared ceiling: left alone,
         that call comes out of the real work — the inert-under-a-shared-pass
         failure. So the ceiling rises by one when anything is on the shelf. One,
@@ -245,16 +244,16 @@ class ToolSurface:
         return limits
 
 
-#: `load_tools`' per-call name cap. Its budget caps CALLS, not tokens: without
-#: this, one `load_tools([...every name...])` would register the whole shelf in
+#: `tool_load`' per-call name cap. Its budget caps CALLS, not tokens: without
+#: this, one `tool_load([...every name...])` would register the whole shelf in
 #: a single call. Names beyond the cap are refused and asked for in the next call.
-LOAD_TOOLS_MAX_NAMES = 4
+TOOL_LOAD_MAX_NAMES = 4
 
 
-#: How to report each `load_tools` outcome (ADR 0015 §3). A non-ok status always
+#: How to report each `tool_load` outcome (ADR 0015 §3). A non-ok status always
 #: carries its note; an `ok` carries one clause per list that is non-empty, so a
 #: clean load stays the bare result.
-LOAD_TOOLS_UNAVAILABLE_NOTE = (
+TOOL_LOAD_UNAVAILABLE_NOTE = (
     "Loading isn't possible right now. Say so rather than guessing what the tool "
     "would have said."
 )
@@ -273,7 +272,7 @@ def _load_ok_note(unknown: list[str], refused: list[str]) -> str:
         )
     if refused:
         parts.append(
-            f"The refused names were over the limit of {LOAD_TOOLS_MAX_NAMES}: "
+            f"The refused names were over the limit of {TOOL_LOAD_MAX_NAMES}: "
             "ask for those in your next call."
         )
     return " ".join(parts)
@@ -298,9 +297,9 @@ def load_onto(agent: Any, shelf: ToolShelf, names: Iterable[str]) -> dict:
     registry = getattr(agent, "tool_registry", None)
     if registry is None:
         return {"status": "unavailable", "loaded": [], "already_loaded": [],
-                "unknown": [], "refused": [], "note": LOAD_TOOLS_UNAVAILABLE_NOTE}
+                "unknown": [], "refused": [], "note": TOOL_LOAD_UNAVAILABLE_NOTE}
     wanted = list(dict.fromkeys(names))
-    asked, refused = wanted[:LOAD_TOOLS_MAX_NAMES], wanted[LOAD_TOOLS_MAX_NAMES:]
+    asked, refused = wanted[:TOOL_LOAD_MAX_NAMES], wanted[TOOL_LOAD_MAX_NAMES:]
     loaded: list[str] = []
     already: list[str] = []
     unknown: list[str] = []
@@ -334,9 +333,9 @@ def deferred_surface(
 
     Binding and authorization happen before shelving; loading cannot widen scope.
     `resident` names the tools that stay in the `tools` array; every other
-    admitted tool is shelved for `load_tools`. The default shelves every tool.
+    admitted tool is shelved for `tool_load`. The default shelves every tool.
     A session that holds everything resident (a Cognition session's full read
-    surface) passes every name and gets an empty shelf: no `load_tools`, no
+    surface) passes every name and gets an empty shelf: no `tool_load`, no
     loader call cap, no catalogue block.
     """
     from nora.agent.ports import ToolSpec, adapt
@@ -353,7 +352,7 @@ def deferred_surface(
     resident = set() if resident is None else set(resident)
     shelf.stock({name: tool for name, tool in adapted.items() if name not in resident})
 
-    async def load_tools(names: list[str], tool_context: Any) -> dict:
+    async def tool_load(names: list[str], tool_context: Any) -> dict:
         """Load tools by catalogue name. Call this when you need their schemas.
 
         Returns status ok with loaded/already_loaded names, nothing_found if no
@@ -362,7 +361,7 @@ def deferred_surface(
         return load_onto(getattr(tool_context, "agent", None), shelf, names)
 
     loader = adapt(
-        ToolSpec(name="load_tools", description="", schema={}, call=load_tools, budget=20)
+        ToolSpec(name="tool_load", description="", schema={}, call=tool_load, budget=20)
     )
 
     def catalogue(names: Iterable[str], hot: frozenset[str]) -> list[str]:

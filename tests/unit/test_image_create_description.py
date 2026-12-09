@@ -1,4 +1,4 @@
-"""`generate_image`'s text, held to ADR 0015.
+"""`image_create`'s text, held to ADR 0015.
 
 The docstring describes the TOOL (what it does, when to call it, its parameters
 and statuses); the image-generation skill carries the JUDGEMENT (whether she is
@@ -28,10 +28,10 @@ LEVEL_3_CEILING = 320
 
 
 def _function() -> ast.AsyncFunctionDef:
-    """`generate_image`'s callable, de-split to the one nested def the checks read."""
+    """`image_create`'s callable, de-split to the one nested def the checks read."""
     from tests.tool_view import _tool_view
 
-    fn, _, _ = _tool_view("generate_image")
+    fn, _, _ = _tool_view("image_create")
     return fn
 
 
@@ -139,7 +139,7 @@ def test_fixed_options_are_types_not_prose():
         assert listed not in _description(), listed
 
 
-#: A model asked to draw herself could call `generate_image` straight from
+#: A model asked to draw herself could call `image_create` straight from
 #: memory with no `reference`, never loading the skill that holds the canonical
 #: handle and the appearance rules. So the tool points AT the skill rather than
 #: copying the skill's content into the tool (single source of truth); these

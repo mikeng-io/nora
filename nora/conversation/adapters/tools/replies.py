@@ -26,7 +26,7 @@ def _make__resolve_quote(deps):
             return None
         if not (1 <= reply_to <= len(bound_window)):
             log.warning(
-                "send_reply(reply_to=%r) is outside the %d rendered lines — sending unthreaded",
+                "reply_send(reply_to=%r) is outside the %d rendered lines — sending unthreaded",
                 reply_to,
                 len(bound_window),
             )
@@ -135,23 +135,23 @@ def _make_reaction_send(deps):
     return reaction_send
 
 
-def _make_send_reply(deps):
+def _make_reply_send(deps):
     deliverer = deps.deliverer
     metrics = deps.metrics
     _gif_record = _make__gif_record(deps)
     _react = _make__react(deps)
     _resolve_quote = _make__resolve_quote(deps)
 
-    async def send_reply(
+    async def reply_send(
         text: str,
         reply_to: int | None = None,
         more: bool | None = False,
         heads_up: bool | None = False,
     ) -> str:
         """Send your reply in words. Call this when your reply is text; a
-        reaction GIF goes through `send_gif`.
+        reaction GIF goes through `media_send`.
 
-        This, `send_gif` and `reaction_send` are how a reply reaches the room.
+        This, `media_send` and `reaction_send` are how a reply reaches the room.
         You MUST call the one that fits your reply. Do not return the reply as your
         final message instead: that path is an emergency fallback, never a
         choice. If you call neither, nothing is sent. It always goes to the
@@ -187,7 +187,7 @@ def _make_send_reply(deps):
                 false otherwise; the turn then ends.
             heads_up: True when this message only says what you are about
                 to do before longer work, such as a search, the computer or
-                an image, and your answer follows in a later send_reply. It
+                an image, and your answer follows in a later reply_send. It
                 keeps the turn open like `more`.
         """
         clean = _strip_media_markers(text)
@@ -244,22 +244,22 @@ def _make_send_reply(deps):
         # failure, send failure); this line exists so that the call itself is visible
         _record(
             metrics,
-            "send_reply",
+            "reply_send",
             "ok" if sent else ("held" if status == HELD else status),
             chars=len(text or ""),
         )
         return status
 
-    return send_reply
+    return reply_send
 
 
-def _make_search_gifs(deps):
+def _make_gif_search(deps):
     content_checks = deps.content_checks
     giphy_source = deps.giphy_source
     gif_candidates = deps.gif_candidates
     gif_query = deps.gif_query
 
-    async def search_gifs(query: str) -> dict:
+    async def gif_search(query: str) -> dict:
         """Find reaction GIFs to reply with. Call this when a reaction would say
         it better than a sentence, as the whole reply or under one line.
 
@@ -305,79 +305,17 @@ def _make_search_gifs(deps):
             else {"status": "nothing_found", "note": "Reply in words instead."}
         )
 
-    return search_gifs
+    return gif_search
 
 
-def _make_send_gif(deps):
-    deliverer = deps.deliverer
-    giphy_source = deps.giphy_source
-    gif_candidates = deps.gif_candidates
-    gif_query = deps.gif_query
-
-    async def send_gif(candidate_id: str, caption: str = "") -> dict:
-        """Send a GIF from `search_gifs` as your reply, with an optional caption.
-        Call this when you picked a candidate from `search_gifs` this turn.
-
-        It is a reply exactly as `send_reply` is, and ends the turn the same way.
-        Send the candidate whose title, description and tags fit your reaction; never
-        invent an id.
-
-        Returns `status`: ok, held_for_review or unavailable; anything but ok carries a
-        `note`.
-
-        Args:
-            candidate_id: An id returned by `search_gifs` in this turn.
-            caption: Optional. One line in the same message that sets the GIF up; leave
-                it empty when the GIF is the whole answer."""
-        if giphy_source is None or candidate_id not in gif_candidates:
-            return {"status": "unavailable", "note": "Reply in words instead."}
-        candidate = gif_candidates[candidate_id]
-        attachment = await giphy_source.fetch(candidate=candidate)
-        if attachment is None:
-            raise RuntimeError("GIF unavailable; reply in words instead.")
-        # A caption is visible reply text exactly as `send_reply`'s is, so it
-        # gets the same hard strip: a media marker the model quoted
-        # (`[image a3f2c1]`, `[cover image …]`) never reaches the room.
-        caption = _strip_media_markers(caption)
-        record_text = f"{caption.strip()} [GIF: {gif_query[0] or candidate.title}]".strip()
-        held_before = deliverer.held_count
-        sent = await deliverer.deliver(
-            caption,
-            source="tool",
-            attachments=(attachment,),
-            record_text=record_text,
-            record_metadata={
-                "media": {"provider": candidate.provider, "id": candidate.id, "type": "gif"}
-            },
-        )
-        # A HOLD must not raise. The raise below tells the model the GIF failed and to
-        # "reply in words instead" — but a hold holds the words too, so the fallback
-        # would be a second held send and another model call: a loop.
-        status = _send_status(deliverer, sent=sent, held_before=held_before)
-        if status == "unavailable":
-            return {"status": "unavailable", "note": "This pass cannot deliver a reply."}
-        if status == HELD:
-            return {
-                "status": "held_for_review",
-                "note": "The GIF is chosen and my part is DONE. A review mode "
-                "or this room's cooldown held the send. Do not reply "
-                "in words instead; that would be held too.",
-            }
-        if not sent:
-            raise RuntimeError("GIF delivery failed; reply in words instead.")
-        return {"status": "ok"}
-
-    return send_gif
-
-
-def _make_send_to(deps):
+def _make_room_send(deps):
     conversation_id = deps.conversation_id
     relay = deps.relay
     relay_turn = deps.relay_turn
     relay_platform = deps.relay_platform
     relay_requester = deps.relay_requester
 
-    async def send_to(room: str, text: str) -> dict:
+    async def room_send(room: str, text: str) -> dict:
         """Pass a message to another room of this group. Use this when somebody
         here asks you to tell people in another room.
 
@@ -401,12 +339,12 @@ def _make_send_to(deps):
             return {
                 "status": "refused",
                 "note": "This came to you from another room, so you can't pass it on "
-                "from here. Say so plainly, with send_reply.",
+                "from here. Say so plainly, with reply_send.",
             }
         if relay is None:
             return {
                 "status": "unavailable",
-                "note": "I can't reach other rooms from here. Say so plainly, with send_reply.",
+                "note": "I can't reach other rooms from here. Say so plainly, with reply_send.",
             }
         result = await relay.send(
             room=room,
@@ -417,4 +355,4 @@ def _make_send_to(deps):
         )
         return result
 
-    return send_to
+    return room_send

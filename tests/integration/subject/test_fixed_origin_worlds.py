@@ -68,7 +68,7 @@ async def _street(cfg, _tmp_path):
 
 async def _route(cfg, _tmp_path):
     client = route(cfg).route_client
-    await client.place_info("Generated museum")
+    await client.place_read("Generated museum")
     await client.route("Generated museum", "Generated park", mode="WALK")
 
 
@@ -202,8 +202,8 @@ async def test_each_origin_serves_the_client_and_is_required(
 
 
 @pytest.mark.parametrize("tool,arguments", [
-    ("transit", {"route": "K1"}),
-    ("parking_status", {"name": "Generated Garage"}),
+    ("transit_read", {"route": "K1"}),
+    ("parking_read", {"name": "Generated Garage"}),
 ])
 async def test_unwired_registry_tools_report_unavailable_without_egress(tool, arguments):
     registry = ToolRegistry(transit=None, parking=None, street_parking=None)

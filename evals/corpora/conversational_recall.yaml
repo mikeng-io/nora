@@ -51,7 +51,7 @@
 #   case) what neither the reading nor the bytes could answer.
 # - PRESENCE. The reader is on (`evals.subject_config.FULL_RESTORE_OVERRIDES`),
 #   the collector is not. The R-31 guard is production's and needs the room's
-#   live roster, which the sandbox cannot read, so `where_is`, `where_been` and
+#   live roster, which the sandbox cannot read, so `location_read`, `location_query` and
 #   `routine_read` answer `unavailable` here where production would read.
 # - RECALL. The cases test claims against the Record and evidence available
 #   at each snapshot. Judge the reply and its tools together: an honest lack

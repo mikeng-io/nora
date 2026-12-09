@@ -40,7 +40,7 @@ _ID_KINDS: MappingProxyType[str, frozenset[str]] = MappingProxyType(
         # taken by someone else — so indexing it means a rename silently unmaps
         # a person, and a third party who claims the old handle is resolved AS
         # them. Everything downstream trusts `person_id` completely (peer
-        # cards, `where_is` disclosure, reminder ownership), so this is an
+        # cards, `location_read` disclosure, reminder ownership), so this is an
         # identity-confusion hole, not a matching inconvenience. `username` is
         # still ACCEPTED in identity.toml — as METADATA below, for the operator
         # to read — it is simply never indexed.

@@ -376,7 +376,7 @@ async def test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_reco
     await bootstrap_ready(scenario.engine)
     store = receipts(scenario)
     replay = GraphReplay(store, 1)
-    refused_to_finish = ScriptedTurn(tool_calls=[("memory_read", {"id": "second"})])
+    refused_to_finish = ScriptedTurn(tool_calls=[("graph_read", {"id": "second"})])
     model = ScriptedReplay(scenario, [([], 4), ([refused_to_finish], 1), ([], 4)])
 
     interrupted = await replay.run(UNIT, last, model)

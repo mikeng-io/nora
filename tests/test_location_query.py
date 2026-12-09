@@ -1,8 +1,8 @@
-"""`where_been` (DEC-155, presence-analytics P1) — the derived-history tool
+"""`location_query` (DEC-155, presence-analytics P1) — the derived-history tool
 and its R-31 disclosure seam.
 
-The load-bearing test is the guard matrix: `where_been` must fail-closed in
-EXACTLY the matrix `where_is` fails closed in (tests/test_whereis.py is the
+The load-bearing test is the guard matrix: `location_query` must fail-closed in
+EXACTLY the matrix `location_read` fails closed in (tests/test_whereis.py is the
 shape this file mirrors) — room ⊄ circle → `refused`, an unnamed account →
 `refused`, a degraded room → `unavailable` (never a policy answer), and the
 `location_trusted` waiver counted. The mobility store is a FAKE here on
@@ -81,7 +81,7 @@ def persons(tmp_path):
 
 
 class _FakeMobility:
-    """The four `where_been` reads, recorded. The guard is room-side, so the
+    """The four `location_query` reads, recorded. The guard is room-side, so the
     fake's whole job is to answer shaped rows and to say WHICH reads ran (an
     arm must never read the store before the guard passes)."""
 
@@ -198,8 +198,8 @@ def _room(persons, *, members, fail=False, tagger=None):
 
 
 class _FakeFixes:
-    """The raw-fix edge `where_been` reads through the SAME `latest_fix` seam
-    `where_is` uses: person_id -> the ts of their newest fix."""
+    """The raw-fix edge `location_query` reads through the SAME `latest_fix` seam
+    `location_read` uses: person_id -> the ts of their newest fix."""
 
     def __init__(self, last_ts: dict[str, int]):
         self._last_ts = last_ts
@@ -209,11 +209,11 @@ class _FakeFixes:
         return None if ts is None else SimpleNamespace(ts=ts)
 
 
-def _where_been(
+def _location_query(
     persons, mobility, *, members, fail=False, location_trusted=False,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
 ):
-    """The built `where_been` closure, through `build_tool_specs` — the same
+    """The built `location_query` closure, through `build_tool_specs` — the same
     wiring the tag path uses (registry -> specs -> call), with the registry's
     own clock and the guard's circles threaded exactly as composition does."""
     specs = build_tool_specs(
@@ -227,7 +227,7 @@ def _where_been(
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
         presence_source=fixes,
     )
-    return next(s for s in specs if s.name == "where_been").call
+    return next(s for s in specs if s.name == "location_query").call
 
 
 def _labelled(metrics, name, label_key, label_value):
@@ -239,12 +239,12 @@ def _labelled(metrics, name, label_key, label_value):
     )
 
 
-# ---- the R-31 guard matrix — the same fail-closed answers `where_is` gives ----
+# ---- the R-31 guard matrix — the same fail-closed answers `location_read` gives ----
 
 
-async def test_where_been_refuses_a_room_not_subset_of_the_circle(persons):
+async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
     """R-31: a stranger in the room is outside the circle — REFUSED, never a
-    silent omission and never a read. Identical to `where_is`'s own refusal."""
+    silent omission and never a read. Identical to `location_read`'s own refusal."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
     metrics = Metrics()
     specs = build_tool_specs(
@@ -255,7 +255,7 @@ async def test_where_been_refuses_a_room_not_subset_of_the_circle(persons):
         mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
     )
-    tool = next(s for s in specs if s.name == "where_been").call
+    tool = next(s for s in specs if s.name == "location_query").call
     out = await tool("places", name="Miles")
     assert out["status"] == "refused"
     assert "note" in out
@@ -264,7 +264,7 @@ async def test_where_been_refuses_a_room_not_subset_of_the_circle(persons):
     assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "not_subset")
 
 
-async def test_where_been_refuses_an_unnamed_account(persons):
+async def test_location_query_refuses_an_unnamed_account(persons):
     """An account the room holds but identity.toml cannot map is, by
     definition, unverifiable against the circle — the LIKELIEST real trigger,
     refused unless the room is location-trusted (DEC-79)."""
@@ -276,15 +276,15 @@ async def test_where_been_refuses_an_unnamed_account(persons):
         transit_source=None, presence_circles=(_circle(persons),), mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
     )
-    tool = next(s for s in specs if s.name == "where_been").call
+    tool = next(s for s in specs if s.name == "location_query").call
     out = await tool("rhythm", name="Miles")
     assert out["status"] == "refused"
     assert mobility.calls == []
 
 
-async def test_where_been_degraded_room_is_unavailable_not_refused(persons):
+async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
     """A room she cannot READ is an ERROR, not a policy decision — the split
-    R-27 draws, as `where_is` does.
+    R-27 draws, as `location_read` does.
 
     `fail=True` plus a tagger is the TRUE degraded path: `Room.scope` narrows
     to the tagger with `degraded=True` rather than going dark. Without the
@@ -294,7 +294,7 @@ async def test_where_been_degraded_room_is_unavailable_not_refused(persons):
     mobility = _FakeMobility()
     metrics = Metrics()
     tagger = persons.resolve("signal", "+85290000101")
-    tool = _where_been(
+    tool = _location_query(
         persons, mobility, members=(MILES,), fail=True,
         tagger=tagger, metrics=metrics,
     )
@@ -305,12 +305,12 @@ async def test_where_been_degraded_room_is_unavailable_not_refused(persons):
     assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "degraded")
 
 
-async def test_where_been_counts_the_location_trusted_waiver(persons):
+async def test_location_query_counts_the_location_trusted_waiver(persons):
     """DEC-79: a location-trusted room waives the unnamed refusal — and the
     waiver is COUNTED, never silent, the exact rule `Whereis.locate` runs."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
     metrics = Metrics()
-    tool = _where_been(
+    tool = _location_query(
         persons, mobility, members=(MILES, UNNAMED),
         location_trusted=True, metrics=metrics,
     )
@@ -321,12 +321,12 @@ async def test_where_been_counts_the_location_trusted_waiver(persons):
     assert ("places", "miles_novak") in mobility.calls
 
 
-async def test_where_been_resolves_a_circle_member_outside_the_room(persons):
+async def test_location_query_resolves_a_circle_member_outside_the_room(persons):
     """R-47: who may be ASKED ABOUT resolves against the CIRCLE unioned with
     the room — Grant is not in this room but shares the circle, so the
     answer is his derived pattern, never «nobody here goes by that»."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("places", name="Chi")
     assert out["status"] == "ok"
     assert out["people"][0]["person"] == "Grant Carver"
@@ -336,17 +336,17 @@ async def test_where_been_resolves_a_circle_member_outside_the_room(persons):
 # ---- the six-state contract -------------------------------------------------
 
 
-async def test_where_been_not_found_and_ambiguous(persons):
+async def test_location_query_not_found_and_ambiguous(persons):
     mobility = _FakeMobility()
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     miss = await tool("places", name="Nobody")
     assert miss["status"] == "not_found"
     assert "note" in miss
     assert mobility.calls == []
     # Two people in THIS room go by 「Miles」 (miles's alias and Pat's) — the
-    # resolution asks which one, exactly as `where_is` does.
+    # resolution asks which one, exactly as `location_read` does.
     pat = frozenset({"+85268886688"})
-    clash_tool = _where_been(
+    clash_tool = _location_query(
         persons, mobility, members=(MILES, pat), with_pat=True,
     )
     clash = await clash_tool("places", name="Miles")
@@ -355,12 +355,12 @@ async def test_where_been_not_found_and_ambiguous(persons):
     assert mobility.calls == []  # still no read behind an unresolved name
 
 
-async def test_where_been_answers_the_room_when_no_name_is_given(persons):
+async def test_location_query_answers_the_room_when_no_name_is_given(persons):
     """name=None (or 「大家」) is the group asking about the group: one entry
     per person the substrate has derived data for, and `nothing_found` — not
     an error — when nobody has any."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    tool = _where_been(persons, mobility, members=(MILES, GRANT))
+    tool = _location_query(persons, mobility, members=(MILES, GRANT))
     out = await tool("places")
     assert out["status"] == "ok"
     assert out["window"] == {"days": 7}
@@ -368,7 +368,7 @@ async def test_where_been_answers_the_room_when_no_name_is_given(persons):
         "Grant Carver", "Miles Novak",
     ]
     empty = _FakeMobility()
-    tool = _where_been(persons, empty, members=(MILES, GRANT))
+    tool = _location_query(persons, empty, members=(MILES, GRANT))
     out = await tool("places", name="大家")
     # The read WORKED and found nothing — `nothing_found`, not `unavailable`
     # (R-27): the store was consulted for every room member, honestly empty.
@@ -377,20 +377,20 @@ async def test_where_been_answers_the_room_when_no_name_is_given(persons):
     assert ("places", "grant_carver") in empty.calls
 
 
-async def test_where_been_unwired_is_unavailable_not_nothing_found(persons):
+async def test_location_query_unwired_is_unavailable_not_nothing_found(persons):
     """mobility=None is the honest not-wired state (offline/eval
     compositions): «I could not check», never «no derived pattern» (R-5)."""
-    tool = _where_been(persons, None, members=(MILES,))
+    tool = _location_query(persons, None, members=(MILES,))
     out = await tool("places", name="Miles")
     assert out["status"] == "unavailable"
     assert "note" in out
 
 
-async def test_where_been_the_what_vocabulary_is_closed(persons):
+async def test_location_query_the_what_vocabulary_is_closed(persons):
     """Any `what` outside the four arms is ONE `unavailable` — fail-closed,
     never a silent `{}` and never a guessed arm."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("anomaly")
     assert out["status"] == "unavailable"
     assert "note" in out
@@ -413,37 +413,37 @@ async def test_every_non_ok_status_carries_a_note(persons):
     tagger = persons.resolve("signal", "+85290000101")
     empty = _FakeMobility()
     cases = {
-        "unavailable/what": (_where_been(persons, empty, members=(MILES,)), ("anomaly",), {}),
-        "unavailable/unwired": (_where_been(persons, None, members=(MILES,)), ("places",), {}),
+        "unavailable/what": (_location_query(persons, empty, members=(MILES,)), ("anomaly",), {}),
+        "unavailable/unwired": (_location_query(persons, None, members=(MILES,)), ("places",), {}),
         "unavailable/window": (
-            _where_been(persons, empty, members=(MILES,)), ("rhythm",), {"days": "a week"},
+            _location_query(persons, empty, members=(MILES,)), ("rhythm",), {"days": "a week"},
         ),
         "unavailable/date": (
-            _where_been(persons, empty, members=(MILES,)), ("day",), {"date": "yesterday"},
+            _location_query(persons, empty, members=(MILES,)), ("day",), {"date": "yesterday"},
         ),
         "unavailable/room": (
-            _where_been(persons, empty, members=(MILES,), fail=True), ("places",), {},
+            _location_query(persons, empty, members=(MILES,), fail=True), ("places",), {},
         ),
         "unavailable/degraded": (
-            _where_been(persons, empty, members=(MILES,), fail=True, tagger=tagger),
+            _location_query(persons, empty, members=(MILES,), fail=True, tagger=tagger),
             ("places",), {},
         ),
         "unavailable/read": (
-            _where_been(persons, _BrokenMobility(), members=(MILES,)),
+            _location_query(persons, _BrokenMobility(), members=(MILES,)),
             ("places",), {"name": "Miles"},
         ),
         "refused": (
-            _where_been(persons, empty, members=(MILES, STRANGER)), ("places",), {},
+            _location_query(persons, empty, members=(MILES, STRANGER)), ("places",), {},
         ),
         "not_found": (
-            _where_been(persons, empty, members=(MILES,)), ("places",), {"name": "Nobody"},
+            _location_query(persons, empty, members=(MILES,)), ("places",), {"name": "Nobody"},
         ),
         "ambiguous": (
-            _where_been(persons, empty, members=(MILES, pat), with_pat=True),
+            _location_query(persons, empty, members=(MILES, pat), with_pat=True),
             ("places",), {"name": "Miles"},
         ),
         "nothing_found": (
-            _where_been(persons, empty, members=(MILES,)), ("places",), {"name": "Miles"},
+            _location_query(persons, empty, members=(MILES,)), ("places",), {"name": "Miles"},
         ),
     }
     for case, (tool, args, kwargs) in cases.items():
@@ -462,11 +462,11 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons):
         places=[dict(UNLABELED_PLACE), dict(MILES_PLACE)], rhythm=list(RHYTHM_BINS),
         stays=[dict(s) for s in DAY_STAYS], trips=DAY_TRIPS,
     )
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
 
     places = await tool("places", name="Miles")
     assert "unlabeled" in places["note"]
-    labelled_only = await _where_been(
+    labelled_only = await _location_query(
         persons, _FakeMobility(places=[dict(MILES_PLACE)]), members=(MILES,),
     )("places", name="Miles")
     assert "unlabeled" not in labelled_only["note"]
@@ -478,7 +478,7 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons):
     assert "2026-09-04" in day["note"]
     assert "neighbourhood" not in day["note"]   # the in-day stay is labelled home
     unmatched = dict(DAY_STAYS[1], place_kind=None, place_label=None)
-    day = await _where_been(
+    day = await _location_query(
         persons, _FakeMobility(stays=[unmatched]), members=(MILES,),
     )("day", name="Miles", date="2026-09-04")
     assert "neighbourhood" in day["note"]
@@ -492,7 +492,7 @@ async def test_unlabeled_kind_survives_end_to_end(persons):
     gap — the fixture place's kind comes back AS `unlabeled`, and the model-
     facing contract (the docstring) forbids smoothing it into a place."""
     mobility = _FakeMobility(places=[dict(UNLABELED_PLACE), dict(MILES_PLACE)])
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("places", name="Miles")
     assert out["status"] == "ok"
     kinds = [p["kind"] for p in out["people"][0]["places"]]
@@ -515,7 +515,7 @@ async def test_r28_speech_boundary_after_dec156(persons):
         places=[dict(MILES_PLACE), dict(UNLABELED_PLACE)], rhythm=list(RHYTHM_BINS),
         trips=TRIPS, stays=[dict(s) for s in DAY_STAYS],
     )
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
 
     def _walk(node, arm):
         if isinstance(node, dict):
@@ -546,7 +546,7 @@ async def test_day_carries_iso_timestamps_and_latlng(persons):
     mobility = _FakeMobility(
         stays=[dict(s) for s in DAY_STAYS], trips=DAY_TRIPS,
     )
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("day", name="Miles", date="2026-09-04")
     assert out["status"] == "ok"
     stays = out["people"][0]["stays"]
@@ -572,7 +572,7 @@ async def test_places_and_routes_arms_carry_iso_timestamps(persons):
         places=[dict(MILES_PLACE)], rhythm=list(RHYTHM_BINS),
         trips=TRIPS, stays=[],
     )
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("places", name="Miles")
     place = out["people"][0]["places"][0]
     # The words route takes back this turn, never an id or a coordinate
@@ -602,7 +602,7 @@ async def test_days_zero_answers_an_empty_window(persons):
     """days=0 is an empty window: the read WORKS and answers nothing —
     `nothing_found`, never `unavailable` (R-27 keeps the two apart)."""
     mobility = _FakeMobility(rhythm=list(RHYTHM_BINS))
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("rhythm", name="Miles", days=0)
     assert out["status"] == "nothing_found"
     assert ("rhythm", "miles_novak", 0) in mobility.calls
@@ -612,7 +612,7 @@ async def test_days_clamped_at_the_store_ceiling(persons):
     """days=1000 caps at 90 — the same bound the store clamps, so the answer
     names its window honestly."""
     mobility = _FakeMobility(rhythm=list(RHYTHM_BINS))
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("rhythm", name="Miles", days=1000)
     assert out["status"] == "ok"
     assert out["window"] == {"days": 90}
@@ -626,7 +626,7 @@ async def test_day_honours_the_date_and_filters_the_upper_edge(persons):
     mobility = _FakeMobility(
         stays=[dict(s) for s in DAY_STAYS], trips=DAY_TRIPS,
     )
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("day", name="Miles", date="2026-09-04")
     assert out["status"] == "ok"
     assert out["window"] == {"date": "2026-09-04"}
@@ -650,7 +650,7 @@ async def test_day_outside_the_bounded_window_is_nothing_found(persons):
     """A date older than the 90-day bound is honest emptiness — the store
     would otherwise clamp and serve a PARTIAL day as if whole."""
     mobility = _FakeMobility(stays=[dict(s) for s in DAY_STAYS])
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("day", name="Miles", date="2026-01-01")
     assert out["status"] == "nothing_found"
     assert mobility.calls == []
@@ -658,7 +658,7 @@ async def test_day_outside_the_bounded_window_is_nothing_found(persons):
 
 async def test_day_defaults_to_today_and_rejects_a_malformed_date(persons):
     mobility = _FakeMobility(stays=[dict(s) for s in DAY_STAYS])
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("day", name="Miles")
     assert out["status"] == "ok"
     assert out["window"] == {"date": "2026-09-05"}
@@ -670,7 +670,7 @@ async def test_date_is_ignored_outside_the_day_arm(persons):
     """`date` is a day-arm argument only: rhythm answers in days and carries
     its window, whatever a stray `date` argument says."""
     mobility = _FakeMobility(rhythm=list(RHYTHM_BINS))
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("rhythm", name="Miles", date="2026-09-04")
     assert out["status"] == "ok"
     assert out["window"] == {"days": 7}
@@ -682,7 +682,7 @@ async def test_date_is_ignored_outside_the_day_arm(persons):
 
 async def test_routes_carry_linkage_without_the_sequence(persons):
     mobility = _FakeMobility(trips=TRIPS)
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("routes", name="Miles")
     assert out["status"] == "ok"
     payload = out["people"][0]
@@ -716,7 +716,7 @@ async def test_day_says_where_the_record_stops(persons):
     an empty stretch after it cannot read as the person staying put."""
     mobility = _FakeMobility(stays=[dict(s) for s in STAY_TO_EDGE])
     fixes = _FakeFixes({"miles_novak": LAST_FIX_TS})
-    tool = _where_been(persons, mobility, members=(MILES,), fixes=fixes)
+    tool = _location_query(persons, mobility, members=(MILES,), fixes=fixes)
     out = await tool("day", name="Miles")
     assert out["status"] == "ok"
     assert out["people"][0]["last_recorded_iso"] == _iso(LAST_FIX_TS)
@@ -732,7 +732,7 @@ async def test_nothing_found_still_says_where_the_record_stops(persons):
     recorded»."""
     mobility = _FakeMobility()
     fixes = _FakeFixes({"miles_novak": LAST_FIX_TS})
-    tool = _where_been(persons, mobility, members=(MILES,), fixes=fixes)
+    tool = _location_query(persons, mobility, members=(MILES,), fixes=fixes)
     out = await tool("day", name="Miles")
     assert out["status"] == "nothing_found"
     assert out["recording_stopped"] == [
@@ -746,7 +746,7 @@ async def test_a_current_record_carries_its_edge_but_no_stop(persons):
     recent = NOW_MS - 10 * 60_000
     mobility = _FakeMobility(stays=[dict(s) for s in STAY_TO_EDGE])
     fixes = _FakeFixes({"miles_novak": recent})
-    tool = _where_been(persons, mobility, members=(MILES,), fixes=fixes)
+    tool = _location_query(persons, mobility, members=(MILES,), fixes=fixes)
     out = await tool("day", name="Miles")
     assert out["status"] == "ok"
     assert out["people"][0]["last_recorded_iso"] == _iso(recent)
@@ -758,7 +758,7 @@ async def test_a_past_day_the_record_covers_is_not_stopped(persons):
     the last fix, so yesterday's history is whole."""
     mobility = _FakeMobility(stays=[dict(s) for s in DAY_STAYS], trips=DAY_TRIPS)
     fixes = _FakeFixes({"miles_novak": LAST_FIX_TS})
-    tool = _where_been(persons, mobility, members=(MILES,), fixes=fixes)
+    tool = _location_query(persons, mobility, members=(MILES,), fixes=fixes)
     out = await tool("day", name="Miles", date="2026-09-04")
     assert out["status"] == "ok"
     assert "recording_stopped" not in out
@@ -801,7 +801,7 @@ async def test_the_day_arm_flags_a_stay_unusual_against_their_own_past(persons):
                 "lat": 22.28, "lng": 114.18, "place_kind": "work",
                 "place_label": "Office"}],
     )
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("day", name="Miles", date="2026-09-04")
     assert out["status"] == "ok"
     [stay] = out["people"][0]["stays"]
@@ -825,7 +825,7 @@ async def test_an_ordinary_day_carries_no_unusual_key(persons):
                 "place_label": "Office"}],
     )
     day = datetime.fromtimestamp(ordinary.started_ts / 1000, tz=HK).date().isoformat()
-    out = await _where_been(persons, mobility, members=(MILES,))("day", name="Miles", date=day)
+    out = await _location_query(persons, mobility, members=(MILES,))("day", name="Miles", date=day)
     [stay] = out["people"][0]["stays"]
     assert "unusual" not in stay
     assert "never as a judgement" not in out["note"]
@@ -834,7 +834,7 @@ async def test_an_ordinary_day_carries_no_unusual_key(persons):
 async def test_the_day_is_answered_when_the_flags_cannot_be_computed(persons):
     """Fail-soft: the plain fake has no history read; the day still answers."""
     mobility = _FakeMobility(stays=list(DAY_STAYS), trips=DAY_TRIPS)
-    tool = _where_been(persons, mobility, members=(MILES,))
+    tool = _location_query(persons, mobility, members=(MILES,))
     out = await tool("day", name="Miles", date="2026-09-04")
     assert out["status"] == "ok"
     assert all("unusual" not in s for s in out["people"][0]["stays"])
@@ -870,7 +870,7 @@ async def test_the_routes_arm_says_how_long_their_repeated_trips_take(persons):
         trips=TRIPS,
     )
     mobility.trips_for_subject = lambda *, subject_id: _async(trips)  # type: ignore[method-assign]
-    out = await _where_been(persons, mobility, members=(MILES,))("routes", name="Miles")
+    out = await _location_query(persons, mobility, members=(MILES,))("routes", name="Miles")
     [usual] = out["people"][0]["usual_trips"]
     # «Miles Home» is saved (its tag id): said by its name.
     assert usual == {
@@ -885,7 +885,7 @@ async def _async(value):
 
 async def test_routes_are_answered_when_usual_trips_cannot_be_worked_out(persons):
     mobility = _FakeMobility(trips=TRIPS)  # no history reads at all
-    out = await _where_been(persons, mobility, members=(MILES,))("routes", name="Miles")
+    out = await _location_query(persons, mobility, members=(MILES,))("routes", name="Miles")
     assert out["status"] == "ok" and "usual_trips" not in out["people"][0]
 
 
@@ -893,7 +893,7 @@ async def test_an_unsaved_label_never_reaches_her_as_a_label(persons):
     """A geocoded street beside `name` must not be read as a road he passed,
     even with 26 hours of stays next to it."""
     street = dict(UNLABELED_PLACE, label="Main Road", saved=False)
-    tool = _where_been(persons, _FakeMobility(places=[street]), members=(MILES,))
+    tool = _location_query(persons, _FakeMobility(places=[street]), members=(MILES,))
     [place] = (await tool("places", name="Miles"))["people"][0]["places"]
     assert place["name"] == "a place they go near Main Road"
     assert "label" not in place and "Main Road" not in str(
@@ -905,7 +905,7 @@ async def test_the_day_names_a_saved_place_by_its_name_and_an_unsaved_one_near_i
     street = dict(DAY_STAYS[1], started_ts=DAY_STAYS[1]["started_ts"] + 1,
                   place_kind="unlabeled", place_label="Main Road", place_saved=False)
     mobility = _FakeMobility(stays=[saved, street])
-    out = await _where_been(persons, mobility, members=(MILES,))("day", name="Miles")
+    out = await _location_query(persons, mobility, members=(MILES,))("day", name="Miles")
     names = sorted(s["place"] for s in out["people"][0]["stays"])
     assert names == ["Home", "a place they go near Main Road"]
 
@@ -919,12 +919,14 @@ async def test_no_rollup_build_yet_is_unavailable_not_nothing_found(persons, cle
     engine = create_sql_engine(clean_pg_url)
     try:
         mobility = SqlMobilityStore(engine)
-        where_been = _where_been(persons, mobility, members=(MILES,), supplied_unit="generated")
+        location_query = _location_query(
+            persons, mobility, members=(MILES,), supplied_unit="generated"
+        )
         for what in ("places", "rhythm", "routes"):
-            out = await where_been(what, name="Miles")
+            out = await location_query(what, name="Miles")
             assert out["status"] == "unavailable", what
         await mobility._seed_build_for_test(current=True)
-        out = await where_been("places", name="Miles")
+        out = await location_query("places", name="Miles")
         assert out["status"] == "nothing_found"
     finally:
         await engine.dispose()

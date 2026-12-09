@@ -1,12 +1,12 @@
-"""The `where_is` LIVE-refresh client (DEC-67).
+"""The `location_read` LIVE-refresh client (DEC-67).
 
 Calls the presence collector's `POST /refresh?person_id=…` to force an on-demand
-Life360 reading before `where_is` reads the store. The COLLECTOR owns Life360 and
+Life360 reading before `location_read` reads the store. The COLLECTOR owns Life360 and
 the DB write (the operator's chosen boundary), so this only triggers it —
-Nora's process holds no Life360 credential and `where_is` stays a pure reader.
+Nora's process holds no Life360 credential and `location_read` stays a pure reader.
 
-Never load-bearing: any failure returns False and `where_is` reads the last
-stored fix, so the on-demand path can be down without `where_is` breaking.
+Never load-bearing: any failure returns False and `location_read` reads the last
+stored fix, so the on-demand path can be down without `location_read` breaking.
 """
 
 from __future__ import annotations

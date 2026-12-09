@@ -138,17 +138,17 @@ def test_loader_refuses_participation_settlement(tmp_path):
 def test_delivery_sugar_preserves_other_tool_constraints(tmp_path):
     case = _case("generated.delivery", 1, [])
     case["expect"] = [
-        {"at": "start", "check": "tools", "delivered_via_send_reply": True},
-        {"at": "start", "check": "tools", "delivered_via_send_reply": True,
-         "all": ["search"], "args_last": {"send_reply": {"text": "generated"}, "search": {}}},
+        {"at": "start", "check": "tools", "delivered_via_reply_send": True},
+        {"at": "start", "check": "tools", "delivered_via_reply_send": True,
+         "all": ["search"], "args_last": {"reply_send": {"text": "generated"}, "search": {}}},
     ]
     plain, combined = _load(tmp_path / "cases.yaml", _corpus("generated", case)).cases[0].expect
     assert plain.spec == {
-        "all": ["send_reply"], "args_last": {"send_reply": {"more": False, "heads_up": False}},
+        "all": ["reply_send"], "args_last": {"reply_send": {"more": False, "heads_up": False}},
     }
     assert combined.spec == {
-        "all": ["search", "send_reply"],
-        "args_last": {"send_reply": {"text": "generated", "more": False, "heads_up": False},
+        "all": ["search", "reply_send"],
+        "args_last": {"reply_send": {"text": "generated", "more": False, "heads_up": False},
                       "search": {}},
     }
 

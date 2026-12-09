@@ -4,8 +4,8 @@
 `config.example.toml`, whose job is to be a SAFE TEMPLATE for a new deployment
 — it ships with almost everything off, and differs from the deployment in
 `llm.model`, `llm.reasoning_effort`, and `participation`,
-`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather`,
-`route` and `preview` all DISABLED. Cases would measure a different model, at a
+`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
+`route_search` and `preview` all DISABLED. Cases would measure a different model, at a
 different reasoning effort, with most of Nora switched off.
 
 **No case could catch that, and that is the point of pinning it here.** The

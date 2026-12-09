@@ -2,7 +2,7 @@
 area split the closure lives in `nora/<area>/adapters/tools*.py` as
 a generated factory plus `__` steps; `_tool_view` rebuilds the single nested
 shape the checks were written against. Shared by
-`tests/test_tool_surface_policy.py` and `tests/unit/test_generate_image_description.py`.
+`tests/test_tool_surface_policy.py` and `tests/unit/test_image_create_description.py`.
 """
 
 import ast
@@ -304,7 +304,7 @@ def _tool_view(name: str) -> tuple[ast.AST, dict[str, ast.AST], dict[str, ast.Di
     }
     fn = _desplit(inner, file_defs)
     # Both commit surfaces return the results of the same submission routine.
-    if name == "intention_commit":
+    if name == "graph_commit":
         fn = _submission_body(fn, file_defs)
 
     functions = {n: _desplit(d, file_defs) for n, d in {**file_defs, **inner_defs}.items()}

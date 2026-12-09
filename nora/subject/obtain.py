@@ -46,8 +46,8 @@ DEFAULT_ROOM = ("signal", "g1")
 #: Not `config.example.toml`, whose JOB is to be a safe template for a new
 #: deployment, so it ships with almost everything off: a different
 #: `llm.model`, `llm.reasoning_effort`, and `participation`,
-#: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather`,
-#: `route` and `preview` all DISABLED. A case run against it would measure a
+#: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
+#: `route_search` and `preview` all DISABLED. A case run against it would measure a
 #: different model, at a different reasoning effort, with most of Nora switched
 #: off.
 #:

@@ -22,7 +22,7 @@ RECORD_REF_TABLES: tuple[str, ...] = ("messages", "message_reaction", "message_d
 
 #: The most hits one call returns. A read that answers "what was said over
 #: this stretch" hands back verbatim group text, so it is bounded the way
-#: `load_transcript` is; more is the next call with a narrower window.
+#: `transcript_read` is; more is the next call with a narrower window.
 RECORD_QUERY_MAX = 30
 
 

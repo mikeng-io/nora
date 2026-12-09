@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from nora.agent.tag_trace_extract import extract_tag_trace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 from nora.obs.metrics import Metrics
 
 
@@ -16,7 +17,7 @@ def test_extracts_only_messages_after_the_baseline():
     ])
     trace = extract_tag_trace(
         agent, baseline=1, tag_id="t1", conversation_id="c1", transcript=(),
-        outcome="send_reply", max_chars=10_000, metrics=Metrics(),
+        outcome=TOOL_DELIVERY_OUTCOME, max_chars=10_000, metrics=Metrics(),
     )
     assert trace.messages == (
         {"role": "user", "content": [{"text": "hi"}]},
@@ -49,7 +50,7 @@ def test_counts_truncations_on_the_declared_metric():
     agent = _agent([{"role": "assistant", "content": [{"text": long_text}]}])
     extract_tag_trace(
         agent, baseline=0, tag_id="t1", conversation_id="c1", transcript=(),
-        outcome="send_reply", max_chars=100, metrics=metrics,
+        outcome=TOOL_DELIVERY_OUTCOME, max_chars=100, metrics=metrics,
     )
     assert metrics.get(
         "nora_tagtrace_truncations_total", what="assistant_narration",

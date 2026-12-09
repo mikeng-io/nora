@@ -150,7 +150,7 @@ three times becomes a row here.
 | Every model call is a declared occasion built by context assembly. | No prompt is assembled by hand outside it. | `test_every_model_call_is_a_declared_occasion` |
 | One composer per block. | A prompt-input bug is fixed by reusing the shared renderer, not by a parallel one. | `test_one_block_injector`; `test_one_transcript_renderer` |
 | A prompt block names its author by id. | `of=`, `written_by=` and `from=` carry ids; names stay on messages. | review |
-| A tool's name, docstring and result follow ADR 0015. | A new tool is `<domain>_<verb>`; a non-ok result carries a `note`; routing is measured before and after. | `test_tool_names`; `test_every_status_carries_a_note`; `nora-tool` |
+| Tool names follow ADR 0042. Tool descriptions and results follow ADR 0015. | Each Nora tool is `<domain>_<verb>`; a non-ok result carries a `note`; routing is measured before and after. | `test_tool_names`; `test_every_status_carries_a_note`; `nora-tool` |
 | A wording change is confirmed by eval, after its cause is found offline. | The before/after arms are reported with their spend. | `nora-eval` |
 | Doctrine is classified and versioned. | Each rule has its bucket (law, practice, character, seed), and the version moves with the text. | `test_doctrine_is_classified`; `test_doctrine_version_parity` |
 

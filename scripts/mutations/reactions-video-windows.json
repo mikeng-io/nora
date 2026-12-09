@@ -30,9 +30,9 @@
   {
     "name": "reaction continuation and unavailable fallback survive the terminal budget",
     "file": "nora/agent/guards.py",
-    "old": "(name != \"reaction_send\"\n                     and self.counts.get(name, 0) >= self._budgets.get(name, 0))",
-    "new": "self.counts.get(name, 0) >= self._budgets.get(name, 0)",
-    "target": "tests/test_guards_terminal.py::test_reaction_continuation_and_failure_reach_the_next_model_call"
+    "old": "(name not in {\"reaction_send\", \"media_send\"}\n                     and self.counts.get(name, 0) >= self._budgets.get(name, 0))",
+    "new": "(name != \"media_send\"\n                     and self.counts.get(name, 0) >= self._budgets.get(name, 0))",
+    "target": "tests/test_guards_terminal.py::test_attachment_or_reaction_delivery_respects_more_and_failed_delivery[reaction_send]"
   },
   {
     "name": "automatic admission stays ninety seconds with thirty second windows",

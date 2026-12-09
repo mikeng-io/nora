@@ -82,7 +82,7 @@ NODE_KINDS: tuple[str, ...] = get_args(NodeKind)
 
 #: The entities: a node a hop may reach only as a direct neighbour, never
 #: fan out from (a place the question names is the one exception: the walk
-#: anchors on it, inward along `located_in`, `nora.agent.memory_search`).
+#: anchors on it, inward along `located_in`, `nora.memory.adapters.tools.search`).
 #: They are the only nodes allowed no
 #: scope of their own; every other node carries a unit, a room or a person.
 HUB_KINDS: tuple[str, ...] = ("person", "room", "unit", "nora", "place")
@@ -156,7 +156,7 @@ PROJECTION_OUTCOMES: tuple[str, ...] = get_args(ProjectionOutcome)
 
 # --- the read ----------------------------------------------------------------
 
-#: `nora_memory_search_total`'s `status`, and what `memory_search` answers:
+#: `nora_graph_search_total`'s `status`, and what `graph_search` answers:
 #: `partial` while a rebuild has not
 #: completed, the projection queue is not empty, the search fell back to the
 #: lexical seed (no embedder, or it failed), or embeddable nodes have waited
@@ -189,7 +189,7 @@ PERSON_SCOPED_KINDS: tuple[str, ...] = (
 PRESENCE_KINDS: tuple[str, ...] = (*EPISODE_KINDS, "social_location")
 
 
-#: `memory_search`'s `kinds` (the tool's `Literal`): five plain categories a
+#: `graph_search`'s `kinds` (the tool's `Literal`): five plain categories a
 #: model names reliably, each the node kinds it covers (`KINDS_BY_CATEGORY`).
 #: Grouped by what a person would ask for, not by store: `notes` is everything
 #: she wrote down herself (a note, a memo, a lesson, a Character account),
@@ -207,7 +207,7 @@ KINDS_BY_CATEGORY: Mapping[str, tuple[str, ...]] = {
     "places": ("outing", "stay", "trip"),
 }
 
-#: The relations that tie a node to the person a `memory_search` names: an
+#: The relations that tie a node to the person a `graph_search` names: an
 #: entry `about` them, a message `authored_by` them or `mentions` of them (an
 #: @-mention resolved at ingest, 25 §2), an attachment `shared_by` them.
 #: `depicts` joins when something writes it; until then it would match
@@ -217,7 +217,7 @@ PERSON_RELATIONS: tuple[str, ...] = ("about", "authored_by", "shared_by", "menti
 
 @dataclass(frozen=True, slots=True)
 class MemoryFilter:
-    """The question's own narrowing (`memory_search`'s `kinds`, `since`,
+    """The question's own narrowing (`graph_search`'s `kinds`, `since`,
     `until` and `person`), carried on the scope (`MemoryScope.only`) so every
     read applies it INSIDE its scan, exactly where it applies the scope: a
     node outside it is never read, never returned, never a bridge for the
@@ -599,7 +599,7 @@ class MemoryIndexRead(Protocol):
         """The place hubs `query` names (`place_named`): a venue, a district,
         a city. A hub carries no scope and is never returned to a reader; a
         named one only anchors a walk inward along `located_in`
-        (`nora.agent.memory_search.walk`), whose every other node is
+        (`nora.memory.adapters.tools.search.walk`), whose every other node is
         scoped."""
         ...
 

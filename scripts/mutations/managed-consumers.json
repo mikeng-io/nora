@@ -49,14 +49,14 @@
     "target": "tests/integration/test_managed_circle_cost.py::test_current_reads_measure_real_requests_and_recheck_remote_lifecycle[128]"
   },
   {
-    "name": "where_is SELECT budget compares the real count",
+    "name": "location_read SELECT budget compares the real count",
     "file": "tests/integration/test_managed_circle_cost.py",
     "old": "                        (\"where-is-tool\", \"SELECT\", 6678),",
     "new": "                        (\"where-is-tool\", \"SELECT\", 0),",
     "target": "tests/integration/test_managed_circle_cost.py::test_current_reads_measure_real_requests_and_recheck_remote_lifecycle[128]"
   },
   {
-    "name": "where_is Kratos GET budget compares the real count",
+    "name": "location_read Kratos GET budget compares the real count",
     "file": "tests/integration/test_managed_circle_cost.py",
     "old": "                        (\"where-is-tool\", \"kratos:GET\", 512)):",
     "new": "                        (\"where-is-tool\", \"kratos:GET\", 0)):",

@@ -262,9 +262,9 @@ def test_a_rejection_never_carries_the_offending_text():
 @pytest.mark.parametrize(("text", "reason"), [
     ("佢話有事就 email miles.novak@example.com", "identifier"),
     ("Discord user 123456789012345678 joined", "identifier"),
-    ("where_is: lat 22.4106 lng 114.1245", "coordinate"),
-    ("where_is returned {'lat': 22.4106, 'lng': 114.1245}", "coordinate"),
-], ids=["email", "18-digit-id", "labelled-lat-lng", "where_is-dict"])
+    ("location_read: lat 22.4106 lng 114.1245", "coordinate"),
+    ("location_read returned {'lat': 22.4106, 'lng': 114.1245}", "coordinate"),
+], ids=["email", "18-digit-id", "labelled-lat-lng", "location_read-dict"])
 def test_the_sink_screen_refuses_what_the_reply_floor_does_not(text, reason):
     assert scan_identifiers(text) is None and not looks_like_coordinate(text), (
         "premise: the reply floor alone passes this"

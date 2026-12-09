@@ -1,21 +1,15 @@
-"""ADR 0015 §1: a NEW tool is named `<domain>_<verb>`.
-
-The domain is a service (`web`, `instagram`, `x`) or a resource (`note`,
-`room`, `music`); the verb says what the tool takes or does. Today's names
-predate the rule and stay (ADR 0004: a rename is measured one at a time), so
-they are frozen in a snapshot whose digest is pinned. The exempt set only
-shrinks: a tool renamed to the pattern moves to `_RENAMED_SINCE`.
-"""
+"""ADR 0042: every tool Nora defines uses the canonical name shape."""
 
 from __future__ import annotations
 
-import hashlib
 import re
+from collections.abc import Mapping
 
 import pytest
 
 from nora.agent.catalog import entries as _catalog_entries
 from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.model import NativeTool
 
 #: Lower case, digits and `_`, at most 64 characters. Anthropic allows
 #: `[a-zA-Z0-9_-]{1,128}` and MCP allows `.` up to 128; this is the
@@ -84,6 +78,10 @@ VERBS: tuple[str, ...] = (
     # capture is neither: it takes the thing first, which is exactly the
     # choice the model must make on purpose.
     "capture",
+    # Makes catalog tools callable this turn without returning material to reason over.
+    "load",
+    # Starts a track.
+    "play",
 )
 
 
@@ -91,67 +89,11 @@ def _shape(verbs: tuple[str, ...] = VERBS) -> re.Pattern[str]:
     return re.compile(rf"^[a-z][a-z0-9]*(_[a-z0-9]+)*_({'|'.join(verbs)})$")
 
 
-#: Every tool name that existed when ADR 0015 landed. A SNAPSHOT,
-#: never edited: its digest is pinned below, so adding a name to it (exempting a
-#: new tool by hand) fails the build. A name leaves the exemption by being
-#: added to `_RENAMED_SINCE`, which is how the exempt set only shrinks.
-_SNAPSHOT_2026_09_24 = frozenset({
-    "about", "ask_memory", "calculate", "cancel_reminder",
-    "create_event", "find_parking", "generate_image", "group_members",
-    "list_events", "list_reminders", "load_tools", "load_transcript",
-    "lookup_person", "make_artifact", "media_fetch", "media_search",
-    "media_send", "music_status", "note_create", "note_read", "note_search",
-    "note_update", "now", "online_now", "parking_status", "place_info",
-    "play_music", "recall_lookups", "remember", "remind", "reverse_geocode",
-    "route", "rsvp_event", "saved_places", "search_gifs", "search_memory",
-    "search_memory_workspace", "send_gif", "send_reply", "send_to",
-    "set_music_volume", "skills", "skip_music", "social_fetch", "stop_music",
-    "suggest_venue", "top_music", "transit", "update_event", "version",
-    "weather", "web_fetch", "web_search", "where_been", "where_is", "who_said",
-})
-_SNAPSHOT_SHA256 = (
-    "ef4a84d816b536d0f733b7fc00e083684b30eac6b8177c23716219252f4865f7"
-)
-
-#: Retired tool names, including renamed snapshot entries. The exempt set shrinks with it.
-_RENAMED_SINCE: frozenset[str] = frozenset({
-    "note_read", "note_search", "memo_read", "standing_read", "recall_lookups",
-    # Replaced by the public release list/read pair.
-    "version",
-    # The session still has its own note vocabulary.
-    "note_update", "note_create", "note_revise",
-    # DEC-201: retired into `x_read` and `x_search`, which meet the pattern.
-    "social_fetch",
-    # DEC-237: renamed to the event verbs and `event_search`.
-    "create_event", "update_event", "rsvp_event", "list_events",
-    # Retired. A file is made on the computer and leaves through
-    # `computer_export`; a document is published through `document_publish`
-    # (ADR 0020).
-    "make_artifact",
-    # The Honcho-backed memory verbs left with Honcho's readers; the graph's
-    # `memory_search`/`memory_read` meet the pattern.
-    "about", "ask_memory", "search_memory", "search_memory_workspace",
-    # Retired: a venue suggestion needs a place entity type and a trait polarity.
-    "suggest_venue",
-    # Retired: `intention_commit` opens, revises, drops and closes a scheduled delivery.
-    "remind", "list_reminders", "cancel_reminder",
-    "event_propose", "event_revise", "event_rsvp", "event_search", "event_set_status",
-    # Retired: the graph's `profile` presentation carries the accounts it read.
-    "character_read",
-    "profile_read", "profile_revise",
-    "remember",
-})
-
-_PREDATES_THE_RULE = _SNAPSHOT_2026_09_24 - _RENAMED_SINCE
-
-
-def _digest(names: frozenset[str]) -> str:
-    return hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
-
-
-def _misnamed(names) -> list[str]:
+def _misnamed(tools: Mapping[str, NativeTool]) -> list[str]:
     shape = _shape()
-    return sorted(n for n in names if n not in _PREDATES_THE_RULE and not shape.match(n))
+    return sorted(
+        name for name, spec in tools.items() if not spec.plugin and not shape.fullmatch(name)
+    )
 
 
 def test_every_tool_name_uses_the_safe_charset() -> None:
@@ -159,52 +101,29 @@ def test_every_tool_name_uses_the_safe_charset() -> None:
     assert not bad, f"tool names outside [a-z0-9_], max 64: {bad}"
 
 
-def test_a_new_tool_is_named_domain_then_verb() -> None:
+def test_every_native_tool_is_named_domain_then_verb() -> None:
     new = _misnamed(NATIVE_TOOLS)
     assert not new, (
-        f"{new}: a tool added after ADR 0015 is named <domain>_<verb> with a "
+        f"{new}: a Nora tool is named <domain>_<verb> with a "
         f"verb from {VERBS} (e.g. instagram_read, room_list). Read "
         "docs/adr/0015-tool-surface-policy-v2.md before naming a tool."
     )
 
 
 def test_a_misnamed_new_tool_is_actually_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The live check has nothing to catch today (every current name is
-    frozen), so without this a mutant that empties it would pass unseen. Put a
-    badly named tool into the table and require the check to name it."""
+    """An invalid native name must fail; an SDK-owned name is exempt."""
     fake = dict(NATIVE_TOOLS)
     fake["read_instagram"] = NATIVE_TOOLS["web_fetch"]
     fake["instagram_read"] = NATIVE_TOOLS["web_fetch"]
+    fake["plugin"] = NATIVE_TOOLS["skills"]
     monkeypatch.setattr(_catalog_entries, "NATIVE_TOOLS", fake)
     assert _misnamed(_catalog_entries.NATIVE_TOOLS) == ["read_instagram"]
-
-
-def test_the_snapshot_is_never_edited() -> None:
-    """Pinning a LENGTH let a name be swapped in at the same size. The digest
-    pins the exact set: exempting a new tool now means changing this hash, a
-    diff nobody can make by accident."""
-    assert _digest(_SNAPSHOT_2026_09_24) == _SNAPSHOT_SHA256, (
-        "the 2026-09-24 snapshot changed. Do not add to it: name the new tool "
-        "<domain>_<verb>. A rename goes in _RENAMED_SINCE."
-    )
-
-
-def test_every_exempt_name_is_still_a_tool() -> None:
-    """A tool removed or renamed must move to _RENAMED_SINCE, or the exempt
-    set quietly keeps a name nobody is using."""
-    gone = sorted(_PREDATES_THE_RULE - set(NATIVE_TOOLS))
-    assert not gone, f"add to _RENAMED_SINCE, no longer tools: {gone}"
-
-
-def test_a_retired_name_is_not_a_tool() -> None:
-    """The other direction: a name in _RENAMED_SINCE never returns to the catalog."""
-    assert not sorted(_RENAMED_SINCE & set(NATIVE_TOOLS))
 
 
 def test_the_shape_accepts_the_pattern_and_refuses_the_rest() -> None:
     """Positive control, so a broken regex cannot pass every name vacuously."""
     shape = _shape()
-    for good in ("instagram_read", "instagram_search", "x_fetch", "room_list", "room_read"):
+    for good in ("instagram_read", "instagram_search", "x_fetch", "room_list", "transcript_read"):
         assert shape.match(good), good
     for bad in ("read_instagram", "instagram", "instagramread", "instagram_get",
                 "my_rooms", "read_room"):
@@ -216,5 +135,5 @@ def test_the_shape_accepts_the_pattern_and_refuses_the_rest() -> None:
 def test_wake_pass_verbs_use_domain_then_verb():
     from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES
 
-    assert set(WAKE_VERB_NAMES) == {"graph_propose", "intention_commit"}
+    assert set(WAKE_VERB_NAMES) == {"graph_propose", "graph_commit"}
     assert all(_CHARSET.fullmatch(name) and _shape().fullmatch(name) for name in WAKE_VERB_NAMES)

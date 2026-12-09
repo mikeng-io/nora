@@ -1044,7 +1044,7 @@ class FirePath:
                 context_window=self._context_window,
                 metrics=self._metrics,
                 # DEC-146: the same window the engagement floor renders. A fire
-                # turn reads a real room's real transcript, so `who_said` works
+                # turn reads a real room's real transcript, so `transcript_search` works
                 # here exactly as it does on a tag — and an occasion nobody asked
                 # for is precisely where an unchecked attribution would be worst.
                 transcript=ctx.transcript,
@@ -1111,7 +1111,7 @@ class FirePath:
                     # WHAT the declined floor was made of. Two completely
                     # different turns end here — she had nothing to say, or she
                     # wrote the answer as prose and never routed it through
-                    # `send_reply` — and `nora_participation_silence_total`
+                    # `reply_send` — and `nora_participation_silence_total`
                     # counts them as one. The length goes to INFO because it
                     # separates them without putting group speech in the log;
                     # the prose itself is DEBUG, for a deliberate diagnosis.
@@ -1277,7 +1277,7 @@ class FirePath:
         """
         started = time.perf_counter()
         stop_reason: str | None = None
-        # DEC-93: the prose the model wrote instead of calling `send_reply`.
+        # DEC-93: the prose the model wrote instead of calling `reply_send`.
         # A fire turn has nobody watching a 👀, but it has the same tool-choice
         # exposure — the route accepts `required` and ignores it — and a
         # reminder that fires into silence is the one failure the heartbeat
@@ -1396,7 +1396,7 @@ class FirePath:
         ):
             self._metrics.inc("nora_recovered_replies_total", platform=platform)
             log.warning(
-                "fire turn recovered a reply written WITHOUT send_reply "
+                "fire turn recovered a reply written WITHOUT reply_send "
                 "(tag=%s, %d chars)", ctx.tag_id, len(final_text),
             )
 
@@ -1426,7 +1426,7 @@ class FirePath:
                     "nora_proactive_silence_total", platform=platform,
                 )
             else:
-                # The loop finished and she never called `send_reply`, or one of
+                # The loop finished and she never called `reply_send`, or one of
                 # R-8's caps cut it off. Labelled the way `check_outcome` labels it
                 # (R-23) — `no_send_call` and `limit_total_tokens` are different
                 # failures. Every OTHER way of not delivering implies
@@ -1440,11 +1440,11 @@ class FirePath:
                     platform=platform, audience=audience,
                 )
         if self._tag_trace_store is not None:
-            from nora.domain.tag_trace import TagTrace
+            from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
             convo = (self._policy.conversation(platform, ctx.message.conversation_id)
                      if self._policy else None)
             outcome = ("timeout" if failure == FAILED_TIMEOUT else "llm_error") if failure else (
-                "send_reply" if deliverer.delivered else "silent"
+                TOOL_DELIVERY_OUTCOME if deliverer.delivered else "silent"
             )
             trace = trace or captured.trace or TagTrace(
                 tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,
@@ -1663,7 +1663,7 @@ def _synthetic_message(
 
     **`voice` is left at its `False` default, DELIBERATELY.** Every occasion
     that reaches here — a reminder, a proactive row, a participation turn, the
-    destination half of `send_to` — goes out as TEXT, even when the request
+    destination half of `room_send` — goes out as TEXT, even when the request
     that created it was SPOKEN: a reminder asked for aloud at 14:00 arrives as
     a message in the room at 20:00.
 

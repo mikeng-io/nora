@@ -409,7 +409,7 @@ class ContextHeader:
 class ClockLine:
     """The current local time, stated plainly, as the first line of the volatile
     message. `stated` is `nora.agent.clock.state_time` of the instant, the same
-    formatter the `now` tool answers with, so a mid-turn `now()` states exactly
+    formatter the `clock_read` tool answers with, so a mid-turn `clock_read()` states exactly
     this line's facts."""
 
     stated: str

@@ -119,11 +119,11 @@
   "target": "tests/test_media_fetch.py::test_a_second_look_at_a_capped_clip_still_admits_what_it_missed"
  },
  {
-  "name": "R3 load_transcript joins",
+  "name": "R3 transcript_read joins",
   "file": "nora/conversation/adapters/tools/record.py",
-  "old": "if c.media_join is not None:\n        c.rows = list(await c.media_join.enrich(c.rows, path=\"load_transcript\"))",
+  "old": "if c.media_join is not None:\n        c.rows = list(await c.media_join.enrich(c.rows, path=\"transcript_read\"))",
   "new": "        # difference.\n        if c.media_join is not None:\n            pass",
-  "target": "tests/test_media_fetch.py::test_load_transcript_renders_media_the_way_the_prefill_does"
+  "target": "tests/test_media_fetch.py::test_transcript_read_renders_media_the_way_the_prefill_does"
  },
  {
   "name": "R3 a forged label cannot switch off the bound",

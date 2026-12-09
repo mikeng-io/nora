@@ -1,6 +1,6 @@
-"""`online_now` — the live digital-activity tool and its fail-closed matrix.
+"""`activity_read` — the live digital-activity tool and its fail-closed matrix.
 
-The shape mirrors `tests/test_where_been.py`: the tool is driven through
+The shape mirrors `tests/test_location_query.py`: the tool is driven through
 `build_tool_specs` — the same wiring the tag path uses — against the three
 contracted fakes (`nora.testing.FakeSteamPresenceProvider` /
 `FakeVoicePresenceSource` / `FakeDiscordPresenceSource`), with the room
@@ -88,12 +88,12 @@ def _room(persons, *, members, fail=False, tagger=None, roster=None):
     )
 
 
-def _online_now(
+def _activity_read(
     persons, *, members=(MILES, BLAKE), online_source=None, voice_source=None,
     presence=None, fail=False, tagger=None, metrics=None,
     roster=None,
 ):
-    """The built `online_now` closure, through `build_tool_specs` — the same
+    """The built `activity_read` closure, through `build_tool_specs` — the same
     wiring the tag path uses (registry -> specs -> call), with the three
     sources threaded exactly as the composition root threads them."""
     specs = build_tool_specs(
@@ -105,7 +105,7 @@ def _online_now(
         online_source=online_source, voice_source=voice_source,
         presence=presence,
     )
-    return next(s for s in specs if s.name == "online_now").call
+    return next(s for s in specs if s.name == "activity_read").call
 
 
 def _by_person(out):
@@ -136,7 +136,7 @@ OUTSIDER_ONLINE = SteamPlayerState(steam_id="333", personastate=1, profile_publi
 async def test_inert_default_every_arm_is_unavailable(persons):
     """Ships INERT: no `[online]`, no Discord — every arm answers
     `unavailable` (R-5), NEVER `nothing_found` («everyone is offline»)."""
-    tool = _online_now(persons)
+    tool = _activity_read(persons)
     for arm in ("online", "playing", "voice"):
         out = await tool(arm)
         assert out["status"] == "unavailable", arm
@@ -147,7 +147,7 @@ async def test_an_unknown_what_is_one_unavailable(persons):
     """The closed `what` vocabulary: anything else is ONE `unavailable`,
     fail-closed — never a silent `{}` and never a guessed arm."""
     steam = FakeSteamPresenceProvider(players={"111": MILES_ONLINE})
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     out = await tool("gaming")
     assert out["status"] == "unavailable"
     assert steam.calls == []  # no read behind a refused arm
@@ -157,7 +157,7 @@ async def test_a_failed_steam_read_is_unavailable(persons):
     """Steam down is «I couldn't check», never «everyone is offline» and
     never an exception into the loop."""
     steam = FakeSteamPresenceProvider(fail=True)
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     for arm in ("online", "playing"):
         out = await tool(arm)
         assert out["status"] == "unavailable", arm
@@ -166,17 +166,17 @@ async def test_a_failed_steam_read_is_unavailable(persons):
 async def test_a_degraded_room_is_unavailable_not_a_one_person_answer(persons):
     """The proactive trap: `Room.scope` narrowing to the tagger alone
     (`degraded=True`) must NOT fall through to a roster-of-one answer —
-    an ERROR is never a policy answer (the where_been discipline)."""
+    an ERROR is never a policy answer (the location_query discipline)."""
     steam = FakeSteamPresenceProvider(players={"111": MILES_ONLINE})
     tagger = persons.resolve("signal", "+85290000101")
-    tool = _online_now(persons, online_source=steam, fail=True, tagger=tagger)
+    tool = _activity_read(persons, online_source=steam, fail=True, tagger=tagger)
     out = await tool("online")
     assert out["status"] == "unavailable"
 
 
 async def test_an_unreadable_room_is_unavailable(persons):
     steam = FakeSteamPresenceProvider(players={"111": MILES_ONLINE})
-    tool = _online_now(persons, online_source=steam, fail=True)
+    tool = _activity_read(persons, online_source=steam, fail=True)
     assert (await tool("online"))["status"] == "unavailable"
 
 
@@ -189,7 +189,7 @@ async def test_names_filter_drops_outsiders(persons):
     steam = FakeSteamPresenceProvider(players={
         "111": MILES_ONLINE, "222": BLAKE_AWAY, "333": OUTSIDER_ONLINE,
     })
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     out = await tool("online", names=["Miles", "Sam"])
     assert out["status"] == "ok"
     assert set(_by_person(out)) == {"Miles Novak"}
@@ -200,7 +200,7 @@ async def test_names_filter_drops_outsiders(persons):
 async def test_names_matching_nobody_in_scope_is_nothing_found(persons):
     steam = FakeSteamPresenceProvider(players={"333": OUTSIDER_ONLINE})
     metrics = Metrics()
-    tool = _online_now(persons, online_source=steam, metrics=metrics)
+    tool = _activity_read(persons, online_source=steam, metrics=metrics)
     out = await tool("online", names=["Sam"])
     assert out["status"] == "nothing_found"
     # ...and it is COUNTED as the tool's own nothing_found.
@@ -217,7 +217,7 @@ async def test_away_and_snooze_are_reported_as_such(persons):
         "111": SteamPlayerState(steam_id="111", personastate=4, profile_public=True),
         "222": BLAKE_AWAY,
     })
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     out = await tool("online")
     assert out["status"] == "ok"
     people = _by_person(out)
@@ -232,7 +232,7 @@ async def test_profile_hidden_is_never_not_playing(persons):
     steam = FakeSteamPresenceProvider(players={
         "111": MILES_ONLINE, "222": BLAKE_HIDDEN,
     })
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     out = await tool("playing")
     assert out["status"] == "ok"
     blake = _by_person(out)["Blake Lindqvist"]
@@ -248,7 +248,7 @@ async def test_playing_reports_the_title_and_the_absent_one_honestly(persons):
     steam = FakeSteamPresenceProvider(players={
         "111": MILES_ONLINE, "222": BLAKE_AWAY,
     })
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     out = await tool("playing")
     assert out["status"] == "ok"
     people = _by_person(out)
@@ -267,10 +267,10 @@ async def test_no_steam_block_is_nothing_found_for_that_person(persons):
     the arm's `nothing_found`; beside a readable person they are an honest
     `unknown`, never "offline"."""
     steam = FakeSteamPresenceProvider(players={"111": MILES_ONLINE})
-    alone = _online_now(persons, members=(ANN,), online_source=steam)
+    alone = _activity_read(persons, members=(ANN,), online_source=steam)
     assert (await alone("playing"))["status"] == "nothing_found"
 
-    mixed = _online_now(persons, members=(MILES, ANN), online_source=steam)
+    mixed = _activity_read(persons, members=(MILES, ANN), online_source=steam)
     out = await mixed("playing")
     assert out["status"] == "ok"
     ann = _by_person(out)["Ann Walsh"]
@@ -284,7 +284,7 @@ async def test_one_question_is_one_batched_steam_call(persons):
     steam = FakeSteamPresenceProvider(players={
         "111": MILES_ONLINE, "222": BLAKE_AWAY,
     })
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     await tool("online")
     assert steam.calls == [frozenset({"111", "222"})]
 
@@ -296,7 +296,7 @@ async def test_voice_arm_reports_channel_membership(persons):
     voice = FakeVoicePresenceSource(channels={
         "1002": VoiceChannelRef(channel_id="555", channel_name="general"),
     })
-    tool = _online_now(persons, voice_source=voice)
+    tool = _activity_read(persons, voice_source=voice)
     out = await tool("voice")
     assert out["status"] == "ok"
     people = _by_person(out)
@@ -308,7 +308,7 @@ async def test_voice_arm_reports_channel_membership(persons):
 
 async def test_voice_arm_no_discord_id_is_unknown_not_absent(persons):
     voice = FakeVoicePresenceSource()
-    tool = _online_now(persons, members=(MILES, ANN), voice_source=voice)
+    tool = _activity_read(persons, members=(MILES, ANN), voice_source=voice)
     out = await tool("voice")
     assert out["status"] == "ok"
     ann = _by_person(out)["Ann Walsh"]
@@ -317,8 +317,8 @@ async def test_voice_arm_no_discord_id_is_unknown_not_absent(persons):
 
 
 async def test_voice_arm_unwired_and_failed_are_unavailable(persons):
-    assert (await _online_now(persons)("voice"))["status"] == "unavailable"
-    failing = _online_now(persons, voice_source=FakeVoicePresenceSource(fail=True))
+    assert (await _activity_read(persons)("voice"))["status"] == "unavailable"
+    failing = _activity_read(persons, voice_source=FakeVoicePresenceSource(fail=True))
     assert (await failing("voice"))["status"] == "unavailable"
 
 
@@ -339,7 +339,7 @@ async def test_online_arm_merges_steam_and_discord_presence(persons):
     voice = FakeVoicePresenceSource(channels={
         "1002": VoiceChannelRef(channel_id="555", channel_name="general"),
     })
-    tool = _online_now(
+    tool = _activity_read(
         persons, online_source=steam, presence=presence, voice_source=voice,
     )
     out = await tool("online")
@@ -369,7 +369,7 @@ async def test_online_arm_forum_typing_member_is_online(persons):
         "1002": DiscordPresenceState(status="online"),
     })
     voice = FakeVoicePresenceSource()  # checked; Blake is in no channel
-    tool = _online_now(persons, presence=presence, voice_source=voice)
+    tool = _activity_read(persons, presence=presence, voice_source=voice)
     out = await tool("online", names=["Blake"])
     assert out["status"] == "ok"
     blake = _by_person(out)["Blake Lindqvist"]
@@ -386,7 +386,7 @@ async def test_online_arm_presence_read_failure_degrades_not_sinks(persons):
     half could not be checked. It is NOT a whole-arm `unavailable`."""
     steam = FakeSteamPresenceProvider(players={"111": MILES_ONLINE, "222": BLAKE_AWAY})
     presence = FakeDiscordPresenceSource(fail=True)
-    tool = _online_now(persons, online_source=steam, presence=presence)
+    tool = _activity_read(persons, online_source=steam, presence=presence)
     out = await tool("online")
     assert out["status"] == "ok"
     assert out["steam_wired"] is True
@@ -401,7 +401,7 @@ async def test_online_arm_no_presence_source_is_discord_unwired(persons):
     the wired halves and says the Discord presence half could not be
     checked — never a guessed `discord_status`."""
     steam = FakeSteamPresenceProvider(players={"111": MILES_ONLINE, "222": BLAKE_AWAY})
-    tool = _online_now(persons, online_source=steam)
+    tool = _activity_read(persons, online_source=steam)
     out = await tool("online")
     assert out["status"] == "ok"
     assert out["discord_wired"] is False
@@ -417,7 +417,7 @@ async def test_online_arm_voice_read_failure_degrades_not_sinks(persons):
         "1001": DiscordPresenceState(status="online"),
     })
     voice = FakeVoicePresenceSource(fail=True)
-    tool = _online_now(
+    tool = _activity_read(
         persons, online_source=steam, presence=presence, voice_source=voice,
     )
     out = await tool("online")
@@ -438,7 +438,7 @@ async def test_online_arm_discord_only_composition(persons):
         "1001": DiscordPresenceState(status="online"),
         "1002": DiscordPresenceState(status="dnd", game="Balatro"),
     })
-    tool = _online_now(persons, presence=presence)
+    tool = _activity_read(persons, presence=presence)
     out = await tool("online")
     assert out["status"] == "ok"
     assert out["steam_wired"] is False
@@ -457,7 +457,7 @@ async def test_online_arm_voice_only_composition(persons):
     voice = FakeVoicePresenceSource(channels={
         "1001": VoiceChannelRef(channel_id="555", channel_name="general"),
     })
-    tool = _online_now(persons, voice_source=voice)
+    tool = _activity_read(persons, voice_source=voice)
     out = await tool("online")
     assert out["status"] == "ok"
     assert out["steam_wired"] is False
@@ -481,25 +481,25 @@ async def test_every_non_ok_status_carries_a_note(persons):
     tagger = persons.resolve("signal", "+85290000101")
 
     cases = {
-        "unavailable/what": (_online_now(persons, online_source=steam), ("gaming",), {}),
-        "unavailable/unwired": (_online_now(persons), ("playing",), {}),
+        "unavailable/what": (_activity_read(persons, online_source=steam), ("gaming",), {}),
+        "unavailable/unwired": (_activity_read(persons), ("playing",), {}),
         "unavailable/room": (
-            _online_now(persons, online_source=steam, fail=True, tagger=tagger),
+            _activity_read(persons, online_source=steam, fail=True, tagger=tagger),
             ("online",), {},
         ),
         "unavailable/steam": (
-            _online_now(persons, online_source=FakeSteamPresenceProvider(fail=True)),
+            _activity_read(persons, online_source=FakeSteamPresenceProvider(fail=True)),
             ("playing",), {},
         ),
         "unavailable/voice": (
-            _online_now(persons, voice_source=FakeVoicePresenceSource(fail=True)),
+            _activity_read(persons, voice_source=FakeVoicePresenceSource(fail=True)),
             ("voice",), {},
         ),
         "nothing_found/names": (
-            _online_now(persons, online_source=steam), ("online",), {"names": ["Sam"]},
+            _activity_read(persons, online_source=steam), ("online",), {"names": ["Sam"]},
         ),
         "nothing_found/unreadable": (
-            _online_now(persons, members=(MILES, ANN), online_source=steam),
+            _activity_read(persons, members=(MILES, ANN), online_source=steam),
             ("playing",), {"names": ["Ann"]},
         ),
     }
@@ -514,7 +514,7 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons):
     """The honesty rules that left the description (away/snooze are answers,
     profile_hidden is not "not playing", an unwired half is not the whole
     picture) arrive in the `ok` they are about, and only when their field is."""
-    plain = await _online_now(
+    plain = await _activity_read(
         persons, online_source=FakeSteamPresenceProvider(players={"111": MILES_ONLINE}),
     )("playing", names=["Miles"])
     assert plain["status"] == "ok"
@@ -522,14 +522,14 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons):
     for clause in ("away", "profile_hidden", "unknown"):
         assert clause not in plain["note"], clause
 
-    mixed = await _online_now(
+    mixed = await _activity_read(
         persons, online_source=FakeSteamPresenceProvider(players={"222": BLAKE_AWAY}),
     )("online")
     assert "away and snooze" in mixed["note"]
     assert "state unknown" in mixed["note"]      # Miles: Steam answered nothing
     assert "_wired" in mixed["note"]             # no Discord, no voice wired
 
-    hidden = await _online_now(
+    hidden = await _activity_read(
         persons, online_source=FakeSteamPresenceProvider(players={"222": BLAKE_HIDDEN}),
     )("playing", names=["Blake"])
     assert "profile_hidden" in hidden["note"]

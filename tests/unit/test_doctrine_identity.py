@@ -195,8 +195,8 @@ async def test_canonical_name_reaches_transcript_tools(
                 clock=lambda: now,
             )
         }
-    said = await tools["who_said"](words="checked the venue")
+    said = await tools["transcript_search"](words="checked the venue")
     assert said["status"] == "ok"
     assert said["said_by"] == [{"who": name, "line": "I checked the venue"}]
-    transcript = await tools["load_transcript"]()
+    transcript = await tools["transcript_read"]()
     assert name in str(transcript) and "PreviousLabel" not in str(transcript)

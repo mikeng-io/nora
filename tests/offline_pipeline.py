@@ -156,7 +156,7 @@ def build_offline_pipeline(
         total_tokens=tier.limits.total_tokens,
     )
     # Default: a bare registry (every tool inert/`unavailable`). The eval's live routing
-    # gate passes one wired with canned backends so `weather`/`web_search`/`place_info`/…
+    # gate passes one wired with canned backends so `weather_read`/`web_search`/`place_read`/…
     # answer `ok`, removing the fallback confound. `budget_overrides` threaded, so an
     # offline replay runs under the SAME ceilings production does. Without it,
     # `[llm.budgets]` would silently make replay a different agent from the one deployed —

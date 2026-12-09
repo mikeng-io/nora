@@ -354,7 +354,7 @@ def _make__record_messages(deps):
         near: frozenset[int],
         now: datetime,
     ) -> list[dict]:
-        """The hits in `load_transcript`'s one shape (`_transcript_messages`),"""
+        """The hits in `transcript_read`'s one shape (`_transcript_messages`),"""
         names = {
             (r.platform, cid): (r.label or platform_name(r.platform))
             for r in rooms
@@ -714,7 +714,7 @@ async def _record_query__run(c):
             },
         )
     if c.media_join is not None:
-        c.rows = list(await c.media_join.enrich(c.rows, path="load_transcript"))
+        c.rows = list(await c.media_join.enrich(c.rows, path="transcript_read"))
     c.out = c._record_messages(c.hits, c.rows, rooms=c.rooms, near=c.near, now=c.now)
     c.notes = []
     if c.more:

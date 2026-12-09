@@ -218,7 +218,7 @@ def test_a_docs_tree_data_file_selects_what_reads_it_not_nothing():
 def test_nora_skills_change_selects_all():
     """nora/skills/** goes straight to ALL, not a hand-picked reader list:
     tests that read the real tree (tests/test_factory.py,
-    tests/unit/test_generate_image_description.py) would be missed, and a
+    tests/unit/test_image_create_description.py) would be missed, and a
     hand-kept reader list for this tree rots. Any path under the prefix
     qualifies, not just `.md`."""
     assert select(["nora/skills/navigation/SKILL.md"]) == ALL

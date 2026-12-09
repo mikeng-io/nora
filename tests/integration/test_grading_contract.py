@@ -364,8 +364,8 @@ async def test_fixed_coverage_is_total_and_requires_shown_evidence(tmp_path, row
         return json.dumps({"coverage": [row], "diagnostic_misses": []})
     result = await memory_graph_facts.smoke_fact_support(
         SimpleNamespace(models=["generated-a", "generated-b"], call=call), inspection,
-        [{"name": "memory_read", "input": {}, "result": {"status": "unavailable"}},
-         {"name": "memory_read", "input": {},
+        [{"name": "graph_read", "input": {}, "result": {"status": "unavailable"}},
+         {"name": "graph_read", "input": {},
           "result": {"status": "ok", "content": "Generated offer"}}],
         contract=contract, reference_key="wake")
     assert result["facts_judge_errors"] == (2 if error else 0)
@@ -485,8 +485,8 @@ async def test_fixed_coverage_wire_labels_sparse_saved_and_read_indices(
     statements = [{"what": f"Offers a spare {thing}", "cite": [{"source": i + 1}]}
                   for i, thing in enumerate(things)]
     exchanges = [
-        {"name": "memory_read", "input": {}, "result": {"status": "unavailable"}},
-        {"name": "memory_read", "input": {},
+        {"name": "graph_read", "input": {}, "result": {"status": "unavailable"}},
+        {"name": "graph_read", "input": {},
          "result": {"status": "ok", "content": "Generated shown record"}},
         {"name": "memory_propose", "input": {"statements": statements},
          "source_rows": inspection["new_sources"], "result": {"statements": [

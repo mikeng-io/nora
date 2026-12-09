@@ -53,7 +53,7 @@ spaces, so emphasis adjacent to CJK is the COMMON shape here. Under conversion
 the ranges would also be computed over the mangled string.
 
 Left alone: `3 * 4`, `5*6`, `a * b * c`, a bare `*`, `**`, `****`, `**/*.py`,
-and every underscore (`person_id`, `send_reply`, `_x_` — far more often a real
+and every underscore (`person_id`, `reply_send`, `_x_` — far more often a real
 token than emphasis). Emphasis never spans a blank line.
 
 FAIL-SAFE

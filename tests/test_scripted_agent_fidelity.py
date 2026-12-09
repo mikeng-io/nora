@@ -42,7 +42,7 @@ RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 # A budget of 1 with a model that asks twice: the first call runs, the second
 # is vetoed by R-7. Nothing else in either half can end a turn, so the veto is
 # the only thing being observed.
-BUDGETS = {"now": 1}
+BUDGETS = {"clock_read": 1}
 
 
 class _Recording(ReplyGuard):
@@ -70,7 +70,7 @@ def _guard() -> _Recording:
                       terminal=frozenset(), metrics=Metrics())
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -79,7 +79,7 @@ async def _now() -> str:
 
 
 def _tool():
-    return adapt(ToolSpec(name="now", description="", schema={}, call=_now,
+    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=1))
 
 
@@ -87,7 +87,7 @@ def _tool():
 
 
 class _AsksTwice(Model):
-    """`tool_choice="required"` from the loop's side: it only ever asks for `now`."""
+    """`tool_choice="required"` from the loop's side: it only ever asks for `clock_read`."""
 
     def __init__(self) -> None:
         self.calls = 0
@@ -106,7 +106,7 @@ class _AsksTwice(Model):
         self.calls += 1
         yield {"messageStart": {"role": "assistant"}}
         yield {"contentBlockStart": {"start": {"toolUse": {
-            "name": "now", "toolUseId": f"t{self.calls}"}}}}
+            "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
         yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
         yield {"contentBlockStop": {}}
         yield {"messageStop": {"stopReason": "tool_use"}}
@@ -145,9 +145,9 @@ async def test_the_real_sdk_fires_after_tool_for_a_call_the_guard_cancelled():
         limits={"turns": 2, "output_tokens": 12_000, "total_tokens": 64_000},
     )
     ran, cancelled = guard.seen[0], guard.seen[1]
-    assert ran == ("now", None)
-    assert cancelled[0] == "now"
-    assert isinstance(cancelled[1], str) and "already called now" in cancelled[1]
+    assert ran == ("clock_read", None)
+    assert cancelled[0] == "clock_read"
+    assert isinstance(cancelled[1], str) and "already called clock_read" in cancelled[1]
 
 
 # ---- the double half -------------------------------------------------------
@@ -158,13 +158,17 @@ async def test_the_scripted_double_fires_the_same_after_tool_for_a_cancelled_cal
     veto branch and this goes red while every scripted scenario stays green —
     the divergence this file exists to catch."""
     guard = _guard()
-    await FakeAgentRunner([ScriptedTurn(tool_calls=[("now", {}), ("now", {})])]).invoke(
-        tools=[_tool()], guard=guard, limits=None,
+    await FakeAgentRunner(
+        [ScriptedTurn(tool_calls=[("clock_read", {}), ("clock_read", {})])]
+    ).invoke(
+        tools=[_tool()],
+        guard=guard,
+        limits=None,
     )
     ran, cancelled = guard.seen[0], guard.seen[1]
-    assert ran == ("now", None)
-    assert cancelled[0] == "now"
-    assert isinstance(cancelled[1], str) and "already called now" in cancelled[1]
+    assert ran == ("clock_read", None)
+    assert cancelled[0] == "clock_read"
+    assert isinstance(cancelled[1], str) and "already called clock_read" in cancelled[1]
 
 
 async def test_the_double_never_runs_the_tool_it_cancelled():
@@ -179,15 +183,19 @@ async def test_the_double_never_runs_the_tool_it_cancelled():
 
         Returns: a fixed string.
         """
-        calls.append("now")
+        calls.append("clock_read")
         return "Thursday"
 
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_counting,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_counting,
                           budget=1))
-    await FakeAgentRunner([ScriptedTurn(tool_calls=[("now", {}), ("now", {})])]).invoke(
-        tools=[tool], guard=_guard(), limits=None,
+    await FakeAgentRunner(
+        [ScriptedTurn(tool_calls=[("clock_read", {}), ("clock_read", {})])]
+    ).invoke(
+        tools=[tool],
+        guard=_guard(),
+        limits=None,
     )
-    assert calls == ["now"]
+    assert calls == ["clock_read"]
 
 
 # ---- the before-model half: the agent, the model, and the flip -------------
@@ -234,18 +242,18 @@ def test_the_scripted_model_replaces_params_the_way_the_real_one_does():
 async def test_the_double_relaxes_tool_choice_after_a_terminal_verb_runs():
     """THE PROBE for the before-model half.
 
-    `now` is terminal with a budget of 2, so the guard permits a second model
+    `clock_read` is terminal with a budget of 2, so the guard permits a second model
     call and relaxes it — the `required → auto` relaxation sequence. Drop
     `agent` from `_BeforeModelCall` (or stop passing a model) and this goes red
     while every other scripted scenario stays green.
     """
-    guard = ReplyGuard(conversation_id="g1", budgets={"now": 2}, terminal={"now"},
+    guard = ReplyGuard(conversation_id="g1", budgets={"clock_read": 2}, terminal={"clock_read"},
                        metrics=Metrics())
     runner = FakeAgentRunner([
-        ScriptedTurn(tool_calls=[("now", {})]),
-        ScriptedTurn(tool_calls=[("now", {})]),
+        ScriptedTurn(tool_calls=[("clock_read", {})]),
+        ScriptedTurn(tool_calls=[("clock_read", {})]),
     ])
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=2, terminal=True))
     await runner.invoke(tools=[tool], guard=guard, limits=None)
     assert runner.tool_choices == ["required", "auto"]
@@ -255,10 +263,14 @@ async def test_each_invocation_gets_its_own_scripted_model():
     """Per-tag, mirroring `LiveAgentRunner`'s `ModelSource`. Share one and the
     second tag would start where the first left off — `auto` on its first call,
     which can answer in prose and send nothing."""
-    runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("now", {})])])
-    tool = adapt(ToolSpec(name="now", description="", schema={}, call=_now,
+    runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("clock_read", {})])])
+    tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=2, terminal=True))
-    guard_kwargs = {"conversation_id": "g1", "budgets": {"now": 2}, "terminal": {"now"}}
+    guard_kwargs = {
+        "conversation_id": "g1",
+        "budgets": {"clock_read": 2},
+        "terminal": {"clock_read"},
+    }
     await runner.invoke(tools=[tool], guard=ReplyGuard(metrics=Metrics(), **guard_kwargs),
                         limits=None)
     await runner.invoke(tools=[tool], guard=ReplyGuard(metrics=Metrics(), **guard_kwargs),

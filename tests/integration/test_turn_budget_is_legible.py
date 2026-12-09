@@ -12,7 +12,7 @@ What is pinned: Strands ends a turn that hits one of R-8's caps by yielding an
 `EventLoopStopEvent` with `stop_reason="limit_total_tokens"` and RETURNING. No
 exception, no log line, no warning anywhere in the SDK. Unless `stop_reason` is
 read, such a turn looks byte-identical to the model simply declining to call
-`send_reply` (`ok=True`, ⚠️, `nora_silent_failures_total{reason="no_send_call"}`),
+`reply_send` (`ok=True`, ⚠️, `nora_silent_failures_total{reason="no_send_call"}`),
 so the most likely cause of a silent turn would be indistinguishable from the
 most benign one.
 
@@ -42,7 +42,7 @@ _PER_CYCLE = 1_024_000 // 20
 
 def _spent_the_budget_without_replying():
     """A cycle that burns the whole token budget on tool calls and never
-    reaches `send_reply`.
+    reaches `reply_send`.
 
     It has to CALL something: Strands checks the caps at the top of a cycle,
     and the loop only reaches another cycle when the previous one ended in
@@ -52,8 +52,8 @@ def _spent_the_budget_without_replying():
     behaviour too.
     """
     return [
-        ScriptedTurn(tool_calls=[("now", {})], total_tokens=_OVER_BUDGET),
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "never reached"})],
+        ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET),
+        ScriptedTurn(tool_calls=[("reply_send", {"text": "never reached"})],
                      final_text="never reached"),
     ]
 
@@ -118,7 +118,7 @@ async def test_a_reply_delivered_before_the_cap_is_still_a_success(harness_facto
     the group got its answer. That is not a silent failure of any kind, and
     relabelling must not turn a delivered reply into one."""
     h = await harness_factory(script=[
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "here you go"})],
+        ScriptedTurn(tool_calls=[("reply_send", {"text": "here you go"})],
                      final_text="here you go", total_tokens=_OVER_BUDGET),
     ])
     await h.handler.on_event(group_event(body="nora.000 ?"))
@@ -148,7 +148,7 @@ async def test_the_cap_that_binds_is_the_one_that_gets_the_blame(harness_factory
     here instead of quietly inert.
     """
     h = await harness_factory(script=[
-        ScriptedTurn(tool_calls=[("now", {})], total_tokens=_PER_CYCLE) for _ in range(20)
+        ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=_PER_CYCLE) for _ in range(20)
     ])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -176,10 +176,10 @@ def _spent_the_budget_but_drafted_an_answer():
     """
     return [
         ScriptedTurn(
-            tool_calls=[("now", {})], total_tokens=_OVER_BUDGET,
+            tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET,
             final_text="Monza, lap 31 of 53. Verstappen leads.",
         ),
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "never reached"})],
+        ScriptedTurn(tool_calls=[("reply_send", {"text": "never reached"})],
                      final_text="never reached"),
     ]
 

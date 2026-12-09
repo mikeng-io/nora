@@ -260,8 +260,8 @@ class CausalProtocol:
             assert not tools and request["model"] == self.standing_model
             return self._fold(request, text)
         if self.phase == 4:
-            assert QUESTION in text and "send_reply" in tools
-            return "turn", self.tool(request, "send_reply", {"text": QUESTION})
+            assert QUESTION in text and "reply_send" in tools
+            return "turn", self.tool(request, "reply_send", {"text": QUESTION})
         if self.phase == 5:
             assert "note_revise" in tools and self.note_id in text and CORRECTION in text
             mid = self.source(text, CORRECTION)
@@ -289,8 +289,8 @@ class CausalProtocol:
             # The tagged follow-up's own turn: its model call must carry the
             # question, the settled correction it answers on, and the real
             # delivery tool — the reply it returns rides the durable send.
-            assert FOLLOWUP in text and CORRECTION in text and "send_reply" in tools
-            return "turn", self.tool(request, "send_reply", {"text": ANSWER})
+            assert FOLLOWUP in text and CORRECTION in text and "reply_send" in tools
+            return "turn", self.tool(request, "reply_send", {"text": ANSWER})
         raise UnmatchedError("exhausted", f"no generated journey phase {self.phase}")
 
     def _background(self, request, objective):
@@ -310,7 +310,7 @@ class CausalProtocol:
         if stream:
             if (
                 model == endpoint("proactive", self.cfg.llm.model)[2]
-                and "send_reply" in tools
+                and "reply_send" in tools
                 and re.search(r"<due_intention\b", user)
                 and re.search(r"<why_now\b[^>]*>\s*intention_due at ", user)
             ):

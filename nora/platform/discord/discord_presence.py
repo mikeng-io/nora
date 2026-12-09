@@ -3,7 +3,7 @@ implementation.
 Answers "what is this person's Discord presence right now" — per-person
 status (`online` / `idle` / `dnd` / `offline`) plus rich presence (game
 title, listening activity) — from the LIVE client's guild cache, pointed
-at every guild the client can see because the `online_now` question is
+at every guild the client can see because the `activity_read` question is
 room-scoped, not channel-scoped.
 
 "Discord online" is `member.status` and

@@ -151,7 +151,7 @@ class Persons:
     # An Instagram `username` (casefolded, no leading `@`) -> every person_id
     # whose `[[persons.<id>.instagram]]` block records it, whether or not the
     # block also names an `fbid`. A room tag on Instagram is `@<username>`,
-    # and a person's name is often nothing like it, so `lookup_person` reads
+    # and a person's name is often nothing like it, so `member_search` reads
     # this to say who a tag means (`instagram_username_owners`). Still never
     # MATCHED against a sender: a sender is resolved by platform id only.
     _instagram_usernames: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -360,7 +360,7 @@ class Persons:
         call it, so the projection cannot drift between the two paths.
 
         Transcript speakers are labelled with the canonical name, the same one
-        `tag_message from=`, `group_members` and `lookup_person` use, never the
+        `tag_message from=`, `member_list` and `member_search` use, never the
         SELF-SET platform profile name: two name spaces for the same people in
         one prompt make Nora mistake who a name refers to.
 

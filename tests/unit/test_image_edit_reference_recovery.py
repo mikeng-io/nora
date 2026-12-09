@@ -73,26 +73,26 @@ async def test_image_edit_reference_recovery(tmp_path):
     assert [picture["handle"] for picture in visual["results"]] == [code]
     assert provider.calls == []
     miss = await tools["media_search"](scope="room", query="original source")
-    assert miss["results"] == [] and "load_transcript" in miss["note"]
-    (row,) = (await tools["load_transcript"](kind="image"))["messages"]
+    assert miss["results"] == [] and "transcript_read" in miss["note"]
+    (row,) = (await tools["transcript_read"](kind="image"))["messages"]
     assert row["body"].startswith("Use this original")
     recovered = re.search(r"\[image ([a-f0-9]{6})\]", row["body"])[1]
     reading = await tools["media_fetch"](code=recovered)
     assert reading["status"] == "ok" and reading["description"] == READING
     prompt = f"Keep {reading['description']} Add a paper crown."
-    made = await tools["generate_image"](prompt=prompt, reference_images=[recovered])
+    made = await tools["image_create"](prompt=prompt, reference_images=[recovered])
     assert made["status"] == "ok"
     assert provider.calls == [(prompt, [ORIGINAL])]
     provider.calls.clear()
 
     ambiguous = await append("Another possible original", 250, digest=sha)
-    candidates = (await tools["load_transcript"](kind="image"))["messages"]
+    candidates = (await tools["transcript_read"](kind="image"))["messages"]
     assert len(candidates) == 2 and provider.calls == []
     await store.hide_message(message_id=ambiguous, now_ms=NOW_MS)
 
     collision = await append("Different image", 249, digest=code + "0" * 58)
     assert (await tools["media_fetch"](code=recovered))["status"] == "ambiguous"
-    assert (await tools["generate_image"](prompt=prompt, reference_images=[recovered]))[
+    assert (await tools["image_create"](prompt=prompt, reference_images=[recovered]))[
         "status"
     ] == "nothing_found"
     await store.hide_message(message_id=collision, now_ms=NOW_MS)
@@ -101,12 +101,12 @@ async def test_image_edit_reference_recovery(tmp_path):
     store.fail_on_recent = False
 
     await blobs.delete(key=sha, idle_seconds=0)
-    assert (await tools["generate_image"](prompt=prompt, reference_images=[recovered]))[
+    assert (await tools["image_create"](prompt=prompt, reference_images=[recovered]))[
         "status"
     ] == "nothing_found"
     await blobs.put(data=ORIGINAL)
     await store.hide_message(message_id=original, now_ms=NOW_MS)
-    assert (await tools["generate_image"](prompt=prompt, reference_images=[recovered]))[
+    assert (await tools["image_create"](prompt=prompt, reference_images=[recovered]))[
         "status"
     ] == "nothing_found"
     assert provider.calls == []
@@ -114,10 +114,10 @@ async def test_image_edit_reference_recovery(tmp_path):
     for age in range(305, 306 + ROOM_MEDIA_ROWS):
         await append("Older photo", age, digest="e1" * 32)
     await append("Recent known photo", 1, digest=sha)
-    made = await tools["generate_image"](prompt=prompt, reference_images=[recovered])
+    made = await tools["image_create"](prompt=prompt, reference_images=[recovered])
     assert made["status"] == "ok"
     assert provider.calls == [(prompt, [ORIGINAL])]
     provider.calls.clear()
-    missing = await tools["generate_image"](prompt=prompt, reference_images=["f1" * 3])
+    missing = await tools["image_create"](prompt=prompt, reference_images=["f1" * 3])
     assert missing["status"] == "unavailable" and "outside" in missing["note"]
     assert provider.calls == []

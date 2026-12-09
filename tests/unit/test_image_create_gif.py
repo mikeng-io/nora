@@ -1,4 +1,4 @@
-"""`generate_image` asks for a GIF only from a generator that makes one.
+"""`image_create` asks for a GIF only from a generator that makes one.
 
 `max_gif_frames` is the switch: an operator sets it for a model that animates
 (gpt-image-2.6) and leaves it 0 for one that does not, so going back to an older
@@ -61,7 +61,7 @@ def _tool(persons, generator, deliverer):
         transit_source=None, image_generator=generator, image_refs_allowed=False,
         media_store=FakeMediaObjectStore([]), blob_store=FakeBlobStore(),
     )
-    return next(s for s in specs if s.name == "generate_image").call
+    return next(s for s in specs if s.name == "image_create").call
 
 
 async def test_a_gif_reaches_the_chat_as_a_gif(persons):

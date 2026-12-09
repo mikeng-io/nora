@@ -15,7 +15,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "memory_read": NativeTool(
+    "graph_read": NativeTool(
         8,
         source_tier="remembered",
         read_only=True,
@@ -25,7 +25,7 @@ TOOLS = {
         output_contract="three_state",
         level=3,
     ),
-    "memory_search": NativeTool(
+    "graph_search": NativeTool(
         8,
         source_tier="remembered",
         read_only=True,
@@ -35,7 +35,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "profile_dispute": NativeTool(
+    "graph_dispute": NativeTool(
         1,
         side_effect_state="confirmed",
         idempotency="non_idempotent",

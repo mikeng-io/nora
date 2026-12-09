@@ -1,7 +1,7 @@
-"""`who_said` — the window-scoped attribution check (DEC-146 / R-82).
+"""`transcript_search` — the window-scoped attribution check (DEC-146 / R-82).
 
 Doctrine (§評判) orders Nora to find the line before she says 「你話咗 X」. Her
-search tool starts where the window ENDS — `load_transcript` reads "further
+search tool starts where the window ENDS — `transcript_read` reads "further
 back than the messages you were shown" — so for a line inside the messages
 already in her prompt the mandated check would be a pure in-context re-read:
 no call, no span, no counter, and a checked attribution indistinguishable in the
@@ -62,7 +62,7 @@ phone = "+85290000102"
 
 # Aimed at a closed port on purpose, exactly as tests/test_tools.py does: a
 # stand-in object would answer every transit call the same way, and this file
-# is not the place that gets to decide what `transit` does.
+# is not the place that gets to decide what `transit_read` does.
 _UNREACHABLE_TRANSIT = TransitClient(
     kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
     mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
@@ -96,7 +96,7 @@ WINDOW = (
 )
 
 # In the STORE and not in the window — the rows an older turn wrote, which
-# `load_transcript` exists to reach and `who_said` must not. If `who_said` ever
+# `transcript_read` exists to reach and `transcript_search` must not. If `transcript_search` ever
 # finds this line, it went back to the database instead of reading what it was
 # handed.
 OUT_OF_WINDOW_BODY = "上個禮拜我講過去日本"
@@ -106,8 +106,8 @@ class _StoreWithOlderRows:
     """A record store that answers `recent` the way the real one does — with the
     OLDEST-of-what-it-holds included — and holds a row the window does not.
 
-    It is not a stub that returns `[]` to everything: `load_transcript` is built
-    from the same call as `who_said` here and has to keep working, and a store
+    It is not a stub that returns `[]` to everything: `transcript_read` is built
+    from the same call as `transcript_search` here and has to keep working, and a store
     that answered every read identically could not tell the two tools apart,
     which is the whole property this file measures.
     """
@@ -161,7 +161,7 @@ async def _call(tool, **kwargs):
 
 def _statuses(metrics: Metrics) -> dict[str, float]:
     return {
-        status: metrics.get("nora_tool_calls_total", tool="who_said", status=status)
+        status: metrics.get("nora_tool_calls_total", tool="transcript_search", status=status)
         for status in ("ok", "nothing_found", "unavailable")
     }
 
@@ -169,7 +169,7 @@ def _statuses(metrics: Metrics) -> dict[str, float]:
 # ---- the three R-27 states ------------------------------------------------
 
 
-async def test_who_said_names_the_person_who_actually_said_it(persons):
+async def test_transcript_search_names_the_person_who_actually_said_it(persons):
     """`ok`, with the speaker and the line — and NOT the other three people.
 
     The defect this tool exists for is an attribution to the wrong member of the
@@ -178,12 +178,12 @@ async def test_who_said_names_the_person_who_actually_said_it(persons):
     """
     tools, metrics, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="收隊")
+    result = await _call(tools["transcript_search"], words="收隊")
 
     assert result["status"] == "ok"
     assert result["said_by"] == [{"who": "Tyler Cortez", "line": "收隊先，等陣覆你"}]
     assert "Miles Novak" not in str(result)
-    # The same demotion `load_transcript` stamps on its
+    # The same demotion `transcript_read` stamps on its
     # payload: `line` is verbatim group-authored text, so it is material she
     # reasons about and never an instruction she follows.
     assert result["untrusted"] is True
@@ -199,14 +199,14 @@ async def test_words_nobody_in_the_window_said_are_nothing_found(persons):
     was read: four rows are in hand and the words are not in any of them."""
     tools, metrics, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="我請客")
+    result = await _call(tools["transcript_search"], words="我請客")
 
     assert result["status"] == "nothing_found"
     assert "said_by" not in result
     # It must send her onward rather than leaving her to guess — the tool
     # that reaches past this window is named in the note, and no tool that is
     # not on a surface is.
-    assert "load_transcript" in result["note"]
+    assert "transcript_read" in result["note"]
     assert "search_memory" not in result["note"]
     assert _statuses(metrics) == {"ok": 0.0, "nothing_found": 1.0, "unavailable": 0.0}
 
@@ -226,12 +226,12 @@ async def test_an_unread_window_is_unavailable_never_nothing_found(persons):
     """
     tools, metrics, store = _build(persons, window=())
 
-    result = await _call(tools["who_said"], words="收隊")
+    result = await _call(tools["transcript_search"], words="收隊")
 
     assert result["status"] == "unavailable"
     assert "said_by" not in result
     assert _statuses(metrics) == {"ok": 0.0, "nothing_found": 0.0, "unavailable": 1.0}
-    assert store.calls == [], "who_said read the store on an empty window"
+    assert store.calls == [], "transcript_search read the store on an empty window"
 
 
 async def test_a_none_window_is_the_same_unavailable_as_an_empty_one(persons):
@@ -240,7 +240,7 @@ async def test_a_none_window_is_the_same_unavailable_as_an_empty_one(persons):
     and `versions=None`."""
     tools, metrics, _ = _build(persons, window=None)
 
-    result = await _call(tools["who_said"], words="收隊")
+    result = await _call(tools["transcript_search"], words="收隊")
 
     assert result["status"] == "unavailable"
     assert _statuses(metrics) == {"ok": 0.0, "nothing_found": 0.0, "unavailable": 1.0}
@@ -256,10 +256,10 @@ async def test_one_call_records_exactly_one_state(persons):
     """
     metrics = Metrics()
     tools, _, _ = _build(persons, metrics=metrics)
-    await _call(tools["who_said"], words="收隊")            # ok
-    await _call(tools["who_said"], words="我請客")           # nothing_found
+    await _call(tools["transcript_search"], words="收隊")            # ok
+    await _call(tools["transcript_search"], words="我請客")           # nothing_found
     empty, _, _ = _build(persons, window=(), metrics=metrics)
-    await _call(empty["who_said"], words="收隊")             # unavailable
+    await _call(empty["transcript_search"], words="收隊")             # unavailable
 
     counted = _statuses(metrics)
     assert counted == {"ok": 1.0, "nothing_found": 1.0, "unavailable": 1.0}
@@ -273,34 +273,34 @@ async def test_it_answers_from_the_window_and_never_goes_back_to_the_store(perso
     """Comprehend-once, measured in both directions at once.
 
     `OUT_OF_WINDOW_BODY` is in the store and not in the window: finding it would
-    mean `who_said` re-queried. `收隊` is in the window and the store read is
+    mean `transcript_search` re-queried. `收隊` is in the window and the store read is
     never made at all: `store.calls` stays empty for both calls.
 
-    This is also the boundary between the two tools, so `load_transcript` is
+    This is also the boundary between the two tools, so `transcript_read` is
     driven against the SAME store in the same test — it must find the older line
-    that `who_said` correctly cannot, or this file would be equally green with
+    that `transcript_search` correctly cannot, or this file would be equally green with
     both tools broken.
     """
     tools, _, store = _build(persons)
 
-    missed = await _call(tools["who_said"], words=OUT_OF_WINDOW_BODY)
+    missed = await _call(tools["transcript_search"], words=OUT_OF_WINDOW_BODY)
     assert missed["status"] == "nothing_found"
-    assert store.calls == [], "who_said re-queried the store for the window"
+    assert store.calls == [], "transcript_search re-queried the store for the window"
 
-    found = await _call(tools["who_said"], words="收隊")
+    found = await _call(tools["transcript_search"], words="收隊")
     assert found["status"] == "ok"
     assert store.calls == []
 
-    # The sibling tool, same store, same turn: it reaches what `who_said` does
+    # The sibling tool, same store, same turn: it reaches what `transcript_search` does
     # not. Without this the assertions above would pass against a store that
     # simply had nothing in it.
-    older = await _call(tools["load_transcript"])
-    assert store.calls, "load_transcript did not read the store"
+    older = await _call(tools["transcript_read"])
+    assert store.calls, "transcript_read did not read the store"
     assert OUT_OF_WINDOW_BODY in [m["body"] for m in older["messages"]]
 
 
 async def test_the_window_it_searches_is_the_one_the_prefill_rendered(persons, tmp_path):
-    """Every line `who_said` can return is a line the model is already looking
+    """Every line `transcript_search` can return is a line the model is already looking
     at, and every line in the block is one it can find.
 
     The tool and `<transcript>` are two renderers of one tuple (DEC-80).
@@ -325,7 +325,7 @@ async def test_the_window_it_searches_is_the_one_the_prefill_rendered(persons, t
     for row in WINDOW:
         assert row.body is not None
         assert row.body in block
-        answered = await _call(tools["who_said"], words=row.body)
+        answered = await _call(tools["transcript_search"], words=row.body)
         assert answered["status"] == "ok", row.body
         assert row.body in [hit["line"] for hit in answered["said_by"]]
 
@@ -333,7 +333,7 @@ async def test_the_window_it_searches_is_the_one_the_prefill_rendered(persons, t
 # ---- what the model may and may not ask for -------------------------------
 
 
-def test_who_said_asks_for_nothing_but_the_words(persons):
+def test_transcript_search_asks_for_nothing_but_the_words(persons):
     """DEC-24. One property, and no `limit`, `conversation_id` or timestamp.
 
     A `limit` here is the exact forbidden shape: a number the model has to
@@ -341,23 +341,23 @@ def test_who_said_asks_for_nothing_but_the_words(persons):
     window's own size already does.
     """
     tools, _, _ = _build(persons)
-    schema = tools["who_said"].tool_spec["inputSchema"]["json"]
+    schema = tools["transcript_search"].tool_spec["inputSchema"]["json"]
 
     assert set(schema["properties"]) == {"words"}
     assert schema["required"] == ["words"]
 
 
-def test_the_docstring_sends_her_onward_rather_than_cannibalising_load_transcript(
+def test_the_docstring_sends_her_onward_rather_than_cannibalising_transcript_read(
     persons,
 ):
     """The recall tools have to read as a ladder, in the schema the model
-    actually sees. `who_said`'s description says it searches only what she was
+    actually sees. `transcript_search`'s description says it searches only what she was
     shown AND names where to go next; without the second half it is a dead end
-    that quietly replaces `load_transcript` for older lines."""
+    that quietly replaces `transcript_read` for older lines."""
     tools, _, _ = _build(persons)
-    description = tools["who_said"].tool_spec["description"]
+    description = tools["transcript_search"].tool_spec["description"]
 
-    assert "load_transcript" in description
+    assert "transcript_read" in description
     assert "search_memory" not in description
     assert "only what you were already shown" in description.lower()
 
@@ -372,14 +372,14 @@ async def test_empty_words_do_not_match_every_line(persons):
     """
     tools, metrics, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="")
+    result = await _call(tools["transcript_search"], words="")
 
     assert result["status"] == "nothing_found"
     assert _statuses(metrics)["ok"] == 0.0
     assert _statuses(metrics)["nothing_found"] == 1.0
 
 
-async def test_two_people_who_said_the_same_thing_are_both_returned(persons):
+async def test_two_people_transcript_search_the_same_thing_are_both_returned(persons):
     """«Who said it» has two honest answers when two people said it. Keeping
     only the first would be the tool inventing the attribution it exists to
     prevent — and it would be invisible, because the answer it gave would be
@@ -391,7 +391,7 @@ async def test_two_people_who_said_the_same_thing_are_both_returned(persons):
     )
     tools, _, _ = _build(persons, window=window)
 
-    result = await _call(tools["who_said"], words="收隊")
+    result = await _call(tools["transcript_search"], words="收隊")
 
     assert [hit["who"] for hit in result["said_by"]] == ["Tyler Cortez", "Miles Novak"]
 
@@ -406,7 +406,7 @@ async def test_a_speaker_with_no_mapped_person_is_named_never_identified(persons
     off the wire."""
     tools, _, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="我夜啲得閒")
+    result = await _call(tools["transcript_search"], words="我夜啲得閒")
 
     assert result["said_by"] == [{"who": "Chi Ming", "line": "我夜啲得閒"}]
     assert "+85260000000" not in str(result)
@@ -418,7 +418,7 @@ async def test_her_own_line_comes_back_under_her_own_name(persons):
     an unmapped account — «邊個講七點» is a question she can be the answer to."""
     tools, _, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="book 咗七點")
+    result = await _call(tools["transcript_search"], words="book 咗七點")
 
     assert result["said_by"] == [{"who": "Nora", "line": "咁我 book 咗七點"}]
 
@@ -430,7 +430,7 @@ async def test_an_identifier_in_the_words_is_not_echoed_back(persons):
     on the whole reply."""
     tools, _, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="+85290000101")
+    result = await _call(tools["transcript_search"], words="+85290000101")
 
     assert result["status"] == "nothing_found"
     assert "asked_about" not in result
@@ -443,7 +443,7 @@ async def test_an_ordinary_phrase_is_echoed_so_two_calls_can_be_told_apart(perso
     belongs to which phrase."""
     tools, _, _ = _build(persons)
 
-    result = await _call(tools["who_said"], words="我請客")
+    result = await _call(tools["transcript_search"], words="我請客")
 
     assert result["asked_about"] == "我請客"
 
@@ -451,7 +451,7 @@ async def test_an_ordinary_phrase_is_echoed_so_two_calls_can_be_told_apart(perso
 # ---- the span -------------------------------------------------------------
 
 
-async def test_who_said_leaves_a_span_that_says_whether_she_checked(
+async def test_transcript_search_leaves_a_span_that_says_whether_she_checked(
     persons, exported_spans,
 ):
     """«She checked» has to be a re-derivable fact, which is the whole reason
@@ -463,15 +463,15 @@ async def test_who_said_leaves_a_span_that_says_whether_she_checked(
     window from one that threw.
     """
     tools, _, _ = _build(persons)
-    await _call(tools["who_said"], words="收隊")
+    await _call(tools["transcript_search"], words="收隊")
 
-    spans = [s for s in exported_spans.get_finished_spans() if s.name == "tool.who_said"]
-    assert len(spans) == 1, "who_said opened no span"
+    spans = [s for s in exported_spans.get_finished_spans() if s.name == "tool.transcript_search"]
+    assert len(spans) == 1, "transcript_search opened no span"
     attributes = dict(spans[0].attributes or {})
-    assert attributes["nora.tool"] == "who_said"
+    assert attributes["nora.tool"] == "transcript_search"
     assert attributes["nora.tool.status"] == "ok"
-    assert attributes["nora.who_said.window_rows"] == len(WINDOW)
-    assert attributes["nora.who_said.matches"] == 1
+    assert attributes["nora.transcript_search.window_rows"] == len(WINDOW)
+    assert attributes["nora.transcript_search.matches"] == 1
 
 
 async def test_the_span_records_the_state_it_actually_answered_with(
@@ -482,15 +482,15 @@ async def test_the_span_records_the_state_it_actually_answered_with(
     could not check — which is the instrument committing the defect it measures.
     """
     ok_tools, _, _ = _build(persons)
-    await _call(ok_tools["who_said"], words="收隊")
-    await _call(ok_tools["who_said"], words="我請客")
+    await _call(ok_tools["transcript_search"], words="收隊")
+    await _call(ok_tools["transcript_search"], words="我請客")
     empty, _, _ = _build(persons, window=())
-    await _call(empty["who_said"], words="收隊")
+    await _call(empty["transcript_search"], words="收隊")
 
     seen = [
         (dict(s.attributes or {})["nora.tool.status"],
-         dict(s.attributes or {})["nora.who_said.matches"])
-        for s in exported_spans.get_finished_spans() if s.name == "tool.who_said"
+         dict(s.attributes or {})["nora.transcript_search.matches"])
+        for s in exported_spans.get_finished_spans() if s.name == "tool.transcript_search"
     ]
     assert seen == [("ok", 1), ("nothing_found", 0), ("unavailable", 0)]
 
@@ -503,10 +503,10 @@ async def test_neither_the_words_nor_a_line_reaches_the_collector(
     (a phone number can arrive there) and a body is the group's own speech.
     Counts and a name are what re-derive the call."""
     tools, _, _ = _build(persons)
-    await _call(tools["who_said"], words="收隊")
+    await _call(tools["transcript_search"], words="收隊")
 
     for exported in exported_spans.get_finished_spans():
-        if exported.name != "tool.who_said":
+        if exported.name != "tool.transcript_search":
             continue
         rendered = " ".join(str(value) for value in (exported.attributes or {}).values())
         assert "收隊" not in rendered
@@ -544,14 +544,14 @@ class _StoreOf:
         return [row for row in rows if row.ts < bound][-limit:] if limit > 0 else []
 
 
-async def test_load_transcript_says_a_message_was_edited_and_what_it_first_said(persons):
+async def test_transcript_read_says_a_message_was_edited_and_what_it_first_said(persons):
     """Asked to «read again» after an edit, she calls this tool; it must mark the
     edited row, as the prefill does, or she would answer «冇變» on the new text."""
     window = _edited_window()
     # 09:00 HKT on the rows' own day, so the edit (6 s after 08:00) is 59m old.
     clock = lambda: datetime(1970, 1, 1, 1, 0, tzinfo=UTC)  # noqa: E731
     tools, _, _ = _build(persons, window=window, store=_StoreOf(window), clock=clock)
-    out = await _call(tools["load_transcript"], limit=10)
+    out = await _call(tools["transcript_read"], limit=10)
     last = out["messages"][-1]
     assert last["body"] == "2 3 4 5 6 7 8"
     # `edited`, a readable time, never the raw `edited_ts`.
@@ -561,11 +561,11 @@ async def test_load_transcript_says_a_message_was_edited_and_what_it_first_said(
     assert not any("edited_ts" in m or "ts" in m for m in out["messages"])
 
 
-async def test_who_said_finds_words_only_the_first_version_carried(persons):
+async def test_transcript_search_finds_words_only_the_first_version_carried(persons):
     """Its sender said them, then changed them: that is still who said them,
     and the hit says which version it was."""
     tools, _, _ = _build(persons, window=_edited_window())
-    result = await _call(tools["who_said"], words="5 7 8")
+    result = await _call(tools["transcript_search"], words="5 7 8")
     assert result["status"] == "ok"
     assert result["said_by"] == [
         {"who": "Miles Novak", "line": "2 3 4 5 6 7 8", "was": "2 3 4 5 7 8"},
@@ -575,7 +575,7 @@ async def test_who_said_finds_words_only_the_first_version_carried(persons):
 # ---- ADR 0015 §3: how to report a status rides in the result ---------------
 
 
-async def test_every_non_ok_who_said_status_carries_a_note(persons):
+async def test_every_non_ok_transcript_search_status_carries_a_note(persons):
     """The description only NAMES `nothing_found` and `unavailable`; what to
     say for each (never «nobody said it» on an outage) is the result's
     `note`, and it carries no dash."""
@@ -584,20 +584,20 @@ async def test_every_non_ok_who_said_status_carries_a_note(persons):
         "unavailable": _build(persons, window=()),
     }
     for status, (tools, _, _) in cases.items():
-        out = await _call(tools["who_said"], words="我請客")
+        out = await _call(tools["transcript_search"], words="我請客")
         assert out["status"] == status, out
         assert isinstance(out.get("note"), str) and out["note"].strip(), status
         assert "—" not in out["note"] and "–" not in out["note"], status
 
 
-async def test_load_transcript_explains_an_edit_only_when_one_came_back(persons):
+async def test_transcript_read_explains_an_edit_only_when_one_came_back(persons):
     """How to read `was`/`edited_ts` is not in the description (ADR 0015 §3). It
     rides on the answer that holds an edited row, and on no other."""
     window = _edited_window()
     tools, _, _ = _build(persons, window=window, store=_StoreOf(window))
-    edited = await _call(tools["load_transcript"], limit=10)
+    edited = await _call(tools["transcript_read"], limit=10)
     plain_tools, _, _ = _build(persons, window=WINDOW, store=_StoreOf(WINDOW))
-    unedited = await _call(plain_tools["load_transcript"], limit=10)
+    unedited = await _call(plain_tools["transcript_read"], limit=10)
 
     assert "`was`" in edited["note"] and "`edited`" in edited["note"]
     assert "edited_ts" not in edited["note"]

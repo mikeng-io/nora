@@ -15,7 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGIS
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import ActAuthority, act_pass
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.graph import IntentionForm
 from nora.obs.metrics import Metrics
 from tests.infra.test_cognitive_graph_admission import (
@@ -61,7 +61,7 @@ def _pass(*shown):
 
 
 def _tool(engine):
-    return _make_intention_commit(SimpleNamespace(
+    return _make_graph_commit(SimpleNamespace(
         intention_admission=_service(engine), metrics=Metrics(),
     ))
 
@@ -131,7 +131,7 @@ async def test_a_proactive_pass_can_persist_and_revise_its_own_passive_intention
 
 
 async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):
-    tool = adapt(_spec("intention_commit", _tool(engine)))
+    tool = adapt(_spec("graph_commit", _tool(engine)))
     with _pass("item-1"):
         result = await _call(tool, operations=[_open(about=["entity:topic"]), _open()])
     assert result["status"] == "refused"
@@ -143,7 +143,7 @@ async def test_a_malformed_operation_leaves_its_valid_sibling_admitted(engine):
 
 
 async def test_a_predicate_trigger_is_admitted_through_the_tool(engine):
-    tool = adapt(_spec("intention_commit", _tool(engine)))
+    tool = adapt(_spec("graph_commit", _tool(engine)))
     with _pass("item-1"):
         result = await _call(tool, operations=[_open(delivery="choose_moment", trigger=_TRIGGER)])
     assert result["status"] == "ok", result
@@ -308,7 +308,7 @@ async def _wake_tools(scenario, *operations, shown):
     from tests.infra.test_pass_anchors import NOW, SCOPE
 
     tool = next(tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)
-                if tool.tool_name == "intention_commit")
+                if tool.tool_name == "graph_commit")
     with wake_scope(*shown):
         return await _call(tool, operations=list(operations))
 
@@ -356,7 +356,7 @@ async def test_decide_writes_committed_rows_and_indexes_about_by_derivation(scen
             EDGE.c.src_id == base, EDGE.c.dst_id == retired, EDGE.c.type == "about",
         ).values(state="retired"))
     context = replace(CONTEXT, occasion="called", writer="engagement")
-    tool = adapt(_spec("intention_commit", _make_intention_commit(SimpleNamespace(
+    tool = adapt(_spec("graph_commit", _make_graph_commit(SimpleNamespace(
         intention_admission=service(scenario, slots(scenario)), metrics=Metrics(),
     ))))
     before = set(await _rows(scenario.engine, REGISTRY))

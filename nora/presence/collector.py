@@ -321,7 +321,7 @@ class PresenceCollector:
         # Life360's own label, stored as-is. The collector talks to Life360
         # ALONE. It does not reverse-geocode:
         # that would bill a Google Geocoding call per tracked person every tick
-        # for addresses nobody reads. `where_is`
+        # for addresses nobody reads. `location_read`
         # (`nora.agent.whereis.Whereis.locate`) does it on demand, only for a
         # fix someone actually asked about and only when Life360 gave no
         # address of its own.
@@ -400,7 +400,7 @@ class PresenceCollector:
         background loop is in a ban-safe back-off (the client reports auth
         failures — a 429 or a fresh-token 403), an on-demand ping+poll would fire
         UNPACED reads exactly when the account is most rate-sensitive, so it is
-        skipped — `where_is` falls back to the stored fix (never load-bearing) and
+        skipped — `location_read` falls back to the stored fix (never load-bearing) and
         the loop's back-off does the waiting."""
         if self._client.auth_failures > 0:
             return False
@@ -416,7 +416,7 @@ class PresenceCollector:
             if read.status is not ReadStatus.OK:
                 # A ban/challenge that began DURING the refresh: stop polling
                 # immediately rather than fire more unpaced reads at a refusing
-                # account (the entry gate only saw a clean state). where_is
+                # account (the entry gate only saw a clean state). location_read
                 # falls back to the stored fix.
                 return False
             member = next(

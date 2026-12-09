@@ -19,7 +19,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.tag_traces import SqlTagTraceStore
@@ -84,7 +84,7 @@ async def test_save_then_recent_roundtrips(tag_trace_engine: Any) -> None:
     trace = TagTrace(
         tag_id="t1", conversation_id="c1",
         messages=({"role": "user", "content": [{"text": "hi"}]},),
-        transcript=(), outcome="send_reply", created_at=NOW,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=NOW,
     )
     await store.save(trace)
     got = await store.recent(conversation_id="c1", limit=10)
@@ -108,7 +108,7 @@ async def test_transcript_round_trips_including_the_delivery_status_enum(
     row = _row()
     trace = TagTrace(
         tag_id="t2", conversation_id="c-transcript", messages=(),
-        transcript=(row,), outcome="send_reply", created_at=NOW,
+        transcript=(row,), outcome=TOOL_DELIVERY_OUTCOME, created_at=NOW,
     )
 
     await store.save(trace)
@@ -135,7 +135,7 @@ async def test_an_edited_row_round_trips_with_its_edit(tag_trace_engine: Any) ->
     )
     await store.save(TagTrace(
         tag_id="t-edit", conversation_id="c-edit", messages=(),
-        transcript=(row,), outcome="send_reply", created_at=NOW,
+        transcript=(row,), outcome=TOOL_DELIVERY_OUTCOME, created_at=NOW,
     ))
     got = await store.recent(conversation_id="c-edit", limit=10)
     assert got[0].transcript == (row,)

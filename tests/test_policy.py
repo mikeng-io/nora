@@ -255,7 +255,7 @@ tools = ["demo"]
 
 
 def test_location_flag_defaults_false_and_parses_true(policy, tmp_path):
-    """DEC-74: `location` gates where_is's circle-subset relaxation. It DEFAULTS
+    """DEC-74: `location` gates location_read's circle-subset relaxation. It DEFAULTS
     False (the fixture rooms set none), so the disclosure guard stays strict; a
     room with `location = true` carries it through to `Conversation.location`."""
     assert policy.conversation("signal", GROUP).location is False

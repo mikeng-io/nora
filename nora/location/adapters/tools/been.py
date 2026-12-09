@@ -25,8 +25,8 @@ from nora.location.app.circles import record_result as _record
 log = logging.getLogger("nora.tools")
 
 
-def _make_where_been(deps):
-    async def where_been(
+def _make_location_query(deps):
+    async def location_query(
         what: Literal["day", "places", "rhythm", "routes"],
         name: str | None = None,
         days: int = 7,
@@ -35,8 +35,8 @@ def _make_where_been(deps):
         """Where somebody in this conversation HAS BEEN: today, usually, repeatedly.
         Call this for HISTORY questions about movement.
 
-        Never for where someone is RIGHT NOW; that is `where_is`. A personal
-        place name resolves through `saved_places`.
+        Never for where someone is RIGHT NOW; that is `location_read`. A personal
+        place name resolves through `place_list`.
 
         `what` is `day` (one day's trips and stops), `places` (their usual
         places, each `home`, `work` or `unlabeled`), `rhythm` (the hours of the
@@ -84,30 +84,30 @@ def _make_where_been(deps):
             _place_words=deps._place_words,
             _presence_audience=_make__presence_audience(deps),
         )
-        k_, _, v_ = await _where_been__check_what(c)
+        k_, _, v_ = await _location_query__check_what(c)
         if k_:
             return v_
-        k_, _, v_ = await _where_been__usual_trips(c)
+        k_, _, v_ = await _location_query__usual_trips(c)
         if k_:
             return v_
-        c._been_read = partial(_where_been__been_read, c)
-        k_, _, v_ = await _where_been__ok_note(c)
+        c._been_read = partial(_location_query__been_read, c)
+        k_, _, v_ = await _location_query__ok_note(c)
         if k_:
             return v_
-        k_, _, v_ = await _where_been__been_through(c)
+        k_, _, v_ = await _location_query__been_through(c)
         if k_:
             return v_
-        k_, _, v_ = await _where_been__answer(c)
+        k_, _, v_ = await _location_query__answer(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return where_been
+    return location_query
 
 
-async def _where_been__check_what(c):
+async def _location_query__check_what(c):
     if str(c.what) not in c._been_arms:
-        _record(c.metrics, "where_been", "unavailable", reason="what")
+        _record(c.metrics, "location_query", "unavailable", reason="what")
         return (
             True,
             None,
@@ -115,13 +115,13 @@ async def _where_been__check_what(c):
                 "status": "unavailable",
                 "note": (
                     "I can't answer that with "
-                    "where_been. It answers a day, usual places, a usual weekly rhythm, or "
+                    "location_query. It answers a day, usual places, a usual weekly rhythm, or "
                     "repeated routes."
                 ),
             },
         )
     if c.mobility is None or not c.presence_circles:
-        _record(c.metrics, "where_been", "unavailable")
+        _record(c.metrics, "location_query", "unavailable")
         return (
             True,
             None,
@@ -137,7 +137,7 @@ async def _where_been__check_what(c):
         c.now_ms = int((c.clock() if c.clock is not None else datetime.now(UTC)).timestamp() * 1000)
         c.window_days = min(max(int(c.days), 0), c._been_max_days)
     except (TypeError, ValueError):
-        _record(c.metrics, "where_been", "unavailable", reason="window")
+        _record(c.metrics, "location_query", "unavailable", reason="window")
         return (
             True,
             None,
@@ -157,7 +157,7 @@ async def _where_been__check_what(c):
                 else datetime.fromtimestamp(c.now_ms / 1000, tz=c.hk).date()
             )
         except ValueError:
-            _record(c.metrics, "where_been", "unavailable", reason="date")
+            _record(c.metrics, "location_query", "unavailable", reason="date")
             return (
                 True,
                 None,
@@ -188,7 +188,7 @@ async def _where_been__check_what(c):
     return (False, None, None)
 
 
-async def _where_been__usual_trips(c):
+async def _location_query__usual_trips(c):
 
     async def _been_usual_trips(subject_id: str, owner: str) -> list[dict]:
         """The journeys this person repeats, from one of their places to"""
@@ -197,7 +197,7 @@ async def _where_been__usual_trips(c):
             trips = await c.mobility.trips_for_subject(subject_id=subject_id)
             places = {p.id: p for p in await c.mobility.places_for_subject(subject_id=subject_id)}
         except Exception:
-            log.exception("where_been usual trips failed; routes answered without them")
+            log.exception("location_query usual trips failed; routes answered without them")
             return []
 
         def _name(pid: int) -> str:
@@ -269,7 +269,7 @@ async def _where_been__usual_trips(c):
                 if flags:
                     computed.append((row, flags))
         except Exception:
-            log.exception("where_been unusual-stay flags failed; day answered without them")
+            log.exception("location_query unusual-stay flags failed; day answered without them")
             return
         for row, flags in computed:
             row["unusual"] = flags
@@ -278,7 +278,7 @@ async def _where_been__usual_trips(c):
     return (False, None, None)
 
 
-async def _where_been__ok_note(c):
+async def _location_query__ok_note(c):
 
     def _been_ok_note(people: list[dict]) -> str:
         """How to report an `ok`, per arm and with the window"""
@@ -294,7 +294,7 @@ async def _where_been__ok_note(c):
             if any(s.get("place_kind") is None for p in people for s in p.get("stays", ())):
                 note += (
                     " A stay with no place_kind was not matched to a place: say that plainly, "
-                    "and never guess a neighbourhood from its lat/lng (reverse_geocode can name "
+                    "and never guess a neighbourhood from its lat/lng (place_read can name "
                     "the spot)."
                 )
             return note
@@ -321,15 +321,15 @@ async def _where_been__ok_note(c):
     return (False, None, None)
 
 
-async def _where_been__been_through(c):
+async def _location_query__been_through(c):
 
     async def _been_through(circle) -> dict:
-        """`where_been`'s read for one circle, behind `_presence_audience`"""
+        """`location_query`'s read for one circle, behind `_presence_audience`"""
         asked = None if c.name is None else str(c.name).strip()
         refs, refusal = await c._presence_audience(
             circle,
             asked,
-            tool="where_been",
+            tool="location_query",
             anyone=("where anyone has been"),
             people_phrase="where people have been",
         )
@@ -368,7 +368,7 @@ async def _where_been__been_through(c):
                 if payload:
                     people.append({"person": ref.name, **payload, **edge})
         except Exception:
-            log.exception("where_been read failed")
+            log.exception("location_query read failed")
             return {
                 "status": "unavailable",
                 "note": (
@@ -420,21 +420,21 @@ async def _where_been__been_through(c):
         c.circle = _w1
         c.out = await c._been_through(c.circle)
         if c.out.get("status") in {"ok", "partial"}:
-            _record(c.metrics, "where_been", c.out["status"], what=c.what,
+            _record(c.metrics, "location_query", c.out["status"], what=c.what,
                     people=len(c.out["people"]))
             return (True, None, c.out)
         c.results.append(c.out)
     c.answer = next((r for r in c.results if r.get("status") != "refused"), c.results[0])
-    _record(c.metrics, "where_been", str(c.answer.get("status", "unavailable")))
+    _record(c.metrics, "location_query", str(c.answer.get("status", "unavailable")))
     return (False, None, None)
 
 
-async def _where_been__answer(c):
+async def _location_query__answer(c):
     return (True, None, c.answer)
     return (False, None, None)
 
 
-async def _where_been__been_read__places(c):
+async def _location_query__been_read__places(c):
     if c.what == "places":
         c.rows = await c.mobility.places_with_aggregates(subject_id=c.subject_id)
         c.places = [
@@ -507,7 +507,7 @@ async def _where_been__been_read__places(c):
         )
     if c.day_start_ms is None:
         raise RuntimeError(
-            "where_been: what='day' without a day window — day_start_ms is bound "
+            "location_query: what='day' without a day window — day_start_ms is bound "
             "by the same branch that reaches here"
         )
     c.fetch_ms = c.now_ms - c.day_start_ms
@@ -519,7 +519,7 @@ async def _where_been__been_read__places(c):
     return (False, None, None)
 
 
-async def _where_been__been_read__stays(c):
+async def _location_query__been_read__stays(c):
     c.day_stays = [
         {
             **{k: v for k, v in s.items() if k not in ("place_label", "place_saved")},
@@ -548,13 +548,13 @@ async def _where_been__been_read__stays(c):
     return (False, None, None)
 
 
-async def _where_been__been_read(c, subject_id, owner):
+async def _location_query__been_read(c, subject_id, owner):
     """One arm's read for one subject, coordinates never selected and"""
     c.subject_id = subject_id
     c.owner = owner
-    k_, _, v_ = await _where_been__been_read__places(c)
+    k_, _, v_ = await _location_query__been_read__places(c)
     if k_:
         return v_
-    k_, _, v_ = await _where_been__been_read__stays(c)
+    k_, _, v_ = await _location_query__been_read__stays(c)
     if k_:
         return v_

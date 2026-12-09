@@ -12,7 +12,7 @@ from __future__ import annotations
 import tiktoken
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.catalog.groups import GRAPH_MEMORY_TOOLS, GRAPH_PASS_TOOLS, HOT_TOOLS, LOADER_TOOL
+from nora.agent.catalog.groups import GRAPH_PASS_TOOLS, GRAPH_TOOLS, HOT_TOOLS, LOADER_TOOL
 from nora.agent.registry import ToolRegistry
 from nora.agent.surface import DREAMER_ONLY_TOOLS, ToolScope
 
@@ -75,7 +75,7 @@ def _tag_catalogue(platform: str, *, graph: bool = False) -> list[str]:
         line for line in _lines()
         if scope.admits(name := line.split(" — ")[0][2:])
         and name not in GRAPH_PASS_TOOLS
-        and (graph or name not in GRAPH_MEMORY_TOOLS)
+        and (graph or name not in GRAPH_TOOLS)
     ]
 
 
@@ -85,7 +85,7 @@ def test_every_registered_tool_has_a_catalogue_line():
     cannot be reached — DEC-28's failure, where a model was read as refusing to
     use a tool it had never been shown."""
     named = {line.split(" — ")[0][2:] for line in _lines()}
-    # `load_tools` is plumbing, not a capability: the block header says how to
+    # `tool_load` is plumbing, not a capability: the block header says how to
     # load, and a line for the loader would be a line spent on itself.
     expected = {
         name for name, spec in NATIVE_TOOLS.items()
@@ -145,18 +145,18 @@ def test_confusable_pairs_are_discriminated_in_the_catalogue_itself():
     """The whole risk of a one-line catalogue is selection between neighbours,
     so the neighbours are pinned HERE rather than left to a model eval.
 
-    `where_is`/`where_been` is the pair most easily confused: unless `where_is`
+    `location_read`/`location_query` is the pair most easily confused: unless `location_read`
     says RIGHT NOW, both lines read as questions about the past. The others
     discriminate already; they are pinned so a docstring edit cannot quietly
     remove the distinction.
     """
     by_name = {line.split(" — ")[0][2:]: line for line in _lines()}
 
-    assert "RIGHT NOW" in by_name["where_is"]
-    assert "HAS BEEN" in by_name["where_been"]
+    assert "RIGHT NOW" in by_name["location_read"]
+    assert "HAS BEEN" in by_name["location_query"]
 
-    assert "named" in by_name["parking_status"]
-    assert "nearest" in by_name["find_parking"]
+    assert "named" in by_name["parking_read"]
+    assert "nearest" in by_name["parking_search"]
 
     assert "history" in by_name["version_list"]
     assert "upgrades" in by_name["version_list"]
@@ -174,9 +174,9 @@ def test_the_hot_set_is_marked_and_matches_the_one_declaration():
     assert marked == set(HOT_TOOLS)
 
 
-def test_send_reply_is_resident_whatever_its_usage_share():
-    """Structural, not measured. `send_reply` is the terminal verb — the turn
+def test_reply_send_is_resident_whatever_its_usage_share():
+    """Structural, not measured. `reply_send` is the terminal verb — the turn
     ends by `ReplyGuard` observing it (DEC-21/DEC-32) — so a turn that had to
     fetch it before it could reply is a turn that can fail to end. Re-deriving
     the hot set from fresh call counts must never drop it."""
-    assert "send_reply" in HOT_TOOLS
+    assert "reply_send" in HOT_TOOLS

@@ -579,13 +579,13 @@ async def test_the_tool_hands_the_address_book_to_the_map_screen() -> None:
     assert asked == [], "a person's name must never leave the host"
 
 
-async def test_an_address_reverse_geocode_gave_out_this_turn_cannot_be_pinned_on_a_map() -> None:
-    """R-57: `route` refuses an address `reverse_geocode` disclosed this turn; a
+async def test_an_address_place_read_gave_out_this_turn_cannot_be_pinned_on_a_map() -> None:
+    """R-57: `route_search` refuses an address `place_read` disclosed this turn; a
     Map would have stored it as a pin. The tool passes the turn's set to the service."""
     asked: list[str] = []
     service = _map_service(asked)
     tools = _tools(service)
-    # the closure's own set is what `reverse_geocode` fills; reach it the way the tool does
+    # the closure's own set is what `place_read` fills; reach it the way the tool does
     assert "live_addresses" in DocumentPublisher.publish.__annotations__
     out = await service.publish(
         platform="signal", conversation_id=ROOM, person_id="miles",

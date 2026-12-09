@@ -5,7 +5,7 @@ ONE implementation, two callers: the tag path's assembler
 serves participation, reminders and the proactive act turn). None of them
 builds its own idea of which rooms exist.
 A further reader reads it through `rooms()`: the room tools `room_list` and
-`room_read`, which need the same rooms plus a member count and each room's
+`transcript_read`, which need the same rooms plus a member count and each room's
 store key.
 
 Two sources, both already in the process:
@@ -208,7 +208,7 @@ class PresenceReader:
     async def state(self, network: str) -> TransportState:
         """One network's transport, read now, bounded, never raising.
 
-        Public because `send_to` asks the same question at call time
+        Public because `room_send` asks the same question at call time
         (`nora.agent.relay`): whether a relay may be
         attempted is decided by the SAME mapping and the same bound that
         rendered «Discord is down» into `<presence>`, so the block and the

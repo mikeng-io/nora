@@ -97,7 +97,7 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
     graph = EngagementGraph(access, message_graph_ids(scenario, access), assembler)
 
     _, rendered, shown = await _prompt(
-        graph, ctx, row, now, catalogue="- memory_read: Read a row.",
+        graph, ctx, row, now, catalogue="- graph_read: Read a row.",
     )
 
     blocks = elements(rendered)

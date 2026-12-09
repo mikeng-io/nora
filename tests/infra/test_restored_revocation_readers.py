@@ -150,7 +150,7 @@ async def test_transcript_kind_ignores_a_revoked_attachment(engine, persons, kin
     async with engine.begin() as conn:
         await _insert(conn, "messages", target)
         await _insert(conn, "messages", control)
-    tool = transcript_tools._load_transcript(persons, store)
+    tool = transcript_tools._transcript_read(persons, store)
     before = await transcript_tools._call(tool, kind=kind)
     assert [row["body"] for row in before["messages"]] == [target["body"], control["body"]]
     async with engine.begin() as conn:

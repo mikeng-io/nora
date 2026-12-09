@@ -374,7 +374,7 @@ async def test_a_rebuild_equals_live_projection(engine):
 @pytest.mark.parametrize("legacy", [False, True])
 async def test_location_profile_search_uses_existing_presence_scope(engine, legacy):
     from nora.domain.memory_index import MemoryScope
-    from nora.infra.sql.memory_read import SqlMemoryIndex
+    from nora.infra.sql.graph_read import SqlMemoryIndex
 
     mid = await _said(engine)
     await _unit_proven(engine)
@@ -401,7 +401,7 @@ async def test_location_profile_search_uses_existing_presence_scope(engine, lega
 async def test_collective_location_search_uses_the_cited_presence_subject(engine):
     from nora.domain.memory_index import MemoryScope
     from nora.domain.profile import Said
-    from nora.infra.sql.memory_read import SqlMemoryIndex
+    from nora.infra.sql.graph_read import SqlMemoryIndex
     from tests.unit.test_character_card import trait
 
     await _unit_proven(engine)

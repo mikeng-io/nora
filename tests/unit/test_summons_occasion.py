@@ -158,7 +158,7 @@ async def world(tmp_path):
 
 def _replies(*texts: str, bypass: bool = False) -> list[ScriptedTurn]:
     return [ScriptedTurn(
-        tool_calls=[("send_reply", {"text": t}) for t in texts], bypass_guard=bypass,
+        tool_calls=[("reply_send", {"text": t}) for t in texts], bypass_guard=bypass,
     )]
 
 
@@ -333,7 +333,7 @@ SENT = "A grey heron, yes: the dagger bill and the grey back give it away."
 
 
 async def test_prose_she_did_not_send_gets_one_follow_up_and_what_she_sends_is_posted(world):
-    """`end_turn` with a complete answer as final text and no `send_reply`.
+    """`end_turn` with a complete answer as final text and no `reply_send`.
     She is asked ONCE, in the same turn, and the reply she then SENDS is what
     is posted, under the summons, once. The prose itself is never the post
     (`SENT` differs from it on purpose)."""
@@ -379,7 +379,7 @@ async def test_prose_she_still_does_not_send_after_the_follow_up_is_silent(world
     ) == 1
 
 
-async def test_a_turn_that_called_send_reply_is_never_followed_up(world):
+async def test_a_turn_that_called_reply_send_is_never_followed_up(world):
     """She sent; the guard then ended the turn, and the text it ends it with
     is non-empty. Nothing to follow up: the one held reply is posted once."""
     out = await world.occasion(
@@ -393,14 +393,14 @@ async def test_a_turn_that_called_send_reply_is_never_followed_up(world):
 
 
 async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
-    """A `send_reply` that COMPLETED and was refused by the deliverer's own
+    """A `reply_send` that COMPLETED and was refused by the deliverer's own
     R-4 (empty; the guard's pre-tool veto bypassed to reach it) spent the
     budget of 1 and held nothing. The turn is not continued, so she gets no
     second send. (A call the guard VETOED costs no budget, DEC-33, and is not
     a call: that turn is followed up like any other.)"""
     out = await world.occasion(
         mode="live",
-        turns=[ScriptedTurn(tool_calls=[("send_reply", {"text": "  "})],
+        turns=[ScriptedTurn(tool_calls=[("reply_send", {"text": "  "})],
                             bypass_guard=True, final_text=REPLY)],
         follow_up=_replies(SENT),
     ).run(_card())
@@ -410,12 +410,12 @@ async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
 
 
 async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(world):
-    """A `send_reply` the guard VETOED before it ran (R-4: empty text) costs
+    """A `reply_send` the guard VETOED before it ran (R-4: empty text) costs
     no budget (DEC-33) and holds nothing, so the prose after it is followed
     up; the one send she then makes is the one reply, posted once."""
     out = await world.occasion(
         mode="live",
-        turns=[ScriptedTurn(tool_calls=[("send_reply", {"text": "  "})], final_text=REPLY)],
+        turns=[ScriptedTurn(tool_calls=[("reply_send", {"text": "  "})], final_text=REPLY)],
         follow_up=_replies(SENT),
     ).run(_card())
     assert out.state == "published"
@@ -452,7 +452,7 @@ async def test_a_follow_up_spends_what_the_first_pass_left_of_the_loop_caps(worl
     whole `turns` cap leaves nothing, so there is no follow-up."""
     occasion = world.occasion(
         mode="live",
-        turns=[ScriptedTurn(tool_calls=[("now", {})]) for _ in range(7)]
+        turns=[ScriptedTurn(tool_calls=[("clock_read", {})]) for _ in range(7)]
         + [ScriptedTurn(final_text=REPLY)],
         follow_up=_replies(SENT),
     )
@@ -605,8 +605,8 @@ async def test_an_email_address_is_not_a_card(world):
     assert world.fake.posts()[0]["text"] == text
 
 
-async def test_the_real_guard_refuses_a_second_send_reply_and_only_the_first_is_posted(world):
-    """No bypass: the production `ReplyGuard` with `send_reply`'s budget at 1.
+async def test_the_real_guard_refuses_a_second_reply_send_and_only_the_first_is_posted(world):
+    """No bypass: the production `ReplyGuard` with `reply_send`'s budget at 1.
     A second call in the same turn is refused before it reaches the
     deliverer, so one text is held and one comment is written."""
     out = await world.occasion(
@@ -671,7 +671,7 @@ async def test_the_summons_turn_reads_the_public_doctrine_and_the_public_tools(w
         "identity", "public-voice", "public-conduct", "constraints", "public-constraints",
     ]
     assert {t.tool_name for t in seen["tools"]} <= PUBLIC_GRANT
-    assert "send_reply" in {t.tool_name for t in seen["tools"]}
+    assert "reply_send" in {t.tool_name for t in seen["tools"]}
     # What she reads is the rendered context, stranger text wrapped.
     assert "is this really a heron?" in seen["tag_message"]
     assert seen["tag_message"].count("<social_post ") == 3
@@ -685,24 +685,24 @@ async def test_the_summons_turn_reads_the_public_doctrine_and_the_public_tools(w
 
 
 _ROOM_TOOLS = {
-    "who_said", "group_members", "lookup_person", "load_transcript",
-    "room_list", "room_read",
-    "recall_lookups", "note_read", "note_search", "where_is", "where_been",
-    "saved_places", "online_now", "record_query",
+    "transcript_search", "member_list", "member_search", "transcript_read",
+    "room_list",
+    "recall_lookups", "note_read", "note_search", "location_read", "location_query",
+    "place_list", "activity_read", "record_query",
 }
 
 
-def test_the_public_grant_is_read_only_lookups_plus_send_reply_and_nothing_of_a_room():
+def test_the_public_grant_is_read_only_lookups_plus_reply_send_and_nothing_of_a_room():
     read_only = ToolRegistry().read_only_tools()
-    assert read_only | {"send_reply"} >= PUBLIC_GRANT
+    assert read_only | {"reply_send"} >= PUBLIC_GRANT
     assert not PUBLIC_GRANT & _ROOM_TOOLS
     assert not {n for n in PUBLIC_GRANT if n.startswith("instagram_")}
-    assert "generate_image" not in PUBLIC_GRANT
+    assert "image_create" not in PUBLIC_GRANT
     # Every name is a real tool: a typo would grant nothing and pass the above.
     assert set(NATIVE_TOOLS) >= PUBLIC_GRANT
     assert {
-        "send_reply", "web_search", "web_fetch", "x_read", "x_search",
-        "media_fetch", "now", "calculate",
+        "reply_send", "web_search", "web_fetch", "x_read", "x_search",
+        "media_fetch", "clock_read", "math_run",
     } == PUBLIC_GRANT
 
 

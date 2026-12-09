@@ -71,7 +71,7 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     },
     "tool_call_log": lambda n: {
         "id": _uuid("tc", n), "conversation_id": "g1", "conversation_type": "group",
-        "tag_id": f"t{n}", "tool_name": "now", "tool_input": {}, "tool_result": {"n": n},
+        "tag_id": f"t{n}", "tool_name": "clock_read", "tool_input": {}, "tool_result": {"n": n},
     },
     "intention_verdict": lambda i: {
         "intention_id": f"cg-verdict-parent-{i}", "unit": "u", "graph_id": f"generated-verdict-{i}",

@@ -67,7 +67,7 @@ class SteamWiring:
 
 
 def steam(cfg) -> SteamWiring:
-    # `online_now`'s Steam half is wired ONLY when `[online] enabled` AND the key the
+    # `activity_read`'s Steam half is wired ONLY when `[online] enabled` AND the key the
     # section NAMES is present — the enabled-AND-keyed gate `search` uses. Off, or keyless,
     # leaves the registry without a provider and the `online`/`playing` arms answer…
     steam_client: SteamPresenceProvider | None = None
@@ -84,7 +84,7 @@ def steam(cfg) -> SteamWiring:
         else:
             log.warning(
                 "online enabled but the variable [online] api_key_env names is unset — "
-                "online_now's Steam arms stay unavailable",
+                "activity_read's Steam arms stay unavailable",
             )
     return SteamWiring(steam_client=steam_client)
 

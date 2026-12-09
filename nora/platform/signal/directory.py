@@ -175,7 +175,7 @@ async def list_groups(
     ]
 
 
-async def group_members(
+async def member_list(
     *,
     base_url: str,
     account: str,

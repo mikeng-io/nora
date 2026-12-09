@@ -33,7 +33,7 @@ from nora.domain.ports import (
     PlatformIdentity,
     SendResult,
 )
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.slots import ConversationSlots
@@ -72,18 +72,18 @@ class _FakeDoctrineStore:
 
 
 class _ReplyingRunner:
-    """Always sends one reply through the real `send_reply` tool, so a real
+    """Always sends one reply through the real `reply_send` tool, so a real
     `ReplyGuard` and `Deliverer` are genuinely constructed and exercised on every
     tag — not just allocated and immediately discarded unused."""
 
     async def invoke(self, *, tools, guard, ctx, **_kwargs) -> tuple[str | None, str, TagTrace]:
         tools_by_name = {t.tool_name: t for t in tools}
         args = {"text": "ok"}
-        if guard.evaluate("send_reply", args) is None:
-            result = tools_by_name["send_reply"](**args)
+        if guard.evaluate("reply_send", args) is None:
+            result = tools_by_name["reply_send"](**args)
             if hasattr(result, "__await__"):
                 await result
-            guard.record("send_reply")
+            guard.record("reply_send")
         # `(stop_reason, final_text, trace)` (DEC-93). The empty
         # text is the point: this double SENDS through the tool, so there is
         # no un-routed prose to recover and the recovery path must stay
@@ -91,7 +91,7 @@ class _ReplyingRunner:
         # lifecycle, not reasoning continuity.
         trace = TagTrace(
             tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,
-            messages=(), transcript=(), outcome="send_reply", created_at=0,
+            messages=(), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=0,
         )
         return "end_turn", "", trace
 

@@ -69,11 +69,11 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
         transit_source=None, presence_source=store, presence_circles=(CIRCLE,),
         route_source=route, unit_for=registration.scope.room_unit,
     )}
-    if tool_name == "where_is":
+    if tool_name == "location_read":
         result = await tools[tool_name].call("Miles")
         assert result["status"] == "ok"
         return _LABEL in str(result)
-    if tool_name == "saved_places":
+    if tool_name == "place_list":
         result = await tools[tool_name].call()
         assert result["status"] == "ok"
         return _LABEL in result["names"]
@@ -83,7 +83,7 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
-@pytest.mark.parametrize("tool_name", ["where_is", "saved_places", "route"])
+@pytest.mark.parametrize("tool_name", ["location_read", "place_list", "route_search"])
 async def test_saved_place_revocation_never_substitutes_other_units_copy(
     clean_pg_url, pg_template, persons, tool_name, mode,
 ):
@@ -137,11 +137,11 @@ async def test_unplaced_saved_place_requires_unique_unit_and_current_visibility(
     try:
         place = _saved(_LABEL)
         await legacy.replace_places(circle_id=CIRCLE_ID, places=[place])
-        assert await _tool_sees_place(store, persons, registration, "room-a", "saved_places")
+        assert await _tool_sees_place(store, persons, registration, "room-a", "place_list")
         ambiguous = _registration(persons)
         assert not await _tool_sees_place(
             PresenceStore(engine, registration=ambiguous),
-            persons, ambiguous, "room-a", "saved_places",
+            persons, ambiguous, "room-a", "place_list",
         )
         async with engine.connect() as conn:
             cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
@@ -162,7 +162,7 @@ async def test_unplaced_saved_place_requires_unique_unit_and_current_visibility(
             held = PresenceStore(create_sql_engine(url), registration=registration)
             try:
                 assert not await _tool_sees_place(
-                    held, persons, registration, "room-a", "saved_places",
+                    held, persons, registration, "room-a", "place_list",
                 )
             finally:
                 await held.aclose()
@@ -187,13 +187,13 @@ def _mobility_tools(people, registration, store, room_id):
 
 
 async def _assert_mobility_place(tools, route, name, latitude):
-    past = await tools["where_been"](what="places", name="Grant")
+    past = await tools["location_query"](what="places", name="Grant")
     assert past["status"] == "ok", past
     [place] = past["people"][0]["places"]
     assert place["name"] == name and place["stay_count"] > 0
     future = await tools["routine_read"]("2026-09-08", 19, 23, name="Grant")
     assert future["people"][0]["usually_at"] == name
-    directions = await tools["route"](origin=name, destination="Generated public stop")
+    directions = await tools["route_search"](origin=name, destination="Generated public stop")
     assert directions["status"] == "ok"
     assert route.local_places[name.casefold()].lat == latitude
 
@@ -214,7 +214,7 @@ async def _seed_mobility(mobility, label):
 
 
 async def _assert_mobility_withheld(tools, *place_names):
-    past = await tools["where_been"](what="places", name="Grant")
+    past = await tools["location_query"](what="places", name="Grant")
     future = await tools["routine_read"]("2026-09-08", 19, 23, name="Grant")
     for answer in (past, future):
         assert answer["status"] in {"unavailable", "nothing_found"}
@@ -245,7 +245,7 @@ async def test_mobility_tools_do_not_substitute_a_forgotten_unit_copy(
             unit="unit-a", author="grant_carver", targets=(graph_id,), at=_AT,
         )
         await _assert_mobility_withheld(left, first_name, second_name)
-        assert (await left["route"](origin=first_name, destination="Generated public stop"))[
+        assert (await left["route_search"](origin=first_name, destination="Generated public stop"))[
             "status"
         ] == "refused"
 
@@ -284,7 +284,7 @@ async def test_unplaced_mobility_requires_one_registered_unit(clean_pg_url, pers
         await engine.dispose()
 
 
-@pytest.mark.parametrize("tool", ["where_been", "routine_read"])
+@pytest.mark.parametrize("tool", ["location_query", "routine_read"])
 async def test_mobility_refusal_uses_only_request_boundaries(
     clean_pg_url, persons, monkeypatch, tool,
 ):
@@ -305,7 +305,7 @@ async def test_mobility_refusal_uses_only_request_boundaries(
         end = datetime.fromtimestamp(forgotten.ended_ts / 1000, local)
         left, _ = _mobility_tools(persons, registration, mobility, "room-a")
         right, _ = _mobility_tools(persons, registration, mobility, "room-b")
-        if tool == "where_been":
+        if tool == "location_query":
             params = {"what": "day", "date": start.date().isoformat(), "name": "Grant"}
             request_start = start.replace(hour=0, minute=0, second=0)
             request_end = request_start + timedelta(days=1)

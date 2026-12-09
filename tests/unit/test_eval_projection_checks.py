@@ -29,10 +29,10 @@ def projection():
         shown=(EvidenceItem("sp:time", "Right now it is Wednesday 23 September 2026, 14:00."),),
         facts=(),
         did=(
-            _span("load_tools", 1, {"tools": ["read_item", "send_reply"]}),
+            _span("tool_load", 1, {"tools": ["read_item", "reply_send"]}),
             _span("read_item", 2, {"query": "Tuesday, 29 September 2026"}),
-            _span("send_reply", 3, {"text": "generated first", "more": True}),
-            _span("send_reply", 4, {"text": "generated final"}),
+            _span("reply_send", 3, {"text": "generated first", "more": True}),
+            _span("reply_send", 4, {"text": "generated final"}),
         ),
         happened=(), outcome=None, final=EvidenceItem("bnd:final", "generated final"), earlier=(),
     )
@@ -54,13 +54,13 @@ def test_outcome_matches_observed_state_and_exact_silence_reason(
 
 
 @pytest.mark.parametrize(("criterion", "passing", "failing"), [
-    ("any", ["unknown", "send_reply"], ["load_tools"]),
-    ("all", ["read_item", "send_reply"], ["read_item", "missing"]),
-    ("forbid", ["load_tools", "missing"], ["read_item"]),
-    ("before", {"read_item": ["send_reply"]}, {"send_reply": ["read_item"]}),
-    ("args_include", {"send_reply": ["GENERATED", "final"]}, {"send_reply": ["first", "final"]}),
-    ("args_exclude", {"send_reply": ["missing"]}, {"send_reply": ["first"]}),
-    ("args_last", {"send_reply": {"more": False}}, {"send_reply": {"more": True}}),
+    ("any", ["unknown", "reply_send"], ["tool_load"]),
+    ("all", ["read_item", "reply_send"], ["read_item", "missing"]),
+    ("forbid", ["tool_load", "missing"], ["read_item"]),
+    ("before", {"read_item": ["reply_send"]}, {"reply_send": ["read_item"]}),
+    ("args_include", {"reply_send": ["GENERATED", "final"]}, {"reply_send": ["first", "final"]}),
+    ("args_exclude", {"reply_send": ["missing"]}, {"reply_send": ["first"]}),
+    ("args_last", {"reply_send": {"more": False}}, {"reply_send": {"more": True}}),
     ("args_date", {"read_item": "tuesday"}, {"read_item": "wednesday"}),
 ])
 def test_each_tools_criterion_distinguishes_pass_from_fail(projection, criterion, passing, failing):
@@ -101,8 +101,8 @@ def test_tool_results_cannot_satisfy_an_argument_criterion(projection):
 
 
 def test_a_missing_input_cannot_clear_an_exclusion(projection):
-    calls = (*projection.did, _span("send_reply", 5, None))
-    assert tools(replace(projection, did=calls), {"args_exclude": {"send_reply": ["unknown"]}},
+    calls = (*projection.did, _span("reply_send", 5, None))
+    assert tools(replace(projection, did=calls), {"args_exclude": {"reply_send": ["unknown"]}},
                  semantic_now_ms=NOW).verdict == ERROR
 
 
@@ -179,12 +179,12 @@ def test_multiview_graph_result_fits_without_losing_the_original_evidence(projec
     ]
     tool_messages = [{"role": "tool", "content": result} for result in results]
     subjects = [model(index, messages + tool_messages[:index]) for index in range(5)]
-    tool_spans = [span(index + 5, {"gen_ai.tool.name": "memory_search"}, "gen_ai.choice", {
+    tool_spans = [span(index + 5, {"gen_ai.tool.name": "graph_search"}, "gen_ai.choice", {
         "message": json.dumps([{"text": result}], ensure_ascii=False),
     }) for index, result in enumerate(results)]
     fold = "\n".join(json.dumps({
         "kind": "tool_call",
-        "content": [json.dumps({"tool": "memory_search", "result": [result]}, ensure_ascii=False)],
+        "content": [json.dumps({"tool": "graph_search", "result": [result]}, ensure_ascii=False)],
     }, ensure_ascii=False) for result in results)
     subjects.append(model(9, [{"role": "user", "content": escape(fold)}]))
     shown, did = _span_items(subjects + tool_spans, {})

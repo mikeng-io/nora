@@ -32,7 +32,7 @@ TERMINAL = ToolRegistry().terminal_tools()
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
 
-async def _now() -> str:
+async def _clock_read() -> str:
     """The current time.
 
     Returns: a fixed string.
@@ -42,7 +42,7 @@ async def _now() -> str:
 
 def _tool():
     """A real Strands tool object, built the way production builds one."""
-    return adapt(ToolSpec(name="now", description="", schema={}, call=_now,
+    return adapt(ToolSpec(name="clock_read", description="", schema={}, call=_clock_read,
                           budget=99))
 
 
@@ -61,7 +61,7 @@ class _StubModel(Model):
     (`_reached_own_limit`) runs at the TOP of an event-loop cycle, and the loop
     only reaches a second cycle when the
     previous one ended in `tool_use`. A turn that answers in one shot can
-    never trip a limit. Nora's turns always use tools — `send_reply` IS a tool
+    never trip a limit. Nora's turns always use tools — `reply_send` IS a tool
     and `tool_choice="required"` forces one (DEC-21) — so every real turn has
     the shape reproduced here.
 
@@ -90,7 +90,7 @@ class _StubModel(Model):
         yield {"messageStart": {"role": "assistant"}}
         if use_tool:
             yield {"contentBlockStart": {"start": {"toolUse": {
-                "name": "now", "toolUseId": f"t{self.calls}"}}}}
+                "name": "clock_read", "toolUseId": f"t{self.calls}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": "{}"}}}}
         else:
             yield {"contentBlockStart": {"start": {}}}
@@ -212,7 +212,7 @@ def test_final_text_reads_only_authored_text_blocks():
     `toolUse` is a call, not speech."""
     result = SimpleNamespace(message={"role": "assistant", "content": [
         {"reasoningContent": {"reasoningText": {"text": "let me think…"}}},
-        {"toolUse": {"name": "weather", "input": {}}},
+        {"toolUse": {"name": "weather_read", "input": {}}},
         {"text": "37 度，酷熱警告生效"},
     ]})
 
@@ -278,7 +278,7 @@ def test_a_guard_cancelled_model_call_is_not_treated_as_her_words():
     veto = "Reply already sent — the turn is finished."
     assert scan_reply(veto) is None            # R-18 cannot see it
     guard = ReplyGuard(
-        conversation_id="g1", budgets={"send_reply": 1}, terminal={"send_reply"},
+        conversation_id="g1", budgets={"reply_send": 1}, terminal={"reply_send"},
         metrics=Metrics(),
     )
     assert guard.cancelled_model_call is False
@@ -369,7 +369,7 @@ async def test_an_exhausted_loop_drafts_an_answer_from_what_it_already_had():
 
 async def test_the_draft_runs_with_tools_off_and_puts_the_pin_back():
     """`tool_choice="required"` (DEC-21) is what makes her reach for
-    `send_reply` instead of answering in prose. During the draft prose is
+    `reply_send` instead of answering in prose. During the draft prose is
     exactly what is wanted, and leaving the pin on would force another tool
     call — the one thing there is no budget for.
 

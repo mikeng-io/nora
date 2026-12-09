@@ -4,7 +4,7 @@
 DEC-137: the port is provider-agnostic; the composition root asks for a
 named provider and this module answers: `xai` (DEC-137), `openai_codex`
 (DEC-304) or `openai`, the platform API on a key. Any other `provider` value degrades to
-None (M6): the `generate_image` tool answers `unavailable` with
+None (M6): the `image_create` tool answers `unavailable` with
 a composition-side warning, exactly like an unset token — never a raise at
 boot and never a guessed provider.
 """
@@ -106,7 +106,7 @@ def build_image_generator(
     # M6 (Kimi audit): an unknown provider must DEGRADE, not crash the
     # production daemon at boot — the same fail-soft posture every sibling
     # lane (weather, presence) takes. A typo'd `provider = "foo"` now leaves
-    # the `generate_image` tool answering `unavailable` with a logged
+    # the `image_create` tool answering `unavailable` with a logged
     # warning, instead of ValueError taking down the whole agent. The
     # composition root logs the warning (it owns the config context).
     return None

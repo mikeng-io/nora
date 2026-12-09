@@ -5,7 +5,7 @@ is the one writer; this is the one reader, and it writes nothing.
 seed scan, the `about` seeds and each hop's join to
 `memory_node`. A node out of scope is never read into the process, so a path
 is cut at its first out-of-scope node by construction: the walk
-(`nora.agent.memory_search`) can only step onto what a read returned. The
+(`nora.agent.graph_search`) can only step onto what a read returned. The
 filter, for a node `n` (`_in_scope`, and `nora.domain.memory_index.in_scope`
 in Python, which the contract suite holds to the same answers):
 
@@ -33,11 +33,11 @@ social items are out of every read, including those recorded before the
 switch, and the projector never needs to know.
 
 **The question's narrowing rides on the same filter** (`MemoryScope.only`,
-`memory_search`'s `kinds`, `since`, `until` and `person`; `_narrowed`, and
+`graph_search`'s `kinds`, `since`, `until` and `person`; `_narrowed`, and
 `nora.domain.memory_index.narrowed` in Python): ANDed onto it, so it is
 inside whichever read is handed it, never a cut of a top k. A node outside
 it is not read, so it takes no slot and bridges nothing. The caller decides
-which reads carry `kinds`: `nora.agent.memory_search` hands it to the seeds
+which reads carry `kinds`: `nora.agent.graph_search` hands it to the seeds
 only, and runs the hops on the same scope without it. A person narrows to nodes with an
 `about`, `authored_by` or `shared_by` edge to them (an `EXISTS` on the
 edge's primary key) or listing them in `persons`, said in a room that lists
@@ -49,7 +49,7 @@ node, and no read seeds from one. Keeping a hub off the next frontier (the
 hub rule) is the walk's, so a person node is never a bridge from one message
 to everything said by or about that person. `places` returns the place hubs
 a question names, which the walk anchors on and never returns (step 3a,
-`nora.agent.memory_search._anchors`); every node reached from one is read
+`nora.agent.graph_search._anchors`); every node reached from one is read
 through the scope like any other.
 
 **A dangling edge drops itself**: every hop joins `memory_node` on both the

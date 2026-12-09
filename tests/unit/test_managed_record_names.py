@@ -108,7 +108,7 @@ async def test_record_query_does_not_emit_a_stale_author_during_identity_outage(
 
 
 @pytest.mark.parametrize('tool_name,arguments', [
-    ('load_transcript', {}), ('room_read', {'room': 'A room'}),
+    ('transcript_read', {}), ('transcript_read', {'room': 'A room'}),
 ])
 async def test_transcript_tools_use_current_selected_names_and_refuse_outages(
     policy, tool_name, arguments,

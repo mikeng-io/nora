@@ -371,7 +371,7 @@ def _row_to_object(row: sa.Row[tuple[Any, ...]]) -> MediaObject:
         # `get(save(obj)) != obj` for every generated object. Generated rows
         # written before migration 0052 carry their title only in provenance;
         # `media_search` is the one reader that cares and it falls back to the
-        # description, and `generate_image` fills the column.
+        # description, and `image_create` fills the column.
         title=row.title,
         content=row.content,
     )

@@ -3,7 +3,7 @@ from __future__ import annotations
 from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
-    "now": NativeTool(
+    "clock_read": NativeTool(
         4,
         time_shiftable=False,
         source_tier="confirmed",
@@ -13,7 +13,7 @@ TOOLS = {
         retry="safe",
         level=1,
     ),
-    "calculate": NativeTool(
+    "math_run": NativeTool(
         8,
         read_only=True,
         side_effect_state="none",
@@ -22,7 +22,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "load_tools": NativeTool(
+    "tool_load": NativeTool(
         3,
         terminal=False,
         time_shiftable=None,

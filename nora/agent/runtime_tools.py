@@ -5,16 +5,16 @@ from typing import Any
 from nora.agent.arithmetic import evaluate as evaluate_expression
 from nora.agent.clock import local_now, state_time
 from nora.agent.security import scan_identifiers
-from nora.agent.surface import LOAD_TOOLS_UNAVAILABLE_NOTE, load_onto
+from nora.agent.surface import TOOL_LOAD_UNAVAILABLE_NOTE, load_onto
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 
 
-def _make_now(deps):
+def _make_clock_read(deps):
     clock = deps.clock
     metrics = deps.metrics
 
-    async def now() -> str:
+    async def clock_read() -> str:
         """The current date and time, in this deployment's time zone. Call this
         before answering anything that depends on when it is.
 
@@ -30,17 +30,17 @@ def _make_now(deps):
         # The clock reading stays in the line: it is a fact about Nora's own host,
         # not about the group, and it tells an operator the container's timezone is
         # what they think it is.
-        _record(metrics, "now", "ok", at=moment.isoformat(timespec="seconds"))
+        _record(metrics, "clock_read", "ok", at=moment.isoformat(timespec="seconds"))
         return state_time(moment)
 
-    return now
+    return clock_read
 
 
-def _make_calculate(deps):
+def _make_math_run(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
 
-    async def calculate(expression: str) -> dict:
+    async def math_run(expression: str) -> dict:
         """Work out a number exactly. Use this for ALL arithmetic, however easy
         it looks: call it whenever a number needs computing.
 
@@ -71,7 +71,7 @@ def _make_calculate(deps):
         # retry rule. An `ok` gets a note only when it has a `split`.
         if out["status"] == "refused":
             out["note"] = (
-                f"{out.get('note', '')} Fix the expression and call calculate "
+                f"{out.get('note', '')} Fix the expression and call math_run "
                 "again; never answer from your own arithmetic."
             ).strip()
         elif "split" in out:
@@ -85,20 +85,20 @@ def _make_calculate(deps):
         # result, because nothing scans it on the way out. The expression still
         _record(
             metrics,
-            "calculate",
+            "math_run",
             out["status"],
             chars=len(expression or ""),
             split="split" in out,
         )
         return out
 
-    return calculate
+    return math_run
 
 
-def _make_load_tools(deps):
+def _make_tool_load(deps):
     shelf = deps.shelf
 
-    async def load_tools(names: list[str], tool_context: Any) -> dict:
+    async def tool_load(names: list[str], tool_context: Any) -> dict:
         """Load catalogue tools by name so you can call them. Call this before
         using any tool your catalogue lists without a *.
 
@@ -119,19 +119,19 @@ def _make_load_tools(deps):
                 "already_loaded": [],
                 "unknown": [],
                 "refused": [],
-                "note": LOAD_TOOLS_UNAVAILABLE_NOTE,
+                "note": TOOL_LOAD_UNAVAILABLE_NOTE,
             }
         return load_onto(getattr(tool_context, "agent", None), shelf, names)
 
-    return load_tools
+    return tool_load
 
 
 def build(deps):
-    now = _make_now(deps)
-    calculate = _make_calculate(deps)
-    load_tools = _make_load_tools(deps)
+    clock_read = _make_clock_read(deps)
+    math_run = _make_math_run(deps)
+    tool_load = _make_tool_load(deps)
     return (
-        _spec("now", now),
-        _spec("calculate", calculate),
-        _spec("load_tools", load_tools),
+        _spec("clock_read", clock_read),
+        _spec("math_run", math_run),
+        _spec("tool_load", tool_load),
     )

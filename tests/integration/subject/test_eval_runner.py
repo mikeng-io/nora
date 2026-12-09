@@ -73,9 +73,9 @@ async def test_each_case_is_rolled_up_from_a_message_that_entered_through_the_fr
         case((say("ask"), Stimulus("settled", wait="turn_settled")), (
             check("ask", "outcome", **{"is": "delivered"}),
             check("settled", "outcome", **{"is": "delivered"}),
-            check("ask", "tools", all=["send_reply"]),
+            check("ask", "tools", all=["reply_send"]),
             judged("ask", note="generated note"),
-        ), name="delivered", requires=("send_reply",)),
+        ), name="delivered", requires=("reply_send",)),
         case((say("chat", mention=False),), (
             check("chat", "outcome", **{"is": "silent:no_trigger"}), judged("chat"),
         ), name="silent"),
@@ -271,13 +271,13 @@ async def test_recall_judge_reads_one_rendered_snapshot_with_roster_masking_and_
 async def test_a_failed_check_skips_the_judge_and_is_scoped_to_its_own_stimulus(
     clean_pg_url, pg_template, tmp_path,
 ):
-    """`send_reply` ran for the first message only; the second stimulus did not call it."""
+    """`reply_send` ran for the first message only; the second stimulus did not call it."""
     model = GeneratedModel()
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
             (say("first"), say("second", mention=False)), (
-                check("first", "tools", all=["send_reply"]),
-                check("second", "tools", all=["send_reply"]),
+                check("first", "tools", all=["reply_send"]),
+                check("second", "tools", all=["reply_send"]),
                 judged("second"),
             )))
     assert trial.verdict == FAIL, trial
@@ -340,7 +340,7 @@ async def test_only_the_post_delivery_gif_lookup_leaves_reply_valid(
     assert unavailable["host"] == "api.giphy.com"
 
 
-async def test_projection_keeps_the_large_memory_search_result_seen_by_the_model(
+async def test_projection_keeps_the_large_graph_search_result_seen_by_the_model(
     clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
     from evals.projection import evidence_text
@@ -355,11 +355,11 @@ async def test_projection_keeps_the_large_memory_search_result_seen_by_the_model
         return {"status": "ok", "rows": rows}
 
     monkeypatch.setattr(GraphReadTools, "read", read)
-    model = GeneratedModel(first_tool=("memory_search", {"query": "generated archive"}))
+    model = GeneratedModel(first_tool=("graph_search", {"query": "generated archive"}))
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
             (say("ask"),),
-            (check("ask", "tools", all=["memory_search", "send_reply"]), judged("ask"))))
+            (check("ask", "tools", all=["graph_search", "reply_send"]), judged("ask"))))
     assert trial.verdict == PASS, trial.error or trial.checks
     assert trial.judgments[0].verdict == "met"
     received = [msg["content"] for body in model.requests for msg in body["messages"]
@@ -377,12 +377,20 @@ async def test_an_unavailable_world_response_is_unknown_end_to_end(
             for kind in ("rhrread", "flw")]
     world = World({"weather.url": "hko"}, {"hko": rows}, {"signal": "up"},
                   {"signal": "generated-self"})
-    model = GeneratedModel(first_tool=("weather", {}))
+    model = GeneratedModel(first_tool=("weather_read", {}))
     with evidence_run(tmp_path):
-        trial = await runner(clean_pg_url, pg_template, model, tmp_path,
-                             overrides={"weather.enabled": True}).run(case(
-            (say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),
-                            check("ask", "tools", all=["weather", "send_reply"])), world=world))
+        trial = await runner(
+            clean_pg_url, pg_template, model, tmp_path, overrides={"weather.enabled": True}
+        ).run(
+            case(
+                (say("ask"),),
+                (
+                    check("ask", "outcome", **{"is": "delivered"}),
+                    check("ask", "tools", all=["weather_read", "reply_send"]),
+                ),
+                world=world,
+            )
+        )
     assert [result.verdict for result in trial.checks] == [PASS, PASS], trial
     assert trial.verdict == UNKNOWN, trial
     assert any(item.text == "world.unavailable" for item in trial.projections[0].happened)
@@ -394,9 +402,13 @@ async def test_an_undeclared_world_call_is_an_error_end_to_end(
     world = World({"weather.url": "hko"}, {"hko": []}, {"signal": "up"},
                   {"signal": "generated-self"})
     with evidence_run(tmp_path):
-        trial = await runner(clean_pg_url, pg_template, GeneratedModel(first_tool=("weather", {})),
-                             tmp_path, overrides={"weather.enabled": True}).run(case(
-            (say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),), world=world))
+        trial = await runner(
+            clean_pg_url,
+            pg_template,
+            GeneratedModel(first_tool=("weather_read", {})),
+            tmp_path,
+            overrides={"weather.enabled": True},
+        ).run(case((say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),), world=world))
     assert trial.verdict == ERROR
     assert trial.error is not None and "external_response_not_recorded" in trial.error
 
@@ -462,13 +474,13 @@ async def test_preflight_requires_tools_admitted_by_the_engagement_surface(
     expected = (check("ask", "outcome", **{"is": "delivered"}),)
     run = runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path)
     with evidence_run(tmp_path):
-        admitted = await run.run(case(turn, expected, requires=("intention_commit",)))
-        omitted = await run.run(case(turn, expected, requires=("load_tools",)))
+        admitted = await run.run(case(turn, expected, requires=("graph_commit",)))
+        omitted = await run.run(case(turn, expected, requires=("tool_load",)))
     assert admitted.verdict == PASS, admitted
     assert omitted.verdict == ERROR and "unavailable feature" in omitted.error
 
 
-async def test_group_members_reads_the_restored_signal_roster(
+async def test_member_list_reads_the_restored_signal_roster(
     clean_pg_url, pg_template, tmp_path,
 ):
     import json
@@ -487,10 +499,10 @@ async def test_group_members_reads_the_restored_signal_roster(
             ).values(recorded_at=recorded))
     finally:
         await engine.dispose()
-    model = GeneratedModel(first_tool=("group_members", {}))
+    model = GeneratedModel(first_tool=("member_list", {}))
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
-            (say("ask"),), (check("ask", "tools", all=["group_members", "send_reply"]),)))
+            (say("ask"),), (check("ask", "tools", all=["member_list", "reply_send"]),)))
     assert trial.verdict == PASS, trial
     results = [json.loads(msg["content"]) for body in model.requests for msg in body["messages"]
                if msg["role"] == "tool"]
@@ -499,7 +511,7 @@ async def test_group_members_reads_the_restored_signal_roster(
 
 
 @pytest.mark.parametrize("case_id,tool,arguments", [
-    pytest.param("generated-giphy", "search_gifs", {"query": "generated wave"},
+    pytest.param("generated-giphy", "gif_search", {"query": "generated wave"},
                  id="generated-giphy"),
 ])
 async def test_each_declared_world_serves_its_case_and_is_required(
@@ -515,7 +527,7 @@ async def test_each_declared_world_serves_its_case_and_is_required(
     monkeypatch.setenv("GIPHY_API_KEY", "generated-token")
     if case_id == "generated-giphy":
         row = declared_case(case_id)
-        row["expect"].append({"at": "ask", "check": "tools", "all": [tool, "send_reply"]})
+        row["expect"].append({"at": "ask", "check": "tools", "all": [tool, "reply_send"]})
         row["world"].update(
             bindings={"tool_origins.giphy_url": "gif_api"},
             endpoints={"gif_api": [{

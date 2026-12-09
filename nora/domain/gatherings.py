@@ -7,12 +7,12 @@ when and what to remind about an event is a person's request or Nora's own
 cleared and nothing writes it.
 
 Venue fields are resolved ONCE, at write time, through the same
-`route_source`/`PlaceResolver` `nora.agent.tools`'s `place_info` tool
+`route_source`/`PlaceResolver` `nora.agent.tools`'s `place_read` tool
 already uses — `venue_text` is what
 was actually SAID; `venue_place_id`/`venue_name`/`venue_address`/
 `venue_rating`/`venue_price_level`/`venue_maps_url` are the cached,
 stable result of that one resolution. Raw `lat`/`lng` are deliberately
-absent (DEC-24 — never in a model-facing schema, and `route()` never
+absent (DEC-24 — never in a model-facing schema, and `route_search()` never
 accepts a coordinate as an argument anyway) and `open_now` is deliberately
 absent (it goes stale by the hour; "is it open now" stays a fresh
 on-demand check, never a cached column).

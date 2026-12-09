@@ -194,8 +194,8 @@ HAND_BUILT = {
     ("nora/agent/prefill.py", "_replying_to_block"): "<replying_to>, the quoted parent",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
-        "load_transcript / room_read / record_query results",
-    ("nora/conversation/adapters/tools/record.py", "who_said"): "who_said hits",
+        "transcript_read / record_query results",
+    ("nora/conversation/adapters/tools/record.py", "transcript_search"): "transcript_search hits",
     ("nora/domain/blocks.py", "render_rows"): "every line renderer",
     ("nora/domain/blocks.py", "render_elements"): "every element renderer",
     ("nora/domain/blocks.py", "render_bullets"): "every Honcho conclusion and card",

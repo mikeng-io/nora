@@ -26,7 +26,7 @@ from nora.obs.metrics import Metrics
 
 #: One tool with room for a batch, one with a single call — enough to tell a
 #: ceiling from a default-deny without a second fixture.
-BUDGETS = {"place_info": 3, "now": 1}
+BUDGETS = {"place_read": 3, "clock_read": 1}
 
 
 def _guard(
@@ -105,19 +105,19 @@ def test_a_tool_outside_the_budgets_is_vetoed():
 
 def test_the_unknown_tool_message_names_the_tools_that_do_exist():
     message = _guard().evaluate("write_fact", {})
-    assert "now or place_info" in message
+    assert "clock_read or place_read" in message
 
 
 def test_a_tool_at_its_ceiling_is_vetoed():
     metrics = Metrics()
     g = _guard(metrics)
-    for _ in range(BUDGETS["place_info"]):
-        assert g.evaluate("place_info", {"name": "x"}) is None
-        g._ledger.record("place_info")
-    message = g.evaluate("place_info", {"name": "x"})
+    for _ in range(BUDGETS["place_read"]):
+        assert g.evaluate("place_read", {"name": "x"}) is None
+        g._ledger.record("place_read")
+    message = g.evaluate("place_read", {"name": "x"})
     assert message is not None
-    assert "already called place_info" in message
-    assert f"{BUDGETS['place_info']} time(s)" in message
+    assert "already called place_read" in message
+    assert f"{BUDGETS['place_read']} time(s)" in message
     assert metrics.get("nora_dream_guard_vetoes_total", rule="tool-budget") == 1
     assert {"R-7", "tool-budget", "R-99"} == GUARD_RULES
 
@@ -125,9 +125,9 @@ def test_a_tool_at_its_ceiling_is_vetoed():
 def test_a_tool_below_its_ceiling_is_admitted():
     """The control for the test above: same guard, same tool, one fewer call."""
     g = _guard()
-    for _ in range(BUDGETS["place_info"] - 1):
-        g._ledger.record("place_info")
-    assert g.evaluate("place_info", {"name": "x"}) is None
+    for _ in range(BUDGETS["place_read"] - 1):
+        g._ledger.record("place_read")
+    assert g.evaluate("place_read", {"name": "x"}) is None
 
 
 # ---- DEC-33: budget is spent by a call that RAN ----------------------------
@@ -139,49 +139,49 @@ def test_a_vetoed_call_consumes_no_budget():
 
     Strands fires `AfterToolCallEvent` for a call `_before_tool` VETOED as well,
     with `exception=None` — so a guard that recorded on `exception is None`
-    alone charges for a call that never ran. One admitted `place_info` against
+    alone charges for a call that never ran. One admitted `place_read` against
     a budget of 1, and a second refused by the ceiling the first is holding;
     the admitted one then FAILS. Both calls are over, neither ran, and the
     model's retry must therefore still be allowed. A guard that charged for the
     refused one has silently spent the budget on its own correction.
     """
-    g = _guard(budgets={"place_info": 1})
+    g = _guard(budgets={"place_read": 1})
 
-    admitted = _BeforeToolCall("place_info", {"name": "x"})
+    admitted = _BeforeToolCall("place_read", {"name": "x"})
     g._before_tool(admitted)
     assert admitted.cancel_tool is None
-    refused = _BeforeToolCall("place_info", {"name": "y"})
+    refused = _BeforeToolCall("place_read", {"name": "y"})
     g._before_tool(refused)
     assert refused.cancel_tool is not None, "the first call holds the ceiling"
 
-    g._after_tool(_AfterToolCall("place_info", exception=RuntimeError("boom")))
-    g._after_tool(_AfterToolCall("place_info", cancel_message=refused.cancel_tool))
+    g._after_tool(_AfterToolCall("place_read", exception=RuntimeError("boom")))
+    g._after_tool(_AfterToolCall("place_read", cancel_message=refused.cancel_tool))
 
-    assert g.evaluate("place_info", {"name": "x"}) is None, (
+    assert g.evaluate("place_read", {"name": "x"}) is None, (
         "a vetoed call must leave the budget intact"
     )
 
 
 def test_a_call_that_raised_consumes_no_budget():
-    """The other never-ran path. `now` has exactly one call: if a failed
+    """The other never-ran path. `clock_read` has exactly one call: if a failed
     attempt spent it, the model's retry would be refused with «you already
     called it», which is the correction being blocked rather than the mistake.
     """
     g = _guard()
-    event = _BeforeToolCall("now")
+    event = _BeforeToolCall("clock_read")
     g._before_tool(event)
-    g._after_tool(_AfterToolCall("now", exception=RuntimeError("boom")))
-    assert g.evaluate("now", {}) is None, "a failed call must leave the budget intact"
+    g._after_tool(_AfterToolCall("clock_read", exception=RuntimeError("boom")))
+    assert g.evaluate("clock_read", {}) is None, "a failed call must leave the budget intact"
 
 
 def test_a_call_that_ran_does_consume_its_budget():
     """The control for both tests above — otherwise they would pass against a
     guard that simply never charges anything."""
     g = _guard()
-    event = _BeforeToolCall("now")
+    event = _BeforeToolCall("clock_read")
     g._before_tool(event)
-    g._after_tool(_AfterToolCall("now"))
-    assert g.evaluate("now", {}) is not None
+    g._after_tool(_AfterToolCall("clock_read"))
+    assert g.evaluate("clock_read", {}) is not None
 
 
 # ---- the reason the ledger exists: a batch measured against itself ---------
@@ -201,11 +201,11 @@ def test_a_parallel_batch_is_measured_against_itself():
     `record` is the minimum arrangement that can fail; one call at a time
     cannot.
     """
-    g = _guard(budgets={"place_info": 2})
+    g = _guard(budgets={"place_read": 2})
 
     admitted = 0
     for _ in range(6):                       # one batch, nothing completes yet
-        event = _BeforeToolCall("place_info", {"name": "x"})
+        event = _BeforeToolCall("place_read", {"name": "x"})
         g._before_tool(event)                # admits AND reserves, or cancels
         if event.cancel_tool is None:
             admitted += 1
@@ -218,14 +218,14 @@ def test_the_second_of_two_reservations_sees_the_ceiling():
     `reserve`s and no `record` at all.
 
     The message must name the number it is actually counting — spent, not
-    completed. «You already called place_info 0 time(s)» while refusing it is a
+    completed. «You already called place_read 0 time(s)» while refusing it is a
     sentence that contradicts itself, and a model reads that as a reason to
     retry rather than as a ceiling.
     """
-    g = _guard(budgets={"place_info": 1})
-    assert g.evaluate("place_info", {"name": "x"}) is None
-    g._ledger.reserve("place_info")
-    message = g.evaluate("place_info", {"name": "x"})
+    g = _guard(budgets={"place_read": 1})
+    assert g.evaluate("place_read", {"name": "x"}) is None
+    g._ledger.reserve("place_read")
+    message = g.evaluate("place_read", {"name": "x"})
     assert message is not None
     assert "1 time(s)" in message
 
@@ -244,7 +244,7 @@ def test_vetoes_are_counted_with_the_adaptor_label():
 
 def test_an_admitted_call_is_not_a_veto():
     m = Metrics()
-    _guard(m).evaluate("now", {})
+    _guard(m).evaluate("clock_read", {})
     assert m.get("nora_dream_guard_vetoes_total", adaptor="room_language") == 0
 
 
@@ -339,7 +339,7 @@ def test_a_hook_failure_never_escapes_the_loop():
 def _capped_guard(cap: int) -> DreamGuard:
     return DreamGuard(
         adaptor="fact-adjudication", budgets=BUDGETS, metrics=Metrics(),
-        result_caps={"place_info": cap},
+        result_caps={"place_read": cap},
     )
 
 
@@ -348,7 +348,7 @@ def test_a_capped_tools_result_is_cut_and_says_so():
     marker names the cap: a truncated result must read as truncated, not as
     the whole answer."""
     g = _capped_guard(10)
-    event = _AfterToolCall("place_info")
+    event = _AfterToolCall("place_read")
     event.result["content"] = [{"text": "x" * 50}]
 
     g._after_tool(event)
@@ -361,7 +361,7 @@ def test_a_capped_tools_result_is_cut_and_says_so():
 
 def test_a_result_under_the_cap_passes_through_untouched():
     g = _capped_guard(100)
-    event = _AfterToolCall("place_info")
+    event = _AfterToolCall("place_read")
 
     g._after_tool(event)
 
@@ -372,7 +372,7 @@ def test_an_uncapped_tool_is_never_touched():
     """Caps are per tool: a tool absent from the mapping keeps its result
     verbatim, however large."""
     g = _capped_guard(1)
-    event = _AfterToolCall("now")
+    event = _AfterToolCall("clock_read")
 
     g._after_tool(event)
 
@@ -380,7 +380,7 @@ def test_an_uncapped_tool_is_never_touched():
 
 
 def test_a_guard_with_no_caps_behaves_exactly_as_before():
-    event = _AfterToolCall("place_info")
+    event = _AfterToolCall("place_read")
     event.result["content"] = [{"text": "x" * 100_000}]
 
     _guard()._after_tool(event)
@@ -399,8 +399,8 @@ def test_a_guard_with_no_caps_behaves_exactly_as_before():
 
 
 def test_an_unknown_argument_is_refused_and_names_what_the_tool_accepts():
-    g = _guard(param_names={"place_info": frozenset({"name"})})
-    message = g.evaluate("place_info", {"bogus": "x"})
+    g = _guard(param_names={"place_read": frozenset({"name"})})
+    message = g.evaluate("place_read", {"bogus": "x"})
     assert message is not None
     payload = json.loads(message)
     assert payload["status"] == "bad_arguments"
@@ -409,8 +409,8 @@ def test_an_unknown_argument_is_refused_and_names_what_the_tool_accepts():
 
 
 def test_a_well_formed_call_is_not_vetoed_by_r99():
-    g = _guard(param_names={"place_info": frozenset({"name"})})
-    assert g.evaluate("place_info", {"name": "Yoho Mall"}) is None
+    g = _guard(param_names={"place_read": frozenset({"name"})})
+    assert g.evaluate("place_read", {"name": "Yoho Mall"}) is None
 
 
 def test_conversation_id_is_exempted_here_too():
@@ -419,9 +419,9 @@ def test_conversation_id_is_exempted_here_too():
     — a Dreamer pass holds no per-conversation scope to invent one about, but
     the exemption must still hold rather than silently narrowing under a
     stricter rule of the same name."""
-    g = _guard(param_names={"place_info": frozenset({"name"})})
+    g = _guard(param_names={"place_read": frozenset({"name"})})
     assert g.evaluate(
-        "place_info", {"name": "Yoho Mall", "conversation_id": "g2"},
+        "place_read", {"name": "Yoho Mall", "conversation_id": "g2"},
     ) is None
 
 
@@ -429,44 +429,44 @@ def test_a_tool_with_no_signature_data_is_left_alone():
     """`param_names` present but missing THIS tool's entry — a plugin tool, or
     an adaptor's own tool source that cannot introspect one — means "cannot
     verify", never "reject everything"."""
-    g = _guard(param_names={"now": frozenset()})
-    assert g.evaluate("place_info", {"bogus": "x"}) is None
+    g = _guard(param_names={"clock_read": frozenset()})
+    assert g.evaluate("place_read", {"bogus": "x"}) is None
 
 
 def test_r99_is_off_when_no_param_names_are_given():
     """`param_names=None`, `_guard()`'s own default, is the shape every other
     test in this file already exercises without ever meaning to try R-99 —
     pinned explicitly so the default cannot quietly start vetoing."""
-    assert _guard().evaluate("place_info", {"bogus": "x"}) is None
+    assert _guard().evaluate("place_read", {"bogus": "x"}) is None
 
 
 def test_a_vetoed_unknown_argument_call_never_ran_and_consumes_no_budget():
     """THE WIRING PROOF, through the hooks the SDK actually calls — the same
     shape `test_a_vetoed_call_consumes_no_budget` above takes for the R-7
-    ceiling. `place_info`'s budget is 3; if the vetoed call spent it, the
+    ceiling. `place_read`'s budget is 3; if the vetoed call spent it, the
     model's retry with the correct argument would eventually be refused with
     «you already called it», the correction being blocked rather than the
     mistake.
     """
-    g = _guard(param_names={"place_info": frozenset({"name"})})
+    g = _guard(param_names={"place_read": frozenset({"name"})})
 
-    event = _BeforeToolCall("place_info", {"bogus": "x"})
+    event = _BeforeToolCall("place_read", {"bogus": "x"})
     g._before_tool(event)
     assert event.cancel_tool is not None
     payload = json.loads(event.cancel_tool)
     assert payload["status"] == "bad_arguments"
 
-    g._after_tool(_AfterToolCall("place_info", cancel_message=event.cancel_tool))
+    g._after_tool(_AfterToolCall("place_read", cancel_message=event.cancel_tool))
 
-    assert g.evaluate("place_info", {"name": "Yoho Mall"}) is None, (
+    assert g.evaluate("place_read", {"name": "Yoho Mall"}) is None, (
         "a call R-99 vetoed must leave the budget intact"
     )
 
 
 def test_r99_vetoes_are_counted_under_their_own_rule():
     m = Metrics()
-    _guard(m, param_names={"place_info": frozenset({"name"})}).evaluate(
-        "place_info", {"bogus": "x"},
+    _guard(m, param_names={"place_read": frozenset({"name"})}).evaluate(
+        "place_read", {"bogus": "x"},
     )
     assert m.get("nora_dream_guard_vetoes_total", adaptor="room_language", rule="R-99") == 1
 

@@ -615,7 +615,7 @@ def test_the_follow_up_is_the_authored_text_master_sent():
     """The one follow-up a turn may get is authored text, outside every block."""
     assert UNSENT_REPLY_FOLLOW_UP == (
         "You wrote a reply but did not send it. If you mean to post it, call "
-        "send_reply with it. To stay silent, end without sending."
+        "reply_send with it. To stay silent, end without sending."
     )
 
 

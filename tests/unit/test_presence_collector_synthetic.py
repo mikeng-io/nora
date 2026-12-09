@@ -298,7 +298,7 @@ async def test_the_heartbeat_climbs_while_up_but_never_collecting():
 # ── DEC-60: the hourly saved-place refresh ──────────────────────────────────────
 
 
-async def test_saved_places_refresh_at_most_hourly_and_ride_the_member_cycle():
+async def test_place_list_refresh_at_most_hourly_and_ride_the_member_cycle():
     client = FakeLife360(
         [ok(member("m_alpha", T0))],
         [PlacesRead(ReadStatus.OK, (place("pl_1", "Place A"), place("pl_2", "Place B")))],

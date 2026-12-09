@@ -4,6 +4,6 @@
     "file": "nora/memory/adapters/tools/search.py",
     "old": "if target.room.persons is not None:",
     "new": "if target.room.persons is not None and self._access.access.is_file_backend:",
-    "target": "tests/infra/test_graph_read_tools.py::test_memory_search_does_not_treat_the_roster_as_room_membership"
+    "target": "tests/infra/test_graph_read_tools.py::test_graph_search_does_not_treat_the_roster_as_room_membership"
   }
 ]

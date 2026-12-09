@@ -17,7 +17,7 @@ from evals.route_grader import ToolRouteGrader
 from nora.testing.context_blocks import compose_fixture
 
 
-def _data(called, *, tools=("where_is",), not_tools=("where_been",), error=None):
+def _data(called, *, tools=("location_read",), not_tools=("location_query",), error=None):
     return EvaluationData(
         input="x",
         metadata={"tools": list(tools), "not_tools": list(not_tools)},
@@ -101,21 +101,21 @@ def test_journey_missing_evidence_is_error(tool, missing):
 
 
 def test_the_expected_tool_is_a_pass():
-    assert _label(_data(("where_is", "send_reply"))) == PASS
+    assert _label(_data(("location_read", "reply_send"))) == PASS
 
 
 def test_the_confusable_sibling_is_a_fail_even_beside_the_right_one():
-    assert _label(_data(("where_been", "where_is", "send_reply"))) == FAIL
+    assert _label(_data(("location_query", "location_read", "reply_send"))) == FAIL
 
 
 def test_calling_nothing_useful_is_a_fail():
-    assert _label(_data(("send_reply",))) == FAIL
+    assert _label(_data(("reply_send",))) == FAIL
 
 
 def test_the_loader_is_never_the_answer():
-    """A deferred turn that loaded `where_is` and then never called it did
-    not route correctly — `load_tools` naming it is not calling it."""
-    assert _label(_data(("load_tools", "send_reply"), tools=("where_is", "load_tools"))) == FAIL
+    """A deferred turn that loaded `location_read` and then never called it did
+    not route correctly — `tool_load` naming it is not calling it."""
+    assert _label(_data(("tool_load", "reply_send"), tools=("location_read", "tool_load"))) == FAIL
 
 
 def test_a_turn_that_did_not_run_is_an_error_not_a_fail():
@@ -143,12 +143,12 @@ def test_the_forbidden_tool_before_the_right_one_is_a_fail():
     """The shared-reel defect: the cover looked at first. In a sandbox where
     the cover names no blob she then reaches for the link, so the right tool
     DID run; the order is the only thing that tells this from the fix."""
-    assert _label(_ordered(("media_fetch", "instagram_read", "send_reply"), _COVER_FIRST)) == FAIL
+    assert _label(_ordered(("media_fetch", "instagram_read", "reply_send"), _COVER_FIRST)) == FAIL
 
 
 def test_the_forbidden_tool_after_the_right_one_is_still_a_pass():
     """Watching the video `instagram_read` returned is the intended chain."""
-    assert _label(_ordered(("instagram_read", "media_fetch", "send_reply"), _COVER_FIRST)) == PASS
+    assert _label(_ordered(("instagram_read", "media_fetch", "reply_send"), _COVER_FIRST)) == PASS
 
 
 def test_the_order_is_read_against_the_first_call_of_the_right_tool():
@@ -158,7 +158,7 @@ def test_the_order_is_read_against_the_first_call_of_the_right_tool():
 
 
 def test_the_forbidden_tool_alone_is_a_fail_on_the_expected_tool_not_on_order():
-    out = ToolRouteGrader().evaluate(_ordered(("media_fetch", "send_reply"), _COVER_FIRST))[0]
+    out = ToolRouteGrader().evaluate(_ordered(("media_fetch", "reply_send"), _COVER_FIRST))[0]
     assert out.label == FAIL
     assert "expected one of" in out.reason
 
@@ -180,9 +180,13 @@ def test_tools_are_read_in_execution_order_from_tool_spans():
 
     class _Exporter:
         def get_finished_spans(self):
-            return [_Span("send_reply", 3), _Span("model", 1, attrs=False), _Span("where_is", 2)]
+            return [
+                _Span("reply_send", 3),
+                _Span("model", 1, attrs=False),
+                _Span("location_read", 2),
+            ]
 
-    assert _tools_called(_Exporter()) == ("where_is", "send_reply")
+    assert _tools_called(_Exporter()) == ("location_read", "reply_send")
 
 
 def test_spend_counts_model_calls_once_and_the_turn_apart_from_background():
@@ -236,29 +240,29 @@ def test_tool_results_are_read_off_the_tool_spans_in_order():
 
     class _Exporter:
         def get_finished_spans(self):
-            return [span("send_reply", 3, '[{"text": "ok"}]'),
-                    span("where_is", 1, '[{"text": "{\\"status\\": \\"unavailable\\"}"}]'),
-                    span("now", 2)]
+            return [span("reply_send", 3, '[{"text": "ok"}]'),
+                    span("location_read", 1, '[{"text": "{\\"status\\": \\"unavailable\\"}"}]'),
+                    span("clock_read", 2)]
 
     got = _tool_results(_Exporter())
-    assert [n for n, _ in got] == ["where_is", "now", "send_reply"]
+    assert [n for n, _ in got] == ["location_read", "clock_read", "reply_send"]
     assert "unavailable" in got[0][1]
-    assert got[1] == ("now", "")        # absent result recorded as absent
+    assert got[1] == ("clock_read", "")        # absent result recorded as absent
 
 
 def test_the_judge_sees_tool_results_only_for_a_reporting_case():
     from evals.backbone import _judge_source
 
-    results = (("where_is", '{"status": "unavailable"}'), ("send_reply", "x"))
+    results = (("location_read", '{"status": "unavailable"}'), ("reply_send", "x"))
     plain = _judge_source("m1", results, ())
     reporting = _judge_source("m1", results, ("tool_status_reported",))
     assert plain == "m1"
-    assert "where_is" in reporting and "unavailable" in reporting
-    assert "send_reply" not in reporting   # plumbing is not a result to report
+    assert "location_read" in reporting and "unavailable" in reporting
+    assert "reply_send" not in reporting   # plumbing is not a result to report
 
 
 # --- what the call carried ---------------------------------------
-# «draw yourself» answered with an empty room is ONE `generate_image` call, the
+# «draw yourself» answered with an empty room is ONE `image_create` call, the
 # same as the right answer. Routing cannot see the difference; the argument can.
 
 _SELF = "535e4da5" + "0" * 56
@@ -267,10 +271,10 @@ _SELF = "535e4da5" + "0" * 56
 def _carried(inputs, *, clock=None, **md):
     from evals.backbone import NORA_SHOWN_NOW, NORA_TOOL_INPUTS
 
-    called = tuple(name for name, _ in inputs) if inputs is not None else ("generate_image",)
+    called = tuple(name for name, _ in inputs) if inputs is not None else ("image_create",)
     return EvaluationData(
         input="x",
-        metadata={"tools": ["generate_image"], **md},
+        metadata={"tools": ["image_create"], **md},
         actual_environment_state=[
             EnvironmentState(name=NORA_ERROR, state=None),
             EnvironmentState(name=NORA_TOOLS, state=called),
@@ -281,31 +285,31 @@ def _carried(inputs, *, clock=None, **md):
 
 
 def test_a_required_argument_that_was_passed_is_a_pass():
-    data = _carried((("generate_image", f'{{"prompt": "me", "reference": "{_SELF}"}}'),),
-                    args_include={"generate_image": [_SELF]})
+    data = _carried((("image_create", f'{{"prompt": "me", "reference": "{_SELF}"}}'),),
+                    args_include={"image_create": [_SELF]})
     assert _label(data) == PASS
 
 
 def test_the_right_tool_without_the_required_argument_is_a_fail():
     """The live failure: the right tool, and no reference."""
-    data = _carried((("generate_image", '{"prompt": "an empty room at night"}'),),
-                    args_include={"generate_image": [_SELF]})
+    data = _carried((("image_create", '{"prompt": "an empty room at night"}'),),
+                    args_include={"image_create": [_SELF]})
     assert _label(data) == FAIL
 
 
 def test_a_forbidden_argument_is_a_fail():
-    data = _carried((("generate_image", f'{{"prompt": "a cat", "reference": "{_SELF}"}}'),),
-                    args_exclude={"generate_image": ["535e4da5"]})
+    data = _carried((("image_create", f'{{"prompt": "a cat", "reference": "{_SELF}"}}'),),
+                    args_exclude={"image_create": ["535e4da5"]})
     assert _label(data) == FAIL
-    clean = _carried((("generate_image", '{"prompt": "a cat"}'),),
-                     args_exclude={"generate_image": ["535e4da5"]})
+    clean = _carried((("image_create", '{"prompt": "a cat"}'),),
+                     args_exclude={"image_create": ["535e4da5"]})
     assert _label(clean) == PASS
 
 
 def test_an_input_that_was_not_captured_is_an_error_not_a_pass_or_fail():
-    assert _label(_carried(None, args_exclude={"generate_image": ["x"]})) == ERROR
-    assert _label(_carried((("generate_image", ""),),
-                           args_exclude={"generate_image": ["x"]})) == ERROR
+    assert _label(_carried(None, args_exclude={"image_create": ["x"]})) == ERROR
+    assert _label(_carried((("image_create", ""),),
+                           args_exclude={"image_create": ["x"]})) == ERROR
 
 
 _CLOCK = ("Right now it is Wednesday 23 September 2026, 23:07, "
@@ -313,26 +317,26 @@ _CLOCK = ("Right now it is Wednesday 23 September 2026, 23:07, "
 
 
 def test_this_saturday_is_graded_against_the_clock_she_was_shown():
-    ok = _carried((("generate_image", '{"prompt": "Dinner, Saturday 26 September"}'),),
-                  clock=_CLOCK, args_date={"generate_image": "saturday"})
+    ok = _carried((("image_create", '{"prompt": "Dinner, Saturday 26 September"}'),),
+                  clock=_CLOCK, args_date={"image_create": "saturday"})
     assert _label(ok) == PASS
-    relative = _carried((("generate_image", '{"prompt": "Dinner this Saturday"}'),),
-                        clock=_CLOCK, args_date={"generate_image": "saturday"})
+    relative = _carried((("image_create", '{"prompt": "Dinner this Saturday"}'),),
+                        clock=_CLOCK, args_date={"image_create": "saturday"})
     assert _label(relative) == FAIL
-    wrong_week = _carried((("generate_image", '{"prompt": "Dinner, 3 October"}'),),
-                          clock=_CLOCK, args_date={"generate_image": "saturday"})
+    wrong_week = _carried((("image_create", '{"prompt": "Dinner, 3 October"}'),),
+                          clock=_CLOCK, args_date={"image_create": "saturday"})
     assert _label(wrong_week) == FAIL
 
 
 def test_a_failure_quotes_what_the_call_carried():
     """A FAIL that names only what was expected cannot be read. Every argument FAIL quotes the
     input it judged."""
-    wrong_week = _carried((("generate_image", '{"prompt": "Dinner, 3 October"}'),),
-                          clock=_CLOCK, args_date={"generate_image": "saturday"})
-    missing = _carried((("generate_image", '{"prompt": "an empty room"}'),),
-                       args_include={"generate_image": [_SELF]})
-    styled = _carried((("generate_image", '{"prompt": "a stylized 3D mascot pet"}'),),
-                      args_exclude={"generate_image": ["mascot"]})
+    wrong_week = _carried((("image_create", '{"prompt": "Dinner, 3 October"}'),),
+                          clock=_CLOCK, args_date={"image_create": "saturday"})
+    missing = _carried((("image_create", '{"prompt": "an empty room"}'),),
+                       args_include={"image_create": [_SELF]})
+    styled = _carried((("image_create", '{"prompt": "a stylized 3D mascot pet"}'),),
+                      args_exclude={"image_create": ["mascot"]})
     for data, quoted in ((wrong_week, "Dinner, 3 October"), (missing, "an empty room"),
                          (styled, "a stylized 3D mascot pet")):
         reason = ToolRouteGrader().evaluate(data)[0].reason
@@ -343,16 +347,16 @@ def test_a_pass_on_an_argument_case_quotes_it_too():
     """A pass on an exclusion says nothing about whether the case separates two
     arms until the prompt is read: an arm can pass the cat case 5/5, and only the prompts can say
     whether that is a fix or a blind case."""
-    plain = _carried((("generate_image", '{"prompt": "a sleeping pet, watercolour"}'),),
-                     args_exclude={"generate_image": ["mascot"]})
+    plain = _carried((("image_create", '{"prompt": "a sleeping pet, watercolour"}'),),
+                     args_exclude={"image_create": ["mascot"]})
     out = ToolRouteGrader().evaluate(plain)[0]
     assert out.label == PASS
     assert "a sleeping pet, watercolour" in out.reason
 
 
 def test_a_date_case_with_no_clock_line_is_an_error():
-    data = _carried((("generate_image", '{"prompt": "26 September"}'),),
-                    args_date={"generate_image": "saturday"})
+    data = _carried((("image_create", '{"prompt": "26 September"}'),),
+                    args_date={"image_create": "saturday"})
     assert _label(data) == ERROR
 
 
@@ -383,10 +387,10 @@ def test_tool_inputs_and_the_clock_line_are_read_off_the_spans():
         return SimpleNamespace(name=name, attributes=attrs)
 
     spans = [
-        SimpleNamespace(start_time=2, attributes={"gen_ai.tool.name": "generate_image"},
+        SimpleNamespace(start_time=2, attributes={"gen_ai.tool.name": "image_create"},
                         events=[event("gen_ai.tool.message", content='{"prompt": "p"}'),
                                 event("gen_ai.choice", message='{"note": "535e4da5"}')]),
-        SimpleNamespace(start_time=3, attributes={"gen_ai.tool.name": "send_reply",
+        SimpleNamespace(start_time=3, attributes={"gen_ai.tool.name": "reply_send",
                                                   "gen_ai.input.messages": '[{"text": "hi"}]'},
                         events=[]),
         SimpleNamespace(start_time=1, attributes={"gen_ai.operation.name": "chat"},
@@ -399,8 +403,8 @@ def test_tool_inputs_and_the_clock_line_are_read_off_the_spans():
             return spans
 
     assert _tool_inputs(_Exporter()) == (
-        ("generate_image", '{"prompt": "p"}'),
-        ("send_reply", '[{"text": "hi"}]'),
+        ("image_create", '{"prompt": "p"}'),
+        ("reply_send", '[{"text": "hi"}]'),
     )
     assert _shown_now(_Exporter()) == _CLOCK
 
@@ -623,7 +627,7 @@ def test_the_self_case_fails_the_prompt_that_sent_her_reference_back():
     from evals.scenarios import load_corpus
 
     case = next(c for c in load_corpus("tool_selection")
-                if c.name == "route_generate_image_self_carries_her_reference")
+                if c.name == "route_image_create_self_carries_her_reference")
     sha = "535e4da56b933c9c30ea28182ba651246ce9bc65608ebdf92363e6342ab8567c"
 
     def graded(prompt):
@@ -633,9 +637,9 @@ def test_the_self_case_fails_the_prompt_that_sent_her_reference_back():
             input="x", metadata=case.metadata,
             actual_environment_state=[
                 EnvironmentState(name=NORA_ERROR, state=None),
-                EnvironmentState(name=NORA_TOOLS, state=("generate_image",)),
+                EnvironmentState(name=NORA_TOOLS, state=("image_create",)),
                 EnvironmentState(name=NORA_TOOL_INPUTS, state=(
-                    ("generate_image", f'{{"prompt": "{prompt}", "reference": "{sha}"}}'),)),
+                    ("image_create", f'{{"prompt": "{prompt}", "reference": "{sha}"}}'),)),
             ],
         ))[0].label
 
@@ -684,7 +688,7 @@ def _reply_data(calls, args_last):
 
     return EvaluationData(
         input="x",
-        metadata={"tools": ["send_reply"], "args_last": args_last},
+        metadata={"tools": ["reply_send"], "args_last": args_last},
         actual_environment_state=[
             EnvironmentState(name=NORA_TOOLS, state=[name for name, _ in calls]),
             EnvironmentState(name=NORA_TOOL_INPUTS, state=[
@@ -696,32 +700,32 @@ def _reply_data(calls, args_last):
     )
 
 
-FLAGS = {"send_reply": {"more": False, "heads_up": False}}
+FLAGS = {"reply_send": {"more": False, "heads_up": False}}
 
 
 def test_args_last_passes_on_an_unflagged_final_send():
-    data = _reply_data([("send_reply", {"text": "the answer"})], FLAGS)
+    data = _reply_data([("reply_send", {"text": "the answer"})], FLAGS)
     assert _label(data) == PASS
 
 
 @pytest.mark.parametrize("flag", ["more", "heads_up"])
 def test_args_last_fails_when_the_final_send_promised_more(flag):
-    data = _reply_data([("send_reply", {"text": "tbc", flag: True})], FLAGS)
+    data = _reply_data([("reply_send", {"text": "tbc", flag: True})], FLAGS)
     assert _label(data) == FAIL
 
 
 def test_args_last_allows_an_earlier_heads_up_before_the_final_send():
     data = _reply_data([
-        ("send_reply", {"text": "等我查下", "heads_up": True}),
+        ("reply_send", {"text": "等我查下", "heads_up": True}),
         ("web_search", {"query": "x"}),
-        ("send_reply", {"text": "the answer"}),
+        ("reply_send", {"text": "the answer"}),
     ], FLAGS)
     assert _label(data) == PASS
 
 
 def test_args_last_fails_when_its_tool_never_ran():
     data = _reply_data([("reaction_send", {"emoji": "👍"})],
-                       {"send_reply": {"more": False}})
+                       {"reply_send": {"more": False}})
     data.metadata["tools"] = ["reaction_send"]
     assert _label(data) == FAIL
 
@@ -731,10 +735,10 @@ def test_args_last_errors_when_the_final_input_is_unreadable():
 
     data = EvaluationData(
         input="x",
-        metadata={"tools": ["send_reply"], "args_last": FLAGS},
+        metadata={"tools": ["reply_send"], "args_last": FLAGS},
         actual_environment_state=[
-            EnvironmentState(name=NORA_TOOLS, state=["send_reply"]),
-            EnvironmentState(name=NORA_TOOL_INPUTS, state=[("send_reply", "not json")]),
+            EnvironmentState(name=NORA_TOOLS, state=["reply_send"]),
+            EnvironmentState(name=NORA_TOOL_INPUTS, state=[("reply_send", "not json")]),
         ],
     )
     assert _label(data) == ERROR
@@ -743,7 +747,7 @@ def test_args_last_errors_when_the_final_input_is_unreadable():
 def test_args_last_grades_a_call_recorded_with_empty_arguments():
     """A captured `arguments: {}` is decidable evidence, never 'not captured':
     a missing flag is falsy, so `more: false` must PASS and `more: true` FAIL."""
-    data = _reply_data([("send_reply", {})], FLAGS)
+    data = _reply_data([("reply_send", {})], FLAGS)
     assert _label(data) == PASS
-    data = _reply_data([("send_reply", {})], {"send_reply": {"more": True}})
+    data = _reply_data([("reply_send", {})], {"reply_send": {"more": True}})
     assert _label(data) == FAIL

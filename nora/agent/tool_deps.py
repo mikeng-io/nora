@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from nora.agent.catalog.groups import LOAD_TRANSCRIPT_MAX
+from nora.agent.catalog.groups import TRANSCRIPT_READ_MAX
 from nora.agent.computer_ctx import build_computer_ctx
 from nora.agent.lineage import LineagePolicy
 from nora.agent.links import LinkCarry
@@ -330,7 +330,7 @@ class ToolDeps:
         object.__setattr__(self, "_online_states", _online_states)
         _online_arms = ("online", "playing", "voice")
         object.__setattr__(self, "_online_arms", _online_arms)
-        _media_window = self.context_window + LOAD_TRANSCRIPT_MAX
+        _media_window = self.context_window + TRANSCRIPT_READ_MAX
         object.__setattr__(self, "_media_window", _media_window)
         video_on_tag = not (self.fire_turn or self.dream_adaptor or self.subagent_job)
         object.__setattr__(self, "video_on_tag", video_on_tag)

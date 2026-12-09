@@ -64,7 +64,7 @@ from nora.domain.models import (
 )
 from nora.domain.prompt import one_line
 from nora.domain.standing import Standing
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
 from nora.skills.loader import SkillStore
 
@@ -178,7 +178,7 @@ def trace(body: str = "去邊食", *, name: str = "Grant") -> TagTrace:
         messages=({"role": "assistant", "content": [{"text": "weighing it"}]},),
         transcript=(row(body, name=name), row("on my way", name="Nora", rid=2,
                                               ts=TS + 1000, is_nora=True)),
-        outcome="send_reply", created_at=TS,
+        outcome=TOOL_DELIVERY_OUTCOME, created_at=TS,
     )
 
 

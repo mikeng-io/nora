@@ -99,7 +99,7 @@ async def test_history_surface_refuses_acts_and_offers_only_reads_and_proposal(s
     model = WakeModel([], observe)
     replay = runner(scenario, model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS)
     assert isinstance(await replay.run(claim(observation("observed"))), WakeClosed)
-    assert model.tools == {"graph_propose", "memory_read", "memory_search"}
+    assert model.tools == {"graph_propose", "graph_read", "graph_search"}
 
 
 async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenario):
@@ -143,8 +143,8 @@ async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(s
         ("graph_propose", {"operations": [claim_payload()]}),
     ])
     check = ScriptedTurn(tool_calls=[
-        ("memory_read", {"id": "observed-source"}),
-        ("memory_read", {"id": "future"}),
+        ("graph_read", {"id": "observed-source"}),
+        ("graph_read", {"id": "future"}),
     ])
     model = ScriptedReplay(scenario, [([proposal], 4), ([check], 5)])
     await bootstrap_ready(scenario.engine)

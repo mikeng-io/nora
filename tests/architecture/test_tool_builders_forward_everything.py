@@ -91,10 +91,10 @@ _SPECS_ONLY = frozenset({
     "music",
     # Release readers are wired by ToolRegistry; neither test-facing wrapper owns them.
     "versions", "releases",
-    # `load_tools`' per-turn shelf. Created and
+    # `tool_load`' per-turn shelf. Created and
     # stocked inside `ToolRegistry.surface()`, which is the only thing that
     # knows what was deferred; a `build_tools` caller has no shelf to pass,
-    # and `load_tools` answers `unavailable` without one.
+    # and `tool_load` answers `unavailable` without one.
     "shelf",
     # Nora's computer (DEC-243): the runtime, its
     # audit store and its bounds, threaded from the composition root through

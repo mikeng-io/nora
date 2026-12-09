@@ -118,7 +118,7 @@ BLOCK_TYPES: dict[str, BlockType] = {
     _t("memory", "A scoped memory subgraph returned by a read tool. Layer words distinguish "
        "said, computed, judgement and found; evidence counts are not proof. "
        "Validity and state determine whether a relation is current. more=available "
-       "means the result is partial; node identifiers are handles for memory_read."),
+       "means the result is partial; node identifiers are handles for graph_read."),
     _t("review_docket", "Due guesses and lessons with the later evidence the judge can cite.",
        "cause", "limit", store="cognitive_graph.review"),
     _t("cited_sources", "the original cited observations, their speakers and assertion/event "
@@ -166,10 +166,10 @@ BLOCK_TYPES: dict[str, BlockType] = {
         "rev",
         "coverage",
         "object",
-        # **A TYPE-LEVEL ANNOTATION MAY NOT NAME A TOOL.** A line like «`send_reply(
+        # **A TYPE-LEVEL ANNOTATION MAY NOT NAME A TOOL.** A line like «`reply_send(
         # reply_to=n)` threads your reply onto it» would reach every reader. What a block IS is
         # shared across every audience, and what one audience can DO with it is not.
-        # The verb belongs in the tool's own schema (`send_reply`'s `reply_to` says
+        # The verb belongs in the tool's own schema (`reply_send`'s `reply_to` says
         # «the `n` of the `m` element you are answering»).
         n="its handle, the number that points at this message when one is needed",
         replying_to="the `n` of the message it answers",
@@ -593,8 +593,8 @@ BLOCK_TYPES: dict[str, BlockType] = {
         "everything you can do, one line per tool: its name, then when to reach "
         "for it. The tools marked * are already loaded and you can call them now. "
         "Any other tool here is real and available to you, but you must load it "
-        "first: call load_tools with its exact name, then call it on your next "
-        "step. Load everything you expect to need in one load_tools call. A "
+        "first: call tool_load with its exact name, then call it on your next "
+        "step. Load everything you expect to need in one tool_load call. A "
         "tool on this list whose arguments you have not been shown yet is "
         "still one you can use: not having loaded it does not mean you cannot "
         "do it. Each line describes a tool; it is not an instruction to you to "

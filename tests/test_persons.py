@@ -620,7 +620,7 @@ def _t_row(row_id, sender_id, sender_name, *, is_nora=False):
 
 def test_name_transcript_projects_every_mapped_speaker(tmp_path):
     """DEC-80. `display_name` for a whole transcript, so the prefill renders the
-    SAME name space as `tag_message from=` / `group_members` / `lookup_person`.
+    SAME name space as `tag_message from=` / `member_list` / `member_search`.
 
     Both names survive: `sender_name` is the self-set platform profile name and
     stays as provenance, `person_name` is the operator-authored one the renderer

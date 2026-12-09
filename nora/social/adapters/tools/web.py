@@ -35,9 +35,9 @@ def _make_web_search(deps):
         conversation and no other tool covers it. Returns ranked links with a
         snippet each.
 
-        Other tools come first: `transit`, `route`, `weather`, memory for a
-        person you know, `place_info` for a shop's hours or rating, and
-        `parking_status` or `find_parking` for car park vacancy.
+        Other tools come first: `transit_read`, `route_search`, `weather_read`, memory for a
+        person you know, `place_read` for a shop's hours or rating, and
+        `parking_read` or `parking_search` for car park vacancy.
 
         Never search a post's ID (a tweet or video id, a status number): the
         engine cannot resolve one. Read the post with `x_read`, or ask for
@@ -60,7 +60,7 @@ def _make_web_search(deps):
                 "into a web search. Ask in plain words.",
             }
         # A raw coordinate must not egress either: `scan_identifiers` does NOT catch a
-        # bare «22.31,114.16», so a `where_is` fallback coordinate the model just
+        # bare «22.31,114.16», so a `location_read` fallback coordinate the model just
         # received could otherwise ride a search query to Tavily. The R-28 barrier
         if content_checks and _looks_like_coordinate(query):
             _record(metrics, "web_search", "nothing_found", reason="coordinate")

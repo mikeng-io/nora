@@ -1,7 +1,7 @@
 """The Cognitive Graph search index in an eval sandbox, with real vectors.
 
 A snapshot-seeded sandbox restores no derived `graph_search` rows
-(`nora.infra.sql.history.NOT_RESTORED`), and the subject's `memory_search`
+(`nora.infra.sql.history.NOT_RESTORED`), and the subject's `graph_search`
 reads that index through the graph retrieval surface. Building the legacy
 `memory_node` index would therefore seed one index while the subject reads
 another. After seeding and before the drive this module:

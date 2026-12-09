@@ -52,7 +52,7 @@ def _asks_and_answers(*, which: str | None = None, reply: str) -> list[ScriptedT
     args = {} if which is None else {"version": which}
     tool = "version_list" if which is None else "version_read"
     return [ScriptedTurn(
-        tool_calls=[(tool, args), ("send_reply", {"text": reply})],
+        tool_calls=[(tool, args), ("reply_send", {"text": reply})],
         final_text=reply,
     )]
 

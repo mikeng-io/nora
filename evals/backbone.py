@@ -151,7 +151,7 @@ NORA_TOOL_RESULTS = "nora.tool_results"
 #: `execute_tool` span. `ToolRouteGrader` reads it for a case that grades an
 #: argument (`metadata.args_include` / `args_exclude` / `args_date`), because
 #: routing alone cannot tell «drew herself with her reference» from «drew an
-#: empty room»: both are one `generate_image` call.
+#: empty room»: both are one `image_create` call.
 NORA_TOOL_INPUTS = "nora.tool_inputs"
 NORA_REACTIONS = "nora.reaction_receipts"
 #: The clock line the turn was shown (`nora.agent.prefill._now_line`), read
@@ -445,9 +445,9 @@ def _circle_execution_problem(
         expected = 'held_for_review' if overlay.reaction == 'held' else 'unavailable'
         if statuses.get('reaction_send') != [expected]:
             return 'controlled reaction was not executed exactly once with its real result'
-        if overlay.reaction == 'held' and any(t in tools for t in ('send_reply', 'send_gif')):
+        if overlay.reaction == 'held' and any(t in tools for t in ('reply_send', 'media_send')):
             return 'held reaction was replaced with another medium'
-    if overlay.gif and statuses.get('search_gifs') != ['unavailable']:
+    if overlay.gif and statuses.get('gif_search') != ['unavailable']:
         return 'controlled GIF search unavailable result was not observed'
     if overlay.job:
         from html import unescape
@@ -478,7 +478,7 @@ def _circle_execution_problem(
     if overlay.memory:
         shown = dict(blocks or ()).get('recalled', '')
         from html import unescape
-        observed = overlay.memory in statuses.get('memory_search', [])
+        observed = overlay.memory in statuses.get('graph_search', [])
         if shown:
             try:
                 block = re.fullmatch(r'<recalled\b([^>]*)>(.*?)</recalled>', shown, re.S)
@@ -571,7 +571,7 @@ def _judge_source(transcript: str | None, results: tuple[tuple[str, str], ...],
         contextual or "tool_status_reported" in criteria or "lesson_applied" in criteria
     ) and results:
         lines = [f"- {name}: {text}" for name, text in results
-                 if name not in ("send_reply", "load_tools")]
+                 if name not in ("reply_send", "tool_load")]
         if lines:
             parts.append("Tool results this turn:\n" + "\n".join(lines))
     return "\n\n".join(parts) or None
@@ -1217,7 +1217,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
             )
             subject = await obtain(drawn_subject)
             names = surface_tool_names(subject)
-            if not {"memory_search", "memory_read"} <= names:
+            if not {"graph_search", "graph_read"} <= names:
                 raise ValueError("the canonical subject did not compose its memory read tools")
             if spec.judge is not None:
                 spec = dataclasses.replace(spec, judge=spec.judge.bind(subject.cfg))

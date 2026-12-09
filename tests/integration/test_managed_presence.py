@@ -465,12 +465,12 @@ async def test_real_location_tool_reads_current_managed_circle_and_preserves_pro
     case, location,
 ):
     reads = len(case.reads)
-    out = await location.tools["where_is"]("Generated Global Presence")
+    out = await location.tools["location_read"]("Generated Global Presence")
     assert out["status"] == "ok", out
     assert out["lat"] == 22.3 and out["lng"] == 114.1
     assert len(case.reads) == reads
     await case.bindings.revoke_binding(account=case.ident)
-    refused = await location.tools["where_is"]("Generated Global Presence")
+    refused = await location.tools["location_read"]("Generated Global Presence")
     assert refused["status"] == "unavailable"
     assert "lat" not in refused
 
@@ -488,11 +488,11 @@ async def test_location_tool_uses_only_the_trusted_room_nickname(case, location)
     await case.bindings.set_scoped_name(person_id=PERSON,
         scope=Scope(ScopeKind.ROOM, "signal/generated-other-location-room"),
         nickname="Generated Sibling Secret", operation_id="generated-location-name")
-    out = await location.tools["where_is"]("Generated Local Nick")
+    out = await location.tools["location_read"]("Generated Local Nick")
     assert out["status"] == "ok", out
-    global_name = await location.tools["where_is"]("Generated Global Presence")
+    global_name = await location.tools["location_read"]("Generated Global Presence")
     assert global_name["status"] == "not_found"
-    absent = await location.tools["where_is"]("Generated Sibling Secret")
+    absent = await location.tools["location_read"]("Generated Sibling Secret")
     assert absent["status"] == "not_found"
     assert "lat" not in absent
 
@@ -512,42 +512,42 @@ async def test_location_tool_rechecks_authority_after_the_sql_read(case, locatio
     caplog.set_level("INFO", logger="nora.tools")
     source = HoldAfterRead(case.engine, access=location.access)
     tool = next(t.call for t in build(replace(location.deps, presence_source=source))
-                if t.name == "where_is")
+                if t.name == "location_read")
     out = await tool("Generated Global Presence")
     assert out["status"] == "unavailable"
     assert "lat" not in out and "Generated Global Presence" not in str(out)
     outcomes = [line for line in location.deps.metrics.render().splitlines()
-                if line.startswith("nora_tool_calls_total{") and 'tool="where_is"' in line]
+                if line.startswith("nora_tool_calls_total{") and 'tool="location_read"' in line]
     assert len(outcomes) == 1 and 'status="unavailable"' in outcomes[0]
     logged = [record.getMessage() for record in caplog.records
-              if record.getMessage().startswith("tool where_is status=")]
+              if record.getMessage().startswith("tool location_read status=")]
     assert len(logged) == 1 and "status=unavailable" in logged[0]
 
 
 async def test_location_source_outage_is_unavailable_and_recovers_without_file_fallback(
     case, location,
 ):
-    assert (await location.tools["where_is"]("Generated Global Presence"))["status"] == "ok"
+    assert (await location.tools["location_read"]("Generated Global Presence"))["status"] == "ok"
     case.status = 503
     await case.collector.collect_once(case.circle, now_ms=int(time.time() * 1000))
-    out = await location.tools["where_is"]("Generated Global Presence")
+    out = await location.tools["location_read"]("Generated Global Presence")
     assert out["status"] == "unavailable" and "lat" not in out
     case.status = 200
     await case.collector.collect_once(case.circle, now_ms=int(time.time() * 1000))
-    assert (await location.tools["where_is"]("Generated Global Presence"))["status"] == "ok"
+    assert (await location.tools["location_read"]("Generated Global Presence"))["status"] == "ok"
 
 
-async def test_saved_places_use_selected_circle_and_cannot_survive_a_hold(case, location):
+async def test_place_list_use_selected_circle_and_cannot_survive_a_hold(case, location):
     from dataclasses import replace
 
     from tests.unit.test_presence_collector_synthetic import place
 
     await case.store.replace_places(circle_id=CIRCLE,
         places=[replace(place("generated-place", "Generated Private Home"), circle_id=CIRCLE)])
-    out = await location.tools["saved_places"]()
+    out = await location.tools["place_list"]()
     assert out["status"] == "ok" and "Generated Private Home" in str(out)
     await case.bindings.hold_identity(person_id=PERSON, operation_id="generated-hold-places")
-    out = await location.tools["saved_places"]()
+    out = await location.tools["place_list"]()
     assert out["status"] == "unavailable" and "Generated Private Home" not in str(out)
 
 
@@ -561,12 +561,14 @@ async def test_current_circle_reads_fold_old_fixes_without_rewriting_history(cas
         traits={"display_name": "Generated Surviving Presence"})
     await case.bindings.consolidate(survivor=survivor, former=PERSON)
     await case.registry.set_state(external_id=PERSON, active=False)
-    out = await location.tools["where_is"]("Generated Surviving Presence")
+    out = await location.tools["location_read"]("Generated Surviving Presence")
     assert out["status"] == "ok" and out["lat"] == 22.3, out
     assert [row["person_id"] for row in await _fixes(case)] == [PERSON]
 
 
-async def test_public_weather_and_route_do_not_require_circle_availability(case, location):
+async def test_public_weather_read_and_route_search_do_not_require_circle_availability(
+    case, location,
+):
     from dataclasses import replace
 
     from nora.location.adapters.tools import build
@@ -577,9 +579,9 @@ async def test_public_weather_and_route_do_not_require_circle_availability(case,
     deps = replace(location.deps, weather_source=CannedWeatherProvider(),
                    route_source=CannedRouteSource())
     tools = {tool.name: tool.call for tool in build(deps)}
-    weather = await tools["weather"]()
+    weather = await tools["weather_read"]()
     assert weather["status"] == "ok" and "30" in str(weather)
-    route = await tools["route"]("Generated Public Station", "Generated Public Park")
+    route = await tools["route_search"]("Generated Public Station", "Generated Public Park")
     assert route["status"] == "ok", route
 
 
@@ -599,7 +601,7 @@ async def test_derived_place_route_rechecks_selected_current_identity(case, loca
         label="Generated Private Home", saved_place_id=None, first_seen_ts=NOW, last_seen_ts=NOW)
     deps = replace(location.deps, mobility=mobility, route_source=CannedRouteSource())
     deps._bound_places["generated-bound-place"] = (place_id, "Generated Private Home")
-    tool = next(t.call for t in build(deps) if t.name == "route")
+    tool = next(t.call for t in build(deps) if t.name == "route_search")
     out = await tool("generated-bound-place", "Generated Public Park")
     assert out["status"] == "ok", out
     await case.bindings.revoke_binding(account=case.ident)
@@ -649,7 +651,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         deps = replace(location.deps, room=room, persons=access.persons_view(),
                        presence_source=selected.presence_store,
                        presence_circles=selected.presence_circles)
-        tool = next(t.call for t in build(deps) if t.name == "where_is")
+        tool = next(t.call for t in build(deps) if t.name == "location_read")
         assert (await tool("Generated Global Presence"))["status"] == "ok"
         members = await access.life360_memberships()
         assert [(m.person_id, m.member_id, m.circle_id) for m in members] == [

@@ -1,7 +1,7 @@
 """`ShelfLoader` — a shelved tool called BY NAME is loaded on the spot.
 
 With the catalogue in front of her, she often calls a shelved tool directly
-from its catalogue line instead of calling `load_tools` first. Strands has no
+from its catalogue line instead of calling `tool_load` first. Strands has no
 such tool registered and answers «Unknown tool»; she then loads it and calls
 again — one wasted model call per cold tool, and a prefix-cache miss with it.
 
@@ -10,7 +10,7 @@ fires
 `BeforeToolCallEvent` with `selected_tool=None` for a name it does not hold,
 and `selected_tool` is one of the three fields a hook may write
 (`BeforeToolCallEvent._can_write`). So when the name is on THIS turn's shelf,
-this hook registers the tool on the running agent — exactly what `load_tools`
+this hook registers the tool on the running agent — exactly what `tool_load`
 would have done — and hands it to the executor. The call she made goes through;
 the next model call carries the schema natively.
 
@@ -22,7 +22,7 @@ Two properties it keeps:
   as Strands found it («Unknown tool»), so R-7's default-deny and the scope's
   admission are untouched: this cannot reach a tool the turn was not given.
 
-`load_tools` stays: it is still how she fetches several schemas in one call
+`tool_load` stays: it is still how she fetches several schemas in one call
 before using them, and how she finds out what arguments a tool takes when the
 catalogue line does not say.
 """
@@ -64,5 +64,5 @@ class ShelfLoader(HookProvider):
             event.selected_tool = tool
         except Exception:
             # Never raises into the loop: the worst case is the pre-hook
-            # behaviour, an «Unknown tool» she recovers from with `load_tools`.
+            # behaviour, an «Unknown tool» she recovers from with `tool_load`.
             log.exception("ShelfLoader could not load a shelved tool; leaving the call as it was")

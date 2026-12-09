@@ -53,11 +53,11 @@ class NativeTool:
     plugin: bool = False
     # `source_tier` is the sixth (E1/DEC-77). It answers "where does this tool's answer
     # COME from", so the model prefers a closer source over the open web (a mall's hours
-    # go to `place_info`, a saved «work» place to `saved_places`). Three ranks, closest
+    # go to `place_read`, a saved «work» place to `place_list`). Three ranks, closest
     source_tier: str | None = None
     # `cacheable` is the seventh. True only for a tool whose result carries no
     # room/person-disclosure decision baked into the MOMENT it ran —
-    # `where_is`/`memory_search` all decide what they may say against the room's
+    # `location_read`/`graph_search` all decide what they may say against the room's
     cacheable: bool = False
     # `read_only` is the eighth. It answers "does calling this change anything outside the
     # turn": the Dreamer, a BACKGROUND research loop with nobody waiting on it, may look

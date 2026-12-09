@@ -303,7 +303,7 @@ def test_a_message_cannot_forge_another_message():
     words, inside their own element, under their own name.
 
     The forged handle is the part specific to this block: `n="3"` typed by a
-    member must not collide with a real row 3, or `send_reply(reply_to=3)` would
+    member must not collide with a real row 3, or `reply_send(reply_to=3)` would
     thread onto a row the model never read. It is an attribute and cannot be
     written from content.
     """
@@ -540,7 +540,7 @@ def test_the_transcript_labels_a_speaker_by_their_identity_name():
     """DEC-80 — THE PROBE for the two-name-space bug.
 
     `sender_name` is the self-set Signal profile name; `person_name` is the one
-    `tag_message from=`, `group_members` and `lookup_person` all use. Rendering
+    `tag_message from=`, `member_list` and `member_search` all use. Rendering
     the former while every other surface says the latter would make Nora answer
     「呢個 group 冇人叫呢個名」 when asked where Grant was, because his own line
     said 「陳志明 Chi Ming」.
@@ -648,31 +648,15 @@ def test_the_header_names_no_tool_at_all():
     is no second copy to keep in step; the only way to regress is to start
     typing tool names in here.
 
-    **Two detectors, for the reason `nora.doctrine.loader` already has two.** A
-    raw substring is the right check for a name no English sentence contains —
-    every snake_case native — and it is the wrong check for one that is an
-    ordinary word. This header legitimately says "what you durably remember
-    ABOUT the person who called you", and `about` is a tool name, so that
-    sentence would fail a substring gate forever and force the prose to be
-    contorted around a test rather than the other way round.
-
-    So the ordinary-English names are checked for the shape a CATALOGUE takes
-    instead: this header writes each block it describes as `- <name>:`, and a
-    hand-written tool list growing back in here would be written the same way.
-    That is narrower than a substring, and it is stated rather than quietly
-    relaxed — the cost of choosing a name a sentence can contain.
+    Native names are compound identifiers. A plugin's fixed name can also
+    occur in prose, so check it only in catalogue syntax or backticks.
     """
     from nora.agent.catalog.entries import NATIVE_TOOLS
     from nora.agent.prefill import _context_header
-    # The same set `nora.doctrine.loader`'s `tool_names` half exists for: tools
-    # whose names are ordinary English and so invisible to a structural check.
-    # `online`/`playing`/`voice` are `online_now`'s ARM names — not tools, but
-    # ordinary sentence words this header may legitimately contain, so they
-    # join the catalogue-shape half rather than contorting prose.
-    ordinary_english = {"now", "about", "remember", "online", "playing", "voice"}
+
     header = _context_header()
-    for tool in NATIVE_TOOLS:
-        if tool in ordinary_english:
+    for tool, spec in NATIVE_TOOLS.items():
+        if spec.plugin:
             assert f"- {tool}:" not in header and f"`{tool}`" not in header, (
                 f"{tool} is catalogued in _context_header. "
                 "This block is situation, not catalogue."

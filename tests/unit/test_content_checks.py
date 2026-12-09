@@ -73,7 +73,7 @@ async def test_place_queries_reach_both_clients_only_when_disabled(query, enable
         assert name == query
         return {"status": "ok", "name": name, "address": COORDINATE}
 
-    source = SimpleNamespace(place_info=AsyncMock(side_effect=resolve),
+    source = SimpleNamespace(place_read=AsyncMock(side_effect=resolve),
                              locate=AsyncMock(side_effect=resolve))
     for call,kw in ((screen_and_resolve_place, {"route_source": source}),
                     (screen_and_locate_place, {"place_locator": source})):
@@ -83,20 +83,20 @@ async def test_place_queries_reach_both_clients_only_when_disabled(query, enable
         if not enabled:
             assert result.data["name"] == query
             assert result.data["address"] == COORDINATE
-    assert source.place_info.await_count == int(not enabled)
+    assert source.place_read.await_count == int(not enabled)
     assert source.locate.await_count == int(not enabled)
     blocked = await screen_and_resolve_place(KEY, route_source=source, content_checks=enabled)
     assert blocked.status == "refused"
-    assert source.place_info.await_count == int(not enabled)
+    assert source.place_read.await_count == int(not enabled)
 
 
 async def test_place_resolution_strips_sensitive_return_fields_when_checks_are_enabled():
-    async def place_info(query: str) -> dict[str, str]:
+    async def place_read(query: str) -> dict[str, str]:
         assert query == "Library Cafe"
         return {"name": f"Call {PHONE} to book", "address": COORDINATE, "place_id": "cafe-id"}
 
     result = await screen_and_resolve_place(
-        "Library Cafe", route_source=SimpleNamespace(place_info=place_info), content_checks=True,
+        "Library Cafe", route_source=SimpleNamespace(place_read=place_read), content_checks=True,
     )
 
     assert result.status == "resolved"
@@ -116,12 +116,12 @@ async def test_registry_routes_known_names_and_coordinates_through_the_configure
         deliverer=None, metrics=Metrics(), room=room,
     )}
     for origin in ("Juniper Cafe", PHONE, IDENTIFIER, COORDINATE):
-        result = await tools["route"](origin=origin, destination="Library")
+        result = await tools["route_search"](origin=origin, destination="Library")
         assert result["status"] == ("refused" if enabled else "ok")
     assert len(source.calls) == (0 if enabled else 4)
-    assert (await tools["route"](origin=KEY, destination="Library"))["status"] == "refused"
+    assert (await tools["route_search"](origin=KEY, destination="Library"))["status"] == "refused"
     # Room person lookup is still scoped, even with all content filters disabled.
-    assert (await tools["lookup_person"](name="Juniper"))["status"] != "ok"
+    assert (await tools["member_search"](name="Juniper"))["status"] != "ok"
 
 
 

@@ -42,18 +42,18 @@
     "target": "tests/unit/test_lineage.py::test_presence_is_refused"
   },
   {
-    "name": "8765_44837 surface: a relayed turn is offered send_to, so a relay can chain",
+    "name": "8765_44837 surface: a relayed turn is offered room_send, so a relay can chain",
     "file": "nora/agent/surface.py",
     "old": "        if name in RELAY_REFUSED_TOOLS and self.relay:\n            return False",
     "new": "        if name in RELAY_REFUSED_TOOLS and self.relay and False:\n            return False",
-    "target": "tests/unit/test_tool_surface.py::test_a_relayed_turn_is_offered_no_send_to"
+    "target": "tests/unit/test_tool_surface.py::test_a_relayed_turn_is_offered_no_room_send"
   },
   {
-    "name": "8765_44837 execution guard: send_to on a relayed turn still relays",
+    "name": "8765_44837 execution guard: room_send on a relayed turn still relays",
     "file": "nora/conversation/adapters/tools/replies.py",
     "old": "        if relay_turn:\n            # A relayed turn is never a second relay",
     "new": "        if relay_turn and False:\n            # A relayed turn is never a second relay",
-    "target": "tests/test_tools.py::test_send_to_on_a_relayed_turn_is_refused_and_relays_nothing"
+    "target": "tests/test_tools.py::test_room_send_on_a_relayed_turn_is_refused_and_relays_nothing"
   },
   {
     "name": "8765_44837 fire path: a relay occasion does not tell the surface it is a relay",

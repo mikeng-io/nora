@@ -1,6 +1,6 @@
 """Google's computeRoutes envelope turned into one bounded answer. Pure; never raises.
 
-This is `route`'s `nora.infra.transit.arrivals`: no socket, no clock, no
+This is `route_search`'s `nora.infra.transit.arrivals`: no socket, no clock, no
 injected collaborator, one public entry point (`describe`), and every shortfall
 expressed as a returned value. `nora.infra.routes.client` does the I/O and hands
 the payload here.
@@ -19,7 +19,7 @@ departureTime` (RFC 3339 UTC), `headsign` (where the vehicle is signed for) and
 type, an RFC 3339 instant, or a name from Google's transit feed (GTFS, the same
 kind of published operator table KMB's `dest_en` comes from). So the envelope is
 NOT wrapped `untrusted="true"`, exactly as the transit
-envelope is not. There is deliberately no free-text field to wrap: `route`'s
+envelope is not. There is deliberately no free-text field to wrap: `route_search`'s
 field mask does not request `navigationInstruction` (Google-authored step prose)
 or place `reviews` (stranger-written), which are the two free-text surfaces this
 API can return — so there is nothing here an adversary writes, and nothing is
@@ -116,7 +116,7 @@ def _one_leg(details: dict[str, Any]) -> TransitLeg:
 
 
 def read_journey(payload: Any) -> Journey | None:
-    """The first `route` in a computeRoutes envelope -> one `Journey`, or None
+    """The first `route_search` in a computeRoutes envelope -> one `Journey`, or None
     when the envelope carries no route (Google returns `{}` for an
     origin/destination pair it cannot connect). NEVER raises."""
     routes = payload.get("routes") if isinstance(payload, dict) else None

@@ -545,7 +545,7 @@ def test_the_image_skill_does_not_restate_the_tool_description(store):
     """DEC-150: the schema is the one place a tool is described: its slots,
     their limit, the shape rule, the privacy MUST and its statuses. The skill
     carries judgement only; the other direction is
-    `tests/unit/test_generate_image_description.py`."""
+    `tests/unit/test_image_create_description.py`."""
     body = _image_skill(store).instructions
     for restated in ("reference_2", "reference_3", "up to 3", "UP TO 3",
                      "`aspect`", "outside service", "phone number",
@@ -683,7 +683,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
     alone: that would check a claim about her whole prompt against two of its
     parts. A finished compute job's occasion body (`nora.app.fire.compute_occasion`)
     carries a link on the portal's origin as that turn's input, and
-    `generate_image`'s hosted-artifact branch (`{"status": "ok", "url": artifact}`,
+    `image_create`'s hosted-artifact branch (`{"status": "ok", "url": artifact}`,
     taken only when the provider answers with a URL rather than raw bytes, so no
     `deliverer` is needed to reach it) hands one back as a tool result. Both are
     in her transcript, so both are EXECUTED here, not read off the source.
@@ -738,7 +738,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
             image_generator=_ImageGenerator(),
         )
     }
-    image = asyncio.run(tools["generate_image"].call(prompt="a cat"))
+    image = asyncio.run(tools["image_create"].call(prompt="a cat"))
 
     job = ComputeJob(
         id=UUID(int=1), backend_job_id="j1", task="draw something", artifact_id=None,
@@ -755,7 +755,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
 
     return (
         ("occasion:compute", finished.body),
-        ("tool-result:generate_image", json.dumps(image, ensure_ascii=False)),
+        ("tool-result:image_create", json.dumps(image, ensure_ascii=False)),
     )
 
 
@@ -833,7 +833,7 @@ def test_no_input_of_hers_carries_a_baked_address_or_an_inventory(self_account):
       portal's address, so folding that layer in would need a narrower
       measurement (only the portal's own origin, not "no URL at all"). Not
       measured here.
-    * **Live** (a finished compute job's occasion body and `generate_image`'s
+    * **Live** (a finished compute job's occasion body and `image_create`'s
       hosted-artifact branch — two relay paths) — an address DOES arrive here,
       and the skill says so: «one that reaches you came in with the turn, inside
       something you were handed». The property that makes that true is that

@@ -17,8 +17,8 @@ raise.** The caller is a room-scoped tool running inside a live turn, so an
 unreachable bridge has to become `Roster(available=False)` — «I could not
 look» — and never an empty room, which reads as «there is nobody here» (R-5).
 
-Without a roster, three things fail the same way: `group_members` answers
-`unavailable`, `where_is` cannot establish the room and refuses, and every
+Without a roster, three things fail the same way: `member_list` answers
+`unavailable`, `location_read` cannot establish the room and refuses, and every
 outbound @-mention resolves to nobody so Nora writes «@Name» as plain text with
 no ping and nothing logged.
 
@@ -58,7 +58,7 @@ list Nora is already absent from. `nora.agent.room.Room` would have excluded
 her anyway via `self_ids`; both are correct and neither is redundant, because
 one of them is a library's behaviour and the other is Nora's rule.
 
-## An unmapped member is `unnamed`, and `where_is` refusing over it is CORRECT
+## An unmapped member is `unnamed`, and `location_read` refusing over it is CORRECT
 
 `RoomView` counts member accounts that resolve to no person as `unnamed`, and
 `Whereis` fails closed on `unnamed > 0` in a room that is not location-trusted:

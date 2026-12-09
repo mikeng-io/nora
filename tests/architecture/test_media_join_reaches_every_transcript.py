@@ -81,7 +81,7 @@ _NOT_A_BUILDER = {
         "the shared `_transcript_messages` renderer; every caller's rows are "
         "already joined through the injected MediaJoin before it runs"
     ),
-    # `generate_image`'s `_held_media` custody check reads rows for their
+    # `image_create`'s `_held_media` custody check reads rows for their
     # `media_json` markers only — no message body reaches a model.
     "nora/media/adapters/tools/create.py": (
         "reads rows for media_json custody markers (reference images), hands "
@@ -147,7 +147,7 @@ _NOT_A_RAW_READER = {
         "the subject portal reads individually authorized citations for a browser display"
     ),
     "nora/infra/sql/standing_ledger.py": (
-        "a store span read; load_transcript and room_read join the returned rows through MediaJoin"
+        "a store span read; transcript_read joins the returned rows through MediaJoin"
     ),
     # `nora/infra/sql/audit.py` DEFINES `recent`/`since`/`since_including_nora`/
     # `unattributed` — it is the thing `_discovered_readers` finds callers of,
@@ -260,7 +260,7 @@ PATHS = {
     # The conversation tools' record_query hit render (`query.py`); record.py/
     # rooms.py share the label — the discovery sees only the toolkit's
     # `_transcript_messages` store read (in `_NOT_A_BUILDER` above).
-    "nora/conversation/adapters/tools/query.py": "load_transcript",
+    "nora/conversation/adapters/tools/query.py": "transcript_read",
     # The eval seam's JUDGE source: the seeded window, rendered as she
     # was shown it, for a model that grades her reply against it.
     "nora/subject/sandbox.py": "judge_source",

@@ -109,7 +109,7 @@ class SqlGeocodeCacheStore:
     ) -> str | None:
         """The nearest cached address within `radius_m` of `(lat, lng)`, or
         None — `nora.analytics`' READ-ONLY label lookup (a derived place's
-        centroid rarely lands on the exact rounded key a `where_is` question
+        centroid rarely lands on the exact rounded key a `location_read` question
         resolved, so this is a radius search, not `get`'s exact-key lookup)."""
         rows = await self._near(lat=lat, lng=lng, radius_m=radius_m)
         return None if not rows else str(rows[0].address)

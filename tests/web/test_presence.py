@@ -128,7 +128,7 @@ async def test_places_disabled_returns_an_empty_list_not_an_error():
     assert await build_presence_places_payload(presence=None, circles=(CIRCLE,)) == []
 
 
-async def test_places_lists_every_circles_saved_places():
+async def test_places_lists_every_circles_place_list():
     home = SavedPlace(circle_id="c1", place_id="p1", name="Home", lat=1.0, lng=2.0, updated_ms=0)
     reader = FakePresenceReader(places={"c1": [home]})
     places = await build_presence_places_payload(presence=reader, circles=(CIRCLE,), units=("u",))

@@ -45,19 +45,19 @@ def _metrics_app(
     adapter or record store to report on, only its own metrics registry (which
     carries the liveness heartbeat and the canary counters).
 
-    Plus `POST /refresh?person_id=…` (DEC-67): Nora's `where_is` calls it to force
+    Plus `POST /refresh?person_id=…` (DEC-67): Nora's `location_read` calls it to force
     a LIVE on-demand reading for one person — the collector owns Life360 and the
-    DB write, so `where_is` stays a pure DB reader and no Life360 credential lands
+    DB write, so `location_read` stays a pure DB reader and no Life360 credential lands
     in Nora. 200 once a fresh fix is written, 408 on timeout / nothing fresher,
     503 when collection is disabled. Best-effort: never 500s (a failed refresh
-    leaves `where_is` reading the last stored fix).
+    leaves `location_read` reading the last stored fix).
 
     ACCEPTED RISK — no rate-limit, no coalescing (DEC-69).
     Each call fires an independent Life360 location request, so N simultaneous
-    «where_is Miles» tags would fire N pings for one member (and a flapping caller
+    «location_read Miles» tags would fire N pings for one member (and a flapping caller
     could hammer Life360 toward its 429 ban). This is accepted, not overlooked,
     because the surface is INTERNAL: the endpoint binds the compose network only,
-    is reachable solely by Nora (not the internet), and `where_is`'s own budget
+    is reachable solely by Nora (not the internet), and `location_read`'s own budget
     (2/tag) bounds the per-tag rate. The collector's `auth_failures` back-off is
     the real ban guard (a 429 stops the loop); this endpoint adds no throttle on
     top. A second internal caller would need a per-person cooldown and

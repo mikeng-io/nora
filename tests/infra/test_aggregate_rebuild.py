@@ -244,7 +244,7 @@ async def _platform_heads(record, table):
     return folded, await _snapshot(record.engine, table)
 
 
-async def _saved_places(record, table):
+async def _place_list(record, table):
     store = PresenceStore(
         record.engine,
         registration=record.registration,
@@ -363,7 +363,7 @@ async def test_each_aggregate_rebuilds_the_same_live_rows_and_registry(family, a
             record = RollupFixture(engine, people=_PEOPLE)
             builders = {
                 "platform_object_state": _platform_heads,
-                "presence_places": _saved_places,
+                "presence_places": _place_list,
                 "claim_support": _support_head,
                 "intention_verdict": _verdict_head,
                 "lesson_tally": _tally_head,

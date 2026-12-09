@@ -9,7 +9,7 @@ TERMINAL = ToolRegistry().terminal_tools()
 #: Read, never written: DEC-10 keeps the number with the tool and DEC-32 allows
 #: exactly one copy of it. A literal here is a second copy that silently rots
 #: the next time an operator moves the budget (3→6, DEC-95).
-_CAP = BUDGETS["send_reply"]
+_CAP = BUDGETS["reply_send"]
 
 
 class FakeBeforeEvent:
@@ -42,7 +42,7 @@ def _guard(metrics=None):
 
 def test_before_tool_allows_a_valid_call():
     g = _guard()
-    event = FakeBeforeEvent("send_reply", {"text": "hi"})
+    event = FakeBeforeEvent("reply_send", {"text": "hi"})
     g._before_tool(event)
     assert event.cancel_tool is None
 
@@ -50,8 +50,8 @@ def test_before_tool_allows_a_valid_call():
 def test_before_tool_sets_cancel_tool_with_the_corrective_message():
     g = _guard()
     for _ in range(_CAP):                   # spend the cap (DEC-42), whatever it is
-        g.record("send_reply")
-    event = FakeBeforeEvent("send_reply", {"text": "hi"})
+        g.record("reply_send")
+    event = FakeBeforeEvent("reply_send", {"text": "hi"})
     g._before_tool(event)
     assert "already sent your reply" in event.cancel_tool
 
@@ -68,51 +68,51 @@ def test_before_tool_counts_an_out_of_schema_conversation_and_still_allows_the_c
     """
     m = Metrics()
     g = _guard(m)
-    event = FakeBeforeEvent("send_reply", {"conversation_id": "gEVIL", "text": "hi"})
+    event = FakeBeforeEvent("reply_send", {"conversation_id": "gEVIL", "text": "hi"})
     g._before_tool(event)
     assert event.cancel_tool is None
-    assert m.get("nora_tool_scope_violations_total", tool="send_reply") == 1
+    assert m.get("nora_tool_scope_violations_total", tool="reply_send") == 1
 
 
 def test_after_tool_records_a_successful_call():
     g = _guard()
-    g._after_tool(FakeAfterEvent("load_transcript"))
-    assert g.counts["load_transcript"] == 1
+    g._after_tool(FakeAfterEvent("transcript_read"))
+    assert g.counts["transcript_read"] == 1
 
 
 def test_after_tool_does_not_count_a_failed_call():
     g = _guard()
-    event = FakeAfterEvent("load_transcript")
+    event = FakeAfterEvent("transcript_read")
     event.exception = RuntimeError("boom")
     g._after_tool(event)
-    assert g.counts["load_transcript"] == 0
+    assert g.counts["transcript_read"] == 0
 
 
 def test_after_tool_does_not_count_a_call_the_guard_cancelled():
     """DEC-33: a vetoed call never ran, so it can have consumed nothing — but
     Strands fires this hook for it anyway with `exception=None`, so an
     `exception`-only check would record it. With
-    `NATIVE_TOOLS["send_reply"].budget == 1` that would make a `send_reply("")`
+    `NATIVE_TOOLS["reply_send"].budget == 1` that would make a `reply_send("")`
     refused by R-4 spend the only reply the tag had: the model's own
     correction would then meet R-7's budget check and be told "you already sent
     your reply", and the group would hear nothing at all.
     """
     g = _guard()
-    g._after_tool(FakeAfterEvent("load_transcript", cancel_message="You already called it."))
-    assert g.counts["load_transcript"] == 0
+    g._after_tool(FakeAfterEvent("transcript_read", cancel_message="You already called it."))
+    assert g.counts["transcript_read"] == 0
 
 
 def test_the_budget_a_vetoed_call_leaves_is_the_one_the_correction_uses():
     """The rule stated as the model experiences it: veto, correct, succeed.
 
-    `send_reply`'s budget is 1. The first call is refused by R-4 and the second
+    `reply_send`'s budget is 1. The first call is refused by R-4 and the second
     must still be allowed — the assertion is on `evaluate`, i.e. on what the
     model is told, not on the counter that feeds it.
     """
     g = _guard()
-    assert g.evaluate("send_reply", {"text": ""}) is not None          # R-4
-    g._after_tool(FakeAfterEvent("send_reply", cancel_message="Your reply text is empty."))
-    assert g.evaluate("send_reply", {"text": "今晚七點"}) is None
+    assert g.evaluate("reply_send", {"text": ""}) is not None          # R-4
+    g._after_tool(FakeAfterEvent("reply_send", cancel_message="Your reply text is empty."))
+    assert g.evaluate("reply_send", {"text": "今晚七點"}) is None
 
 
 def test_register_hooks_subscribes_to_both_events():
@@ -166,18 +166,18 @@ def test_a_call_that_raised_gives_its_reservation_back():
     Asserted through `evaluate`'s veto rather than through the ledger, because
     the veto is where the leak actually costs the model something."""
     g = _guard()
-    before = FakeBeforeEvent("load_transcript", {})
-    failed = FakeAfterEvent("load_transcript")
+    before = FakeBeforeEvent("transcript_read", {})
+    failed = FakeAfterEvent("transcript_read")
     failed.exception = RuntimeError("boom")
 
-    for _ in range(BUDGETS["load_transcript"]):
+    for _ in range(BUDGETS["transcript_read"]):
         g._before_tool(before)
         g._after_tool(failed)
 
     # Every one of those calls raised, so none of them spent anything and the
     # next is still admitted. With the leak, the ceiling was already reached.
-    assert g.counts["load_transcript"] == 0
-    assert g.evaluate("load_transcript", {}) is None
+    assert g.counts["transcript_read"] == 0
+    assert g.evaluate("transcript_read", {}) is None
 
 
 def test_a_cancelled_call_also_gives_its_reservation_back():
@@ -185,11 +185,11 @@ def test_a_cancelled_call_also_gives_its_reservation_back():
     restoring an early return for one branch."""
     g = _guard()
 
-    for _ in range(BUDGETS["load_transcript"]):
-        g._before_tool(FakeBeforeEvent("load_transcript", {}))
-        g._after_tool(FakeAfterEvent("load_transcript", cancel_message="no"))
+    for _ in range(BUDGETS["transcript_read"]):
+        g._before_tool(FakeBeforeEvent("transcript_read", {}))
+        g._after_tool(FakeAfterEvent("transcript_read", cancel_message="no"))
 
-    assert g.evaluate("load_transcript", {}) is None
+    assert g.evaluate("transcript_read", {}) is None
 
 
 def test_a_vetoed_call_does_not_release_a_siblings_reservation():
@@ -209,22 +209,22 @@ def test_a_vetoed_call_does_not_release_a_siblings_reservation():
     needing only one veto in the batch to reopen. Asserted through `evaluate`
     rather than through the ledger, because the veto is where the leak costs
     the model something."""
-    budget = BUDGETS["load_transcript"]
+    budget = BUDGETS["transcript_read"]
     g = _guard()
 
     # Fill the ceiling with admitted, still-running calls — a parallel batch,
     # which is the condition the reservation exists for.
     for i in range(budget):
-        g._before_tool(_before("load_transcript", ref=f"a{i}"))
+        g._before_tool(_before("transcript_read", ref=f"a{i}"))
 
-    assert g.evaluate("load_transcript", {}) is not None, "ceiling should be closed"
+    assert g.evaluate("transcript_read", {}) is not None, "ceiling should be closed"
 
     # One more call in the same batch is VETOED, and its after-hook fires.
-    vetoed = FakeAfterEvent("load_transcript", cancel_message="over budget")
+    vetoed = FakeAfterEvent("transcript_read", cancel_message="over budget")
     vetoed.tool_use["toolUseId"] = "vetoed-1"
     g._after_tool(vetoed)
 
-    assert g.evaluate("load_transcript", {}) is not None, (
+    assert g.evaluate("transcript_read", {}) is not None, (
         "a vetoed call gave back a reservation it never made, reopening the "
         "ceiling for a sibling in the same batch"
     )

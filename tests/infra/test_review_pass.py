@@ -119,7 +119,7 @@ async def test_review_grades_due_guess_once_and_removes_it_from_anchors(scenario
     await review()
     [stored] = await grade_rows(scenario)
     assert tuple(stored)[1:] == ("refuted", "scripted-judge")
-    assert model.tools == {"graph_propose", "memory_read", "memory_search"}
+    assert model.tools == {"graph_propose", "graph_read", "graph_search"}
     assert "Generated prediction" in model.prompt() and "later" in model.prompt()
     anchors = await reader(scenario).build(declaration("review"), ReviewInput(), SCOPE, NOW)
     assert anchors.cause is None and anchors.review_due == ()

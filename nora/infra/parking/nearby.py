@@ -1,9 +1,9 @@
-"""Google Places Nearby Search for parking — `find_parking`'s data source.
+"""Google Places Nearby Search for parking — `parking_search`'s data source.
 
 One POST to `places:searchNearby` with `includedTypes: ["parking"]` inside a
 location circle, so a named place (「銅鑼灣」) or a current position becomes a
 short list of nearby car parks with name + address + distance. This is the
-FIND layer: it answers «附近邊度有停車場»; the TD feed's `parking_status`
+FIND layer: it answers «附近邊度有停車場»; the TD feed's `parking_read`
 (per-parking vacancy) is the CHECK layer that follows when one of these is
 the actual spot.
 
@@ -29,7 +29,7 @@ log = logging.getLogger("nora.parking")
 
 NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 
-# Only what `find_parking` renders: identity, name, address and coordinates.
+# Only what `parking_search` renders: identity, name, address and coordinates.
 NEARBY_FIELD_MASK = (
     "places.id,places.displayName,places.location,places.formattedAddress"
 )

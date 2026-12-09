@@ -120,16 +120,16 @@ class GeneratedUpstream:
         tool_messages = [m for m in body["messages"] if m.get("role") == "tool"]
         if not tool_messages:
             tool, args = {
-                "pass": ("calculate", {"expression": "(3480 / 4)"}),
-                "continuation": ("calculate", {"expression": "(3480 / 4)"}),
-                "fail": ("where_is", {"person": "Miles"}),
+                "pass": ("math_run", {"expression": "(3480 / 4)"}),
+                "continuation": ("math_run", {"expression": "(3480 / 4)"}),
+                "fail": ("location_read", {"person": "Miles"}),
                 "refuse": ("web_fetch", {"url": "https://example.invalid/generated"}),
             }[self.mode]
             return _completion(body, tool, args)
         reply = {"text": "870蚊。"}
         if self.mode == "continuation" and len(tool_messages) == 1:
             reply["more"] = True
-        return _completion(body, "send_reply", reply)
+        return _completion(body, "reply_send", reply)
 
     def close(self):
         self.server.shutdown()

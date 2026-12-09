@@ -144,9 +144,9 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
         persons=persons, deliverer=SinkSender(),
         metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
         clock=lambda: now,
-        mobility=SqlMobilityStore(engine) if name == "where_been" else None,
-        supplied_unit="friends" if name == "where_been" else None,
-        presence_circles=(circle,) if name == "where_been" else (),
+        mobility=SqlMobilityStore(engine) if name == "location_query" else None,
+        supplied_unit="friends" if name == "location_query" else None,
+        presence_circles=(circle,) if name == "location_query" else (),
         location_trusted=True,
         rollup=SqlRollupRead(engine) if rollup else None,
         lineage=LineagePolicy.from_policy(policy, circles=(circle,)) if lineage else None,
@@ -274,7 +274,7 @@ async def test_live_system_as_of_omits_the_named_forgotten_aggregate(
 
 @pytest.mark.parametrize("kind", ["stay", "trip", "place"])
 @pytest.mark.parametrize("mode", ["current", "restored"])
-async def test_called_where_been_omits_a_named_forgotten_aggregate(
+async def test_called_location_query_omits_a_named_forgotten_aggregate(
     engine, clean_pg_url, pg_template, tmp_path, kind, mode,
 ):
     now = datetime.now(UTC)
@@ -288,7 +288,7 @@ async def test_called_where_been_omits_a_named_forgotten_aggregate(
     view = {"stay": "stays", "trip": "trips", "place": "places"}[kind]
 
     async def read(store):
-        return await _call(_tool(store, tmp_path, name="where_been", now=now), **query)
+        return await _call(_tool(store, tmp_path, name="location_query", now=now), **query)
 
     before = await read(engine)
     assert before["status"] == "ok" and len(before["people"][0][view]) == 2, before
@@ -489,8 +489,8 @@ async def test_the_interval_overlaps_and_the_page_says_when_there_is_more(engine
     assert (await store.read(_q("daybook", limit=2))).more is False
 
 
-async def test_a_history_past_ninety_days_is_readable_where_where_been_stops(engine, built):
-    """`rollup_read` is not capped at `where_been`'s 90 days. A stay 200 days
+async def test_a_history_past_ninety_days_is_readable_where_location_query_stops(engine, built):
+    """`rollup_read` is not capped at `location_query`'s 90 days. A stay 200 days
     before now is returned; the presence store's own window read clamps at 90
     and does not hold it."""
     old_start = int(NOW.timestamp() * 1000) - 200 * DAY

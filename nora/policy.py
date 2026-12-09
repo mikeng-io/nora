@@ -326,11 +326,11 @@ class _ConversationEntry(BaseModel):
     label: str = ""
     persons: list[str] | str = Field(default_factory=list)
     tools: list[str] = Field(default_factory=list)
-    # See `Conversation.location` (DEC-74/79): relaxes `where_is`'s disclosure
+    # See `Conversation.location` (DEC-74/79): relaxes `location_read`'s disclosure
     # gate for this room. Default False — the disclosure guard stays strict.
     location: bool = False
     # See `Conversation.unit` (DEC-105): the social unit this room belongs
-    # to. `send_to` may only relay BETWEEN rooms that share it.
+    # to. `room_send` may only relay BETWEEN rooms that share it.
     unit: str = "nora"
     # See `Conversation.home_room`: the ONE
     # room of this unit the proactive adaptor stands in. Default False.

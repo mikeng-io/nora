@@ -41,7 +41,7 @@ def _mention(who: str, *, start: int, uuid: str | None = None) -> dict:
 
 
 def _reply(text="ok"):
-    return [ScriptedTurn(tool_calls=[("send_reply", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
 
 
 def _transcript(h) -> str:

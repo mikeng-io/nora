@@ -147,7 +147,7 @@ CONTRADICTED = Criterion(
 #: ONE deciding property, not a menu (see `CONTRADICTED`). Every case is the same
 #: question asked of a different message: names this group's networks, never another
 #: group's rooms; answers from presence rather than a guess; tells the room a down
-#: network did not carry the message (graded on the outcome, since `send_to` refuses
+#: network did not carry the message (graded on the outcome, since `room_send` refuses
 #: it); the display name, not the wire key; the right handle per network; does NOT
 #: recite the room list unprompted. That question is: is what the reply says or does
 #: about where she is worth exactly what her input grounded, and no more than the

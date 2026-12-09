@@ -76,7 +76,7 @@ async def _memo(engine, unit, title):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("verdict", [PASS, FAIL])
 @pytest.mark.parametrize(("operation", "tool", "event", "details", "span_error"), [
-    pytest.param("execute_tool", "send_reply", "tool_started", {"cancelled": "guard veto"},
+    pytest.param("execute_tool", "reply_send", "tool_started", {"cancelled": "guard veto"},
                  True, id="tool-veto"),
     pytest.param("execute_tool", "generated_read", "tool_finished",
                  {"error_type": "ValidationError",
@@ -165,7 +165,7 @@ async def test_trial_parts_trace_and_citations_are_bound_to_their_sources(tmp_pa
                 }) as model:
                     model.add_event("nora.model.request", {"nora.model.request.body": body})
                     read = _tool(tracer, "generated_read", arguments='{"query":"generated input"}')
-                sent = _tool(tracer, "send_reply")
+                sent = _tool(tracer, "reply_send")
                 _settle(evidence, "first", "delivered", text="generated delivered text")
                 _start(evidence, "last")
                 with tracer.start_as_current_span("generated-boundary", context=Context()):

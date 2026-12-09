@@ -85,11 +85,11 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
     from tests.fakes import FixedModelSource, dreamer_runtime_for
     from tests.test_agent_runner_stop_reason import RETRY, _doctrine, _StubModel
 
-    async def now() -> str:
+    async def clock_read() -> str:
         """Read the current clock."""
         return datetime.now(UTC).isoformat()
 
-    tool = adapt(in_room(ToolSpec(name="now", description="", schema={}, call=now),
+    tool = adapt(in_room(ToolSpec(name="clock_read", description="", schema={}, call=clock_read),
                          platform="signal", conversation_id="room-a"))
     model = _StubModel(tokens_per_call=10, tool_use_calls=1)
     if occasion == "tag":
@@ -102,7 +102,7 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
         )
         _, _, trace = await LiveAgentRunner(models=FixedModelSource(model), retry=RETRY).invoke(
             doctrine=_doctrine(), tools=[tool], pre_fill=[],
-            guard=ReplyGuard(conversation_id="room-a", budgets={"now": 2},
+            guard=ReplyGuard(conversation_id="room-a", budgets={"clock_read": 2},
                              terminal=frozenset(), metrics=Metrics()),
             tag_message="check", limits={"turns": 4, "total_tokens": 1000, "output_tokens": 1000},
             ctx=ctx, trace_attributes={},

@@ -631,18 +631,18 @@ def _search_trial(source, template, tmp_path):
             }},
         ]}, {"signal": "up"}, {"signal": "generated-self"},
     )
-    model = GeneratedModel(first_tool=("memory_search", {"query": "Quasars"}))
+    model = GeneratedModel(first_tool=("graph_search", {"query": "Quasars"}))
     run = runner(source, template, model, tmp_path, overrides={
         "memory.index.embed": True, "memory.index.embedder_model": MODEL,
     })
     run.embedder = EmbedderDependency(fingerprint(MODEL))
     row = case((say("ask"),), (
-        check("ask", "tools", all=["memory_search", "send_reply"]), judged("ask"),
+        check("ask", "tools", all=["graph_search", "reply_send"]), judged("ask"),
     ), world=world)
     return run, row, model
 
 
-async def test_memory_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_path):
+async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_path):
     await _cut_before_registration(clean_pg_url, tmp_path, embed_pointers=True)
     run, row, model = _search_trial(clean_pg_url, pg_template, tmp_path)
     with evidence_run(tmp_path) as evidence:
@@ -773,7 +773,7 @@ async def test_index_is_ready_before_ingress_on_each_trial(
     await _source_message(clean_pg_url)
     model = GeneratedModel()
     run = runner(clean_pg_url, pg_template, model, tmp_path)
-    row = case((say("ask"),), (check("ask", "tools", all=["send_reply"]),))
+    row = case((say("ask"),), (check("ask", "tools", all=["reply_send"]),))
     with evidence_run(tmp_path) as evidence:
         first = await run.run(row)
         second = await run.run(row)

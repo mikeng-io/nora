@@ -830,7 +830,7 @@ def test_prose_built_outside_framing_is_caught(source):
     "def r(rows):\n    return ProactiveHeader(tuple(rows)).render()\n",
     "def r(n):\n    raise KeyError(f'no event factory registered for kind={n!r} at all')\n",
     "def r(n):\n    log.error('%s turn not fired: %s is no longer in identity.toml', n, n)\n",
-    "def r(n):\n    log.warning(f'fire turn {n} recovered a reply written without send_reply')\n",
+    "def r(n):\n    log.warning(f'fire turn {n} recovered a reply written without reply_send')\n",
     "def r(n):\n    '''A docstring of well over five words that says what it does.'''\n"
     "    return n\n",
     "def r(n):\n    return f'posted by {n} just now'\n",

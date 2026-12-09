@@ -22,11 +22,11 @@ from nora.domain.ports import (
 from .membership import _make_member_update as _make_member_update
 
 
-def _make_group_members(deps):
+def _make_member_list(deps):
     metrics = deps.metrics
     room = deps.room
 
-    async def group_members() -> dict:
+    async def member_list() -> dict:
         """Who is in this conversation. Call this when somebody asks who is
         here.
 
@@ -38,7 +38,7 @@ def _make_group_members(deps):
         Returns `status`: ok (`members`, `scope`) or unavailable (`note`)."""
         view = await room.members()
         if not view.available:
-            _record_room(metrics, "group_members", "unavailable")
+            _record_room(metrics, "member_list", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check who is in this group right now. Say so, "
@@ -46,7 +46,7 @@ def _make_group_members(deps):
             }
         _record_room(
             metrics,
-            "group_members",
+            "member_list",
             "ok",
             members=len(view.people),
             unnamed=view.unnamed,
@@ -67,15 +67,15 @@ def _make_group_members(deps):
             ),
         }
 
-    return group_members
+    return member_list
 
 
-def _make_lookup_person(deps):
+def _make_member_search(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     room = deps.room
 
-    async def lookup_person(name: str) -> dict:
+    async def member_search(name: str) -> dict:
         """Work out who a name or nickname in this conversation refers to. Call
         this when a message uses a name you do not recognise.
 
@@ -93,7 +93,7 @@ def _make_lookup_person(deps):
         """
         view = await room.scope()
         if not view.available:
-            _record_room(metrics, "lookup_person", "unavailable")
+            _record_room(metrics, "member_search", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't check who is in this group right now, so I can't "
@@ -105,10 +105,10 @@ def _make_lookup_person(deps):
         # phone numbers in it.
         if not matches:
             miss = _miss(name, view, content_checks=content_checks)
-            _record_room(metrics, "lookup_person", miss["status"], candidates=0)
+            _record_room(metrics, "member_search", miss["status"], candidates=0)
             return miss
         if len(matches) > 1:
-            _record_room(metrics, "lookup_person", "ambiguous", candidates=len(matches))
+            _record_room(metrics, "member_search", "ambiguous", candidates=len(matches))
             return {
                 "status": "ambiguous",
                 **_asked_about(name, content_checks=content_checks),
@@ -116,7 +116,7 @@ def _make_lookup_person(deps):
                 "note": "More than one person here goes by that. Ask which one.",
             }
         person = matches[0]
-        _record_room(metrics, "lookup_person", "ok", candidates=1)
+        _record_room(metrics, "member_search", "ok", candidates=1)
         return {
             "status": "ok",
             **_asked_about(name, content_checks=content_checks),
@@ -125,11 +125,11 @@ def _make_lookup_person(deps):
             "note": "This person is in this conversation.",
         }
 
-    return lookup_person
+    return member_search
 
 
-def _make_online_now(deps):
-    async def online_now(
+def _make_activity_read(deps):
+    async def activity_read(
         what: Literal["online", "playing", "voice"],
         names: list[str] | None = None,
     ) -> dict:
@@ -161,35 +161,35 @@ def _make_online_now(deps):
             _online_arms=deps._online_arms,
             _online_states=deps._online_states,
         )
-        k_, _, v_ = await _online_now__check_what(c)
+        k_, _, v_ = await _activity_read__check_what(c)
         if k_:
             return v_
-        k_, _, v_ = await _online_now__states(c)
+        k_, _, v_ = await _activity_read__states(c)
         if k_:
             return v_
         if c.what == "playing":
-            k_, _, v_ = await _online_now__missing_steam(c)
+            k_, _, v_ = await _activity_read__missing_steam(c)
             if k_:
                 return v_
         elif c.what == "voice":
-            k_, _, v_ = await _online_now__missing_discord(c)
+            k_, _, v_ = await _activity_read__missing_discord(c)
             if k_:
                 return v_
         else:
-            k_, _, v_ = await _online_now__resolve_states(c)
+            k_, _, v_ = await _activity_read__resolve_states(c)
             if k_:
                 return v_
-        k_, _, v_ = await _online_now__result(c)
+        k_, _, v_ = await _activity_read__result(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return online_now
+    return activity_read
 
 
-async def _online_now__check_what(c):
+async def _activity_read__check_what(c):
     if str(c.what) not in c._online_arms:
-        _record(c.metrics, "online_now", "unavailable", reason="what")
+        _record(c.metrics, "activity_read", "unavailable", reason="what")
         return (
             True,
             None,
@@ -197,7 +197,7 @@ async def _online_now__check_what(c):
                 "status": "unavailable",
                 "note": (
                     "I can't answer that with "
-                    "online_now. It answers who is online, who is playing what, or who is in a "
+                    "activity_read. It answers who is online, who is playing what, or who is in a "
                     "voice "
                     "channel."
                 ),
@@ -211,7 +211,7 @@ async def _online_now__check_what(c):
         or (c.what == "voice" and (not c.voice_wired))
         or (c.what == ("online") and (not (c.steam_wired or c.presence_wired or c.voice_wired)))
     ):
-        _record(c.metrics, "online_now", "unavailable")
+        _record(c.metrics, "activity_read", "unavailable")
         return (
             True,
             None,
@@ -226,7 +226,7 @@ async def _online_now__check_what(c):
         )
     c.view = await c.room.scope()
     if not c.view.available or c.view.degraded:
-        _record(c.metrics, "online_now", "unavailable", reason="room")
+        _record(c.metrics, "activity_read", "unavailable", reason="room")
         return (
             True,
             None,
@@ -250,7 +250,7 @@ async def _online_now__check_what(c):
                 c.picked.extend(find_by_name(c.refs, c.wanted))
         c.refs = _dedupe(tuple(c.picked))
     if not c.refs:
-        _record(c.metrics, "online_now", "nothing_found", what=c.what)
+        _record(c.metrics, "activity_read", "nothing_found", what=c.what)
         return (
             True,
             None,
@@ -262,10 +262,10 @@ async def _online_now__check_what(c):
                 ),
             },
         )
-    return await _online_now__fetch_states(c)
+    return await _activity_read__fetch_states(c)
 
 
-async def _online_now__fetch_states(c):
+async def _activity_read__fetch_states(c):
     c.steam_ids_by_person = {
         ref.person_id: c.persons.platform_ids("steam", ref.person_id) for ref in c.refs
     }
@@ -277,7 +277,7 @@ async def _online_now__fetch_states(c):
         c.all_steam_ids = frozenset().union(*c.steam_ids_by_person.values())
         c.players = await c.online_source.summaries(steam_ids=c.all_steam_ids)
         if c.players is None:
-            _record(c.metrics, "online_now", "unavailable", what=c.what)
+            _record(c.metrics, "activity_read", "unavailable", what=c.what)
             return (
                 True,
                 None,
@@ -297,7 +297,7 @@ async def _online_now__fetch_states(c):
         c.all_member_ids = frozenset().union(*c.discord_ids_by_person.values())
         c.channels = await c.voice_source.in_voice(member_ids=c.all_member_ids)
         if c.channels is None and c.what == "voice":
-            _record(c.metrics, "online_now", "unavailable", what=c.what)
+            _record(c.metrics, "activity_read", "unavailable", what=c.what)
             return (
                 True,
                 None,
@@ -317,7 +317,7 @@ async def _online_now__fetch_states(c):
     return (False, None, None)
 
 
-async def _online_now__states(c):
+async def _activity_read__states(c):
     if c.presence is not None and c.what == "online":
         c.all_member_ids = frozenset().union(*c.discord_ids_by_person.values())
         c.presence_states = await c.presence.presence(member_ids=c.all_member_ids)
@@ -411,7 +411,7 @@ async def _online_now__states(c):
     return (False, None, None)
 
 
-async def _online_now__missing_steam(c):
+async def _activity_read__missing_steam(c):
     for _w1 in c.refs:
         c.ref = _w1
         if not c.steam_ids_by_person[c.ref.person_id]:
@@ -435,7 +435,7 @@ async def _online_now__missing_steam(c):
     return (False, None, None)
 
 
-async def _online_now__missing_discord(c):
+async def _activity_read__missing_discord(c):
     for _w1 in c.refs:
         c.ref = _w1
         if not c.discord_ids_by_person[c.ref.person_id]:
@@ -451,7 +451,7 @@ async def _online_now__missing_discord(c):
     return (False, None, None)
 
 
-async def _online_now__resolve_states(c):
+async def _activity_read__resolve_states(c):
     for _w1 in c.refs:
         c.ref = _w1
         c.has_steam = bool(c.steam_ids_by_person[c.ref.person_id])
@@ -513,9 +513,9 @@ async def _online_now__resolve_states(c):
     return (False, None, None)
 
 
-async def _online_now__result(c):
+async def _activity_read__result(c):
     if c.readable == 0:
-        _record(c.metrics, "online_now", "nothing_found", what=c.what)
+        _record(c.metrics, "activity_read", "nothing_found", what=c.what)
         return (
             True,
             None,
@@ -537,19 +537,19 @@ async def _online_now__result(c):
     if c.what == "online":
         c.out["discord_wired"] = c.presence_checked
     c.out["note"] = c._online_ok_note(c.out)
-    _record(c.metrics, "online_now", "ok", what=c.what, people=len(c.people))
+    _record(c.metrics, "activity_read", "ok", what=c.what, people=len(c.people))
     return (True, None, c.out)
     return (False, None, None)
 
 
 def build(deps):
-    online_now = _make_online_now(deps)
-    group_members = _make_group_members(deps)
-    lookup_person = _make_lookup_person(deps)
+    activity_read = _make_activity_read(deps)
+    member_list = _make_member_list(deps)
+    member_search = _make_member_search(deps)
     member_update = _make_member_update(deps)
     return (
-        _spec("online_now", online_now),
-        _spec("group_members", group_members),
-        _spec("lookup_person", lookup_person),
+        _spec("activity_read", activity_read),
+        _spec("member_list", member_list),
+        _spec("member_search", member_search),
         _spec("member_update", member_update),
     )

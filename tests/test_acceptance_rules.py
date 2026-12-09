@@ -73,11 +73,11 @@ RULE_TESTS = {
     "DEC-323": "test_policy_reload_admits_the_next_message_from_a_new_room",
     "R-1": "test_untagged_ambient_traffic_is_recorded_without_a_turn",
     "R-2": "test_a_reaction_and_a_text_reply_share_the_message_cap",
-    "R-3": "test_send_to_other_group_cannot_escape_the_tagged_conversation",
+    "R-3": "test_room_send_other_group_cannot_escape_the_tagged_conversation",
     "R-4": "test_empty_reply_not_sent",
     "R-5": "test_silent_failure_matrix",
     "R-6": "test_leak_guard_blocks_canary",
-    "R-7": "test_tool_call_budget_enforced_for_load_transcript",
+    "R-7": "test_tool_call_budget_enforced_for_transcript_read",
     "R-8": "test_limits_passed_through",
     "R-9": "test_debounce_window",
     "R-10": "test_concurrent_tags_same_conversation",
@@ -90,7 +90,7 @@ RULE_TESTS = {
     "R-17": "test_degraded_identity_enrichment_is_counted_and_r12_still_holds",
     "R-20": "test_a_forged_quote_cannot_put_words_in_someone_elses_mouth",
     "R-21": "test_not_being_here_is_indistinguishable_from_not_existing",
-    "R-22": "test_lookup_person_says_unavailable_not_not_found_when_it_could_not_look",
+    "R-22": "test_member_search_says_unavailable_not_not_found_when_it_could_not_look",
     "R-23": "test_a_budget_stop_is_distinguishable_from_a_silent_model",
     "R-24": "test_no_single_call_can_spend_the_whole_turn_budget",
     "R-27": "test_an_unknown_route_is_never_reported_as_no_service",
@@ -103,8 +103,8 @@ RULE_TESTS = {
     # locations that leave the host to Google; a person's name or a resolved
     # position in origin/destination is a hard block, refused before any HTTP
     # call (DEC-46).
-    "R-28": "test_a_route_naming_a_person_is_refused_before_egress",
-    # R-2/R-2b: DEC-40 made `send_reply`'s budget the rule (not one message), and
+    "R-28": "test_route_search_refuses_a_person_before_egress",
+    # R-2/R-2b: DEC-40 made `reply_send`'s budget the rule (not one message), and
     # both named tests assert that invariant. A new key would leave the old one
     # pointing at a rule nobody enforces.
     "R-25": "test_a_turn_cut_off_between_messages_is_counted_as_partial",
@@ -180,13 +180,13 @@ RULE_TESTS = {
     # INFERENCE OVER results, where nothing enforced it: a scoped article's
     # omission read as a denial overturns a correct sourced answer.
     "R-53": "test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies",
-    # R-57: the block on a `where_is`-disclosed address entering `route` is
+    # R-57: the block on a `location_read`-disclosed address entering `route_search` is
     # enforced in code; `nora/skills/navigation/SKILL.md` prose alone is
-    # unenforced on any turn the skill doesn't load. `route`'s R-28 screen
+    # unenforced on any turn the skill doesn't load. `route_search`'s R-28 screen
     # catches an identifier, a raw coordinate, a known person's name; this is
     # the fourth case, and it can only be caught by PROVENANCE — a plain address
-    # is indistinguishable from a typed place by shape — so `where_is` and
-    # `route` share one turn-scoped set (`_disclosed_live_addresses`) instead of
+    # is indistinguishable from a typed place by shape — so `location_read` and
+    # `route_search` share one turn-scoped set (`_disclosed_live_addresses`) instead of
     # a single shape screen.
     "R-57": "test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_untrusted_room",
     # R-58: the deployed signal-cli never emits `voiceNote` over JSON-RPC, so
@@ -208,7 +208,7 @@ RULE_TESTS = {
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
     # R-61: Nora's agent music tools
-    # (play_music/skip_music/top_music/stop_music/music_status) are
+    # (music_play/music_cancel/music_update/music_cancel/music_read) are
     # Discord-only and never guess an identity to act on. Off Discord, with no
     # `MusicToolBridge` wired, or with a tagger identity.toml maps to no
     # Discord account at all, every one answers `unavailable` before ever
@@ -256,7 +256,7 @@ RULE_TESTS = {
     # index row.
     "R-69": "test_a_debrief_that_blows_up_still_releases_the_lock",
     # R-71 and R-72 are retired; the numbers are not reused.
-    # R-73 points at `who_said`'s enforcement of the principle; the decision
+    # R-73 points at `transcript_search`'s enforcement of the principle; the decision
     # index's R-73 row cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
     # R-76 names the CHILD test rather than either drop test, and that is the
@@ -275,7 +275,7 @@ RULE_TESTS = {
     # informative answer. It is not — `EngagementContext._recent` returns `()`
     # for a FAILED store read too, so that simplification turns an outage into
     # a confident denial in the middle of a group argument, which is the exact
-    # failure `who_said` was built to stop. The window-not-the-store test, the
+    # failure `transcript_search` was built to stop. The window-not-the-store test, the
     # DEC-24 schema test and the span tests are named in the index row.
     "R-82": "test_an_unread_window_is_unavailable_never_nothing_found",
     # R-83 names the CARVE-OUT test rather than the tagging one. Only one of the
@@ -500,7 +500,7 @@ def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
     person who is denying her, and then three surfaces built for a DIFFERENT case
     hold her there: this file's own «not remembering having checked is not
     evidence that you did not check» (DEC-112), `voice.md`'s 「冇錯就冇嘢認 …
-    企硬」, and `send_reply`'s «never invent a mistake you did not make just to
+    企硬」, and `reply_send`'s «never invent a mistake you did not make just to
     have something to concede» (DEC-92). Each is right for a claim with a lookup
     behind it. Put together they convert an UNGROUNDED assertion into a defended
     one, because not one of them has a branch for «I never grounded this».
@@ -524,7 +524,7 @@ def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
     quietly undoing DEC-112 and DEC-123, so the clauses that hold her on a
     CHECKED claim are asserted still present, on both sides of the DEC-92
     split. The third of that armour sits in the doctrine and is pinned by
-    `tests/test_tools.py::test_the_three_reply_defects_live_in_the_doctrine_not_the_send_reply_schema`;
+    `tests/test_tools.py::test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema`;
     it is deliberately not re-asserted here, because two copies of one literal
     is the unguarded-copy failure this repo keeps paying for.
 

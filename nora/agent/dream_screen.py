@@ -75,7 +75,7 @@ def _strings(value: object, path: str) -> Iterator[tuple[str, str]]:
 #: reply's R-18 floor and stays exactly what it is; a SINK injected into every
 #: later prompt has a stricter job: the standing fold sees tool results at up
 #: to 4000 characters and keeps what it finds. Refused here: an email, an
-#: 18-digit platform id, a `where_is` result's `{'lat': …, 'lng': …}` and
+#: 18-digit platform id, a `location_read` result's `{'lat': …, 'lng': …}` and
 #: «lat 22.3 lng 114.1». Each maps onto an EXISTING reason label, so the
 #: metric's vocabulary does not move. Street addresses are not here: no pattern
 #: for them is reliable in two languages, and a guess is a screen that drops

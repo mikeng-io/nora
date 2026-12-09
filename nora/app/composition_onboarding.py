@@ -145,7 +145,7 @@ def _discovery_for(
 
         async def direct_fetch(collection: str) -> ObservedRows | None:
             try:
-                groups = await directory.group_members(
+                groups = await directory.member_list(
                     base_url=base_url, account=account, timeout=30.0)
             except directory.DirectoryError:
                 return None

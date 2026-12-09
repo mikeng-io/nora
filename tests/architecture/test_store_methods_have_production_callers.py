@@ -200,7 +200,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "(same-module calls are excluded by _caller_of).",
     ),
     **{
-        ("memory_read.py", name): _Pin(
+        ("graph_read.py", name): _Pin(
             "scheduled_removal",
             "The retired agent retrieval is the last production caller. Preserve the SQL "
             "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
@@ -217,7 +217,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     },
     ("profile.py", "record_dispute"): _Pin(
         "scheduled_removal",
-        "`profile_dispute` writes the graph's dispute verb instead. The method leaves "
+        "`graph_dispute` writes the graph's dispute verb instead. The method leaves "
         "with `SqlProfileStore` in 6c-2c, together with the store tests that still call it.",
     ),
     ("profile.py", "open_disputes"): _Pin(
@@ -481,7 +481,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "fetched_pages.py",
         "gatherings.py", "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memo.py", "memory_embed.py",
-        "memory_read.py", "mobility.py",
+        "graph_read.py", "mobility.py",
         "memory_graph.py",
         "music_queue.py", "music_session.py", "notes.py", "observations.py",
         "otp.py",

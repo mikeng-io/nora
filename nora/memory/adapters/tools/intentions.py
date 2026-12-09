@@ -69,10 +69,10 @@ _OperationInput = Annotated[
 ]
 
 
-def _make_intention_commit(deps):
+def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
 
-    async def intention_commit(operations: list[_OperationInput]) -> dict:
+    async def graph_commit(operations: list[_OperationInput]) -> dict:
         """Commit intentions and return a result for each operation. Call this
         when a commitment needs to be opened, revised, dropped or closed.
 
@@ -88,10 +88,10 @@ def _make_intention_commit(deps):
                 and owed_to. Use graph IDs shown in this pass for references.
         """
         return await submit_operations(
-            operations, admission, metrics, "intention_commit", _parse_commit,
+            operations, admission, metrics, "graph_commit", _parse_commit,
         )
 
-    return intention_commit
+    return graph_commit
 
 
 def _parse_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
@@ -148,7 +148,7 @@ async def submit_operations(
                 for _ in operations
             ],
             "note": ("The intention store is unavailable." if admission is None
-                     else "No active pass can submit operations." if name != "intention_commit"
+                     else "No active pass can submit operations." if name != "graph_commit"
                          else "No active pass can commit intentions."),
         }
 
@@ -164,7 +164,7 @@ async def submit_operations(
     stored = iter(admission_outcomes)
     created = (
         pass_created_intentions()
-        if name == "intention_commit"
+        if name == "graph_commit"
         and context.occasion == "proactive" and authority.intention is None
         else None
     )

@@ -622,7 +622,7 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     from nora.agent.lineage import LineagePolicy
     from nora.agent.room import Room
     from nora.memory.adapters.query_engine_ranges import about_items
-    from nora.memory.adapters.tools.search import _make_memory_search
+    from nora.memory.adapters.tools.search import _make_graph_search
     from nora.memory.wire import graph_read_tools
     from nora.obs.metrics import Metrics
 
@@ -640,12 +640,12 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
             conn, _UNIT, ((pointer, (pointer,), (), AT - timedelta(days=1)),),
             AT + timedelta(seconds=1), 10,
         )
-    memory_search = _make_memory_search(SimpleNamespace(
+    graph_search = _make_graph_search(SimpleNamespace(
         graph_retrieval=tools, metrics=Metrics(), room=room, pass_scope=None,
         bound_conversation_id=ROOM, now_fn=lambda: AT + timedelta(seconds=1),
         content_checks=True,
     ))
-    result = await memory_search("", person="Generated reader")
+    result = await graph_search("", person="Generated reader")
     assert "Nothing is remembered about them as a subject" not in result["note"]
     assert ["item", key] in result["keys"], result
     assert reached == ((pointer, key),)

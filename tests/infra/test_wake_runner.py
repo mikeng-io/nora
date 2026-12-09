@@ -175,7 +175,7 @@ async def test_an_unreadable_claim_releases_then_parks_in_a_live_wake(scenario):
 
 async def test_wake_reports_a_reached_turn_bound(scenario):
     await scenario.item("claimed-row")
-    model = WakeModel([ScriptedTurn(tool_calls=[("memory_read", {"id": "claimed-row"})])])
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_read", {"id": "claimed-row"})])])
     assert await runner(scenario, model, turns=1).run(
         claim(observation("claimed-row")),
     ) == WakeFailed("bound")
@@ -186,7 +186,7 @@ async def test_wake_offers_only_graph_tools_and_its_one_objective(scenario):
     await scenario.item("claimed-row")
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(observation("claimed-row"))) == WakeClosed()
-    assert model.tools == {"graph_propose", "intention_commit", "memory_search", "memory_read"}
+    assert model.tools == {"graph_propose", "graph_commit", "graph_search", "graph_read"}
     instruction = DreamerInstructions(Path("nora/dreamer"), metrics=Metrics()).for_objective("wake")
     assert model.system == instruction.text
     assert set(instruction.versions) == {"wake", "dreamer"}
@@ -195,12 +195,12 @@ async def test_wake_offers_only_graph_tools_and_its_one_objective(scenario):
 async def test_wake_guidance_follows_the_offered_surface(scenario):
     await scenario.item("claimed-row")
     model = WakeModel([])
-    assert await runner(scenario, model, offered={"memory_read", "intention_commit"}).run(
+    assert await runner(scenario, model, offered={"graph_read", "graph_commit"}).run(
         claim(observation("claimed-row")),
     ) == WakeClosed()
     catalogue = model.prompt().split("<tool_catalogue", 1)[1].split("</tool_catalogue>", 1)[0]
-    assert "memory_read" in catalogue and "intention_commit" in catalogue
-    assert "graph_propose" not in catalogue and "memory_search" not in catalogue
+    assert "graph_read" in catalogue and "graph_commit" in catalogue
+    assert "graph_propose" not in catalogue and "graph_search" not in catalogue
     assert "your reply promises" not in catalogue
 
 
@@ -288,7 +288,7 @@ async def test_wake_with_a_room_busy_write_fails_with_the_refusal(scenario):
     room_slots = slots(scenario)
     room_slots.acquire(KEY)
     payload = {"operations": [opening(op="revise", base=SUBJECT)]}
-    model = WakeModel([ScriptedTurn(tool_calls=[("intention_commit", payload)])])
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", payload)])])
     row = GraphStimulus(UNIT, "review_time", SUBJECT, AT, "clock", ORIGIN)
     assert await runner(scenario, model, admission=service(scenario, room_slots)).run(
         claim(row),

@@ -48,7 +48,7 @@ the same value that is composed, and that `compose` reads nothing but its
 
 Why the model does not get a `mentions` parameter
 -------------------------------------------------
-`send_reply(text)` takes no mentions argument; the mention is written the way a
+`reply_send(text)` takes no mentions argument; the mention is written the way a
 person writes one: 「@grant 你幾高?」. Reasons, in order of weight:
 
 1. **A second parameter is a second place for the model to be wrong.** A
@@ -60,7 +60,7 @@ person writes one: 「@grant 你幾高?」. Reasons, in order of weight:
    There is no argument shape in which it could supply an ACI even if a
    prompt-injected turn tried.
 3. Two messages (「我唔知你幾高」 then 「@grant 你幾高?」) are already permitted by
-   `send_reply`'s budget of 3 (DEC-42).
+   `reply_send`'s budget of 3 (DEC-42).
 
 The parser is deliberately NOT "a regex for @word". It matches the LONGEST handle
 in a KNOWN VOCABULARY (every name, first name and alias in `identity.toml`), so

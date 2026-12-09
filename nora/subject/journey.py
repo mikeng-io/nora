@@ -390,7 +390,7 @@ class JourneyDriver:
                         if (work["state"] == "intentional_skip"
                                 or disposition in {"silent", "vetoed"}):
                             return []
-                        if disposition in {"send_reply", "recovered"}:
+                        if disposition in {"reply_send", "recovered"}:
                             raise EvidenceError(
                                 f"turn work {work['id']} ended {disposition!r} "
                                 "without owned action evidence")

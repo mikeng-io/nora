@@ -19,7 +19,7 @@ from typing import Any
 from nora.subject.effects import tool_outcome
 from scripts.memory_graph_spike import evidence_exchanges
 
-_MEMORY_READS = ("memory_search", "memory_read")
+_MEMORY_READS = ("graph_search", "graph_read")
 #: The prefetch block's row shapes (`preview_text`): `@kind:id` node rows and
 #: `rid: src ─rel─▶ dst` relation rows — a relation row shows BOTH endpoints,
 #: so a node row the budget omitted is still a shown key.
@@ -123,7 +123,7 @@ def _delivery_invocations(events: list[dict[str, Any]]) -> set[str]:
                 (tool.get("toolSpec") or {}).get("name")
                 if isinstance(tool.get("toolSpec"), dict) else None)
             if isinstance(name, str)}
-        if "send_reply" in names and event.get("invocation_id"):
+        if "reply_send" in names and event.get("invocation_id"):
             owners.add(event["invocation_id"])
     return owners
 

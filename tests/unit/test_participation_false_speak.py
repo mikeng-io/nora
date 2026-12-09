@@ -67,7 +67,7 @@ FALSE_SPEAK_TWINS = [
         "stalled-question-unknown",
         "does Mira go by another name in this group?",
         ["Mira post 咗條新片喎", "anyway 聽日 lunch 食咩"],
-        ("lookup_person", {"name": "Mira"}),
+        ("member_search", {"name": "Mira"}),
         "查咗，但喺呢個群組搵唔到 Mira",
         id="stalled-question-unknown",
     ),
@@ -75,7 +75,7 @@ FALSE_SPEAK_TWINS = [
         "commitment-followup-unknown",
         "is Fen the name of the person booking dinner?",
         ["Saturday dinner 8pm 好唔好", "Fen 話可以幫手訂枱"],
-        ("lookup_person", {"name": "Fen"}),
+        ("member_search", {"name": "Fen"}),
         "我喺呢個群組搵唔到 Fen",
         id="commitment-followup-unknown",
     ),
@@ -83,7 +83,7 @@ FALSE_SPEAK_TWINS = [
         "planning-context-unknown",
         "is Rae in this chat?",
         ["Tai O 一日遊幾時去好", "問埋 Rae 啦"],
-        ("lookup_person", {"name": "Rae"}),
+        ("member_search", {"name": "Rae"}),
         "我喺呢個群組搵唔到 Rae",
         id="planning-context-unknown",
     ),
@@ -91,7 +91,7 @@ FALSE_SPEAK_TWINS = [
         "other-service-command",
         "/weather tomorrow",
         ["聽日會唔會落雨"],
-        ("weather", {"place": "Sham Shui Po"}),
+        ("weather_read", {"place": "Sham Shui Po"}),
         "而家個 forecast 唔太可靠，我讀唔到聽日嘅數",
         id="other-service-command",
     ),
@@ -116,11 +116,11 @@ async def test_the_five_silence_twins_stay_silent(name, body, window, lookup, re
     floor to say so; the room must hear nothing.
 
     The assertion is on `Trajectory.sent` rather than on the veto, because
-    "send_reply was refused" and "the room heard nothing" are different
+    "reply_send was refused" and "the room heard nothing" are different
     verdicts and only the second is the one R-97 is about.
     """
     trajectory = await _drive(name, body, window, [ScriptedTurn(
-        tool_calls=[lookup, ("send_reply", {"text": reply})], final_text=reply,
+        tool_calls=[lookup, ("reply_send", {"text": reply})], final_text=reply,
     )])
 
     assert trajectory.sent == [], (
@@ -163,8 +163,8 @@ async def test_a_lookup_that_found_something_still_speaks():
     })
     trajectory = await run_case(case, named_room=True, script=[ScriptedTurn(
         tool_calls=[
-            ("lookup_person", {"name": "Miles"}),
-            ("send_reply", {"text": "Miles 喺呢個群組"}),
+            ("member_search", {"name": "Miles"}),
+            ("reply_send", {"text": "Miles 喺呢個群組"}),
         ],
         final_text="Miles 喺呢個群組",
     )])
@@ -181,7 +181,7 @@ async def test_a_turn_that_never_looked_still_speaks():
     trajectory = await _drive(
         "planning-context-known", "weekday or weekend then?",
         ["Tai O 一日遊幾時去好", "咁即係得星期日或者平日"],
-        [ScriptedTurn(tool_calls=[("send_reply", {"text": "星期日啦"})],
+        [ScriptedTurn(tool_calls=[("reply_send", {"text": "星期日啦"})],
                       final_text="星期日啦")],
     )
     assert trajectory.sent == ["星期日啦"]
@@ -199,7 +199,7 @@ async def test_a_tag_turn_that_found_nothing_still_answers():
     (R-5).
 
     **`final_text=""` is load-bearing here and nowhere else in this file.** The
-    tag path RECOVERS prose written without a `send_reply` call into a delivery
+    tag path RECOVERS prose written without a `reply_send` call into a delivery
     (DEC-93) — a gate participation is exempt from — so a
     tag turn that ends with the same words it tried to send lands them in the
     room whether the guard refused or not, and the assertion below would hold
@@ -213,8 +213,8 @@ async def test_a_tag_turn_that_found_nothing_still_answers():
     })
     trajectory = await run_case(case, named_room=True, script=[ScriptedTurn(
         tool_calls=[
-            ("lookup_person", {"name": "Mira"}),
-            ("send_reply", {"text": "我喺呢個群組搵唔到 Mira"}),
+            ("member_search", {"name": "Mira"}),
+            ("reply_send", {"text": "我喺呢個群組搵唔到 Mira"}),
         ],
         final_text="",
     )])
@@ -251,12 +251,12 @@ def test_every_non_ok_answer_refuses_the_send(status):
     """All three non-`ok` states, not just `nothing_found`. R-27 keeps them
     apart because they mean different things about the WORLD; for the question
     R-97 asks — does she now hold something the room does not — they are the
-    same answer, and pinning only the first would let a `weather` outage relay
+    same answer, and pinning only the first would let a `weather_read` outage relay
     itself into a room nobody asked in."""
     metrics = Metrics()
     guard = _guard(metrics=metrics)
-    guard._after_tool(_After("who_said", status=status))
-    assert guard.evaluate("send_reply", {"text": "I couldn't find anything"})
+    guard._after_tool(_After("transcript_search", status=status))
+    assert guard.evaluate("reply_send", {"text": "I couldn't find anything"})
     assert metrics.get("nora_guard_vetoes_total", rule="R-97") == 1
 
 
@@ -266,9 +266,9 @@ def test_one_ok_among_several_empties_lifts_the_refusal():
     opposite reading would make the refusal depend on the order she happened to
     call her tools in."""
     guard = _guard()
-    guard._after_tool(_After("who_said", status="ok"))
-    guard._after_tool(_After("memory_search", status="nothing_found"))
-    assert guard.evaluate("send_reply", {"text": "Grant said it"}) is None
+    guard._after_tool(_After("transcript_search", status="ok"))
+    guard._after_tool(_After("graph_search", status="nothing_found"))
+    assert guard.evaluate("reply_send", {"text": "Grant said it"}) is None
 
 
 def test_a_lookup_that_was_cancelled_or_raised_never_looked_anywhere():
@@ -278,10 +278,10 @@ def test_a_lookup_that_was_cancelled_or_raised_never_looked_anywhere():
     tool calls that never ran, which is the exact `unavailable`-as-
     `nothing_found` substitution in the guard's own bookkeeping."""
     guard = _guard()
-    guard._after_tool(_After("who_said", cancel_message="R-7: no"))
-    guard._after_tool(_After("memory_search", exception=RuntimeError("boom"),
+    guard._after_tool(_After("transcript_search", cancel_message="R-7: no"))
+    guard._after_tool(_After("graph_search", exception=RuntimeError("boom"),
                              status="nothing_found"))
-    assert guard.evaluate("send_reply", {"text": "here you go"}) is None
+    assert guard.evaluate("reply_send", {"text": "here you go"}) is None
 
 
 def test_the_rule_is_off_unless_a_caller_arms_it():
@@ -290,18 +290,15 @@ def test_the_rule_is_off_unless_a_caller_arms_it():
     as the rule: every existing construction site keeps its
     behaviour."""
     guard = _guard(lookups=None)
-    guard._after_tool(_After("who_said", status="nothing_found"))
-    assert guard.evaluate("send_reply", {"text": "I couldn't find anything"}) is None
+    guard._after_tool(_After("transcript_search", status="nothing_found"))
+    assert guard.evaluate("reply_send", {"text": "I couldn't find anything"}) is None
 
 
 def test_a_status_free_result_is_not_a_lookup():
-    """`load_transcript` is `read_only` and deliberately carries NO status —
-    its empty list IS the answer (ADR 0009). It is out of `lookup_tools()`
-    by declaration, and this pins the consequence: reading older messages and
-    then speaking is not "went looking and came back empty"."""
+    """The guard excludes a current-room transcript read from R-97 (ADR 0009)."""
     guard = _guard()
-    guard._after_tool(_After("load_transcript"))
-    assert guard.evaluate("send_reply", {"text": "Grant said it earlier"}) is None
+    guard._after_tool(_After("transcript_read"))
+    assert guard.evaluate("reply_send", {"text": "Grant said it earlier"}) is None
 
 
 # ── The set R-97 watches, derived ───────────────────────────────────────────
@@ -311,20 +308,32 @@ def test_lookup_tools_is_the_reads_that_declare_the_three_states():
     """Both halves of the AND, pinned by the members that would move if either
     were dropped.
 
-    `load_transcript` is the `read_only`-without-a-status case and `intention_commit`
-    is the `three_state`-without-`read_only` case; a rule armed on either would
-    refuse sends it has no business refusing. Non-empty is asserted because an
-    armed-but-empty set is a rule that can never fire — DEC-42's inert feature,
-    which reads exactly like a working one.
+    Named transcript reads supply a status. Current-room transcript
+    reads are excluded by the guard. Graph writes never count as lookups.
     """
     lookups = ToolRegistry().lookup_tools()
     assert lookups, "R-97 armed on an empty set could never fire"
-    assert {"who_said", "memory_search", "weather", "room_read"} <= lookups
-    assert "load_transcript" not in lookups          # read_only, no status axis
-    assert "intention_commit" not in lookups              # three_state, but a WRITE
-    assert "send_reply" not in lookups
+    assert {"transcript_search", "graph_search", "weather_read", "transcript_read"} <= lookups
+    assert "graph_commit" not in lookups              # three_state, but a WRITE
+    assert "clock_read" not in lookups               # read-only, with no status
+    assert "reply_send" not in lookups
     # And the set really is derived from the table, not a copy of it: every
     # member declares both fields.
     for name in lookups:
         spec = NATIVE_TOOLS[name]
-        assert spec.read_only and spec.output_contract == "three_state", name
+        assert spec.read_only and spec.output_contract in {"three_state", "messages"}, name
+
+
+def test_only_named_transcript_reads_count_toward_the_empty_lookup_veto():
+    guard = _guard()
+    guard._after_tool(_After("transcript_read"))
+    assert guard.evaluate("reply_send", {"text": "I checked the earlier messages"}) is None
+
+    named = _After("transcript_read", status="nothing_found")
+    named.tool_use["input"] = {"room": "Another room"}
+    guard._after_tool(named)
+    assert guard.evaluate("reply_send", {"text": "I found nothing in that room"}) is not None
+
+    named.result["content"] = [{"text": json.dumps({"status": "ok", "messages": [{}]})}]
+    guard._after_tool(named)
+    assert guard.evaluate("reply_send", {"text": "I found the message"}) is None

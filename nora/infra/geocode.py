@@ -125,7 +125,7 @@ class CachingBilingualGeocoder:
         # not pin a coordinate to "no address" for the life of the process.
         self._cache: dict[tuple[float, float], str] = {}
         # The durable half: survives a restart, where the dict above does not.
-        # Optional — `where_is` wires it; without it the cache is in-memory only.
+        # Optional — `location_read` wires it; without it the cache is in-memory only.
         self._store = cache_store
         self._area_screen = area_screen
 
@@ -242,7 +242,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
 
     async def area_of_place(self, place_id: str) -> PlaceArea | None:
         """The areas of the place Google knows by `place_id` (a venue
-        `place_info` resolved), from the Geocoding API's place-id lookup in
+        `place_read` resolved), from the Geocoding API's place-id lookup in
         both languages, joined «中文 / English». NEVER raises; None when
         neither answer names an area. No coordinate goes out: the id is
         Google's own."""

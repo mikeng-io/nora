@@ -1,7 +1,7 @@
 """Shared contract for the memory index's read (`nora.domain.memory_index.
 MemoryIndexRead`). Every implementation runs every test.
 
-Two implementations: `nora.infra.sql.memory_read.SqlMemoryIndex` over real
+Two implementations: `nora.infra.sql.graph_read.SqlMemoryIndex` over real
 Postgres, and `nora.testing.memory_index.FakeMemoryIndex`, which the walk's
 unit tests use. The property is the scope: each read returns only in-scope
 nodes, and a hub only as a direct neighbour. One database for the module,
@@ -37,8 +37,8 @@ from nora.domain.memory_index import (
     in_scope,
 )
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_read import SqlMemoryIndex
 from nora.infra.sql.memory_index import EMBED_MAX_ATTEMPTS
-from nora.infra.sql.memory_read import SqlMemoryIndex
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_INDEX_STATE, MEMORY_NODE
 from nora.testing.memory_index import DIMENSIONS, FakeMemoryIndex
@@ -83,7 +83,7 @@ EDGES = [
 
 @pytest.fixture(scope="module")
 def _db(pg_admin: Any) -> Iterator[str]:
-    dbname = "t_memory_read_" + uuid4().hex
+    dbname = "t_graph_read_" + uuid4().hex
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}"')
     url = (
@@ -412,7 +412,7 @@ async def test_a_fresh_wait_is_counted_apart_and_lexical_reads_every_unembedded_
 
 
 # ---------------------------------------------------------------------------
-# the question's narrowing (`MemoryScope.only`, `memory_search`'s filters)
+# the question's narrowing (`MemoryScope.only`, `graph_search`'s filters)
 # ---------------------------------------------------------------------------
 
 

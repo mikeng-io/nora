@@ -164,10 +164,10 @@ async def test_parking_client_no_status_when_basic_unavailable(monkeypatch):
     assert out["vacancy"] == 30  # vacancy survives the basic-info miss
 
 
-# ---- the parking_status TOOL: ADR 0015, reporting rides in the result ----
+# ---- the parking_read TOOL: ADR 0015, reporting rides in the result ----
 
 
-def _parking_status_tool(parking_source):
+def _parking_read_tool(parking_source):
     from nora.agent.tools import build_tool_specs
     from nora.obs.metrics import Metrics
 
@@ -176,7 +176,7 @@ def _parking_status_tool(parking_source):
         persons=None, deliverer=None, room=None,
         transit_source=None, parking_source=parking_source, metrics=Metrics(),
     )
-    return next(s for s in specs if s.name == "parking_status")
+    return next(s for s in specs if s.name == "parking_read")
 
 
 class _FeedDown:
@@ -187,7 +187,7 @@ class _FeedDown:
 
 
 @pytest.mark.asyncio
-async def test_every_non_ok_parking_status_carries_a_dash_free_note(monkeypatch):
+async def test_every_non_ok_parking_read_carries_a_dash_free_note(monkeypatch):
     """The description only NAMES `unavailable`; what to say (never «no
     spaces», never a guessed number) is the result's `note`, on every path:
     unwired, a name the real client cannot match, and a raising feed."""
@@ -195,19 +195,19 @@ async def test_every_non_ok_parking_status_carries_a_dash_free_note(monkeypatch)
     for case, source, name in (("unwired", None, "西貢"),
                                ("miss", ParkingClient(), "月球停車場"),
                                ("raised", _FeedDown(), "西貢")):
-        out = await _parking_status_tool(source).call(name=name)
+        out = await _parking_read_tool(source).call(name=name)
         assert out["status"] == "unavailable", case
         assert out["note"].strip(), case
         assert "—" not in out["note"] and "–" not in out["note"], case
 
 
 @pytest.mark.asyncio
-async def test_a_parking_status_ok_note_carries_the_age_only_with_lastupdate(monkeypatch):
+async def test_a_parking_read_ok_note_carries_the_age_only_with_lastupdate(monkeypatch):
     """«Carry the count's age» left the description; it arrives only when the
     feed gave a `lastupdate`. Driven through the real client over the feed's
     captured shape, with and without the timestamp."""
     monkeypatch.setattr("aiohttp.ClientSession", _FakeSession)
-    dated = await _parking_status_tool(ParkingClient()).call(name="西貢政府合署停車場")
+    dated = await _parking_read_tool(ParkingClient()).call(name="西貢政府合署停車場")
     assert dated["status"] == "ok" and dated["vacancy"] == 30
     assert dated["lastupdate"] and "lastupdate" in dated["note"]
     assert "parking_id" in dated["note"]
@@ -217,7 +217,7 @@ async def test_a_parking_status_ok_note_carries_the_age_only_with_lastupdate(mon
             "category": "HOURLY", "vacancy_type": "A", "vacancy": 30}]}]}]}
     monkeypatch.setattr("aiohttp.ClientSession",
                         lambda *a, **k: _FakeSession(vacancy=undated_feed))
-    undated = await _parking_status_tool(ParkingClient()).call(name="西貢政府合署停車場")
+    undated = await _parking_read_tool(ParkingClient()).call(name="西貢政府合署停車場")
     assert undated["status"] == "ok" and not undated.get("lastupdate")
     assert "lastupdate" not in undated["note"]
     assert "Never invent a number" in undated["note"]

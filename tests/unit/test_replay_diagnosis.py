@@ -139,7 +139,7 @@ def test_unknown_event_cannot_ground_a_diagnostic():
 
 def _record_uncited_tool_calls(source):
     """The read then propose tool calls the `uncited` mode's trajectory needs."""
-    tool = {"toolUseId": "generated-read", "name": "load_transcript",
+    tool = {"toolUseId": "generated-read", "name": "transcript_read",
             "input": {"items": [0]}}
     source.record("tool_started", span_id="generated", tool=tool)
     source.record("tool_finished", span_id="generated", tool=tool,
@@ -343,7 +343,7 @@ def test_uncited_detail_accepts_shown_source_and_transcript_ids(anchor):
     catalogue = next(e for e in events if e.get("name") == "nora.proposal.sources")
     catalogue["attributes"]["body"] = json.dumps({"2": {"text": "Generated context"}})
     read = {"kind": "tool_finished", "event_id": "read-context", "tool": {
-        "toolUseId": "read-one", "name": "load_transcript", "input": {"items": [0]}},
+        "toolUseId": "read-one", "name": "transcript_read", "input": {"items": [0]}},
         "result": {"content": [{"text": '<m n="2" reply_to="1">Generated context</m>'}]}}
     events.insert(-2, read)
     trajectory = compact_trajectory(statement, events)
@@ -352,7 +352,7 @@ def test_uncited_detail_accepts_shown_source_and_transcript_ids(anchor):
                 trajectory["cited_rows"]["2"]["event_id"] if anchor == "catalogue" else
                 call[anchor])
     verdict = {"observation": "uncited_detail", "event_ids": [cited_id, read["event_id"]],
-               "reason": "the detail comes from surrounding context in load_transcript"}
+               "reason": "the detail comes from surrounding context in transcript_read"}
     assert diagnose(statement, trajectory, verdict) == {**verdict, "statement": statement}
     # A raw chunk exists in the source but was not shown as a compact anchor.
     hidden = next(e["event_id"] for e in events if e["kind"] == "transport_response")

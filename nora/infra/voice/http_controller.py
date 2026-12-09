@@ -151,7 +151,7 @@ class VoiceControllerClient:
             body["resumable"] = resumable
         return await self._control("/music/play", body)
 
-    async def stop_music(
+    async def music_cancel(
         self, generation: str, *, guild_id: str, request_id: str,
     ) -> dict[str, Any]:
         """`POST /music/stop` — stop the music slot, STAY connected. A no-op
@@ -450,7 +450,7 @@ class HttpVoiceSession:
         teardown complete locally instead of
         dying on a controller that is already gone."""
         try:
-            await self._client.stop_music(
+            await self._client.music_cancel(
                 self._generation, guild_id=self._guild_id, request_id=self._request_id(),
             )
         except GenerationConflict as exc:

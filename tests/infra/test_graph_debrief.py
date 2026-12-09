@@ -23,7 +23,7 @@ from nora.infra.sql.item_registration import (
 from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.debrief_store import SqlDebriefStore
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.memory.domain.debrief import DebriefObligation
 from nora.memory.wire import admission
@@ -228,12 +228,12 @@ async def test_read_only_refused_and_cancelled_tools_are_individual_graph_items(
     hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
                        tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None,
                        metrics=w.metrics)
-    tool = _make_intention_commit(SimpleNamespace(
+    tool = _make_graph_commit(SimpleNamespace(
         intention_admission=w.admission, metrics=w.metrics,
     ))
     with act_pass(AUTHORITY, ActEnvelope(acts)):
-        read = tool_use("memory_read", "use-read", ref="generated-item")
-        denied = tool_use("intention_commit", "use-commit", operations=[{"op": "keep"}])
+        read = tool_use("graph_read", "use-read", ref="generated-item")
+        denied = tool_use("graph_commit", "use-commit", operations=[{"op": "keep"}])
         cancelled = tool_use("web_fetch", "use-cancelled")
         for use, answer in (
             (read, {"status": "ok", "text": "Read-only finding"}),

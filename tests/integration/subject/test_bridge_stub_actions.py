@@ -82,13 +82,13 @@ async def test_declared_reaction_uncertain_reaches_the_tool(run_tag):
 
 
 async def test_declared_send_rejected(run_tag):
-    projection, result = await run_tag("send_reply", {"text": REPLY}, {"send": "rejected"})
+    projection, result = await run_tag("reply_send", {"text": REPLY}, {"send": "rejected"})
     _ledger_actions(projection, "send", "rejected", text=REPLY)
     assert result == ["refused"]
 
 
 async def test_undeclared_send_is_confirmed(run_tag):
-    projection, result = await run_tag("send_reply", {"text": REPLY}, {"react": "uncertain"})
+    projection, result = await run_tag("reply_send", {"text": REPLY}, {"react": "uncertain"})
     rows = _ledger_actions(projection, "send", "confirmed", text=REPLY)
     assert all(row["platform_ms"] is not None for row in rows)
     assert result == ["sent"]
@@ -96,6 +96,6 @@ async def test_undeclared_send_is_confirmed(run_tag):
 
 async def test_transport_rejection_precedes_a_declared_outcome(run_tag):
     projection, _ = await run_tag(
-        "send_reply", {"text": REPLY}, {"send": "uncertain"}, transport="reconnecting")
+        "reply_send", {"text": REPLY}, {"send": "uncertain"}, transport="reconnecting")
     rows = _ledger_actions(projection, "send", "rejected", text=REPLY)
     assert all(row["error"]["kind"] == "transport" for row in rows)

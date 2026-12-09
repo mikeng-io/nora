@@ -8,8 +8,8 @@ from tests.fixtures.dreamer_calls import _ScriptedModel, _Tools
 
 
 async def test_a_dreamer_pass_refuses_an_unknown_argument_and_never_runs_the_tool():
-    model = _ScriptedModel(["place_info", None], inputs=['{"bogus": "x"}'])
-    tools = _Tools(["place_info"])
+    model = _ScriptedModel(["place_read", None], inputs=['{"bogus": "x"}'])
+    tools = _Tools(["place_read"])
     metrics = Metrics()
     runtime = DreamerRuntime(
         models=FixedModelSource(model), tools=tools, metrics=metrics,
@@ -18,7 +18,7 @@ async def test_a_dreamer_pass_refuses_an_unknown_argument_and_never_runs_the_too
 
     await runtime.run_agent(
         system_prompt="Use the scoped read tool.", prompt="Read this room.",
-        tools=tools.build(key="friends", names=frozenset({"place_info"})),
+        tools=tools.build(key="friends", names=frozenset({"place_read"})),
         budget=AdaptorBudget(turns=4, total_tokens=10_000, output_tokens=1_000, timeout_seconds=5),
         agent_name="cognition",
     )

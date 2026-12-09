@@ -60,7 +60,7 @@ def external_boundaries(
                 lambda _url: SignalReactor(signal_url)))
         if overlay.gif:
             # No provider credential: the existing GifSource boundary is unavailable,
-            # and search_gifs returns its real unavailable guidance, never a URL.
+            # and gif_search returns its real unavailable guidance, never a URL.
             from nora.agent.registry import ToolRegistry
             original = ToolRegistry.__init__
 
@@ -132,7 +132,7 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
                 doctrine=subject.deps.doctrine, canary=subject.cfg.doctrine.canary,
                 tag_id=f'generated-circle-{job_id}', nora_sender_id='eval',
                 conversation_id=subject.room[1],
-                budgets={'send_reply': 1}, terminal=frozenset({'send_reply'}),
+                budgets={'reply_send': 1}, terminal=frozenset({'reply_send'}),
                 audience=audience_names.TAG, composer=None,
                 metrics=subject.deps.metrics,
             ).deliverer

@@ -76,7 +76,7 @@ class Determination:
     `texts` is the sent messages for a `spoke` verdict; for a `silent` one it
     is the held text (what she WOULD have said, kept by the shadow gate or the
     send cooldown) or the decline draft — the prose she wrote instead of
-    calling `send_reply`, which doubles as her reasoning for declining.
+    calling `reply_send`, which doubles as her reasoning for declining.
 
     `held` and `shadow_hold` are separate because the operator's question is
     different in each case: `held` says she concluded speak, `shadow_hold` says
