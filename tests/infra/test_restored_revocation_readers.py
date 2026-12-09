@@ -7,15 +7,15 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.models import EditTarget
-from nora.domain.record_query import RecordQuery
+from nora.domain.transcript_history import RecordQuery
 from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.computer_sessions import SqlComputerSessionStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.media_objects import SqlMediaObjectStore
-from nora.infra.sql.record_query import SqlRecordQuery
 from nora.infra.sql.schema import METADATA
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory.adapters.act_store import SqlActStore
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.testing import FakeSandboxRuntime
@@ -193,7 +193,7 @@ async def test_restored_record_readers_deny_a_revoked_touch(engine, table):
         await _insert(conn, table, touch)
         if table != "message_delete":
             assert await reaction_states(conn, [message_id])
-    query = SqlRecordQuery(engine)
+    query = SqlTranscriptHistory(engine)
     if table != "platform_observation":
         assert await query.by_refs(rooms=rooms, refs=((table, touch["id"]),))
     async with engine.begin() as conn:

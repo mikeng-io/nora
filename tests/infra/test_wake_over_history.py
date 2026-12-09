@@ -165,7 +165,8 @@ async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(s
         for part in message["content"] if "toolResult" in part
     ]
     assert len(results) == 2
-    assert claim_id in str(results[0])
+    assert "Generated fact" in str(results[0])
+    assert claim_id not in str(results[0])
     assert "nothing_found" in str(results[1])
 
 

@@ -377,7 +377,7 @@ async def test_a_name_off_the_shelf_is_left_unknown():
 
 # ---- the two Dreamer-only reads (DEC-246) -----------------------------------------
 
-_LOOP_ONLY = ("rollup_read", "social_read")
+_LOOP_ONLY = ("social_read",)
 
 
 def test_the_dreamer_loop_reads_are_never_a_tag_turns_tools():
@@ -396,33 +396,11 @@ def test_the_dreamer_loop_reads_are_never_a_tag_turns_tools():
         assert all(ToolScope(platform=platform, dreamer=True).admits(n) for n in _LOOP_ONLY)
 
 
-def test_rollup_read_is_a_tag_turns_tool_and_no_other_occasions():
-    """«Where have we been together lately» reaches the outing rows from a tag
-    turn. A fire turn and the sub-agent worker are not
-    a person asking, and stay without it."""
-    from nora.agent.surface import TAG_READABLE_LOOP_TOOLS
-
-    assert {"rollup_read"} == TAG_READABLE_LOOP_TOOLS
-    assert "rollup_read" not in DREAMER_ONLY_TOOLS
-    for platform in ("signal", "discord", "instagram"):
-        assert ToolScope(platform=platform).admits("rollup_read"), platform
-        assert ToolScope(platform=platform, dreamer=True).admits("rollup_read"), platform
-        assert not ToolScope(platform=platform, tag_turn=False).admits("rollup_read"), platform
-        assert not ToolScope(
-            platform=platform, tag_turn=False, worker=True).admits("rollup_read"), platform
-
-
-def test_each_read_is_withheld_from_every_surface_until_its_read_is_wired():
+def test_social_read_is_withheld_until_its_reader_is_wired():
     from nora.agent.registry import ToolRegistry
 
-    assert set(_LOOP_ONLY) <= ToolRegistry()._withheld
-    both = {"rollup": object(), "social_items": object()}
-    for name, withheld in (
-        ("rollup", {"social_read"}),
-        ("social_items", {"rollup_read"}),
-    ):
-        assert ToolRegistry(**{name: both[name]})._withheld & set(_LOOP_ONLY) == withheld
-    assert not ToolRegistry(**both)._withheld & set(_LOOP_ONLY)
+    assert "social_read" in ToolRegistry()._withheld
+    assert "social_read" not in ToolRegistry(social_items=object())._withheld
 
 
 # ---- 4. tools resident on one occasion (DEC-256) ---------------------------

@@ -35,25 +35,6 @@
         }
       },
       {
-        "id": "generated-message",
-        "kind": "item",
-        "basis": "observed",
-        "state": "live",
-        "distance": 1,
-        "already_shown": true,
-        "edges": [
-          [
-            "cites",
-            "generated-revision",
-            "generated-message"
-          ]
-        ],
-        "evidence": [],
-        "content": {
-          "body": "Synthetic observed evidence"
-        }
-      },
-      {
         "id": "generated-topic",
         "kind": "entity",
         "basis": "computed",
@@ -71,6 +52,25 @@
         "content": {
           "name": "Synthetic topic",
           "aliases": null
+        }
+      },
+      {
+        "id": "generated-message",
+        "kind": "item",
+        "basis": "observed",
+        "state": "live",
+        "distance": 1,
+        "already_shown": true,
+        "edges": [
+          [
+            "cites",
+            "generated-revision",
+            "generated-message"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "body": "Synthetic observed evidence"
         }
       }
     ]

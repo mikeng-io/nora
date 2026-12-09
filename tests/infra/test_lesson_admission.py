@@ -15,7 +15,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.tension import SqlTensionStore
-from nora.memory import wire
+from nora.memory import ActAuthority, act_event, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
@@ -247,11 +247,13 @@ async def test_wake_shows_earlier_same_class_verdicts_and_can_cite_them(scenario
     [current] = await verdicts(scenario, offsets=(10,))
     [other] = await verdicts(scenario, offsets=(4,), owed_to="different-fixture-person")
     data = WakeInput((GraphStimulus(UNIT, "verdict", current, NOW, "verify", ROOM),))
-    assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, NOW)
-    rendered = assembled.render()
+    with act_event("fixture-wake", ActAuthority(UNIT)) as scope:
+        assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, NOW)
+        rendered = assembled.render()
     assert set(previous) | {current, "nora-pointer"} <= assembled.shown
-    assert all(graph_id in rendered for graph_id in previous)
-    assert other not in rendered
+    assert all(f"aggregate: {scope.handles[graph_id]} |" in rendered for graph_id in previous)
+    assert all(graph_id not in rendered for graph_id in previous)
+    assert other not in scope.handles
     candidate = proposal(previous)
     assert not isinstance(candidate, Refusal)
     admitted = await svc.admit((candidate,), WAKE, assembled.shown)

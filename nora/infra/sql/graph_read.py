@@ -128,7 +128,6 @@ from nora.domain.memory_index import (
 )
 from nora.domain.memory_item import LOCATION_ATTRIBUTES
 from nora.infra.sql.memory_index import embed_counts, index_status
-from nora.infra.sql.record_query import WORD_SIMILARITY_MIN
 from nora.infra.sql.schema import (
     EMBEDDING_DIMENSIONS,
     EMBEDDING_INDEXED_DIMENSIONS,
@@ -136,6 +135,7 @@ from nora.infra.sql.schema import (
     MEMORY_NODE,
     PROFILE_LINE,
 )
+from nora.infra.sql.transcript_history import WORD_SIMILARITY_MIN
 
 __all__ = ["DENSE_CANDIDATES", "HNSW_EF_SEARCH", "HNSW_MAX_SCAN_TUPLES", "SqlMemoryIndex"]
 

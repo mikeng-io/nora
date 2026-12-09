@@ -225,15 +225,15 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
 
     assert "a close group of cyclists" in blocks[
         "profile of=" + UNIT_ENTITY]
-    assert "asserted=5h ago" in blocks[
+    assert "(5h ago)" in blocks[
         "profile of=" + UNIT_ENTITY], blocks
     assert "she answers short and dry" in blocks[
         "profile of=" + NORA_ENTITY]
-    assert "asserted=3h ago" in blocks[
+    assert "(3h ago)" in blocks[
         "profile of=" + NORA_ENTITY], blocks
     assert "Miles plans, then waits" in blocks[
         "profile of=" + MILES_ENTITY]
-    assert "asserted=2h ago" in blocks[
+    assert "(2h ago)" in blocks[
         "profile of=" + MILES_ENTITY], blocks
     rendered = "\n".join(blocks.values())
     for absent in ("AFTER:", "UNLISTED:", "OTHER UNIT:"):

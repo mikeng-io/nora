@@ -18,15 +18,22 @@ from nora.agent.toolkit.results import (
     _with_note,
 )
 from nora.domain.lineage import LiveRoom
-from nora.memory.adapters.graph_row_render import render_graph_rows
+from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
-from nora.memory.app.act_scope import active_act_authority, pass_shown
+from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
-from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors, RetrievalUnavailableError
+from nora.memory.domain.retrieval import (
+    SEARCH_KINDS,
+    ReadingRoom,
+    RetrievalAnchors,
+    RetrievalResult,
+    RetrievalUnavailableError,
+    SearchKind,
+)
 
 log = logging.getLogger("nora.tools")
 
@@ -44,6 +51,7 @@ class GraphReadTools:
         self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime, *,
         anchors: RetrievalAnchors, depth: int, identity: str | None = None,
         since: datetime | None = None, until: datetime | None = None, content_checks: bool = True,
+        search: bool = False, sender: str | None = None,
     ) -> dict:
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
@@ -54,7 +62,9 @@ class GraphReadTools:
         historical = scope.as_of if scope is not None and clock is None else None
         now = clock or now
         bounds = declaration(occasion).bounds(historical or now, clock=clock)
-        start = max(bounds.since, since) if since is not None else bounds.since
+        start = since if search and since is not None else (
+            max(bounds.since, since) if since is not None else bounds.since
+        )
         end = min(bounds.until, until) if until is not None else bounds.until
         if start > end:
             return {"status": "nothing_found", "note": (
@@ -82,12 +92,12 @@ class GraphReadTools:
                 raise RetrievalUnavailableError("reading_room_unavailable")
             if target.room.persons is None and not self._access.access.is_file_backend:
                 raise RetrievalUnavailableError("access_view_unavailable")
-            if identity is not None:
+            if (name := sender or identity) is not None:
                 if (room.platform != reading.platform
                         or not target.room.is_room(conversation_id)
                         or not view.available):
                     raise RetrievalUnavailableError("person_lookup_unavailable")
-                matches = view.find(identity)
+                matches = view.find(name)
                 if target.room.persons is not None:
                     members = {target.canonical(member) for member in target.room.persons}
                     matches = tuple(p for p in matches if target.canonical(p.person_id) in members)
@@ -100,9 +110,14 @@ class GraphReadTools:
                     }
                 identity_id = matches[0].person_id
                 concerns |= {identity_id}
+                if sender is not None:
+                    anchors = replace(anchors, sender_ids=(identity_id,),
+                                      kind=anchors.kind or "message")
+                elif search and (anchors.query or anchors.exact_terms or anchors.kind):
+                    anchors = replace(anchors, person_ids=(identity_id,))
             shown = pass_shown()
             async with self._engine.request_snapshot():
-                if identity_id is not None:
+                if identity_id is not None and not (anchors.person_ids or anchors.sender_ids):
                     pointer = await self._pointer(
                         reading, concerns, GraphReadTime(now, clock, historical), identity_id,
                     )
@@ -110,7 +125,8 @@ class GraphReadTools:
                         subject_note = " Nothing is remembered about them as a subject."
                     else:
                         anchors = replace(anchors, graph_ids=(pointer,))
-                result = await self._retrieval.retrieve(
+                method = self._retrieval.search if search else self._retrieval.retrieve
+                result = await method(
                     reading, anchors, bounds, concerns=concerns, as_of=historical,
                     already_shown=frozenset(shown or ()), now=now,
                 )
@@ -118,6 +134,7 @@ class GraphReadTools:
                 return {"status": "unavailable", "note": f"Graph read unavailable: {result.cause}."}
             rows = render_graph_rows(
                 result.rows, now=now, reading_room=target.room, dm_rooms=dm_rooms,
+                names={p.person_id: p.name for p in view.people},
             )
             if scan_identifiers(rows, content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}
@@ -129,22 +146,9 @@ class GraphReadTools:
                 cause = "statement_failed"
             return {"status": "unavailable", "note": f"Graph read unavailable: {cause}."}
 
-        if result.status == "partial":
-            reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
-            note = (
-                f"Graph read is partial: {reasons}. These are the closest matches only; more"
-                " exist past the read limit. Something missing here may still have been said:"
-                " say you did not find it, not that it was never said."
-            )
-        elif result.status == "nothing_found":
-            note = f"No graph rows matched in this scope, which reaches back to {_day(start)}."
-        else:
-            note = "These graph rows matched in this scope."
-        payload = {
-            "status": result.status, "note": note + subject_note, "rows": rows,
-            "keys": [[row.kind, row.graph_id] for row in result.rows],
-        }
-        return _memory_result(payload) if result.rows else payload
+        return _read_payload(
+            result, rows, start, end, search, subject_note, shown is not None, kind=anchors.kind,
+        )
 
     async def _pointer(
         self, reading: ReadingRoom, concerns: frozenset[str], time: GraphReadTime, identity: str,
@@ -156,6 +160,59 @@ class GraphReadTools:
         if result.status != "ok":
             raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
         return result.values[0].graph_id if result.values else None
+
+
+def _read_payload(
+    result: RetrievalResult, rows: str, start: datetime, end: datetime,
+    search: bool, subject_note: str, already_in_pass: bool, *, kind: SearchKind | None,
+) -> dict:
+    window = f"{_day(start)} to {_day(end)}"
+    if result.coverage is not None:
+        label = "Complete" if result.coverage == "complete" else "Partial"
+        count = (
+            f"At least {result.match_count_at_least}" if result.match_count_at_least is not None
+            else str(result.match_count)
+        )
+        note = f"{label} exact-term coverage for {window}. {count} matching rows."
+        if kind is None:
+            note += (
+                " This covers messages and indexed exchanges, claims, entities, pages, "
+                "social posts, her own outputs, and intentions."
+                " Places, stays, and other rollups require an explicit kind."
+            )
+        if result.coverage == "partial":
+            note += " The result reached a bound."
+    elif search and result.status == "partial":
+        note = f"The graph read reached a bound in {window}. Exact coverage was not measured."
+    elif search:
+        note = f"Searched {window}. Exact coverage was not measured."
+    elif result.status == "partial":
+        reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
+        note = (
+            f"Graph read is partial: {reasons}. These are the closest matches only; more"
+            " exist past the read limit. Something missing here may still have been said:"
+            " say you did not find it, not that it was never said."
+        )
+    elif result.status == "nothing_found":
+        note = f"No graph rows matched in this scope, which reaches back to {_day(start)}."
+    else:
+        note = "These graph rows matched in this scope."
+    if result.cause == "aggregate_input_revoked":
+        note += " Some computed rows depend on evidence that is no longer available."
+    if result.raw_fallback:
+        note += " Showing items because no derived row matched."
+    if already_in_pass:
+        note += f" {result.new_count} rows are new to this pass."
+    handles = row_handles(result.rows)
+    payload = {
+        "status": result.status, "note": note + subject_note, "rows": rows,
+        "keys": [[row.kind, handles[row.graph_id]] for row in result.rows],
+        **({"coverage": result.coverage} if result.coverage is not None else {}),
+        **({"match_count": result.match_count} if result.match_count is not None else {}),
+        **({"match_count_at_least": result.match_count_at_least}
+           if result.match_count_at_least is not None else {}),
+    }
+    return _memory_result(payload) if result.rows else payload
 
 
 def _day(at: datetime) -> str:
@@ -174,21 +231,38 @@ def _make_graph_search(deps):
     graph, metrics, room, scope = deps.graph_retrieval, deps.metrics, deps.room, deps.pass_scope
 
     async def graph_search(
-        query: str, person: str | None = None, since: str | None = None,
-        until: str | None = None, depth: int = 2,
+        query: str = "", person: str | None = None, since: str | None = None,
+        until: str | None = None, depth: int = 2, exact_terms: list[str] | None = None,
+        sender: str | None = None, kind: SearchKind | None = None,
+        text: str | None = None,
     ) -> dict:
-        """Search the scoped graph for related rows. Call this when an answer
-        needs a fact, item or intention beyond the current context.
+        """Search the scoped graph. Call this when you need remembered claims,
+        conversation, or computed episodes beyond the current context.
 
-        Returns `status`: ok, partial, nothing_found or unavailable, with a `note`.
+        Returns ok, partial, nothing_found or unavailable, with a note.
+        Exact terms cover messages and indexed sources by default. Rollups require a kind.
 
         Args:
             query: Topic or phrase to find.
             person: Name of a person to use as an additional graph anchor.
             since: First day to include, as an ISO calendar date.
             until: Last day to include, as an ISO calendar date.
-            depth: Maximum hops from each match.
+            depth: Maximum hops for a read by person alone.
+            exact_terms: Literal words or phrases. Count a row matching any term once.
+            sender: Name of the message author in this room.
+            kind: Restrict the result to a graph row kind or episode family.
+            text: Literal message text to find.
         """
+        if (kind is not None and kind not in SEARCH_KINDS) or (sender is not None and person):
+            _record_room(metrics, "graph_search", "unavailable", reason="bad_filter")
+            return {"status": "unavailable", "note": "Use a graph kind and one person filter."}
+        terms = tuple(dict.fromkeys(term.strip() for term in (*(exact_terms or ()), text or "")
+                                    if term.strip()))
+        if text is not None or (
+            kind is None and person is None and not query.strip() and not terms
+            and (since is not None or until is not None)
+        ):
+            kind = "message"
         since_at = _memory_day(since, end=False) if since is not None else None
         until_at = _memory_day(until, end=True) if until is not None else None
         if (since is not None and since_at is None) or (until is not None and until_at is None):
@@ -199,8 +273,9 @@ def _make_graph_search(deps):
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
-            anchors=RetrievalAnchors(query=query), depth=depth,
-            identity=person, since=since_at, until=until_at, content_checks=deps.content_checks,
+            anchors=RetrievalAnchors(query=query.strip(), exact_terms=terms, kind=kind),
+            depth=depth, identity=person, since=since_at, until=until_at,
+            content_checks=deps.content_checks, search=True, sender=sender,
         )
         _record_room(metrics, "graph_search", result["status"])
         return _with_note(result, _GRAPH_NOTES)
@@ -213,12 +288,12 @@ def _make_graph_read(deps):
 
     async def graph_read(id: str, depth: int = 1) -> dict:
         """Read a graph row and its neighbours. Call this when you have a graph
-        ID and need to inspect it or its connections.
+        handle and need to inspect it or its connections.
 
         Returns `status`: ok, partial, nothing_found or unavailable, with a `note`.
 
         Args:
-            id: The graph ID shown on a row.
+            id: The short handle shown on a row or citation.
             depth: Maximum hops from the requested row.
         """
         if graph is None or room is None:
@@ -226,7 +301,7 @@ def _make_graph_read(deps):
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
-            anchors=RetrievalAnchors(graph_ids=(id,)), depth=depth,
+            anchors=RetrievalAnchors(graph_ids=(resolve_graph_handle(id),)), depth=depth,
             content_checks=deps.content_checks,
         )
         _record_room(metrics, "graph_read", result["status"])

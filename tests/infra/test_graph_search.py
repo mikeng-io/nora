@@ -130,7 +130,7 @@ async def test_tombstoned_item_leaves_the_index(engine) -> None:
         ))
 
 
-async def test_presence_fixes_and_aggregates_are_outside_the_closed_map(engine) -> None:
+async def test_exchanges_are_the_only_aggregate_in_the_search_projection(engine) -> None:
     writer = _Writer(engine, _registration())
     await writer.write("presence_fixes")
     graph_id = await _message(engine)
@@ -138,8 +138,11 @@ async def test_presence_fixes_and_aggregates_are_outside_the_closed_map(engine) 
         fix_unit = await conn.scalar(sa.select(PRESENCE_FIXES.c.unit))
     assert fix_unit == _UNIT
     assert "presence_fixes" not in SEARCHABLE_SOURCES
-    assert AGGREGATE_FAMILIES.keys().isdisjoint(SEARCHABLE_SOURCES)
-    assert await _indexed(engine) == {**_POINTER_ROWS, graph_id: "Lanternmessage"}
+    assert AGGREGATE_FAMILIES.keys() & SEARCHABLE_SOURCES.keys() == {"graph_exchange"}
+    indexed = await _indexed(engine)
+    assert indexed[graph_id] == "Lanternmessage"
+    exchange = {key: text for key, text in indexed.items() if key not in {*_POINTER_ROWS, graph_id}}
+    assert len(exchange) == 1 and next(iter(exchange.values())).endswith(": Lanternmessage")
 
 
 async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(engine) -> None:

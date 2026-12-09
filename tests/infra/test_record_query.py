@@ -12,24 +12,17 @@ here, not taken from any room.
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
 
-from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
-from nora.agent.tools import build_tools
-from nora.domain.record_query import RecordQuery
+from nora.domain.transcript_history import RecordQuery
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
-from nora.testing import FakeRecordStore, FakeRosterSource
-from tests.fakes import SinkSender
 
 NOW = datetime(2026, 9, 29, 4, 0, tzinfo=UTC)          # 12:00 HKT
 DAY = 86_400_000
@@ -204,17 +197,17 @@ def _q(**kw) -> RecordQuery:
 
 
 async def test_the_interval_and_the_rooms_bound_the_read(engine, said):
-    hits, more, _ = await SqlRecordQuery(engine).query(_q(end_ms=T0 + DAY))
+    hits, more, _ = await SqlTranscriptHistory(engine).query(_q(end_ms=T0 + DAY))
     assert [h.row.id for h in hits] == [said["a_camp"], said["a_hotel"], said["a_retract"]]
     assert not more
-    hits, more, _ = await SqlRecordQuery(engine).query(_q(limit=2))
+    hits, more, _ = await SqlTranscriptHistory(engine).query(_q(limit=2))
     assert len(hits) == 2 and more
     # oldest first, of the newest two
     assert [h.row.id for h in hits] == [said["a_changed"], said["a_other"]]
 
 
 async def test_an_author_keeps_only_their_messages(engine, said):
-    hits, _, _ = await SqlRecordQuery(engine).query(_q(person_id="p1"))
+    hits, _, _ = await SqlTranscriptHistory(engine).query(_q(person_id="p1"))
     assert {h.row.id for h in hits} == {said["a_camp"], said["a_other"]}
 
 
@@ -224,7 +217,7 @@ async def test_cantonese_words_inside_a_sentence_are_found_and_unrelated_ones_ar
     """A three-character term inside a sentence, and a two-character one (below
     a full trigram), both found; «機器學習» shares no trigram with «大步行» and is
     not."""
-    store = SqlRecordQuery(engine)
+    store = SqlTranscriptHistory(engine)
     hits, _, near = await store.query(_q(text="大步行"))
     assert [h.row.id for h in hits] == [said["a_camp"]]
     assert not near
@@ -235,20 +228,20 @@ async def test_cantonese_words_inside_a_sentence_are_found_and_unrelated_ones_ar
 
 
 async def test_a_near_match_is_marked_near(engine, said):
-    hits, _, near = await SqlRecordQuery(engine).query(_q(text="big walks"))
+    hits, _, near = await SqlTranscriptHistory(engine).query(_q(text="big walks"))
     assert said["a_eng"] in {h.row.id for h in hits}
     assert said["a_eng"] in near
 
 
 async def test_an_edit_is_folded_in_and_searchable(engine, said):
-    hits, _, _ = await SqlRecordQuery(engine).query(_q(text="後日"))
+    hits, _, _ = await SqlTranscriptHistory(engine).query(_q(text="後日"))
     assert [h.row.id for h in hits] == [said["a_hotel"]]
     assert hits[0].row.body.endswith("後日")
     assert hits[0].row.edit is not None and hits[0].row.edit.was == "聽日book咗酒店未？"
 
 
 async def test_reactions_count_what_stands_and_a_delete_is_marked(engine, said):
-    hits, _, _ = await SqlRecordQuery(engine).query(_q())
+    hits, _, _ = await SqlTranscriptHistory(engine).query(_q())
     by_id = {h.row.id: h for h in hits}
     assert by_id[said["a_camp"]].reactions == (("👍", 2),)
     assert by_id[said["a_other"]].deleted
@@ -261,7 +254,7 @@ async def test_a_deleted_message_never_matches_text_and_old_versions_are_not_sea
     """A hit claims the words are there. A deleted message's words, and the
     words an edit replaced, would be proven by a hit even with the body
     withheld, so neither matches."""
-    store = SqlRecordQuery(engine)
+    store = SqlTranscriptHistory(engine)
     assert (await store.query(_q(text="機器學習")))[0] == ()      # deleted
     assert (await store.query(_q(text="秘密計劃")))[0] == ()      # edited away, then deleted
     assert (await store.query(_q(text="講錯")))[0] == ()          # its newest text, deleted
@@ -269,152 +262,6 @@ async def test_a_deleted_message_never_matches_text_and_old_versions_are_not_sea
     assert (await store.query(_q(text="沙田")))[0] == ()
     hits, _, _ = await store.query(_q(text="大埔"))
     assert [h.row.id for h in hits] == [said["a_changed"]]
-
-
-# ---- the tool ----------------------------------------------------------------
-
-
-def _tools(engine, policy, persons, *, room_id="ROOM-B", platform="discord",
-           roster=None, record=True, lineage=True):
-    room = Room(
-        platform=platform, conversation_id=room_id,
-        roster_source=roster, persons=persons,
-    )
-    tools = build_tools(
-        store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
-        clock=lambda: NOW,
-        record=SqlRecordQuery(engine) if record else None,
-        lineage=LineagePolicy.from_policy(policy) if lineage else None,
-    )
-    return {t.tool_name: t for t in tools}["record_query"]
-
-
-async def _call(tool, **kwargs):
-    return await tool._tool_func(**kwargs)
-
-
-START = _hk(T0 - 60_000)
-
-#: Room B's roster as read now: Ada and Ben, both listed persons of A.
-B_ROSTER = FakeRosterSource(groups={"ROOM-B": (frozenset({"1001"}), frozenset({"1002"}))})
-
-
-async def test_all_rooms_reads_only_the_rooms_whose_lineage_passes_here(
-    engine, said, policy, persons,
-):
-    """From room B (p1, p2): room A (p1..p3) is a superset, so its words may
-    be shown here; room C lists `*`, room D is another unit. Neither is read,
-    and the result says rooms were left out."""
-    result = await _call(_tools(engine, policy, persons, roster=B_ROSTER), start=START,
-                         scope="all_rooms", text="大步行")
-    assert result["status"] == "ok"
-    rooms = {m["room"] for m in result["messages"]}
-    assert rooms == {"Big room", "Small room"}
-    text = json.dumps(result, ensure_ascii=False)
-    assert "open room" not in text and "another group" not in text
-    assert "were not searched" in result["note"]
-    assert result["untrusted"] is True
-
-
-@pytest.mark.parametrize("roster, why", [
-    (None, "no roster could be read"),
-    (FakeRosterSource(groups={"ROOM-B": (frozenset({"1001"}), frozenset({"9999"}))}),
-     "an account in B that maps to nobody"),
-    (FakeRosterSource(fail=True), "the roster read failed"),
-])
-async def test_all_rooms_reads_no_other_room_when_this_rooms_people_cannot_be_verified(
-    engine, said, policy, persons, roster, why,
-):
-    """B lists only people A lists, but who is actually in B right now decides:
-    an unreadable roster or an unnamed account withholds room A, and the result
-    says rooms were left out."""
-    result = await _call(_tools(engine, policy, persons, roster=roster), start=START,
-                         scope="all_rooms", text="大步行")
-    assert {m["room"] for m in result["messages"]} == {"Small room"}, why
-    assert "were not searched" in result["note"]
-
-
-async def test_from_the_wider_room_the_smaller_rooms_words_are_not_read(
-    engine, said, policy, persons,
-):
-    """The same query from room A: room B's people are fewer than A's, so a
-    line said in B is not shown to A (DEC-225)."""
-    result = await _call(
-        _tools(engine, policy, persons, room_id="ROOM-A", platform="signal"),
-        start=START, scope="all_rooms", text="大步行",
-    )
-    assert {m["room"] for m in result["messages"]} == {"Big room"}
-
-
-async def test_this_room_reads_this_room_only(engine, said, policy, persons):
-    result = await _call(_tools(engine, policy, persons), start=START, text="大步行")
-    assert [m["room"] for m in result["messages"]] == ["Small room"]
-    assert "note" not in result
-
-
-async def test_a_deleted_message_keeps_its_place_and_loses_its_words(
-    engine, said, policy, persons,
-):
-    result = await _call(
-        _tools(engine, policy, persons, room_id="ROOM-A", platform="signal"), start=START,
-    )
-    deleted = [m for m in result["messages"] if m.get("deleted")]
-    assert len(deleted) == 2 and all(m["body"] is None for m in deleted)
-    assert all("was" not in m for m in deleted)
-    text = json.dumps(result, ensure_ascii=False)
-    for words in ("機器學習", "秘密計劃", "講錯"):
-        assert words not in text
-    found = await _call(
-        _tools(engine, policy, persons, room_id="ROOM-A", platform="signal"),
-        start=START, text="秘密計劃",
-    )
-    assert found["status"] == "nothing_found"
-    assert "deleted" in result["note"]
-    camp = next(m for m in result["messages"] if "大步行" in (m["body"] or ""))
-    assert camp["reactions"] == {"👍": 2}
-
-
-async def test_an_author_resolves_only_in_this_room(engine, said, policy, persons):
-    roster = FakeRosterSource(groups={
-        "ROOM-A": (frozenset({"+85200000001"}), frozenset({"+85200000003"})),
-    })
-    tool = _tools(engine, policy, persons, room_id="ROOM-A", platform="signal",
-                  roster=roster)
-    result = await _call(tool, start=START, author="Ada")
-    assert result["status"] == "ok"
-    assert {m["sender"] for m in result["messages"]} == {"Ada"}
-    # Ben is a person, but not in this room: indistinguishable from nobody.
-    assert (await _call(tool, start=START, author="Ben"))["status"] == "nothing_found"
-    assert (await _call(tool, start=START, author="Nobody"))["status"] == "nothing_found"
-
-
-async def test_nothing_in_the_stretch_is_nothing_found_not_never_said(
-    engine, said, policy, persons,
-):
-    result = await _call(_tools(engine, policy, persons), start=_hk(T0 + 2 * DAY + 60_000),
-                         text="大步行")
-    assert result["status"] == "nothing_found"
-    assert "not that it was never said" in result["note"]
-
-
-@pytest.mark.parametrize("kwargs, why", [
-    ({"record": False}, "no store wired"),
-    ({"lineage": False}, "no lineage policy wired"),
-    ({"room_id": "NOT-A-ROOM"}, "a room outside the policy"),
-])
-async def test_what_it_cannot_check_is_unavailable(engine, said, policy, persons, kwargs, why):
-    result = await _call(_tools(engine, policy, persons, **kwargs), start=START)
-    assert result["status"] == "unavailable", why
-
-
-async def test_an_unreadable_time_is_unavailable_and_never_a_silent_read(
-    engine, said, policy, persons,
-):
-    result = await _call(_tools(engine, policy, persons), start="last Saturday")
-    assert result["status"] == "unavailable"
-    assert "messages" not in result
 
 
 async def test_the_trigram_index_can_serve_both_operators(engine, said):
@@ -433,25 +280,8 @@ async def test_the_trigram_index_can_serve_both_operators(engine, said):
             assert "idx_messages_body_trgm" in plan, (predicate, plan)
 
 
-async def test_another_groups_rooms_are_not_even_counted(engine, said, policy, persons):
-    """Room D is alone in its unit. `all_rooms` from D reads D, and the three
-    rooms of the other unit are neither read nor counted as left out: another
-    group's rooms are never mentioned (D1 = B), which the unit check in
-    `_readable_rooms` is what keeps."""
-    roster = FakeRosterSource(groups={"ROOM-D": (frozenset({"+85200000001"}),)})
-    result = await _call(
-        _tools(engine, policy, persons, room_id="ROOM-D", platform="signal", roster=roster),
-        start=START, scope="all_rooms", text="大步行",
-    )
-    assert {m["room"] for m in result["messages"]} == {"Other group"}
-    assert "note" not in result
-
-
-# ---- `by_refs`: the rows a stimulus names, for the Cognition session's grounding --------
-
-
 async def test_by_refs_reads_the_named_messages_in_the_named_rooms_only(engine, said):
-    store = SqlRecordQuery(engine)
+    store = SqlTranscriptHistory(engine)
     hits = await store.by_refs(
         [("messages", said["a_camp"]), ("messages", said["b_line"]),
          ("messages", said["d_line"])],
@@ -471,7 +301,7 @@ async def test_by_refs_never_returns_a_message_the_withdrawal_cascade_hid(engine
     async with engine.begin() as conn:
         await conn.execute(sa.text("UPDATE messages SET hidden_at = 1 WHERE id = :id"),
                            {"id": said["a_hotel"]})
-    hits = await SqlRecordQuery(engine).by_refs(
+    hits = await SqlTranscriptHistory(engine).by_refs(
         [("messages", said["a_hotel"]), ("messages", said["a_camp"])], [("signal", "ROOM-A")],
     )
     assert [h.row_id for h in hits] == [said["a_camp"]]
@@ -485,7 +315,7 @@ async def test_by_refs_at_an_as_of_cut_still_never_returns_a_current_withdrawal(
     hidden = said["a_hotel"]
     control = said["a_camp"]
     assert await SqlRecordStore(engine).hide_message(message_id=hidden, now_ms=T0 + 8_000)
-    hits = await SqlRecordQuery(engine).by_refs(
+    hits = await SqlTranscriptHistory(engine).by_refs(
         [("messages", hidden), ("messages", control)],
         [("signal", "ROOM-A")], as_of_ms=T0 + 2_500,
     )
@@ -500,7 +330,7 @@ async def test_by_refs_resolves_a_reaction_and_a_delete_row_to_their_message(eng
         delete_id = (await conn.execute(sa.text(
             "SELECT id FROM message_delete WHERE message_id = :m"
         ), {"m": said["a_other"]})).scalar_one()
-    hits = await SqlRecordQuery(engine).by_refs(
+    hits = await SqlTranscriptHistory(engine).by_refs(
         [("message_reaction", reaction_id), ("message_delete", delete_id)],
         [("signal", "ROOM-A")],
     )
@@ -512,7 +342,7 @@ async def test_by_refs_resolves_a_reaction_and_a_delete_row_to_their_message(eng
 
 
 async def test_by_refs_with_nothing_to_read_reads_nothing(engine, said):
-    store = SqlRecordQuery(engine)
+    store = SqlTranscriptHistory(engine)
     assert await store.by_refs([], [("signal", "ROOM-A")]) == ()
     assert await store.by_refs([("messages", said["a_camp"])], []) == ()
     assert await store.by_refs([("messages", 10**9)], [("signal", "ROOM-A")]) == ()
@@ -541,7 +371,7 @@ async def test_own_sends_are_her_delivered_rows_in_the_rooms_and_window_only(eng
     async with engine.begin() as conn:
         await conn.execute(sa.text("UPDATE messages SET hidden_at = 1 WHERE id = :id"),
                            {"id": hidden})
-    hits = await SqlRecordQuery(engine).own_sends(
+    hits = await SqlTranscriptHistory(engine).own_sends(
         [("signal", "ROOM-A")], start_ms=T0, end_ms=T0 + 60_000, limit=10,
     )
     # oldest first; a person's message (the `said` rows) is never one of hers
@@ -557,7 +387,7 @@ async def test_own_sends_keep_the_newest_when_the_limit_cuts_and_mark_an_unsent_
         await conn.execute(sa.text(
             "INSERT INTO message_delete (message_id, sender_id, ts) VALUES (:id, 'nora', :ts)"
         ), {"id": ids[3], "ts": T0 + 30_000})
-    hits = await SqlRecordQuery(engine).own_sends(
+    hits = await SqlTranscriptHistory(engine).own_sends(
         [("signal", "ROOM-A")], start_ms=T0, end_ms=T0 + 60_000, limit=2,
     )
     assert [h.row.id for h in hits] == ids[2:]
@@ -565,7 +395,7 @@ async def test_own_sends_keep_the_newest_when_the_limit_cuts_and_mark_an_unsent_
 
 
 async def test_own_sends_with_nothing_to_read_reads_nothing(engine, said):
-    store = SqlRecordQuery(engine)
+    store = SqlTranscriptHistory(engine)
     assert await store.own_sends([], start_ms=T0, end_ms=T0 + 1, limit=5) == ()
     assert await store.own_sends([("signal", "ROOM-A")], start_ms=T0, end_ms=T0, limit=5) == ()
     assert await store.own_sends([("signal", "ROOM-A")], start_ms=T0, end_ms=T0 + 9, limit=0) == ()
@@ -600,19 +430,19 @@ async def test_context_rows_bound_known_time_related_mentions_and_room(engine):
         await conn.execute(sa.text('INSERT INTO message_edit(message_id,ts,body,recorded_at) '
             'VALUES(:n,:ts,\'future correction\',:known)'),
             {'n':a,'ts':ms-500,'known':datetime(2026,10,2,tzinfo=UTC)})
-    hits,more,_ = await SqlRecordQuery(engine).context_rows(RecordQuery(
+    hits,more,_ = await SqlTranscriptHistory(engine).context_rows(RecordQuery(
         rooms=(('signal','synthetic-context'),),start_ms=ms-10000,end_ms=ms+1,
         related_persons=('p1',),limit=500),as_of_ms=ms)
     assert [h.row.id for h in hits]==[a,mentioned]
     assert hits[0].row.body=='original' and hits[1].row.mention_persons==('p1',)
     assert not more
-    other,_,_ = await SqlRecordQuery(engine).context_rows(RecordQuery(
+    other,_,_ = await SqlTranscriptHistory(engine).context_rows(RecordQuery(
         rooms=(('discord','synthetic-context'),),start_ms=ms-10000,end_ms=ms+1,limit=500),as_of_ms=ms)
     assert not other
 
 
 async def test_a_text_match_as_of_an_instant_still_finds_a_message_deleted_after_it(engine, said):
-    store = SqlRecordQuery(engine)
+    store = SqlTranscriptHistory(engine)
     before_the_delete = T0 + DAY + 2_000
     hits, _, _ = await store.query(_q(text="機器學習"), as_of_ms=before_the_delete)
     assert [h.row.id for h in hits] == [said["a_other"]]

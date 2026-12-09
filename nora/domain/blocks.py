@@ -512,8 +512,13 @@ def speaker_label(name: object, *, markup: bool = True) -> str:
     review line exactly as it does in a prompt — the delimiters are this line's,
     not XML's. `render_rows` argues the split.
     """
-    bare = one_line(name).translate({ord(c): None for c in _SPEAKER_DELIMITERS})
+    bare = plain_speaker_label(name)
     return escape(bare) if markup else bare
+
+
+def plain_speaker_label(name: object) -> str:
+    """Normalize a stored speaker name before any presentation escaping."""
+    return one_line(name).translate({ord(c): None for c in _SPEAKER_DELIMITERS})
 
 
 def render_rows(

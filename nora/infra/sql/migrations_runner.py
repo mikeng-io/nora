@@ -590,6 +590,12 @@ async def _analyze_graph_query_tables(
             async for attempt in online_preparation_attempts(f"analyze {table}"):
                 async with attempt, conn.begin():
                     await conn.exec_driver_sql("SET LOCAL lock_timeout = '750ms'")
+                    if table == "graph_exchange":
+                        present = await conn.exec_driver_sql(
+                            "SELECT to_regclass('graph_exchange') IS NOT NULL"
+                        )
+                        if not present.scalar_one():
+                            continue
                     await conn.exec_driver_sql(f"ANALYZE {quote(table)}")
 
 

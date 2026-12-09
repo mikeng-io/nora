@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import tomllib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -194,6 +195,11 @@ def _observation(prompt, value):
     return row.partition(">item: ")[2].partition(" |")[0]
 
 
+def _shows_handle(rows, kind, graph_id):
+    token = graph_id.rsplit(":", 1)[-1]
+    return any(token.startswith(handle) for handle in re.findall(rf"{kind}: ([0-9a-f]+) \|", rows))
+
+
 class _CognitionModel(GeneratedModel):
     """Return generated tool operations specifically for the stimulus the pass saw."""
 
@@ -218,7 +224,8 @@ class _CognitionModel(GeneratedModel):
             response = completion(body["model"], answer, stream=True)["response"]
             return await self._stream(request, response)
         if "<due_intention" in prompt and "message_send" in tools:
-            assert self.reminder in prompt and _DUE.isoformat() in prompt
+            due = prompt.rpartition("<due_intention")[2].partition("</due_intention>")[0]
+            assert _shows_handle(due, "intention", self.reminder) and _DUE.isoformat() in due
             if _last_tool(body) is not None:
                 return await self._text(request, body)
             return await self._proactive(request, body)
@@ -227,7 +234,7 @@ class _CognitionModel(GeneratedModel):
                 return await self._tool_call(
                     request, body, "graph_read", {"id": self.original_claim})
             result = body["messages"][-1]["content"]
-            assert self.current_claim in result and _CORRECTION in result
+            assert _shows_handle(result, "claim", self.current_claim) and _CORRECTION in result
             return await self._tool_call(request, body, "message_send", {"text": "Cedar Hall."})
         return await self._text(request, body)
 
@@ -272,7 +279,8 @@ class _CognitionModel(GeneratedModel):
                 if previous is None:
                     return await self._tool_call(
                         request, body, "graph_read", {"id": self.original_claim})
-                assert self.original_claim in body["messages"][-1]["content"]
+                result = body["messages"][-1]["content"]
+                assert _shows_handle(result, "claim", self.original_claim) and _FACT in result
                 operation.update(op="revise", base=self.original_claim)
             return await self._tool_call(
                 request, body, "graph_propose", {"operations": [operation]})

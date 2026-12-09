@@ -10,7 +10,7 @@ from nora.agent.room import Room
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.memory import ActAuthority, act_pass, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.app.act_scope import pass_shown
+from nora.memory.app.act_scope import pass_shown, resolve_graph_handle
 from nora.obs.metrics import Metrics
 from tests.infra.test_graph_debrief import CONTEXT
 from tests.infra.test_item_registration import _registration
@@ -72,7 +72,7 @@ async def test_propose_reads_the_new_claim_and_its_topic_depth_one(scenario):
         entity, claim = result["operations"]
         neighbourhood = claim["neighbourhood"]
         assert {entity["id"], "observed-source", claim["id"]} <= {
-            id_ for _, id_ in neighbourhood["keys"]
+            resolve_graph_handle(id_) for _, id_ in neighbourhood["keys"]
         }
         assert {entity["id"], claim["id"]} <= pass_shown()
 
@@ -158,3 +158,33 @@ async def test_an_inferred_edge_keeps_its_own_observed_citation(scenario):
         ("about", "observed-source", "observed-topic"),
         ("cites", edge["id"], "observed-evidence"),
     ]
+
+
+async def test_wake_links_a_non_message_and_an_exchange_to_an_evidenced_entity(scenario):
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_EXCHANGE
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    await scenario.social("generated-play-item", PERSON)
+    await scenario.item("generated-exchange-message", body="This is the same subject")
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+        exchange = (await conn.scalars(sa.select(GRAPH_EXCHANGE.c.graph_id))).one()
+    with wake_scope("generated-play-item", exchange):
+        inferred = await propose(scenario, [
+            topic(),
+            claim_payload(citations=["generated-play-item"], about=[about()]),
+        ])
+        entity, claim = inferred["operations"]
+        assert (entity["status"], claim["status"]) == ("admitted", "admitted")
+        result = await propose(scenario, [
+            {"op": "add_edge", "type": "about", "source": source,
+             "target": entity["id"], "citations": [source], **BASIS}
+            for source in ("generated-play-item", exchange)
+        ])
+        assert [entry["status"] for entry in result["operations"]] == ["admitted", "admitted"]
+    async with scenario.engine.connect() as conn:
+        linked = set(await conn.scalars(sa.select(EDGE.c.src_id).where(
+            EDGE.c.type == "about", EDGE.c.basis == "inferred",
+            EDGE.c.dst_id == entity["id"],
+        )))
+    assert {"generated-play-item", exchange, claim["id"]} <= linked

@@ -29,8 +29,6 @@ from nora.agent.toolkit.files import (
 )
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
-    RecordQuerySource,
-    RollupReadSource,
     RoomDirectory,
     SocialItemsSource,
 )
@@ -178,10 +176,8 @@ class ToolDeps:
     shelf: ToolShelf | None = None
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None
     rooms: RoomDirectory | None = None
-    record: RecordQuerySource | None = None
     observations: Any = None
     lineage: LineagePolicy | None = None
-    rollup: RollupReadSource | None = None
     profile_reader: GraphProfileReader | None = None
     social_items: SocialItemsSource | None = None
     subagent: SubagentDesk | None = None

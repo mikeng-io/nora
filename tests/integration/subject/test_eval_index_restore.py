@@ -19,7 +19,7 @@ from evals.case import World
 from evals.outcome import ERROR, PASS
 from evals.plan import read_source_cut
 from nora import memory as memory_area
-from nora.domain.record_query import RecordQuery
+from nora.domain.transcript_history import RecordQuery
 from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
 from nora.infra.sql.audit import transcript_select
@@ -32,7 +32,6 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
-from nora.infra.sql.record_query import SqlRecordQuery
 from nora.infra.sql.schema import (
     EVENTS,
     MESSAGE_EDIT,
@@ -41,6 +40,7 @@ from nora.infra.sql.schema import (
     PROFILE_DISPUTE,
     ROW_HISTORY,
 )
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.persons import load_persons
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency
@@ -286,7 +286,9 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
             first = await _request_template(templates, pg_url, pg_template)
         before_forget = create_sql_engine(_sibling(pg_url, first))
         try:
-            (allowed,), more, _ = await SqlRecordQuery(before_forget).query(scope, as_of_ms=CUT_MS)
+            (allowed,), more, _ = await SqlTranscriptHistory(before_forget).query(
+                scope, as_of_ms=CUT_MS,
+            )
             assert allowed.row.body == BODY and not more
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=_sibling(pg_url, first))
             allowed_evidence = await evidence_at(subject, at=cut, messages=(MESSAGE_ID,))
@@ -305,7 +307,7 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
                 first_message_id=MESSAGE_ID, last_message_id=MESSAGE_ID,
             )
             assert await memory_area.wire.debrief_store(restored).room_messages(obligation) == ()
-            hits, more, near = await SqlRecordQuery(restored).query(scope, as_of_ms=CUT_MS)
+            hits, more, near = await SqlTranscriptHistory(restored).query(scope, as_of_ms=CUT_MS)
             assert (hits, more, near) == ((), False, frozenset())
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=target)
             with pytest.raises(EvidenceUnavailableError, match="held no messages row"):
@@ -478,7 +480,7 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
                         UNIT, None, "media_objects", digest,
                     )))
                 scope = RecordQuery((ROOM,), CUT_MS - 2000, CUT_MS + 1, text="copper lens")
-                assert await SqlRecordQuery(restored).query(scope, as_of_ms=CUT_MS) == (
+                assert await SqlTranscriptHistory(restored).query(scope, as_of_ms=CUT_MS) == (
                     (), False, frozenset(),
                 )
                 obligation = memory_area.DebriefObligation(
@@ -631,7 +633,7 @@ def _search_trial(source, template, tmp_path):
             }},
         ]}, {"signal": "up"}, {"signal": "generated-self"},
     )
-    model = GeneratedModel(first_tool=("graph_search", {"query": "Quasars"}))
+    model = GeneratedModel(first_tool=("graph_search", {"query": "telescope"}))
     run = runner(source, template, model, tmp_path, overrides={
         "memory.index.embed": True, "memory.index.embedder_model": MODEL,
     })
@@ -652,12 +654,13 @@ async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_
     assert trial.verdict == PASS, trial
     results = [json.loads(msg["content"]) for body in model.requests if body["model"] != JUDGE
                for msg in body["messages"] if msg["role"] == "tool"]
-    assert any(["item", GRAPH_ID] in result.get("keys", []) and BODY in result["rows"]
-               for result in results), results
-    # Prefetch and the tool each embed a query with one shared model check.
-    # The restored row's vector costs no request.
+    assert any(
+        any(kind == "aggregate" for kind, _ in result.get("keys", [])) and BODY in result["rows"]
+        for result in results
+    ), results
+    # Only prefetch embeds a query. The restored exchange answers the tool lexically.
     assert [(hit["method"], hit["path"]) for hit in row.world.http.request_log] == [
-        ("GET", "/props"), ("POST", "/embedding"), ("POST", "/embedding"),
+        ("GET", "/props"), ("POST", "/embedding"),
     ]
     summary, = [event["summary"] for event in events if event["kind"] == "index.restored"]
     assert summary.startswith("graph search index: 5 with a vector, 0 owed")
@@ -718,7 +721,7 @@ async def test_cutover_registration_restores_debrief_transcript_and_reuses_templ
     build, = [event for event in events if event["kind"] == "registration.restored"]
     assert build["cut"] == cut.isoformat()
     assert build["registered"]["messages"] == build["items"] == build["messages_with_unit"] == 1
-    assert build["aggregates"] == 0
+    assert build["registered"]["graph_exchange"] == build["aggregates"] == 1
     assert build["seconds"] >= 0
     assert not model.requests
 

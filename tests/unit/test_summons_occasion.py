@@ -688,7 +688,7 @@ _ROOM_TOOLS = {
     "transcript_search", "member_list", "member_search", "transcript_read",
     "room_list",
     "recall_lookups", "note_read", "note_search", "location_read", "location_query",
-    "place_list", "activity_read", "record_query",
+    "place_list", "activity_read",
 }
 
 

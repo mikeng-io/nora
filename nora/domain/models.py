@@ -315,11 +315,7 @@ class TranscriptRow:
     # platform handle from. What it first said and the latest envelope ride
     # here.
     edit: RowEdit | None = None
-    # The reactions recorded against this row, folded to now by the ONE fold
-    # (`fold_reactions`, the definition `record_query` established). None
-    # means the read carried none — nothing recorded, or a read that does
-    # not populate it — and renderers show NOTHING either way: «reaction
-    # state unknown» and «no reactions» are never collapsed into a zero.
+    # None means the read did not supply a reaction count.
     reactions: RowReactions | None = None
     turn_id: int | None = None
     mention_persons: tuple[str, ...] = ()
@@ -349,23 +345,8 @@ class RowEdit:
 
 @dataclass(frozen=True)
 class ReactionRow:
-    """One `message_reaction` row as the fold reads it.
-
-    `sender_id` is the actor the platform named — the fold's per-actor key is
-    this id, exactly as `SqlRecordQuery`'s distinct-on grouped it, so one
-    person reacting from two accounts counts twice (the same definition
-    `record_query` has always returned). `ts` is the platform's time for the
-    event (arrival when it gives none); `id` is arrival order, the tie-break
-    the append-only table resolves latest by.
-
-    `created_at` is the row's DURABLE COMMIT CLOCK — the value the store
-    stamped when it made the row (the `created_at` column, or an equivalent
-    commit-order stamp a fake supplies). `fold_target_reactions` uses it to
-    interleave this legacy delta with typed `platform_observation` rows by
-    genuine system ordering: the ingest lock serializes the writers, so the
-    stamp is the row's position in durable commit order — never a source
-    clock and never a fabricated cross-store revision. None means the store
-    did not supply it, and the union fold must flag the order as unproven.
+    """One reaction event. The platform actor ID identifies an account, and
+    the row ID breaks ties between events with the same timestamp.
     """
 
     id: int
@@ -500,22 +481,7 @@ class RowReactions:
 
 
 def fold_reactions(rows: Iterable[ReactionRow]) -> dict[int, RowReactions]:
-    """The `message_reaction` rows of a batch of messages, folded to each
-    target's current state. THE ONE FOLD: `record_query` established it
-    (latest per actor+emoji, `removed` wins, counts by emoji), and every
-    read that annotates a target uses it — a second implementation would
-    produce a second count for the same record.
-
-    Latest is by `id` (arrival order), not `ts`: ingest appends source
-    events, and a skewed platform clock cannot let an older event's row
-    outrank the one appended after it — the same reason the edit fold is
-    newest-by-arrival. Replay of the same recorded row folds identically;
-    it cannot inflate a count.
-
-    Returns only message ids that HAVE recorded rows: a message with none
-    stays absent, so its `TranscriptRow.reactions` stays None and reads
-    «nothing recorded», never a fabricated empty set.
-    """
+    """Fold each message's newest event per actor and emoji into current counts."""
     latest: dict[tuple[int, str, str], ReactionRow] = {}
     recorded: dict[int, int] = {}
     observed: dict[int, int] = {}

@@ -301,7 +301,12 @@ async def _source_visibility(conn: AsyncConnection) -> sa.ColumnElement[bool] | 
     if await conn.scalar(sa.text(
         "SELECT to_regprocedure('nora_graph_revoked(text,text,text,text)') IS NOT NULL"
     )):
-        return not_revoked()
+        has_exchanges = await conn.scalar(
+            sa.text("SELECT to_regclass('graph_exchange') IS NOT NULL")
+        )
+        return not_revoked() & GRAPH_SEARCH.c.table_name.is_distinct_from("graph_exchange") if (
+            has_exchanges
+        ) else not_revoked()
     return sa.text(
         "NOT EXISTS (SELECT FROM forget_request f WHERE f.unit = graph_search.unit "
         "AND f.state = 'live' AND f.targets @> ARRAY[graph_search.graph_id]) "

@@ -647,7 +647,10 @@ class _Admission:
             raise _RefusalError("illegal_endpoints", "target")
         if link.type == "about":
             if isinstance(data, AddEdge):
-                allowed = source.kind == "item"
+                allowed = source.kind == "item" or (
+                    source.kind == "aggregate" and source.table == "graph_exchange"
+                )
+                allowed = allowed and target.state == "admitted"
             else:
                 allowed = source.id == row.id and row.kind in ("claim", "intention")
             if not allowed:

@@ -139,9 +139,6 @@ embed_batch = 64
 [lineage]
 mode = "off"
 
-[record_query]
-enabled = false
-
 [cognition]
 tick_seconds = 30                     # how often the evaluator checks every unit; one read per unit, no model call
 quiet_seconds = 1800

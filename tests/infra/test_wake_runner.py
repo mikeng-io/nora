@@ -1,6 +1,7 @@
 """Run the wake with a scripted model, scoped Postgres rows and its real tools."""
 
 import json
+import re
 from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -31,7 +32,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActRefused, WakeClaim, WakeClosed, WakeFailed, declare_act, wire
 from nora.memory.adapters.wake_claims import SqlWakeClaims
@@ -91,7 +92,7 @@ def runner(
     revisions = RuntimeRevisions({}, scenario.policy, scenario.persons)
     records = SqlRecordStore(scenario.engine)
     floor = WakeRoomFloor(
-        scenario.policy, access, room_for, SqlRecordQuery(scenario.engine), records,
+        scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine), records,
         PresenceReader(policy=scenario.policy, adapters={}, rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
         display_name="Nora", record_chars=4000,
@@ -268,11 +269,13 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     ) == WakeClosed()
     evidence = model.prompt().split("<lesson_evidence", 1)[1].split("</lesson_evidence>")[0]
     assert "Intention verdicts and possible corrections" in evidence
-    assert verdict.graph_id in evidence and 'kind="verdict"' in evidence
+    handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
+    assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
+    assert verdict.graph_id not in evidence and 'kind="verdict"' in evidence
     assert '"intention_id": "claimed-deadline"' in evidence
     assert '"ending": "unknown"' in evidence
     assert f'"ended_at": "{deadline.isoformat()}"' in evidence
-    assert f"owed_to={PERSON}" in evidence
+    assert f"owed_to={scenario.persons.by_person[PERSON].name}" in evidence
     assert "unclaimed-deadline" not in evidence
     assert "Please use the original title next time." in evidence
     assert "Please use my own title next time." not in evidence

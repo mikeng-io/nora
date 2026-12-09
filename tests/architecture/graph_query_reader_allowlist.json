@@ -620,7 +620,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "fbf3a7053daf7a41e23f"
+      "owner": "908cc21894694b915e2c"
     },
     "excuse": "operational-metadata"
   },
@@ -831,15 +831,6 @@
     "replaces": "2aaf53e09cd83c7cb140",
     "replacement_reason": "The guarded adoption input carries its unit for the same scoped media decision.",
     "proof": "The guarded adoption input carries its unit for the same scoped media decision."
-  },
-  {
-    "module": "nora.infra.sql.audit",
-    "symbol": "_latest_edit",
-    "fingerprint": "657b8912fdc29effab2a",
-    "count": 1,
-    "tables": "message_edit, messages",
-    "purpose": "A4 guards latest-edit candidates against current revocations before selecting or projecting text; engine migration remains deferred.",
-    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -1777,7 +1768,7 @@
       "to": "excused",
       "reason": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
       "proof_kind": "structural-statement",
-      "owner": "b3bc6db7c3c9c24b4a36"
+      "owner": "318db1aad1a0058bc9e6"
     }
   },
   {
@@ -3127,8 +3118,8 @@
     }
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._deleted",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._deleted",
     "fingerprint": "07598721c3586821cdb4",
     "count": 1,
     "tables": "message_delete",
@@ -3136,8 +3127,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "2d409d9f771e22cfbcc0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3145,8 +3136,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3154,8 +3145,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "bbb6fb73fb8fa43d1cf7",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3163,8 +3154,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery._query",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory._query",
     "fingerprint": "e0f541b9ea5570ab68a0",
     "count": 1,
     "tables": "messages, message_edit, message_delete",
@@ -3172,8 +3163,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.by_refs",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.by_refs",
     "fingerprint": "a3a1fcecda4f237f0e9a",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -3181,8 +3172,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.by_refs",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.by_refs",
     "fingerprint": "c3178e0b2f3138a0b5f4",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -3190,8 +3181,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.by_refs",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.by_refs",
     "fingerprint": "d741db4557be702d2d84",
     "count": 1,
     "tables": "messages, message_delete, message_reaction and edit helper",
@@ -3199,8 +3190,8 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.record_query",
-    "symbol": "SqlRecordQuery.own_sends",
+    "module": "nora.infra.sql.transcript_history",
+    "symbol": "SqlTranscriptHistory.own_sends",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages",
@@ -3253,39 +3244,6 @@
   },
   {
     "module": "nora.infra.sql.registry_routes",
-    "symbol": "_stage_page",
-    "fingerprint": "c016134cae411f7a4ad4",
-    "count": 1,
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Closed registration catalog and a page projection of unit and id only.",
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.registry_routes",
-    "symbol": "_stage_page",
-    "fingerprint": "d67155252dbc3484f931",
-    "count": 1,
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Closed registration catalog and a page projection of unit and id only.",
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.registry_routes",
-    "symbol": "_stage_page",
-    "fingerprint": "e0baeffa7dd680fa4e83",
-    "count": 1,
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Closed registration catalog and a page projection of unit and id only.",
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.registry_routes",
     "symbol": "backfill_search_planes",
     "fingerprint": "afe953b2777ec08b8263",
     "count": 1,
@@ -3321,32 +3279,6 @@
       }
     },
     "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.infra.sql.rollup_read",
-    "symbol": "SqlRollupRead._person_select",
-    "fingerprint": "a12c582343abc7b6679e",
-    "count": 1,
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.rollup_read",
-    "symbol": "SqlRollupRead._select",
-    "fingerprint": "e10b69757b6428867415",
-    "count": 1,
-    "tables": "rollup_colocation, rollup_outing, rollup_daybook, rollup_tie, presence_derived_places, presence_stays",
-    "purpose": "Current build by people/window; audience tools and subject web scope differ",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.rollup_read",
-    "symbol": "SqlRollupRead.read",
-    "fingerprint": "dc4bc505680b1c2d81b4",
-    "count": 1,
-    "census_omission": true,
-    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.rollup_writes",
@@ -4346,35 +4278,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the named act or proactive claim in the same write transaction and reads the last verdict as an idempotency guard."
-  },
-  {
-    "module": "nora.memory.adapters.admission_rows",
-    "symbol": "SqlAdmissionRows._batch",
-    "fingerprint": "9dcd88b2563888559ab6",
-    "count": 1,
-    "tables": "R and dynamic G via _select",
-    "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
-    "reclassification": {
-      "from": "open",
-      "to": "guarded",
-      "reason": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
-      "proof_kind": "shared-visibility"
-    }
-  },
-  {
-    "module": "nora.memory.adapters.admission_rows",
-    "symbol": "SqlAdmissionRows._batch",
-    "fingerprint": "f485fa17eac43e96ed1e",
-    "count": 1,
-    "tables": "R and dynamic G via _select",
-    "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit.",
-    "replaces": "8d1148b657040dc4f7c3"
   },
   {
     "module": "nora.memory.adapters.admission_rows",
@@ -6891,7 +6794,7 @@
       "to": "excused",
       "reason": "The compatible old-source predicate checks revocation, hidden state and graph identity by existence only.",
       "proof_kind": "structural-statement",
-      "owner": "87123d96dff4ce267134"
+      "owner": "18825fb7233850cb24ef"
     }
   },
   {
@@ -7142,7 +7045,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "2085cc0a570d788cd1fb",
     "count": 1,
-    "owner": "0562d5d09352166532ec",
+    "owner": "25e58d7c02cf3f1661e8",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7153,7 +7056,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "b7d0ff21dcf54c3beda9",
     "count": 1,
-    "owner": "0562d5d09352166532ec",
+    "owner": "25e58d7c02cf3f1661e8",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7164,7 +7067,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "9f092f65f67ae02dd438",
     "count": 1,
-    "owner": "0562d5d09352166532ec",
+    "owner": "25e58d7c02cf3f1661e8",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

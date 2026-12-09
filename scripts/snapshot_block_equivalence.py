@@ -214,7 +214,9 @@ async def _main(args: argparse.Namespace) -> int:
                                 sender_id=row.sender_id,
                                 sender_name=row.sender_name,
                                 timestamp=row.ts, body=row.body or "", raw={},
-                            ), now=spec.now or at, row_id=args.message_id)
+                            ), now=spec.now or at, row_id=args.message_id,
+                            prepare_lexical_index=True,
+                        )
                     finally:
                         await _close(subject)
     diff = compare_blocks(recorded, restored)

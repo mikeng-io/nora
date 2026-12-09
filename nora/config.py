@@ -2754,35 +2754,13 @@ class AssessConfig(BaseModel):
 
 
 class LineageConfig(BaseModel):
-    """Lineage at assembly: whether the pushed blocks that render derived rows
-    (`<notes>`, `<standing>`) show each row or
-    section only in the rooms its lineage passes for.
-
-    **Ships OFF.** `off`: blocks render as they always have and nothing is
-    computed. `shadow`: the predicates run on every prefill and what they would
-    withhold is recorded on the `agent.prefill` span
-    (`nora.prefill.lineage_withheld`), and every block still renders: the reading
-    that gates `on`. `on`: a section that fails is not rendered.
-
-    `record_query` applies lineage whatever this says, and never returns a message
-    its room may not be shown.
+    """Prefill lineage mode. Shadow measures withholding while serving the block.
+    On withholds failed blocks. Graph reads apply scope in every mode.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     mode: Literal["off", "shadow", "on"] = "off"
-
-
-class RecordQueryConfig(BaseModel):
-    """`record_query`.
-
-    **Ships OFF.** The registry withholds the tool and its catalogue entry
-    until the Record read is wired. Turn it on after the prepared
-    `tool_selection` cases run on both arms (the nora-tool skill)."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
 
 
 #: Dot-separated host labels of letters, digits and inner hyphens (no trailing dot).
@@ -3336,8 +3314,6 @@ class Config(BaseModel):
     assess: AssessConfig = AssessConfig()
     # Optional and defaulted — see `LineageConfig`. Ships OFF.
     lineage: LineageConfig = LineageConfig()
-    # Optional and defaulted — see `RecordQueryConfig`. Ships OFF.
-    record_query: RecordQueryConfig = RecordQueryConfig()
     # Optional and defaulted — see `DocumentsConfig`. Ships OFF.
     documents: DocumentsConfig = DocumentsConfig()
     # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
@@ -3571,6 +3547,7 @@ def load(path: Path, *, require_secrets: bool = True) -> Config:
             data = tomllib.load(f)
         except tomllib.TOMLDecodeError as exc:
             raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
+    data.pop("record_query", None)  # Accept older configuration files after tool retirement.
     try:
         cfg = Config.model_validate(data, context={"base": path.parent})
     except ValidationError as exc:

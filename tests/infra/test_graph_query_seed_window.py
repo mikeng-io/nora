@@ -7,7 +7,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
@@ -156,7 +156,13 @@ async def test_forgotten_denied_and_inactive_rows_do_not_witness_older_lexical_m
     await scenario.claim("inactive", asserted_at=OLDER, state="retired",
                          content={"text": QUERY})
     result = await _read(scenario, "lexical")
-    assert result.ids == ("inside",) and not result.outside_window, result
+    exchange = GRAPH_EXCHANGE.c
+    async with scenario.engine.connect() as conn:
+        id_, members = (await conn.execute(sa.select(exchange.graph_id, exchange.members).where(
+            exchange.unit == UNIT, exchange.conversation_id == ROOM, exchange.state == "live",
+        ))).one()
+    assert members == ["inside"]
+    assert set(result.ids) == {"inside", id_} and not result.outside_window, result
 
 
 async def test_seed_does_not_inherit_score_from_out_of_window_predecessor(scenario):

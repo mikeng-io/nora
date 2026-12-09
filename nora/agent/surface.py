@@ -43,18 +43,8 @@ DISCORD_ONLY_TOOLS: frozenset[str] = frozenset({
 
 #: Tools used by the Cognition session.
 #:
-#: `rollup_read` is also a tag-path tool (`TAG_READABLE_LOOP_TOOLS`, below).
-#: `social_read` reads the social stream's recorded items; the tag path keeps
-#: the live `instagram_*` reads instead (design/cognition-loop/observation.md).
-#: It is not a tag-path tool, so a reply neither pays its prompt nor can route
-#: to it.
-DREAMER_LOOP_TOOLS: frozenset[str] = frozenset({"rollup_read", "social_read"})
-
-#: Cognition-loop tools a person's TAG turn may also call. `rollup_read` joins
-#: the tag path because «where have we been together lately» has no other way to
-#: reach the outing rows. The read is the same SELECT under the same lineage for
-#: the room the tool is bound to; nothing here widens what a row may show.
-TAG_READABLE_LOOP_TOOLS: frozenset[str] = frozenset({"rollup_read"})
+DREAMER_LOOP_TOOLS: frozenset[str] = frozenset({"social_read"})
+TAG_READABLE_LOOP_TOOLS: frozenset[str] = frozenset()
 
 DREAMER_ONLY_TOOLS: frozenset[str] = frozenset(
     {"document_list", "document_revise"}

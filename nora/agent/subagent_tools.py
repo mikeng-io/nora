@@ -62,7 +62,7 @@ NOT_LOOKUPS: frozenset[str] = frozenset({
     "linkedin_read", "linkedin_search",
     # reads that belong to a live turn or to a Dreamer pass
     "tool_load", "music_read", "gif_search",
-    "computer_session_list", "rollup_read",
+    "computer_session_list",
     # Nora's own handle on background jobs: a worker that held it would recurse
     "subagent_list", "subagent_read",
 })

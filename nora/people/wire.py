@@ -96,7 +96,7 @@ class LineageWiring:
 
 def lineage(allowlist, cfg, persons, access=None) -> LineageWiring:
     # LINEAGE: the ONE value that says who each room of the policy is, held by the fire path
-    # below and by `record_query` through the registry. The tag path's assembler builds the
+    # below. The tag path's assembler builds the
     # same value from the same three inputs (`build_assembler`).
     lineage = LineagePolicy.from_policy(
         allowlist, circles=LiveSequence(lambda: circles_from_persons(persons)),

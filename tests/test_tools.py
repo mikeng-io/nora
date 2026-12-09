@@ -141,17 +141,14 @@ def test_every_declared_tool_is_built(wiring):
         # The room tools.
         "room_list",
         "member_update",
-        # The Record under lineage.
-        "record_query",
         # The observation Record's task reads (docs/design/platform/observations.md
         # 05): built like every closure; with no observation store wired they
         # answer `unavailable` rather than `nothing_found`.
         "poll_list",
         "poll_read",
-        "room_state_read",
+        "observation_query",
         # Built here like every closure; only a Dreamer loop is OFFERED them
         # (`nora.agent.surface.DREAMER_LOOP_TOOLS`).
-        "rollup_read",
         "social_read",
         "member_list",
         "member_search",

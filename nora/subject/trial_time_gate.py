@@ -98,6 +98,7 @@ _CREATION_CLOCKS = {
 # The source writers date these observations or derived versions when recorded.
 # Use that clock as birth evidence only when earlier birth history is missing.
 _BIRTH_FALLBACK_CLOCKS = {
+    "graph_exchange": "asserted_at",
     "presence_corridors": "recorded_at",
     "presence_derived_places": "recorded_at",
     "presence_occupancy": "recorded_at",
@@ -236,11 +237,12 @@ async def future_predicates(conn: AsyncConnection) -> dict[tuple[str, str], Cloc
             or name in _CREATION_CLOCKS.get(table, ())
         )
         if (schema, table, name) == ("public", "edge", "asserted_at"):
-            computed_item_about = (
-                "writer = 'SqlCognitiveGraph' AND type = 'about' AND basis = 'computed'"
+            computed_record_link = (
+                "basis = 'computed' AND (writer = 'SqlExchanges' "
+                "OR (writer = 'SqlCognitiveGraph' AND type = 'about'))"
             )
-            checks.creation.append(replace(predicate, guard=computed_item_about))
-            predicate = replace(predicate, guard=f"NOT ({computed_item_about})")
+            checks.creation.append(replace(predicate, guard=computed_record_link))
+            predicate = replace(predicate, guard=f"NOT ({computed_record_link})")
         (checks.creation if creation else checks.updates).append(predicate)
     if ("public", "row_history") not in predicates:
         raise EvidenceError("trial cut gate: SQL catalog is missing row_history")

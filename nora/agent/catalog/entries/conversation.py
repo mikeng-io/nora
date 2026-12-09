@@ -43,16 +43,6 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "record_query": NativeTool(
-        3,
-        source_tier="remembered",
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
     "poll_list": NativeTool(
         1,
         source_tier="remembered",
@@ -73,7 +63,7 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "room_state_read": NativeTool(
+    "observation_query": NativeTool(
         1,
         source_tier="remembered",
         read_only=True,

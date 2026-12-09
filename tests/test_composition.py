@@ -623,12 +623,12 @@ async def test_compute_enabled_without_an_adapter_boots_and_spawns_no_poller(
         await deps.background.cancel_all()
 
 
-async def test_the_composed_registry_holds_the_rollup_reader(cfg, no_build_stamp):
+async def test_composition_wires_graph_and_observation_reads(cfg, no_build_stamp):
     deps = await build_dependencies(cfg)
     try:
         registry = deps.engagement._tool_registry
-        assert registry._rollup is not None
-        assert "rollup_read" not in registry._withheld
+        assert registry._graph_retrieval is not None and registry._observations is not None
+        assert {"graph_search", "observation_query"}.isdisjoint(registry._withheld)
     finally:
         await deps.background.cancel_all()
 

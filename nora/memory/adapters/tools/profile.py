@@ -10,6 +10,7 @@ from nora.memory.adapters.tools.shared import (
     _GRAPH_DISPUTE_REFUSED_NOTES,
     _GRAPH_DISPUTE_UNAVAILABLE,
 )
+from nora.memory.app.act_scope import resolve_graph_handle
 
 log = logging.getLogger("nora.tools")
 
@@ -42,7 +43,7 @@ def _make_graph_dispute(deps):
         if tagger is None:
             _record(metrics, "graph_dispute", "refused", reason="no_tagger")
             return _refused("no_tagger")
-        target = claim_id.strip()
+        target = resolve_graph_handle(claim_id.strip())
         if not target:
             _record(metrics, "graph_dispute", "refused", reason="empty")
             return _refused("empty")

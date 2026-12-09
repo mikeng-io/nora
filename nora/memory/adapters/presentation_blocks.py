@@ -36,14 +36,19 @@ def _graph_block(
 
 
 class GraphPresentationBlocks:
-    def __init__(self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str]) -> None:
+    def __init__(
+        self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str],
+        names: Mapping[str, str] | None = None,
+    ) -> None:
         self._now = now
         self._room = room
         self._dm_rooms = dm_rooms
+        self._names = names
 
     def graph_rows(self, rows: Sequence[RetrievedRow]) -> str:
         return render_graph_rows(
             rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+            names=self._names,
         )
 
     def origin_marker(self, row: RetrievedRow) -> str:

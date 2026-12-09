@@ -10,7 +10,6 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES, ROLLUP_OUTING
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.adapters.tools.shared import _ROLLUP_UNAVAILABLE
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
 from tests.infra.test_item_registration import _registration
@@ -103,7 +102,7 @@ async def test_held_rollup_tracks_touches_outside_the_forgotten_messages_window(
     if family == "daybook":
         assert row["reactions"] == 1, row
     else:
-        assert row["replies"]["b_to_a"] == 1, row
+        assert row["replies_ba"] == 1, row
     intake = SqlMemoryIntake(engine, _registration(), SqlCognitiveGraph(engine))
     await intake.forget(unit="friends", author="a", targets=("forgotten-target",), at=NOW)
     affected = await _call(tool, kind=family, subject=subject, interval=DAY1)
@@ -148,8 +147,7 @@ async def test_forgotten_stay_leaves_its_held_outing_unavailable(engine, tmp_pat
     after = await _call(tool, **query)
     assert after["status"] == "partial", after
     assert after["rows"] == [before["rows"][1]], after
-    assert after["unavailable_windows"], after
     # The status-note scan cannot see this partial: its status is a variable and
     # its note joins in a later step, so the note is asserted here.
-    assert _ROLLUP_UNAVAILABLE in after.get("note", ""), after
+    assert "evidence that is no longer available" in after.get("note", ""), after
     assert _FORGOTTEN_ROLLUP not in json.dumps(after), after

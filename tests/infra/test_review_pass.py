@@ -1,5 +1,6 @@
 """Run the scheduled judge through its real tools and scoped Postgres reads."""
 
+import json
 import re
 from dataclasses import replace
 from datetime import timedelta
@@ -160,7 +161,11 @@ async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(
     dockets = [re.findall(r"<item [^>]+>.*?</item>", call[0]["content"][0]["text"], re.DOTALL)
                for call in model.seen]
     assert any('role="due"' in item and "claim: lesson" in item for item in dockets[0])
-    assert any(tally["graph_id"] in item and '"contradiction": 1' in item for item in dockets[0])
+    assert any(
+        re.search(r"aggregate: [0-9a-f]+ \|", item) and '"contradiction": 1' in item
+        for item in dockets[0]
+    )
+    assert all(tally["graph_id"] not in item for item in dockets[0])
     pages = []
     for items in dockets:
         guesses = {id_ for item in items if 'role="due"' in item
@@ -306,14 +311,33 @@ async def test_review_caps_counted_verdicts_and_keeps_the_contradiction(scenario
     assert (tally["support"], tally["contradiction"]) == (supports, 1)
     verdicts = await _verdicts(scenario.engine)
     contradiction = verdicts[leak]["graph_id"]
-    model = _model("lesson", "weakened", contradiction)
+    shown = set()
+
+    class CiteShownVerdict(WakeModel):
+        async def stream(self, *args, **kwargs):
+            if self.turn == 0:
+                prompt = args[0][0]["content"][0]["text"]
+                handles = re.findall(r"aggregate: ([0-9a-f]+) \|", prompt)
+                verdict_handles = {
+                    verdict["graph_id"]: handle
+                    for verdict in verdicts.values() for handle in handles
+                    if verdict["graph_id"].split(":")[1].startswith(handle)
+                }
+                shown.update(verdict_handles)
+                operation = json.loads(self._inputs[0])
+                operation["operations"][0]["citations"] = [verdict_handles[contradiction]]
+                self._inputs[0] = json.dumps(operation)
+            async for event in super().stream(*args, **kwargs):
+                yield event
+
+    model = _model("lesson", "weakened", contradiction, model=CiteShownVerdict)
     review = _review(scenario, model)
     await review(await scenario.now())
 
     assert model.turn >= 1
     assert '"contradiction": 1' in model.prompt()
-    assert contradiction in model.prompt()
-    assert sum(verdict["graph_id"] in model.prompt() for verdict in verdicts.values()) == 3
+    assert contradiction in shown and len(shown) == 3
+    assert all(verdict["graph_id"] not in model.prompt() for verdict in verdicts.values())
     assert [row.grade for row in await grade_rows(scenario)] == ["weakened"]
 
 
