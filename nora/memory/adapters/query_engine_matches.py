@@ -76,6 +76,8 @@ def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     scope = read._audience.scope if read._audience is not None else None
     if scope is not None and scope.search_rooms is not None:
         statement = statement.where(m.origin_room.in_(scope.search_rooms))
+    if read._audience is not None:
+        statement = statement.where(m.origin_room.in_(sorted(read._audience.aliases)))
     if request.person_ids:
         statement = statement.where(m.identities.overlap(list(request.person_ids)))
     if request.sender_ids:
@@ -124,7 +126,10 @@ async def exact_matches(
     kinds = SEARCH_KINDS[request.kind] if request.kind is not None else DEFAULT_EXACT_SEARCH_SOURCES
     rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
     indexed_kinds = set(kinds).intersection(SEARCHABLE_SOURCES).difference(rollups)
-    unmeasured = bool(request.exact_terms and set(kinds).difference(rollups, indexed_kinds))
+    unmeasured = bool(
+        request.exact_terms and not messages_only
+        and set(kinds).difference(rollups, indexed_kinds)
+    )
     if unmeasured and not (rollups or indexed_kinds):
         raise RetrievalUnavailableError("exact_term_scope_unavailable")
     indexed = _indexed(read, request)
@@ -132,14 +137,15 @@ async def exact_matches(
         indexed = indexed.where(
             _literal(s.text, request.exact_terms), s.table_name.in_(sorted(indexed_kinds)),
         )
-    if request.kind in ("message", None) or (request.kind == "item" and request.exact_terms):
-        messages = _messages(read, request)
-        statement = messages if messages_only else indexed.union_all(messages)
+    if messages_only:
+        statement = _messages(read, request)
     else:
         needs_build = rollups and (
             request.exact_terms or all("build_id" in METADATA.tables[kind].c for kind in kinds)
         )
-        if needs_build and await read._conn.scalar(sa.select(current_build_id())) is None:
+        if needs_build and not indexed_kinds and not (
+            set(kinds) - set(rollups)
+        ) and await read._conn.scalar(sa.select(current_build_id())) is None:
             raise RetrievalUnavailableError("rollup_build_unavailable")
         if request.exact_terms:
             selects = [_kind_statement(read, kind, request) for kind in rollups]
@@ -228,7 +234,7 @@ async def ranked_matches(
         query = query.where(
             s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
             # A vector neighbour alone is insufficient support for a derived row.
-            s.table_name.not_in(("claim", "entity", "intention", "graph_exchange")),
+            s.table_name.not_in(("claim", "entity", "intention")),
         ).order_by(distance, s.graph_id)
     else:
         similarity = sa.func.word_similarity(request.query, s.text)

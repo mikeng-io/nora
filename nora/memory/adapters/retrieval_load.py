@@ -38,7 +38,11 @@ def _content(source: str, image: Mapping[str, Any]) -> object:
             **{name: image[name] for name in ROLLUP_CONTENT_FIELDS[source] if name in image},
         }
     if source == "messages":
-        return {"body": image.get("current_body", image.get("body"))}
+        return {
+            "body": image.get("current_body", image.get("body")),
+            "sender_name": image.get("sender_name"),
+            "is_nora": bool(image.get("is_nora")),
+        }
     if source == "graph_exchange":
         return image.get("text")
     if source in ("claim", "nora_pass_output"):

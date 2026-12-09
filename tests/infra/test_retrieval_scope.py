@@ -261,14 +261,58 @@ async def test_unavailable_access_view_cannot_substitute_an_empty_audience(scena
 async def test_scope_precedes_the_lexical_candidate_bound(scenario) -> None:
     term = "Lantern celebration"
     for i in range(50):
-        await scenario.item(f"out-of-scope-{i}", term, excluded_identities=[PERSON])
+        await scenario.claim(f"out-of-scope-{i}", content={"text": term},
+                             excluded_identities=[PERSON])
     keep = [f"inside-{i}" for i in range(5)]
     for i, key in enumerate(keep):
-        await scenario.item(key, f"{term} fixture extra context {i}")
+        await scenario.claim(key, content={"text": f"{term} fixture extra context {i}"})
     bounds = RetrievalBounds(1, 3, 5, BOUNDS.since, BOUNDS.until)
     result = await scenario.service().retrieve(READ, RetrievalAnchors(query=term), bounds)
     assert result.status == "ok"
     assert {row.graph_id for row in result.rows} == set(keep)
+
+
+async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_coverage(
+    scenario,
+) -> None:
+    from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_STAYS, ROLLUP_BUILD
+
+    label = "generated-stay-only-label"
+    stay_id = "generated-exact-stay"
+    place_graph_id = "generated-exact-stay-place"
+    async with scenario.engine.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="generated", status="current",
+            through_ms=int(AT.timestamp() * 1000), detail={},
+        ).returning(ROLLUP_BUILD.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=place_graph_id, unit=UNIT, kind="aggregate", table_name="presence_derived_places",
+        ))
+        place = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+            subject_id=PERSON, circle_id="generated-circle", lat=1.0, lng=2.0, radius_m=5.0,
+            source_kind="unlabeled", label=label, place_confidence=0.8,
+            first_seen_ts=int(AT.timestamp() * 1000) - 1000,
+            last_seen_ts=int(AT.timestamp() * 1000), build_id=build, build_lineage={},
+            graph_id=place_graph_id, unit=UNIT, identities=[PERSON], occurred_at=AT,
+            asserted_at=AT, valid_from=AT, valid_to=AT,
+        ).returning(PRESENCE_DERIVED_PLACES.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=stay_id, unit=UNIT, kind="aggregate", table_name="presence_stays",
+        ))
+        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
+            started_ts=int(AT.timestamp() * 1000) - 1000, ended_ts=int(AT.timestamp() * 1000),
+            lat=1.0, lng=2.0, radius_m=5.0, fix_count=2, place_id=place,
+            build_id=build, build_lineage={}, graph_id=stay_id, unit=UNIT,
+            identities=[PERSON], occurred_at=AT, asserted_at=AT, valid_from=AT, valid_to=AT,
+        ))
+
+    result = await scenario.service().search(
+        READ, RetrievalAnchors(exact_terms=(label,)), BOUNDS,
+        concerns=frozenset(), as_of=None, already_shown=frozenset(), now=AT,
+    )
+    assert result.status == "ok" and result.coverage == "complete"
+    assert result.match_count == 1 and [row.graph_id for row in result.rows] == [stay_id]
 
 
 async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonmember(scenario):

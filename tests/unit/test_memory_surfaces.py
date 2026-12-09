@@ -1,15 +1,6 @@
-"""Memory reads under the graph switch (DEC-316).
+"""Memory surfaces pin verbatim attribution and bounded transcript reads.
 
-Production wires the graph reads `graph_search` and `graph_read`
-unconditionally; evaluation may omit them only as an explicit experimental
-arm. The transcript-window attribution read `transcript_search` remains available
-either way where granted. Both surfaces offer `transcript_read`
-to read the room's rows.
-
-Pinned at every place tools are assembled, each through its own production
-builder: a tag, a fire turn, the Cognition session, each Dreamer adaptor that
-holds a memory verb, and the sub-agent worker. The sets are literals, so a
-surface that gains or loses a memory verb is a decision somebody writes here.
+The literal sets make gaining or losing a memory verb an explicit decision.
 """
 
 from __future__ import annotations

@@ -373,23 +373,8 @@ def build_tool_specs(
 ) -> tuple[ToolSpec, ...]:
     """Build native specs closed over one turn's collaborators.
 
-    fire_turn marks fire-path provenance.
-    dream_adaptor identifies the Dreamer source so tools can enforce occasion scope.
-    clock belongs to the registry; a missing clock uses utc_now.
-    versions is the immutable build/release snapshot shared by both version tools.
-    Missing recall logs, mobility or other read sources report unavailable, never
-    nothing_found. Mobility shares the location_read room/circle/disclosure boundary.
-    notes and note_unit are paired: the resolver takes platform/conversation_id,
-    never a global unit, and an unknown room or missing store reports unavailable.
-    transcript is the exact numbered prefill window for replies and note citations;
-    lookup_window is transcript_search's deeper window, falling back to transcript. Neither
-    is re-read. Missing or empty windows report unavailable because a failed Record
-    read can also produce an empty tuple.
-    Music reads require Discord. activity_read reports which Steam/Discord/voice arms
-    were wired; Discord presence and voice membership remain distinct observations.
-    supplied_unit is an explicit unit key. When present it overrides room
-    resolution; ordinary tag callers derive their unit from the
-    actual room. Management remains unavailable without its verified message."""
+    transcript and lookup_window are the shown and quote-read windows; transcript_search
+    instead reads recorded history through the scoped graph reader."""
     deps = ToolDeps(
         store=store,
         conversation_id=conversation_id,

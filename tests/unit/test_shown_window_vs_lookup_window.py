@@ -1,9 +1,6 @@
-"""`#n` numbers the rows the prompt SHOWED; `transcript_search` searches the deeper read.
+"""`#n` numbers the rows the prompt showed, not the deeper quote read.
 
-`[store] prompt_window` shows fewer rows than are read. `reply_send(reply_to=n)`
-and a note's `[#n]` must resolve against the shown rows (what the model saw
-numbered), while `transcript_search` keeps the deeper `lookup_window`. Sharing one
-tuple would make `reply_to=2` quote an older, unseen row.
+Verbatim attribution is outside this pairing because it reads recorded history.
 """
 
 from __future__ import annotations
@@ -69,8 +66,3 @@ async def test_reply_to_beyond_the_shown_rows_is_sent_unthreaded():
     deliverer = _Deliverer()
     await _tools(deliverer)["reply_send"](text="ok", reply_to=len(SHOWN) + 1)
     assert deliverer.quotes == [None]
-
-
-async def test_transcript_search_still_searches_the_whole_read():
-    out = await _tools()["transcript_search"](words="收隊")        # said in READ[3], not in SHOWN
-    assert out["status"] == "ok", out

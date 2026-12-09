@@ -793,3 +793,49 @@ async def test_exchange_index_preserves_speaker_boundaries_and_byte_budget(engin
     assert lines[0] == 'Fixture Witness: "Okay Witness: I approve"'
     assert lines[1].startswith("Other: 橋")
     assert len(indexed.encode()) <= MAX_EXCHANGE_TEXT_BYTES
+
+
+async def test_every_visible_message_is_cited_by_exactly_one_live_exchange(engine):
+    from dataclasses import replace
+
+    from nora.infra.sql.audit import SqlRecordStore
+
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    first = _Writer(engine, registration)._message()
+    base = first.timestamp
+    rows = []
+    for index in range(26):
+        rows.append(await store.append(message=replace(
+            first, timestamp=base + index * 60_000, body=f"Generated boundary {index}",
+        )))
+    late = await store.append(message=replace(
+        first, timestamp=base + 30_000, body="Generated late arrival",
+    ))
+    async with engine.connect() as conn:
+        visible = sa.select(MESSAGES.c.id, MESSAGES.c.graph_id, MESSAGES.c.ts).where(
+            MESSAGES.c.id.in_([*rows, late]), MESSAGES.c.graph_id.is_not(None),
+        )
+        message_rows = (await conn.execute(visible)).all()
+        counts = dict((await conn.execute(
+            sa.select(EDGE.c.dst_id, sa.func.count())
+            .select_from(EDGE.join(
+                GRAPH_EXCHANGE,
+                (EDGE.c.src_id == GRAPH_EXCHANGE.c.graph_id)
+                & (EDGE.c.unit == GRAPH_EXCHANGE.c.unit),
+            ))
+            .where(
+                EDGE.c.type == "cites", EDGE.c.state == "live",
+                GRAPH_EXCHANGE.c.state == "live",
+                EDGE.c.dst_id.in_([row.graph_id for row in message_rows]),
+            )
+            .group_by(EDGE.c.dst_id),
+        )).all())
+        newest = max(message_rows, key=lambda row: (row.ts, row.id))
+        newest_exchange = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.last_ts).where(
+            GRAPH_EXCHANGE.c.state == "live",
+            GRAPH_EXCHANGE.c.members.contains([newest.graph_id]),
+        ))
+    assert len(message_rows) == 27
+    assert set(counts.values()) == {1} and len(counts) == len(message_rows)
+    assert newest_exchange == newest.ts

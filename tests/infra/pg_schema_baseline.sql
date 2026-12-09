@@ -35,16 +35,28 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
 $_$;
 $_$;
+'AND NOT EXISTS (SELECT FROM %I episode '
+'AND episode.graph_id = search.graph_id AND episode.build_id = %s)',
+'AND unit IS NOT NULL AND graph_id IS NOT NULL ORDER BY unit, graph_id',
+'DELETE FROM graph_search search WHERE search.table_name = %L '
 'ORDER BY to_jsonb(t)->>''recorded_at'' DESC NULLS LAST LIMIT 1',
 'SELECT to_jsonb(s) FROM %I s WHERE s.unit = $1 AND s.%I = $2',
+'SELECT unit, graph_id FROM %I WHERE build_id = %s '
+'WHERE episode.unit = search.unit '
 'conversation_id', parent->>'conversation_id',
 'forget'::text AS owner_kind,
 'hide'::text AS owner_kind,
+'place_label', coalesce((
+'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
 'text', CASE
 'ts', item->>'ts');
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
@@ -65,8 +77,14 @@ $_$;
 )
 )
 )
+)
+)
+)
+)
+)
 ) AS item WHERE item->>'sha256' ~ '^[0-9a-f]{64}$'
 ) INTO image USING p_unit, p_id;
+) LOOP
 ) OR EXISTS (
 ) OR EXISTS (
 ) OR EXISTS (
@@ -77,8 +95,10 @@ $_$;
 ) p
 ))
 ))
+), 'unlabelled place')
 ), family(id) AS (
 ), touches(room, ts) AS (
+);
 );
 );
 );
@@ -1197,6 +1217,7 @@ AND (p_unit IS NULL OR r.unit = p_unit OR r.unit = ''))
 AND (source = ANY(source_ids) OR source = ANY(context_ids))
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
 AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
+AND NOT nora_graph_revoked(s.unit, place.graph_id)
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_daybook') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.rooms ? touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_response') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR concat(a.platform, ':', a.conversation_id) = touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_tie') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.build_lineage @> jsonb_build_array(jsonb_build_array('message', NULL, touch.room)))))
@@ -1220,8 +1241,14 @@ AND jsonb_typeof(entry->1) IN ('null', 'string')
 AND jsonb_typeof(entry->2) = 'string'
 AND o.key_value = m.id::text
 AND o.key_value = p_key)
+AND place.excluded_identities <@ s.excluded_identities
+AND place.lineage = s.lineage
 AND r.family = p_family AND r.native_key = p_native)
 AND r.state = 'live')
+AND s.build_id = (SELECT id FROM rollup_build WHERE status = 'current')
+AND s.build_id = (SELECT id FROM rollup_build WHERE status = 'current')
+AND s.build_id = (SELECT id FROM rollup_build WHERE status = 'current')
+AND s.build_id = (SELECT id FROM rollup_build WHERE status = 'current')
 AND state = 'live')
 AND superseded_at IS NULL;
 AND superseded_at IS NULL;
@@ -1259,11 +1286,18 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
+BEGIN
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2049,9 +2083,13 @@ CREATE FUNCTION public.extraction_retire(source integer) RETURNS void
 CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
 CREATE FUNCTION public.nora_aggregate_unavailable(p_unit text, p_family text, p_native text) RETURNS boolean
 CREATE FUNCTION public.nora_attachment_digests(p_media text) RETURNS SETOF text
+CREATE FUNCTION public.nora_episode_search_build_switch() RETURNS trigger
+CREATE FUNCTION public.nora_episode_search_sync() RETURNS trigger
+CREATE FUNCTION public.nora_episode_search_sync_build(p_build bigint) RETURNS void
 CREATE FUNCTION public.nora_exchange_revoked(p_unit text, p_members jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_forgotten_message_media(p_unit text, p_targets text[]) RETURNS SETOF text
 CREATE FUNCTION public.nora_graph_claim_family(p_unit text, p_id text) RETURNS SETOF text
+CREATE FUNCTION public.nora_graph_episode_image(p_source text, p_unit text, p_id text) RETURNS jsonb
 CREATE FUNCTION public.nora_graph_inherit_claim_hide() RETURNS trigger
 CREATE FUNCTION public.nora_graph_lineage_room(lineage jsonb) RETURNS text
 CREATE FUNCTION public.nora_graph_receipt_membership() RETURNS trigger
@@ -2466,6 +2504,11 @@ CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.com
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_exports_append_only BEFORE DELETE OR UPDATE ON public.computer_exports FOR EACH ROW EXECUTE FUNCTION public.computer_exports_refuse_change();
 CREATE TRIGGER computer_exports_no_truncate BEFORE TRUNCATE ON public.computer_exports FOR EACH STATEMENT EXECUTE FUNCTION public.computer_exports_refuse_change();
+CREATE TRIGGER episode_search_build_switch AFTER UPDATE OF status ON public.rollup_build FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_build_switch();
+CREATE TRIGGER episode_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.presence_stays FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_sync();
+CREATE TRIGGER episode_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.presence_trips FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_sync();
+CREATE TRIGGER episode_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.rollup_colocation FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_sync();
+CREATE TRIGGER episode_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.rollup_outing FOR EACH ROW EXECUTE FUNCTION public.nora_episode_search_sync();
 CREATE TRIGGER extraction_changed BEFORE DELETE OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION public.extraction_source_changed();
 CREATE TRIGGER extraction_changed BEFORE INSERT ON public.message_delete FOR EACH ROW EXECUTE FUNCTION public.extraction_source_changed();
 CREATE TRIGGER extraction_changed BEFORE INSERT ON public.message_edit FOR EACH ROW EXECUTE FUNCTION public.extraction_source_changed();
@@ -2484,7 +2527,6 @@ CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.clai
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.entity FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'name', 'aliases');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.fetched_pages FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id', 'url');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.intention FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('id', 'done_when', 'holds_while', 'drop_when');
-CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.messages FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id', 'body');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.nora_pass_output FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id', 'content');
 CREATE TRIGGER graph_search_sync AFTER INSERT OR DELETE OR UPDATE ON public.social_item FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id', 'caption', 'alt_text');
 CREATE TRIGGER nora_act_append_only BEFORE DELETE OR UPDATE ON public.nora_act FOR EACH ROW EXECUTE FUNCTION public.nora_refuse_act_mutation();
@@ -2713,6 +2755,8 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
+DECLARE
 DECLARE candidate graph_search;
 DECLARE retired bigint[];
 DELETE FROM graph_claim_revocation
@@ -2724,6 +2768,7 @@ DELETE FROM graph_search WHERE (unit, graph_id) = (p_unit, p_id);
 DELETE FROM graph_search WHERE graph_id = target_id AND unit = NEW.unit;
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = ANY(members);
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
+ELSE
 ELSE
 ELSE
 ELSE
@@ -2763,6 +2808,10 @@ END
 END
 END
 END
+END
+END
+END
+END
 END $$;
 END $$;
 END IF;
@@ -2808,6 +2857,13 @@ END IF;
 END IF;
 END IF;
 END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END LOOP;
+END LOOP;
 END LOOP;
 END LOOP;
 END LOOP;
@@ -2821,8 +2877,11 @@ ERRCODE = 'check_violation';
 ERRCODE = 'insufficient_privilege';
 ERRCODE = 'insufficient_privilege';
 EXECUTE format(
+EXECUTE format(
 EXECUTE format('SELECT to_jsonb(t) FROM %I t WHERE unit = $1 AND graph_id = $2 '
 EXISTS (SELECT FROM graph_claim_revocation
+FOR row IN EXECUTE format(
+FOR source IN SELECT unnest(ARRAY[
 FOR target_id IN SELECT DISTINCT unnest(NEW.targets) ORDER BY 1 LOOP
 FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOOP
 FOREACH col IN ARRAY TG_ARGV LOOP
@@ -2841,6 +2900,7 @@ FROM presence_derived_places a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_occupancy a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_place_rhythm a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_stays a JOIN rollup_build b ON b.id = a.build_id
+FROM presence_stays s
 FROM presence_trips a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_colocation a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_daybook a JOIN rollup_build b ON b.id = a.build_id
@@ -2852,19 +2912,24 @@ FROM rollup_tie a JOIN rollup_build b ON b.id = a.build_id
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
 IF EXISTS (SELECT FROM claim
+IF NEW.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
 IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at
 IF NEW.hidden_at IS NULL AND NEW.state <> 'hidden' THEN
 IF NEW.hidden_at IS NULL AND NEW.state <> 'hidden' THEN
 IF NEW.state = 'live' AND (
+IF NEW.status = 'current' AND OLD.status IS DISTINCT FROM NEW.status THEN
 IF NOT EXISTS (SELECT FROM registry WHERE id = NEW.id AND unit = NEW.unit
 IF NOT EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_graph) THEN
 IF NOT p_restored THEN
+IF OLD.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
 IF OLD.hidden_at IS NULL AND OLD.state <> 'hidden' THEN RETURN NULL; END IF;
 IF TG_OP <> 'DELETE' AND NEW.state = 'live' THEN
 IF TG_OP <> 'DELETE' AND NEW.state = 'live' THEN
 IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'DELETE' THEN
+IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'INSERT' AND OLD.state = 'live' THEN
+IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
@@ -2890,18 +2955,21 @@ IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
+IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF item IS NULL THEN
 IF members IS NULL THEN RETURN; END IF;
 IF new_image IS NOT NULL THEN
 IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_native_message IS NOT NULL THEN
+IF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
 IF p_source IS DISTINCT FROM 'graph_exchange' THEN
 IF parts IS NOT NULL THEN
 IF source IN ('message_edit', 'message_reaction', 'message_delete') THEN
 IF source IN ('messages', 'message_edit', 'message_reaction', 'message_delete', 'presence_stays', 'presence_trips', 'presence_derived_places', 'presence_places', 'presence_corridors', 'presence_occupancy', 'presence_place_rhythm', 'social_item', 'social_poll', 'source_health') THEN
 IF source IN ('presence_stays', 'presence_trips', 'presence_derived_places', 'presence_places', 'presence_corridors', 'presence_occupancy', 'presence_place_rhythm', 'source_health') OR source IS NULL THEN
 IF source IN ('social_item', 'social_poll') THEN
+IF target IS NOT NULL THEN
 INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
@@ -2994,6 +3062,9 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
@@ -3007,8 +3078,13 @@ LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
+LANGUAGE sql STABLE
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
+LIMIT 1
+LIMIT 1
+LIMIT 1
+LIMIT 1
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',
 MESSAGE = 'computer_exports is append-only: ' || TG_OP || ' refused',
 NEW.embedding_prefix := subvector(NEW.embedding, 1, 256)::halfvec(256);
@@ -3144,10 +3220,14 @@ PERFORM extraction_retire(NEW.id);
 PERFORM extraction_retire(NEW.message_id);
 PERFORM extraction_retire(OLD.id);
 PERFORM id FROM messages WHERE id = NEW.message_id FOR UPDATE;
+PERFORM nora_episode_search_sync_build(NEW.id);
 PERFORM nora_graph_refresh_claim_revocation(NEW.unit, NEW.id);
 PERFORM nora_graph_refresh_claim_revocation(target_unit, target_id);
+PERFORM nora_graph_search_refresh(OLD.unit, OLD.graph_id, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh(OLD.unit, old_id, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh(new_unit, new_id, TG_TABLE_NAME);
+PERFORM nora_graph_search_refresh(row.unit, row.graph_id, source);
+PERFORM nora_graph_search_refresh(target_unit, target, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh_before_exchange(p_unit, p_id, p_source);
 PERFORM nora_graph_visibility_lock(NEW.unit, target_id);
 PERFORM nora_graph_visibility_lock(p_unit, p_id);
@@ -3192,6 +3272,8 @@ RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
+RETURN NULL;
+RETURN NULL;
 RETURN OLD;
 RETURN;
 RETURN;
@@ -3203,6 +3285,7 @@ SELECT ARRAY(
 SELECT CASE
 SELECT CASE WHEN pg_input_is_valid(p_media, 'jsonb')
 SELECT CASE WHEN room IS NOT NULL THEN concat(platform, ':', room) END, ts
+SELECT CASE p_source
 SELECT DISTINCT item->>'sha256' FROM decoded
 SELECT DISTINCT substr(ref, pos, 64)
 SELECT EXISTS (
@@ -3252,10 +3335,15 @@ SELECT m.unit,
 SELECT p.* INTO candidate
 SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(hashtextextended(
+SELECT place.label FROM presence_derived_places place
 SELECT string_agg(leaf #>> '{}', ' ' ORDER BY f.ord, l.ord)
 SELECT table_name INTO source FROM registry WHERE unit = p_unit AND id = p_graph;
 SELECT to_jsonb(m) INTO item FROM messages m WHERE id = p_native_message;
 SELECT to_jsonb(m) INTO parent FROM messages m
+SELECT to_jsonb(s) FROM presence_trips s
+SELECT to_jsonb(s) FROM rollup_colocation s
+SELECT to_jsonb(s) FROM rollup_outing s
+SELECT to_jsonb(s) || jsonb_build_object(
 SEQUENCE NAME public.assess_report_id_seq
 SEQUENCE NAME public.bridge_event_seq_seq
 SEQUENCE NAME public.bridge_work_id_seq
@@ -3407,6 +3495,13 @@ WHEN 'entity' THEN ARRAY['id', 'name', 'aliases'] ELSE NULL END;
 WHEN 'fetched_pages' THEN ARRAY['graph_id', 'url']
 WHEN 'intention' THEN ARRAY['id', 'done_when', 'holds_while', 'drop_when']
 WHEN 'nora_pass_output' THEN ARRAY['graph_id', 'content']
+WHEN 'presence_stays' THEN (
+WHEN 'presence_trips' THEN (
+WHEN 'presence_trips' THEN ARRAY['graph_id', 'subject_id', 'sequence', 'valid_from', 'valid_to']
+WHEN 'rollup_colocation' THEN (
+WHEN 'rollup_colocation' THEN ARRAY['graph_id', 'persons', 'place_label', 'valid_from', 'valid_to']
+WHEN 'rollup_outing' THEN (
+WHEN 'rollup_outing' THEN ARRAY['graph_id', 'persons', 'place_label', 'district', 'city', 'valid_from', 'valid_to']
 WHEN 'social_item' THEN ARRAY['graph_id', 'caption', 'alt_text']
 WHEN ((part = 'grade'::text) AND (state <> 'tombstoned'::text)) THEN ((grade IS NOT NULL) AND (grade = ANY (ARRAY['confirmed'::text, 'refuted'::text, 'expired'::text, 'holds'::text, 'weakened'::text])))
 WHEN (due_ms IS NULL) THEN NULL::bigint
@@ -3447,10 +3542,15 @@ WHERE m.unit = p_unit AND m.graph_id = ANY(p_targets)
 WHERE nora_graph_revoked(p_unit, member.id)
 WHERE owner_kind = 'forget' AND owner_id = OLD.id::text;
 WHERE owner_kind = 'hide' AND owner_id = NEW.id::text;
+WHERE place.id = s.place_id AND place.unit = s.unit
 WHERE r.key_kind = 'media_objects' AND r.key_value = p_sha
 WHERE r.sha256 = p_sha AND (p_unit IS NULL OR r.unit = p_unit))
 WHERE r.unit = p_unit AND r.graph_id = p_id
 WHERE r.unit IN (coalesce(p_unit, ''), '')
+WHERE s.unit = p_unit AND s.graph_id = p_id
+WHERE s.unit = p_unit AND s.graph_id = p_id
+WHERE s.unit = p_unit AND s.graph_id = p_id
+WHERE s.unit = p_unit AND s.graph_id = p_id
 WHERE state <> 'retired'
 WHERE status IN ('current', 'building') AND created_at <= p_at
 WHERE substr(ref, pos, 64) ~ '^[0-9a-f]{64}$'
@@ -3465,6 +3565,7 @@ WITH RECURSIVE preceding(id) AS (
 WITH changed AS (
 WITH decoded AS (
 WITH parent AS (
+]) LOOP
 account text NOT NULL,
 account_id uuid NOT NULL,
 account_id uuid NOT NULL,
@@ -3933,6 +4034,8 @@ created_by_tag text NOT NULL,
 cues text[] DEFAULT '{}'::text[] CONSTRAINT signal_cues_not_null NOT NULL,
 cues text[] DEFAULT '{}'::text[] NOT NULL,
 culture_key text NOT NULL,
+current_build := (SELECT id FROM rollup_build WHERE status = 'current');
+current_build bigint;
 cursor text,
 cut_cooldown integer DEFAULT 0 NOT NULL,
 deadline timestamp with time zone,
@@ -4448,6 +4551,7 @@ identities text[],
 identity text,
 identity text,
 image -> f.field, 'strict $.** ? (@.type() == "string")'
+image := nora_graph_episode_image(p_source, p_unit, p_id);
 image jsonb NOT NULL,
 image jsonb;
 image, parts[2:]);
@@ -5083,7 +5187,7 @@ part_id text CONSTRAINT graph_refusal_part_id_not_null NOT NULL,
 part_of_speech text,
 participants text[] NOT NULL,
 participants text[] NOT NULL,
-parts := CASE p_source WHEN 'messages' THEN ARRAY['graph_id', 'body']
+parts := CASE p_source WHEN 'presence_stays' THEN ARRAY['graph_id', 'subject_id', 'place_label', 'valid_from', 'valid_to']
 parts text[];
 pass text,
 pass text,
@@ -5770,6 +5874,7 @@ room text CONSTRAINT graph_arrival_room_not_null NOT NULL,
 room text NOT NULL,
 room text,
 rooms jsonb,
+row record;
 row_key jsonb NOT NULL,
 row_key text NOT NULL,
 run_at_ms bigint NOT NULL,
@@ -5875,7 +5980,10 @@ source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
 source text;
+source text;
 source)
+source, p_build
+source, source, p_build
 source_digest text NOT NULL,
 source_digest text NOT NULL,
 source_excerpt text,
@@ -6079,6 +6187,8 @@ tag_id text,
 tagged text[] DEFAULT '{}'::text[] NOT NULL,
 tags_sha256 text,
 taken_at timestamp with time zone NOT NULL,
+target := NEW.graph_id;
+target text;
 target text;
 target_author_id text,
 target_id text NOT NULL,
@@ -6087,6 +6197,8 @@ target_id text;
 target_key text,
 target_message_id bigint,
 target_unit := CASE WHEN TG_OP = 'DELETE' THEN OLD.unit ELSE NEW.unit END;
+target_unit := NEW.unit;
+target_unit text;
 target_unit text;
 targets text[] NOT NULL,
 task text NOT NULL,

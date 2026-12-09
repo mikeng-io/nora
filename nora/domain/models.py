@@ -766,10 +766,8 @@ class TagContext:
     # while `[subagent]` is off, in a room with no job in the window, and in every harness
     # that wires no reader: the block then renders nothing.
     subagents: SubagentsView | None = None
-    # The rows READ, when the prompt shows fewer of them (`[store] prompt_window`).
-    # `transcript` is what `<group_transcript>` renders and what `#n` / `reply_to`
-    # index; this is the deeper read a LOOKUP (`transcript_search`) searches. Empty means
-    # the two are the same rows: use `transcript`.
+    # The deeper quote-read rows when the prompt shows fewer. Empty means use
+    # `transcript`.
     lookup_transcript: tuple[TranscriptRow, ...] = ()
 
 

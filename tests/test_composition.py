@@ -1337,6 +1337,15 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     (tmp_path / "policy.toml").write_text(_HOME_POLICY)
     deps = await build_dependencies(override_config(cfg, {"doctrine.dir": directory}))
     registry = deps.engagement._tool_registry
+
+    class _TranscriptGraph:
+        async def transcript_history(self, room, conversation_id, scope, now, words, *, self_name):
+            return {
+                "status": "ok", "coverage": "complete", "match_count": 1,
+                "said_by": [{"who": self_name, "line": "I checked the venue"}],
+            }
+
+    registry._graph_retrieval = _TranscriptGraph()
     own = TranscriptRow(id=1, sender_id="self", sender_name="PreviousLabel", ts=1,
                         body="I checked the venue", is_nora=True,
                         delivery_status=DeliveryStatus.SENT, raw_json=None)
