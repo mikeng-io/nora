@@ -62,8 +62,7 @@ _BLOCKS: tuple[BlockDeclaration, ...] = (
 )
 _FLOOR_ORDER = {block.name: block.order for block in _BLOCKS}
 _ACTIONS = frozenset({
-    "graph_commit", "reply_send", "reaction_send", "media_send",
-    "image_create", "music_play", "music_cancel", "music_update",
+    "graph_commit", "message_send", "image_create", "music_play", "music_cancel", "music_update",
     "document_publish", "document_revise", "document_set_status",
     "computer_write", "computer_edit", "computer_export", "computer_import", "computer_cancel",
 })

@@ -60,14 +60,14 @@ def _tools(deliverer=None) -> dict:
 
 async def test_reply_to_n_quotes_the_nth_shown_row_not_the_nth_read_row():
     deliverer = _Deliverer()
-    await _tools(deliverer)["reply_send"](text="ok", reply_to=2)
+    await _tools(deliverer)["message_send"](text="ok", reply_to=2)
     assert deliverer.quotes[0].ts == SHOWN[1].ts          # #2 of the 3 shown
     assert deliverer.quotes[0].ts != READ[1].ts           # not the 2nd read row
 
 
 async def test_reply_to_beyond_the_shown_rows_is_sent_unthreaded():
     deliverer = _Deliverer()
-    await _tools(deliverer)["reply_send"](text="ok", reply_to=len(SHOWN) + 1)
+    await _tools(deliverer)["message_send"](text="ok", reply_to=len(SHOWN) + 1)
     assert deliverer.quotes == [None]
 
 

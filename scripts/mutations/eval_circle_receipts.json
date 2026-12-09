@@ -9,7 +9,7 @@
   {
     "name": "unconfirmed reaction outcomes never become confirmed receipts",
     "file": "evals/backbone.py",
-    "old": "if isinstance(result, dict) and result.get(\"status\") == \"ok\":",
+    "old": "if (isinstance(result, dict) and result.get(\"status\") == \"ok\"\n                    and result.get(\"delivery\") == \"reaction\"):",
     "new": "if isinstance(result, dict):",
     "target": "tests/unit/test_eval_full_restore.py::test_reaction_receipts_reach_suitability_without_phantom_text"
   },

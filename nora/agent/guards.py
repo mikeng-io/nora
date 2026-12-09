@@ -22,6 +22,7 @@ from strands.hooks import (
 )
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.entries.conversation import MESSAGE_MODE_BUDGETS
 from nora.agent.toolkit.clock import utc_now
 from nora.memory import begin_pass_tool, record_pass_tool
 
@@ -60,6 +61,13 @@ def _flag(tool_input: Mapping[str, Any], key: str) -> bool:
         return bool(_MORE.validate_python(tool_input.get(key)))
     except ValueError:
         return False
+
+
+def _message_budget_key(tool_input: Mapping[str, Any]) -> str:
+    for argument in ("room", "media", "reaction"):
+        if tool_input.get(argument) is not None:
+            return f"message_send.{argument}"
+    return "message_send"
 
 
 class DeliveredObserver(Protocol):
@@ -763,22 +771,7 @@ def unknown_arguments_veto(
 
 
 def _unwrap_tool_status(result: Any) -> str | None:
-    """The tool's OWN status (`ok`/`refused`/`unavailable`/...), unwrapped from
-    Strands' success/error envelope.
-
-    `AfterToolCallEvent.result` is a `strands.types.tools.ToolResult`
-    (`{"status": "success"/"error", "content": [...], "toolUseId": ...}`), which
-    is Strands' verdict on whether the call raised, not the tool's semantic
-    answer. Every native tool returns a plain dict with no `content` key, so
-    `DecoratedFunctionTool._wrap_tool_result` takes its else branch: `content`
-    becomes `[{"text": json.dumps(the_tools_own_dict)}]`. This is the one place
-    that parses that text back out, shared by `ToolCallLog` and `ReplyGuard` so
-    the unwrap logic exists once.
-
-    Returns `None` for a result this cannot parse (a tool that carries no
-    `status` key: `clock_read` and `reply_send` return a bare value, `transcript_read` a
-    status-free envelope). Callers treat `None` as "not `ok`", never as "assume
-    ok"."""
+    """Read the semantic status inside Strands' result envelope."""
     try:
         content = result["content"]
         payload = json.loads(content[0]["text"])
@@ -918,14 +911,17 @@ class ReplyGuard(HookProvider):
         # Completed calls and admitted-but-unfinished ones, in one object
         # (`nora.agent.call_ledger`): DEC-33's reservation, held here so
         # `DreamGuard` enforces the identical ceiling with the identical code.
-        self._ledger = CallLedger(self._budgets)
+        self._ledger = CallLedger({
+            **self._budgets,
+            **(MESSAGE_MODE_BUDGETS if "message_send" in self._budgets else {}),
+        })
+        self.recovering_reply = False
         # Set by `_after_tool` when a terminal verb has actually RUN, not when
         # one was merely attempted. See `_before_model`.
         self._spoke = False
         self._turn_is_over = False
-        # A heads-up that still owes its answer: the last landed `reply_send`
-        # carried `heads_up=true`. Read by `reply_still_owed`.
-        self._heads_up_owed = False
+        # A landed local send can leave work outstanding for prose recovery.
+        self._followup_owed = False
         # Did THIS guard cancel a model call? Public because
         # `nora.engagement.pipeline` and `nora.app.fire` read it to refuse DEC-93's
         # recovery: the text such a turn ends with is this class's veto string,
@@ -1034,22 +1030,21 @@ class ReplyGuard(HookProvider):
             )
             self._metrics.inc("nora_tool_scope_violations_total", tool=tool_name)
 
-        # R-7's per-tool budget, and for `reply_send` the message cap. THIS CHECK
-        # RUNS BEFORE R-2's latch below, and that ordering is half of DEC-32.
-        # `NATIVE_TOOLS["reply_send"].budget` is the cap (see the budget table in
-        # `nora.agent.tools`), so the (cap+1)th reply is refused HERE and never
-        # reaches `Deliverer.exhausted`. Relaxing R-2 alone would leave
-        # multi-message dead: the model would be told "you already sent your
-        # reply" by a budget nobody edited. Raising the number in
-        # `NATIVE_TOOLS` is therefore required, and the latch below refuses the
-        # message once it is raised. Both halves are pinned in
-        # `tests/test_guards_replyguard.py`, under "the message cap lives in the
-        # budget, not in R-2's latch".
-        # The count is finished plus admitted-and-still-running, which makes the
-        # ceiling hold inside one model turn's parallel batch (see
-        # `nora.agent.call_ledger`).
-        if self._ledger.at_ceiling(tool_name):
-            if tool_name == "reply_send":
+        send = tool_name == "message_send"
+        message_mode = _message_budget_key(tool_input or {}) if send else tool_name
+        if self.recovering_reply and (
+            not send or message_mode != "message_send"
+            or (tool_input or {}).get("reply_to") is not None
+            or (tool_input or {}).get("caption") is not None
+            or _flag(tool_input or {}, "more")
+        ):
+            return self._veto("R-3", "Send the recovered text here without other arguments.")
+
+        # Count finished and in-flight calls before checking the delivery latch.
+        # Relays and attachments have their own allowances, so they cannot
+        # exhaust the text budget of the calling room.
+        if self._ledger.at_ceiling(message_mode):
+            if message_mode == "message_send":
                 # Labelled R-2 although the BUDGET is what refused it: the
                 # model-facing sentence is the same either way, and the rule an
                 # operator cares about is "one reply per tag". This counter cannot
@@ -1057,7 +1052,7 @@ class ReplyGuard(HookProvider):
                 # them together. `rule` values are append-only like metric names (a
                 # new value silently splits every existing `rule="R-2"` query, R-17).
                 return self._veto(
-                    "R-2", "You already sent your reply. Do not call reply_send "
+                    "R-2", "You already sent your reply. Do not call message_send "
                            "again. If you still need something, use one of the "
                            "other tools; otherwise finish your turn.",
                 )
@@ -1065,7 +1060,7 @@ class ReplyGuard(HookProvider):
             # alone: vetoing the fifth call of a parallel batch while saying "you
             # already called it 0 time(s)" contradicts itself and reads as a
             # reason to retry.
-            spent = self._ledger.spent(tool_name)
+            spent = self._ledger.spent(message_mode)
             if tool_name == "skills":
                 # The one budgeted tool whose repeat call returns DIFFERENT content,
                 # because the argument selects which body loads. Every other
@@ -1107,9 +1102,10 @@ class ReplyGuard(HookProvider):
                        "Answer from what you already have.",
             )
 
-        if tool_name == "reply_send":
-            text = (tool_input or {}).get("text") or ""
-            if not text.strip():
+        if message_mode == "message_send":
+            text = (tool_input or {}).get("text")
+            if (isinstance(text, str) and not text.strip()
+                    and (tool_input or {}).get("caption") is None):
                 return self._veto("R-4", "Your reply text is empty. "
                                          "Send real text or end your turn.")
             # R-2's latch, the authoritative bounded-delivery mechanism (spec S4),
@@ -1125,7 +1121,7 @@ class ReplyGuard(HookProvider):
             # multi-message dead after the budget was raised.
             if self._deliverer is not None and self._deliverer.exhausted:
                 return self._veto(
-                    "R-2", "You already sent your reply. Do not call reply_send "
+                    "R-2", "You already sent your reply. Do not call message_send "
                            "again. If you still need something, use one of the "
                            "other tools; otherwise finish your turn.",
                 )
@@ -1174,39 +1170,14 @@ class ReplyGuard(HookProvider):
         registry.add_callback(BeforeModelCallEvent, self._before_model)
         registry.add_callback(AfterModelCallEvent, self._after_model)
 
-    def _terminal_budget_spent(self) -> bool:
-        """True once NO terminal verb can be called again this turn.
-
-        The turn-ending condition (DEC-32, generalised by DEC-42). With
-        `reply_send`'s budget at 1 it is the same predicate as "a terminal verb has
-        run", so raising the budget stops it firing after the first message
-        without any other edit.
-
-        `self._terminal` is checked for emptiness first because `all(())` is
-        True: a guard told nothing is terminal would otherwise end the turn
-        before the first model call.
-        """
-        return bool(self._terminal) and all(
-            self.counts.get(name, 0) >= self._budgets.get(name, 0) for name in self._terminal
-        )
-
     @property
     def answer_still_owed(self) -> bool:
         return not (self._deliverer and self._deliverer.delivered) or self.reply_still_owed
 
     @property
     def reply_still_owed(self) -> bool:
-        """Her last landed `reply_send` was a heads-up (`heads_up=true`): the
-        answer she announced has not reached the room.
-
-        `nora.engagement.pipeline` reads it to let DEC-93's recovery, the salvage
-        and the cut-off fallback run although something WAS delivered; otherwise a
-        delivered heads-up would disable all three, and an answer she then wrote as
-        prose would be dropped while the turn read as `replied`.
-
-        Her own flag, not an inference: "a `more=true` send, then work" cannot
-        tell a heads-up from an answer followed by a note."""
-        return self._heads_up_owed
+        """A landed local send with more=true leaves this turn open for recovery."""
+        return self._followup_owed
 
     @staticmethod
     def _landed(result: Any) -> bool:
@@ -1239,17 +1210,15 @@ class ReplyGuard(HookProvider):
         not the last word, since she may retry with different text, so it keeps the
         relaxed path, as does a result this cannot read. Media delivery follows the same rule.
         """
-        if name not in {"reply_send", "reaction_send", "media_send"}:
+        if name != "message_send" or not isinstance(tool_input, dict):
             return False
-        # Match Strands' lax bool validation for more and heads_up.
-        if not isinstance(tool_input, dict):
+        if tool_input.get("room") is not None:
             return False
-        for key in ("more", "heads_up"):
-            try:
-                if _MORE.validate_python(tool_input.get(key)):
-                    return False
-            except ValueError:
+        try:
+            if _MORE.validate_python(tool_input.get("more")):
                 return False
+        except ValueError:
+            return False
         return ReplyGuard._landed(result)
 
     def _before_model(self, event: BeforeModelCallEvent) -> None:
@@ -1310,6 +1279,8 @@ class ReplyGuard(HookProvider):
         # retry pass re-enters here with `_model_calls` unchanged, so it
         # re-computes the same index and re-applies the same pin.
         call_index = self._model_calls + 1
+        if self.recovering_reply:
+            return
         if self._spoke:
             tool_choice.relax(model)
             return
@@ -1367,7 +1338,8 @@ class ReplyGuard(HookProvider):
             # call too. The mutation lives here rather than in `evaluate`, which is
             # pure and SDK-free so every rule stays testable without strands; this
             # hook is the thin translation layer that owns lifecycle.
-            self.reserve(name, ref=str(tool_use.get("toolUseId") or ""))
+            key = _message_budget_key(tool_input) if name == "message_send" else name
+            self.reserve(key, ref=str(tool_use.get("toolUseId") or ""))
         except Exception:
             log.exception("ReplyGuard._before_tool raised; allowing the call")
 
@@ -1400,7 +1372,9 @@ class ReplyGuard(HookProvider):
             # decrement a SIBLING's reservation in the same parallel batch,
             # reopening the ceiling by one (the trace `call_ledger` exists to
             # prevent).
-            self.release(name, ref=str(tool_use.get("toolUseId") or ""))
+            tool_input = tool_use.get("input") or {}
+            key = _message_budget_key(tool_input) if name == "message_send" else name
+            self.release(key, ref=str(tool_use.get("toolUseId") or ""))
             if getattr(event, "exception", None) is not None:
                 return                       # a failed call does not consume budget
             # A cancelled call did not run, so it consumes no budget and cannot have
@@ -1417,7 +1391,7 @@ class ReplyGuard(HookProvider):
             # reply", blocking the recovery silently.
             if getattr(event, "cancel_message", None) is not None:
                 return
-            self.record(name)
+            self.record(key)
             # R-97 counts only completed lookups. A successful lookup carries
             # evidence for the rest of the turn.
             local_transcript = name == "transcript_read" and (
@@ -1427,23 +1401,20 @@ class ReplyGuard(HookProvider):
                 self._lookups_made += 1
                 if _unwrap_tool_status(getattr(event, "result", None)) == "ok":
                     self._lookups_found += 1
-            if name in self._terminal and self._landed(getattr(event, "result", None)):
-                self._heads_up_owed = name == "reply_send" and _flag(
-                    tool_use.get("input") or {}, "heads_up")
-            if name in self._terminal:
-                # She has spoken: `_before_model` relaxes `tool_choice` from here
-                # on, and ends the turn once every terminal verb's budget is spent.
-                # Two flags because they answer two questions, "may she stop?" and
-                # "must she?"; at a `reply_send` budget of 1 they flip together,
-                # and collapsing them would cap her at one message.
+            if name not in self._terminal:
+                return
+            if name == "message_send":
+                if tool_input.get("room") is not None:
+                    return
+                result = getattr(event, "result", None)
+                if self._landed(result):
+                    self._spoke = True
+                    self._followup_owed = _flag(tool_input, "more")
+                    self._turn_is_over |= self._reply_closes_turn(name, tool_input, result)
+                if key == name and not _flag(tool_input, "more"):
+                    self._turn_is_over |= self.counts[name] >= self._budgets[name]
+            else:
                 self._spoke = True
-                self._turn_is_over = (
-                    (name not in {"reaction_send", "media_send"}
-                     and self.counts.get(name, 0) >= self._budgets.get(name, 0))
-                    or self._reply_closes_turn(
-                        name, (tool_use.get("input") or {}),
-                        getattr(event, "result", None),
-                    )
-                )
+                self._turn_is_over |= self.counts.get(name, 0) >= self._budgets.get(name, 0)
         except Exception:
             log.exception("ReplyGuard._after_tool raised; ignoring")

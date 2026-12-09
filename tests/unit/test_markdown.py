@@ -85,8 +85,8 @@ def test_nothing_that_survives_the_text_gains_a_style_either():
 def test_underscores_are_never_touched():
     """`person_id` / `reply_send` are ordinary vocabulary here; treating `_x_`
     as emphasis would corrupt far more than it fixed."""
-    out = render_markdown("_x_ and person_id and reply_send")
-    assert out.text == "_x_ and person_id and reply_send"
+    out = render_markdown("_x_ and person_id and message_send")
+    assert out.text == "_x_ and person_id and message_send"
     assert out.styles == ()
 
 

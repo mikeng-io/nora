@@ -25,15 +25,9 @@ def build(deps):
     from nora.conversation.adapters.tools.rooms import _make_room_state_read
 
     room_state_read = _make_room_state_read(deps)
-    from nora.conversation.adapters.tools.replies import _make_reply_send
+    from nora.conversation.adapters.tools.replies import _make_message_send
 
-    reply_send = _make_reply_send(deps)
-    from nora.conversation.adapters.tools.replies import _make_reaction_send
-
-    reaction_send = _make_reaction_send(deps)
-    from nora.conversation.adapters.tools.replies import _make_room_send
-
-    room_send = _make_room_send(deps)
+    message_send = _make_message_send(deps)
     from nora.conversation.adapters.tools.replies import _make_gif_search
 
     gif_search = _make_gif_search(deps)
@@ -45,8 +39,6 @@ def build(deps):
         _spec("poll_list", poll_list),
         _spec("poll_read", poll_read),
         _spec("room_state_read", room_state_read),
-        _spec("reply_send", reply_send),
-        _spec("reaction_send", reaction_send),
-        _spec("room_send", room_send),
+        _spec("message_send", message_send),
         _spec("gif_search", gif_search),
     )

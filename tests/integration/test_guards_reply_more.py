@@ -56,7 +56,7 @@ class _Scripted(Model):
         yield {"messageStart": {"role": "assistant"}}
         if i < len(self.script):
             step = dict(self.script[i])
-            name = step.pop("__tool__", "reply_send")
+            name = step.pop("__tool__", "message_send")
             yield {"contentBlockStart": {"start": {"toolUse": {
                 "name": name, "toolUseId": f"t{i}"}}}}
             yield {"contentBlockDelta": {"delta": {"toolUse": {
@@ -99,20 +99,13 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
     answers = list(statuses or [])
     deliverer = Deliverer(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
-        canary="C", tag_id="t1", nora_sender_id="nora", message_cap=budgets["reply_send"],
+        canary="C", tag_id="t1", nora_sender_id="nora", message_cap=budgets["message_send"],
         audience="tag", metrics=Metrics(),
     )
 
-    async def reply_send(text: str, reply_to: int | None = None,
-                         more: bool | None = False, heads_up: bool | None = False) -> str:
-        """Send.
-
-        Args:
-            text: the text.
-            reply_to: optional.
-            more: optional.
-            heads_up: optional.
-        """
+    async def message_send(text: str, reply_to: int | None = None,
+                         more: bool | None = False) -> str:
+        """Record the local send."""
         sent.append(text)
         return answers.pop(0) if answers else "sent"
 
@@ -124,8 +117,8 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
         later.append("ran")
         return "Thursday"
 
-    tool = adapt(ToolSpec(name="reply_send", description="", schema={}, call=reply_send,
-                          budget=budgets["reply_send"]))
+    tool = adapt(ToolSpec(name="message_send", description="", schema={}, call=message_send,
+                          budget=budgets["message_send"]))
     clock_read_tool = adapt(ToolSpec(name="clock_read", description="", schema={}, call=clock_read,
                               budget=budgets["clock_read"]))
     guard = ReplyGuard(
@@ -164,12 +157,12 @@ async def test_more_true_then_declining_is_a_normal_stop():
 
 
 async def test_the_budget_still_caps_at_three():
-    cap = ToolRegistry().budgets()["reply_send"]
+    cap = ToolRegistry().budgets()["message_send"]
     assert cap == 3
     script = [{"text": f"m{i}", "more": True} for i in range(5)]
     calls, sent, _ = await _drive(script)
     assert sent == ["m0", "m1", "m2"]
-    assert calls == 3        # the fourth model call is cancelled, not paid for
+    assert calls > cap  # more keeps the turn open without raising the delivery cap
 
 
 async def test_a_refused_send_keeps_the_turn_open_for_a_retry():
@@ -215,25 +208,16 @@ async def test_a_null_more_is_false_and_the_send_still_goes():
 async def test_a_heads_up_keeps_the_turn_open_and_owes_its_answer():
     """The pipeline's recovery reads this: without it a delivered heads-up
     would disable DEC-93's recovery and the prose answer would be dropped."""
-    _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
+    _calls, sent, guard = await _drive([{"text": "let me check", "more": True},
                                         {"__tool__": "clock_read"}])
     assert sent == ["let me check"] and guard.later == ["ran"]
     assert guard.reply_still_owed is True
 
 
 async def test_an_answer_sent_after_the_heads_up_settles_it():
-    _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
+    _calls, sent, guard = await _drive([{"text": "let me check", "more": True},
                                         {"__tool__": "clock_read"}, {"text": "it is Thursday"}])
     assert sent == ["let me check", "it is Thursday"]
-    assert guard.reply_still_owed is False
-
-
-async def test_an_answer_with_more_then_a_note_owes_nothing():
-    """Inferring the heads-up from «a `more=true` send, then work» would read
-    this as owed, and closing prose after the note would reach the room."""
-    _calls, sent, guard = await _drive([{"text": "it is Thursday", "more": True},
-                                        {"__tool__": "clock_read"}])
-    assert sent == ["it is Thursday"] and guard.later == ["ran"]
     assert guard.reply_still_owed is False
 
 

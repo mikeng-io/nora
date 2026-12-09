@@ -16,9 +16,6 @@ def build(deps):
     from nora.media.adapters.tools.search import _make_media_search
 
     media_search = _make_media_search(deps)
-    from nora.media.adapters.tools.search import _make_media_send
-
-    media_send = _make_media_send(deps)
     image_create.__doc__ = (image_create.__doc__ or "").replace(
         "{reference_limit}",
         (f", at most {deps.image_generator.max_reference_images} in one call")
@@ -30,5 +27,4 @@ def build(deps):
         _spec("image_create", image_create),
         _spec("video_create", video_create),
         _spec("media_search", media_search),
-        _spec("media_send", media_send),
     )

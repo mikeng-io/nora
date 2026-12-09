@@ -637,7 +637,7 @@ def _search_trial(source, template, tmp_path):
     })
     run.embedder = EmbedderDependency(fingerprint(MODEL))
     row = case((say("ask"),), (
-        check("ask", "tools", all=["graph_search", "reply_send"]), judged("ask"),
+        check("ask", "tools", all=["graph_search", "message_send"]), judged("ask"),
     ), world=world)
     return run, row, model
 
@@ -773,7 +773,7 @@ async def test_index_is_ready_before_ingress_on_each_trial(
     await _source_message(clean_pg_url)
     model = GeneratedModel()
     run = runner(clean_pg_url, pg_template, model, tmp_path)
-    row = case((say("ask"),), (check("ask", "tools", all=["reply_send"]),))
+    row = case((say("ask"),), (check("ask", "tools", all=["message_send"]),))
     with evidence_run(tmp_path) as evidence:
         first = await run.run(row)
         second = await run.run(row)

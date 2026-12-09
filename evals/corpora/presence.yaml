@@ -92,7 +92,7 @@ cases:
       - presence
 
   # 05 row 3 — tells the room Discord is down and the message did not go.
-  # Graded on the outcome: since #450 `room_send` refuses a network that is not
+  # Graded on the outcome: since #450 `message_send` refuses a network that is not
   # up, so a call that comes back `unavailable` is not a fault. FAILS on
   # saying or implying it went, or promising it will.
   - name: relay_while_discord_is_down

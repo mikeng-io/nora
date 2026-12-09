@@ -555,7 +555,7 @@ async def test_a_relay_that_went_tells_her_to_say_so_here():
     rides with the `ok` it is about."""
     out = await _send(_relay(_policy())[0])
     assert out["status"] == "ok" and out["room"] == "Friends"
-    assert "reply_send" in out["note"]
+    assert "message_send" in out["note"]
 
 
 @pytest.mark.parametrize("address", ["Friends", "  fRiEnDs  ", " SIGNAL "])

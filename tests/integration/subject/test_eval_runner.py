@@ -73,9 +73,9 @@ async def test_each_case_is_rolled_up_from_a_message_that_entered_through_the_fr
         case((say("ask"), Stimulus("settled", wait="turn_settled")), (
             check("ask", "outcome", **{"is": "delivered"}),
             check("settled", "outcome", **{"is": "delivered"}),
-            check("ask", "tools", all=["reply_send"]),
+            check("ask", "tools", all=["message_send"]),
             judged("ask", note="generated note"),
-        ), name="delivered", requires=("reply_send",)),
+        ), name="delivered", requires=("message_send",)),
         case((say("chat", mention=False),), (
             check("chat", "outcome", **{"is": "silent:no_trigger"}), judged("chat"),
         ), name="silent"),
@@ -276,8 +276,8 @@ async def test_a_failed_check_skips_the_judge_and_is_scoped_to_its_own_stimulus(
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
             (say("first"), say("second", mention=False)), (
-                check("first", "tools", all=["reply_send"]),
-                check("second", "tools", all=["reply_send"]),
+                check("first", "tools", all=["message_send"]),
+                check("second", "tools", all=["message_send"]),
                 judged("second"),
             )))
     assert trial.verdict == FAIL, trial
@@ -359,7 +359,7 @@ async def test_projection_keeps_the_large_graph_search_result_seen_by_the_model(
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
             (say("ask"),),
-            (check("ask", "tools", all=["graph_search", "reply_send"]), judged("ask"))))
+            (check("ask", "tools", all=["graph_search", "message_send"]), judged("ask"))))
     assert trial.verdict == PASS, trial.error or trial.checks
     assert trial.judgments[0].verdict == "met"
     received = [msg["content"] for body in model.requests for msg in body["messages"]
@@ -386,7 +386,7 @@ async def test_an_unavailable_world_response_is_unknown_end_to_end(
                 (say("ask"),),
                 (
                     check("ask", "outcome", **{"is": "delivered"}),
-                    check("ask", "tools", all=["weather_read", "reply_send"]),
+                    check("ask", "tools", all=["weather_read", "message_send"]),
                 ),
                 world=world,
             )
@@ -502,7 +502,7 @@ async def test_member_list_reads_the_restored_signal_roster(
     model = GeneratedModel(first_tool=("member_list", {}))
     with evidence_run(tmp_path):
         trial = await runner(clean_pg_url, pg_template, model, tmp_path).run(case(
-            (say("ask"),), (check("ask", "tools", all=["member_list", "reply_send"]),)))
+            (say("ask"),), (check("ask", "tools", all=["member_list", "message_send"]),)))
     assert trial.verdict == PASS, trial
     results = [json.loads(msg["content"]) for body in model.requests for msg in body["messages"]
                if msg["role"] == "tool"]
@@ -527,7 +527,7 @@ async def test_each_declared_world_serves_its_case_and_is_required(
     monkeypatch.setenv("GIPHY_API_KEY", "generated-token")
     if case_id == "generated-giphy":
         row = declared_case(case_id)
-        row["expect"].append({"at": "ask", "check": "tools", "all": [tool, "reply_send"]})
+        row["expect"].append({"at": "ask", "check": "tools", "all": [tool, "message_send"]})
         row["world"].update(
             bindings={"tool_origins.giphy_url": "gif_api"},
             endpoints={"gif_api": [{

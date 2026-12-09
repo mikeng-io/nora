@@ -28,21 +28,18 @@ AMBIENT = frozenset(
         "member_search",
         "media_fetch",
         "media_search",
-        "media_send",
+        "message_send",
         "graph_read",
         "graph_search",
         "clock_read",
         "activity_read",
         "parking_read",
         "place_read",
-        "reaction_send",
         "room_list",
         "route_search",
         "routine_read",
         "place_list",
         "gif_search",
-        "reply_send",
-        "room_send",
         "transit_read",
         "version_list",
         "version_read",
@@ -136,5 +133,5 @@ def test_dreamers_read_only_grant_keeps_its_legacy_sources():
         metrics=Metrics(),
     )
     expected = {"transcript_read"}
-    built = source.build(key="g1", adaptor="fixture", names=frozenset(expected | {"reply_send"}))
+    built = source.build(key="g1", adaptor="fixture", names=frozenset(expected | {"message_send"}))
     assert {t.tool_name for t in built} == expected

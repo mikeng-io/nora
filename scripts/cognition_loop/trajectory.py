@@ -123,7 +123,7 @@ def _delivery_invocations(events: list[dict[str, Any]]) -> set[str]:
                 (tool.get("toolSpec") or {}).get("name")
                 if isinstance(tool.get("toolSpec"), dict) else None)
             if isinstance(name, str)}
-        if "reply_send" in names and event.get("invocation_id"):
+        if {"reply_send", "message_send"} & names and event.get("invocation_id"):
             owners.add(event["invocation_id"])
     return owners
 

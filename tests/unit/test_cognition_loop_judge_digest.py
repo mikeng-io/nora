@@ -107,7 +107,7 @@ def test_a_fat_turn_trajectory_still_yields_a_bounded_digest():
         "declared_input": {"text": "generated", "event_id": "e-1",
                            "at_ms": 1_800_000_000_000},
         "model_calls": [{"model": "generated", "stream": True,
-                         "tools": [{"function": {"name": "reply_send"}}],
+                         "tools": [{"function": {"name": "message_send"}}],
                          "messages": messages}
                         for _ in range(9)],
         "blocks": {},
@@ -123,7 +123,7 @@ def test_a_fat_turn_trajectory_still_yields_a_bounded_digest():
     assert size < JUDGE_INPUT_MAX_BYTES
     calls = payload["model_calls"]
     assert [c["index"] for c in calls] == list(range(9))
-    assert calls[0]["tools"] == ["reply_send"]
+    assert calls[0]["tools"] == ["message_send"]
     assert calls[0]["messages_omitted"] == len(messages) - 3
     # The newest messages are excerpted, never the verbatim stack.
     assert all(len(m["content"]) <= 2000
@@ -222,7 +222,7 @@ def test_downstream_work_in_the_turns_trace_keeps_its_own_terminal_response():
     fold = [{**e, "invocation_id": "fold", "attempt_id": "fold:0:1"}
             for e in _responses(text="the room fold's position")]
     # The requests sit inside their invocation windows, as emitted.
-    events = [*primary[:2], _request("primary", ["reply_send", "clock_read"]),
+    events = [*primary[:2], _request("primary", ["message_send", "clock_read"]),
               *primary[2:], *fold[:2], _request("fold", []), *fold[2:]]
     # The fold finishes after the turn; neither order nor "the last root"
     # may borrow it.

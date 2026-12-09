@@ -10,8 +10,7 @@ NATIVE_TOOL_BUDGETS: Mapping[str, int] = {name: spec.budget for name, spec in NA
 HOT_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
-        "reply_send",
-        "reaction_send",
+        "message_send",
         "web_fetch",
         "clock_read",
         "graph_search",

@@ -137,3 +137,9 @@ def test_wake_pass_verbs_use_domain_then_verb():
 
     assert set(WAKE_VERB_NAMES) == {"graph_propose", "graph_commit"}
     assert all(_CHARSET.fullmatch(name) and _shape().fullmatch(name) for name in WAKE_VERB_NAMES)
+
+
+def test_arm_b_has_only_the_unified_send_tool():
+    assert "message_send" in NATIVE_TOOLS
+    retired = {"reply_send", "room_send", "media_send", "reaction_send"}
+    assert retired.isdisjoint(NATIVE_TOOLS)

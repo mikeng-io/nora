@@ -142,7 +142,6 @@ _ORDER = [
     "image_create",
     "video_create",
     "media_search",
-    "media_send",
     "document_publish",
     "document_read",
     "document_list",
@@ -176,9 +175,7 @@ _ORDER = [
     "computer_cancel",
     "version_list",
     "version_read",
-    "reply_send",
-    "reaction_send",
-    "room_send",
+    "message_send",
     "gif_search",
     "subagent_create",
     "subagent_list",
@@ -245,8 +242,7 @@ def build_tool_specs(
     ai_peer: str = "nora",
     display_name: str = "",
     fire_turn: bool = False,
-    # THIS turn is a relay: another room's words arrived through `Relay`, so `room_send` is
-    # refused here as well as left off the surface (8765_44837).
+    # A relayed turn may answer here but cannot send onward to another room.
     relay_turn: bool = False,
     dream_adaptor: str = "",
     # The caller's tool ceiling (`surface(grant=...)`), kept here

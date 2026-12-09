@@ -22,7 +22,7 @@ def test_the_tool_source_never_builds_a_tool_outside_the_ceiling():
         registry=ToolRegistry(), store=None, persons=None,
         metrics=Metrics(),
     )
-    asked = frozenset({"reply_send", "computer_run", "remind", "clock_read"})
+    asked = frozenset({"message_send", "computer_run", "remind", "clock_read"})
 
     ungranted = _names(source.build(key="friends", names=asked))
     assert ungranted == {"clock_read"}

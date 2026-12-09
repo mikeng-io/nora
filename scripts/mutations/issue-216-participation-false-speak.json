@@ -23,8 +23,8 @@
   {
     "name": "#216 the counters sit BELOW both early returns \u2014 a cancelled or raised call went looking nowhere",
     "file": "nora/agent/guards.py",
-    "old": "            self.release(name, ref=str(tool_use.get(\"toolUseId\") or \"\"))",
-    "new": "            self.release(name, ref=str(tool_use.get(\"toolUseId\") or \"\"))\n            if self._lookups is not None and name in self._lookups:\n                self._lookups_made += 1",
+    "old": "            self.release(key, ref=str(tool_use.get(\"toolUseId\") or \"\"))",
+    "new": "            self.release(key, ref=str(tool_use.get(\"toolUseId\") or \"\"))\n            if self._lookups is not None and name in self._lookups:\n                self._lookups_made += 1",
     "target": "tests/unit/test_participation_false_speak.py::test_a_lookup_that_was_cancelled_or_raised_never_looked_anywhere"
   },
   {

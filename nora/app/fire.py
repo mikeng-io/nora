@@ -27,6 +27,7 @@ from nora.agent.lineage import (
 from nora.agent.outbound import OutboundComposer
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.toolkit.results import send_message_text
 from nora.app.fire_engagement import AmbientEngagement
 from nora.doctrine.loader import DoctrineStore
 from nora.domain import audience as audience_names
@@ -1277,11 +1278,7 @@ class FirePath:
         """
         started = time.perf_counter()
         stop_reason: str | None = None
-        # DEC-93: the prose the model wrote instead of calling `reply_send`.
-        # A fire turn has nobody watching a 👀, but it has the same tool-choice
-        # exposure — the route accepts `required` and ignores it — and a
-        # reminder that fires into silence is the one failure the heartbeat
-        # exists to prevent.
+        # Optional prose is kept for the calling room's recovery path.
         final_text = ""
         failure: str | None = None
         # The participation occasion runs on its OWN runner — the composition
@@ -1392,11 +1389,11 @@ class FirePath:
             and not guard.cancelled_model_call
             and not deliverer.delivered
             and final_text.strip()
-            and await deliverer.deliver(final_text, source="recovered")
+            and await send_message_text(deliverer, final_text, source="recovered")
         ):
             self._metrics.inc("nora_recovered_replies_total", platform=platform)
             log.warning(
-                "fire turn recovered a reply written WITHOUT reply_send "
+                "fire turn recovered a reply written WITHOUT message_send "
                 "(tag=%s, %d chars)", ctx.tag_id, len(final_text),
             )
 

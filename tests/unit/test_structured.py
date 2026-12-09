@@ -34,7 +34,7 @@ class _ToolOnlyAgent(_FakeAgent):
                 "role": "assistant",
                 "content": [
                     {
-                        "text": "The selected tool reply_send's tool use "
+                        "text": "The selected tool message_send's tool use "
                         "was incomplete due to maximum token limits "
                         "being reached."
                     }

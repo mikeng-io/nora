@@ -425,7 +425,7 @@ async def build_handler(
         # bypass_guard=True: ReplyGuard's own R-4 pre-tool veto would otherwise catch a
         # whitespace-only text before Deliverer ever sees it. This exercises Deliverer's
         # own (defense-in-depth) empty-text refusal directly.
-        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("reply_send", {"text": "   "})],
+        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("message_send", {"text": "   "})],
             final_text="   ", bypass_guard=True)], on_call=calls.append)
     elif fault == "no_send_call":
         # `final_text=""` — a turn that produces NOTHING, which is what "no
@@ -438,7 +438,7 @@ async def build_handler(
         # matching, so we do too, to be sure the span really lands inside its haystack.
         raw_body = (DOCTRINE_DIR / "core" / "constraints.md").read_text().split("---", 2)[-1]
         leak_span = re.sub(r"\s+", " ", raw_body).strip()[:60]
-        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("reply_send", {"text": leak_span})],
+        runner = FakeAgentRunner([ScriptedTurn(tool_calls=[("message_send", {"text": leak_span})],
             final_text=leak_span)], on_call=calls.append)
     elif fault == "send_fails":
         adapter._succeed = False   # SinkSender's existing succeed flag, flipped post-construction

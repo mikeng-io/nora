@@ -93,17 +93,17 @@ def _stop_reason_of(result: Any) -> str | None:
 
 
 _REPLY_REPAIR_INSTRUCTION = (
-    "You wrote your answer as prose instead of sending it. Call reply_send now "
-    "with that same answer, preserving its wording and meaning. Do not do more work."
+    "You wrote your answer as prose instead of sending it. Call message_send now "
+    "with only text, preserving the wording and meaning. Leave room out."
 )
 
 #: The one `tool_choice` a repair may run under — nothing else counts, not
 #: even a pin already installed for a different tool.
-_REPLY_SEND_CHOICE = {"type": "function", "function": {"name": "reply_send"}}
+_REPLY_SEND_CHOICE = {"type": "function", "function": {"name": "message_send"}}
 
 
 async def repair_unsent_reply(
-    agent: Any, *, limits: dict[str, Any], timeout_seconds: float,
+    agent: Any, *, guard: ReplyGuard, limits: dict[str, Any], timeout_seconds: float,
 ) -> Any | None:
     """Send an already-written answer through reply_send, within the remaining budget.
 
@@ -120,8 +120,9 @@ async def repair_unsent_reply(
         previous = dict(model.get_config().get("params") or {})
     except Exception:  # noqa: BLE001 — a config the model will not take is not worth losing the prose over
         return None
+    guard.recovering_reply = True
     try:
-        tool_choice.force(model, "reply_send")
+        tool_choice.force(model, "message_send")
         # A pin may already be installed for a DIFFERENT tool (`force`'s own
         # return only says whether it changed anything): run under exactly the
         # named `reply_send` choice or not at all.
@@ -139,6 +140,7 @@ async def repair_unsent_reply(
         log.warning("reply repair: repair call failed (%s)", type(exc).__name__)
         return None
     finally:
+        guard.recovering_reply = False
         try:
             model.update_config(params=previous)
         except Exception:  # noqa: BLE001 — the agent is discarded with this turn anyway
@@ -373,4 +375,4 @@ class LiveAgentRunner:
         if remaining is None or budget <= 0:
             return None
         return await repair_unsent_reply(
-            agent, limits=remaining, timeout_seconds=budget)
+            agent, guard=guard, limits=remaining, timeout_seconds=budget)

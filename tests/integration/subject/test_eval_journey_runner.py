@@ -168,7 +168,7 @@ class _FullToolModel(GeneratedModel):
         if last == "clock_read":
             return await self._tool_call(request, body, "math_run", {"expression": "2 + 2"})
         if last == "math_run":
-            return await self._tool_call(request, body, "reply_send", {"text": self.reply})
+            return await self._tool_call(request, body, "message_send", {"text": self.reply})
         return await self._text(request, body)
 
 _REMINDER = "Please remind me in two days to check the generated exhibit."
@@ -217,22 +217,22 @@ class _CognitionModel(GeneratedModel):
             answer = json.dumps({"operations": self._debrief(prompt)})
             response = completion(body["model"], answer, stream=True)["response"]
             return await self._stream(request, response)
-        if "<due_intention" in prompt and "reply_send" in tools:
+        if "<due_intention" in prompt and "message_send" in tools:
             assert self.reminder in prompt and _DUE.isoformat() in prompt
             if _last_tool(body) is not None:
                 return await self._text(request, body)
             return await self._proactive(request, body)
-        if _QUESTION in prompt and "reply_send" in tools:
+        if _QUESTION in prompt and "message_send" in tools:
             if _last_tool(body) is None:
                 return await self._tool_call(
                     request, body, "graph_read", {"id": self.original_claim})
             result = body["messages"][-1]["content"]
             assert self.current_claim in result and _CORRECTION in result
-            return await self._tool_call(request, body, "reply_send", {"text": "Cedar Hall."})
+            return await self._tool_call(request, body, "message_send", {"text": "Cedar Hall."})
         return await self._text(request, body)
 
     async def _proactive(self, request, body):
-        return await self._tool_call(request, body, "reply_send", {"text": _DELIVERY})
+        return await self._tool_call(request, body, "message_send", {"text": _DELIVERY})
 
     async def _reflect(self, request, body, prompt, tools):
         results = [row for row in objects(body["messages"]) if row.get("status") == "admitted"]
@@ -441,7 +441,7 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
 
     class WithPreview(_CognitionModel):
         async def _proactive(self, request, body):
-            return await self._tool_call(request, body, "reply_send", {
+            return await self._tool_call(request, body, "message_send", {
                 "text": f"{_DELIVERY} https://preview.example.test/due?key=generated",
             })
 

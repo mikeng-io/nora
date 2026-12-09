@@ -2,6 +2,15 @@ from __future__ import annotations
 
 from nora.agent.catalog.model import NativeTool
 
+# The text cap remains configurable through the catalog. The other delivery
+# modes keep their own allowances, so relaying cannot spend the reply budget.
+MESSAGE_MODE_BUDGETS = {
+    "message_send.room": 2,
+    "message_send.media": 2,
+    "message_send.reaction": 1,
+}
+
+
 TOOLS = {
     "transcript_search": NativeTool(
         4,
@@ -74,30 +83,14 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "reaction_send": NativeTool(
-        1,
-        terminal=True,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
-        output_contract="three_state",
-        level=3,
-    ),
-    "reply_send": NativeTool(
+    "message_send": NativeTool(
         3,
         terminal=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
-        level=3,
-    ),
-    "room_send": NativeTool(
-        2,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
         output_contract="three_state",
-        level=3,
+        level=2,
     ),
     "gif_search": NativeTool(
         1,

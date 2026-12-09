@@ -74,7 +74,7 @@ def _turn_work(**overrides: Any) -> dict[str, Any]:
     """The `turn` work row production settles with its disposition."""
     return {"id": 43, "kind": "turn", "state": "done",
             "result": {"tag_id": "generated-tag",
-                       "disposition": "reply_send"},
+                       "disposition": "message_send"},
             **overrides}
 
 
@@ -141,7 +141,7 @@ def _trajectory() -> dict[str, Any]:
         "model_calls": [{"model": "generated-subject", "messages": [
             {"role": "system", "content": "generated subject instructions"},
             {"role": "user", "content": "generated follow-up"}]}],
-        "tool_calls": [{"tool": "reply_send",
+        "tool_calls": [{"tool": "message_send",
                         "arguments": {"text": "the venue is Cedar Hall"},
                         "status": "ok", "result": {"status": "ok"}}],
         "effects": _effects(),

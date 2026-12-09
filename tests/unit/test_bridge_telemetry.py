@@ -302,13 +302,13 @@ class TestMetricsHelpers:
         m = Metrics()
         bt.attempt_metrics(m, platform=PLATFORM, kind="turn",
                            outcome="retryable_failure", duration_ms=250)
-        bt.action_metrics(m, platform=PLATFORM, op="reply_send",
+        bt.action_metrics(m, platform=PLATFORM, op="message_send",
                           outcome="confirmed")
         assert m.get("nora_bridge_work_attempts_total",
                      platform=PLATFORM, kind="turn",
                      outcome="retryable_failure") == 1
         assert m.get("nora_bridge_actions_total",
-                     platform=PLATFORM, op="reply_send",
+                     platform=PLATFORM, op="message_send",
                      outcome="confirmed") == 1
         stage = m.observations("nora_bridge_stage_seconds",
                                platform=PLATFORM, stage="turn",
@@ -321,7 +321,7 @@ class TestMetricsHelpers:
             bt.attempt_metrics(m, platform=PLATFORM, kind="turn",
                                outcome="sorta_ok")
         with pytest.raises(ValueError, match="unknown action outcome"):
-            bt.action_metrics(m, platform=PLATFORM, op="reply_send",
+            bt.action_metrics(m, platform=PLATFORM, op="message_send",
                               outcome="sent")
 
     def test_queue_wait_histogram(self):

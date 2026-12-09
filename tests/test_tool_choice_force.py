@@ -78,8 +78,8 @@ def test_force_and_require_never_raise_on_a_configless_model():
 
 def _guard(forced):
     return ReplyGuard(
-        conversation_id="c1", budgets={"place_read": 4, "reply_send": 3},
-        terminal={"reply_send"}, metrics=Metrics(), forced_first_tool=forced,
+        conversation_id="c1", budgets={"place_read": 4, "message_send": 3},
+        terminal={"message_send"}, metrics=Metrics(), forced_first_tool=forced,
     )
 
 

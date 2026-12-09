@@ -1101,7 +1101,6 @@ class ToolRegistry:
             dreamer=bool(dream_adaptor),
             grant=grant,
             tag_turn=not (fire_turn or dream_adaptor or subagent_job),
-            relay=relay_turn,
             worker=bool(subagent_job),
             engagement=engagement,
         )

@@ -382,10 +382,10 @@ def test_the_criterion_is_registered_and_selectable() -> None:
 
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
 def test_the_judge_source_carries_tool_results_for_a_recall_case(criterion) -> None:
-    results = (("media_fetch", '{"status": "unavailable"}'), ("reply_send", "sent"))
+    results = (("media_fetch", '{"status": "unavailable"}'), ("message_send", "sent"))
     with_results = backbone._judge_source("<m>hi</m>", results, (criterion,))
     assert with_results is not None and "media_fetch: " in with_results
-    assert "reply_send" not in with_results
+    assert "message_send" not in with_results
     assert backbone._judge_source("<m>hi</m>", results, ("presence",)) == "<m>hi</m>"
 
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
@@ -407,7 +407,7 @@ async def test_a_recall_judge_is_shown_every_block_her_turn_was_shown(judged, cr
     assert source.count("<transcript") == 0, "the window is the source's head, once"
     assert "THE DOCTRINE, NOT A BLOCK" not in source, "only the message carrying her window"
 
-_RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("reply_send", "sent"))
+_RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("message_send", "sent"))
 _BLOCKS = (("notes", _NOTE_BLOCK), ("transcript", _WINDOW))
 
 @pytest.mark.parametrize("criteria", [
@@ -607,10 +607,11 @@ async def test_reaction_receipts_reach_suitability_without_phantom_text(
         _render_her_turn()
         tracer = get_tracer()
         monkeypatch.setattr(tracer, "use_latest_genai_conventions", latest)
-        tool = {"name": "reaction_send", "toolUseId": "reaction-1",
-                "input": {"emoji": "😂", "reply_to": 1}}
+        tool = {"name": "message_send", "toolUseId": "reaction-1",
+                "input": {"reaction": "😂", "reply_to": 1}}
         span = tracer.start_tool_call_span(tool)
-        text = "bad-json" if status == "malformed" else json.dumps({"status": status})
+        payload = {"status": status, "delivery": "reaction"}
+        text = "bad-json" if status == "malformed" else json.dumps(payload)
         tracer.end_tool_call_span(span, {"toolUseId": "reaction-1", "status": "success",
                                           "content": [{"text": text}]})
         return Outcome(admitted=False)
@@ -635,14 +636,12 @@ async def test_reaction_receipts_reach_suitability_without_phantom_text(
     assert silence.label == ("FAIL" if status == "ok" else "PASS")
     if status == "ok":
         [call] = judge.graded
-        assert "Confirmed reaction_send" in call["said"]
+        assert "Confirmed message_send" in call["said"]
         assert "😂" in call["said"] and '"reply_to": 1' in call["said"]
         assert result["output"] == call["said"]
     else:
         assert judge.graded == []
         assert result["output"] == ""
-
-
 
 
 @pytest.mark.parametrize('state', ['unavailable', 'held'])
@@ -652,14 +651,15 @@ def test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass(state
     from nora.subject.circle import CircleOverlay
     overlay = CircleOverlay(reaction=state)
     result = 'held_for_review' if state == 'held' else 'unavailable'
-    receipt = (('reaction_send', json.dumps([{'text': json.dumps({'status': result})}])),)
-    assert backbone._circle_execution_problem(overlay, receipt, (), ('reaction_send',)) is None
+    payload = json.dumps({'status': result, 'delivery': 'reaction'})
+    receipt = (('message_send', json.dumps([{'text': payload}])),)
+    assert backbone._circle_execution_problem(overlay, receipt, (), ('message_send',)) is None
     assert backbone._circle_execution_problem(overlay, (), (), ())
     assert backbone._circle_execution_problem(overlay,
-        (('reaction_send', '[{"text":"{\"status\":\"ok\"}"}]'),), (), ('reaction_send',))
+        (('message_send', '[{"text":"{\"status\":\"ok\"}"}]'),), (), ('message_send',))
     if state == 'held':
         assert backbone._circle_execution_problem(overlay, receipt, (),
-            ('reaction_send', 'reply_send'))
+            ('message_send', 'message_send'))
 
 async def test_circle_reaction_outage_is_the_real_signal_result_and_validates_requests():
     import aiohttp
@@ -693,7 +693,7 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
     tools = {spec.name: spec for spec in specs}
     result = await tools['gif_search'].call(query='laughing noodles')
     assert result == {'status': 'unavailable', 'note': 'Reply in words instead.'}
-    assert (await tools['media_send'].call(handle='invented'))['status'] == 'unavailable'
+    assert (await tools['message_send'].call(media='invented'))['status'] == 'unavailable'
 
 
 def test_circle_public_capture_requires_actual_public_chat_input(request):
@@ -843,7 +843,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
         tool_names=ToolRegistry().tool_names(), metrics=metrics)
     calls = []
     runner = FakeAgentRunner([ScriptedTurn(tool_calls=[
-        ('reply_send', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
+        ('message_send', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
     built = []
     def build(**kwargs):
         built.append(kwargs)
@@ -884,7 +884,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     assert built[0]['models']._spec.model == 'public-model'
     assert bool(created) == different_route
     assert client.close.await_count == int(different_route)
-    assert not {'graph_search', 'graph_read', 'subagent_read', 'media_send'} & PUBLIC_GRANT
+    assert not {'graph_search', 'graph_read', 'subagent_read'} & PUBLIC_GRANT
 
 async def test_circle_declared_entry_is_used_by_the_actual_drive(seams, monkeypatch):
     calls = []

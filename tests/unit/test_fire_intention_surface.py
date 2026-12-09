@@ -56,7 +56,7 @@ async def test_fire_grants_graph_commit_at_its_occasion(kind, doctrine_store):
     assert await path.speak(events[kind]) == "sent"
     (call,) = calls
     tools = {tool.tool_name for tool in call["tools"]}
-    assert "reply_send" in tools
+    assert "message_send" in tools
     assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
     assert not {"note_create", "note_revise"} & tools
 
@@ -67,10 +67,10 @@ def test_fire_intention_opt_in_respects_the_grant_ceiling():
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=persons, deliverer=_deliverer(), metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons),
-        fire_turn=True, commit_intentions=True, grant=frozenset({"reply_send"}),
+        fire_turn=True, commit_intentions=True, grant=frozenset({"message_send"}),
     )
 
-    assert "reply_send" in surface.admitted
+    assert "message_send" in surface.admitted
     assert "graph_commit" not in surface.admitted
 
 
@@ -96,5 +96,5 @@ def test_fire_intention_opt_in_requires_admission(registry_type):
         room=Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons),
         fire_turn=True, commit_intentions=True,
     )
-    assert "reply_send" in surface.admitted
+    assert "message_send" in surface.admitted
     assert "graph_commit" not in surface.admitted

@@ -94,9 +94,9 @@ async def test_an_unknown_rubric_is_refused():
 
 async def test_nora_tool_errors_are_evidence_and_a_model_call_error_is_an_error():
     judge = RecordingJudge()
-    vetoed = _projection("a", DELIVERED, did=[_tool("reply_send", status="error")])
+    vetoed = _projection("a", DELIVERED, did=[_tool("message_send", status="error")])
     measured = {"a": Measured(vetoed, NOW)}
-    expect = [_row("a", "tools", all=["reply_send"]), _row("a", judge="generated-rubric")]
+    expect = [_row("a", "tools", all=["message_send"]), _row("a", judge="generated-rubric")]
     checked, judged = await dispatch(expect, measured, judge, RUBRICS, url_world=UrlWorld(None))
     assert [result.verdict for result in checked] == [PASS] and len(judged) == 1
     assert roll_up(whole_trial(list(measured.values())), checked, judged) == PASS

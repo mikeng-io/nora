@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import cast
 
 from nora.agent.egress import scan_outside
 from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
-from nora.agent.toolkit.results import HELD, _record, _send_status
+from nora.agent.toolkit.results import HELD, _record, _send_status, send_message_text
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
 from nora.conversation.adapters.tools.shared import platform_message_id_of
 from nora.domain.ports import (
@@ -26,7 +27,7 @@ def _make__resolve_quote(deps):
             return None
         if not (1 <= reply_to <= len(bound_window)):
             log.warning(
-                "reply_send(reply_to=%r) is outside the %d rendered lines — sending unthreaded",
+                "message_send(reply_to=%r) is outside the %d rendered lines — sending unthreaded",
                 reply_to,
                 len(bound_window),
             )
@@ -82,32 +83,14 @@ def _make__gif_record(deps):
     return _gif_record
 
 
-def _make_reaction_send(deps):
+def _make_react_to_message(deps):
     deliverer = deps.deliverer
-    metrics = deps.metrics
     _resolve_quote = _make__resolve_quote(deps)
     bound_window = deps.bound_window
 
-    async def reaction_send(
-        emoji: str,
-        reply_to: int,
-        more: bool | None = False,
-    ) -> dict:
-        """React to a message with an emoji. Call this when a reaction is your
-        reply, without sending a text message.
-
-        A successful reaction ends your turn unless `more` is true.
-        Returns `status`: `ok`, `held_for_review` or `unavailable`, with a `note` on how
-        to report it.
-
-        Args:
-            emoji: The emoji you choose for this conversation.
-            reply_to: The message's `n` in `transcript`.
-            more: True if another message or action follows this reaction.
-        """
+    async def react_to_message(emoji: str, reply_to: int) -> dict:
         quote = _resolve_quote(reply_to)
         if quote is None:
-            _record(metrics, "reaction_send", "unavailable", reason="target")
             return {
                 "status": "unavailable",
                 "note": "That message is not in the visible transcript. Nothing was reacted to.",
@@ -115,7 +98,6 @@ def _make_reaction_send(deps):
         held_before = deliverer.held_count
         sent = await deliverer.react(emoji=emoji, row=bound_window[reply_to - 1], quote=quote)
         status = _send_status(deliverer, sent=sent, held_before=held_before)
-        _record(metrics, "reaction_send", "ok" if sent else "unavailable")
         if sent:
             return {
                 "status": "ok",
@@ -132,64 +114,16 @@ def _make_reaction_send(deps):
             "note": "The reaction could not be confirmed. Do not retry it or claim it arrived.",
         }
 
-    return reaction_send
+    return react_to_message
 
 
-def _make_reply_send(deps):
+def _make_send_text(deps):
     deliverer = deps.deliverer
-    metrics = deps.metrics
     _gif_record = _make__gif_record(deps)
     _react = _make__react(deps)
     _resolve_quote = _make__resolve_quote(deps)
 
-    async def reply_send(
-        text: str,
-        reply_to: int | None = None,
-        more: bool | None = False,
-        heads_up: bool | None = False,
-    ) -> str:
-        """Send your reply in words. Call this when your reply is text; a
-        reaction GIF goes through `media_send`.
-
-        This, `media_send` and `reaction_send` are how a reply reaches the room.
-        You MUST call the one that fits your reply. Do not return the reply as your
-        final message instead: that path is an emergency fallback, never a
-        choice. If you call neither, nothing is sent. It always goes to the
-        conversation you were tagged in; you do not choose where. A send ends
-        your turn unless you pass `more=true` or `heads_up=true`. Do the notes, lookups and
-        publishing you owe BEFORE your answer when you can; anything you still
-        do after it needs `more=true`.
-
-        Returns one of these statuses.
-          - `sent`: it reached the room.
-          - `held_for_review`: your part is done. The message was complete and
-            correct, and something outside this turn held it (a review mode, or
-            a cooldown on how often this room hears from you). It is recorded.
-            The hold is not about the text, so a shorter rewrite will not get
-            through. Do not call this tool again.
-          - `refused`: a guard stopped it and it will not go. The same text will
-            be refused again.
-          - `unavailable`: this pass cannot deliver a reply.
-
-        Args:
-            text: One message, in your own voice. An @ right before the name the
-                room uses for somebody in this conversation tags them, as in
-                "@Jordan somebody here wants to know how tall you are"; a name
-                that is not here reaches nobody.
-            reply_to: Optional. The `n` of the `m` element you are answering, as
-                it appears in `transcript`. Use it when the room has more
-                than one thread open and it would otherwise be unclear which one
-                you picked up. Leave it out when only one thing is happening,
-                since a reply threaded onto the obvious message is clutter. Never
-                guess a number that is not on a message you can see.
-            more: True if you will do anything after this message: another
-                message, or any tool such as a note or a publish. Leave it
-                false otherwise; the turn then ends.
-            heads_up: True when this message only says what you are about
-                to do before longer work, such as a search, the computer or
-                an image, and your answer follows in a later reply_send. It
-                keeps the turn open like `more`.
-        """
+    async def send_text(text: str, reply_to: int | None) -> str:
         clean = _strip_media_markers(text)
         short = len(clean) <= ALONE_MAX_CHARS
         reaction, gif = await _react(clean) if short else (None, None)
@@ -210,17 +144,9 @@ def _make_reply_send(deps):
                 # The GIF made it fail (a platform that refused the attachment,
                 # a send error): her words still go, as written. A hold is not
                 # a failure and is not retried.
-                sent = await deliverer.deliver(
-                    clean,
-                    source="tool",
-                    quote=_resolve_quote(reply_to),
-                )
+                sent = await send_message_text(deliverer, clean, quote=_resolve_quote(reply_to))
         else:
-            sent = await deliverer.deliver(
-                clean,
-                source="tool",
-                quote=_resolve_quote(reply_to),
-            )
+            sent = await send_message_text(deliverer, clean, quote=_resolve_quote(reply_to))
         status = _send_status(deliverer, sent=sent, held_before=held_before)
         if sent:
             add_eval_event("nora.reply.delivered", {})
@@ -239,18 +165,9 @@ def _make_reply_send(deps):
                     record_metadata=_gif_record(reaction),
                 )
         status = _send_status(deliverer, sent=sent, held_before=held_before)
-        # A LENGTH, never the reply. `Deliverer` already logs the specific reason
-        # behind every refusal (R-2 latch, R-4 empty, R-6 leak, R-18 egress, audit
-        # failure, send failure); this line exists so that the call itself is visible
-        _record(
-            metrics,
-            "reply_send",
-            "ok" if sent else ("held" if status == HELD else status),
-            chars=len(text or ""),
-        )
         return status
 
-    return reply_send
+    return send_text
 
 
 def _make_gif_search(deps):
@@ -308,43 +225,25 @@ def _make_gif_search(deps):
     return gif_search
 
 
-def _make_room_send(deps):
+def _make_relay_text(deps):
     conversation_id = deps.conversation_id
     relay = deps.relay
     relay_turn = deps.relay_turn
     relay_platform = deps.relay_platform
     relay_requester = deps.relay_requester
 
-    async def room_send(room: str, text: str) -> dict:
-        """Pass a message to another room of this group. Use this when somebody
-        here asks you to tell people in another room.
-
-        Name the room as room_list gives it, or a network with one room here.
-        MUST: ask which room when two fit.
-        The message arrives under the asker's name.
-
-        Returns `status`: ok, ambiguous, refused or unavailable, with a reporting note.
-        ok: delivered, with the destination room.
-        ambiguous: several rooms fit the network.
-        refused: the relay is not allowed.
-        unavailable: the room could not be reached.
-
-        Args:
-            room: A room name from room_list, or a network with exactly one room.
-            text: What to pass on, in their words.
-        """
-        if relay_turn:
+    async def relay_text(room: str, text: str) -> dict:
+        if relay_turn or deps.grant is not None:
             # A relayed turn is never a second relay: its words came from another room, and
             # passing them on would chain one room's words into a third (8765_44837).
             return {
                 "status": "refused",
-                "note": "This came to you from another room, so you can't pass it on "
-                "from here. Say so plainly, with reply_send.",
+                "note": "This turn cannot relay messages. Answer here without a room.",
             }
         if relay is None:
             return {
                 "status": "unavailable",
-                "note": "I can't reach other rooms from here. Say so plainly, with reply_send.",
+                "note": "I can't reach other rooms from here. Say so plainly, with message_send.",
             }
         result = await relay.send(
             room=room,
@@ -355,4 +254,88 @@ def _make_room_send(deps):
         )
         return result
 
-    return room_send
+    return relay_text
+
+
+def _make_message_send(deps):
+    from nora.media import media_delivery_impl
+
+    send_local_text = _make_send_text(deps)
+    send_media = media_delivery_impl(deps)
+    react_to_message = _make_react_to_message(deps)
+    relay_text = _make_relay_text(deps)
+    resolve_quote = _make__resolve_quote(deps)
+
+    async def message_send(
+        text: str | None = None,
+        room: str | None = None,
+        reply_to: int | None = None,
+        media: str | None = None,
+        reaction: str | None = None,
+        caption: str | None = None,
+        more: bool | None = False,
+    ) -> dict:
+        """Send a message when you have an answer or someone asks you to tell another room.
+        Leave room out to answer here and end your turn.
+
+        You MUST call this tool to answer. Choose one of text, media or
+        reaction. Set room only to relay text someone asked you to pass on. Use
+        room_list and ask if several rooms fit. The text arrives under the asker's
+        name. A relay leaves you owing an answer here. Set more=true on a local
+        send if you still owe work.
+
+        Returns `status`: `ok`, `held_for_review`, `refused`, `ambiguous`,
+        `nothing_found` or `unavailable`, with a note on how to report a failure.
+
+        Args:
+            text: Text to send. To tag someone in this conversation,
+                write "@Jordan are you coming?".
+            room: Destination from room_list. Omit to send here.
+            reply_to: Visible transcript message number. Required for a reaction.
+            media: Library handle from media_search or candidate id from gif_search.
+            reaction: Emoji to attach to the message at reply_to.
+            caption: Optional text for the media attachment.
+            more: True if another action follows this answer.
+        """
+        result = await dispatch(text, room, reply_to, media, reaction, caption)
+        _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
+        return result
+
+    async def dispatch(text, room, reply_to, media, reaction, caption) -> dict:
+        parts = (text, media, reaction)
+        if sum(part is not None for part in parts) != 1 or any(
+            part is not None and not part.strip() for part in parts
+        ):
+            return {"status": "refused", "note": "Choose one non-empty text, media or reaction."}
+        if caption is not None and media is None:
+            return {"status": "refused", "note": "A caption requires media."}
+        if room is not None:
+            if not room.strip() or text is None or reply_to is not None:
+                return {"status": "refused", "note": "Relay text to a named room without reply_to."}
+            return await relay_text(room, text)
+        if deps.conversation_type == "public" and text is None:
+            return {"status": "refused", "note": "This turn can send only a text answer."}
+        if reaction is not None:
+            if reply_to is None:
+                return {"status": "refused", "note": "A reaction requires a visible reply_to."}
+            result = await react_to_message(reaction, reply_to)
+            return {**result, "delivery": "reaction"}
+        if media is not None:
+            return await send_media(media, caption or "", resolve_quote(reply_to))
+        status = await send_local_text(cast(str, text), reply_to)
+        return _text_result(status)
+
+    return message_send
+
+
+def _text_result(status: str) -> dict:
+    if status == "sent":
+        return {"status": "ok"}
+    return {
+        "status": status,
+        "note": {
+            HELD: "The message was held. Do not resend it.",
+            "refused": "A guard blocked the message. Do not repeat the same text.",
+            "unavailable": "This pass cannot deliver a reply.",
+        }[status],
+    }

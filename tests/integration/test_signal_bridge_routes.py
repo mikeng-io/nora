@@ -1048,7 +1048,7 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
             doctrine_text="otp", sha256="deadbeef", runtime_context="",
             loaded_at=0.0),
         canary="CANARY", tag_id=f"otp-{cid}", nora_sender_id=OWN,
-        conversation_id=ROOM, budgets={"reply_send": 1},
+        conversation_id=ROOM, budgets={"message_send": 1},
         terminal=frozenset(), metrics=Metrics(), audience=ONE_TIME_CODE,
         composer=None)
     ok = await handle.deliverer.deliver(
@@ -1098,7 +1098,7 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
             doctrine_text="live", sha256="deadbeef", runtime_context="",
             loaded_at=0.0),
         canary="CANARY", tag_id="live-tag-1", nora_sender_id=OWN,
-        conversation_id=ROOM, budgets={"reply_send": 1},
+        conversation_id=ROOM, budgets={"message_send": 1},
         terminal=frozenset(), metrics=Metrics(), audience="tag",
         composer=None)
     assert await handle.deliverer.deliver("spoken reply") is True
@@ -1162,7 +1162,7 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
             doctrine_text="u", sha256="deadbeef", runtime_context="",
             loaded_at=0.0),
         canary="CANARY", tag_id="live-tag-unc", nora_sender_id=OWN,
-        conversation_id=ROOM, budgets={"reply_send": 1},
+        conversation_id=ROOM, budgets={"message_send": 1},
         terminal=frozenset(), metrics=Metrics(), audience="tag",
         composer=None)
     daemon.drop_next_rpc = 1  # send lands, answer lost

@@ -333,9 +333,9 @@ class _HangsAfterSending(FakeAgentRunner):
 def _send_turns(*texts: str, tokens: int = 0) -> list[ScriptedTurn]:
     """One model cycle per message — the shape a real multi-message turn has."""
     return [
-        ScriptedTurn(tool_calls=[("reply_send", {"text": t})], final_text=t,
-                     total_tokens=tokens)
-        for t in texts
+        ScriptedTurn(tool_calls=[("message_send", {"text": t, "more": i < len(texts) - 1})],
+                     final_text=t, total_tokens=tokens)
+        for i, t in enumerate(texts)
     ]
 
 
@@ -802,7 +802,7 @@ async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([ScriptedTurn(
-            tool_calls=[("reply_send", {"text": "收到"})], final_text="收到",
+            tool_calls=[("message_send", {"text": "收到"})], final_text="收到",
         )]),
         records=records,
         adapters={"signal": signal_adapter, "discord": discord_adapter},
@@ -1445,7 +1445,7 @@ async def test_a_fire_turn_produces_one_named_root_span(
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([ScriptedTurn(
-            tool_calls=[("reply_send", {"text": "收到"})], final_text="收到",
+            tool_calls=[("message_send", {"text": "收到"})], final_text="收到",
         )]),
         adapters={"discord": adapter},
     )
@@ -2155,7 +2155,7 @@ async def test_a_relayed_turn_is_told_it_is_a_relay_and_a_finished_job_is_not(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
     """8765_44837 on the fire path: a relayed message's turn carries `relay_turn` into the
-    surface, so `room_send` is left off it; a finished job's turn, which is no relay, does not."""
+    tool, so it cannot chain. A finished job is a separate occasion."""
     from nora.app.fire import relay_occasion
 
     seen: list[bool] = []
@@ -2346,7 +2346,7 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
 
     (call,) = calls
     tools = {tool.tool_name for tool in call["tools"]}
-    assert {"graph_read", "graph_search", "reply_send"} <= tools
+    assert {"graph_read", "graph_search", "message_send"} <= tools
     assert not {"note_read", "note_search", "memo_read", "standing_read"} & tools
     assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
     assert "<standing" in call["tag_message"]

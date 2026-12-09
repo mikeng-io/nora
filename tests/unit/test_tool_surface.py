@@ -89,7 +89,7 @@ def test_deferral_keeps_the_hot_set_resident_and_shelves_the_rest():
     assert _names(surface.tools) == surface.resident | {LOADER_TOOL}
     # `reply_send` is structural: a turn that had to fetch its terminal verb
     # before it could reply is a turn that can fail to end.
-    assert "reply_send" in surface.resident
+    assert "message_send" in surface.resident
 
 
 def test_a_signal_catalogue_names_no_tool_a_signal_turn_cannot_load():
@@ -531,11 +531,5 @@ def test_the_voice_occasion_schema_growth_stays_under_its_ceiling():
     assert 0 < extra <= _VOICE_EXTRA_TOKEN_CEILING, extra
 
 
-def test_a_relayed_turn_is_offered_no_room_send():
-    """8765_44837: a relayed turn carries another room's words, so its `room_send` would relay them
-    onward. Offered nothing, the turn cannot chain; the same fire turn that is not a relay keeps
-    the tool, and so does an ordinary tag turn."""
-    assert "room_send" in _surface().admitted
-    assert "room_send" in _surface(fire_turn=True).admitted
-    assert "room_send" not in _surface(fire_turn=True, relay_turn=True).admitted
-    assert not ToolScope(platform="signal", relay=True).admits("room_send")
+def test_a_relayed_turn_can_still_answer_the_destination_room():
+    assert "message_send" in _surface(fire_turn=True, relay_turn=True).admitted

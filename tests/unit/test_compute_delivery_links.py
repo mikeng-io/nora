@@ -70,7 +70,7 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
         doctrine_store=doctrine_store, persons=persons, metrics=Metrics(), adapter=adapter,
         registry=ToolRegistry(documents=service),
         runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[("reply_send", {"text": reply})], final_text=reply),
+            ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ]),
     )
     store = FakeComputeJobStore()

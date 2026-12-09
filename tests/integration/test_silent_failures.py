@@ -8,7 +8,7 @@ FORBIDDEN = ("error", "sorry", "exception", "traceback", "failed", "unavailable"
 
 
 def _script(text="reply"):
-    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("message_send", {"text": text})], final_text=text)]
 
 
 @pytest.mark.parametrize(

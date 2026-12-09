@@ -158,7 +158,7 @@ async def world(tmp_path):
 
 def _replies(*texts: str, bypass: bool = False) -> list[ScriptedTurn]:
     return [ScriptedTurn(
-        tool_calls=[("reply_send", {"text": t}) for t in texts], bypass_guard=bypass,
+        tool_calls=[("message_send", {"text": t}) for t in texts], bypass_guard=bypass,
     )]
 
 
@@ -400,7 +400,7 @@ async def test_a_send_the_deliverer_refused_is_not_followed_up(world):
     a call: that turn is followed up like any other.)"""
     out = await world.occasion(
         mode="live",
-        turns=[ScriptedTurn(tool_calls=[("reply_send", {"text": "  "})],
+        turns=[ScriptedTurn(tool_calls=[("message_send", {"text": "  "})],
                             bypass_guard=True, final_text=REPLY)],
         follow_up=_replies(SENT),
     ).run(_card())
@@ -415,7 +415,7 @@ async def test_a_vetoed_send_then_the_follow_up_holds_one_reply_posted_once(worl
     up; the one send she then makes is the one reply, posted once."""
     out = await world.occasion(
         mode="live",
-        turns=[ScriptedTurn(tool_calls=[("reply_send", {"text": "  "})], final_text=REPLY)],
+        turns=[ScriptedTurn(tool_calls=[("message_send", {"text": "  "})], final_text=REPLY)],
         follow_up=_replies(SENT),
     ).run(_card())
     assert out.state == "published"
@@ -671,7 +671,7 @@ async def test_the_summons_turn_reads_the_public_doctrine_and_the_public_tools(w
         "identity", "public-voice", "public-conduct", "constraints", "public-constraints",
     ]
     assert {t.tool_name for t in seen["tools"]} <= PUBLIC_GRANT
-    assert "reply_send" in {t.tool_name for t in seen["tools"]}
+    assert "message_send" in {t.tool_name for t in seen["tools"]}
     # What she reads is the rendered context, stranger text wrapped.
     assert "is this really a heron?" in seen["tag_message"]
     assert seen["tag_message"].count("<social_post ") == 3
@@ -694,14 +694,14 @@ _ROOM_TOOLS = {
 
 def test_the_public_grant_is_read_only_lookups_plus_reply_send_and_nothing_of_a_room():
     read_only = ToolRegistry().read_only_tools()
-    assert read_only | {"reply_send"} >= PUBLIC_GRANT
+    assert read_only | {"message_send"} >= PUBLIC_GRANT
     assert not PUBLIC_GRANT & _ROOM_TOOLS
     assert not {n for n in PUBLIC_GRANT if n.startswith("instagram_")}
     assert "image_create" not in PUBLIC_GRANT
     # Every name is a real tool: a typo would grant nothing and pass the above.
     assert set(NATIVE_TOOLS) >= PUBLIC_GRANT
     assert {
-        "reply_send", "web_search", "web_fetch", "x_read", "x_search",
+        "message_send", "web_search", "web_fetch", "x_read", "x_search",
         "media_fetch", "clock_read", "math_run",
     } == PUBLIC_GRANT
 

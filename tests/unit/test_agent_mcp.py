@@ -211,9 +211,9 @@ def test_collision_with_a_native_tool_name_is_dropped_and_logged(
     overwrite DEC-42's message-cap budget for it — the tool is dropped, with
     a warning naming both the server and the tool, and the server's OTHER
     tool is unaffected."""
-    assert "reply_send" in NATIVE_TOOL_BUDGETS  # the premise this test needs
+    assert "message_send" in NATIVE_TOOL_BUDGETS  # the premise this test needs
     monkeypatch.setenv("FAKE_TOKEN", "irrelevant-but-present")
-    url = named_mcp_server(("reply_send", "demo_ok"))
+    url = named_mcp_server(("message_send", "demo_ok"))
     mounts = {
         "fake": McpMount(
             name="fake", base_url=url,
@@ -226,7 +226,7 @@ def test_collision_with_a_native_tool_name_is_dropped_and_logged(
     names = {t.tool_name for t in groups["fake"].tools}
     assert names == {"demo_ok"}
     assert any(
-        "reply_send" in record.getMessage() and "fake" in record.getMessage()
+        "message_send" in record.getMessage() and "fake" in record.getMessage()
         for record in caplog.records
     )
 
