@@ -56,7 +56,7 @@ def test_the_census_finds_the_turn_and_instrument_renderers():
         "nora/agent/reaction.py",
         "nora/app/wake_pass.py",
         "nora/domain/summons.py",
-        "nora/engagement/debrief_render.py",
+        "nora/app/review_pass.py",
         "nora/language/doctrine_check.py",
     } <= set(_OCCASIONS), sorted(_OCCASIONS)
 

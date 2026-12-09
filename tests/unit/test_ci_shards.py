@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import ci_ledger, ci_shards, pytest_gate
+from scripts import ci_affected, ci_ledger, ci_shards, pytest_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -106,3 +106,13 @@ def test_a_call_and_teardown_failure_keep_one_node_id(tmp_path, pytestconfig):
     failures = [case for case in cases if case.node == node]
     assert [case.outcome for case in failures] == ["failed", "failed"]
     assert [case.properties.get("nora_node") for case in failures] == [node, node]
+
+def test_automatic_shard_inventory_keeps_artifact_cases_in_the_named_lane(tmp_path):
+    named = "tests/infra/test_graph_query_acceptance.py"
+    ordinary = "tests/infra/test_regular.py"
+    for path in (named, ordinary):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("def test_collects(): pass\n")
+    assert ci_shards.test_files(tmp_path) == [ordinary]
+    assert ci_affected.expand([named, "tests/infra"], tmp_path) == [ordinary]

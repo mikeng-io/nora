@@ -290,7 +290,8 @@ def _nearest_p95(values):
 
 async def test_called_reply_route_cache_collection_diagnostic(scenario, record_property):
     pair = await request_growth_templates(scenario, "small", real_unit_growth=True)
-    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the small growth pair"
+    if not pair:
+        pytest.skip("the small growth pair requires NORA_GRAPH_QUERY_TEMPLATE_URL")
     factory = query_engine_rows.live_route_statement
     modules = (query_engine_rows, query_engine_session, query_engine_edges)
     results = {}
@@ -560,7 +561,8 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
 async def test_vector_seed_growth_on_independent_indexes(scenario, size, record_property):
     templates = await request_growth_templates(scenario, size)
-    assert templates, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    if not templates:
+        pytest.skip("the growth pair requires NORA_GRAPH_QUERY_TEMPLATE_URL")
     paths = {}
 
     async def adjacency(db, scale):

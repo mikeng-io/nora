@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scripts import ci_ledger, testmon_record
+from scripts.pytest_gate import NAMED_TEST_FILES
 
 if TYPE_CHECKING:
     import pytest
@@ -59,7 +60,7 @@ def test_files(repo: Path) -> list[str]:
         path.relative_to(repo).as_posix()
         for pattern in ("test_*.py", "*_test.py")
         for path in (repo / "tests").rglob(pattern)
-    })
+    } - NAMED_TEST_FILES)
 
 
 def publish_plan(repo: Path) -> None:

@@ -34,6 +34,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
+from scripts.pytest_gate import NAMED_TEST_FILES
 from tests.infra.pg_baseline import PgBaseline
 from tests.isolation_hooks import (
     OBTAIN,
@@ -44,11 +45,7 @@ from tests.isolation_hooks import (
 )
 
 pytest_plugins = ["scripts.pytest_gate"]
-collect_ignore = [
-    "infra/test_graph_query_acceptance.py",
-    "infra/test_graph_query_cutover.py",
-    "infra/test_graph_query_wall_time.py",
-]
+collect_ignore = sorted(path.removeprefix("tests/") for path in NAMED_TEST_FILES)
 
 _SPAN_EXPORT_THREADS = pytest.StashKey[set[threading.Thread]]()
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from scripts import affected_tests, ci_ledger, ci_plan, ci_shards, testmon_record
+from scripts.pytest_gate import NAMED_TEST_FILES
 
 PLAN_ARTIFACT = "affected-selection"
 PLAN_FILE = "plan.json"
@@ -69,6 +70,8 @@ def expand(selection: list[str] | str, repo: Path) -> list[str]:
     files: set[str] = set()
     for target in selection:
         path = target.partition("::")[0].rstrip("/")
+        if path in NAMED_TEST_FILES:
+            continue
         if (repo / path).is_dir():
             files.update(file for file in suite if file.startswith(path + "/"))
         elif (repo / path).is_file():

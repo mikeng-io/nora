@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterator
 from datetime import date, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 import pytest
@@ -51,7 +52,7 @@ class FastClass(NamedTuple):
         return cls(fast, recorded)
 
 
-def _fetch_record(reports: ci_ledger.GitHubReports) -> tuple[int, FastClass]:
+def _fetch_record(reports: ci_ledger.GitHubReports) -> tuple[int, str, FastClass]:
     since = date.today() - timedelta(days=31)
     pages = reports._api(
         "actions/workflows/complete.yml/runs?branch=master&status=completed"
@@ -83,7 +84,7 @@ def _fetch_record(reports: ci_ledger.GitHubReports) -> tuple[int, FastClass]:
             if _RECORD not in str(exc):
                 raise
             continue
-        return run_id, FastClass.read(data)
+        return run_id, run["head_sha"], FastClass.read(data)
     raise ValueError(f"no qualifying master complete run published {_RECORD}")
 
 
@@ -115,8 +116,60 @@ def pytest_collection_modifyitems(
         items[:] = [item for item in items if item not in removed]
 
 
+def _python_names(source: str) -> set[str]:
+    """Keep unclear or dynamically rebound test declarations in the denominator."""
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.alias):
+            names.add(node.asname or node.name.split(".")[0])
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names.add(node.value)
+    return names
+
+
+def _deleted_ids(repo: Path, source: str, missing: set[str]) -> set[str]:
+    """Prove deletion from the recorded run's common ancestor with this checkout."""
+    def git(*args: str) -> str:
+        return subprocess.check_output(  # noqa: S603
+            ["git", *args], cwd=repo, text=True,  # noqa: S607
+        )
+
+    base = git("merge-base", source, "HEAD").strip()
+    changed = set(git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--", "tests/")
+                  .split("\0"))
+    old_files = set(git("ls-tree", "-r", "--name-only", "-z", base, "--", "tests/").split("\0"))
+    deleted = set()
+    files: dict[str, list[tuple[str, str]]] = {}
+    for node in missing:
+        path, _, qualified = node.partition("::")
+        if path in changed & old_files and PurePosixPath(path).suffix == ".py":
+            name = qualified.split("[", 1)[0].split("::")[-1]
+            if name.isidentifier():
+                files.setdefault(path, []).append((node, name))
+    for path, nodes in files.items():
+        current = repo / path
+        if not current.exists():
+            deleted.update(node for node, _ in nodes)
+            continue
+        if current.is_symlink() or not current.is_file():
+            continue
+        try:
+            old = {node.name for node in ast.walk(ast.parse(git("show", f"{base}:{path}")))
+                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+            names = _python_names(current.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeError):
+            continue
+        deleted.update(node for node, name in nodes if name in old and name not in names)
+    return deleted
+
+
 def _report(
     directory: Path, run_id: int, record: FastClass, rc: int,
+    *, source: str | None = None, repo: Path | None = None,
 ) -> int:
     collected: set[str] = set()
     slow: set[str] = set()
@@ -137,9 +190,18 @@ def _report(
         )
 
     missing = record.fast - collected
+    try:
+        deleted = _deleted_ids(repo, source, missing) if missing and repo and source else set()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"Fast-class deletion evidence unavailable: {exc}", file=sys.stderr)
+        deleted = set()
+        rc = rc or 1
+    missing -= deleted
+    expected = record.fast - deleted
     report = {
         "source_run_id": run_id,
         "recorded_fast_ids": len(record.fast),
+        "deleted_fast_ids": len(deleted),
         "collected": len(collected),
         "unrecorded_run": sum(_service_free(node) for node in ran - record.recorded),
         "slow_deselected": len(slow),
@@ -163,7 +225,7 @@ def _report(
     if not ran:
         print("Fast-class selection ran no tests", file=sys.stderr)
         return int(pytest.ExitCode.NO_TESTS_COLLECTED)
-    if (len(record.fast) - len(missing)) * 10 < len(record.fast) * 9:
+    if (len(expected) - len(missing)) * 10 < len(expected) * 9:
         print("Fast-class selection collected fewer than 90% of the recorded fast IDs",
               file=sys.stderr)
         return 1
@@ -174,7 +236,7 @@ def main(reports: ci_ledger.GitHubReports | None = None) -> int:
     repo = Path.cwd()
     try:
         reports = reports or ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
-        run_id, record = _fetch_record(reports)
+        run_id, source_sha, record = _fetch_record(reports)
     except (AttributeError, OSError, RuntimeError, KeyError, TypeError, ValueError,
             zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         print(f"Fast-class record unavailable: {exc}", file=sys.stderr)
@@ -194,7 +256,7 @@ def main(reports: ci_ledger.GitHubReports | None = None) -> int:
             env={name: value for name, value in os.environ.items() if name != "GH_TOKEN"},
             check=False,
         ).returncode
-        verdict = _report(directory, run_id, record, rc)
+        verdict = _report(directory, run_id, record, rc, source=source_sha, repo=repo)
         for path in (*directory.glob("phase-*.xml"), directory / _REPORT):
             path.replace(results / path.name)
         return verdict

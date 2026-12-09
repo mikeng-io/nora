@@ -290,9 +290,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/life360/http.py': {'_blocking_request urllib.request.urlopen req': 1},
  'infra/presence_refresh.py': {'HttpLocationRefresher.refresh session.post self._url': 1},
  'infra/routes/http.py': {'post_json session.post url': 1},
- 'infra/search/exa.py': {'ExaSearchProvider._post session.post url': 1},
- 'infra/search/tavily.py': {'TavilySearchProvider._fetch session.post self._extract_url': 1,
-                            'TavilySearchProvider._search session.post self._url': 1},
+ 'infra/search/_http.py': {'post_json session.post url': 1},
  'infra/social/bridge_client.py': {"OpenCliBridgeClient._read session.post f'{self._bridge_url}/read'": 1},
  'infra/social/bridge_server.py': {'_spawn_opencli asyncio.create_subprocess_exec': 1},
  'infra/social/session_probe/alerts.py': {'FanOutSink.send s.send': 1},
@@ -429,6 +427,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
      'IsolatedServices._guard_aiohttp.request.route send': 1,
  },
  # The eval harness runs cancellable migrations on its own temporary databases.
+ 'subject/sandbox_trial.py': {'_trim_history sa.delete ROW_HISTORY': 2},
  'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
  **ORY_OWN_RECORDS,
 }

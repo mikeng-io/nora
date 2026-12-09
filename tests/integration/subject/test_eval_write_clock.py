@@ -2,7 +2,7 @@
 
 import time
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 
@@ -10,7 +10,7 @@ from evals.leak_scan import scan_requests
 from evals.outcome import PASS
 from nora.infra.sql import create_sql_engine
 from nora.subject.eval_evidence import read_events
-from nora.subject.trial_time_gate import cut_parameters, future_predicates
+from nora.subject.trial_time_gate import cut_parameters, future_predicates, future_rows
 from tests.integration.subject.eval_runner_support import (
     GeneratedModel,
     case,
@@ -92,3 +92,16 @@ async def test_trial_writers_use_the_subject_clock(
     assert not future, str(future)
     scan = scan_requests(read_events(evidence.path))
     assert scan.requests and not (scan.leaks or scan.unavailable), scan
+
+
+async def test_clockless_channel_observation_is_covered_by_the_trial_cut(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    bound = datetime.fromtimestamp(1_800_000_000, UTC)
+    try:
+        async with engine.connect() as conn:
+            predicates = await future_predicates(conn)
+            assert not predicates[("public", "resource_channel_observation")].observed_sql()
+            counts, _ = await future_rows(conn, bound, int(bound.timestamp() * 1000), bound)
+            assert "resource_channel_observation" not in counts
+    finally:
+        await engine.dispose()
