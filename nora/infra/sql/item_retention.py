@@ -49,20 +49,26 @@ def _key_match(
     return sa.tuple_(*columns).in_([tuple(row[c.key] for c in columns) for row in rows])
 
 
+async def _lock_message_rooms(conn: AsyncConnection, ids: list[int]) -> None:
+    m = MESSAGES.c
+    rooms = (await conn.execute(sa.select(m.unit, m.platform, m.conversation_id).where(
+        m.id.in_(ids), m.unit.is_not(None),
+    ).distinct().order_by(m.unit, m.platform, m.conversation_id))).all()
+    for unit, platform, conversation in rooms:
+        await SqlExchanges.lock(conn, (unit, platform, conversation))
+
+
 async def _lock_candidates(
     conn: AsyncConnection, table: sa.Table, where: Sequence[sa.ColumnElement[bool]],
     limit: int | None,
 ) -> list[sa.RowMapping]:
     c = table.c
     pk = tuple(table.primary_key)
-    room_columns = (c.platform, c.conversation_id) if table is MESSAGES else ()
-    candidates = (await conn.execute(sa.select(
-        *pk, c.graph_id, c.unit, *room_columns,
-    ).where(*where).order_by(*pk).limit(limit))).mappings().all()
+    candidates = (await conn.execute(
+        sa.select(*pk, c.graph_id, c.unit).where(*where).order_by(*pk).limit(limit),
+    )).mappings().all()
     if table is MESSAGES:
-        rooms = {(r["unit"], r["platform"], r["conversation_id"]) for r in candidates if r["unit"]}
-        for room in sorted(rooms):
-            await SqlExchanges.lock(conn, room)
+        await _lock_message_rooms(conn, [row["id"] for row in candidates])
     # A source upsert registers first. Use the same lock order and recheck
     # the expiry predicate in case the source was refreshed while we waited.
     registry = REGISTRY.c

@@ -1768,7 +1768,7 @@
       "to": "excused",
       "reason": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
       "proof_kind": "structural-statement",
-      "owner": "b3bc6db7c3c9c24b4a36"
+      "owner": "318db1aad1a0058bc9e6"
     }
   },
   {
@@ -7045,7 +7045,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "2085cc0a570d788cd1fb",
     "count": 1,
-    "owner": "0562d5d09352166532ec",
+    "owner": "25e58d7c02cf3f1661e8",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7056,7 +7056,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "b7d0ff21dcf54c3beda9",
     "count": 1,
-    "owner": "0562d5d09352166532ec",
+    "owner": "25e58d7c02cf3f1661e8",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7067,7 +7067,7 @@
     "symbol": "_prune_graph",
     "fingerprint": "9f092f65f67ae02dd438",
     "count": 1,
-    "owner": "0562d5d09352166532ec",
+    "owner": "25e58d7c02cf3f1661e8",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

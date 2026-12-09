@@ -110,7 +110,12 @@ async def registered_trial(
             assert await conn.scalar(sa.select(sa.func.count()).where(
                 GRAPH_SEARCH.c.table_name == "messages",
             )) == 2
-            assert set(await conn.scalars(sa.select(EDGE.c.src_id))) == set(keys.values())
+            items = sa.select(EDGE.c.src_id).where(EDGE.c.writer == "SqlCognitiveGraph")
+            assert set(await conn.scalars(items)) == set(keys.values())
+            exchange_citations = sa.select(EDGE.c.dst_id).where(
+                EDGE.c.writer == "SqlExchanges", EDGE.c.type == "cites",
+            )
+            assert set(await conn.scalars(exchange_citations)) == set(keys.values())
         await template.dispose()
         name = template.url.database
         assert name is not None
@@ -127,7 +132,8 @@ async def test_rewind_removes_later_sources_and_restores_a_prior_image(registere
         assert set(await conn.scalars(sa.select(MESSAGES.c.body))) == {
             "earlier body", "held at the trial cut",
         }
-        assert (await conn.scalars(sa.select(EDGE.c.src_id))).all() == [old_graph_id]
+        items = sa.select(EDGE.c.src_id).where(EDGE.c.writer == "SqlCognitiveGraph")
+        assert (await conn.scalars(items)).all() == [old_graph_id]
         assert await conn.scalar(sa.select(sa.exists().where(
             ENTITY.c.unit == UNIT, ENTITY.c.pointer_kind == "room",
             ENTITY.c.pointer_ref == ROOM[1],

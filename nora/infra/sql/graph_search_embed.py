@@ -34,7 +34,6 @@ async def pick(
         .join(REGISTRY, (row.graph_id == identity.id) & (row.unit == identity.unit))
         .where(
             row.embedding.is_(None), embed_due(row, now_ms), identity.state == "live",
-            row.table_name.is_distinct_from("graph_exchange"),
             not_revoked(),
         )
         .order_by(row.embed_attempts, identity.registered_at.desc(), row.graph_id, row.unit)
@@ -42,7 +41,9 @@ async def pick(
     )
     heads: list[sa.Row[Any]] = []
     for unit in units:
-        heads.extend(await conn.execute(statement.where(row.unit == unit)))
+        heads.extend(await conn.execute(statement.where(
+            row.unit == unit, row.table_name.is_distinct_from("graph_exchange"),
+        )))
     heads.sort(key=lambda r: (r.embed_attempts, -r.queue_time, r.graph_id, r.unit))
     keys: dict[str, list[str]] = {}
     for head in heads[:limit]:

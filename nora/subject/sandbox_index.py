@@ -237,16 +237,13 @@ async def _apply_index_image(target: AsyncConnection, image: IndexImage) -> None
 
 async def _coverage(conn: AsyncConnection, model: str) -> Coverage:
     row = GRAPH_SEARCH.c
-    scope = [await _source_visibility(conn)]
-    if await conn.scalar(sa.text("SELECT to_regclass('graph_exchange') IS NOT NULL")):
-        scope.append(row.table_name.is_distinct_from("graph_exchange"))
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
     given_up = sa.and_(~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS)
     result = (await conn.execute(sa.select(
         sa.func.count().filter(current),
         sa.func.count().filter(sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)),
         sa.func.count().filter(given_up),
-    ).where(*scope))).one()
+    ).where(await _source_visibility(conn)))).one()
     return Coverage(*(int(v) for v in result))
 
 
@@ -304,7 +301,12 @@ async def _source_visibility(conn: AsyncConnection) -> sa.ColumnElement[bool] | 
     if await conn.scalar(sa.text(
         "SELECT to_regprocedure('nora_graph_revoked(text,text,text,text)') IS NOT NULL"
     )):
-        return not_revoked()
+        has_exchanges = await conn.scalar(
+            sa.text("SELECT to_regclass('graph_exchange') IS NOT NULL")
+        )
+        return not_revoked() & GRAPH_SEARCH.c.table_name.is_distinct_from("graph_exchange") if (
+            has_exchanges
+        ) else not_revoked()
     return sa.text(
         "NOT EXISTS (SELECT FROM forget_request f WHERE f.unit = graph_search.unit "
         "AND f.state = 'live' AND f.targets @> ARRAY[graph_search.graph_id]) "
@@ -388,7 +390,6 @@ async def _adopt_worker_state(
     target_rows = (await target.execute(sa.select(
         row.graph_id, row.unit, row.text,
     ).where(row.embedding.is_(None), row.embed_attempts == 0, row.embed_input.is_(None),
-            row.table_name.is_distinct_from("graph_exchange"),
             not_revoked()))).all()
     source_rows = await _source_adoption(source, (tuple(r) for r in target_rows), model,
                                          batch=batch)

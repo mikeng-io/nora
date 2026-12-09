@@ -90,7 +90,8 @@ ENGINE_SQL_OWNERS = (
 WRITE_SQL_OWNERS = {
     ("nora.infra.sql.audit", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
-    ("nora.infra.sql.registry_routes", "_stage"),
+    ("nora.infra.sql.item_retention", "_lock_message_rooms"),
+    ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
 } | {

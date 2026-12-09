@@ -50,14 +50,14 @@
  },
  {
   "name": "a text search never matches a deleted message",
-  "file": "nora/infra/sql/record_query.py",
+  "file": "nora/infra/sql/transcript_history.py",
   "old": "                .where(sa.or_(contains, near_enough), ~deleted)",
   "new": "                .where(sa.or_(contains, near_enough))",
   "target": "tests/infra/test_record_query.py::test_a_deleted_message_never_matches_text_and_old_versions_are_not_searched"
  },
  {
   "name": "a text search matches the newest edit, not the replaced body",
-  "file": "nora/infra/sql/record_query.py",
+  "file": "nora/infra/sql/transcript_history.py",
   "old": "                sa.and_(MESSAGES.c.body.icontains(needle, autoescape=True), ~edited),",
   "new": "                MESSAGES.c.body.icontains(needle, autoescape=True),",
   "target": "tests/infra/test_record_query.py::test_a_deleted_message_never_matches_text_and_old_versions_are_not_searched"

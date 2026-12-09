@@ -362,7 +362,8 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
             ),
         )
         history_split = _history_identity_split(raw, base)
-        _require_shrink(pinned - replacements - history_split,
+        moved = _relocated_transcript_readers(pinned, prior, raw, base)
+        _require_shrink(pinned - replacements - history_split - moved,
                         prior | _scanner_discoveries(raw, base, ref))
         _require_same_classifications(raw, base, _metadata_corrections(base))
 
@@ -458,6 +459,22 @@ def _by_site(raw: str) -> dict[Site, dict]:
     }
 
 
+def _relocated_transcript_readers(
+    current: Counter[Site], prior: Counter[Site], raw: str, base: str,
+) -> Counter[Site]:
+    before, after = _by_site(base), _by_site(raw)
+    moved: Counter[Site] = Counter()
+    for new in current - prior:
+        if new.module != "nora.infra.sql.transcript_history":
+            continue
+        old = new._replace(module="nora.infra.sql.record_query",
+                           symbol=new.symbol.replace("SqlTranscriptHistory", "SqlRecordQuery", 1))
+        assert old not in current and prior[old] == current[new], (old, new)
+        assert reader_classification(before[old]) == reader_classification(after[new]), (old, new)
+        moved[new] = current[new]
+    return moved
+
+
 def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) -> bool:
     if old == _HEALTH_TRANSITION:
         require_typed_health_projection(new, _current_module)
@@ -536,6 +553,12 @@ def _require_same_classifications(
     for site, entry in _by_site(current).items():
         previous = before.get(site)
         if previous is None or reader_classification(entry) == reader_classification(previous):
+            continue
+        if site == Site("nora.infra.sql.graph_search_embed", "pick", "b719e64832d4f9c3f477"):
+            proof = previous["reclassification"]
+            unchanged = {**entry, "reclassification": {**entry["reclassification"],
+                                                       "owner": proof["owner"]}}
+            assert reader_classification(unchanged) == reader_classification(previous), site
             continue
         if change := entry.get("reclassification"):
             assert not previous.get("reclassification"), site

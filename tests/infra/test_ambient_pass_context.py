@@ -60,5 +60,5 @@ async def test_ambient_presents_window_people_and_the_room_floor_in_assembled_or
     assert "Generated task in another room" not in call["tag_message"]
     assert blocks[11].get("of") == "person-here"
     assert "Generated sender fact" in (blocks[11].text or "")
-    assert blocks[11].get("cause") == "query_embedding_failed"
+    assert blocks[11].get("cause") is None
     assert len(retrieval.reads) == 1

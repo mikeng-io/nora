@@ -58,7 +58,7 @@ async def _services(bindings=None):
     return services
 
 
-async def _tools(policy, *, on_rows=None, services=None, record=None):
+async def _tools(policy, *, on_rows=None, services=None):
     services = services or await _services()
     room = Room(platform='signal', conversation_id=ROOM,
                 roster_source=FakeRosterSource(groups={ROOM: (frozenset({'+85200000001'}),)}),
