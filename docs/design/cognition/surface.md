@@ -29,7 +29,7 @@ person's request as an item.
 
 | tool | stage | writes |
 |---|---|---|
-| read tools: **graph_search** (text, vectors and exact terms over the scope), **graph_read** (a row and its neighbourhood), the transcript, media and permitted outside reads | orient, decide | nothing |
+| read tools: **graph_search** (text, vectors and exact terms over the scope), **graph_read** (a row and its neighbourhood), the transcript (the words as written and who wrote them, over a room's whole history), media and permitted outside reads | orient, decide | nothing |
 | **graph_propose** | orient, study's learn and grade | entities, claims, edges (inferred); lessons are claims about Nora's practice; a grade is a claim about the graded row, citing its later evidence |
 | **graph_commit** | decide | intentions (committed): open, revise, drop, and close — a close names the witness its condition's form requires ([graph](graph.md)), and observe's compute writes the closed-by edge; a deadline ending is never proposed, study's verify writes it |
 | **graph_dispute** | act, on request | nothing directly: records a dispute or forget request as an item, which hides or flags the claim ([claims](claims.md)) |
