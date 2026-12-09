@@ -11,10 +11,7 @@ compare-and-write behavior.
 
 `I hold open` and `I owe` (`nora.domain.standing.Standing.hold_open`/`.i_owe`)
 have a schema check, a render (`nora.language.standing_render.render_standing`)
-and a history (`standing_revision`). The debrief objective
-(`nora/dreamer/objectives/standing-debrief.md`) does not ask the model for
-them, so both stay `None` on rows it writes; asking for them is a doctrine
-change gated by the eval suite.
+and a history (`standing_revision`).
 """
 
 from __future__ import annotations
