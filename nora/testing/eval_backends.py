@@ -40,7 +40,7 @@ from nora.domain.presence import PresenceFix, SavedPlace, WireState
 #: leakage/budget checks promoted to hard.
 BACKED_TOOLS = frozenset(
     {
-        "weather", "web_search", "web_fetch", "place_read", "route", "transit",
+        "weather_read", "web_search", "web_fetch", "place_read", "route_search", "transit_read",
         "location_read", "place_list",
         "parking_read", "parking_search",
     }

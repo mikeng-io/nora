@@ -242,12 +242,12 @@ def test_tool_results_are_read_off_the_tool_spans_in_order():
         def get_finished_spans(self):
             return [span("reply_send", 3, '[{"text": "ok"}]'),
                     span("location_read", 1, '[{"text": "{\\"status\\": \\"unavailable\\"}"}]'),
-                    span("now", 2)]
+                    span("clock_read", 2)]
 
     got = _tool_results(_Exporter())
-    assert [n for n, _ in got] == ["location_read", "now", "reply_send"]
+    assert [n for n, _ in got] == ["location_read", "clock_read", "reply_send"]
     assert "unavailable" in got[0][1]
-    assert got[1] == ("now", "")        # absent result recorded as absent
+    assert got[1] == ("clock_read", "")        # absent result recorded as absent
 
 
 def test_the_judge_sees_tool_results_only_for_a_reporting_case():

@@ -425,7 +425,7 @@ async def test_deferring_ships_the_hot_set_the_loader_and_the_catalogue():
     names = {t.tool_name for t in call["tools"]}
     assert names == HOT_TOOLS | {LOADER_TOOL}
     assert "<tool_catalogue" in _prompt_text(call)
-    assert "weather" in _prompt_text(call)  # a shelved tool is still NAMED
+    assert "weather_read" in _prompt_text(call)  # a shelved tool is still NAMED
     assert call["limits"]["turns"] == LIMITS["turns"] + 1
 
 
@@ -473,7 +473,7 @@ async def test_without_deferral_nothing_changes():
     call = pipeline._runner.calls[-1]
     names = {t.tool_name for t in call["tools"]}
     assert LOADER_TOOL not in names
-    assert "weather" in names
+    assert "weather_read" in names
     assert "<tool_catalogue" not in _prompt_text(call)
     assert call["limits"] == LIMITS
 

@@ -35,7 +35,7 @@ async def test_dreamer_tools_use_live_scoped_identity_and_refuse_a_lookup_outage
         registry=SimpleNamespace(self_aliases=lambda: frozenset()),
         rosters={"signal": FakeRosterSource(groups={"g1": (frozenset({"+852111"}),)})},
         tool_registry=registry, access=access)
-    source.build(key="g1", names=frozenset({"now"}),
+    source.build(key="g1", names=frozenset({"clock_read"}),
                  grant=AdaptorGrant(home_room=True))
     room = registry.calls[-1]["room"]
     first = await room.members()

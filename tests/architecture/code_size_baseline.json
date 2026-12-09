@@ -120,7 +120,7 @@
   "file_lines": 921
  },
  "nora/agent/guards.py": {
-  "comment_blocks": 37,
+  "comment_blocks": 36,
   "file_lines": 1452,
   "functions": {
    "Deliverer.deliver": 275,
@@ -180,7 +180,7 @@
  },
  "nora/agent/registry.py": {
   "comment_blocks": 24,
-  "file_lines": 1168,
+  "file_lines": 1156,
   "functions": {
    "ToolRegistry.__init__": 342
   },
@@ -2346,8 +2346,8 @@
   "internal_docstrings": 1
  },
  "tests/test_prefill.py": {
-  "comment_blocks": 4,
-  "file_lines": 1018,
+  "comment_blocks": 3,
+  "file_lines": 1002,
   "internal_docstrings": 2
  },
  "tests/test_relay.py": {

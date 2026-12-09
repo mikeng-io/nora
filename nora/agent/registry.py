@@ -626,28 +626,16 @@ class ToolRegistry:
         set, and the one thing "did this turn come back with something" can be
         asked of.
 
-        Two declared fields ANDed, derived here and hand-listed nowhere: a tool
-        is a lookup when it only reads (`read_only`) **and** its result carries
-        R-27's status axis (`output_contract == "three_state"`). Both halves are
-        load-bearing.
-
-        A write such as `graph_commit` also declares `three_state`.
-        Counting its failure as an empty read would silence an otherwise
-        useful reply.
-
-        Without `output_contract` it would swallow `transcript_read`, the one
-        read on the table that deliberately carries NO status (its empty list
-        IS the answer, ADR 0009 §2). Reading an unparseable result as "found
-        nothing" is the `unavailable`-as-`nothing_found` substitution R-27
-        exists to prevent, and it would make "she read older messages and then
-        spoke" indistinguishable from "she went looking and came back empty".
+        Read-only tools with a status can inform R-97. This includes the
+        named-room mode of `transcript_read`; the guard excludes its
+        status-free current-room mode (ADR 0009 §2).
 
         A `frozenset`, the same shape the three above return and for the same
         reason: membership is the whole question.
         """
         return frozenset(
             name for name, spec in NATIVE_TOOLS.items()
-            if spec.read_only and spec.output_contract == "three_state"
+            if spec.read_only and spec.output_contract in {"three_state", "messages"}
             # The one named exception. `tool_load` is read-only and carries a
             # status, so the derivation admits it, but what it reports is
             # whether a SCHEMA loaded, and counting that as the turn having

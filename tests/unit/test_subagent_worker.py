@@ -15,6 +15,7 @@ import re
 from collections.abc import AsyncIterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 from uuid import UUID
 
@@ -224,7 +225,7 @@ async def test_the_worker_holds_none_of_the_never_list(tmp_path):
             "computer_import", "computer_export", "document_publish", "document_read",
             "web_search", "web_fetch", "media_fetch"} <= held
     assert held & NEVER == set()
-    for name in ("reply_send", "room_send", "media_send", "media_send", "remind"):
+    for name in ("reply_send", "room_send", "media_send", "remind"):
         assert name not in held
 
 
@@ -235,9 +236,26 @@ def test_the_list_is_derived_from_the_registry_and_names_real_tools(tmp_path):
     # a rename of a tool must not leave a dead name guarding nothing
     assert set(rig.registry.tool_names()) >= NEVER | NOT_LOOKUPS | ACTS
     assert granted_names(rig.registry) & NEVER == set()
-    # no read leaves the launching room
-    assert {"room_list", "transcript_read"} & granted_names(
-        rig.registry) == set()
+    # A worker can read its transcript. It does not hold the room directory tool.
+    assert "transcript_read" in granted_names(rig.registry)
+    assert "room_list" not in granted_names(rig.registry)
+
+
+async def test_worker_transcript_cannot_read_a_named_room(tmp_path, monkeypatch):
+    rig = _Rig(tmp_path)
+
+    async def fail_if_called(**kwargs):
+        pytest.fail("Worker transcript reached the room directory")
+
+    monkeypatch.setattr(rig.registry, "_rooms", SimpleNamespace(rooms=fail_if_called))
+    tools = await rig.source.build(
+        job_id="j1", platform=PLATFORM, conversation_id=ROOM, conversation_type="group",
+        requester_person_id="miles",
+    )
+    transcript = next(tool for tool in tools if tool.tool_name == "transcript_read")
+    assert "messages" in await transcript._tool_func()
+    denied = await transcript._tool_func(room="Another room")
+    assert denied["status"] == "unavailable"
 
 
 async def test_a_surface_that_holds_a_tool_off_the_list_is_refused(tmp_path, monkeypatch):

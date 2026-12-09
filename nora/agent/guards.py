@@ -1421,12 +1421,12 @@ class ReplyGuard(HookProvider):
             if getattr(event, "cancel_message", None) is not None:
                 return
             self.record(name)
-            # R-97's two counters, below both early returns: they
-            # mean "this lookup RAN", true on one path only. A call that raised, or
-            # that this guard cancelled, went looking nowhere. Accumulated over the
-            # turn: a turn whose first lookup found the answer and whose second came
-            # back empty still holds the answer.
-            if self._lookups is not None and name in self._lookups:
+            # R-97 counts only completed lookups. A successful lookup carries
+            # evidence for the rest of the turn.
+            local_transcript = name == "transcript_read" and (
+                tool_use.get("input") or {}
+            ).get("room") is None
+            if self._lookups is not None and name in self._lookups and not local_transcript:
                 self._lookups_made += 1
                 if _unwrap_tool_status(getattr(event, "result", None)) == "ok":
                     self._lookups_found += 1

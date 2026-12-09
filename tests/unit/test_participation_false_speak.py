@@ -91,7 +91,7 @@ FALSE_SPEAK_TWINS = [
         "other-service-command",
         "/weather tomorrow",
         ["聽日會唔會落雨"],
-        ("weather", {"place": "Sham Shui Po"}),
+        ("weather_read", {"place": "Sham Shui Po"}),
         "而家個 forecast 唔太可靠，我讀唔到聽日嘅數",
         id="other-service-command",
     ),
@@ -311,20 +311,31 @@ def test_lookup_tools_is_the_reads_that_declare_the_three_states():
     """Both halves of the AND, pinned by the members that would move if either
     were dropped.
 
-    `transcript_read` is the `read_only`-without-a-status case and `graph_commit`
-    is the `three_state`-without-`read_only` case; a rule armed on either would
-    refuse sends it has no business refusing. Non-empty is asserted because an
-    armed-but-empty set is a rule that can never fire — DEC-42's inert feature,
-    which reads exactly like a working one.
+    Named transcript reads supply a status. Current-room transcript
+    reads are excluded by the guard. Graph writes never count as lookups.
     """
     lookups = ToolRegistry().lookup_tools()
     assert lookups, "R-97 armed on an empty set could never fire"
-    assert {"transcript_search", "graph_search", "weather", "transcript_read"} <= lookups
-    assert "transcript_read" not in lookups          # read_only, no status axis
+    assert {"transcript_search", "graph_search", "weather_read", "transcript_read"} <= lookups
     assert "graph_commit" not in lookups              # three_state, but a WRITE
     assert "reply_send" not in lookups
     # And the set really is derived from the table, not a copy of it: every
     # member declares both fields.
     for name in lookups:
         spec = NATIVE_TOOLS[name]
-        assert spec.read_only and spec.output_contract == "three_state", name
+        assert spec.read_only and spec.output_contract in {"three_state", "messages"}, name
+
+
+def test_only_named_transcript_reads_count_toward_the_empty_lookup_veto():
+    guard = _guard()
+    guard._after_tool(_After("transcript_read"))
+    assert guard.evaluate("reply_send", {"text": "I checked the earlier messages"}) is None
+
+    named = _After("transcript_read", status="nothing_found")
+    named.tool_use["input"] = {"room": "Another room"}
+    guard._after_tool(named)
+    assert guard.evaluate("reply_send", {"text": "I found nothing in that room"}) is not None
+
+    named.result["content"] = [{"text": json.dumps({"status": "ok", "messages": [{}]})}]
+    guard._after_tool(named)
+    assert guard.evaluate("reply_send", {"text": "I found the message"}) is None

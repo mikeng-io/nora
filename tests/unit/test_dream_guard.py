@@ -105,7 +105,7 @@ def test_a_tool_outside_the_budgets_is_vetoed():
 
 def test_the_unknown_tool_message_names_the_tools_that_do_exist():
     message = _guard().evaluate("write_fact", {})
-    assert "now or place_read" in message
+    assert "clock_read or place_read" in message
 
 
 def test_a_tool_at_its_ceiling_is_vetoed():

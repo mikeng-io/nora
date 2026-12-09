@@ -116,7 +116,7 @@ PUBLIC_GRANT: frozenset[str] = frozenset({
     "web_search", "web_fetch",
     "x_read", "x_search",
     "media_fetch",
-    "now", "calculate",
+    "clock_read", "math_run",
 })
 
 #: The synthetic conversation type a summons' target and tool log carry. Not

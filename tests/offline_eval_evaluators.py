@@ -219,8 +219,8 @@ UNMEASURABLE_LIVE = frozenset({"media_fetch"})
 SEED_INTENT_GRAPH = IntentGraph(
     [
         # local HK tools vs the generic web
-        ("weather", "web_search"),
-        ("transit", "web_search"),
+        ("weather_read", "web_search"),
+        ("transit_read", "web_search"),
         ("place_read", "web_search"),
         ("place_list", "web_search"),
         ("parking_read", "web_search"),
@@ -235,9 +235,9 @@ SEED_INTENT_GRAPH = IntentGraph(
         ("location_read", "place_list"),
         ("location_read", "place_read"),
         ("place_list", "place_read"),
-        ("place_read", "transit"),
-        ("transit", "route"),
-        ("place_read", "route"),
+        ("place_read", "transit_read"),
+        ("transit_read", "route_search"),
+        ("place_read", "route_search"),
     ]
 )
 

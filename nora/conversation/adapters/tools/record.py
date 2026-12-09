@@ -94,6 +94,9 @@ def _make_transcript_read(deps):
             _record(deps.metrics, "transcript_read", "unavailable")
             return {"status": "unavailable", "messages": [], "note": "Thread history was retired."}
         if room is not None:
+            if deps.subagent_job:
+                _record(deps.metrics, "transcript_read", "unavailable", reason="worker_scope")
+                return {"status": "unavailable", "note": "A worker only reads its launching room."}
             return await _read_other_transcript(
                 deps, room, limit, before, kind, _make__room_source_events(deps),
             )

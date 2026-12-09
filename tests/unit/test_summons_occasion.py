@@ -452,7 +452,7 @@ async def test_a_follow_up_spends_what_the_first_pass_left_of_the_loop_caps(worl
     whole `turns` cap leaves nothing, so there is no follow-up."""
     occasion = world.occasion(
         mode="live",
-        turns=[ScriptedTurn(tool_calls=[("now", {})]) for _ in range(7)]
+        turns=[ScriptedTurn(tool_calls=[("clock_read", {})]) for _ in range(7)]
         + [ScriptedTurn(final_text=REPLY)],
         follow_up=_replies(SENT),
     )
@@ -702,7 +702,7 @@ def test_the_public_grant_is_read_only_lookups_plus_reply_send_and_nothing_of_a_
     assert set(NATIVE_TOOLS) >= PUBLIC_GRANT
     assert {
         "reply_send", "web_search", "web_fetch", "x_read", "x_search",
-        "media_fetch", "now", "calculate",
+        "media_fetch", "clock_read", "math_run",
     } == PUBLIC_GRANT
 
 

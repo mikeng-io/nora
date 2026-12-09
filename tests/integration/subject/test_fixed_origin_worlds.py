@@ -202,7 +202,7 @@ async def test_each_origin_serves_the_client_and_is_required(
 
 
 @pytest.mark.parametrize("tool,arguments", [
-    ("transit", {"route": "K1"}),
+    ("transit_read", {"route": "K1"}),
     ("parking_read", {"name": "Generated Garage"}),
 ])
 async def test_unwired_registry_tools_report_unavailable_without_egress(tool, arguments):

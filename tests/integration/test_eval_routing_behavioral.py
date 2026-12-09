@@ -120,8 +120,8 @@ class GeneratedUpstream:
         tool_messages = [m for m in body["messages"] if m.get("role") == "tool"]
         if not tool_messages:
             tool, args = {
-                "pass": ("calculate", {"expression": "(3480 / 4)"}),
-                "continuation": ("calculate", {"expression": "(3480 / 4)"}),
+                "pass": ("math_run", {"expression": "(3480 / 4)"}),
+                "continuation": ("math_run", {"expression": "(3480 / 4)"}),
                 "fail": ("location_read", {"person": "Miles"}),
                 "refuse": ("web_fetch", {"url": "https://example.invalid/generated"}),
             }[self.mode]

@@ -22,16 +22,16 @@ def test_the_tool_source_never_builds_a_tool_outside_the_ceiling():
         registry=ToolRegistry(), store=None, persons=None,
         metrics=Metrics(),
     )
-    asked = frozenset({"reply_send", "computer_run", "remind", "now"})
+    asked = frozenset({"reply_send", "computer_run", "remind", "clock_read"})
 
     ungranted = _names(source.build(key="friends", names=asked))
-    assert ungranted == {"now"}
+    assert ungranted == {"clock_read"}
 
     granted = _names(source.build(
         key="friends", names=asked, adaptor="cognition",
         grant=AdaptorGrant(home_room=True),
     ))
-    assert granted == {"now"}
+    assert granted == {"clock_read"}
 
 
 def _names(built: list[Any]) -> set[str]:
@@ -49,7 +49,7 @@ class _RecordingRegistry:
         self.calls: list[dict[str, Any]] = []
 
     def read_only_tools(self) -> frozenset[str]:
-        return frozenset({"location_read", "now"})
+        return frozenset({"location_read", "clock_read"})
 
     def surface(self, **kw: Any) -> Any:
         # `surface()` is the one builder; the source reads `.tools` off what

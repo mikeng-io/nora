@@ -1008,7 +1008,7 @@ async def test_a_budget_cut_participation_turn_is_an_ordinary_silent_failure(
         participation_runner=FakeAgentRunner([
             # A benign tool call so the loop checks its caps (a tool-less
             # cycle ends end_turn before the check); 25k against the 24k cap.
-            ScriptedTurn(tool_calls=[("now", {})], total_tokens=25_000),
+            ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=25_000),
         ]),
     )
 

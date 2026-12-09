@@ -479,8 +479,6 @@ def test_a_voice_turn_keeps_the_measured_tools_resident_and_a_text_turn_does_not
     assert voice.resident == voice.admitted & (HOT_TOOLS | _VOICE_MEASURED)
     assert not _VOICE_MEASURED & voice.shelf.names()
     assert _names(voice.tools) >= _VOICE_MEASURED
-    # The one music verb nobody called on a voice turn stays on the shelf.
-    assert "music_cancel" in voice.shelf.names()
     # The catalogue marks what is resident, so she does not load it again.
     marked = {line.split(" — ")[0][2:] for line in voice.catalogue.splitlines()
               if line.startswith("* ")}

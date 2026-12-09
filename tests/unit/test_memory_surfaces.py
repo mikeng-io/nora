@@ -121,5 +121,5 @@ def test_the_retired_write_is_absent_from_general_specs(persons: Any, graph: boo
         persons=persons, deliverer=SinkSender(), metrics=Metrics(), room=_room(persons),
     )
     names = {spec.name for spec in specs}
-    assert "now" in names
+    assert "clock_read" in names
     assert "remember" not in names

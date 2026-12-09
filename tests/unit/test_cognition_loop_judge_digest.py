@@ -222,7 +222,7 @@ def test_downstream_work_in_the_turns_trace_keeps_its_own_terminal_response():
     fold = [{**e, "invocation_id": "fold", "attempt_id": "fold:0:1"}
             for e in _responses(text="the room fold's position")]
     # The requests sit inside their invocation windows, as emitted.
-    events = [*primary[:2], _request("primary", ["reply_send", "now"]),
+    events = [*primary[:2], _request("primary", ["reply_send", "clock_read"]),
               *primary[2:], *fold[:2], _request("fold", []), *fold[2:]]
     # The fold finishes after the turn; neither order nor "the last root"
     # may borrow it.
