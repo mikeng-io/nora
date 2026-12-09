@@ -14,12 +14,6 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from nora.domain.assess import DQ_CHECKS
-from nora.domain.comprehend import (
-    ITEM_OUTCOMES,
-    LANES,
-    PARTS,
-    REFUSAL_REASONS,
-)
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
 from nora.domain.doctrine_check import CHECK_OUTCOMES
@@ -116,12 +110,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Graph projection skips: " + "/".join(GRAPH_PROJECTION_OUTCOMES),
         ("outcome",),
     ),
-    _CounterSpec("nora_comprehend_items_total",
-                 f"Graph work attempts: outcomes {ITEM_OUTCOMES}, lanes {LANES}.",
-                 ("outcome", "lane")),
-    _CounterSpec("nora_comprehend_refused_parts_total",
-                 f"Refused parts {PARTS}, reasons {REFUSAL_REASONS}.",
-                 ("part", "reason")),
 
     # The OAuth keepalive (DEC-308, `nora.app.oauth_keepalive`). The alert reads
     # the timestamp gauges below, never these: a rare counter reads empty after a

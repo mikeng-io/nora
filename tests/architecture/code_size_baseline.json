@@ -150,15 +150,6 @@
  "nora/agent/mcp.py": {
   "comment_blocks": 2
  },
- "nora/agent/memory_search.py": {
-  "comment_blocks": 15,
-  "file_lines": 1206,
-  "functions": {
-   "MemorySearch.read": 169,
-   "walk": 159
-  },
-  "internal_docstrings": 6
- },
  "nora/agent/outbound.py": {
   "comment_blocks": 11,
   "internal_docstrings": 5
@@ -362,9 +353,6 @@
    "FirePath._turn": 348
   },
   "internal_docstrings": 11
- },
- "nora/app/graph_project.py": {
-  "comment_blocks": 1
  },
  "nora/app/oauth_keepalive.py": {
   "internal_docstrings": 1
@@ -661,10 +649,6 @@
  },
  "nora/domain/x_links.py": {
   "comment_blocks": 1
- },
- "nora/engagement/character_who.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
  },
  "nora/engagement/computer_context.py": {
   "comment_blocks": 2,
@@ -1309,9 +1293,6 @@
  "nora/language/presence_render.py": {
   "internal_docstrings": 2
  },
- "nora/language/profile_render.py": {
-  "internal_docstrings": 1
- },
  "nora/memory/adapters/graph_row_render.py": {
   "internal_docstrings": 1
  },
@@ -1334,7 +1315,7 @@
  },
  "nora/obs/metric_specs.py": {
   "comment_blocks": 74,
-  "file_lines": 2048
+  "file_lines": 2036
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1
@@ -1868,6 +1849,7 @@
  },
  "tests/architecture/test_store_methods_have_production_callers.py": {
   "comment_blocks": 5,
+  "file_lines": 816,
   "internal_docstrings": 3
  },
  "tests/architecture/test_tests_root_takes_no_new_files.py": {
@@ -2144,14 +2126,8 @@
    "_link_first_pair": 158
   }
  },
- "tests/integration/test_memory_dense_seed.py": {
-  "internal_docstrings": 2
- },
  "tests/integration/test_memory_rebuild.py": {
   "internal_docstrings": 1
- },
- "tests/integration/test_memory_scope.py": {
-  "internal_docstrings": 3
  },
  "tests/integration/test_mentions.py": {
   "internal_docstrings": 1
@@ -2617,7 +2593,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 1060,
+  "file_lines": 1022,
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_host_lock.py": {
@@ -2719,10 +2695,6 @@
  "tests/unit/test_media_join.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1
- },
- "tests/unit/test_memory_search.py": {
-  "file_lines": 1038,
-  "internal_docstrings": 2
  },
  "tests/unit/test_memory_surfaces.py": {
   "comment_blocks": 1

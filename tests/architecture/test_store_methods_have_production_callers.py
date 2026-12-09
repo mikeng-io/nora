@@ -187,6 +187,27 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "The Cognition Profile shadow response was its only production caller. "
         "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
     ),
+    ("item_registration.py", "write_about_in"): _Pin(
+        "read_back_affordance",
+        "Same-module helper on RegistrationScope called from item_registration.py:507 "
+        "(same-module calls are excluded by _caller_of).",
+    ),
+    **{
+        ("memory_read.py", name): _Pin(
+            "scheduled_removal",
+            "The retired agent retrieval is the last production caller. Preserve the SQL "
+            "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours", "places")
+    },
+    **{
+        ("memory_graph.py", name): _Pin(
+            "scheduled_removal",
+            "The retired graph projector and subject fake were the last production callers. "
+            "Keep these SQL methods until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("stage_and_admit", "upsert_entity")
+    },
     ("profile.py", "record_dispute"): _Pin(
         "scheduled_removal",
         "`profile_dispute` writes the graph's dispute verb instead. The method leaves "
@@ -421,6 +442,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlRecordStore.since` shares the name with `RunEvidence.since`
         # (nora/subject/eval_evidence.py).
         "since",
+        # `SqlObservationStore.heads` shares the name with `StoredAggregateInputs.heads`
+        # (nora/memory/adapters/stored_aggregate_inputs.py).
+        "heads",
     }
 )
 

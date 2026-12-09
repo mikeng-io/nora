@@ -29,7 +29,7 @@ from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
 from nora.policy import Conversation, Policy
 
-from .circle import CircleMemory, CircleOverlay
+from .circle import CircleOverlay
 from .environment import IsolatedServices
 from .eval_evidence import current
 
@@ -443,7 +443,6 @@ class Subject:
     #: `<character>` block renders exactly these), so a snapshot asks the
     #: source for the persons production would render and no others.
     listed_persons: frozenset[str] | None = None
-    circle_memory: CircleMemory | None = None
     environment: IsolatedServices | None = None
 
     async def aclose(self) -> None:

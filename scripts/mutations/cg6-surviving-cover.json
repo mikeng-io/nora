@@ -56,34 +56,6 @@
     "target": "tests/infra/test_graph_search.py::test_truncation_is_counted_only_when_the_vector_is_stored"
   },
   {
-    "name": "comprehend records retry retains additional distinct claims",
-    "file": "nora/testing/comprehend.py",
-    "old": "        stored.extend(c for c in claims if c not in stored)",
-    "new": "        if not stored:\n            stored.extend(claims)",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_a_retry_persists_additional_distinct_claims"
-  },
-  {
-    "name": "comprehend records page hash is the exact read text",
-    "file": "nora/testing/comprehend.py",
-    "old": "            {**page, \"content_hash\": hashlib.sha256(page[\"text\"].encode()).hexdigest()}",
-    "new": "            {**page, \"content_hash\": \"constant\"}",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_retained_page_is_exact_read_text_with_hash_and_tool_call"
-  },
-  {
-    "name": "comprehend records graph receipt keeps admitted evidence",
-    "file": "nora/testing/comprehend.py",
-    "old": "        self.graphs.append((work, session, admission))",
-    "new": "        self.graphs.append((work, session, Admission()))",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_graph_receipt_retains_the_relation_and_its_evidence"
-  },
-  {
-    "name": "quiet session completion writes its receipt",
-    "file": "nora/testing/comprehend.py",
-    "old": "        self.receipts.append({\"work\": f\"session:{unit}\", \"session\": session,\n                              \"part\": \"session_complete\",\n                              \"payload\": {\"unit\": unit, \"inputs\": inputs}})",
-    "new": "        pass",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_a_quiet_session_has_one_completion_receipt_independent_of_readings"
-  },
-  {
     "name": "note create receipt stays inside the create transaction",
     "file": "nora/infra/sql/notes.py",
     "old": "            if receipt is not None:\n                await receipt(conn, note)",
