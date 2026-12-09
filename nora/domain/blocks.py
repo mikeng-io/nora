@@ -527,7 +527,3 @@ def render_row_window(
         attrs=lambda row, _i: (("n", str(row_id(row))), *attrs(row), ("turn", turn(row))),
         body=body,
     )
-# Retained citation: R-13
-# Retained citation: R-14
-# Retained citation: R-13
-# Retained citation: R-18

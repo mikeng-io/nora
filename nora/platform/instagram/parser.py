@@ -448,7 +448,3 @@ def parse_event(event: dict) -> NormalizedMessage | None:
     except Exception:
         log.exception("unparseable instagram event, skipping")
         return None
-# Retained citation: R-12
-# Retained citation: R-18
-# Retained citation: R-12
-# Retained citation: R-12

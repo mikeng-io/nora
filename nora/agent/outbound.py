@@ -349,8 +349,3 @@ def _handle_index(refs: Iterable[PersonRef]) -> dict[str, str | None]:
         handle: (next(iter(claims[handle])) if len(claims[handle]) == 1 else None)
         for handle in ordered
     }
-# Retained citation: R-6
-# Retained citation: DEC-42
-# Retained citation: R-5
-# Retained citation: R-5
-# Retained citation: R-22

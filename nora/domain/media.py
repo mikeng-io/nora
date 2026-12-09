@@ -690,5 +690,3 @@ class VideoReadingKey:
 #: `caller` label on `nora_media_fetch_total`, so automatic readings never read as Nora
 #: looking; derived here once, read by the code that increments and by the help text.
 MEDIA_FETCH_CALLERS: tuple[str, ...] = ("model", "instagram_read", "summons")
-# Retained citation: DEC-138
-# Retained citation: DEC-137

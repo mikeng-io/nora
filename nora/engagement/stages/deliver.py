@@ -201,16 +201,3 @@ def check_outcome(
             "nora.attempted": deliverer.attempted,
         })
         return delivered
-# Retained citation: R-2
-# Retained citation: R-8
-# Retained citation: R-23
-# Retained citation: DEC-89
-# Retained citation: DEC-42
-# Retained citation: R-2
-# Retained citation: DEC-42
-# Retained citation: R-97
-# Retained citation: R-99
-# Retained citation: DEC-89
-# Retained citation: DEC-32
-# Retained citation: R-7
-# Retained citation: DEC-83

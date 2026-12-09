@@ -1077,11 +1077,3 @@ class EngagementPipeline:
                         "nora_partial_replies_total", reason=reason, platform=msg.platform,
                     )
             clear_tag_id()
-# Retained citation: R-10
-# Retained citation: R-5
-# Retained citation: DEC-294
-# Retained citation: DEC-93
-# Retained citation: R-12
-# Retained citation: DEC-18
-# Retained citation: R-5
-# Retained citation: R-48

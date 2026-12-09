@@ -338,6 +338,3 @@ class SocialRouter(SocialProvider):
             log.exception("social subject index raised")
             return dict(UNAVAILABLE)
         return igid
-# Retained citation: DEC-201
-# Retained citation: DEC-201
-# Retained citation: R-27

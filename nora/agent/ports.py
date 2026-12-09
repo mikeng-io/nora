@@ -182,20 +182,3 @@ def adapt(spec: ToolSpec) -> Any:
         inputSchema={"json": spec.schema} if spec.schema else None,
         context=wants_context,
     )
-# Retained citation: R-27
-# Retained citation: ADR 0009
-# Retained citation: R-27
-# Retained citation: R-31
-# Retained citation: 2026-09-24
-# Retained citation: 2026-09-09
-# Retained citation: R-99
-# Retained citation: 2026-09-25
-# Retained citation: ADR 0009
-# Retained citation: ADR 0008
-# Retained citation: ADR 0009
-# Retained citation: DEC-10
-# Retained citation: R-7
-# Retained citation: DEC-4
-# Retained citation: DEC-4
-# Retained citation: DEC-32
-# Retained citation: DEC-21

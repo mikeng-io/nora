@@ -660,8 +660,3 @@ def _as_int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
-# Retained citation: R-13
-# Retained citation: R-18
-# Retained citation: R-27
-# Retained citation: R-5
-# Retained citation: R-27

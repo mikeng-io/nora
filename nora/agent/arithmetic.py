@@ -261,6 +261,3 @@ def evaluate(expression: str) -> dict:
         if rounded != value:
             out["rounded_to_cents"] = _render(rounded)
     return out
-# Retained citation: R-5
-# Retained citation: DEC-24
-# Retained citation: R-5

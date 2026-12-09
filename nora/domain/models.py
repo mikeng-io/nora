@@ -655,5 +655,3 @@ class WeatherObservation:
     outlook: str                                    # the days-ahead outlook line
     typhoon: str                                    # tropical-cyclone track note, "" if none
     forecast_days: tuple[DailyForecast, ...]        # empty unless forecast requested
-# Retained citation: R-20
-# Retained citation: DEC-80

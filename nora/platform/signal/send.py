@@ -311,6 +311,3 @@ class SignalSender:
                  len(text), where, request_id,
                  len(mentions), len(styles), preview is not None)
         return SendResult(ok=True, timestamp=_sent_timestamp(body))
-# Retained citation: R-5
-# Retained citation: DEC-87
-# Retained citation: R-5

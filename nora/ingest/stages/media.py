@@ -306,4 +306,3 @@ async def _take(
 
 def _count(metrics: Any, *, platform: str, status: str, n: int = 1) -> None:
     metrics.inc("nora_media_custody_total", n, platform=platform, status=status)
-# Retained citation: R-27

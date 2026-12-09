@@ -1605,36 +1605,3 @@ class DecisionLogStore(Protocol):
         same order, same tie-break.
         """
         ...
-# Retained citation: R-12
-# Retained citation: R-17
-# Retained citation: DEC-13
-# Retained citation: DEC-43
-# Retained citation: R-20
-# Retained citation: R-5
-# Retained citation: DEC-34
-# Retained citation: DEC-82
-# Retained citation: R-18
-# Retained citation: R-18
-# Retained citation: R-17
-# Retained citation: DEC-82
-# Retained citation: R-5
-# Retained citation: R-27
-# Retained citation: DEC-138
-# Retained citation: R-27
-# Retained citation: DEC-161
-# Retained citation: R-100
-# Retained citation: R-27
-# Retained citation: R-5
-# Retained citation: DEC-24
-# Retained citation: R-5
-# Retained citation: R-27
-# Retained citation: R-5
-# Retained citation: DEC-73
-# Retained citation: R-5
-# Retained citation: DEC-157
-# Retained citation: DEC-73
-# Retained citation: DEC-87
-# Retained citation: R-5
-# Retained citation: DEC-201
-# Retained citation: R-5
-# Retained citation: R-27

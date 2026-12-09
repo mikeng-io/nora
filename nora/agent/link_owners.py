@@ -290,4 +290,3 @@ def redirect(owner: LinkOwner, claim: LinkClaim, link_input: LinkInput) -> dict:
             not_clause=link_input.not_clause, verb=link_input.verb,
         )
     return {"status": "nothing_found", "note": note}
-# Retained citation: ADR 0015

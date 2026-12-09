@@ -337,16 +337,3 @@ def render_decisions(
     return ContextBlock(
         name="loop_decisions", body=compose_body("\n".join(lines) if lines else empty),
     )
-# Retained citation: DEC-277
-# Retained citation: DEC-277
-# Retained citation: R-5
-# Retained citation: DEC-179
-# Retained citation: R-23
-# Retained citation: DEC-277
-# Retained citation: R-18
-# Retained citation: DEC-277
-# Retained citation: DEC-179
-# Retained citation: DEC-277
-# Retained citation: DEC-277
-# Retained citation: R-27
-# Retained citation: R-18

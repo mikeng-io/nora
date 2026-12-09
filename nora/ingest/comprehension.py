@@ -361,6 +361,3 @@ class MediaComprehension:
             "nora.media_comprehension.reason": reason,
         })
         return Perceived(status, reason)
-# Retained citation: R-27
-# Retained citation: R-76
-# Retained citation: R-76
