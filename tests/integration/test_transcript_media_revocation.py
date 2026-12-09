@@ -206,11 +206,15 @@ async def test_transcript_erases_only_revoked_custody_markers(
             assert (await primary["media_fetch"](code=_REVOKED.handle))["status"] == "ok"
 
 
-async def test_media_activation_requires_the_old_hide_to_be_prepared(empty_pg_url, persons):
+async def test_media_activation_requires_the_old_hide_to_be_prepared(
+    empty_pg_url, persons, monkeypatch,
+):
     command.upgrade(alembic_config(empty_pg_url), "0206_search_room_key_ready")
     engine = create_sql_engine(empty_pg_url)
     try:
         audit = SqlRecordStore(engine, registration=_registration(persons))
+        # Seed with the writer set available at revision 0206.
+        monkeypatch.setattr(audit, "_exchanges", None)
         source = await _append(audit, 0, "Original", (_REVOKED,), room="source-room")
         assert await audit.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
         command.upgrade(alembic_config(empty_pg_url), "0209_media_revocation_keys")

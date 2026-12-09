@@ -633,7 +633,7 @@ def _search_trial(source, template, tmp_path):
             }},
         ]}, {"signal": "up"}, {"signal": "generated-self"},
     )
-    model = GeneratedModel(first_tool=("graph_search", {"query": "Quasars"}))
+    model = GeneratedModel(first_tool=("graph_search", {"query": "telescope"}))
     run = runner(source, template, model, tmp_path, overrides={
         "memory.index.embed": True, "memory.index.embedder_model": MODEL,
     })
@@ -654,12 +654,13 @@ async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_
     assert trial.verdict == PASS, trial
     results = [json.loads(msg["content"]) for body in model.requests if body["model"] != JUDGE
                for msg in body["messages"] if msg["role"] == "tool"]
-    assert any(["item", GRAPH_ID] in result.get("keys", []) and BODY in result["rows"]
-               for result in results), results
-    # Prefetch and the tool each embed a query with one shared model check.
-    # The restored row's vector costs no request.
+    assert any(
+        any(kind == "aggregate" for kind, _ in result.get("keys", [])) and BODY in result["rows"]
+        for result in results
+    ), results
+    # Only prefetch embeds a query. The restored exchange answers the tool lexically.
     assert [(hit["method"], hit["path"]) for hit in row.world.http.request_log] == [
-        ("GET", "/props"), ("POST", "/embedding"), ("POST", "/embedding"),
+        ("GET", "/props"), ("POST", "/embedding"),
     ]
     summary, = [event["summary"] for event in events if event["kind"] == "index.restored"]
     assert summary.startswith("graph search index: 5 with a vector, 0 owed")
@@ -720,7 +721,7 @@ async def test_cutover_registration_restores_debrief_transcript_and_reuses_templ
     build, = [event for event in events if event["kind"] == "registration.restored"]
     assert build["cut"] == cut.isoformat()
     assert build["registered"]["messages"] == build["items"] == build["messages_with_unit"] == 1
-    assert build["aggregates"] == 0
+    assert build["registered"]["graph_exchange"] == build["aggregates"] == 1
     assert build["seconds"] >= 0
     assert not model.requests
 

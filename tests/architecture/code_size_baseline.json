@@ -2037,7 +2037,7 @@
   "comment_blocks": 2
  },
  "tests/integration/subject/test_eval_index_restore.py": {
-  "file_lines": 802
+  "file_lines": 803
  },
  "tests/integration/test_bridge_deferred.py": {
   "internal_docstrings": 1
