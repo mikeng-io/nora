@@ -21,10 +21,10 @@ everything it may see.
 |---|---|---|
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons, exclusions and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
-| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the search index; each hit is resolved along its revision chain to its current revision, inside the scope |
+| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the search index, and counts the rows in scope that contain the query's exact terms; conversation is indexed as [exchanges](observation.md#aggregates), not lone messages; each hit is resolved along its revision chain to its current revision, inside the scope |
 | **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
-| **return** | code | a subgraph: rows with kind, identity, time, lifecycle state, basis and evidence handles |
+| **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
 Prefetch is retrieval with code-chosen anchors; a read tool is retrieval with
 model-chosen anchors. Both return the same shape.
@@ -49,7 +49,8 @@ Declared bounds are ceilings, never targets: a read may stop short of them.
 Retrieval runs on the engine's cost and past-time rules
 ([query engine](query-engine.md#cost)): its anchors, candidates, revision
 hops, frontier edges, evidence rows, returned rows and time are its budget,
-and a step that stops at a bound makes the read partial.
+and a step that stops at a bound before it has seen every matching row makes
+the read partial.
 
 ## Rules
 
@@ -68,10 +69,25 @@ and a step that stops at a bound makes the read partial.
   everything they wrote.
 - Current content comes from the row's table, so stale index text cannot
   revive a retired claim.
-- Hitting a bound returns partial; a failed read returns unavailable, never
-  nothing found.
+- A failed read returns unavailable, never nothing found.
 - A read marks rows the pass was already shown and states how many were new;
   repeats are metadata, never a status.
-- A returned row explains itself: when it occurred and was asserted, who it
-  concerns and how (author, depicted, participant), its basis, and what would
-  close or end it.
+- **Derived before raw.** Claims, entities and aggregates come before the
+  items they cite. An item stands in for missing understanding only when no
+  derived row answers, and the read says so.
+- **A row carries what its judgement turns on, and nothing else:** its
+  content, who it concerns and how (author, depicted, participant), when it
+  happened as a calendar time, and one short handle a read tool can follow.
+  Basis, confidence, assertion time, state and edges appear only when they
+  differ from an observed, live item's defaults: an inferred claim shows its
+  reasoning and confidence, a retired row its state. A full row id, an empty
+  edge list or a store name is never shown.
+- **Coverage is measured, not assumed.** A read is complete when every row in
+  scope that contains the query's exact terms was returned or counted, so
+  "nothing in scope says X" is a result the model can report. A read is
+  partial only when a matching row was dropped at a bound. Rows that merely
+  fill a bound do not make it partial. The read states the window it
+  searched.
+- **What is known about an entity is read from the claims about it**, never by
+  walking every item that is about it. An entity with no claims returns an
+  empty, complete profile.

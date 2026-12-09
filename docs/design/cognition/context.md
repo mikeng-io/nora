@@ -34,10 +34,12 @@ bounds. Passes differ only in those.
 | **lessons** | the claims about Nora's practice in the unit |
 | **related** | what the walk reached from the anchors' seeds: items and claims, by distance |
 
-**Rows, not a graph dump.** Each row carries its id, kind, basis, time and
-state, and its edges as references to other rows' ids. The model reads meaning
-by block and can follow any id with a read tool. One renderer per kind renders
-a row the same way in every block and occasion.
+**Rows, not a graph dump.** Each row carries what [retrieval](retrieval.md#rules)
+returns for it: content, who, when, and a short handle any read tool follows;
+kind, basis and state only when they say something. Conversation arrives as
+exchanges, not lone messages. The model reads meaning by block, and one
+renderer per kind renders a row the same way in every block, occasion and read
+tool result.
 
 **Order within a block** is computed, never a model-made score: distance from
 the anchor, then state (due, then open, then closed), then recency.

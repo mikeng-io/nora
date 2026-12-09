@@ -60,7 +60,7 @@ No executor claims an exactly-once effect its destination cannot provide.
 
 | delivery | route |
 |---|---|
-| composed by the model | an engagement pass's `send_reply` and delivery tools, through the tag pipeline or the fire path and the room's guards |
+| composed by the model | an engagement pass's `reply_send` and delivery tools, through the tag pipeline or the fire path and the room's guards |
 | deterministic notification — a song advancing, a job finishing | a code executor and no model, through the same delivery guards, to its resolved room or output channel; an output channel is not a room and gains no ingest or trust meaning |
 | public publication on a surface without a unit | its own public ledger, not graph items ([boundaries](boundaries.md)) |
 
