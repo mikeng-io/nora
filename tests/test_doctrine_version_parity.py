@@ -88,7 +88,7 @@ PINNED: dict[str, tuple[int, str]] = {
     # describes what she does; `voice.md` and quoted speech stay Cantonese.
     # Dashes are removed at the transport (`nora.agent.punctuation`), not by a
     # doctrine rule.
-    "conduct": (54, "c565d3d3ed926da8bf286d001b3b9751e8b408530d67fdbd23b8649d3eb733aa"),
+    "conduct": (55, "8acab84b14b899b0a39cc0ba5dcb0dedb8966441467da331b769f6784f2931fb"),
     # The reaction picker's instruction (`nora.agent.reaction`).
     "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836",
     ),
