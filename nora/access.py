@@ -30,6 +30,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from nora._file_access import check_file_scope
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.lineage import LineageSnapshot
 from nora.domain.managed import (
@@ -42,7 +43,6 @@ from nora.domain.managed import (
     allowed,
     check_denied,
     room_scope_id,
-    split_room_scope_id,
     unknown_scope,
 )
 from nora.domain.managed_ports import (
@@ -308,7 +308,10 @@ class IdentityAccess:
                 return None
             return ManagedPerson(
                 person_id=ref.person_id,
-                lifecycle=PersonLifecycle.ACTIVE,
+                lifecycle=(
+                    PersonLifecycle.SUSPENDED if self._persons.is_suspended(ref.person_id)
+                    else PersonLifecycle.ACTIVE
+                ),
                 display_name=ref.name,
             )
         canonical = await self._bindings.canonical_person(person_id)
@@ -377,7 +380,8 @@ class IdentityAccess:
         if self._persons is not None:
             return tuple(
                 sorted(
-                    self._persons.by_person.values(),
+                    (ref for ref in self._persons.by_person.values()
+                     if not self._persons.is_suspended(ref.person_id)),
                     key=lambda r: (r.name.casefold(), r.person_id),
                 )
             )
@@ -466,10 +470,10 @@ class IdentityAccess:
 
     async def person_lifecycle(self, person_id: str) -> PersonLifecycle | None:
         if self._persons is not None:
-            # The file has no lifecycle: `subject_id_for` folds a retired id
-            # and never returns None, so file mode reports ACTIVE — the same
-            # answer `FileBindingStore.person_lifecycle` gave.
-            return PersonLifecycle.ACTIVE
+            return (
+                PersonLifecycle.SUSPENDED if self._persons.is_suspended(person_id)
+                else PersonLifecycle.ACTIVE
+            )
         return await self._bindings.person_lifecycle(person_id)
 
     async def identity_held(self, person_id: str) -> bool:
@@ -544,28 +548,13 @@ class IdentityAccess:
     async def check(
         self, *, scope: Scope, person_id: str, permit: str
     ) -> CheckResult:
-        """The one authoritative check path, unchanged."""
+        """Ask the selected backend about a resolved identity at this scope."""
         if self._policy is not None:
-            # `AuthorityService` over the file backend, inlined: canonicalize,
-            # no holds, all file people ACTIVE, then `FileAuthorityBackend`'s
-            # own `Policy` rules — verbatim.
-            person_id = cast(Persons, self._persons).subject_id_for(person_id)
-            if scope.kind is not ScopeKind.ROOM:
-                return check_denied("file mode has no scoped management")
-            platform, conversation_id = split_room_scope_id(scope.id)
-            if self._policy.conversation(platform, conversation_id) is None:
-                return unknown_scope("no such room in policy.toml")
-            if permit in ("speak", "view"):
-                return (
-                    allowed()
-                    if self._policy.is_allowed(
-                        platform=platform,
-                        conversation_id=conversation_id,
-                        person_id=person_id,
-                    )
-                    else check_denied()
-                )
-            return check_denied("file mode delegates no management")
+            persons = cast(Persons, self._persons)
+            person_id = persons.subject_id_for(person_id)
+            return check_file_scope(
+                self._policy, scope, person_id, permit, suspended=persons.is_suspended(person_id),
+            )
         return await self._authority.check(
             scope=scope, person_id=person_id, permit=permit
         )
@@ -580,16 +569,11 @@ class IdentityAccess:
         through `check` so suspension, revocation and outages hold."""
         await self.refresh_aliases()
         if self._policy is not None:
-            convo = self._policy.conversation(platform, conversation_id)
-            if convo is None:
-                return unknown_scope("scope-not-in-topology")
-            if person_id is None:
-                return allowed() if convo.persons is None else check_denied(
-                    "unmapped-sender")
-            return await self.check(
-                scope=Scope(
-                    ScopeKind.ROOM, room_scope_id(platform, conversation_id)),
-                person_id=person_id, permit=permit,
+            persons = cast(Persons, self._persons)
+            canonical = persons.subject_id_for(person_id) if person_id is not None else None
+            return self._policy.check_room(
+                platform, conversation_id, canonical, permit,
+                suspended=canonical is not None and persons.is_suspended(canonical),
             )
         scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
         if person_id is None:

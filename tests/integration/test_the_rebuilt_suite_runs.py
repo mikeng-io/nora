@@ -17,6 +17,7 @@ case's own by `evals.backbone._drive`, graded by `MeetsGrader`.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -36,6 +37,21 @@ from nora.subject import Knowledge, NoteSeed
 from tests.sandbox_fixtures import ROOM, embed_graph_source, offline_drive, seed_source
 
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
+
+
+def test_route_traces_stay_out_of_the_next_subject(monkeypatch, pytestconfig, capfd):
+    from scripts import pytest_gate
+
+    tests = Path(__file__).resolve().parents[1]
+    manifest = tests / "fixtures" / "trace_export_isolation.replay"
+    _, generation = pytestconfig.stash[pytest_gate._LEASE]
+    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+    # A full batch wakes the SDK worker when the route queues its first span.
+    monkeypatch.setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "1")
+    monkeypatch.chdir(tests.parent)
+    exit_code = pytest_gate.main(["--replay", str(manifest)])
+    output = capfd.readouterr()
+    assert exit_code == 0, output.out + output.err
 
 _HISTORY = Knowledge(
     transcript=("when is the next Raft update?", "anyway 聽日 lunch 食咩"),  # type: ignore[arg-type]

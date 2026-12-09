@@ -18,6 +18,7 @@ from aiohttp.client_proto import ResponseHandler
 from aiohttp.http_writer import StreamWriter
 from multidict import CIMultiDict, CIMultiDictProxy
 from opentelemetry import trace
+from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_TOOL_NAME
 from yarl import URL
 
 from nora.subject.eval_evidence import current
@@ -55,7 +56,7 @@ def http_component(default: str) -> str:
     if name in {LINK_PREVIEW, REPLY_REACTION}:
         return str(name)
     attributes = getattr(span, "attributes", None) or {}
-    if tool := attributes.get("gen_ai.tool.name"):
+    if tool := attributes.get(GEN_AI_TOOL_NAME):
         return str(tool)
     frame: FrameType | None = sys._getframe(1)
     while frame is not None:

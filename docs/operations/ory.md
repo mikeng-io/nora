@@ -3,15 +3,89 @@ class: operations
 subject: the pinned Ory Kratos and Keto surfaces the managed identity backend runs against
 owns: [Ory pinned surface]
 links:
-  - {to: docs/design/people/identity.md, rel: uses}
-  - {to: docs/design/people/authority.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
 ---
 
 # Ory pinned surface
 
 The managed identity backend runs against self-hosted Ory Kratos and Ory Keto. What
-each owns, and why, is in the people design; this file holds the pinned versions and
+each owns, and why, is in the identity design; this file holds the pinned versions and
 the API surface the integration uses.
+
+## Installed release services
+
+`[identity.managed] deploy_ory` defaults to false. With it enabled, the
+installed wrapper adds the release's embedded Ory Compose definitions, checks
+private credentials before pulling, and attaches the running Postgres container
+to the Ory network under the `db` alias. It provisions the stores, applies both
+migrations, requires healthy Kratos and Keto, then reconciles Nora. Postgres
+keeps its normal network and continues serving throughout the network attach.
+
+The internal Ory network contains the provisioning and migration containers,
+Kratos, Keto, `db`, `nora`, `presence` and `analytics`. The Ory containers
+join only that network and publish no ports. The portal and other base services
+stay outside it. Access to Kratos admin and Keto write is granted by network
+membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
+for authenticated gateways.
+
+The `kratos` and `keto` Postgres login roles each own their namesake database
+and can only connect to their own application database. Provisioning keeps
+`CONNECT` on `nora` for existing non-superuser login roles and leaves Nora's
+superuser intact. This contains the Ory roles and makes the data portable.
+Supply independent URL-safe passwords. Generate independent URL-safe Kratos
+default, cookie and pagination secrets of at least 16 characters and a cipher
+secret of exactly 32 characters.
+
+Back up `nora`, `kratos` and `keto` together, with `pg_dumpall --globals-only`
+and a separate `pg_dump` per database. Restrict access to the globals dump
+because it contains password verifiers. To move Kratos and Keto out, restore
+their roles from the globals dump and their database dumps on the destination,
+then set `ORY_KRATOS_DSN` and `ORY_KETO_DSN` in private credentials. Use
+`postgres://` URLs with an explicit `sslmode` and a destination reachable
+from the Ory network. The installed wrapper still provisions the local
+stores. Validate both Ory surfaces against the destination before switching
+the readers. The source databases remain available for recovery until the
+operator retires them.
+
+For first activation, enable `deploy_ory` while the identity backend is still
+file, wait for Ory, rehearse and complete the approved handoff, bootstrap the
+first admin, then switch the backend to managed. See the
+[activation runbook](runbook.md#managed-identity-activation-and-recovery).
+
+For rollback to a release that predates the key, switch identity authority back
+through the approved recovery procedure first. Set `deploy_ory = false` and
+apply with the current wrapper. Check that the Ory network and services are gone,
+then remove the key and roll back. Older releases reject the unknown key even
+when it is false. Teardown preserves all three databases.
+
+If the installed wrapper predates Ory, manually remove only the containers labelled
+for the Ory release. Then detach `db`, `nora`, `presence` and `analytics` from
+the Ory network where attached, remove that network and apply the base release
+to reconcile the consumers. Under the normal deployment lock, with project
+`nora` and the default network name, the teardown commands are:
+
+```sh
+ory_containers=$(docker ps -aq --filter label=com.docker.compose.project=nora \
+  --filter label=io.nora.release.ory=true)
+if [ -n "$ory_containers" ]; then
+  printf '%s\n' "$ory_containers" | xargs docker rm -f
+fi
+ory_network=$(docker network ls --filter label=com.docker.compose.project=nora \
+  --filter label=com.docker.compose.network=ory --format '{{.Name}}')
+if [ -n "$ory_network" ]; then
+  for service in db nora presence analytics; do
+    docker ps -aq --filter label=com.docker.compose.project=nora \
+      --filter "label=com.docker.compose.service=$service" --filter "network=$ory_network" |
+      while read -r container; do docker network disconnect "$ory_network" "$container"; done
+  done
+  docker network rm "$ory_network"
+fi
+```
+
+NOR-143 owns installation of the updated wrapper, a read-only census of
+existing non-superuser login roles before provisioning, and adding Ory services
+to Komodo's `ignore_services` if service discovery ever includes them.
 
 ## Kratos
 
@@ -50,7 +124,7 @@ The managed identity schema carries descriptive traits only — a display name, 
 social-memory opt-out and the non-matchable labels — because a
 platform-originated identity may have no email, password or OIDC credential at
 all. The declared schema source lives at
-`deploy/ory/kratos/person.schema.json`: credentialless, closed to additional
+`deploy/ory/kratos/identity.schema.json`: credentialless, closed to additional
 properties and carrying no account ownership in mutable traits. No fake email
 is manufactured to satisfy a schema; batch upsert and credential attachment
 are not part of this integration.
@@ -145,8 +219,8 @@ not an optional availability choice. `limit.max_read_depth: 16` accommodates
 three-scope inheritance and the per-permit denial rewrites; the default depth
 of five cannot evaluate the complete declared hierarchy. The pinned development config is
 `deploy/ory/keto/keto.dev.yaml`; `keto migrate up` is the one-time
-prerequisite. The write and read APIs stay on private listeners; only
-Nora's service holds the write side.
+prerequisite. The write and read APIs stay on private listeners. The installed
+network membership above controls which services can reach the write listener.
 
 
 ## Sources

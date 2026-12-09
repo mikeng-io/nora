@@ -138,8 +138,9 @@ def test_agents_md_lists_every_skill_and_only_real_ones() -> None:
     assert phantom == [], f"AGENTS.md lists skills that do not exist: {phantom}"
 
 
-#: Runtime names match across line wraps. Devin Review and release automation
-#: name external services. "Cursor" names the product only when capitalised.
+#: Names of coding-agent runtimes, session hosts, their tool names and model families,
+#: matched across line wraps. Devin Review/release automation are external services; any other
+#: "Devin" is the coding agent. "Cursor" is the product only when capitalised.
 _AGENT_SPECIFIC = re.compile(
     r"claude\s+code|\bcodex\b|\bt3\b|(?-i:\bCursor\b)|\bkimi\b|run_in_background|"
     r"delegate_task|\brtk\b|\bsonnet\b|\bopus\b|gpt-\d|swe-2|"

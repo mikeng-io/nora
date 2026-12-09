@@ -1,16 +1,7 @@
-"""`!!!member` room commands through `EngagementPipeline` — the model-free
-occasion's slot contract (docs/design/people/authority.md
-«In-room management», the F1 finding of the first room review).
+"""Admitted `!!!member` commands release their engagement slot on every exit.
 
-The slot contract is the tag path's own: admission's RUN_NOW acquires the
-conversation slot and EVERY admitted exit — complete, refused, malformed,
-faulted or cancelled — releases it exactly once, or whatever queued
-behind the command is stranded on a held slot. `RoomManagement` below is
-the REAL invocation over the in-memory managed fakes — the same object
-`composition.build_dependencies` hands `room_commands=`, driven the way
-`tests/unit/test_room_management.py` drives the effect itself. The
-pipeline-building helpers come from `test_engagement_pipeline`, the
-module that owns the slot guarantee.
+The real RoomManagement invocation uses the managed fakes and shares the
+tag pipeline's slot contract.
 """
 
 from __future__ import annotations

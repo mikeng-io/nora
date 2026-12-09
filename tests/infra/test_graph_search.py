@@ -12,7 +12,7 @@ from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql import memory_index
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, ENTITY, GRAPH_SEARCH
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
@@ -20,12 +20,17 @@ from nora.infra.sql.schema import MEMORY_NODE, MESSAGES, PRESENCE_FIXES
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, SEARCHABLE_SOURCES
 from nora.obs.metrics import Metrics
-from tests.infra.test_item_registration import _PERSON, _UNIT, _registration, _Writer
+from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as graph_test_engine
 from tests.unit.test_embedder import FakeLlamaServer
 
 MODEL_ID = "model-a.gguf@0000"
 MODEL = fingerprint(MODEL_ID)
+
+_POINTER_ROWS = {
+    pointer_id(_UNIT, "identity", _PERSON): _PERSON,
+    pointer_id(_UNIT, "room", _ROOM): "room",
+}
 
 engine = graph_test_engine
 
@@ -134,7 +139,7 @@ async def test_presence_fixes_and_aggregates_are_outside_the_closed_map(engine) 
     assert fix_unit == _UNIT
     assert "presence_fixes" not in SEARCHABLE_SOURCES
     assert AGGREGATE_FAMILIES.keys().isdisjoint(SEARCHABLE_SOURCES)
-    assert await _indexed(engine) == {graph_id: "Lanternmessage"}
+    assert await _indexed(engine) == {**_POINTER_ROWS, graph_id: "Lanternmessage"}
 
 
 async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(engine) -> None:
@@ -146,7 +151,7 @@ async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(eng
     async with engine.begin() as conn:
         await tombstone_items(conn, MESSAGES, MESSAGES.c.graph_id == removed)
     before = await _indexed(engine)
-    assert before == {"base-claim": "Lantern", "new-claim": "Harbour"}
+    assert before == {**_POINTER_ROWS, "base-claim": "Lantern", "new-claim": "Harbour"}
     async with engine.begin() as conn:
         await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.unit == _UNIT))
         await conn.execute(sa.insert(GRAPH_SEARCH).values(
@@ -174,7 +179,7 @@ async def test_worker_embeds_graph_search_without_embedding_the_legacy_index(eng
         ))).one()
     assert graph_before.embedding is None and legacy_before.embedding is None
 
-    assert await worker(engine, url).run_once() == 1
+    assert await worker(engine, url).run_once() == 3
 
     async with engine.connect() as conn:
         row = (await conn.execute(sa.select(
@@ -197,7 +202,7 @@ async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
         engine, LlamaEmbedder(url), model=MODEL, model_file=model_file(MODEL_ID),
         batch=16, clock=clock,
     )
-    assert await w.run_once() == 1
+    assert await w.run_once() == 3
     async with engine.begin() as conn:
         await conn.execute(sa.update(GRAPH_SEARCH).where(
             GRAPH_SEARCH.c.graph_id == graph_id,
@@ -237,7 +242,7 @@ async def test_the_worker_refuses_a_wrong_model_then_embeds_the_configured_one(e
     assert fake.calls == 0
 
     fake.model_path = "/models/model-a.gguf"
-    assert await w.run_once() == 1
+    assert await w.run_once() == 3
     row = await _graph_row(engine, graph_id)
     assert row["embedding"] is not None and row["embedding_model"] == MODEL
 
@@ -259,11 +264,11 @@ async def test_a_restart_clears_only_stale_model_vectors_and_reembeds_them(engin
         ).values(embedding=current_vector, embedding_model=MODEL,
                  embedded_at=1, embed_input="text"))
 
-    assert await worker(engine, url).run_once() == 1
+    assert await worker(engine, url).run_once() == 3
 
     stale = await _graph_row(engine, stale_id)
     current = await _graph_row(engine, current_id)
-    assert fake.calls == 1
+    assert fake.calls == 3
     assert stale["embedding_model"] == MODEL
     assert list(stale["embedding"]) != stale_vector
     assert (stale["embed_attempts"], stale["embed_error"]) == (0, None)
@@ -284,22 +289,23 @@ async def test_an_outage_stops_the_batch_backs_off_immediately_and_a_rejection_c
     with caplog.at_level(logging.DEBUG):
         assert await w.run_once() == 1
     assert fake.calls == 1
-    rows = [await _graph_row(engine, row_id) for row_id in (first, second)]
-    assert sorted(row["embed_attempts"] for row in rows) == [0, 1]
+    rows = [await _graph_row(engine, row_id) for row_id in (first, second, *_POINTER_ROWS)]
+    assert sorted(row["embed_attempts"] for row in rows) == [0, 0, 0, 1]
     failed = max(rows, key=lambda row: row["embed_attempts"])
     assert failed["embed_error"].startswith("unavailable:")
     assert "private" not in caplog.text and "private" not in failed["embed_error"]
     assert metrics.get("nora_memory_embed_total", outcome="unavailable") == 1
 
-    assert await w.run_once() == 1
-    assert fake.calls == 2
+    for calls in range(2, 5):
+        assert await w.run_once() == 1
+        assert fake.calls == calls
     assert await w.run_once() == 0
-    assert fake.calls == 2
+    assert fake.calls == 4
 
     fake.status, fake.healthy = 400, True
     clock.now += 7 * 3600
-    assert await w.run_once() == 2
-    assert metrics.get("nora_memory_embed_total", outcome="rejected") == 2
+    assert await w.run_once() == 4
+    assert metrics.get("nora_memory_embed_total", outcome="rejected") == 4
 
 
 async def test_an_unexpected_failure_is_recorded_and_given_up_after_the_cap(
@@ -319,7 +325,7 @@ async def test_an_unexpected_failure_is_recorded_and_given_up_after_the_cap(
     metrics, clock = Metrics(), Clock()
     w = worker(engine, url, metrics=metrics, clock=clock)
 
-    assert await w.run_once() == 2
+    assert await w.run_once() == 4
     bad_row = await _graph_row(engine, bad)
     assert (bad_row["embed_attempts"], bad_row["embed_error"]) == (1, "error:KeyError")
     assert (await _graph_row(engine, good))["embedding"] is not None
@@ -340,10 +346,10 @@ async def test_truncation_is_counted_only_when_the_vector_is_stored(
     long_id = await _message(engine, "x" * 9000)
     short_id = await _message(engine, "a short message")
     metrics = Metrics()
-    assert await worker(engine, url, metrics=metrics).run_once() == 2
+    assert await worker(engine, url, metrics=metrics).run_once() == 4
     assert (await _graph_row(engine, long_id))["embedding"] is not None
     assert (await _graph_row(engine, short_id))["embedding"] is not None
-    assert metrics.get("nora_memory_embed_total", outcome="ok") == 2
+    assert metrics.get("nora_memory_embed_total", outcome="ok") == 4
     assert metrics.get("nora_memory_embed_truncated_total", kind="graph_search") == 1
 
     changed_id = await _message(engine, "y" * 9000)

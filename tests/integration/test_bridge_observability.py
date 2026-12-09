@@ -107,7 +107,7 @@ def otel_stack():
 
 
 @pytest.fixture
-def otlp(otel_stack, monkeypatch):
+def otlp(otel_stack, monkeypatch, request):
     """A provider exporting to the fixture under `build_sampler()` — the
     production rule, never AlwaysOn (tests/conftest.py's exported_spans
     docstring is why)."""
@@ -123,11 +123,11 @@ def otlp(otel_stack, monkeypatch):
     provider = TracerProvider(
         sampler=_tracing.build_sampler(),
         resource=Resource.create({"service.name": SERVICE}))
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:4318/v1/traces")))
     monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
-    yield provider
-    provider.shutdown()
+    return provider
 
 
 def _jaeger_trace(trace_id: str, timeout: float = 15.0) -> dict:

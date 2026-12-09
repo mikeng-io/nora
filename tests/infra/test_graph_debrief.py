@@ -290,7 +290,8 @@ async def test_debrief_writes_only_commit_operations_citing_its_pass_items(scena
 
     assert len(await _rows(scenario.engine, INTENTION)) == 1
     assert not await _rows(scenario.engine, CLAIM)
-    assert {(r["type"], r["dst_id"]) for r in (await _rows(scenario.engine, EDGE)).values()} == {
+    edges = (await _rows(scenario.engine, EDGE)).values()
+    assert {(r["type"], r["dst_id"]) for r in edges if r["type"] != "about"} == {
         ("cites", current.id),
     }
     assert graph_debrief.operation(opening(citations=[previous.id]), CONTEXT,
@@ -316,7 +317,7 @@ async def test_debrief_opens_a_finding_child_with_a_serves_edge(scenario):
     [child] = [r for r in rows.values() if r["occasion"] == "debrief"]
     assert child["delivery_mode"] == "when_it_comes_up"
     assert {(r["src_id"], r["type"], r["dst_id"])
-            for r in (await _rows(scenario.engine, EDGE)).values()} == {
+            for r in (await _rows(scenario.engine, EDGE)).values() if r["type"] != "about"} == {
         (child["id"], "cites", result.id), (child["id"], "serves", "decision"),
     }
 
@@ -333,7 +334,7 @@ async def test_debrief_closes_through_the_matcher_on_its_send_outcome(scenario):
 
     assert (await _rows(scenario.engine, INTENTION))["delivered"]["ending"] == "achieved"
     assert {(r["type"], r["src_id"], r["dst_id"])
-            for r in (await _rows(scenario.engine, EDGE)).values()} == {
+            for r in (await _rows(scenario.engine, EDGE)).values() if r["type"] != "about"} == {
         ("closed_by", "delivered", witness),
     }
 

@@ -184,16 +184,16 @@
   {
     "name": "regular cases run before smoke",
     "file": "evals/runner_cli.py",
-    "old": "    records = []\n    for index, trial in enumerate(smoke):",
-    "new": "    records = await record(rest)\n    rest = []\n    for index, trial in enumerate(smoke):",
-    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_smoke_runs_first_and_failure_stops_the_remaining_cases[passes]"
+    "old": "    return await record(smoke) + await record(rest), None",
+    "new": "    return await record(rest) + await record(smoke), None",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_smoke_runs_first_and_valid_behavioral_failure_continues[passes]"
   },
   {
     "name": "smoke FAIL does not stop the run",
     "file": "evals/runner_cli.py",
-    "old": "        if result.result.verdict in {ERROR, FAIL}:",
-    "new": "        if result.result.verdict == ERROR:",
-    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_smoke_runs_first_and_failure_stops_the_remaining_cases[fails]"
+    "old": "    return await record(smoke) + await record(rest), None",
+    "new": "    first = await record(smoke)\n    if any(row.result.verdict == \"FAIL\" for row in first):\n        return first, None\n    return first + await record(rest), None",
+    "target": "tests/integration/subject/test_eval_plan_receipt.py::test_smoke_runs_first_and_valid_behavioral_failure_continues[fails]"
   },
   {
     "name": "budget exhausted trial still starts a stimulus",
@@ -205,8 +205,8 @@
   {
     "name": "ordinary trial is retried with budget left",
     "file": "evals/runner_cli.py",
-    "old": "    records.extend(await record(rest))\n    return records, None",
-    "new": "    records.extend(await record(rest))\n    records.extend(await record(rest))\n    return records, None",
+    "old": "    return await record(smoke) + await record(rest), None",
+    "new": "    return await record(smoke) + await record(rest) + await record(rest), None",
     "target": "tests/integration/subject/test_eval_plan_receipt.py::test_a_failed_case_has_one_trial_even_with_budget_left"
   },
   {

@@ -1195,9 +1195,9 @@ networks:
   embedder_host:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
-  # The SigNoz wiring (journald logging, the external signoz-network, the
-  # bridge's OTLP endpoint) lives in deploy/signoz/docker-compose.signoz.yaml
-  # and is applied AT CUTOVER, after the backend exists — this file stays
+  # Telemetry-backend wiring (log driver, a shared network, an OTLP endpoint) is
+  # NOT here: the backend's own repo installs it as `compose.d/*.yaml` under the
+  # runtime root, which `scripts/secret_delivery.py` layers on. This file stays
   # deployable alone so a release never depends on an optional stack.
   # SearXNG + Firecrawl network joins REMOVED (DEC-73, 2026-08-08): web_search is
   # Tavily (a public API reached over the default network), web_fetch is gone, so
@@ -1224,3 +1224,449 @@ volumes:
   # The /downloads media library + jobs.json registry — same named-volume
   # ownership trick: the app's node user needs it writable on first boot.
   app-downloads:
+
+# The release wrapper materialises this extension only with deploy_ory enabled.
+# Compose interpolates extensions too. Escape literal dollars for both readers.
+x-nora-ory:
+  services:
+    ory-provision:
+      image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+      labels: &ory-label
+        io.nora.release.ory: "true"
+      networks: [ory]
+      environment:
+        PGHOST: db
+        PGUSER: nora
+        PGDATABASE: nora
+        PGPASSWORD: ${POSTGRES_PASSWORD:-}
+        PGSSLMODE: disable
+        PGCONNECT_TIMEOUT: "5"
+        ORY_KRATOS_DB_PASSWORD: ${ORY_KRATOS_DB_PASSWORD:-}
+        ORY_KETO_DB_PASSWORD: ${ORY_KETO_DB_PASSWORD:-}
+      configs:
+        - source: ory-provision
+          target: /etc/ory/provision.sh
+      entrypoint: ["/bin/sh", "/etc/ory/provision.sh"]
+
+    kratos-migrate:
+      image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      labels: *ory-label
+      networks: [ory]
+      environment:
+        DSN: &kratos-dsn ${ORY_KRATOS_DSN:-postgres://kratos:${ORY_KRATOS_DB_PASSWORD:-}@db:5432/kratos?sslmode=disable}
+      entrypoint: ["kratos", "migrate", "sql", "-e", "--yes"]
+
+    keto-migrate:
+      image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      labels: *ory-label
+      networks: [ory]
+      environment:
+        DSN: &keto-dsn ${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}
+      configs: &keto-configs
+        - source: ory-keto
+          target: /etc/keto/keto.yaml
+        - source: ory-namespaces
+          target: /etc/keto/namespaces.ts
+      entrypoint: ["keto", "migrate", "up", "-c", "/etc/keto/keto.yaml", "--yes"]
+
+    kratos:
+      image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      labels: *ory-label
+      networks: [ory]
+      restart: unless-stopped
+      environment:
+        DSN: *kratos-dsn
+        SECRETS_DEFAULT: ${ORY_KRATOS_SECRET_DEFAULT:-}
+        SECRETS_COOKIE: ${ORY_KRATOS_SECRET_COOKIE:-}
+        SECRETS_PAGINATION: ${ORY_KRATOS_SECRET_PAGINATION:-}
+        SECRETS_CIPHER: ${ORY_KRATOS_SECRET_CIPHER:-}
+      configs:
+        - source: ory-kratos
+          target: /etc/kratos/kratos.yaml
+        - source: ory-identity-schema
+          target: /etc/kratos/identity.schema.json
+      entrypoint:
+        - /bin/sh
+        - -ec
+        - |
+          if [ -z "$$SECRETS_DEFAULT" ] || [ -z "$$SECRETS_COOKIE" ] ||
+             [ -z "$$SECRETS_PAGINATION" ] || [ "$${#SECRETS_CIPHER}" -ne 32 ]; then
+            echo 'Kratos requires default, cookie, pagination and 32-character cipher secrets' >&2
+            exit 1
+          fi
+          exec kratos serve -c /etc/kratos/kratos.yaml
+      healthcheck:
+        test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4434/admin/health/ready"]
+        interval: 2s
+        timeout: 3s
+        retries: 30
+
+    keto:
+      image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      labels: *ory-label
+      networks: [ory]
+      restart: unless-stopped
+      environment:
+        DSN: *keto-dsn
+      configs: *keto-configs
+      command: ["serve", "-c", "/etc/keto/keto.yaml"]
+      healthcheck:
+        test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4466/health/ready"]
+        interval: 2s
+        timeout: 3s
+        retries: 30
+
+    db:
+      networks: [nora, ory]
+    nora:
+      networks: [ory]
+    presence:
+      networks: [ory]
+    analytics:
+      networks: [ory]
+
+  networks:
+    ory:
+      internal: true
+
+  configs:
+    ory-provision:
+      content: |
+        # No shell tracing: psql's password prompts consume the cleartext locally.
+        set -eu
+        psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT format('CREATE ROLE %I', role)
+          FROM (VALUES ('kratos'), ('keto')) AS desired(role)
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)
+        \gexec
+        ALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+        ALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+        SELECT format('CREATE DATABASE %I OWNER %I', db, db)
+          FROM (VALUES ('kratos'), ('keto')) AS desired(db)
+         WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)
+        \gexec
+        BEGIN;
+        ALTER DATABASE kratos OWNER TO kratos;
+        ALTER DATABASE keto OWNER TO keto;
+        REVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;
+        REVOKE CONNECT ON DATABASE nora FROM kratos, keto;
+        REVOKE CONNECT ON DATABASE kratos FROM keto;
+        REVOKE CONNECT ON DATABASE keto FROM kratos;
+        SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
+          FROM pg_roles
+         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')
+        \gexec
+        COMMIT;
+        SQL
+
+        set_password() {
+          # A successful SCRAM login proves the existing verifier already matches.
+          # \password encrypts on the client before issuing ALTER ROLE.
+          if PGPASSWORD="$$2" psql -X -w -q \
+            "user=$$1 dbname=$$1 require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
+            return
+          fi
+          printf '%s\n%s\n' "$$2" "$$2" | psql -X -w -v ON_ERROR_STOP=1 \
+            -c "SET password_encryption = 'scram-sha-256'" -c "\password $$1"
+        }
+        set_password kratos "$$ORY_KRATOS_DB_PASSWORD"
+        set_password keto "$$ORY_KETO_DB_PASSWORD"
+
+    ory-kratos:
+      content: |
+        serve:
+          public:
+            host: 0.0.0.0
+            port: 4433
+            base_url: http://kratos:4433
+          admin:
+            host: 0.0.0.0
+            port: 4434
+            base_url: http://kratos:4434
+        log:
+          leak_sensitive_values: false
+        identity:
+          default_schema_id: nora_identity
+          schemas:
+            - id: nora_identity
+              url: file:///etc/kratos/identity.schema.json
+        selfservice:
+          default_browser_return_url: http://kratos:4433/
+          allowed_return_urls:
+            - http://kratos:4433/
+    ory-keto:
+      content: |
+        serve:
+          read:
+            host: 0.0.0.0
+            port: 4466
+          write:
+            host: 0.0.0.0
+            port: 4467
+        log:
+          leak_sensitive_values: false
+        limit:
+          max_read_depth: 16
+        namespaces:
+          location: file:///etc/keto/namespaces.ts
+          experimental_strict_mode: true
+    ory-identity-schema:
+      content: |
+        {
+          "$$id": "https://schema.nora.local/managed-identity/identity.schema.json",
+          "$$schema": "http://json-schema.org/draft-07/schema#",
+          "title": "Nora identity",
+          "type": "object",
+          "properties": {
+            "traits": {
+              "type": "object",
+              "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait carries an ory.sh/kratos extension and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.",
+              "properties": {
+                "display_name": {
+                  "type": "string",
+                  "description": "The person's display name. Descriptive, never matchable."
+                },
+                "social": {
+                  "type": "boolean",
+                  "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's binding store and Keto — and an absent or malformed value reads as unavailable, never inferred enabled."
+                },
+                "labels": {
+                  "type": "object",
+                  "description": "Operator-authored descriptive labels. Readable metadata, never matchable and never ownership evidence.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+    ory-namespaces:
+      content: |
+        // Managed identity policy for Keto v26.2.0. Computed permits are authoritative
+        // in strict mode; writers use grant_<permit> and deny_<permit> relations.
+        // Nora validates the single parent and resource containment before writing.
+        import { Namespace, Context } from "@ory/keto-namespace-types"
+
+        class Identity implements Namespace {}
+
+        class Workspace implements Namespace {
+          related: {
+            member: Identity[]
+            admin: Identity[]
+            restricted: Identity[]
+            grant_speak: Identity[]
+            grant_view: Identity[]
+            grant_manage_members: Identity[]
+            grant_manage_grants: Identity[]
+            grant_delegate: Identity[]
+            deny_speak: Identity[]
+            deny_view: Identity[]
+            deny_manage_members: Identity[]
+            deny_manage_grants: Identity[]
+            deny_delegate: Identity[]
+          }
+
+          permits = {
+            blocked_speak: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_speak.includes(ctx.subject),
+
+            speak: (ctx: Context) =>
+              !this.permits.blocked_speak(ctx) &&
+              (this.related.grant_speak.includes(ctx.subject)),
+
+            blocked_view: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_view.includes(ctx.subject),
+
+            view: (ctx: Context) =>
+              !this.permits.blocked_view(ctx) &&
+              (this.related.grant_view.includes(ctx.subject)),
+
+            blocked_manage_members: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_members.includes(ctx.subject),
+
+            manage_members: (ctx: Context) =>
+              !this.permits.blocked_manage_members(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_members.includes(ctx.subject)),
+
+            blocked_manage_grants: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_grants.includes(ctx.subject),
+
+            manage_grants: (ctx: Context) =>
+              !this.permits.blocked_manage_grants(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_grants.includes(ctx.subject)),
+
+            blocked_delegate: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_delegate.includes(ctx.subject),
+
+            delegate: (ctx: Context) =>
+              !this.permits.blocked_delegate(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_delegate.includes(ctx.subject)),
+
+          }
+        }
+
+        class Unit implements Namespace {
+          related: {
+            workspace: Workspace[]
+            member: Identity[]
+            admin: Identity[]
+            restricted: Identity[]
+            grant_speak: Identity[]
+            grant_view: Identity[]
+            grant_manage_members: Identity[]
+            grant_manage_grants: Identity[]
+            grant_delegate: Identity[]
+            deny_speak: Identity[]
+            deny_view: Identity[]
+            deny_manage_members: Identity[]
+            deny_manage_grants: Identity[]
+            deny_delegate: Identity[]
+          }
+
+          permits = {
+            blocked_speak: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_speak.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_speak(ctx)),
+
+            speak: (ctx: Context) =>
+              !this.permits.blocked_speak(ctx) &&
+              (this.related.grant_speak.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.speak(ctx))),
+
+            blocked_view: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_view.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_view(ctx)),
+
+            view: (ctx: Context) =>
+              !this.permits.blocked_view(ctx) &&
+              (this.related.grant_view.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.view(ctx))),
+
+            blocked_manage_members: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_members.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_manage_members(ctx)),
+
+            manage_members: (ctx: Context) =>
+              !this.permits.blocked_manage_members(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_members.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.manage_members(ctx))),
+
+            blocked_manage_grants: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_grants.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_manage_grants(ctx)),
+
+            manage_grants: (ctx: Context) =>
+              !this.permits.blocked_manage_grants(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_grants.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.manage_grants(ctx))),
+
+            blocked_delegate: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_delegate.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_delegate(ctx)),
+
+            delegate: (ctx: Context) =>
+              !this.permits.blocked_delegate(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_delegate.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.delegate(ctx))),
+
+          }
+        }
+
+        class Room implements Namespace {
+          related: {
+            unit: Unit[]
+            member: Identity[]
+            admin: Identity[]
+            restricted: Identity[]
+            grant_speak: Identity[]
+            grant_view: Identity[]
+            grant_manage_members: Identity[]
+            grant_manage_grants: Identity[]
+            grant_delegate: Identity[]
+            deny_speak: Identity[]
+            deny_view: Identity[]
+            deny_manage_members: Identity[]
+            deny_manage_grants: Identity[]
+            deny_delegate: Identity[]
+          }
+
+          permits = {
+            blocked_speak: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_speak.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),
+
+            speak: (ctx: Context) =>
+              !this.permits.blocked_speak(ctx) &&
+              (this.related.member.includes(ctx.subject) ||
+                this.related.admin.includes(ctx.subject) ||
+                this.related.grant_speak.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.speak(ctx))),
+
+            blocked_view: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_view.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),
+
+            view: (ctx: Context) =>
+              !this.permits.blocked_view(ctx) &&
+              (this.related.member.includes(ctx.subject) ||
+                this.related.admin.includes(ctx.subject) ||
+                this.related.grant_view.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.view(ctx))),
+
+            blocked_manage_members: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_members.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),
+
+            manage_members: (ctx: Context) =>
+              !this.permits.blocked_manage_members(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_members.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.manage_members(ctx))),
+
+            blocked_manage_grants: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_grants.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),
+
+            manage_grants: (ctx: Context) =>
+              !this.permits.blocked_manage_grants(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_grants.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
+
+            blocked_delegate: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_delegate.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
+
+            delegate: (ctx: Context) =>
+              !this.permits.blocked_delegate(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_delegate.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.delegate(ctx))),
+
+          }
+        }

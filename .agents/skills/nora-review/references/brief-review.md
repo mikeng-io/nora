@@ -30,6 +30,12 @@ Check, and cite file:line or the source for each finding:
    outcome (`nora-dispatch/references/brief.md` «Small»). Either one is a
    BLOCKER that goes to Mike.
 
+**Devil's advocate.** On standard and full routes a devil's advocate reviews
+the same packet beside the reviewer by rule ([council.md](council.md) «Standing
+roles»). Its challenges are advisory: they go to the orchestrator, never become
+a BLOCKER on their own, and do not hold the round open. A reviewer by rule that
+grounds one in a check above reports it as its own finding.
+
 **Return:** for each item, APPROVE or BLOCKER with a one-line reason. Label a
 BLOCKER that the author's pre-flight should have caught as `pre-flight miss`.
 A round with no BLOCKER ends brief review, passes propose → plan and locks

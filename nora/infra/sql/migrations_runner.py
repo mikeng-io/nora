@@ -147,6 +147,28 @@ def current_revision(url: str) -> str | None:
         engine.dispose()
 
 
+def current_heads(url: str) -> tuple[str, ...]:
+    """Read committed migration tips, including intermediate fork states."""
+    engine = create_engine(sync_url_for(url))
+    try:
+        with engine.connect() as conn:
+            return MigrationContext.configure(conn).get_current_heads()
+    finally:
+        engine.dispose()
+
+
+def _preparation_revision(url: str) -> str | None:
+    """Read the graph arm while its independent registry arm is still unjoined."""
+    heads = current_heads(url)
+    if "0164_resource_registry" in heads:
+        heads = tuple(head for head in heads if head != "0164_resource_registry")
+        if not heads:
+            return "0163_managed_history"
+    if len(heads) > 1:
+        raise CommandError("Ambiguous graph migration preparation heads")
+    return heads[0] if heads else None
+
+
 def revision_is_known(revision: str) -> bool:
     """Whether `revision` is one THIS CHECKOUT'S OWN migration chain
     defines — a file under `nora/infra/sql/migrations/versions/` names it
@@ -405,7 +427,7 @@ def _advance_online(url: str, config: Config, target: str) -> None:
         # Alembic rolls back transactional DDL on failure. Start the next
         # attempt from the last committed revision, after releasing the lock.
         with _migration_lock(url):
-            current = current_revision(url)
+            current = _preparation_revision(url)
             if current is None or history.index(current) > history.index(target):
                 command.upgrade(config, target)
 
@@ -520,7 +542,7 @@ def prepare_graph_query_schema(
 
 
 def _before_search_planes(url: str, directory: ScriptDirectory) -> bool:
-    current = current_revision(url)
+    current = _preparation_revision(url)
     ordered = [revision.revision for revision in directory.iterate_revisions("heads", "base")]
     return current is None or ordered.index(current) > ordered.index("0188_graph_search_scope")
 

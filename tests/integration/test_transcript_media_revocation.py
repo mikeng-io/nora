@@ -27,6 +27,7 @@ from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     current_revision,
+    head_revision,
     prepare_graph_query_schema,
     run_migrations,
 )
@@ -218,7 +219,7 @@ async def test_media_activation_requires_the_old_hide_to_be_prepared(empty_pg_ur
         await asyncio.to_thread(prepare_graph_query_schema, empty_pg_url, reader_indexes=True)
         assert current_revision(empty_pg_url) == "0209_media_revocation_keys"
         run_migrations(empty_pg_url)
-        assert current_revision(empty_pg_url) == "0210_media_revocation_ready"
+        assert current_revision(empty_pg_url) == head_revision()
         scoped = SqlMediaObjectStore(engine).for_audience
         assert (await scoped("friends").lookup(sha256s=(_REVOKED.sha256,))).revoked == {
             _REVOKED.sha256,

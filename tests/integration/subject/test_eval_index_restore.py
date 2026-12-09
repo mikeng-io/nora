@@ -125,7 +125,9 @@ async def test_template_uses_revocations_from_configured_authority(pg_url, pg_te
                     MESSAGES.c.graph_id, MESSAGES.c.body,
                 ).where(MESSAGES.c.id == MESSAGE_ID))).one()
                 assert tuple(native) == (None, BODY)
-                assert not await graph_search_embed.pick(conn, limit=2, now_ms=CUT_MS)
+                assert all(item.id != GRAPH_ID for item in await graph_search_embed.pick(
+                    conn, limit=16, now_ms=CUT_MS,
+                ))
                 assert not await conn.scalar(sa.select(sa.exists().where(
                     GRAPH_SEARCH.c.text.contains(BODY),
                 )))
@@ -498,7 +500,9 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
                     await conn.execute(GRAPH_SEARCH.insert().values(
                         unit=UNIT, graph_id=GRAPH_ID, text=BODY,
                     ))
-                    assert not await graph_search_embed.pick(conn, limit=2, now_ms=CUT_MS)
+                    assert all(item.id != GRAPH_ID for item in await graph_search_embed.pick(
+                    conn, limit=16, now_ms=CUT_MS,
+                ))
             finally:
                 await restored.dispose()
     finally:
@@ -573,14 +577,15 @@ async def _source_message(url: str, *, later_edit: bool = False) -> None:
             if later_edit:
                 await conn.execute(MESSAGES.update().where(MESSAGES.c.graph_id == GRAPH_ID)
                                    .values(body="The generated telescope has a silver lens."))
-            item, = await graph_search_embed.pick(conn, limit=2, now_ms=CUT_MS)
+            picks = await graph_search_embed.pick(conn, limit=16, now_ms=CUT_MS)
+            item, = [candidate for candidate in picks if candidate.id == GRAPH_ID]
             assert await graph_search_embed.store(
                 conn, item, vector=VECTOR, model=fingerprint(MODEL), now_ms=CUT_MS)
     finally:
         await engine.dispose()
 
 
-async def _cut_before_registration(url, tmp_path):
+async def _cut_before_registration(url, tmp_path, *, embed_pointers=False):
     prior = datetime.fromtimestamp((CUT_MS - 1_000) / 1000, UTC)
     policy, identity = tmp_path / "policy.toml", tmp_path / "identity.toml"
     policy.write_text(POLICY, encoding="utf-8")
@@ -605,9 +610,12 @@ async def _cut_before_registration(url, tmp_path):
                 ROW_HISTORY.c.table_name == "registry",
             ))
             assert registered_at > datetime.fromtimestamp(CUT_MS / 1000, UTC)
-            item, = await graph_search_embed.pick(conn, limit=2, now_ms=CUT_MS)
-            assert await graph_search_embed.store(
-                conn, item, vector=VECTOR, model=fingerprint(MODEL), now_ms=CUT_MS)
+            picks = await graph_search_embed.pick(conn, limit=16, now_ms=CUT_MS)
+            assert GRAPH_ID in {item.id for item in picks}
+            for item in picks:
+                if embed_pointers or item.id == GRAPH_ID:
+                    assert await graph_search_embed.store(
+                        conn, item, vector=VECTOR, model=fingerprint(MODEL), now_ms=CUT_MS)
     finally:
         await engine.dispose()
 
@@ -635,7 +643,7 @@ def _search_trial(source, template, tmp_path):
 
 
 async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_path):
-    await _cut_before_registration(clean_pg_url, tmp_path)
+    await _cut_before_registration(clean_pg_url, tmp_path, embed_pointers=True)
     run, row, model = _search_trial(clean_pg_url, pg_template, tmp_path)
     with evidence_run(tmp_path) as evidence:
         trial = await run.run(row)
@@ -652,7 +660,7 @@ async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_
         ("GET", "/props"), ("POST", "/embedding"), ("POST", "/embedding"),
     ]
     summary, = [event["summary"] for event in events if event["kind"] == "index.restored"]
-    assert summary.startswith("graph search index: 1 with a vector, 0 owed")
+    assert summary.startswith("graph search index: 5 with a vector, 0 owed")
     judge, = [request for request in model.requests if request["model"] == JUDGE]
     assert "graph search index:" not in json.dumps(judge["messages"])
 

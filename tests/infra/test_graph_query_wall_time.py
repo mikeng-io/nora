@@ -1,4 +1,4 @@
-"""Explicit local measurement of graph read wall time."""
+"""Explicit measurements of graph read wall time and work at scale."""
 
 import gc
 import json
@@ -42,8 +42,11 @@ from tests.fixtures.graph_query_legacy import (
     legacy_request_receipt,
 )
 from tests.fixtures.graph_query_measurements import (
+    _assert_portable_lexical,
+    _assert_portable_plan,
     _assert_request_work_growth,
     _p95,
+    _portable_page_comparison,
     _request_growth_receipt,
     _request_work,
 )
@@ -290,7 +293,8 @@ def _nearest_p95(values):
 
 async def test_called_reply_route_cache_collection_diagnostic(scenario, record_property):
     pair = await request_growth_templates(scenario, "small", real_unit_growth=True)
-    assert pair, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the small growth pair"
+    if not pair:
+        pytest.skip("the small growth pair requires NORA_GRAPH_QUERY_TEMPLATE_URL")
     factory = query_engine_rows.live_route_statement
     modules = (query_engine_rows, query_engine_session, query_engine_edges)
     results = {}
@@ -557,10 +561,50 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
         assert read["stop"] == {"operation": "vector", "bound": "candidates"}, read
 
 
+async def test_small_scoped_vector_seed_ignores_unrelated_rooms(scenario, record_property):
+    templates = await request_growth_templates(scenario, "small")
+    cases = None
+    readings = {}
+
+    async def measure_requests(db, multiplier):
+        nonlocal cases
+        if templates:
+            foreground = templates[multiplier].foreground
+            assert foreground is not None
+            _, cases = await request_cases_from_template(replace(scenario, engine=db), foreground)
+        elif cases is None:
+            setup = await called_path.build_called_context(scenario, clock=NOW)
+            cases = await request_cases(scenario, setup, vector_seeded=True)
+            await _analyze_graph_query_tables(db, reader_indexes=True)
+        readings[multiplier] = await _request_work(db, cases)
+
+    await vector_growth(
+        scenario, "small", builds=1, record_property=record_property,
+        measure_requests=measure_requests, templates=templates,
+    )
+    growth = _request_growth_receipt(readings[1], readings[10])
+    record_property("small_request_work", json.dumps(readings))
+    for name, comparison in growth.items():
+        first, grown = (readings[scale][name]["plans"] for scale in (1, 10))
+        accesses = (
+            {"executed_access": [scan for plan in plans for scan in plan["executed_access"]]}
+            for plans in (first, grown)
+        )
+        comparison["page_comparison"] = _portable_page_comparison(*accesses)
+    record_property("small_request_growth", json.dumps(growth, sort_keys=True))
+    for name, comparison in growth.items():
+        assert comparison["rows_margin"] >= 0, (name, "rows", comparison)
+        for plan in readings[10][name]["plans"]:
+            _assert_portable_plan(plan)
+            if "lexical_streams" in plan:
+                _assert_portable_lexical(plan, plan["lexical_streams"])
+
+
 @pytest.mark.parametrize("size", tuple(REQUEST_SHAPES))
 async def test_vector_seed_growth_on_independent_indexes(scenario, size, record_property):
     templates = await request_growth_templates(scenario, size)
-    assert templates, "set NORA_GRAPH_QUERY_TEMPLATE_URL to reuse the growth pair"
+    if not templates:
+        pytest.skip("the growth pair requires NORA_GRAPH_QUERY_TEMPLATE_URL")
     paths = {}
 
     async def adjacency(db, scale):

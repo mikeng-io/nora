@@ -112,7 +112,7 @@ async def source(
                 # SAME display name, NO person: the only shape that tells
                 # `person=""` (default) from `person=None` (unknown) apart.
                 Message(body="i can't make it", person=None, at_ms=BEFORE_MS - 4 * MINUTE),
-                Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS - MINUTE),
+                Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS),
             ),
             standing="they are deciding whether friday still works",
             standing_age_hours=3.0,
@@ -234,7 +234,7 @@ async def test_rows_keep_their_real_timestamps_and_the_clock_is_the_moment(sandb
     `before_ms`, so the age the model sees is the age the row had then."""
     await _seed(sandbox, source)
     assert [r.ts for r in await _rows(sandbox)] == [
-        BEFORE_MS - 10 * MINUTE, BEFORE_MS - 4 * MINUTE, BEFORE_MS - MINUTE,
+        BEFORE_MS - 10 * MINUTE, BEFORE_MS - 4 * MINUTE, BEFORE_MS,
     ]
     assert int(sandbox.deps.clock().timestamp() * 1000) == BEFORE_MS
 
@@ -286,7 +286,7 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
         '<m n="2" age="4m ago" from="Miles" author_id="unknown" '
         'at="2025-07-08T18:36:00+00:00">i can\'t make it</m>',
         '<m n="3" age="just now" from="Nora" author_id="nora" '
-        'at="2025-07-08T18:39:00+00:00" delivery="not delivered">want me to move it?</m>',
+        'at="2025-07-08T18:40:00+00:00" delivery="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)
     sender_ids = {r.sender_id for r in await _rows(sandbox)}

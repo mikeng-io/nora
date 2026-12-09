@@ -27,8 +27,8 @@ gate a release on a breaking marker.
 
 ## Decision
 
-- Every releasable master push ships a patch, automatically, and nothing holds
-  it. No commit type, footer or marker selects minor or major.
+- Every releasable master push ships an automatic patch after the Complete verdict passes on the newest executed run at or before its source. Owner prepare dispatch recovers a patch held by a flaky test.
+  No commit type, footer or marker selects minor or major.
 - Minor is a milestone the operator names; major is a product generation. Both
   are selected only by owner dispatch at an exact full master SHA.
 - `!` / `BREAKING CHANGE:` now means "the host must change": the release lists

@@ -48,6 +48,7 @@ from tests.fixtures.graph_query_provenance import graph_query_provenance as grap
 from tests.fixtures.graph_query_real_shape import measure_real_shape
 from tests.fixtures.graph_query_seed_census import seed_census
 from tests.fixtures.graph_query_shapes import REQUEST_SHAPES
+from tests.fixtures.graph_query_templates import persistent_fixture_url
 from tests.fixtures.graph_query_vector_probe import (
     _ROOMS,
     _VECTOR_INDEX,
@@ -202,7 +203,13 @@ async def test_axis1_unceiled_lexical_uses_newest_sample(scenario, record_proper
     }))
 
 
-pytestmark = pytest.mark.usefixtures("graph_query_provenance")
+pytestmark = [
+    pytest.mark.usefixtures("graph_query_provenance"),
+    pytest.mark.skipif(
+        persistent_fixture_url() is None,
+        reason="named graph acceptance requires NORA_GRAPH_QUERY_TEMPLATE_URL",
+    ),
+]
 
 
 async def _axis1(

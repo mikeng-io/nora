@@ -14,6 +14,7 @@ import pytest
 import sqlalchemy as sa
 import tomli_w
 import yaml
+from strands.hooks import AfterModelCallEvent
 
 from evals.case import load_corpus
 from evals.dispatch import Measured, _window
@@ -22,8 +23,9 @@ from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, projection_size
 from evals.projection_schema import EvidenceItem
 from evals.runner import _applications
+from nora.agent import replay_capture
 from nora.config import StandingConfig
-from nora.domain.run_budget import RunBudget
+from nora.domain.run_budget import RunBudget, RunBudgetError
 from nora.domain.standing import GRAPH_DEBRIEF_STORE_CALLS
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import INTENTION
@@ -604,11 +606,39 @@ async def test_timed_out_turn_closes_the_in_flight_record(
     events = read_events(evidence.path)
     assert validate_events(events)["status"] == PASS
     if stalled_stage == "model":
-        assert {event.get("cancel_cause") for event in events if event["kind"] == "call_finished"
-                and event.get("cancelled")} == {"CancelledError", "RunBudgetError"}
+        causes = {event.get("cancel_cause") for event in events if event["kind"] == "call_finished"
+                  and event.get("cancelled")}
+        assert {"CancelledError"} <= causes <= {"CancelledError", "RunBudgetError"}
     else:
         assert any(event["kind"] == "tool_finished" and event.get("cancelled")
                    and event.get("error_type") == "CancelledError" for event in events)
+
+
+async def test_budget_refusal_during_cancelled_cleanup_is_recorded_as_cancelled(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        replay_capture, "record", lambda kind, **fields: events.append((kind, fields)),
+    )
+    hooks = replay_capture.ReplayHooks()
+    entered = asyncio.Event()
+
+    async def run():
+        entered.set()
+        try:
+            await asyncio.Future()
+        finally:
+            hooks.capture(AfterModelCallEvent(agent=None, exception=RunBudgetError("spent")))
+
+    task = asyncio.create_task(run())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    ((kind, call),) = events
+    assert kind == "call_finished"
+    assert (call["cancelled"], call["cancel_cause"], call["error_type"]) == (
+        True, "RunBudgetError", None,
+    )
 
 
 @pytest.mark.parametrize(("advance", "cause"), [

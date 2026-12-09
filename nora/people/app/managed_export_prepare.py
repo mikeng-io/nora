@@ -156,7 +156,7 @@ class IdentitySnapshot:
     """The correlated Kratos record the export verifies against the SQL
     correlation — the concrete adapter's read-only proof (never an
     ensure/create)."""
-    identity_id: str
+    kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
@@ -171,9 +171,9 @@ class ExportProbe(Protocol):
         """Every managed row the export must reason over."""
 
     async def identity_snapshot(
-        self, identity_id: str
+        self, kratos_identity_id: str
     ) -> tuple[Outcome, IdentitySnapshot | None]:
-        """The Kratos identity at `identity_id` — id, external_id, lifecycle
+        """The Kratos identity at `kratos_identity_id` — id, external_id, lifecycle
         and traits — `denied` when absent, `unavailable` when the service
         cannot answer. Read-only: it never creates or mutates a record."""
 
@@ -380,7 +380,7 @@ async def _read_identities(
                     "untrustworthy:kratos-correlation-missing",
                     f"person:{pid}"))
             continue  # suspended + absent: the SQL display name carries them
-        if snapshot.identity_id != kid or snapshot.external_id != pid:
+        if snapshot.kratos_identity_id != kid or snapshot.external_id != pid:
             refused.append(ExportRefusal(
                 "untrustworthy:kratos-correlation-mismatch",
                 f"person:{pid}"))

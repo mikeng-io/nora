@@ -440,8 +440,29 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
     assert 'test "$source" = "$(git rev-parse origin/master)"' in script
     assert '--auto --merge --match-head-commit "$head"' in script
     assert '--subject "merge: prepare release v$version (#$number)"' in script
-    assert "--admin" not in script and "github.token" not in str(job)
+    assert "--admin" not in script
     assert script.count("gh pr merge") == 1
+
+
+def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_token():
+    job = release_workflow()["jobs"]["release-please"]
+    prepare = next(step for step in job["steps"] if step.get("id") == "plan")
+    script = prepare["run"]
+    gate = (
+        'if [ "$EVENT" = push ]; then\n'
+        '  GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source"\n'
+        'fi'
+    )
+    assert (
+        script.index("python3 -m scripts.release_plan")
+        < script.index("grep -qx 'eligible=true'")
+        < script.index(gate)
+        < script.index("git switch -C")
+    )
+    assert job["timeout-minutes"] == 30
+    assert job["permissions"]["actions"] == "read"
+    assert prepare["env"]["ACTIONS_TOKEN"] == "${{ github.token }}"  # noqa: S105
+    assert prepare["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"  # noqa: S105
 
 
 @pytest.mark.parametrize(
@@ -469,12 +490,7 @@ def test_owner_dispatch_and_rerun_identity_are_both_required(actor, trigger, all
 
 @pytest.fixture
 def workflow_repo(repo, monkeypatch):
-    """Execute the real plan shell; only gh's API boundary is simulated.
-
-    Git operations go to a local bare remote. The gh executable implements distinct
-    list/create/edit/view/merge responses and refuses unknown calls, including any
-    merge whose remote source/head differs from the exact queued values.
-    """
+    """Run the real plan shell against a local git remote, fake verdict and fake GitHub CLI."""
     import shutil
 
     harness = repo.parent / (repo.name + "-harness")
@@ -494,6 +510,18 @@ def workflow_repo(repo, monkeypatch):
     (repo / ".git/info/exclude").write_text("scripts/\nrelease-please-config.json\n")
     state = harness / "gh-state.json"
     state.write_text("{}")
+    (scripts / "ci_plan.py").write_text("""\
+import json, os, pathlib, subprocess, sys
+path = pathlib.Path(os.environ["GH_STATE"])
+state = json.loads(path.read_text())
+source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+assert sys.argv[1:] == ["release-verdict", source]
+assert os.environ["GH_TOKEN"] == "job"
+state.setdefault("judged", []).append(source)
+path.write_text(json.dumps(state))
+if state.get("red"):
+    sys.exit("Complete verdict: failure")
+""")
     binary = harness / "bin"
     binary.mkdir()
     gh = binary / "gh"
@@ -502,6 +530,9 @@ import json, os, pathlib, subprocess, sys
 state = pathlib.Path(os.environ['GH_STATE'])
 s = json.loads(state.read_text())
 a = sys.argv[1:]
+assert os.environ["GH_TOKEN"] == "app"
+if a[0] == "pr":
+    s.setdefault("pr_calls", []).append(a[1])
 def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 if a == ['auth', 'setup-git']:
@@ -542,6 +573,8 @@ state.write_text(json.dumps(s))
     scratch.mkdir()
     monkeypatch.setenv("PATH", str(binary) + os.pathsep + os.environ["PATH"])
     monkeypatch.setenv("GH_STATE", str(state))
+    monkeypatch.setenv("GH_TOKEN", "app")
+    monkeypatch.setenv("ACTIONS_TOKEN", "job")
     monkeypatch.setenv("LOCAL_REMOTE", str(remote))
     monkeypatch.setenv("RUNNER_TEMP", str(scratch))
     monkeypatch.setenv("GITHUB_OUTPUT", str(scratch / "output"))
@@ -624,6 +657,39 @@ def test_workflow_refuses_replaced_pr_head_before_enabling_auto_merge(repo, work
     result = run_plan_shell()
     assert result.returncode == 1, result.stderr
     assert not json.loads(workflow_repo.read_text()).get("queued")
+
+
+@pytest.mark.parametrize("case", ["red", "green", "ineligible", "owner"])
+def test_prepare_shell_gates_only_eligible_pushes(repo, workflow_repo, monkeypatch, case):
+    if case != "ineligible":
+        commit(repo, "nora/first.py", "fix: repair the first behavior")
+        commit(repo, "nora/second.py", "fix: repair the second behavior")
+    source = commit(repo, "docs/note.md", "docs: explain setup")
+    run("push", "origin", "master")
+    if case == "owner":
+        monkeypatch.setenv("EVENT", "workflow_dispatch")
+        monkeypatch.setenv("RELEASE_BUMP", "patch")
+        monkeypatch.setenv("RELEASE_CANDIDATE", source)
+    workflow_repo.write_text(json.dumps({"red": case in ("red", "ineligible", "owner")}))
+
+    result = run_plan_shell()
+    state = json.loads(workflow_repo.read_text())
+    assert result.returncode == (1 if case == "red" else 0), result.stderr
+    assert state.get("judged", []) == ([source] if case in ("red", "green") else [])
+    eligible = str(case != "ineligible").lower()
+    assert f"eligible={eligible}" in Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
+    branch = run("ls-remote", "origin", os.environ["PR_HEAD"])
+    if case in ("green", "owner"):
+        assert branch.startswith(state["queued"][0]["head"])
+        assert state["pr_calls"] == ["list", "create", "view", "merge"]
+        changelog = (repo / "CHANGELOG.md").read_text()
+        assert "repair the first behavior" in changelog
+        assert "repair the second behavior" in changelog
+    else:
+        assert not branch and "pr_calls" not in state
+        assert run("rev-parse", "HEAD").strip() == source
+        if case == "red":
+            assert "Complete verdict: failure" in result.stderr
 
 
 def test_workflow_refuses_stale_owner_source_before_preparing(repo, workflow_repo, monkeypatch):

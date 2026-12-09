@@ -341,7 +341,7 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
     )
     from nora.memory import wire
     from nora.web.api import register_web_routes
-    from tests.conftest import build_test_doctrine_store
+    from tests.doctrine_helpers import build_test_doctrine_store
 
     forgotten = "portal-forgotten-dm"
     inaccessible = "portal-inaccessible-message"

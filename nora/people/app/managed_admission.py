@@ -645,16 +645,16 @@ class FileAdmission:
             effect_sha256=prepared.snapshot["effect_sha256"],
         )
         for person_id, plan in sorted(prepared.people.items()):
-            outcome, identity_id = await ensure_owned(
+            outcome, kratos_identity_id = await ensure_owned(
                 self.kratos,
                 external_id=person_id,
                 traits={"display_name": plan.display_name, "social": plan.social},
                 marker=marker,
             )
-            if identity_id is None:
+            if kratos_identity_id is None:
                 return outcome
             outcome = await self.bindings.correlate_kratos(
-                person_id=person_id, kratos_identity_id=identity_id)
+                person_id=person_id, kratos_identity_id=kratos_identity_id)
             if outcome.status is not OutcomeStatus.COMPLETE:
                 return outcome
         return complete()
@@ -722,7 +722,7 @@ class FileAdmission:
                     return unavailable("identity-absent")
                 return unavailable(outcome.detail)
             if (view.external_id != person_id
-                    or view.identity_id != person.kratos_identity_id
+                    or view.kratos_identity_id != person.kratos_identity_id
                     or view.state != "active"
                     or not identity_owned(view, marker)
                     or not initial_traits_match(

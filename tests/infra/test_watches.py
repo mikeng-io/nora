@@ -180,7 +180,7 @@ async def test_watch_admission_copies_a_same_unit_fetched_page(world):
     edge = await world.watch()
     (watch,) = await world.rows(EDGE, EDGE.c.id == edge)
     assert (watch["src_id"], watch["dst_id"], watch["state"]) == ("maintain", "target", "live")
-    (entity,) = await world.rows(ENTITY)
+    (entity,) = await world.rows(ENTITY, ENTITY.c.id == "target")
     assert (entity["source_ref_kind"], entity["source_ref_value"]) == ("page", _URL)
 
 
@@ -221,8 +221,8 @@ async def test_watch_admission_requires_the_exact_url_in_its_unit(world, other_u
         await world.fetch_item(room="room-b")
     decoy = await world.fetch_item(_URL + "/different")
     assert await world.propose(_URL, decoy) == Refusal("unbacked_page_reference", "source_ref")
-    assert await world.rows(ENTITY) == []
-    assert await world.rows(EDGE) == []
+    assert await world.rows(ENTITY, ENTITY.c.id == "target") == []
+    assert await world.rows(EDGE, EDGE.c.type == "watches") == []
     await world.watch()
 
 

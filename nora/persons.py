@@ -158,6 +158,10 @@ class Persons:
     # Every person_id whose block sets `social = false`: the social stream
     # reads nothing of theirs.
     _social_off: frozenset[str] = field(default_factory=frozenset)
+    _suspended: frozenset[str] = field(default_factory=frozenset)
+
+    def is_suspended(self, person_id: str) -> bool:
+        return self.subject_id_for(person_id) in self._suspended
 
     def subject_id_for(self, person_id: str) -> str:
         """The stable id to derive analytics under. Resolves a RETIRED
@@ -260,16 +264,11 @@ class Persons:
         return tuple(out)
 
     def direct_addresses(self, platform: str) -> frozenset[str]:
-        """Every direct-message address on `platform` that belongs to somebody
-        in `identity.toml` — the whole set a sender may send a 1:1 message to.
-
-        The senders hold this and refuse any other direct address
-        (`nora.platform.signal.send`, `nora.platform.whatsapp.send`), so a
-        direct message to somebody outside `identity.toml` cannot leave,
-        whichever path asked for it."""
+        """Every direct address on this platform held by an active identity."""
         return frozenset(
-            address for (plat, value) in self.index
-            if plat == platform and (address := _direct_address(platform, value))
+            address for (plat, value), person_id in self.index.items()
+            if plat == platform and not self.is_suspended(person_id)
+            if (address := _direct_address(platform, value))
         )
 
     def direct_target(self, platform: str, person_id: str) -> ConversationTarget | None:
@@ -479,9 +478,7 @@ def load_persons(path: Path) -> Persons:
             first_name=entry.first_name or "", last_name=entry.last_name or "",
             aliases=tuple(entry.aliases),
         )
-        # Every kind of every account flattens into one
-        # index, which is what makes all of a person's accounts land on a
-        # single `person_id` (A2).
+        # Every account identifier resolves to its holder's person id.
         for platform in PLATFORM_FIELDS:
             # (platform, value) → the index of the account block that claimed
             # it, so the two duplicate cases can be told apart below.
@@ -590,4 +587,5 @@ def load_persons(path: Path) -> Persons:
             handle: frozenset(pids) for handle, pids in instagram_usernames.items()
         },
         _social_off=frozenset(pid for pid, entry in parsed.persons.items() if not entry.social),
+        _suspended=frozenset(pid for pid, entry in parsed.persons.items() if entry.suspended),
     )

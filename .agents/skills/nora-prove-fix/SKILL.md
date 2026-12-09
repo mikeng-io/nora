@@ -79,7 +79,8 @@ rule and its history are `docs/engineering/conventions.md` "Proving a fix: mutat
    around; `UNAVAILABLE` means the host lease never freed — wait and rerun. The
    runner keeps each phase's full output and a manifest (HEAD, hashes, restoration)
    under `~/.local/share/nora/mutation-proofs/` — keep that path with the claim.
-   It is not part of `make gate`: run it yourself.
+   Run the table yourself. It belongs to the change that wrote it and may be
+   removed when its anchors move. The runner is separate from `make gate`.
 
 8. **Inspect tables that name a file you touched**, not just yours. Anchors are
    literal source, so a later edit silently breaks an older table's entries.
@@ -115,7 +116,7 @@ rule and its history are `docs/engineering/conventions.md` "Proving a fix: mutat
 
 - **Mutation tables:** apply the rename to `scripts/mutations/` (both `old` and
   the selector in `target`), then count stale anchors before and after; the
-  absolute count proves nothing because tables rot without renames too.
+  absolute count proves nothing because anchors drift without renames too.
   ```bash
   uv run python -c 'import json,pathlib as p
   for t in sorted(p.Path("scripts/mutations").glob("*.json")):

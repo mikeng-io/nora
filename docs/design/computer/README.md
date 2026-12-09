@@ -37,7 +37,7 @@ Documents are [documents](../documents/README.md)'s, and a long multi-step job i
   another room of the same unit, and two units never share a workspace even when their members
   overlap. A room that needs privacy from its unit belongs in its own unit; no per-room file filter
   exists.
-- **A private DM has its own scope,** bound by [people](../people/README.md), and is never reachable
+- **A private DM has its own scope,** bound by its [direct room](../identity/direct-messages.md), and is never reachable
   from a group's computer.
 - **An eval scope belongs to one evaluation run.** It uses the reserved eight-hex prefix
   `e7a1c0de`, which production scope derivation excludes. The eval host provisions it for

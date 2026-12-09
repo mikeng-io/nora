@@ -8,6 +8,7 @@ from alembic import command
 
 from nora.infra.sql.migrations_runner import (
     alembic_config,
+    current_heads,
     current_revision,
     head_revision,
     run_migrations,
@@ -44,7 +45,7 @@ def test_0164_downgrade_refuses_while_the_graph_holds_data(clean_pg_url):
             )
     finally:
         engine.dispose()
-    assert current_revision(clean_pg_url) == graph_revision
+    assert set(current_heads(clean_pg_url)) == {graph_revision, "0164_resource_registry"}
 
 
 @pytest.mark.fresh_database

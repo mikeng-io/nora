@@ -3,7 +3,7 @@ class: engineering
 subject: "how room addressing is measured: the routing corpus, tool selection and the unit tests"
 owns: [room addressing verification]
 links:
-  - {to: docs/design/people/rooms.md, rel: uses}
+  - {to: docs/design/identity/rooms.md, rel: uses}
 ---
 
 # Room addressing verification

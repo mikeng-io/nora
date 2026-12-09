@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
 from nora.app.runtime import BackgroundTasks
+from nora.config_reload import POLL_SECONDS
 from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.resource_registry import SqlResourceRegistryStore
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
 from nora.obs.health import LLMState
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
+from nora.policy import Policy
 from nora.tag import Debounce
 
 """Runtime-support wiring steps: tasks and slots."""
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,10 @@ async def tasks(
         # Owned before the first spawn — a failing `hydrate` below must
         # still cancel what is already running.
         owner.own_background(background)
+    if reload_files.discovered_rooms is not None:
+        store = SqlResourceRegistryStore(engine, reload_files.discovered_rooms)
+        await store.hydrate()
+        background.spawn(_persist_discovered_rooms(reload_files.policy, store))
     background.spawn(reload_files.run())
     if isinstance(channel_directory, BridgeChannelDirectory):
         # The bridge-mode directory's TTL snapshot only stays live while
@@ -52,6 +63,24 @@ async def tasks(
     # is what bounds the table without a sweep loop of its own.
     await debounce.hydrate()
     return TasksWiring(background=background, debounce=debounce, llm_state=llm_state)
+
+
+async def _persist_discovered_rooms(
+    policy: Policy, store: SqlResourceRegistryStore,
+) -> None:
+    try:
+        while True:
+            try:
+                policy.registry.refresh()
+                await store.flush()
+            except Exception as exc:  # noqa: BLE001 - keep retrying unexpected write failures.
+                log.warning("resource registry background write failed (%s)", type(exc).__name__)
+            await asyncio.sleep(POLL_SECONDS)
+    finally:
+        try:
+            policy.registry.refresh()
+        finally:
+            await store.flush()
 
 
 @dataclass(frozen=True)
