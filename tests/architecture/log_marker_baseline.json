@@ -201,7 +201,7 @@
  "nora/infra/social/router.py": 5,
  "nora/infra/social/summons_client.py": 1,
  "nora/infra/social/views.py": 1,
- "nora/infra/sql/audit.py": 1,
+ "nora/infra/sql/audit.py": 3,
  "nora/infra/sql/computer_exports.py": 1,
  "nora/infra/sql/documents.py": 1,
  "nora/infra/sql/engine.py": 1,

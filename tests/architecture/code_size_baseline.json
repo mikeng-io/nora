@@ -909,9 +909,9 @@
  },
  "nora/infra/sql/audit.py": {
   "comment_blocks": 6,
-  "file_lines": 982,
+  "file_lines": 1119,
   "functions": {
-   "reaction_states": 158
+   "reaction_states": 183
   },
   "internal_docstrings": 4
  },

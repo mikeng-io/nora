@@ -1,7 +1,17 @@
-"""`RecordStore` over SQLAlchemy Core.
-Pruning is a periodic sweep (`prune_all`), not part of the write: a correlated-subquery prune per
-message would cost O(rows-per-conversation) per write, and the ingest path's documented failure
-behaviour under write contention is to drop the message."""
+"""`RecordStore` over SQLAlchemy Core. Role: audit record + the tagging path's
+context source. No semantics live here.
+
+`append` is a bare INSERT. Pruning is a periodic sweep (`prune_all`), not part
+of the write: a correlated-subquery prune per message would cost
+O(rows-per-conversation) per write, and the ingest path's documented failure
+behaviour under write contention is to drop the message.
+
+The store is Postgres. MVCC lets writers proceed concurrently, so there is no
+single-writer contention to count. The `nora_store_busy_total` metric NAME is
+retained (frozen at 0) by the append-only metric-name policy
+(`PRESERVED_METRIC_NAMES`); nothing increments it. asyncpg has no `lastrowid`,
+so `append` gets the new id back via `RETURNING`.
+"""
 
 from __future__ import annotations
 
@@ -61,11 +71,11 @@ DEFAULT_MAX_PER_CONVERSATION = 500
 
 
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
-    """The newest `message_edit` of the `messages` row in the enclosing query, as a LATERAL
-    subquery — one
-    backwards seek on `idx_message_edit_message_ts` per row read.
-    `edits_before` is the as-of bound `nora.infra.sql.snapshot` reads at: an edit made after the
-    instant being reconstructed had not happened yet."""
+    """The newest `message_edit` of the `messages` row in the enclosing
+    query, as a LATERAL subquery — one backwards seek on
+    `idx_message_edit_message_ts` per row read.
+    `edits_before` is the as-of bound `nora.infra.sql.snapshot` reads at: an
+    edit made after the instant being reconstructed had not happened yet."""
     stmt = sa.select(
         MESSAGE_EDIT.c.ts, MESSAGE_EDIT.c.body, MESSAGE_EDIT.c.raw_json,
         MESSAGE_EDIT.c.mentions_json, MESSAGE_EDIT.c.mention_persons_json,
@@ -79,11 +89,12 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
         stmt = stmt.where(
             MESSAGE_EDIT.c.recorded_at <= datetime.fromtimestamp(known_before / 1000, UTC)
         )
-    # NEWEST BY ARRIVAL, not by the edit's own clock.
-    # Ingest refuses an edit older than the one on record (`edit_stale`) except where the
-    # platform itself says it is newer — a Signal edit naming the latest revision, from a device
-    # whose clock is behind — so the last row written IS the current version, and ordering on
-    # `ts` would put a skewed-clock edit behind the one it replaced.
+    # NEWEST BY ARRIVAL, not by the edit's own clock. Ingest refuses an edit
+    # older than the one on record (`edit_stale`) except where the platform
+    # itself says it is newer — a Signal edit naming the latest revision, from
+    # a device whose clock is behind — so the last row written IS the current
+    # version, and ordering on `ts` would put a skewed-clock edit behind the
+    # one it replaced.
     return stmt.order_by(MESSAGE_EDIT.c.id.desc()).limit(1).lateral("latest_edit")
 
 
@@ -106,7 +117,10 @@ def transcript_select(
     kind: TranscriptKind = "all",
 ) -> Any:
     """Select visible transcript rows with the latest edit at the requested instant.
-    Withdrawal is current even for historical production reads."""
+
+    Withdrawal is current even for historical production reads. A sandbox
+    snapshot carries its own historical row image and uses this same select.
+    """
     latest = _latest_edit(edits_before=edits_before, known_before=known_before)
     turn_id = turn_id_for_message()
     hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
@@ -171,13 +185,38 @@ REACTION_STATES_MAX = 512
 async def reaction_states(
     conn: Any, message_ids: Sequence[int], *, before_ms: int | None = None,
 ) -> dict[int, RowReactions]:
-    """The reactions recorded against these messages, folded to each target's current state — one
-    bounded
-    statement for the whole window, never a per-row query.
-    A target's recorded reactions now live on TWO append-only tables — per-actor `message_reaction`
-    deltas and typed `platform_observation` reaction rows (clear/clear-emoji/snapshot, plus typed
-    deltas where a platform emits them) — so the read carries both and `fold_target_reactions`
-    produces the one answer `RowReactions` annotates."""
+    """The reactions recorded against these messages, folded to each
+    target's current state — one bounded statement for the whole window,
+    never a per-row query. `idx_message_reaction_message` serves the
+    legacy `IN`, `idx_platform_observation_target` the typed one.
+
+    A target's recorded reactions now live on TWO append-only tables —
+    per-actor `message_reaction` deltas and typed `platform_observation`
+    reaction rows (clear/clear-emoji/snapshot, plus typed deltas where a
+    platform emits them) — so the read carries both and
+    `fold_target_reactions` produces the one answer `RowReactions`
+    annotates. The merge orders each latest legacy delta against typed
+    rows by DURABLE COMMIT CLOCK — `created_at`/`recorded_at`, the same
+    database's stamps, serialized by the ingest lock — never a source
+    clock and never a fabricated cross-store revision; a pair it cannot
+    compare comes back flagged `unordered`, not guessed.
+
+    The reduction runs WHERE THE ROWS ARE: `latest` is the database's
+    distinct-on of the same fold `record_query` established (newest by
+    arrival `id` per target+actor+emoji, `removed` wins), so the legacy
+    transition history — one hot target can hold thousands of rows — is
+    never transferred. Typed rows are ranked per target and capped the
+    same way. `meta`/`expected` are grouped CTEs bounded by the TARGET
+    count; the standing rows themselves are capped at
+    `REACTION_STATES_MAX`, and a target a cap reached is returned
+    `partial`: its `recorded`/`observed_at` are real, its counts are
+    withheld rather than folded from a truncated set. All inputs share
+    the statement's snapshot, so a concurrent append cannot pair newer
+    counts with older provenance or invalidate a cap's completeness
+    check. A target with no recorded rows keeps `reactions=None`.
+
+    `before_ms` bounds each input's event time for historical callers.
+    Live callers use `None`."""
     if not message_ids:
         return {}
     obs = PLATFORM_OBSERVATION
@@ -329,9 +368,9 @@ async def reaction_states(
 
 
 def _stored_from_json(d: dict[str, Any]) -> StoredObservation | None:
-    """One `platform_observation` row back as a `StoredObservation` — the `to_jsonb` form the union
-    statement emits.
-    An unparsable row is skipped rather than misread, and the caller flags the target `partial`
+    """One `platform_observation` row back as a `StoredObservation` — the
+    `to_jsonb` form the union statement emits. An unparsable row is
+    skipped rather than misread, and the caller flags the target `partial`
     instead of pretending the row was never there."""
     from nora.infra.sql.observations import _row_to_stored
     try:
@@ -343,10 +382,10 @@ def _stored_from_json(d: dict[str, Any]) -> StoredObservation | None:
 def with_reactions(
     rows: Sequence[TranscriptRow], states: Mapping[int, RowReactions],
 ) -> list[TranscriptRow]:
-    """`rows` with each one's recorded reaction state attached — the part of the target annotation
-    `transcript_select` cannot join (the fold is a grouped read, not a per-row column).
-    A row absent from `states` keeps `reactions=None`: nothing recorded, never a fabricated empty
-    set."""
+    """`rows` with each one's recorded reaction state attached — the part of
+    the target annotation `transcript_select` cannot join (the fold is a
+    grouped read, not a per-row column). A row absent from `states` keeps
+    `reactions=None`: nothing recorded, never a fabricated empty set."""
     return [
         dataclasses.replace(r, reactions=states.get(r.id)) if r.id in states else r
         for r in rows
@@ -354,11 +393,11 @@ def with_reactions(
 
 
 def transcript_row(r: Any) -> TranscriptRow:
-    """The column-row -> `TranscriptRow` mapping for every `transcript_select` read — they select
-    the same
-    columns, so the mapping exists once.
-    An edited row carries its LATEST body and keeps its own `raw_json`; what it first said and the
-    latest envelope ride on `edit`."""
+    """The column-row -> `TranscriptRow` mapping for every `transcript_select`
+    read — they select the same columns, so the mapping exists once.
+
+    An edited row carries its LATEST body and keeps its own `raw_json`;
+    what it first said and the latest envelope ride on `edit`."""
     edited = r.edit_ts is not None
     return TranscriptRow(
         id=r.id,
@@ -454,11 +493,13 @@ class SqlRecordStore:
         self, *, conversation_id: str, since_ts: int, limit: int,
         as_of_ms: int | None = None,
     ) -> list[TranscriptRow]:
-        """See `nora.domain.ports.RecordStore.media_rows`.
-        One indexed seek on `idx_messages_conv_ts` bounded by `since_ts` (and by `as_of_ms` when
-        given — the caller's instant, so a read replaying an earlier time sees no row posted or
-        edited after it); `media_json IS NOT NULL` is the column's own «Nora holds something for
-        this row» (NULL, never `[]`)."""
+        """See `nora.domain.ports.RecordStore.media_rows`. One indexed seek on
+        `idx_messages_conv_ts` bounded by `since_ts` (and by `as_of_ms` when
+        given — the caller's instant, so a read replaying an earlier time
+        sees no row posted or edited after it); `media_json IS NOT NULL`
+        is the column's own «Nora holds something for this row» (NULL, never
+        `[]`). Raises on a database error, unlike the swallowing reads: the
+        caller is a tool that must say `unavailable`, not «no photos»."""
         if limit <= 0:
             return []
         where = [
@@ -511,11 +552,13 @@ class SqlRecordStore:
         self, *, platform: str, conversation_id: str, ids: Sequence[int],
         as_of_ms: int | None = None,
     ) -> tuple[dict[int, TranscriptRow], frozenset[int]]:
-        """See `nora.domain.ports.RecordStore.by_ids`.
-        The `media_rows` select keyed by `id IN` instead of a `ts` window: `transcript_select` keeps
-        hidden rows absent, `reaction_states` folds reactions as `recent` does, and `message_delete`
-        names the ids whose delete is recorded — returned separately so the caller, not the read,
-        withholds words."""
+        """See `nora.domain.ports.RecordStore.by_ids`. The `media_rows` select
+        keyed by `id IN` instead of a `ts` window: `transcript_select` keeps
+        hidden rows absent, `reaction_states` folds reactions as `recent`
+        does, and `message_delete` names the ids whose delete is recorded —
+        returned separately so the caller, not the read, withholds words.
+        `as_of_ms` bounds the edit/reaction/delete folds at the caller's
+        instant; the row set itself is the named ids, unchanged."""
         wanted = {int(i) for i in ids}
         if not wanted:
             return {}, frozenset()
@@ -558,10 +601,12 @@ class SqlRecordStore:
         self, *, conversation_id: str, limit: int, before_ts: int | None = None,
         as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        """`recent` and `recent_before`'s one query: the newest `limit` rows, optionally ending
-        before
-        `before_ts`, oldest-first.
-        One body, so the two reads cannot drift in their over-fetch, tie-break or edit fold."""
+        """`recent` and `recent_before`'s one query: the newest `limit` rows,
+        optionally ending before `before_ts`, oldest-first. One body, so the
+        two reads cannot drift in their over-fetch, tie-break or edit fold.
+        `as_of_ms` folds edits and reactions as of the caller's instant and
+        caps the window at it — a `before_ts` that reads «the newest» cannot
+        mean the live newest when the caller's clock is bound."""
         if limit <= 0:
             return []
         where = [MESSAGES.c.conversation_id == conversation_id]
@@ -573,29 +618,38 @@ class SqlRecordStore:
             transcript_select(edits_before=as_of_ms, kind=kind)
             .where(*where)
             .order_by(MESSAGES.c.ts.desc(), MESSAGES.c.id.desc())
-            # OVER-FETCH BY ONE (`nora.domain.bounds`).
-            # This window is what every per-turn derived block is built from, so a silent cut
-            # here makes an empty block ambiguous three ways — nothing to say, its subject fell
-            # outside the window, or the window itself was clipped — and only this makes the
-            # third visible.
+            # OVER-FETCH BY ONE (`nora.domain.bounds`). This window is what
+            # every per-turn derived block is built from, so a silent cut here
+            # makes an empty block ambiguous three ways — nothing to say, its
+            # subject fell outside the window, or the window itself was
+            # clipped — and only this makes the third visible. The ambiguity
+            # is a property of the window, not of its readers.
             .limit(over_fetch(limit))
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
-            # Cut BEFORE reversing: the query is newest-first, so the rows to keep are the
-            # leading `limit`.
-            # Cutting after the reverse would drop the newest rows and keep the oldest — the
-            # opposite of what this reads.
+            # Cut BEFORE reversing: the query is newest-first, so the rows to
+            # keep are the leading `limit`. Cutting after the reverse would
+            # drop the newest rows and keep the oldest — the opposite of what
+            # this reads.
             kept = cut(rows, limit=limit, site="audit.recent", metrics=self._metrics)
             states = await reaction_states(conn, [r.id for r in kept], before_ms=as_of_ms)
         return with_reactions([self._row(r) for r in reversed(kept)], states)
 
     async def depth_to(self, *, conversation_id: str, ts: int) -> int | None:
         """See `nora.domain.ports.RecordStore.depth_to`.
-        Count visible rows at or after `ts` to match `recent`'s `ts DESC, id DESC` depth to the
-        OLDEST row carrying this timestamp (a duplicated `ts` sorts its lowest-`id` row last within
-        the tie, which is also `nora.agent.prefill._by_ts`'s tie-break — the two must agree, or this
-        would size a window that still excludes the row `_parent_of` actually resolves to)."""
+
+        One indexed query, `idx_messages_conv_ts (conversation_id, ts DESC)` —
+        the same index `recent` already seeks. Count visible rows at or after
+        `ts` to match `recent`'s `ts DESC, id DESC` depth to the OLDEST row
+        carrying this timestamp (a duplicated `ts` sorts its lowest-`id` row
+        last within the tie, which is also `nora.agent.prefill._by_ts`'s
+        tie-break — the two must agree, or this would size a window that
+        still excludes the row `_parent_of` actually resolves to).
+        `count(*) FILTER (WHERE ts = :ts)` is the existence check: zero means
+        no row here carries `ts` at all, so `depth` above answers nothing and
+        must not be handed back as though it does.
+        """
         stmt = sa.select(
             sa.func.count().label("depth"),
             sa.func.count().filter(MESSAGES.c.ts == ts).label("matches"),
@@ -609,8 +663,15 @@ class SqlRecordStore:
         self, *, conversation_id: str, after_id: int, limit: int
     ) -> list[TranscriptRow]:
         """Human rows with `id > after_id`, ASCENDING, at most `limit`.
-        The consolidation cursor, not a window read: unlike `recent`, this is unbounded by recency
-        and never reverses — it already selects ascending."""
+
+        The consolidation cursor, not a window read: unlike `recent`, this is
+        unbounded by recency and never reverses — it already selects ascending.
+        `is_nora` rows are excluded IN THE QUERY (`MESSAGES.c.is_nora == 0`,
+        the INTEGER-column predicate `audit.py`'s `unattributed` already uses)
+        so a caller can never forget to filter Nora's own words out of the
+        evidence the Dreamer derives from. Same `limit <= 0` short-circuit as
+        `recent`, and for the same reason.
+        """
         if limit <= 0:
             return []
         stmt = (
@@ -632,9 +693,14 @@ class SqlRecordStore:
         self, *, conversation_id: str, after_id: int, limit: int
     ) -> list[TranscriptRow]:
         """All rows with `id > after_id`, ASCENDING, at most `limit`.
-        `since`'s cursor shape WITHOUT the `is_nora` exclusion: the standing fold needs Nora's own
-        rows to re-judge her position, and the Dreamer's `since` must keep excluding them — so the
-        fold gets its own read rather than a flag on the existing one."""
+
+        `since`'s cursor shape WITHOUT the `is_nora` exclusion:
+        the standing fold needs Nora's own
+        rows to re-judge her position, and the Dreamer's `since` must keep
+        excluding them — so the fold gets its own read rather than a flag on
+        the existing one. Same `limit <= 0` short-circuit as `since`/`recent`,
+        and for the same reason.
+        """
         if limit <= 0:
             return []
         stmt = (
@@ -659,7 +725,11 @@ class SqlRecordStore:
         self, *, conversation_id: str, target: EditTarget, sender_id: str,
     ) -> EditedMessage | None:
         """Keep the native identity of a hidden target for deletion and authorship.
-        A current revocation withholds its content and marks the target hidden."""
+
+        A current revocation withholds its content and marks the target hidden.
+        Signal's timestamp can identify an earlier edit of the same message.
+        When a platform repeats a handle, the earliest matching message wins.
+        """
         prefer: Any = sa.literal(0)
         if target.message_id:
             match = sa.or_(
@@ -669,17 +739,19 @@ class SqlRecordStore:
                 MESSAGES.c.platform_message_ids_json.contains(
                     sa.func.jsonb_build_array(target.message_id)))
         elif target.sent_ts is not None and sender_id:
-            # The ORIGINAL's sent-timestamp, OR one of its edits'.
-            # A second edit of a Signal message can name the first edit's timestamp rather than
-            # the original's — it is the revision the sender's client was looking at — so
-            # matching `messages.ts` alone would orphan every edit after the first.
+            # The ORIGINAL's sent-timestamp, OR one of its edits'. A second
+            # edit of a Signal message can name the first edit's timestamp
+            # rather than the original's — it is the revision the sender's
+            # client was looking at — so matching `messages.ts` alone would
+            # orphan every edit after the first.
             edited_at_that_ts = sa.exists().where(
                 MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
                 MESSAGE_EDIT.c.ts == target.sent_ts,
             )
-            # The author PREFERRED, not required: signal-cli can name one sender by phone on the
-            # message and by ACI on its edit, and an exact-id filter would orphan the edit.
-            # The caller decides authorship (`edit_target._same_author`), which resolves both
+            # The author PREFERRED, not required: signal-cli can name one
+            # sender by phone on the message and by ACI on its edit, and an
+            # exact-id filter would orphan the edit. The caller decides
+            # authorship (`edit_target._same_author`), which resolves both
             # forms to one person; this lookup only has to find the message.
             match = sa.or_(MESSAGES.c.ts == target.sent_ts, edited_at_that_ts)
             prefer = sa.case((MESSAGES.c.sender_id == sender_id, 0), else_=1)
@@ -866,9 +938,36 @@ class SqlRecordStore:
         platform_message_id: str | None = None,
         platform_message_ids: tuple[str, ...] | None = None,
     ) -> None:
-        """Close out one recorded send: its status, and the PLATFORM's own timestamp for it.
-        `ts` is here — rather than on a write of its own — because there is no second write to be
-        had."""
+        """Close out one recorded send: its status, and the PLATFORM's own
+        timestamp for it.
+
+        `ts` is here — rather than on a write of its own — because there is no
+        second write to be had. `Deliverer` records the row before it sends
+        (A9), stamping `int(time.time() * 1000)` from the local clock; Signal
+        then assigns its OWN sent-timestamp, and that is what a later reply's
+        `dataMessage.quote.id` points at. They differ by a few ms:
+        close enough to look right, never equal, so a join by `ts` silently
+        resolved every sender in the room except Nora herself — and a reply to
+        Nora is the most common reply in a group where Nora is tagged. Riding
+        the post-send update that already existed keeps the reply path a single
+        statement — one write for the outcome and the corrected timestamp
+        together, not two.
+
+        `platform_message_id` rides that same write: the platform's own handle
+        (`mid.$…`, a wamid, a snowflake) exists only after the send answers,
+        and it is what `find_edited` matches an inbound reaction's, edit's or
+        quote's `target.message_id` against. An absent one leaves the column
+        untouched — `None` never blanks a known handle.
+
+        `ts=None` leaves the timestamp alone. A platform that answered without
+        one is a thinner transcript; a row stamped 0 or NULL is a corrupt one,
+        and `recent` orders on that column.
+
+        An unknown `row_id` is a deliberate silent no-op, matching the legacy
+        `nora/store/db.py::set_delivery_status`: `Deliverer` calls this after a
+        send it cannot un-send, and raising here would convert a harmless race
+        into a failure under R-5.
+        """
         values: dict[str, Any] = {"delivery_status": status.value}
         if ts is not None:
             values["ts"] = ts
@@ -885,8 +984,20 @@ class SqlRecordStore:
 
     async def unattributed(self, *, limit: int) -> list[UnattributedRow]:
         """Audited rows still attributed to nobody, OLDEST FIRST.
-        `id` only breaks ties, and a backlog past the caller's `limit` is attributed oldest
-        first."""
+
+        The ordering is `ts`, not `id` — a row's insert order is the order Nora
+        *received* it, which under signal-cli's catch-up delivery is not the
+        order it was *sent*. `id` only breaks ties, and a backlog past the
+        caller's `limit` is attributed oldest first.
+
+        `is_nora = 0` is part of the predicate deliberately. Nora's own replies
+        are audited with `person_id` NULL too, and her account is never written
+        to identity.toml (DEC-9), so they can never resolve to a person — every
+        one of them would otherwise be re-scanned, forever, on every restart.
+
+        A non-positive `limit` short-circuits for the same reason `recent` does:
+        SQLAlchemy renders `.limit(-1)` as SQLite's unbounded `LIMIT -1`.
+        """
         if limit <= 0:
             return []
         stmt = (
@@ -915,8 +1026,17 @@ class SqlRecordStore:
         ]
 
     async def set_person_id(self, *, row_id: int, person_id: str) -> None:
-        """Attribute one already-audited row.
-        One row per statement, on purpose."""
+        """Attribute one already-audited row. One row per statement, on purpose.
+
+        This is the only write lazy adoption performs, and it is off the ingest
+        path entirely. A single batched UPDATE across the whole backlog would
+        hold a transaction open for the length of the batch and lock every row
+        it touched; a row at a time never does.
+
+        An unknown `row_id` is a silent no-op, matching `set_delivery_outcome` —
+        the row may have been pruned out from under the backfill between the
+        scan and this call, which is harmless, not a failure.
+        """
         stmt = sa.update(MESSAGES).where(MESSAGES.c.id == row_id).values(person_id=person_id)
         async with self._engine.begin() as conn:
             await conn.execute(stmt)
@@ -926,8 +1046,12 @@ class SqlRecordStore:
         platform: str | None = None, as_of_ms: int | None = None,
     ) -> RoomActivity:
         """See `nora.domain.ports.RecordStore.room_activity`.
-        One aggregate over `idx_messages_conv_ts (conversation_id, ts DESC)`, the index `recent`
-        seeks: `count(*) FILTER (WHERE ts >= :since)` and `max(ts)`, both over human rows only."""
+
+        One aggregate over `idx_messages_conv_ts (conversation_id, ts DESC)`,
+        the index `recent` seeks: `count(*) FILTER (WHERE ts >= :since)` and
+        `max(ts)`, both over human rows only. `max` over no rows is NULL,
+        which is `last_ts=None`, never 0.
+        """
         stmt = sa.select(
             sa.func.count().filter(MESSAGES.c.ts >= since_ts).label("recent"),
             # People, not accounts: `person_id` when resolved, the raw sender
@@ -957,9 +1081,22 @@ class SqlRecordStore:
 
     async def stats(self) -> dict[str, Any]:
         """Store counters plus `schema_revision`.
-        That means it can never disagree with the code it is running inside of, which also means it
-        cannot detect the one failure mode a schema-shape check exists for: this process pointed at
-        a database `run_migrations` has not (yet, or ever) brought to that head."""
+
+        `schema_revision` is `head_revision()` — the code's own migration head, from the
+        `versions/` directory this process ships with — not
+        `current_revision()`, a read of the `alembic_version` row in the
+        connected database. That means it can never disagree with the code
+        it is running inside of, which also means it cannot detect the one
+        failure mode a schema-shape check exists for: this process pointed
+        at a database `run_migrations` has not (yet, or ever) brought to
+        that head. Reporting the code's belief rather than the database's
+        actual state is deliberate: `current_revision()` opens a new
+        synchronous connection per call (it is not async-native, unlike
+        everything else `SqlRecordStore` does), and `stats()` is on
+        `/health`'s hot path. `GET /health` only reads `stats()["messages"]`,
+        so a caller of `schema_revision` should read it as "what this process
+        expects," not "what this database's `alembic_version` row says."
+        """
         stmt = sa.select(
             sa.func.count(),
             sa.func.count(sa.distinct(MESSAGES.c.conversation_id)),
