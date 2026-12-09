@@ -6085,7 +6085,7 @@
     "guard": "excused",
     "excuse": "write-base",
     "proof": "The declared stored-row registration rebuild enumerates registry units only to bound the graph_search rows this same job rewrites; no turn or model-facing read consumes it.",
-    "owner": "22243e7b49304680c2d9",
+    "owner": "7b2461c069798d52eea6",
     "reachable_from": null
   },
   {

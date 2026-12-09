@@ -1983,9 +1983,6 @@
  "tests/infra/test_profile_store.py": {
   "internal_docstrings": 1
  },
- "tests/infra/test_register_stored_rows.py": {
-  "file_lines": 852
- },
  "tests/infra/test_rollup_lineage.py": {
   "internal_docstrings": 1
  },
