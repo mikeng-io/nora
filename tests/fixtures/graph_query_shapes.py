@@ -250,17 +250,40 @@ async def _seed_request_messages(
           FROM generate_series(CAST(:first AS integer), CAST(:last AS integer)) n
     """), query)
     await conn.execute(sa.text("""
-        INSERT INTO messages(platform, conversation_id, conversation_type, sender_id, body, ts,
-                             unit, graph_id, origin_room, occurred_at, lineage)
-        SELECT 'signal', 'unrelated-room-' || n % 40, 'group', 'fixture-sender-' || n % 130,
-               'Generated unrelated transcript ' || n, 1764000000000 + n, :unit,
-               'unrelated-message:' || n, 'signal:unrelated-room-' || n % 40,
-               to_timestamp((1764000000000 + n) / 1000.0),
-               CASE WHEN :room_lineage THEN jsonb_build_object('row', jsonb_build_array(
-                   jsonb_build_array('message'::text, NULL::text,
-                                     'signal:unrelated-room-' || n % 40)
-               )) ELSE '{}'::jsonb END
+        INSERT INTO registry(id, unit, kind, table_name)
+        SELECT 'unrelated-exchange:' || n, :unit, 'aggregate', 'graph_exchange'
           FROM generate_series(CAST(:first AS integer), CAST(:last AS integer)) n
+    """), query)
+    await conn.execute(sa.text("""
+        WITH source AS (
+            SELECT n, 'signal:unrelated-room-' || n % 40 AS room_key,
+                   'Generated unrelated transcript ' || n AS body,
+                   1764000000000 + n AS ts,
+                   CASE WHEN :room_lineage THEN jsonb_build_object('row', jsonb_build_array(
+                       jsonb_build_array('message'::text, NULL::text,
+                                         'signal:unrelated-room-' || n % 40)
+                   )) ELSE '{}'::jsonb END AS lineage
+              FROM generate_series(CAST(:first AS integer), CAST(:last AS integer)) n
+        ), inserted AS (
+            INSERT INTO messages(platform, conversation_id, conversation_type, sender_id, body, ts,
+                                 unit, graph_id, origin_room, occurred_at, lineage)
+            SELECT 'signal', 'unrelated-room-' || n % 40, 'group', 'fixture-sender-' || n % 130,
+                   body, ts, :unit, 'unrelated-message:' || n, room_key,
+                   to_timestamp(ts / 1000.0), lineage
+              FROM source
+            RETURNING id, graph_id, ts, unit
+        )
+        INSERT INTO graph_exchange(unit, graph_id, platform, conversation_id, text,
+                                   first_ts, first_id, last_ts, last_id, members,
+                                   origin_room, lineage, occurred_at, asserted_at, valid_from,
+                                   valid_to)
+        SELECT inserted.unit, 'unrelated-exchange:' || substring(inserted.graph_id from 19),
+               'signal', 'unrelated-room-' || substring(inserted.graph_id from 19)::integer % 40,
+               'Unknown: ' || source.body, inserted.ts, inserted.id, inserted.ts, inserted.id,
+               ARRAY[inserted.graph_id], source.room_key, source.lineage,
+               to_timestamp(inserted.ts / 1000.0), to_timestamp(inserted.ts / 1000.0),
+               to_timestamp(inserted.ts / 1000.0), to_timestamp(inserted.ts / 1000.0)
+          FROM inserted JOIN source ON inserted.graph_id = 'unrelated-message:' || source.n
     """), {**query, "room_lineage": room_lineage})
 
 
@@ -285,7 +308,7 @@ async def _embed_unrelated_messages(
                  || array_fill(0::real, ARRAY[2044]) END)::halfvec(2048),
             embedding_model = 'fixture-model'
         FROM positions
-        WHERE search.unit = :unit AND search.graph_id = 'unrelated-message:' || n
+        WHERE search.unit = :unit AND search.graph_id = 'unrelated-exchange:' || n
     """), {**bounds, "clustered": clustered})
 
 

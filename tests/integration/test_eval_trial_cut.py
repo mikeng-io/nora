@@ -109,7 +109,10 @@ async def registered_trial(
             assert set(keys) == {old, future} and all(keys.values())
             assert await conn.scalar(sa.select(sa.func.count()).where(
                 GRAPH_SEARCH.c.table_name == "messages",
-            )) == 2
+            )) == 0
+            assert await conn.scalar(sa.select(sa.func.count()).where(
+                GRAPH_SEARCH.c.table_name == "graph_exchange",
+            )) >= 1
             items = sa.select(EDGE.c.src_id).where(EDGE.c.writer == "SqlCognitiveGraph")
             assert set(await conn.scalars(items)) == set(keys.values())
             exchange_citations = sa.select(EDGE.c.dst_id).where(
@@ -150,9 +153,12 @@ async def test_rewind_removes_later_sources_and_restores_a_prior_image(registere
         assert (await conn.scalars(sa.select(CULTURE_REVISION.c.body))).all() == [
             "earlier revision",
         ]
-        assert await conn.scalar(sa.text(
-            "SELECT text FROM graph_search WHERE graph_id = :id"
-        ), {"id": old_graph_id}) == "earlier body"
+        exchange_text = await conn.scalar(sa.text(
+            "SELECT text FROM graph_search WHERE table_name = 'graph_exchange' "
+            "AND text LIKE '%earlier body%'"
+        ))
+        assert exchange_text is not None
+        assert "edited after trial" not in exchange_text
 
 
 async def test_rewind_leaves_one_exact_match_for_the_replayed_stimulus(registered_trial):
@@ -292,12 +298,17 @@ async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
                     "SELECT graph_id, unit, text FROM graph_search ORDER BY graph_id, unit",
                     "SELECT culture_key, body FROM culture_revision ORDER BY id",
                     "SELECT ts FROM presence_fixes ORDER BY ts",
-                    "SELECT src_id, dst_id FROM edge ORDER BY src_id, dst_id",
+                    "SELECT writer, src_id, dst_id FROM edge ORDER BY writer, src_id, dst_id",
                 )])
         assert states[0] == states[1]
         assert {row.body for row in states[0][0]} == {"earlier body", "held at the trial cut"}
         assert states[0][4] == []
-        assert {edge.src_id for edge in states[0][5]} == {registered_trial[2]}
+        assert {edge.src_id for edge in states[0][5] if edge.writer == "SqlCognitiveGraph"} == {
+            registered_trial[2]
+        }
+        assert registered_trial[3] not in {
+            edge.src_id for edge in states[0][5]
+        } | {edge.dst_id for edge in states[0][5]}
 
 
 async def test_chained_rewind_prunes_a_registered_birth_without_history(registered_trial):
@@ -330,9 +341,14 @@ async def test_chained_rewind_prunes_a_registered_birth_without_history(register
     policy, persons = _registration_inputs(default_policy(ROOM, unit=UNIT), "", None)
     await wire.register_rows(root_engine, policy=policy, persons=persons)
     async with root_engine.begin() as conn:
-        projected = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(
+        projected_message = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(
             MESSAGES.c.id == projected_id,
         ))
+        projected = await conn.scalar(sa.select(EDGE.c.src_id).where(
+            EDGE.c.writer == "SqlExchanges", EDGE.c.type == "cites",
+            EDGE.c.dst_id == projected_message, EDGE.c.state == "live",
+        ))
+        assert projected is not None
         await conn.execute(sa.update(GRAPH_SEARCH).where(
             GRAPH_SEARCH.c.graph_id == projected,
         ).values(asserted_at=LATER))

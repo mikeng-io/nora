@@ -73,11 +73,13 @@ async def _compatible_insert(conn, sequence, timings=None):
         "health_unit": f"cutover-{health_unit}",
         "message": f"message:{message_slot}:concurrent:{sequence}",
         "message_unit": f"cutover-{1 + message_slot % 3}",
+        "claim": f"claim:{message_slot}:concurrent:{sequence}",
     }
     statements = (
         ("registry", """
             INSERT INTO registry (id, unit, kind)
-            VALUES (:health, :health_unit, 'item'), (:message, :message_unit, 'item')
+            VALUES (:health, :health_unit, 'item'), (:message, :message_unit, 'item'),
+                   (:claim, :message_unit, 'claim')
         """),
         ("source_health", """
             INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
@@ -88,6 +90,16 @@ async def _compatible_insert(conn, sequence, timings=None):
                                   ts, graph_id, unit, occurred_at)
             VALUES ('signal', 'concurrent', 'group', 'fixture-sender', 'concurrent message', :stamp,
                     :message, :message_unit, clock_timestamp())
+        """),
+        ("claim", """
+            INSERT INTO claim (id, unit, kind, basis, state, writer, reasoning, confidence,
+                               part, exposure, content, identities)
+            VALUES (:claim, :message_unit, 'claim', 'inferred', 'live', 'cutover-writer',
+                    'told', 'low', 'fact', 'internal', '{"text":"concurrent claim"}',
+                    ARRAY['fixture-author'])
+        """),
+        ("legacy_message_search", """
+            DELETE FROM graph_search WHERE graph_id = :message AND unit = :message_unit
         """),
         ("graph_replay_receipt", """
             INSERT INTO graph_replay_receipt (unit, pass_id, clock, inputs)

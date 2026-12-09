@@ -72,7 +72,8 @@ async def _rebuild_graph_projection(
     before_batch: Callable[[], Awaitable[None]] | None,
 ) -> dict[str, TableRegistration]:
     async with engine.begin() as conn:
-        exchanges = await SqlExchanges().rebuild_exchanges(
+        exchange_store = SqlExchanges()
+        exchanges = await exchange_store.rebuild_exchanges(
             conn, before_room=before_batch, historical=True,
         )
         counts["graph_exchange"] = TableRegistration(exchanges, 0)

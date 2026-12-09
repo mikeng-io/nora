@@ -129,9 +129,15 @@ async def _transcript_search__query(c):
     with span("tool.transcript_search", **{"nora.tool": "transcript_search"}):
         graph = c.graph_retrieval
         if not c.words.strip():
-            result = {"status": "nothing_found", "coverage": "complete", "match_count": 0}
+            result = {
+                "status": "nothing_found", "coverage": "complete", "match_count": 0,
+                "note": "I did not find those words in the recorded history I can read.",
+            }
         elif graph is None or c.room is None:
-            result = {"status": "unavailable", "cause": "unwired"}
+            result = {
+                "status": "unavailable", "cause": "unwired",
+                "note": "I couldn't check the recorded conversation.",
+            }
         else:
             result = await graph.transcript_history(
                 c.room, c.bound_conversation_id, c.pass_scope, c.now_fn(), c.words,

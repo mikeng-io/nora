@@ -7,6 +7,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
@@ -46,15 +47,33 @@ def _engine(scenario):
 
 
 async def _items(scenario, keys, at, *, body=QUERY, embedding=None, model=MODEL):
+    """Seed indexed exchanges, each carrying one transcript message."""
+    base = int(at.timestamp() * 1000)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY), [
-            {"id": key, "unit": UNIT, "kind": "item"} for key in keys
+            {"id": f"{key}-message", "unit": UNIT, "kind": "item", "table_name": "messages"}
+            for key in keys
         ])
-        await conn.execute(sa.insert(MESSAGES), [
-            {"graph_id": key, "unit": UNIT, "platform": "signal", "conversation_id": ROOM,
-             "origin_room": ROOM, "conversation_type": "group", "sender_id": PERSON,
-             "ts": int(at.timestamp() * 1000) + index, "occurred_at": at, "asserted_at": at,
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": key, "unit": UNIT, "kind": "aggregate", "table_name": "graph_exchange"}
+            for key in keys
+        ])
+        inserted = await conn.execute(sa.insert(MESSAGES).returning(MESSAGES.c.id), [
+            {"graph_id": f"{key}-message", "unit": UNIT, "platform": "signal",
+             "conversation_id": ROOM, "origin_room": ROOM, "conversation_type": "group",
+             "sender_id": PERSON, "ts": base + index, "occurred_at": at, "asserted_at": at,
              "person_id": PERSON, "identities": [PERSON], "body": body}
+            for index, key in enumerate(keys)
+        ])
+        native_ids = [row[0] for row in inserted.all()]
+        await conn.execute(sa.insert(GRAPH_EXCHANGE), [
+            {"graph_id": key, "unit": UNIT, "platform": "signal", "conversation_id": ROOM,
+             "origin_room": ROOM, "first_ts": base + index, "first_id": native_ids[index],
+             "last_ts": base + index, "last_id": native_ids[index], "text": f"Unknown: {body}",
+             "members": [f"{key}-message"], "kind": "aggregate", "basis": "computed",
+             "writer": "fixture", "occurred_at": at, "asserted_at": at, "valid_from": at,
+             "identities": [PERSON],
+             "lineage": Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json()}
             for index, key in enumerate(keys)
         ])
         if embedding is not None:
@@ -152,17 +171,19 @@ async def test_forgotten_denied_and_inactive_rows_do_not_witness_older_lexical_m
     await _items(scenario, ("forgotten",), OLDER)
     intake = wire.memory_intake(scenario.engine, _registration())
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
-    await scenario.item("denied", QUERY, at=OLDER, dm=True, room="denied-room")
+    denied_lineage = Lineage.of({ROW: (message("signal:denied-room"),)}).to_json()
+    await scenario.exchange("denied", QUERY, at=OLDER, dm=True, room="denied-room",
+                            lineage=denied_lineage)
     await scenario.claim("inactive", asserted_at=OLDER, state="retired",
                          content={"text": QUERY})
     result = await _read(scenario, "lexical")
     exchange = GRAPH_EXCHANGE.c
     async with scenario.engine.connect() as conn:
-        id_, members = (await conn.execute(sa.select(exchange.graph_id, exchange.members).where(
-            exchange.unit == UNIT, exchange.conversation_id == ROOM, exchange.state == "live",
-        ))).one()
-    assert members == ["inside"]
-    assert set(result.ids) == {"inside", id_} and not result.outside_window, result
+        members = await conn.scalar(sa.select(exchange.members).where(
+            exchange.unit == UNIT, exchange.graph_id == "inside", exchange.state == "live",
+        ))
+    assert members == ["inside-message"]
+    assert result.ids == ("inside",) and not result.outside_window, result
 
 
 async def test_seed_does_not_inherit_score_from_out_of_window_predecessor(scenario):

@@ -13,7 +13,14 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, message
 from nora.domain.models import PersonRef
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, FORGET_REQUEST, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    FORGET_REQUEST,
+    GRAPH_EXCHANGE,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
@@ -70,6 +77,37 @@ class Scenario:
                 asserted_at=at, valid_from=at, person_id=person, identities=[person], body=body,
                 **fields,
             ))
+
+    async def exchange(
+        self, graph_id: str, body: str = "Generated observation", *,
+        unit: str = UNIT, room: str = ROOM, dm: bool = False,
+        person: str = PERSON, at: datetime = AT, **fields,
+    ) -> str:
+        """Seed one live exchange and the delivered message it cites."""
+        message_id = f"{graph_id}-message"
+        await self.item(
+            message_id, body, unit=unit, room=room, dm=dm, person=person, at=at, **fields,
+        )
+        async with self.engine.begin() as conn:
+            native, ts = (await conn.execute(sa.select(MESSAGES.c.id, MESSAGES.c.ts).where(
+                MESSAGES.c.unit == unit, MESSAGES.c.graph_id == message_id,
+            ))).one()
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=graph_id, unit=unit, kind="aggregate", table_name="graph_exchange",
+            ))
+            await conn.execute(sa.insert(GRAPH_EXCHANGE).values(
+                graph_id=graph_id, unit=unit, platform="signal", conversation_id=room,
+                first_ts=ts, first_id=native, last_ts=ts, last_id=native,
+                text=f"{fields.get('sender_name') or 'Unknown'}: {body}", members=[message_id],
+                kind="aggregate", basis="computed", writer="fixture", origin_room=room,
+                identities=[person], excluded_identities=fields.get("excluded_identities", []),
+                lineage=fields.get(
+                    "lineage", Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json(),
+                ), exposure=fields.get("exposure", "external"),
+                occurred_at=at, asserted_at=at, valid_from=at,
+            ))
+        await write_edge(self, graph_id, message_id, "cites")
+        return message_id
 
     async def social(self, graph_id: str, person: str) -> None:
         async with self.engine.begin() as conn:

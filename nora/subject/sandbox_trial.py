@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_schema import _observed_tables, _registration_planes
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
 from nora.infra.sql.schema import EVENTS, METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import (
@@ -510,6 +511,13 @@ async def _trim(
     with _timed(steps, "mobility"):
         mobility_deleted.update(await _prune_mobility(conn, clocks, params, indexed=indexed))
     with _timed(steps, "dependencies"):
+        exchange_store = SqlExchanges()
+        await exchange_store.rebuild_exchanges(conn, historical=True)
+        await conn.execute(sa.text("""
+            INSERT INTO trial_graph_delta (unit, id, source)
+            SELECT unit, graph_id, 'graph_exchange' FROM graph_exchange
+            ON CONFLICT DO NOTHING
+        """))
         await _prune_graph(conn)
         await apply_delete_actions(conn)
     with _timed(steps, "history"):

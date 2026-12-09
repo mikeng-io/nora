@@ -464,8 +464,8 @@ async def test_sql_room_lineage_never_removes_an_admitted_search_candidate(scena
         "malformed": {"row": True},
     }
     for key, row_lineage in fixtures.items():
-        await scenario.item(key, lineage=row_lineage)
-    await scenario.item("direct-item", room=DM, dm=True, lineage=[["message", None, DM]])
+        await scenario.exchange(key, lineage=row_lineage)
+    await scenario.exchange("direct-item", room=DM, dm=True, lineage=[["message", None, DM]])
     await scenario.claim("direct-claim", origin_room=DM, lineage=[["message", None, DM]])
     keys = (*fixtures, "direct-item", "direct-claim")
     for room in (READ, ReadingRoom("signal", OTHER_ROOM), ReadingRoom("signal", DM)):

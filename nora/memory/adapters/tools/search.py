@@ -174,7 +174,10 @@ class GraphReadTools:
         )
         concerns = scope.concerns if scope is not None else frozenset()
         if not words.strip():
-            return {"status": "nothing_found", "coverage": "complete", "match_count": 0}
+            return {
+                "status": "nothing_found", "coverage": "complete", "match_count": 0,
+                "note": "I did not find those words in the recorded history I can read.",
+            }
         try:
             target, resolved, _dm_rooms = await self._access.authority(
                 reading, concerns, historical,
@@ -220,7 +223,10 @@ class GraphReadTools:
             cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
             if cause == "snapshot_unavailable":
                 cause = "statement_failed"
-            return {"status": "unavailable", "cause": cause}
+            return {
+                "status": "unavailable", "cause": cause,
+                "note": "I couldn't check the recorded conversation.",
+            }
         names = {p.person_id: p.name for p in view.people}
         hits = []
         for row in sorted(result.rows, key=lambda item: item.occurred_at or item.asserted_at):
@@ -282,7 +288,8 @@ def _read_payload(
         if kind is None:
             note += (
                 " This covers exchanges, claims, entities, intentions, episodes, "
-                "social posts, pages, and her own outputs."
+                "social posts, pages, and her own outputs. Places and other rollups "
+                "require an explicit kind."
             )
         if result.coverage == "partial":
             note += " The result reached a bound."

@@ -104,8 +104,8 @@ async def embedder_env(env, scenario):
         f'[persons.{PERSON}]\nname = "Fixture reader"\n'
         f'[[persons.{PERSON}.signal]]\nphone = "+852111"\n'
     )
-    await scenario.item("exact-fixture", "Quasars")
-    await scenario.item("vector-fixture", "Lantern celebrations")
+    await scenario.exchange("exact-fixture", "Quasars")
+    await scenario.exchange("vector-fixture", "Lantern celebrations")
     model = cfg["memory"]["index"]["embedder_model"]
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(GRAPH_SEARCH).where(
@@ -197,8 +197,10 @@ async def test_disabled_embedding_reports_the_same_partial_read_in_a_pass_and_to
         assert context.status == result["status"] == "partial"
         assert context.cause == "query_embedding_failed"
         assert result["note"].startswith(f"Graph read is partial: {context.cause}. ")
-        assert context.shown == {"exact-fixture"}
-        assert result["keys"] == [["item", "exact-fixture"]]
+        assert context.shown == {"exact-fixture", "exact-fixture-message"}
+        assert result["keys"] == [
+            ["aggregate", "exact-fixture"], ["item", "exact-fixture-message"],
+        ]
     finally:
         await app.shutdown()
 
@@ -699,7 +701,7 @@ async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
     app = await build_app(env)
     engine = create_sql_engine(clean_pg_url)
     graph_query = sa.select(GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model).where(
-        GRAPH_SEARCH.c.text == "Generated graph vector input.",
+        GRAPH_SEARCH.c.text.endswith(": Generated graph vector input."),
     )
 
     async def target_is_indexed():

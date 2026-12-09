@@ -70,7 +70,9 @@
         ],
         "evidence": [],
         "content": {
-          "body": "Synthetic observed evidence"
+          "body": "Synthetic observed evidence",
+          "is_nora": false,
+          "sender_name": null
         }
       }
     ]
@@ -131,7 +133,9 @@
         ],
         "evidence": [],
         "content": {
-          "body": "Synthetic private evidence"
+          "body": "Synthetic private evidence",
+          "is_nora": false,
+          "sender_name": null
         }
       },
       {

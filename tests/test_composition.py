@@ -1328,7 +1328,6 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
 
     from nora.agent.room import Room
     from nora.domain.models import DeliveryStatus, TranscriptRow
-
     directory = tmp_path / "renamed-doctrine"
     shutil.copytree(cfg.doctrine.dir, directory)
     identity = directory / "core/identity.md"
@@ -1338,11 +1337,9 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     (tmp_path / "policy.toml").write_text(_HOME_POLICY)
     deps = await build_dependencies(override_config(cfg, {"doctrine.dir": directory}))
     registry = deps.engagement._tool_registry
-
     registry._graph_retrieval = StaticTranscriptGraph()
-    own = TranscriptRow(id=1, sender_id="self", sender_name="PreviousLabel", ts=1,
-                        body="I checked the venue", is_nora=True,
-                        delivery_status=DeliveryStatus.SENT, raw_json=None)
+    own = TranscriptRow(1, "self", "PreviousLabel", 1, "I checked the venue", True,
+                        DeliveryStatus.SENT, None)
     tools = {t.name: t.call for t in registry.specs(
         store=deps.audit, conversation_id="g1", conversation_type="group",
         persons=deps.persons, deliverer=None, metrics=deps.metrics,

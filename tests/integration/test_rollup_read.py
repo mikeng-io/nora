@@ -428,10 +428,10 @@ async def test_exact_search_names_default_scope_and_reports_unmeasured_aggregate
     assert default["status"] == "nothing_found" and default["match_count"] == 0, default
     assert default["coverage"] == "complete"
     assert (
-        "This covers messages and indexed exchanges, claims, entities, pages, "
-        "social posts, her own outputs, and intentions." in default["note"]
+        "This covers exchanges, claims, entities, intentions, episodes, "
+        "social posts, pages, and her own outputs." in default["note"]
     )
-    assert "Places, stays, and other rollups require an explicit kind." in default["note"]
+    assert "Places and other rollups require an explicit kind." in default["note"]
     assert "all graph rows" not in default["note"].lower()
 
     aggregate = await search(kind="aggregate", since=DAY0, until=DAY0, exact_terms=[term])

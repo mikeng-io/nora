@@ -92,7 +92,7 @@ _COPY_BODIES = {
     _SURVEY: "e0f246b2c9b114b2b8b2",
     _PREPARE: "66f8f613668c0e777057",
     _SURVEY_GATE: "5edf9fcc9f387ef783c1",
-    "nora.subject.sandbox_trial._trim": "387941635c42b6a1a1c3",
+    "nora.subject.sandbox_trial._trim": "de072099e6ebe1622220",
     "evals.runner.Runner.prepare_moments": "f166bbb905aeffa19017",
     "evals.runner.Runner._moment_templates": "156dc93a135a873dc56d",
     "evals.runner.Runner._restore": "c1dcb2248637acd9e640",

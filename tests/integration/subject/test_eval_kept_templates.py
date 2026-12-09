@@ -22,6 +22,7 @@ from evals.plan import SUBJECT_PINS, Plan, RevocationAuthority, read_source_cut
 from nora.infra.embedder import fingerprint
 from nora.infra.sql import create_sql_engine, snapshot_at
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.migrations_runner import alembic_config, current_revision
 from nora.infra.sql.schema import MESSAGES
 from nora.subject import sandbox_registration
@@ -36,6 +37,7 @@ from tests.integration.subject.eval_runner_support import (
     POLICY,
     ROOM,
     evidence_run,
+    exchange_id,
 )
 from tests.integration.subject.test_eval_index_restore import (
     BODY,
@@ -156,28 +158,39 @@ async def test_registered_template_adopts_history_before_the_trial_seed(
         )
         try:
             async with engine.begin() as conn:
-                inherited = (await conn.execute(state.where(row.graph_id == GRAPH_ID))).one()
-                assert tuple(inherited)[:3] == (GRAPH_ID, fingerprint(MODEL), CUT_MS)
-                # Give the trial one fresh search input matching the source's worker state.
+                source_exchange = await exchange_id(conn, GRAPH_ID)
+                inherited = (await conn.execute(
+                    state.where(row.graph_id == source_exchange),
+                )).one()
+                assert tuple(inherited)[:3] == (source_exchange, fingerprint(MODEL), CUT_MS)
+                # Give the trial one fresh message; its exchange is the search input.
                 await conn.execute(sa.insert(REGISTRY).values(
-                    id="trial-seed", unit=UNIT, kind="item",
+                    id="trial-seed", unit=UNIT, kind="item", table_name="messages",
                 ))
                 await conn.execute(sa.insert(MESSAGES).values(
                     platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group",
-                    ts=CUT_MS, body=BODY, sender_id="generated-seed", sender_name="Generated",
-                    graph_id="trial-seed", unit=UNIT, origin_room=ROOM[1],
+                    ts=CUT_MS + 601_000, body=BODY, sender_id="generated-seed",
+                    sender_name="Miles", is_nora=0, graph_id="trial-seed", unit=UNIT,
+                    origin_room=ROOM[1], occurred_at=CUT + timedelta(seconds=601),
+                    asserted_at=CUT + timedelta(seconds=601),
                 ))
+                await SqlExchanges().rebuild_exchanges(conn)
+                trial_exchange = await exchange_id(conn, "trial-seed")
+                assert trial_exchange is not None and trial_exchange != source_exchange
                 assert await conn.scalar(sa.select(row.graph_id).where(
-                    row.graph_id == "trial-seed", row.embedding.is_(None), row.embed_attempts == 0,
-                )) == "trial-seed"
+                    row.graph_id == trial_exchange, row.embedding.is_(None),
+                    row.embed_attempts == 0,
+                )) == trial_exchange
             await index_sandbox(
                 url, source_url=clean_pg_url, model_id=MODEL, projection="inherit",
                 revocation_authority_url=clean_pg_url,
             )
             async with engine.connect() as conn:
                 results = {row.graph_id: tuple(row) for row in await conn.execute(state)}
-                assert results[GRAPH_ID] == tuple(inherited)
-                assert results["trial-seed"][:3] == ("trial-seed", fingerprint(MODEL), CUT_MS)
+                assert results[source_exchange] == tuple(inherited)
+                assert results[trial_exchange][:3] == (
+                    trial_exchange, fingerprint(MODEL), CUT_MS,
+                )
         finally:
             await engine.dispose()
 

@@ -90,7 +90,7 @@ _COMPOSITIONS = (
     (
         _sites(_INDEX, ("_adoptable_state", "a52211800d27d64119ad"),
                ("_adoptable_state", "f35a27af866c20c5e3f2"), ("_coverage", "ccfc0745f5da94d8acfe")),
-        _nodes(_INDEX, _source_visibility="18825fb7233850cb24ef",
+        _nodes(_INDEX, _source_visibility="87123d96dff4ce267134",
                _adoptable_state="dc912cc06bb095e49fa2", _source_adoption="ad8451e860d3d41c6c31",
                _coverage="8573bfc09071f8fd0536")
         | _nodes("nora.infra.sql.graph_search_embed", not_revoked="1338b2fd138c41c3c732"),

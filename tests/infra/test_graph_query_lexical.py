@@ -7,6 +7,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.migrations_runner import prepare_graph_query_schema
 from nora.memory import GraphReadBudget, GraphReadTime
@@ -43,22 +44,30 @@ async def _fill(scenario, count, *, varied=False, spaced=False):
                         "varied": varied, "spaced": spaced}
             await conn.execute(sa.text("""
                 INSERT INTO registry (id, unit, kind, table_name)
-                SELECT 'unmatched-' || n, :unit, 'item', 'messages'
+                SELECT 'unmatched-' || n, :unit, 'aggregate', 'graph_exchange'
                 FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
             """), params)
             await conn.execute(sa.text("""
-                INSERT INTO messages (
-                    platform, sender_id, conversation_id, conversation_type, body,
-                    ts, unit, graph_id, origin_room, occurred_at
-                ) SELECT 'signal', 'synthetic-r1-' || n, :room, 'group',
+                INSERT INTO graph_exchange (
+                    platform, conversation_id, first_ts, first_id, last_ts, last_id,
+                    text, members, unit, graph_id, origin_room, occurred_at,
+                    valid_from, kind, basis, writer
+                ) SELECT 'signal', :room,
+                         (extract(epoch FROM CAST(:at AS timestamptz))*1000)::bigint + n,
+                         n,
+                         (extract(epoch FROM CAST(:at AS timestamptz))*1000)::bigint + n,
+                         n,
                          CASE WHEN :varied AND n%3=0 THEN
                              'shared orchard delivery note ' || left(md5(n::text), 5)
                          WHEN :varied THEN 'ordinary synthetic filler ' || md5(n::text)
                          ELSE 'ordinary synthetic filler note' END,
-                         (extract(epoch FROM CAST(:at AS timestamptz))*1000)::bigint + n,
+                         ARRAY['synthetic-r1-' || n],
                          :unit, 'unmatched-' || n, :room,
                          CAST(:at AS timestamptz) + CASE WHEN :spaced THEN n ELSE 0 END
-                             * interval '1 second'
+                             * interval '1 second',
+                         CAST(:at AS timestamptz) + CASE WHEN :spaced THEN n ELSE 0 END
+                             * interval '1 second',
+                         'aggregate', 'computed', 'fixture'
                 FROM generate_series(CAST(:first AS int), CAST(:last AS int)) n
             """), params)
 
@@ -72,19 +81,20 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
     await _fill(scenario, fill)
     if case == "common":
         for i in range(5):
-            await scenario.item(f"common-{i}", QUERY + f" followup {i}",
+            await scenario.exchange(f"common-{i}", QUERY + f" followup {i}",
                                 at=AT - timedelta(hours=9))
     if case == "denied":
         # The SQL pushdown permits empty lineage, but full admission rejects
-        # this other room's raw DM item despite its higher trigram score.
-        await scenario.item("denied", QUERY, at=AT - timedelta(days=5), dm=True,
-                            room="denied-direct-room")
+        # this other room's sealed DM exchange despite its higher trigram score.
+        denied_lineage = Lineage.of({ROW: (message("signal:denied-direct-room"),)}).to_json()
+        await scenario.exchange("denied", QUERY, at=AT - timedelta(days=5), dm=True,
+                                room="denied-direct-room", lineage=denied_lineage)
     if case == "just-over":
-        await scenario.item("too-old", QUERY, at=AT - timedelta(days=5))
+        await scenario.exchange("too-old", QUERY, at=AT - timedelta(days=5))
     if case != "none":
         body = QUERY + " update" if case in ("denied", "just-over") else QUERY
         stamp = AT - (timedelta(days=3) if case == "oldest" else timedelta(minutes=1))
-        await scenario.item("admitted", body, at=stamp)
+        await scenario.exchange("admitted", body, at=stamp)
     query = QUERY + " assorted " + " alphabet" * 8 if case == "long" else QUERY
     async with scenario.engine.connect() as conn:
         oracle = (await conn.scalars(sa.text("""
@@ -100,7 +110,7 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
             FROM graph_search WHERE unit=:unit
         """), {"unit": UNIT})).one()
     assert oracle == ([] if case == "none" else ["admitted"])
-    assert footprint[0] == footprint[1] and footprint[0] > BUDGET.candidates
+    assert footprint[1] > BUDGET.candidates
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
@@ -130,7 +140,7 @@ async def test_lexical_unscoped_above_budget_is_unavailable(scenario):
 
 
 async def test_lexical_system_time_is_unavailable_without_history_index(scenario):
-    await scenario.item("current-lexical-only", QUERY)
+    await scenario.exchange("current-lexical-only", QUERY)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
@@ -144,7 +154,7 @@ async def test_lexical_system_time_is_unavailable_without_history_index(scenario
 
 async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenario):
     await _fill(scenario, 7_654, varied=True)
-    await scenario.item("exact-lexical-control", QUERY)
+    await scenario.exchange("exact-lexical-control", QUERY)
     await asyncio.to_thread(
         prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
         reader_indexes=True,

@@ -43,7 +43,7 @@ async def test_ranked_claim_expiry_uses_the_retrieval_time(scenario) -> None:
 
 async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
     await scenario.item("exact", "Generated alternative")
-    await scenario.item("lexical", "Lantern celebrations")
+    await scenario.exchange("lexical", "Lantern celebrations")
     vector_query = "Quasars"
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(GRAPH_SEARCH).where(
@@ -60,7 +60,7 @@ async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
     assert result.status == "partial" and result.limits == ("rows",)
     vector_result = await service.retrieve(READ, RetrievalAnchors(query=vector_query), BOUNDS)
     assert vector_result.status == "ok"
-    assert [row.graph_id for row in vector_result.rows] == ["lexical"]
+    assert [row.graph_id for row in vector_result.rows] == ["lexical", "lexical-message"]
 
 
 @pytest.mark.parametrize(
@@ -126,12 +126,12 @@ async def test_claim_brings_later_topic_items_in_newest_order(scenario) -> None:
 
 
 async def test_embedder_outage_preserves_only_available_lexical_hits(scenario) -> None:
-    await scenario.item("lexical-hit", "Lantern celebrations")
+    await scenario.exchange("lexical-hit", "Lantern celebrations")
     service = scenario.service(fail=TimeoutError("fixture embedder unavailable"))
     partial = await service.retrieve(READ, RetrievalAnchors(query="Lantern celebrations"), BOUNDS)
     assert partial.status == "partial"
     assert partial.cause == "query_embedding_failed"
-    assert [row.graph_id for row in partial.rows] == ["lexical-hit"]
+    assert [row.graph_id for row in partial.rows] == ["lexical-hit", "lexical-hit-message"]
     unavailable = await service.retrieve(READ, RetrievalAnchors(query="Quasars"), BOUNDS)
     assert (unavailable.status, unavailable.cause) == ("unavailable", "query_embedding_failed")
     assert unavailable.rows == ()
