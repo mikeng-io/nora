@@ -664,7 +664,7 @@ async def _run_briefly(app, *, until, polls: int = 100) -> None:
     try:
         for _ in range(polls):
             await asyncio.sleep(0.02)
-            if until():
+            if await until():
                 break
     finally:
         task.cancel()
@@ -698,25 +698,31 @@ async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
     policy.write_text(policy.read_text() + 'unit = "friends"\nhome_room = true\n')
     app = await build_app(env)
     engine = create_sql_engine(clean_pg_url)
+    graph_query = sa.select(GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model).where(
+        GRAPH_SEARCH.c.text == "Generated graph vector input.",
+    )
+
+    async def target_is_indexed():
+        async with engine.connect() as conn:
+            row = (await conn.execute(graph_query)).one_or_none()
+        return row is not None and row.embedding is not None
+
     try:
         record_id = await app.store.append(message=NormalizedMessage(
             "signal", "Z3JvdXA=", "group", "+852111", None, 1_800_000_000_000,
             "Generated graph vector input.", {},
         ), person_id="miles")
-        await _run_briefly(
-            app, until=lambda: app.deps.metrics.get("nora_memory_embed_total", outcome="ok") > 0,
-        )
-    finally:
-        await app.shutdown()
-    try:
+        await _run_briefly(app, until=target_is_indexed)
         async with engine.connect() as conn:
-            graph = (await conn.execute(sa.select(
-                GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model,
-            ).where(GRAPH_SEARCH.c.text == "Generated graph vector input."))).one()
+            graph = (await conn.execute(graph_query)).one()
             legacy = await conn.scalar(sa.select(MEMORY_NODE.c.id).where(
                 MEMORY_NODE.c.kind == "message", MEMORY_NODE.c.source_id == str(record_id),
             ))
+        assert graph.embedding is not None
         assert len(graph.embedding) == 2048 and graph.embedding_model == model
         assert legacy is None
     finally:
-        await engine.dispose()
+        try:
+            await app.shutdown()
+        finally:
+            await engine.dispose()

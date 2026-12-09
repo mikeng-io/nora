@@ -678,19 +678,16 @@ def test_fixture_reexports_select_their_migration_consumer(
 
 @pytest.mark.parametrize("added", [True, False], ids=["added", "edited"])
 @pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "unseen"])
-def test_collective_identity_is_selected_when_a_migration_changes(
+def test_resource_registry_is_selected_when_a_migration_changes(
     tmp_path, monkeypatch, added, recorded, record_property,
 ):
     root = Path(__file__).resolve().parents[2]
-    path = "tests/integration/test_managed_collective_identity.py"
+    path = "tests/contract/test_resource_registry_store.py"
     source = (root / path).read_text()
-    assert "social = _sql_social" in source
+    assert "async def engine(clean_pg_url):" in source
     repo = _repo(tmp_path, {
-        "tests/integration/__init__.py": "",
+        "tests/contract/__init__.py": "",
         "tests/conftest.py": (root / "tests/conftest.py").read_text(),
-        "tests/integration/test_character_social.py": (
-            root / "tests/integration/test_character_social.py"
-        ).read_text(),
         path: source,
         **({} if added else {_MIGRATION: "revision = '0123'"}),
     })

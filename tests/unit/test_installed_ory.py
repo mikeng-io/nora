@@ -141,7 +141,11 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         effective = {key: value for key, value in model.items() if not key.startswith("x-")}
         return effective, sorted(services)
 
-    assert resolve(path, manifest) == resolve(old_path, old_manifest)
+    old_model, old_services = resolve(old_path, old_manifest)
+    # The graph cutover removes the legacy memory network independently of Ory.
+    old_model["networks"].pop("honcho", None)
+    old_model["services"]["nora"]["networks"].pop("honcho", None)
+    assert resolve(path, manifest) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
           "expected_images, validate_final_compose and service list match")
