@@ -1817,7 +1817,7 @@
  },
  "tests/architecture/test_store_methods_have_production_callers.py": {
   "comment_blocks": 6,
-  "file_lines": 820,
+  "file_lines": 827,
   "internal_docstrings": 4
  },
  "tests/architecture/test_tests_root_takes_no_new_files.py": {

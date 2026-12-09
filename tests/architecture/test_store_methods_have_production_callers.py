@@ -18,8 +18,8 @@ to arrive unwired has to be classified deliberately rather than by default.
 THE SHAPES, because lumping them together makes the list look like a pile
 of bugs:
 
-  `read_back_affordance` — a by-id read shipped on the store's own surface for
-      the contract suite and for an operator, with no consumer designed. Its
+  `read_back_affordance` — a direct read (by id or query) shipped on the store's own surface for
+      the contract suite or an operator, with no production consumer designed. Its
       own docstring usually says so. Wiring it up would be inventing a caller.
   `deferred_consumer`    — the write half is live and the read half is named
       in a spec but deliberately not built yet.
@@ -149,6 +149,11 @@ _PROFILE_SESSION_READ = (
     "The Profile sessions were its only callers and left in 6c-2b-ii. The method leaves "
     "with `SqlProfileStore` in 6c-2c."
 )
+_GATHERING_READ_PIN = _Pin(
+    "read_back_affordance",
+    "GatheringStore read projections remain contract-tested after the app reader was removed; "
+    "no production reader is designed.",
+)
 # Public store methods with NO production caller, by (module, method).
 #
 # Every row carries the shape and the reason, because a bare list is exactly
@@ -182,6 +187,8 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("stimuli.py", "view"),
         )
     },
+    ("gatherings.py", "list_for_person"): _GATHERING_READ_PIN,
+    ("gatherings.py", "rsvps_for"): _GATHERING_READ_PIN,
     ("memory_graph.py", "topic_activity"): _Pin(
         "scheduled_removal",
         "The Cognition Profile shadow response was its only production caller. "
@@ -392,7 +399,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
-        "recent", "record", "resolve", "rsvps_for", "save", "search",
+        "recent", "record", "resolve", "save", "search",
         "sweep_firing", "apply",
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
@@ -448,7 +455,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "since",
         # Runtime wiring calls the registry store. The graph adapters and
         # compute poller call their methods through ports.
-        "heads", "flush", "hydrate", "pending",
+        "heads", "flush", "hydrate", "pending", "restore",
     }
 )
 

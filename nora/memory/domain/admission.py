@@ -229,60 +229,6 @@ def decide_admission(
         return exc.refusal
 
 
-def admit_batch(
-    proposals: Iterable[Proposal],
-    context: PassContext,
-    shown: Iterable[str],
-    rows: Mapping[str, RowFacts],
-    refs: ResolvedReferences,
-    *,
-    watch_kinds: Collection[str] = (),
-) -> tuple[Admitted | Refusal, ...]:
-    """Decide in order, including the new topics linked by an evidenced sibling."""
-    indexed = dict(enumerate(proposals))
-    pending = pending_topics(indexed)
-    deferred = set(pending.values())
-    facts = dict(rows)
-    available = set(shown)
-    decisions: dict[int, Admitted | Refusal] = {}
-    for index, proposal in indexed.items():
-        if index in deferred:
-            continue
-        choice = decide_admission(
-            proposal, context, available, facts, refs, watch_kinds=watch_kinds,
-            topics=(
-                indexed[pending[target]] for target in topic_targets(proposal) if target in pending
-            ),
-        )
-        decisions[index] = choice
-        if isinstance(choice, Refusal):
-            continue
-        for topic in choice.topics:
-            decisions[pending.pop(topic.row.id)] = topic
-            facts[topic.row.id] = topic.row
-            available.add(topic.row.id)
-        facts[choice.row.id] = choice.row
-        if choice.base is not None:
-            if choice.survivor is not None:
-                facts[choice.base.id] = replace(
-                    choice.base,
-                    state="merged",
-                    origin_room=choice.row.origin_room,
-                    room_is_dm=choice.row.room_is_dm,
-                    exposure=choice.row.exposure,
-                    excluded_identities=choice.row.excluded_identities,
-                    lineage=choice.row.lineage,
-                )
-            elif choice.base.kind != "entity":
-                facts[choice.base.id] = replace(choice.base, state="superseded")
-        available.add(choice.row.id)
-    for index in pending.values():
-        decisions[index] = decide_admission(
-            indexed[index], context, available, facts, refs, watch_kinds=watch_kinds,
-        )
-    return tuple(decisions[index] for index in indexed)
-
-
 class _Admission:
     def __init__(
         self,

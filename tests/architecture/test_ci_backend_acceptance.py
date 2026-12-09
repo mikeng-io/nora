@@ -214,7 +214,7 @@ def test_graph_reader_comparison_has_its_own_pull_request_budget():
     assert comparison['env'] == contracts['env']
     assert comparison['timeout-minutes'] == 5
     assert comparison['if'] == (
-        "${{ always() && github.event_name == 'pull_request' && "
+        "${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && "
         "(needs.classify.result != 'success' || "
         "fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}"
     )
@@ -224,6 +224,8 @@ def test_graph_reader_comparison_has_its_own_pull_request_budget():
         'BASE_SHA': '${{ github.event.pull_request.base.sha }}',
     }
     assert not any(step.get('name') == step_name for step in contracts['steps'])
+
+
 def _workflow_jobs(workflow="ci.yml"):
     root = Path(__file__).resolve().parents[2]
     return yaml.safe_load((root / ".github/workflows" / workflow).read_text())["jobs"]

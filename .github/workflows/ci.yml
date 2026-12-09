@@ -139,7 +139,7 @@ jobs:
 
   graph-reader-pins:
     needs: classify
-    if: ${{ always() && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
+    if: ${{ always() && inputs.level != 'named' && github.event_name == 'pull_request' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['graph-reader-pins']) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

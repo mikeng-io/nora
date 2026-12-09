@@ -86,7 +86,7 @@
   {
     "name": "an emptied serial phase preserves a prior test failure",
     "file": "scripts/pytest_gate.py",
-    "old": "                        if args.fast_class is not None and rc == 5 and failed:\n                            return int(pytest.ExitCode.TESTS_FAILED)\n",
+    "old": "                        if rc == 5 and failed:\n                            return int(pytest.ExitCode.TESTS_FAILED)\n",
     "new": "",
     "target": "tests/unit/test_ci_fast_tests.py::test_an_emptied_phase_requires_execution_in_the_other_phase[failed]"
   },

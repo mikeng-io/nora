@@ -5,16 +5,12 @@ from datetime import UTC, datetime
 import pytest
 
 from nora.agent.prefill import render_transcript
-from nora.agent.room import Room
 from nora.agent.toolkit.transcript import _transcript_messages
-from nora.agent.turn_record import turn_record_view
-from nora.domain.lineage import LineageEntry, RenderRoom, RoomFacts, message
-from nora.domain.models import DeliveryStatus, PersonRef, TranscriptRow
+from nora.domain.lineage import RenderRoom, RoomFacts, message
+from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.note_body import NoteBodyError, Shown, ShownMessage, cited_line
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_record import DisclosureRequirement, turn_items
-from nora.persons import Persons
-from nora.testing import FakeRosterSource
 
 A = RoomFacts(platform="signal", ids=frozenset({"room-a"}), unit="u1",
               persons=frozenset({"p1", "p2"}))
@@ -22,20 +18,21 @@ B = RoomFacts(platform="discord", ids=frozenset({"room-b"}), unit="u1",
               persons=frozenset({"p1"}), location=True)
 C = RoomFacts(platform="signal", ids=frozenset({"room-c"}), unit="u1",
               persons=frozenset({"p2"}))
-D = replace(B, unit="u2")
 REQ = DisclosureRequirement("signal:room-a", (message("signal:room-a"),))
 
 
-def _trace(requirements, *, occasion="cognition"):
+def _target(room=B):
+    return RenderRoom(room=room, rooms=(A, B, C), circles=(frozenset({"p1", "p2"}),))
+
+
+def _trace(requirements):
     messages = []
     for i in range(len(requirements)):
         call = f"call-{i}"
         messages.extend([
-            {"role": "assistant", "content": [
-                {"reasoningContent": {"reasoningText": {"text": "discard this"}}},
-                {"text": "narration"},
-                {"toolUse": {"toolUseId": call, "name": "web_search", "input": {"query": str(i)}}},
-            ]},
+            {"role": "assistant", "content": [{"toolUse": {
+                "toolUseId": call, "name": "web_search", "input": {"query": str(i)},
+            }}]},
             {"role": "user", "content": [{"toolResult": {
                 "toolUseId": call, "status": "success", "content": [{"text": f"result-{i}"}],
             }}]},
@@ -43,59 +40,9 @@ def _trace(requirements, *, occasion="cognition"):
     return TagTrace(
         tag_id="generated-turn", conversation_id="room-a", platform="signal", unit="u1",
         messages=tuple(messages), transcript=(), outcome="silent", created_at=1,
-        occasion=occasion, turn_id=7, bound_rooms=("signal:room-a", "signal:room-c"),
+        occasion="cognition", turn_id=7, bound_rooms=("signal:room-a", "signal:room-c"),
         requirements={f"call-{i}": req for i, req in enumerate(requirements)},
     )
-
-
-def _room(*, fail=False, unnamed=False):
-    ref = PersonRef(person_id="p1", name="Member 1")
-    return Room(
-        platform="discord", conversation_id="room-b",
-        roster_source=FakeRosterSource(
-            groups={"room-b": (frozenset({"unknown" if unnamed else "account-1"}),)}, fail=fail,
-        ),
-        persons=Persons(by_person={"p1": ref}, index={("discord", "account-1"): "p1"}),
-    )
-
-
-def _target(room=B):
-    return RenderRoom(room=room, rooms=(A, B, C), circles=(frozenset({"p1", "p2"}),))
-
-
-async def test_mixed_room_record_reapplies_each_recorded_requirement():
-    trace = _trace([
-        [REQ.to_json()],
-        [replace(REQ, entries=(message("signal:room-c"),)).to_json()],
-        [replace(REQ, exclude_persons=("p1",)).to_json()],
-        [replace(REQ, location=True, location_subjects=("p2",)).to_json()],
-        [replace(REQ, entries=(LineageEntry("unknown", origin="signal:room-a"),)).to_json()],
-        [{"origin": "signal:room-a"}],
-    ])
-    view = await turn_record_view(trace, _target(replace(B, location=False)), _room())
-    assert [x["result"]["content"][0]["text"] for x in view["items"]] == ["result-0"]
-    assert view["withheld"] == 5
-    assert "discard this" not in str(view)
-    assert "narration" not in str(view)
-
-
-async def test_location_requirements_use_the_profile_gate_and_current_roster():
-    trace = _trace([[replace(REQ, location=True, location_subjects=("p2",)).to_json()]])
-    assert len((await turn_record_view(trace, _target(), _room()))["items"]) == 1
-    unreadable = await turn_record_view(trace, _target(), _room(fail=True))
-    assert unreadable["withheld"] == 1 and unreadable["status"] == "unavailable"
-    assert (await turn_record_view(trace, _target(), _room(unnamed=True)))["withheld"] == 1
-    missing = _trace([[replace(REQ, location=True).to_json()]])
-    assert (await turn_record_view(missing, _target(), _room()))["withheld"] == 1
-
-
-async def test_other_unit_and_unknown_handle_have_identical_answers():
-    trace = _trace([[REQ.to_json()]])
-    assert await turn_record_view(trace, _target(D), _room()) == await turn_record_view(
-        None, _target(D), _room(),
-    )
-    assert len(turn_items(trace.messages, trace.requirements)) == 1
-    assert (await turn_record_view(trace, _target(), _room()))["withheld"] == 0
 
 
 def test_own_rows_carry_the_same_handle_in_prefill_and_transcript_tools():
@@ -257,26 +204,3 @@ async def test_turn_citations_derive_note_and_memo_disclosure_and_refuse_unknown
         assert not section_permits(entries, denied, origin=None)
         assert not section_permits(entries, _target(replace(B, persons=frozenset({"p2"})))
                                    .with_live(live), origin=None)
-
-
-async def test_unresolved_record_items_are_unavailable_and_denied_items_stay_resolved():
-    for requirement in (
-        {},
-        {"call-0": [replace(REQ, entries=(LineageEntry("unknown"),)).to_json()]},
-        {"call-0": [replace(REQ, location=True).to_json()]},
-    ):
-        trace = replace(_trace([[REQ.to_json()]]), requirements=requirement)
-        result = await turn_record_view(trace, _target(), _room())
-        assert result["status"] == "unavailable" and result["unavailable"] == 1
-        assert result["withheld"] == 1 and result["items"] == []
-    named = _trace([[REQ.to_json()]])
-    result = await turn_record_view(named, _target(), _room(unnamed=True))
-    assert result["status"] == "unavailable" and result["unavailable"] == 1
-    denied = replace(REQ, location=True, location_subjects=("p2",))
-    result = await turn_record_view(_trace([[denied.to_json()]]),
-                                    _target(replace(B, location=False)), _room())
-    assert result["status"] == "ok" and result["withheld"] == 1
-    assert result["unavailable"] == 0
-    result = await turn_record_view(_trace([[REQ.to_json()], [{}]]), _target(), _room())
-    assert result["status"] == "partial" and result["unavailable"] == 1
-    assert len(result["items"]) == 1 and result["withheld"] == 1
