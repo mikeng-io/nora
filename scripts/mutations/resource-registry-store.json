@@ -16,7 +16,7 @@
   {
     "name": "a complete listing retires stored rows absent from startup memory",
     "file": "nora/infra/sql/resource_registry.py",
-    "old": "                # A complete listing can retire rows even when startup could not load them.\n                for guild_id, channel_ids in listings.items():\n                    await conn.execute(\n                        table.update().where(\n                            table.c.guild_id == guild_id,\n                            table.c.channel_id.not_in(channel_ids),\n                            table.c.retired.is_(False),\n                        ).values(retired=True)\n                    )\n",
+    "old": "                # A complete listing can retire rows even when startup could not load them.\n                for guild_id, channel_ids in listings.items():\n                    await conn.execute(\n                        sa.update(RESOURCE_CHANNEL_OBSERVATION).where(\n                            table.c.guild_id == guild_id,\n                            table.c.channel_id.not_in(channel_ids),\n                            table.c.retired.is_(False),\n                        ).values(retired=True)\n                    )\n",
     "new": "",
     "target": "tests/contract/test_resource_registry_store.py::test_a_complete_read_after_an_unread_start_retires_stale_rows"
   },
