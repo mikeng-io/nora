@@ -54,7 +54,7 @@ never a pass.
   identity in place of a result. The pass continues and ends as usual,
   holding the room's slot no longer than its own steps.
 - A step continues once each of its calls has settled or been handed over.
-- `send_reply`, deliveries and writes to the graph are never handed over: they
+- `reply_send`, deliveries and writes to the graph are never handed over: they
   mean something only inside their pass.
 - The handed-over work and its report are intentions like those of any
   delegated work: the pass commits them when its reply promises the result,

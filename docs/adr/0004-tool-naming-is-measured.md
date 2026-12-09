@@ -7,6 +7,7 @@ owns: []
 # 0004 — A tool name is measured, not argued
 
 - **Status:** accepted
+- **Superseded in part by:** [ADR 0042](0042-every-tool-name-is-canonical.md), for names
 - **Date:** 2026-08-06
 - **Index:** DEC-39 (`recall` → `about`, and the name was measured), DEC-29
   (the doctrine loader's structural tool-name gate), R-21 (the three

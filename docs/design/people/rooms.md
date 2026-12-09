@@ -114,7 +114,7 @@ so the prompt and the tools cannot disagree about which rooms exist.
   name, network, transport state, roster count where readable, and human activity,
   with no message text or member names. Reading returns what people said in one of
   this unit's rooms, as other people's words under the same scope as the current
-  transcript. Another unit's room and an unknown one read the same.
+  transcript, through the same transcript read with the room named. Another unit's room and an unknown one read the same.
 - Activity comes from the record, not from a capped transcript, and counts human
   rows and distinct resolved speakers over the window, excluding Nora; a message
   count is never presented as a speaker count.

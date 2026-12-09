@@ -32,15 +32,17 @@ bounds. Passes differ only in those.
 | **profile**, one per subject among the anchors | the claims about that entity — a person present, the room, the unit, Nora — in its [parts](claims.md) |
 | **Standing** | Nora's current position in the room: open intentions with their children, recently settled ones with their outcomes, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
-| **related** | what the walk reached from the anchors' seeds: items and claims, by distance |
+| **related** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
-**Rows, not a graph dump.** Each row carries its id, kind, basis, time and
-state, and its edges as references to other rows' ids. The model reads meaning
-by block and can follow any id with a read tool. One renderer per kind renders
-a row the same way in every block and occasion.
+**Rows, not a graph dump.** Each row carries what [retrieval](retrieval.md#rules)
+returns for it, and conversation reached by retrieval arrives as exchanges;
+the floor's transcript stays a message window. The model reads meaning by
+block, and one renderer per kind renders a row the same way in every block,
+occasion and read tool result.
 
-**Order within a block** is computed, never a model-made score: distance from
-the anchor, then state (due, then open, then closed), then recency.
+**Order within a block** is computed, never a model-made score: derived rows
+before the items they cite ([retrieval](retrieval.md#rules)), then distance
+from the anchor, then state (due, then open, then closed), then recency.
 
 **Order between blocks** follows how often they change: steady blocks (Nora's
 profile, lessons, members, the room's profile) first, so the cached prefix

@@ -2,6 +2,7 @@
 class: design
 subject: "sources, aggregates and stimuli"
 owns:
+  - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
   - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means"
 area: cognition
 links:
@@ -64,14 +65,21 @@ written in orient and cited to the item.
 ## Aggregates
 
 An aggregate is a pure function of observed and computed rows at a logical
-watermark: episodes (stays, co-locations, outings, response windows),
-aggregates (routines, relationships, counts) and baselines.
+watermark: episodes (exchanges, stays, co-locations, outings, response
+windows), aggregates (routines, relationships, counts) and baselines.
 
 - An incremental build and a full rebuild at the same watermark agree.
 - Projection time advances by observed events and healthy probes, never by an
   unobserved wall clock.
 - A citation of an aggregate resolves by its semantic key and interval, so it
   survives a rebuild.
+- An **exchange** is a room's consecutive messages read as one unit: one
+  person's burst of fragments, or a back-and-forth. Code cuts it at a quiet gap
+  or a size bound and carries who spoke and when; it cites its messages, and
+  edits and deletions fold in on rebuild. Its semantic key is its room and
+  first message, so edges to and from it survive a rebuild. Search and the
+  reflection loop read exchanges, so "hi" "?" "ap?" "en?" is one question, not
+  four rows.
 - A **current head** — a poll's tally, a room's membership, its pins — is an
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it

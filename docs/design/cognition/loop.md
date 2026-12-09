@@ -58,18 +58,18 @@ poller. Every other stage runs inside a pass.
 | stage | action | actor | does |
 |---|---|---|---|
 | observe | **receive** | code | accepts an input: a platform event, a watch result, a tool outcome, Nora's own act, a clock edge |
-| | **resolve** | code | binds accounts to persons, rooms to units, references to entities it can resolve |
+| | **resolve** | code | binds accounts to persons, rooms to units, and references with a stable source key (a game's or track's id on its platform) to their entity |
 | | **record** | code | writes the item |
 | | **compute** | code | recomputes affected aggregates and baselines; matches the item against open intentions' conditions and writes closed-by |
 | | **stimulate** | code | makes the change a durable stimulus |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
-| | **link** | model → code | proposes entities, claims and edges; code admits them |
+| | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
 | | **rediscover** | code → model | returns each admitted row's neighbours; discovery continues from them |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |
 | | **schedule** | code | places due times, review times and watches |
-| | **debrief** | model → code | engagement loop only: after act, a second, tools-less model reviews the pass's recorded execution and proposes the working state it left as `commit` operations; code admits them |
+| | **debrief** | model → code | engagement loop only: after act, a second, tools-less model reviews the pass's recorded execution and proposes the working state it left as `graph_commit` operations; code admits them |
 | act | **compose** | model | drafts the act from the situation at that moment |
 | | **guard** | code | runs disclosure and send guards against the current room |
 | | **perform** | code | performs the act through its [envelope](acts.md) — a delivery, an effect or a delegation — or records silence |
@@ -155,8 +155,8 @@ before the room's slot is released.
   intentions for the room and unit, including what the pass itself committed.
 - **Re-judges** what it reads rather than appending: each open intention it
   touches is kept, revised or dropped against this pass.
-- **Writes** only intentions and their edges, as `commit` operations through
-  `commit`'s admission. Every citation is an item of this pass; a stale base is
+- **Writes** only intentions and their edges, as `graph_commit` operations through
+  commit's admission. Every citation is an item of this pass; a stale base is
   refused; deliveries pass the delivery arbitration.
 - **Proposes, never performs, a close.** A `close` names its witness — the
   closing evidence its condition's form requires ([graph](graph.md)); admission
