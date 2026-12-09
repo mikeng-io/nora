@@ -208,7 +208,7 @@ async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
     embedder_env, scenario, monkeypatch, read_budget,
 ):
     loop = asyncio.get_running_loop()
-    real_time = loop.time
+    started_at = loop.time()
     elapsed = 0.0
 
     async def spend(seconds):
@@ -246,7 +246,7 @@ async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
                                 timeout_seconds=read_budget)
         ctx = TagContext("generated-budget-test", replace(_msg(ROOM), body="Quasars"), None, (), 0)
         with monkeypatch.context() as clock_patch:
-            clock_patch.setattr(loop, "time", lambda: real_time() + elapsed)
+            clock_patch.setattr(loop, "time", lambda: started_at + elapsed)
             result = await graph._assemble("called", ctx, (), SCOPE, NOW, 9001, None)
 
         assert (result.status, result.cause) == ("partial", "query_embedding_failed")

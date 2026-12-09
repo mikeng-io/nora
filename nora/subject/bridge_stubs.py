@@ -1,4 +1,4 @@
-"""Case bridges serve `/v1/self`, `/v1/health` and ledger-backed `/v1/actions`.
+"""Case bridges serve `/v1/self`, `/v1/health`, attachment custody and ledger-backed `/v1/actions`.
 Signal serves its case roster via `/v1/reads` or `listGroups`. Discord serves
 cache reads and the private channel snapshot. WhatsApp serves `/v1/reads` rosters.
 Instagram serves `/threads/{id}/members` and direct-mode `/health` identity.
@@ -24,6 +24,7 @@ from nora.platform.bridge.service import (
     action_http_status,
     action_response,
 )
+from nora.platform.bridge.wire import attachment_key_ok
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
 
@@ -33,6 +34,9 @@ _PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram"})
 ACTION_OPS = frozenset({"send", "react"})
 ACTION_OUTCOME_PLATFORMS = frozenset({"signal", "whatsapp", "instagram"})
 DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"
+#: Signal custody's production bound; the eval GIFs are far below it, and the
+#: same refusal shape keeps oversized test payloads honest.
+MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
 GuildChannels = Mapping[str, Mapping[str, str]]
 
 
@@ -69,6 +73,7 @@ class BridgeStubs:
         self.environment: IsolatedServices | None = None
         self._actions: dict[str, DurableActionService] = {}
         self._rosters: dict[str, tuple[str, RosterSource]] = {}
+        self._attachments: dict[str, dict[str, bytes]] = {}
 
     def overrides(self) -> dict[str, Any]:
         """A `not_running` adapter is absent from the composed registry."""
@@ -193,6 +198,30 @@ class BridgeStubs:
         self.environment.unrecorded_response("bridge", request)
         return web.Response(status=400)
 
+    async def _put_attachment(self, platform: str, request: web.Request) -> web.Response:
+        """The bridge's immutable outbound custody write, in memory for one case."""
+        key = request.match_info["key"]
+        if not attachment_key_ok(key):
+            return web.json_response({"error": "bad key"}, status=400)
+        body = await request.clone(client_max_size=MAX_ATTACHMENT_BYTES + 1).read()
+        if len(body) > MAX_ATTACHMENT_BYTES:
+            return web.json_response({"error": "too large"}, status=413)
+        custody = self._attachments.setdefault(platform, {})
+        if key in custody and custody[key] != body:
+            return web.json_response({"error": "key conflict"}, status=409)
+        custody[key] = body
+        return web.Response(status=201)
+
+    async def _get_attachment(self, platform: str, request: web.Request) -> web.Response:
+        key = request.match_info["key"]
+        if not attachment_key_ok(key):
+            return web.json_response({"error": "bad key"}, status=400)
+        try:
+            body = self._attachments.get(platform, {})[key]
+        except KeyError:
+            return web.json_response({"error": "unknown"}, status=404)
+        return web.Response(body=body)
+
     async def _action(self, platform: str, request: web.Request) -> web.Response:
         try:
             body = await request.json()
@@ -255,6 +284,9 @@ class BridgeStubs:
         if platform == "signal" or not direct:
             app.router.add_post("/v1/actions", partial(self._action, platform))
             app.router.add_get("/v1/actions/{action_id}", partial(self._action_status, platform))
+        if not direct:
+            app.router.add_put("/v1/attachments/{key}", partial(self._put_attachment, platform))
+            app.router.add_get("/v1/attachments/{key}", partial(self._get_attachment, platform))
         if platform == "signal" and "signal" in self._rosters:
             if direct:
                 app.router.add_post("/api/v1/rpc", self._signal_directory)

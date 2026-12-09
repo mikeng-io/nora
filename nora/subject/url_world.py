@@ -44,6 +44,10 @@ def http_url(value: str) -> URL:
     return url.with_fragment(None)
 
 
+def http_path_key(url: URL) -> tuple[str, str | None, int | None, str]:
+    return url.scheme, url.raw_host, url.port, url.raw_path
+
+
 def endpoint_field(name: str) -> bool:
     return (name in {"url", "endpoint"} or name.endswith("_url")) and not name.startswith(
         "public_")
@@ -119,21 +123,26 @@ class UrlWorld:
 
     def __init__(self, rows: Mapping[str, Any] | None) -> None:
         self.owns_urls = rows is not None
-        self._rows = {http_url(url): row for url, row in (rows or {}).items()}
+        self._rows = {http_url(url): (str(index), row)
+                      for index, (url, row) in enumerate((rows or {}).items(), 1)}
+        self._path_rows = {http_path_key(url): entry for url, entry in self._rows.items()
+                           if entry[1].get("ignore_query") is True}
         self._attempts: dict[str, URL] = {}
 
     def attempted(self, attempt: str) -> URL | None:
         return self._attempts.get(attempt)
 
     def fetch(self, method: str, url: URL, *, component: str = "url_world") -> ReplayResponse:
-        row = self._rows.get(url)
+        matched = self._rows.get(url) or self._path_rows.get(http_path_key(url))
+        row_id, row = matched if matched is not None else (None, None)
         safe = url.with_user(None).with_query([(key, "") for key in url.query])
         attempt = str(len(self._attempts) + 1)
         self._attempts[attempt] = url
         if evidence := current():
             evidence.record(WORLD_FETCH, url=str(safe), method=method, attempt=attempt,
                             host=url.host, component=component,
-                            declaration="declared" if row is not None else "undeclared")
+                            declaration="declared" if row is not None else "undeclared",
+                            matched_row=row_id)
         if row is not None and "unavailable" not in row:
             return _response(row, url)
         reason = row["unavailable"] if row is not None else "URL response not declared"

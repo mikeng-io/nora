@@ -185,10 +185,16 @@ class IsolatedServices:
         return None
 
     def _denial_diagnostics(self) -> tuple[str, ...]:
-        return tuple(
-            "{operation}:{component}@{host}".format(**row) if "host" in row
-            else f"{row['operation']}:{row.get('detail') or 'undetailed'}" for row in self.denied
-        )
+        diagnostics = []
+        for row in self.denied:
+            if "host" not in row:
+                diagnostics.append(f"{row['operation']}:{row.get('detail') or 'undetailed'}")
+                continue
+            diagnostic = "{operation}:{component}@{host}".format(**row)
+            if path := row.get("path"):
+                diagnostic += path
+            diagnostics.append(diagnostic)
+        return tuple(diagnostics)
 
     def _record_mismatch(self, diagnostic: dict[str, str]) -> None:
         self.denied.append(diagnostic)
@@ -201,7 +207,8 @@ class IsolatedServices:
         self._record_mismatch({
             "operation": "unrecorded_response", "cause": "external_response_not_recorded",
             "component": service, "host": request.url.host or "unknown",
-            "method": request.method, "position": position, "expected_method": expected_method,
+            "method": request.method, "path": request.url.path,
+            "position": position, "expected_method": expected_method,
         })
 
     def unavailable_response(self, *, service: str, method: str, path: str,
