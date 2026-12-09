@@ -88,7 +88,7 @@ async def test_each_walk_bound_reports_partial(scenario, limit, changes, visible
     assert {row.graph_id for row in result.rows} == visible
 
 
-async def test_person_anchor_walks_incoming_claims_and_never_item_edges(scenario) -> None:
+async def test_person_anchor_walks_incoming_claims_and_items(scenario) -> None:
     await scenario.entity("person-anchor", pointer_kind="identity", pointer_ref=PERSON)
     await scenario.claim("someone-claim", identities=[PERSON])
     await scenario.item("earlier-message", at=AT - timedelta(hours=1))
@@ -96,7 +96,7 @@ async def test_person_anchor_walks_incoming_claims_and_never_item_edges(scenario
     await write_edge(scenario, "earlier-message", "person-anchor", "about")
     result = await scenario.service().retrieve(READ, references("person-anchor"), BOUNDS)
     assert [(row.graph_id, row.distance) for row in result.rows] == [
-        ("person-anchor", 0), ("someone-claim", 1),
+        ("person-anchor", 0), ("someone-claim", 1), ("earlier-message", 1),
     ]
 
 

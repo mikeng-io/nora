@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Iterator
 from datetime import date, timedelta
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import NamedTuple
 
 import pytest
@@ -146,16 +146,18 @@ def _deleted_ids(repo: Path, source: str, missing: set[str]) -> set[str]:
     files: dict[str, list[tuple[str, str]]] = {}
     for node in missing:
         path, _, qualified = node.partition("::")
-        if path in changed & old_files and PurePosixPath(path).suffix == ".py":
+        if path in changed & old_files and ci_ledger._node_ok(node):
             name = qualified.split("[", 1)[0].split("::")[-1]
             if name.isidentifier():
                 files.setdefault(path, []).append((node, name))
     for path, nodes in files.items():
         current = repo / path
+        if current.is_symlink():
+            continue
         if not current.exists():
             deleted.update(node for node, _ in nodes)
             continue
-        if current.is_symlink() or not current.is_file():
+        if not current.is_file():
             continue
         try:
             old = {node.name for node in ast.walk(ast.parse(git("show", f"{base}:{path}")))
