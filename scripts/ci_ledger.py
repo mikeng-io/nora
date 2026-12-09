@@ -149,10 +149,14 @@ class Results:
     failed: dict[str, set[str | None]] = field(default_factory=dict)
 
 
-def _case_node(case: ET.Element) -> str:
+def collected_node(case: ET.Element) -> str | None:
     recorded = case.find("properties/property[@name='nora_node']")
-    if recorded is not None:
-        node = recorded.get("value", "")
+    return recorded.get("value", "") if recorded is not None else None
+
+
+def _case_node(case: ET.Element) -> str:
+    node = collected_node(case)
+    if node is not None:
         if not _node_ok(node):
             raise ValueError("JUnit nora_node is not a repo-relative pytest node ID")
         return node
