@@ -1346,7 +1346,7 @@ async def _deliver_a_finished_clip(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, adapter=adapter,
         registry=ToolRegistry(), records=records,
         runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[("reply_send", {"text": reply})], final_text=reply),
+            ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ], on_call=lambda kw: prompts.append(str(kw))),
     )
     store = FakeComputeJobStore()

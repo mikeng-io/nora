@@ -65,12 +65,6 @@ TAG_ONLY_TOOLS: frozenset[str] = frozenset({
 })
 
 
-#: Refused on a RELAYED turn (`ToolScope.relay`). A relayed turn carries words that arrived from
-#: another room, so `room_send` there would pass them on into a third room: a chain of relays
-#: (8765_44837). The tool is also refused in its own body, so the surface is not the only guard.
-RELAY_REFUSED_TOOLS: frozenset[str] = frozenset({"room_send"})
-
-
 #: The sub-agent worker's own tools: offered to a worker and to nothing else.
 #: The mirror of `TAG_ONLY_TOOLS`: a tag turn must not hold the worker's
 #: checkpoint, and no occasion but a worker's may.
@@ -79,32 +73,13 @@ WORKER_ONLY_TOOLS: frozenset[str] = frozenset({"checkpoint_update"})
 
 @dataclass(frozen=True)
 class ToolScope:
-    """Which tools one occasion may see.
-
-    `platform` is the room's platform, or `None` for the DECLARED table — a
-    caller asking «what is registered» (`ToolRegistry.specs(room=None)`, the
-    portal's catalog) rather than «what does this room see», which admits
-    everything.
-
-    `dreamer` marks the Dreamer source (`dream_adaptor` is non-empty).
-    `DREAMER_ONLY_TOOLS` are admitted only then.
-
-    `grant` is a ceiling by name, or `None` for no ceiling. Cognition passes the
-    session's requested tools intersected with the registry's read-only set.
-
-    `tag_turn` admits `TAG_ONLY_TOOLS` for a person's tag. `worker` is True
-    only for the sub-agent worker, the one occasion `WORKER_ONLY_TOOLS` are admitted to.
-
-    `relay` is True for a fire turn that is a relayed message (`RELAY_REFUSED_TOOLS` are refused
-    there), so a relayed turn cannot relay onward.
-    """
+    """The native tools an occasion may advertise on its platform and grant."""
 
     platform: str | None
     dreamer: bool = False
     grant: frozenset[str] | None = None
     tag_turn: bool = True
     worker: bool = False
-    relay: bool = False
     engagement: bool = False
 
     def admits(self, name: str) -> bool:
@@ -113,8 +88,6 @@ class ToolScope:
         if name in TAG_ONLY_TOOLS and not self.tag_turn:
             return False
         if name in WORKER_ONLY_TOOLS and not self.worker:
-            return False
-        if name in RELAY_REFUSED_TOOLS and self.relay:
             return False
         if self.platform is None:
             return True

@@ -164,7 +164,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     await scenario.claim("internal-basis", content={"text": internal})
     await write_edge(scenario, "internal-basis", "internal-witness", "cites")
     await write_edge(scenario, "scheduled", "internal-basis", "rests_on")
-    runner = ScriptedRunner((("reply_send", {"text": internal}),))
+    runner = ScriptedRunner((("message_send", {"text": internal}),))
     worker, sender, debrief = setup(scenario, runner, [])
 
     await worker.poll()
@@ -241,7 +241,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
 @pytest.mark.parametrize("sends", [True, False], ids=["send", "silence"])
 async def test_a_routed_proactive_pass_debriefs_once_and_refuses_its_open(scenario, sends):
     await seed_due(scenario)
-    script = (("reply_send", {"text": "Generated reminder"}),) if sends else ()
+    script = (("message_send", {"text": "Generated reminder"}),) if sends else ()
     runner = ScriptedRunner(script)
     poller, sender, debrief = setup(scenario, runner, [opening()])
     await poller.poll()
@@ -277,20 +277,18 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "member_search",
         "media_fetch",
         "media_search",
-        "media_send",
+        "message_send",
         "graph_read",
         "graph_search",
         "clock_read",
         "activity_read",
         "parking_read",
         "place_read",
-        "reaction_send",
         "room_list",
         "route_search",
         "routine_read",
         "place_list",
         "gif_search",
-        "reply_send",
         "transit_read",
         "version_list",
         "version_read",
@@ -354,7 +352,7 @@ async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, r
     assert states == (["settled"] if recorded else [])
     assert len(debrief.client.prompts) == (1 if recorded else 0)
 
-_SEND = ("reply_send", {"text": "Generated reminder"})
+_SEND = ("message_send", {"text": "Generated reminder"})
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])

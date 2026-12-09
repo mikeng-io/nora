@@ -107,8 +107,8 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                        if m.get("role") == "tool" and m.get("tool_call_id") == "c2"]
             assert len(replies) == 1
             assert '"unavailable"' in str(replies[0]["content"])
-            assert "reply_send" in names
-            tool = {"name": "reply_send",
+            assert "message_send" in names
+            tool = {"name": "message_send",
                     "arguments": json.dumps({"text": "done."})}
         delta = {"role": "assistant", "tool_calls": [
             {"index": 0, "id": f"c{step}", "type": "function",

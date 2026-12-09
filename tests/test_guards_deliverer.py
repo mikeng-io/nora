@@ -51,7 +51,7 @@ def doctrine(tmp_path):
 #: budget is raised in `nora.agent.tools`, `test_deliverer_latch_is_single_shot`
 #: below follows it rather than pinning a number the rest of the system does not
 #: enforce.
-MESSAGE_CAP = NATIVE_TOOL_BUDGETS["reply_send"]
+MESSAGE_CAP = NATIVE_TOOL_BUDGETS["message_send"]
 
 
 def _deliverer(store, doctrine, sink, metrics=None, *, message_cap=MESSAGE_CAP,

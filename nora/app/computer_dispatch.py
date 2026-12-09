@@ -181,8 +181,7 @@ class ComputerToolDispatch:
         scope = ToolScope(
             platform=platform or None,
             dreamer=bool(dream_adaptor), grant=grant,
-            tag_turn=(actor == "tag"), worker=bool(worker),
-            relay=bool(origin.get("relay")))
+            tag_turn=(actor == "tag"), worker=bool(worker))
         if not scope.admits(tool):
             return _refused(
                 f"{tool} is not admitted for this task now",

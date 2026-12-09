@@ -597,7 +597,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # provider that accepts `required` and ignores it.
     _CounterSpec(
         "nora_recovered_replies_total",
-        "Replies the model wrote as prose instead of calling reply_send, "
+        "Replies the model wrote as prose instead of calling message_send, "
         "recovered and delivered (DEC-93). Non-zero means the route is not "
         "honouring tool_choice=required.",
         ("platform",),
@@ -628,7 +628,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_engagement_outcomes_total",
         "Every admitted tag, by how the turn ended (see TagTrace.VALID_OUTCOMES "
-        "plus \"unattributed\"), and by audience. recovered vs reply_send is "
+        "plus \"unattributed\"), and by audience. recovered vs message_send is "
         "DEC-93's tell: a rising recovered share means the route is not "
         "honouring tool_choice=required. `audience` was added before the "
         "participation occasion shipped (docs/design/cognition/loop.md): the "
@@ -1329,7 +1329,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_summons_follow_ups_total",
         "Public summons turns that ended on their own with prose and no "
-        "reply_send and were asked once, in the same conversation, whether to "
+        "message_send and were asked once, in the same conversation, whether to "
         "send it; by what that follow-up ended in ("
         + " / ".join(FOLLOW_UP_OUTCOMES)
         + ") and mode (" + " / ".join(SUMMONS_MODES) + "). replied is a reply "

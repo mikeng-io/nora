@@ -216,7 +216,7 @@ def test_facts_name_other_groups_for_the_judge_and_no_room_id():
         policy_toml=_POLICY, room=("signal", "SIGNAL-FRIENDS-ID"),
         handles=deployment_handles(_DEPLOYMENT),
         states=held_states(("signal", "discord", "whatsapp"), {"discord": "needs_a_person"}),
-        shown="You are on Signal right now.", tools=("tool_load", "room_send"),
+        shown="You are on Signal right now.", tools=("tool_load", "message_send"),
     )
     assert "She is in «Friends» on Signal." in text
     assert "«Zone 42» on Discord" in text and "«Friends WA» on WhatsApp" in text
@@ -224,7 +224,7 @@ def test_facts_name_other_groups_for_the_judge_and_no_room_id():
     assert "Discord DOWN" in text
     assert "@noraexample on WhatsApp, Instagram" in text
     assert "SHOWN about where she is this turn: You are on Signal right now." in text
-    assert "in order: room_send." in text, "tool_load is plumbing, not an action"
+    assert "in order: message_send." in text, "tool_load is plumbing, not an action"
     for room_id in ("SIGNAL-FRIENDS-ID", "111/222", "WA-FRIENDS-ID", "SIGNAL-RIDGELINE-ID"):
         assert room_id not in text
 

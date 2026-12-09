@@ -789,11 +789,11 @@ def test_a_budget_below_one_refuses_to_start():
     every call, so the tool is present, advertised in the schemas, and
     unreachable. Removing the tool is the honest way to do that."""
     with pytest.raises(ValidationError, match="would make the tool unreachable"):
-        _llm_config(budgets={"reply_send": 0})
+        _llm_config(budgets={"message_send": 0})
 
 
 def test_a_valid_budget_override_is_accepted():
-    assert _llm_config(budgets={"reply_send": 9}).budgets == {"reply_send": 9}
+    assert _llm_config(budgets={"message_send": 9}).budgets == {"message_send": 9}
 
 
 def test_audio_and_video_describers_ship_inert():

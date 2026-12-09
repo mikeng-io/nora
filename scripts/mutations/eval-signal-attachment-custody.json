@@ -4,7 +4,7 @@
     "file": "nora/subject/bridge_stubs.py",
     "old": "        if not direct:\n            app.router.add_put(\"/v1/attachments/{key}\", partial(self._put_attachment, platform))\n            app.router.add_get(\"/v1/attachments/{key}\", partial(self._get_attachment, platform))\n",
     "new": "",
-    "target": "tests/integration/subject/test_egress_world.py::test_send_gif_media_send_settles_confirmed_offline"
+    "target": "tests/integration/subject/test_egress_world.py::test_send_gif_message_send_settles_confirmed_offline"
   },
   {
     "name": "outbound attachment bytes reach custody",

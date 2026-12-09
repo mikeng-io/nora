@@ -53,7 +53,7 @@ def _spent_the_budget_without_replying():
     """
     return [
         ScriptedTurn(tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET),
-        ScriptedTurn(tool_calls=[("reply_send", {"text": "never reached"})],
+        ScriptedTurn(tool_calls=[("message_send", {"text": "never reached"})],
                      final_text="never reached"),
     ]
 
@@ -118,7 +118,7 @@ async def test_a_reply_delivered_before_the_cap_is_still_a_success(harness_facto
     the group got its answer. That is not a silent failure of any kind, and
     relabelling must not turn a delivered reply into one."""
     h = await harness_factory(script=[
-        ScriptedTurn(tool_calls=[("reply_send", {"text": "here you go"})],
+        ScriptedTurn(tool_calls=[("message_send", {"text": "here you go"})],
                      final_text="here you go", total_tokens=_OVER_BUDGET),
     ])
     await h.handler.on_event(group_event(body="nora.000 ?"))
@@ -179,7 +179,7 @@ def _spent_the_budget_but_drafted_an_answer():
             tool_calls=[("clock_read", {})], total_tokens=_OVER_BUDGET,
             final_text="Monza, lap 31 of 53. Verstappen leads.",
         ),
-        ScriptedTurn(tool_calls=[("reply_send", {"text": "never reached"})],
+        ScriptedTurn(tool_calls=[("message_send", {"text": "never reached"})],
                      final_text="never reached"),
     ]
 

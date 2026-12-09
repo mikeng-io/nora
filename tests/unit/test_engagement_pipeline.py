@@ -211,7 +211,7 @@ def _request(msg: NormalizedMessage | None = None, tag_id: str = "tag-1") -> Eng
 
 
 def _reply_turns(text: str = "今晚七點半得") -> list[ScriptedTurn]:
-    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("message_send", {"text": text})], final_text=text)]
 
 
 @pytest.mark.parametrize("cancel_save", [False, True])
@@ -624,11 +624,11 @@ async def test_a_reply_written_without_calling_reply_send_is_recovered():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert [t for _target, t in adapter.sent] == ["I would have said this"]
+    assert [(target.conversation_id, text) for target, text in adapter.sent] == [
+        ("g1", "I would have said this"),
+    ]
     assert metrics.get("nora_recovered_replies_total") == 1
     assert metrics.get("nora_silent_failures_total", reason="no_send_call") == 0
-    # NOT the canned fallback — that is for a budget CUT-OFF, and these are
-    # different failures with different fixes.
     assert metrics.get("nora_loop_exhausted_fallbacks_total") == 0
 
 
@@ -644,7 +644,7 @@ async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(
-            tool_calls=[("reply_send", {"text": "first"})],
+            tool_calls=[("message_send", {"text": "first"})],
             final_text="and this second bit never went through the tool",
         )]),
     )
@@ -657,16 +657,11 @@ async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
 
 
 async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
-    """DEC-294's heads-up meets DEC-93. A line sent with `more=true` IS
-    delivered, so the recovery's «nothing delivered» gate must not drop an
-    answer she then wrote as prose while the turn reads as `replied`. The
-    heads-up owes its answer until a send lands after the work.
+    """A delivered heads-up does not drop the later prose answer.
 
-    `reply_still_owed` is pinned here: this double hands hooks the tool's raw
-    return, not Strands' envelope, so the guard cannot read `sent` in it. The
-    guard's own reading is proven on the real Strands loop in
-    `tests/integration/test_guards_reply_more.py`; this proves the pipeline
-    honours it."""
+    `reply_still_owed` is pinned because this double returns the tool's raw
+    payload rather than Strands' envelope, which carries no readable `sent`.
+    """
     from nora.agent.guards import ReplyGuard
 
     monkeypatch.setattr(ReplyGuard, "reply_still_owed", property(lambda _self: True))
@@ -674,7 +669,7 @@ async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(
-            tool_calls=[("reply_send", {"text": "let me check", "heads_up": True}),
+            tool_calls=[("message_send", {"text": "let me check", "heads_up": True}),
                         ("clock_read", {})],
             final_text="it is Thursday",
         )]),
@@ -708,7 +703,7 @@ async def test_a_refused_reply_send_followed_by_prose_is_still_recovered():
             # has to be a guard `ReplyGuard.evaluate` does NOT also catch, or
             # the tool call is vetoed before `deliver` is entered and `called`
             # never flips, which is what makes the two predicates distinguishable.
-            tool_calls=[("reply_send", {"text": "佢喺 +85298765432 嗰邊"})],
+            tool_calls=[("message_send", {"text": "佢喺 +85298765432 嗰邊"})],
             final_text="the answer she actually wrote",
         )]),
     )
@@ -830,7 +825,7 @@ async def test_a_vetoed_turn_is_saved_with_outcome_vetoed():
     leaking_text = "佢喺 +85298765432 嗰邊"
     pipeline, _metrics, _audit, background = _build_pipeline(
         runner=ScriptedRunner([ScriptedTurn(
-            tool_calls=[("reply_send", {"text": leaking_text})],
+            tool_calls=[("message_send", {"text": leaking_text})],
             final_text=leaking_text,
         )]),
     )
@@ -1109,11 +1104,11 @@ class _EchoRunner:
         self.seen_transcripts.append(tuple(r.body for r in ctx.transcript))
         args = {"text": f"reply-to-{ctx.message.body}"}
         tools_by_name = {t.tool_name: t for t in tools}
-        if guard.evaluate("reply_send", args) is None:
-            result = tools_by_name["reply_send"](**args)
+        if guard.evaluate("message_send", args) is None:
+            result = tools_by_name["message_send"](**args)
             if hasattr(result, "__await__"):
                 await result
-            guard.record("reply_send")
+            guard.record("message_send")
         return "end_turn"
 
 
@@ -1417,13 +1412,13 @@ async def test_reactions_do_not_consume_the_reply_budget():
 
     The cap is read from the registry, not spelled here: DEC-10/DEC-32 keep one
     copy of that number, so a literal would go stale."""
-    cap = ToolRegistry().budgets()["reply_send"]
+    cap = ToolRegistry().budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
     adapter = _ReactingAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(tool_calls=[
-            ("reply_send", {"text": t}) for t in [*sent, "one too many"]
+            ("message_send", {"text": t}) for t in [*sent, "one too many"]
         ])]),
     )
 
@@ -1444,7 +1439,7 @@ async def test_the_model_cannot_emit_a_reaction_itself():
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(tool_calls=[
             ("react", {"conversation_id": "g1", "emoji": "\N{PILE OF POO}"}),
-            ("reply_send", {"text": "hi"}),
+            ("message_send", {"text": "hi"}),
         ])]),
     )
 
@@ -1649,7 +1644,7 @@ class _RoomRunner:
     async def invoke(self, **kwargs) -> None:
         tools = {t.tool_name: t for t in kwargs["tools"]}
         self.result = await _invoke_tool(tools[self._tool], **self._args)
-        await _invoke_tool(tools["reply_send"], text="ok")
+        await _invoke_tool(tools["message_send"], text="ok")
 
 
 async def test_the_room_scoped_tools_are_bound_to_the_tagged_conversation():
@@ -1718,15 +1713,15 @@ class _RaisedCap(ToolRegistry):
         self._messages = messages
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()):
-        return {**super().budgets(allowed_mcp=allowed_mcp), "reply_send": self._messages}
+        return {**super().budgets(allowed_mcp=allowed_mcp), "message_send": self._messages}
 
 
 def _multi_turns(*texts: str) -> list[ScriptedTurn]:
     """One model cycle per message, which is the shape a real multi-message
     turn has: `reply_send` returns, the loop comes back for another pass."""
     return [
-        ScriptedTurn(tool_calls=[("reply_send", {"text": t})], final_text=t)
-        for t in texts
+        ScriptedTurn(tool_calls=[("message_send", {"text": t, "more": i < len(texts) - 1})],
+                     final_text=t) for i, t in enumerate(texts)
     ]
 
 
@@ -1834,9 +1829,11 @@ async def test_a_turn_cut_off_between_messages_is_counted_as_partial():
     pipeline, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics, tool_registry=_RaisedCap(3),
         runner=ScriptedRunner([
-            ScriptedTurn(tool_calls=[("reply_send", {"text": "一"})], total_tokens=20_000),
-            ScriptedTurn(tool_calls=[("reply_send", {"text": "二"})], total_tokens=20_000),
-            ScriptedTurn(tool_calls=[("reply_send", {"text": "三"})]),
+            ScriptedTurn(tool_calls=[("message_send", {"text": "一", "more": True})],
+                         total_tokens=20_000),
+            ScriptedTurn(tool_calls=[("message_send", {"text": "二", "more": True})],
+                         total_tokens=20_000),
+            ScriptedTurn(tool_calls=[("message_send", {"text": "三"})]),
         ]),
     )
     await pipeline.run(_request())
@@ -1844,8 +1841,6 @@ async def test_a_turn_cut_off_between_messages_is_counted_as_partial():
 
     assert adapter.texts == ["一", "二"]
     assert metrics.get("nora_partial_replies_total", reason="limit_total_tokens") == 1
-    # The turn is NOT silent, and that is the whole point: R-23's label
-    # cannot see it.
     assert metrics.get("nora_silent_failures_total", reason="limit_total_tokens") == 0
     assert metrics.observations("nora_messages_per_tag") == [2.0]
 
@@ -1962,13 +1957,13 @@ async def test_a_guard_cancelled_turn_never_delivers_the_guards_own_veto_string(
     # model call is attempted, and `_before_model` cancels it — cancelling
     # without setting the flag would deliver «Reply already sent — the turn is
     # finished.» to the group in exactly this scripting.
-    cap = ToolRegistry().budgets()["reply_send"]
+    cap = ToolRegistry().budgets()["message_send"]
     adapter = _FakeAdapter()
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([
             ScriptedTurn(tool_calls=[
-                ("reply_send", {"text": f"佢喺 +8529876{5432 + i} 度"})
+                ("message_send", {"text": f"佢喺 +8529876{5432 + i} 度"})
                 for i in range(cap)
             ]),
             ScriptedTurn(final_text="unreachable"),
@@ -2000,7 +1995,7 @@ async def test_the_scripted_double_returns_the_cancel_text_like_the_real_sdk():
     from nora.testing.scripted_agent import FakeAgentRunner
 
     guard = ReplyGuard(
-        conversation_id="g1", budgets={"reply_send": 1}, terminal={"reply_send"},
+        conversation_id="g1", budgets={"message_send": 1}, terminal={"message_send"},
         metrics=Metrics(),
     )
     guard._turn_is_over = True          # a terminal verb has run
@@ -2441,7 +2436,7 @@ async def test_every_retained_trace_is_counted_by_outcome(monkeypatch):
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_tagtrace_writes_total", outcome="reply_send") == 1
+    assert metrics.get("nora_tagtrace_writes_total", outcome="message_send") == 1
     assert metrics.get("nora_tagtrace_writes_total") == len(
         metrics.observations("nora_tag_latency_seconds"))
 
@@ -2457,7 +2452,7 @@ async def test_nora_engagement_outcomes_total_counts_a_reply_send_turn():
     await pipeline.run(_request())
     await _drain(background)
 
-    assert metrics.get("nora_engagement_outcomes_total", outcome="reply_send") == 1
+    assert metrics.get("nora_engagement_outcomes_total", outcome="message_send") == 1
     assert metrics.get("nora_engagement_outcomes_total") == 1
 
 
@@ -2477,7 +2472,7 @@ async def test_nora_engagement_outcomes_total_counts_a_recovered_reply_as_recove
     await _drain(background)
 
     assert metrics.get("nora_engagement_outcomes_total", outcome="recovered") == 1
-    assert metrics.get("nora_engagement_outcomes_total", outcome="reply_send") == 0
+    assert metrics.get("nora_engagement_outcomes_total", outcome="message_send") == 0
 
 
 async def test_nora_engagement_outcomes_total_counts_a_silent_turn():
@@ -2517,7 +2512,7 @@ async def test_nora_engagement_outcomes_total_does_not_depend_on_the_trace_store
     await _drain(background)
 
     assert metrics.get("nora_tagtrace_writes_total") == 0
-    assert metrics.get("nora_engagement_outcomes_total", outcome="reply_send") == 1
+    assert metrics.get("nora_engagement_outcomes_total", outcome="message_send") == 1
 
 
 # ---------------------------------------------------------------------------
@@ -2592,7 +2587,7 @@ async def test_the_turn_span_records_the_outcome_the_turn_actually_had(exported_
     await pipeline.run(_request())
     await _drain(background)
     turn = _by_name(exported_spans)["engagement.turn"][0]
-    assert turn.attributes["nora.outcome"] == "reply_send"
+    assert turn.attributes["nora.outcome"] == "message_send"
     assert turn.attributes["nora.delivered"] is True
 
 
@@ -2807,7 +2802,7 @@ async def test_a_tag_turn_that_replies_is_written_to_the_decision_log():
 
     rows = await store.recent(conversation_id="g1", since_ms=0)
     assert [(r.writer, r.verdict, r.reason) for r in rows] == [
-        ("tag", "replied", "reply_send"),
+        ("tag", "replied", "message_send"),
     ]
 
 
@@ -3004,7 +2999,7 @@ async def test_a_reaction_only_turn_has_no_text_fallback_or_progress_overwrite()
     pipeline, metrics, _, background = _build_pipeline(
         adapter=adapter, audit=audit,
         runner=ScriptedRunner([ScriptedTurn(tool_calls=[
-            ('reaction_send', {'emoji': '👍', 'reply_to': 1})])]),
+            ('message_send', {'reaction': '👍', 'reply_to': 1})])]),
     )
     await pipeline.run(_request(message))
     await _drain(background)
@@ -3013,4 +3008,4 @@ async def test_a_reaction_only_turn_has_no_text_fallback_or_progress_overwrite()
         ('👀', False), ('👀', True), ('👍', False)]
     assert len(audit.reactions) == 1
     assert not any(r['is_nora'] for r in audit.rows)
-    assert metrics.get('nora_engagement_outcomes_total', outcome="reply_send") == 1
+    assert metrics.get('nora_engagement_outcomes_total', outcome="message_send") == 1

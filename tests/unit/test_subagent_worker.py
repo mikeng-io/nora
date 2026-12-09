@@ -225,7 +225,7 @@ async def test_the_worker_holds_none_of_the_never_list(tmp_path):
             "computer_import", "computer_export", "document_publish", "document_read",
             "web_search", "web_fetch", "media_fetch"} <= held
     assert held & NEVER == set()
-    for name in ("reply_send", "room_send", "media_send", "remind"):
+    for name in ("message_send", "message_send", "message_send", "remind"):
         assert name not in held
 
 
@@ -263,8 +263,8 @@ async def test_worker_transcript_cannot_read_an_explicit_room(tmp_path, monkeypa
 
 async def test_a_surface_that_holds_a_tool_off_the_list_is_refused(tmp_path, monkeypatch):
     rig = _Rig(tmp_path)
-    monkeypatch.setattr(subagent_tools, "ACTS", ACTS | {"reply_send"})
-    with pytest.raises(SubagentToolsError, match="reply_send"):
+    monkeypatch.setattr(subagent_tools, "ACTS", ACTS | {"message_send"})
+    with pytest.raises(SubagentToolsError, match="message_send"):
         await _held(rig)
 
 

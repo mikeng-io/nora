@@ -627,7 +627,7 @@ async def test_invoke_carries_an_empty_partial_when_only_tool_use_blocks():
 
     class _FakeAgent:
         messages: ClassVar[list[dict[str, str]]] = [{"role": "assistant", "content": [
-            {"text": "The selected tool reply_send's tool use "
+            {"text": "The selected tool message_send's tool use "
                      "was incomplete due to maximum token limits "
                      "being reached."},
         ]}]

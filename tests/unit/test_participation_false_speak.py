@@ -120,7 +120,7 @@ async def test_the_five_silence_twins_stay_silent(name, body, window, lookup, re
     verdicts and only the second is the one R-97 is about.
     """
     trajectory = await _drive(name, body, window, [ScriptedTurn(
-        tool_calls=[lookup, ("reply_send", {"text": reply})], final_text=reply,
+        tool_calls=[lookup, ("message_send", {"text": reply})], final_text=reply,
     )])
 
     assert trajectory.sent == [], (
@@ -164,7 +164,7 @@ async def test_a_lookup_that_found_something_still_speaks():
     trajectory = await run_case(case, named_room=True, script=[ScriptedTurn(
         tool_calls=[
             ("member_search", {"name": "Miles"}),
-            ("reply_send", {"text": "Miles 喺呢個群組"}),
+            ("message_send", {"text": "Miles 喺呢個群組"}),
         ],
         final_text="Miles 喺呢個群組",
     )])
@@ -181,7 +181,7 @@ async def test_a_turn_that_never_looked_still_speaks():
     trajectory = await _drive(
         "planning-context-known", "weekday or weekend then?",
         ["Tai O 一日遊幾時去好", "咁即係得星期日或者平日"],
-        [ScriptedTurn(tool_calls=[("reply_send", {"text": "星期日啦"})],
+        [ScriptedTurn(tool_calls=[("message_send", {"text": "星期日啦"})],
                       final_text="星期日啦")],
     )
     assert trajectory.sent == ["星期日啦"]
@@ -214,7 +214,7 @@ async def test_a_tag_turn_that_found_nothing_still_answers():
     trajectory = await run_case(case, named_room=True, script=[ScriptedTurn(
         tool_calls=[
             ("member_search", {"name": "Mira"}),
-            ("reply_send", {"text": "我喺呢個群組搵唔到 Mira"}),
+            ("message_send", {"text": "我喺呢個群組搵唔到 Mira"}),
         ],
         final_text="",
     )])
@@ -256,7 +256,7 @@ def test_every_non_ok_answer_refuses_the_send(status):
     metrics = Metrics()
     guard = _guard(metrics=metrics)
     guard._after_tool(_After("transcript_search", status=status))
-    assert guard.evaluate("reply_send", {"text": "I couldn't find anything"})
+    assert guard.evaluate("message_send", {"text": "I couldn't find anything"})
     assert metrics.get("nora_guard_vetoes_total", rule="R-97") == 1
 
 
@@ -268,7 +268,7 @@ def test_one_ok_among_several_empties_lifts_the_refusal():
     guard = _guard()
     guard._after_tool(_After("transcript_search", status="ok"))
     guard._after_tool(_After("graph_search", status="nothing_found"))
-    assert guard.evaluate("reply_send", {"text": "Grant said it"}) is None
+    assert guard.evaluate("message_send", {"text": "Grant said it"}) is None
 
 
 def test_a_lookup_that_was_cancelled_or_raised_never_looked_anywhere():
@@ -281,7 +281,7 @@ def test_a_lookup_that_was_cancelled_or_raised_never_looked_anywhere():
     guard._after_tool(_After("transcript_search", cancel_message="R-7: no"))
     guard._after_tool(_After("graph_search", exception=RuntimeError("boom"),
                              status="nothing_found"))
-    assert guard.evaluate("reply_send", {"text": "here you go"}) is None
+    assert guard.evaluate("message_send", {"text": "here you go"}) is None
 
 
 def test_the_rule_is_off_unless_a_caller_arms_it():
@@ -291,14 +291,14 @@ def test_the_rule_is_off_unless_a_caller_arms_it():
     behaviour."""
     guard = _guard(lookups=None)
     guard._after_tool(_After("transcript_search", status="nothing_found"))
-    assert guard.evaluate("reply_send", {"text": "I couldn't find anything"}) is None
+    assert guard.evaluate("message_send", {"text": "I couldn't find anything"}) is None
 
 
 def test_a_status_free_result_is_not_a_lookup():
     """The guard excludes a current-room transcript read from R-97 (ADR 0009)."""
     guard = _guard()
     guard._after_tool(_After("transcript_read"))
-    assert guard.evaluate("reply_send", {"text": "Grant said it earlier"}) is None
+    assert guard.evaluate("message_send", {"text": "Grant said it earlier"}) is None
 
 
 # ── The set R-97 watches, derived ───────────────────────────────────────────
@@ -316,7 +316,7 @@ def test_lookup_tools_is_the_reads_that_declare_the_three_states():
     assert {"transcript_search", "graph_search", "weather_read", "transcript_read"} <= lookups
     assert "graph_commit" not in lookups              # three_state, but a WRITE
     assert "clock_read" not in lookups               # read-only, with no status
-    assert "reply_send" not in lookups
+    assert "message_send" not in lookups
     # And the set really is derived from the table, not a copy of it: every
     # member declares both fields.
     for name in lookups:
@@ -327,13 +327,13 @@ def test_lookup_tools_is_the_reads_that_declare_the_three_states():
 def test_only_named_transcript_reads_count_toward_the_empty_lookup_veto():
     guard = _guard()
     guard._after_tool(_After("transcript_read"))
-    assert guard.evaluate("reply_send", {"text": "I checked the earlier messages"}) is None
+    assert guard.evaluate("message_send", {"text": "I checked the earlier messages"}) is None
 
     named = _After("transcript_read", status="nothing_found")
     named.tool_use["input"] = {"room": "Another room"}
     guard._after_tool(named)
-    assert guard.evaluate("reply_send", {"text": "I found nothing in that room"}) is not None
+    assert guard.evaluate("message_send", {"text": "I found nothing in that room"}) is not None
 
     named.result["content"] = [{"text": json.dumps({"status": "ok", "messages": [{}]})}]
     guard._after_tool(named)
-    assert guard.evaluate("reply_send", {"text": "I found the message"}) is None
+    assert guard.evaluate("message_send", {"text": "I found the message"}) is None

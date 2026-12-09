@@ -212,7 +212,7 @@ def _deliverer(store, doctrine, sink, links, metrics=None):
 
     return Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                      canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
-                     message_cap=NATIVE_TOOL_BUDGETS["reply_send"], audience="tag",
+                     message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
                      metrics=metrics or Metrics(), links=links)
 
 
@@ -291,7 +291,7 @@ async def test_a_deliverer_built_without_a_carrier_behaves_exactly_as_before(sto
     sink = SinkSender()
     d = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                   canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
-                  message_cap=NATIVE_TOOL_BUDGETS["reply_send"], audience="tag",
+                  message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
                   metrics=Metrics())
     assert await d.deliver("Soi.29 好食") is True
     assert sink.texts == ["Soi.29 好食"]
@@ -310,7 +310,7 @@ async def test_deliver_build_hands_out_the_same_carrier_it_gave_the_sender(store
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("reply_send",), metrics=Metrics(), audience="tag", composer=None,
+        terminal=("message_send",), metrics=Metrics(), audience="tag", composer=None,
     )
     handle.links.offer(anchor="Soi.29", url=SHORT)
     await handle.deliverer.deliver("Soi.29 好食")
@@ -329,7 +329,7 @@ async def test_place_read_through_a_shared_carrier_reaches_the_group(store, doct
         store=store, adapter=sink, target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("reply_send",), metrics=Metrics(), audience="tag", composer=None,
+        terminal=("message_send",), metrics=Metrics(), audience="tag", composer=None,
     )
     await _place_read_tool(handle.links)._tool_func(name="Soi.29")
     await handle.deliverer.deliver("Soi.29 4.3 分，抵食，不過唔設訂位")

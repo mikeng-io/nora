@@ -64,7 +64,7 @@ class _ReasoningCapturingRunner(FakeAgentRunner):
                 # goes RED (the red-on-revert drill).
                 {"reasoningContent": {"reasoningText": {"text": REASONING_TEXT}}},
                 {"toolUse": {
-                    "toolUseId": "t1", "name": "reply_send",
+                    "toolUseId": "t1", "name": "message_send",
                     "input": {"text": final_text or ""},
                 }},
             ]},
@@ -91,7 +91,7 @@ async def test_reasoning_content_survives_into_a_retained_tag_trace():
     restore, confirm GREEN.
     """
     runner = _ReasoningCapturingRunner([
-        ScriptedTurn(tool_calls=[("reply_send", {"text": "今晚七點半得"})],
+        ScriptedTurn(tool_calls=[("message_send", {"text": "今晚七點半得"})],
                      final_text="今晚七點半得"),
     ])
     pipeline, _metrics, _audit, background = _build_pipeline(runner=runner)

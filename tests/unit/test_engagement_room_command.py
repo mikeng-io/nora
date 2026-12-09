@@ -135,7 +135,7 @@ class _BodyEcho:
         self.calls += 1
         body = kwargs["ctx"].message.body
         tools = {t.tool_name: t for t in kwargs["tools"]}
-        await _invoke_tool(tools["reply_send"], text=f"reply-to-{body}")
+        await _invoke_tool(tools["message_send"], text=f"reply-to-{body}")
         return "end_turn", "", TagTrace(
             tag_id=kwargs["ctx"].tag_id,
             conversation_id=kwargs["ctx"].message.conversation_id,
@@ -245,7 +245,7 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
     assert _depth(pipeline) == 2
 
     disposition = await pipeline.run_durable(_command())
-    assert disposition == "reply_send"
+    assert disposition == "message_send"
     assert adapter.texts == ["registered — they're a member of this room now"]
     # The stage did NOT release: the slot is still held and BOTH queued
     # tags still wait — nothing dispatched mid-run.
@@ -298,7 +298,7 @@ async def test_a_durable_tag_leaves_the_slot_release_to_its_worker():
 
     disposition = await pipeline.run_durable(
         _req(body="durable tag", tag_id="durable"))
-    assert disposition == "reply_send"
+    assert disposition == "message_send"
     # Exactly one model invoke and one reply — the queued tag still waits
     # and the slot is still held: the stage did not release the worker's
     # acquisition. A second release here is the double-release reviewed.

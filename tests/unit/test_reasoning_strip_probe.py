@@ -410,8 +410,8 @@ def _handle(*, audience: str, store: Any):
     return deliver.build(
         store=_Store(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="tag-1", nora_sender_id="nora",
-        conversation_id="g1", budgets={"reply_send": 1},
-        terminal={"reply_send"}, metrics=Metrics(), audience=audience,
+        conversation_id="g1", budgets={"message_send": 1},
+        terminal={"message_send"}, metrics=Metrics(), audience=audience,
         composer=None, reasoning_strip_store=store,
     )
 

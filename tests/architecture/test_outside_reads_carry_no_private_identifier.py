@@ -43,7 +43,7 @@ LOCAL_ARGUMENTS = {
     "parking_read": "parking_source",
     "weather_read": "weather_source",
     # Fetches an already issued candidate. Deliverer scans the caption.
-    "media_send": "giphy_source",
+    "send_media": "giphy_source",
     "location_read": "geocoder",  # An unused collaborator; the person is resolved locally.
     "music_read": "music",
     "music_update": "music",

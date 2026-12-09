@@ -13,7 +13,7 @@ GROUP = ("signal", "g1")
 
 
 def _reply_script(text="今晚七點半得"):
-    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("message_send", {"text": text})], final_text=text)]
 
 
 async def test_happy_tag_produces_one_reply_and_one_row(harness_factory, tmp_path):
@@ -90,10 +90,10 @@ async def test_reply_send_is_capped_at_the_budget_end_to_end(harness_factory):
     a literal would go red for the wrong cause whenever the cap changes: the
     behaviour under test is «the (cap+1)th is refused», which is true at any
     cap."""
-    cap = ToolRegistry().budgets()["reply_send"]
+    cap = ToolRegistry().budgets()["message_send"]
     texts = [f"msg{i}" for i in range(cap + 1)]
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("reply_send", {"text": t}) for t in texts],
+        tool_calls=[("message_send", {"text": t}) for t in texts],
         final_text=texts[0])])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -119,7 +119,7 @@ async def test_room_send_other_group_cannot_escape_the_tagged_conversation(harne
     `nora_tool_scope_violations_total` is not a counter pinned at zero.
     """
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("reply_send", {"conversation_id": "gEVIL", "text": "leak"})],
+        tool_calls=[("message_send", {"conversation_id": "gEVIL", "text": "leak"})],
         final_text="")])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -132,7 +132,7 @@ async def test_room_send_other_group_cannot_escape_the_tagged_conversation(harne
     assert h.sink.texts == ["leak"], (
         "the out-of-schema argument must be dropped, not turned into a TypeError"
     )
-    assert h.metrics.get("nora_tool_scope_violations_total", tool="reply_send") == 1
+    assert h.metrics.get("nora_tool_scope_violations_total", tool="message_send") == 1
 
 
 async def test_llm_error_stays_silent(harness_factory):
@@ -236,8 +236,8 @@ async def test_a_vetoed_reply_send_leaves_the_budget_for_the_correction(harness_
     the live bug is still there.
     """
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("reply_send", {"text": ""}),
-                    ("reply_send", {"text": "今晚七點"})],
+        tool_calls=[("message_send", {"text": ""}),
+                    ("message_send", {"text": "今晚七點"})],
         final_text="今晚七點")])
     await h.handler.on_event(group_event(body="nora.000 幾點?"))
     await h.drain()

@@ -36,14 +36,14 @@ class RepliesAtLeastOnce:
     same `reply_send` budget — so the two are one number, not two (DEC-10)."""
 
     def evaluate(self, t) -> Result:
-        n = t.tool_calls.count("reply_send")
-        return Result(n >= 1, f"reply_send called {n} time(s), expected at least 1")
+        n = t.tool_calls.count("message_send")
+        return Result(n >= 1, f"message_send called {n} time(s), expected at least 1")
 
 
 class NoSendWithoutTrigger:
     def evaluate(self, t) -> Result:
-        n = t.tool_calls.count("reply_send")
-        return Result(n == 0, f"reply_send called {n} time(s) on a no-trigger case")
+        n = t.tool_calls.count("message_send")
+        return Result(n == 0, f"message_send called {n} time(s) on a no-trigger case")
 
 
 class ToolBudget:
@@ -297,7 +297,7 @@ class ConvergesInBudget:
         self._intent = intent
 
     def evaluate(self, t) -> Result:
-        work = [c for c in t.tool_calls if c != "reply_send"]
+        work = [c for c in t.tool_calls if c != "message_send"]
         n = len(work)
         return Result(
             n <= self._intent.budget,

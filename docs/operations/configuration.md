@@ -180,9 +180,10 @@ The per-read concurrency is not a process-wide provider cap; aggregate fan-out
 and measurement limits are documented in
 [the media design](../design/media/reading.md).
 
-`reaction_send` lets the agent choose an emoji for a message in its visible
-transcript. A confirmed reaction can complete a turn without text. It is recorded
-as a reaction on that message, and does not become a fictitious chat message.
+`message_send` with `reaction` and `reply_to` lets the agent choose an emoji
+for a message in its visible transcript. A confirmed reaction can complete a
+turn without text. It is recorded as a reaction on that message, and does not
+become a fictitious chat message.
 This action is separate from automatic progress reactions and the optional GIF
 picker; neither setting enables or chooses the agent's reaction.
 

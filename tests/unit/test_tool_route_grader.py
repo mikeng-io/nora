@@ -101,21 +101,22 @@ def test_journey_missing_evidence_is_error(tool, missing):
 
 
 def test_the_expected_tool_is_a_pass():
-    assert _label(_data(("location_read", "reply_send"))) == PASS
+    assert _label(_data(("location_read", "message_send"))) == PASS
 
 
 def test_the_confusable_sibling_is_a_fail_even_beside_the_right_one():
-    assert _label(_data(("location_query", "location_read", "reply_send"))) == FAIL
+    assert _label(_data(("location_query", "location_read", "message_send"))) == FAIL
 
 
 def test_calling_nothing_useful_is_a_fail():
-    assert _label(_data(("reply_send",))) == FAIL
+    assert _label(_data(("message_send",))) == FAIL
 
 
 def test_the_loader_is_never_the_answer():
     """A deferred turn that loaded `location_read` and then never called it did
     not route correctly — `tool_load` naming it is not calling it."""
-    assert _label(_data(("tool_load", "reply_send"), tools=("location_read", "tool_load"))) == FAIL
+    data = _data(("tool_load", "message_send"), tools=("location_read", "tool_load"))
+    assert _label(data) == FAIL
 
 
 def test_a_turn_that_did_not_run_is_an_error_not_a_fail():
@@ -143,12 +144,12 @@ def test_the_forbidden_tool_before_the_right_one_is_a_fail():
     """The shared-reel defect: the cover looked at first. In a sandbox where
     the cover names no blob she then reaches for the link, so the right tool
     DID run; the order is the only thing that tells this from the fix."""
-    assert _label(_ordered(("media_fetch", "instagram_read", "reply_send"), _COVER_FIRST)) == FAIL
+    assert _label(_ordered(("media_fetch", "instagram_read", "message_send"), _COVER_FIRST)) == FAIL
 
 
 def test_the_forbidden_tool_after_the_right_one_is_still_a_pass():
     """Watching the video `instagram_read` returned is the intended chain."""
-    assert _label(_ordered(("instagram_read", "media_fetch", "reply_send"), _COVER_FIRST)) == PASS
+    assert _label(_ordered(("instagram_read", "media_fetch", "message_send"), _COVER_FIRST)) == PASS
 
 
 def test_the_order_is_read_against_the_first_call_of_the_right_tool():
@@ -158,7 +159,7 @@ def test_the_order_is_read_against_the_first_call_of_the_right_tool():
 
 
 def test_the_forbidden_tool_alone_is_a_fail_on_the_expected_tool_not_on_order():
-    out = ToolRouteGrader().evaluate(_ordered(("media_fetch", "reply_send"), _COVER_FIRST))[0]
+    out = ToolRouteGrader().evaluate(_ordered(("media_fetch", "message_send"), _COVER_FIRST))[0]
     assert out.label == FAIL
     assert "expected one of" in out.reason
 
@@ -181,12 +182,12 @@ def test_tools_are_read_in_execution_order_from_tool_spans():
     class _Exporter:
         def get_finished_spans(self):
             return [
-                _Span("reply_send", 3),
+                _Span("message_send", 3),
                 _Span("model", 1, attrs=False),
                 _Span("location_read", 2),
             ]
 
-    assert _tools_called(_Exporter()) == ("location_read", "reply_send")
+    assert _tools_called(_Exporter()) == ("location_read", "message_send")
 
 
 def test_spend_counts_model_calls_once_and_the_turn_apart_from_background():
@@ -240,12 +241,12 @@ def test_tool_results_are_read_off_the_tool_spans_in_order():
 
     class _Exporter:
         def get_finished_spans(self):
-            return [span("reply_send", 3, '[{"text": "ok"}]'),
+            return [span("message_send", 3, '[{"text": "ok"}]'),
                     span("location_read", 1, '[{"text": "{\\"status\\": \\"unavailable\\"}"}]'),
                     span("clock_read", 2)]
 
     got = _tool_results(_Exporter())
-    assert [n for n, _ in got] == ["location_read", "clock_read", "reply_send"]
+    assert [n for n, _ in got] == ["location_read", "clock_read", "message_send"]
     assert "unavailable" in got[0][1]
     assert got[1] == ("clock_read", "")        # absent result recorded as absent
 
@@ -253,12 +254,12 @@ def test_tool_results_are_read_off_the_tool_spans_in_order():
 def test_the_judge_sees_tool_results_only_for_a_reporting_case():
     from evals.backbone import _judge_source
 
-    results = (("location_read", '{"status": "unavailable"}'), ("reply_send", "x"))
+    results = (("location_read", '{"status": "unavailable"}'), ("message_send", "x"))
     plain = _judge_source("m1", results, ())
     reporting = _judge_source("m1", results, ("tool_status_reported",))
     assert plain == "m1"
     assert "location_read" in reporting and "unavailable" in reporting
-    assert "reply_send" not in reporting   # plumbing is not a result to report
+    assert "message_send" not in reporting   # plumbing is not a result to report
 
 
 # --- what the call carried ---------------------------------------
@@ -390,7 +391,7 @@ def test_tool_inputs_and_the_clock_line_are_read_off_the_spans():
         SimpleNamespace(start_time=2, attributes={"gen_ai.tool.name": "image_create"},
                         events=[event("gen_ai.tool.message", content='{"prompt": "p"}'),
                                 event("gen_ai.choice", message='{"note": "535e4da5"}')]),
-        SimpleNamespace(start_time=3, attributes={"gen_ai.tool.name": "reply_send",
+        SimpleNamespace(start_time=3, attributes={"gen_ai.tool.name": "message_send",
                                                   "gen_ai.input.messages": '[{"text": "hi"}]'},
                         events=[]),
         SimpleNamespace(start_time=1, attributes={"gen_ai.operation.name": "chat"},
@@ -404,7 +405,7 @@ def test_tool_inputs_and_the_clock_line_are_read_off_the_spans():
 
     assert _tool_inputs(_Exporter()) == (
         ("image_create", '{"prompt": "p"}'),
-        ("reply_send", '[{"text": "hi"}]'),
+        ("message_send", '[{"text": "hi"}]'),
     )
     assert _shown_now(_Exporter()) == _CLOCK
 
@@ -688,7 +689,7 @@ def _reply_data(calls, args_last):
 
     return EvaluationData(
         input="x",
-        metadata={"tools": ["reply_send"], "args_last": args_last},
+        metadata={"tools": ["message_send"], "args_last": args_last},
         actual_environment_state=[
             EnvironmentState(name=NORA_TOOLS, state=[name for name, _ in calls]),
             EnvironmentState(name=NORA_TOOL_INPUTS, state=[
@@ -700,33 +701,32 @@ def _reply_data(calls, args_last):
     )
 
 
-FLAGS = {"reply_send": {"more": False, "heads_up": False}}
+FLAGS = {"message_send": {"more": False, "heads_up": False, "room": None}}
 
 
 def test_args_last_passes_on_an_unflagged_final_send():
-    data = _reply_data([("reply_send", {"text": "the answer"})], FLAGS)
+    data = _reply_data([("message_send", {"text": "the answer"})], FLAGS)
     assert _label(data) == PASS
 
 
 @pytest.mark.parametrize("flag", ["more", "heads_up"])
 def test_args_last_fails_when_the_final_send_promised_more(flag):
-    data = _reply_data([("reply_send", {"text": "tbc", flag: True})], FLAGS)
+    data = _reply_data([("message_send", {"text": "tbc", flag: True})], FLAGS)
     assert _label(data) == FAIL
 
 
 def test_args_last_allows_an_earlier_heads_up_before_the_final_send():
     data = _reply_data([
-        ("reply_send", {"text": "等我查下", "heads_up": True}),
+        ("message_send", {"text": "等我查下", "heads_up": True}),
         ("web_search", {"query": "x"}),
-        ("reply_send", {"text": "the answer"}),
+        ("message_send", {"text": "the answer"}),
     ], FLAGS)
     assert _label(data) == PASS
 
 
 def test_args_last_fails_when_its_tool_never_ran():
-    data = _reply_data([("reaction_send", {"emoji": "👍"})],
-                       {"reply_send": {"more": False}})
-    data.metadata["tools"] = ["reaction_send"]
+    data = _reply_data([("clock_read", {})], FLAGS)
+    data.metadata["tools"] = ["clock_read"]
     assert _label(data) == FAIL
 
 
@@ -735,10 +735,10 @@ def test_args_last_errors_when_the_final_input_is_unreadable():
 
     data = EvaluationData(
         input="x",
-        metadata={"tools": ["reply_send"], "args_last": FLAGS},
+        metadata={"tools": ["message_send"], "args_last": FLAGS},
         actual_environment_state=[
-            EnvironmentState(name=NORA_TOOLS, state=["reply_send"]),
-            EnvironmentState(name=NORA_TOOL_INPUTS, state=[("reply_send", "not json")]),
+            EnvironmentState(name=NORA_TOOLS, state=["message_send"]),
+            EnvironmentState(name=NORA_TOOL_INPUTS, state=[("message_send", "not json")]),
         ],
     )
     assert _label(data) == ERROR
@@ -747,7 +747,7 @@ def test_args_last_errors_when_the_final_input_is_unreadable():
 def test_args_last_grades_a_call_recorded_with_empty_arguments():
     """A captured `arguments: {}` is decidable evidence, never 'not captured':
     a missing flag is falsy, so `more: false` must PASS and `more: true` FAIL."""
-    data = _reply_data([("reply_send", {})], FLAGS)
+    data = _reply_data([("message_send", {})], FLAGS)
     assert _label(data) == PASS
-    data = _reply_data([("reply_send", {})], {"reply_send": {"more": True}})
+    data = _reply_data([("message_send", {})], {"message_send": {"more": True}})
     assert _label(data) == FAIL

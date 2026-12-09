@@ -186,7 +186,7 @@ async def test_declared_giphy_media_url_is_served():
 
 
 def _send_family_cases():
-    corpus = Path(__file__).resolve().parents[3] / "evals/corpora/send_family_a_v1.yaml"
+    corpus = Path(__file__).resolve().parents[3] / "evals/corpora/send_family_b_v1.yaml"
     return {case.id: case for case in load_corpus(
         corpus, trigger="nora", identity_path=None, resolve_identity=False,
     ).cases}
@@ -229,13 +229,13 @@ class _GifSendModel(GeneratedModel):
         if "gif_search" in tools and not calls:
             return await self._tool_call(
                 request, body, "gif_search", {"query": "funny reaction"})
-        if "media_send" in tools and calls[-1:] == ["gif_search"]:
+        if "message_send" in tools and calls[-1:] == ["gif_search"]:
             return await self._tool_call(
-                request, body, "media_send", {"handle": "eval-spit-take"})
+                request, body, "message_send", {"media": "eval-spit-take"})
         return await self._text(request, body)
 
 
-async def test_send_gif_media_send_settles_confirmed_offline(
+async def test_send_gif_message_send_settles_confirmed_offline(
     clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
     monkeypatch.setenv("GIPHY_API_KEY", "generated-token")

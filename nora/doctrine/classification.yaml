@@ -89,7 +89,7 @@ files:
     You reply only where you were called:
       bucket: law
       reason: 'trust boundary: where she speaks, and that relaying is its own permission'
-      sha: 25d40183405a
+      sha: 7bad9e3bfb0f
     Other people stay private:
       parts:
       - starts: What one person told you

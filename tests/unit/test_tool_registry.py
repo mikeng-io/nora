@@ -54,7 +54,7 @@ def _deliverer() -> Deliverer:
     return Deliverer(
         store=_FakeStore(), adapter=SinkSender(), target=TARGET, doctrine=_doctrine(),
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["reply_send"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics(),
     )
 
 
@@ -156,11 +156,8 @@ def test_the_registry_exposes_every_declared_tool():
         "transcript_search",
         "clock_read",
         "transcript_read",
-        "reply_send",
-        "reaction_send",
+        "message_send",
         "gif_search",
-        "media_send",
-        "room_send",
         # which rooms this group has, and what is
         # said in one of them.
         "room_list",
@@ -290,17 +287,7 @@ def test_budgets_match_todays_table():
         # scan of a tuple already in hand — so round trips are the only currency.
         "transcript_search": 4,
         "clock_read": 4, "transcript_read": 4,
-        # 3 — the cap on how many messages one tag may send (DEC-42, DEC-95).
-        # 3 holds a word to a second person alongside the first reply; a
-        # higher cap invites rewordings of one point. Still the spam
-        # cap: `turns` and the token ceiling are far away, so this number is
-        # the only thing bounding one inbound message's outbound volume.
-            "reply_send": 3, "reaction_send": 1, "gif_search": 1,
-            # DEC-105. Two, not six: relaying is a deliberate act somebody
-            # asked for, not a register she can fall into.
-            "room_send": 2,
-        # `room_list` 2: one call answers it, a
-        # second re-checks a transport after a send.
+        "message_send": 3, "gif_search": 1,
         "room_list": 2,
         # an interval, then a narrower
         # one, then one person.
@@ -397,11 +384,7 @@ def test_budgets_match_todays_table():
         # one clip a turn; a second call is a second clip nobody
         # asked for, spent on a shared weekly quota.
         "video_create": 2,
-        # media_search is a local table read (like recall_lookups); media_send
-        # delivers a stored attachment or a selected GIF.
-        "media_search": 2, "media_send": 2,
-        # search (DEC-73, Tavily): sized by model round trips — search, then
-        # refine once or twice; the doctrine says a couple is plenty.
+        "media_search": 2,
         "web_search": 4,
         # fetch (DEC-116, Tavily /extract): a page is heavier than a snippet
         # round trip and there is rarely a reason to open more than one or two
@@ -455,7 +438,7 @@ def test_math_run_is_not_terminal_and_ends_no_turn():
     then still has to say it. `time_shiftable` has no meaning here either way:
     unlike `clock_read`, the answer to `1485/7` does not depend on when it is asked."""
     assert ToolRegistry().terminal_tools() == frozenset(
-        {"reply_send", "media_send", "reaction_send"}
+        {"message_send"}
     )
 
 
@@ -814,13 +797,13 @@ def test_a_budget_override_moves_exactly_the_named_tool():
     config is the split those decisions exist to prevent, and the prose in the
     schema ("up to six") would have gone on lying while the number moved."""
     default = ToolRegistry().budgets()
-    overridden = ToolRegistry(budget_overrides={"reply_send": 9}).budgets()
+    overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
 
-    assert default["reply_send"] != 9                 # the table's own value
-    assert overridden["reply_send"] == 9
+    assert default["message_send"] != 9                 # the table's own value
+    assert overridden["message_send"] == 9
     # Every OTHER tool is untouched — an override is a delta, not a replacement.
-    assert {k: v for k, v in overridden.items() if k != "reply_send"} == \
-           {k: v for k, v in default.items() if k != "reply_send"}
+    assert {k: v for k, v in overridden.items() if k != "message_send"} == \
+           {k: v for k, v in default.items() if k != "message_send"}
 
 
 def test_no_override_leaves_the_table_exactly_as_it_is():
@@ -871,14 +854,12 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     "subagent_create", "subagent_cancel",
     # the worker's checkpoint replaces a row's value, an act.
     "checkpoint_update",
-    "reply_send", "room_send", "media_send", "reaction_send",
+    "message_send",
     # DEC-137: generation is an external side effect (provider call +
     # artifact hosting), never a read — the Dreamer may not generate.
     "image_create",
     # starts a clip on a provider and writes a job row.
     "video_create",
-    # media_send delivers a stored attachment (an act, like media_send);
-    # media_search is a read.
     # `graph_dispute` (the graph surface's dispute door, 35 §2) writes and
     # can hide a line at once: an act for the same reason.
     "member_update", "graph_dispute",

@@ -36,11 +36,11 @@ async def test_a_durable_room_command_dispatches_exactly_one_queued_turn(
                 await release_first.wait()
             tools_by_name = {t.tool_name: t for t in tools}
             args = {"text": f"reply-to-{ctx.message.body}"}
-            if guard.evaluate("reply_send", args) is None:
-                result = tools_by_name["reply_send"](**args)
+            if guard.evaluate("message_send", args) is None:
+                result = tools_by_name["message_send"](**args)
                 if hasattr(result, "__await__"):
                     await result
-                guard.record("reply_send")
+                guard.record("message_send")
             return "end_turn", "", TagTrace(
                 tag_id=ctx.tag_id,
                 conversation_id=ctx.message.conversation_id,

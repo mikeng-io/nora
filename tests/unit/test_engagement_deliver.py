@@ -262,7 +262,7 @@ def test_build_takes_the_deliverers_message_cap_from_the_same_budget_table():
         store=FakeRecordStore(), adapter=_FakeAdapter(succeed=True), target=TARGET,
         doctrine=_doctrine(), canary="CANARY", tag_id="tag-1",
         nora_sender_id="+8520000", conversation_id="g1",
-        budgets={**BUDGETS, "reply_send": 4}, terminal=TERMINAL, metrics=Metrics(),
+        budgets={**BUDGETS, "message_send": 4}, terminal=TERMINAL, metrics=Metrics(),
         audience="tag", composer=None,
     )
     assert handle.deliverer._message_cap == 4

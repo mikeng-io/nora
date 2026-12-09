@@ -116,7 +116,7 @@ def test_a_terminal_tool_that_ran_ends_the_turn():
 
 def test_a_tool_that_is_not_terminal_leaves_the_turn_running():
     """The same call, the same guard, one different declaration."""
-    guard = _guard(terminal={"reply_send"})
+    guard = _guard(terminal={"message_send"})
     guard._after_tool(_AfterToolCall("clock_read"))
     event = _BeforeModelCall()
     guard._before_model(event)
@@ -160,7 +160,7 @@ def test_replies_end_the_turn_at_the_cap_not_before():
     number with the tool and DEC-32 requires exactly ONE of it; a literal in
     this test is a second copy that goes stale the next time an operator moves
     the budget (DEC-95)."""
-    cap = ToolRegistry().budgets()["reply_send"]
+    cap = ToolRegistry().budgets()["message_send"]
     assert cap >= 2, "this test needs headroom to distinguish 'not before' from 'at'"
     guard = ReplyGuard(
         conversation_id="g1", budgets=ToolRegistry().budgets(),
@@ -169,16 +169,16 @@ def test_replies_end_the_turn_at_the_cap_not_before():
     )
     # Every recorded reply BUT the last (delivered nothing) leaves the turn open.
     for _ in range(cap - 1):
-        guard._after_tool(_AfterToolCall("reply_send"))
+        guard._after_tool(_AfterToolCall("message_send"))
         event = _BeforeModelCall()
         guard._before_model(event)
         assert event.cancel is False
     # The last one spends the final message; the turn is now over.
-    guard._after_tool(_AfterToolCall("reply_send"))
+    guard._after_tool(_AfterToolCall("message_send"))
     event = _BeforeModelCall()
     guard._before_model(event)
     assert event.cancel == "Reply already sent — the turn is finished."
-    assert guard.evaluate("reply_send", {"text": "let me try again"}) is not None
+    assert guard.evaluate("message_send", {"text": "let me try again"}) is not None
 
 
 # ---- the table, and what the registry makes of it --------------------------
@@ -186,7 +186,7 @@ def test_replies_end_the_turn_at_the_cap_not_before():
 
 def test_reply_verbs_are_terminal():
     assert ToolRegistry().terminal_tools() == frozenset(
-        {"reply_send", "media_send", "reaction_send"}
+        {"message_send"}
     )
 
 
@@ -380,8 +380,8 @@ async def test_a_raised_terminal_budget_buys_a_second_model_call():
     assert model.calls == 2
 
 
-@pytest.mark.parametrize("tool", ["reaction_send", "media_send"])
-def test_attachment_or_reaction_delivery_respects_more_and_failed_delivery(tool):
+@pytest.mark.parametrize("mode", ["media", "reaction"])
+def test_attachment_or_reaction_delivery_respects_more_and_failed_delivery(mode):
     import json
 
     registry = ToolRegistry()
@@ -391,11 +391,34 @@ def test_attachment_or_reaction_delivery_respects_more_and_failed_delivery(tool)
         ('held_for_review', False, True),
     ]:
         guard = _guard(terminal=registry.terminal_tools(), budgets=registry.budgets())
-        event = _AfterToolCall(tool)
-        event.tool_use['input'] = {'more': more}
+        event = _AfterToolCall("message_send")
+        event.tool_use['input'] = {mode: 'value', 'more': more}
         event.result['content'] = [{'text': json.dumps({'status': status})}]
         guard._after_tool(event)
         before = _BeforeModelCall()
         guard._before_model(before)
         assert bool(before.cancel) is closes, (status, more, before.cancel)
-        assert guard.counts[tool] == 1
+        assert guard.counts[f"message_send.{mode}"] == 1
+
+
+def test_relay_keeps_the_local_reply_owed_and_its_budget_available():
+    guard = _guard(terminal={"message_send"}, budgets={"message_send": 1})
+    relay = _AfterToolCall("message_send")
+    relay.tool_use["input"] = {"room": "another room", "text": "passed on"}
+    relay.result["content"] = [{"text": '{"status": "ok"}'}]
+    guard._after_tool(relay)
+
+    before_local = _BeforeModelCall()
+    guard._before_model(before_local)
+    assert not before_local.cancel
+    assert guard.answer_still_owed
+    assert guard.evaluate("message_send", {"text": "It went through"}) is None
+
+    local = _AfterToolCall("message_send")
+    local.tool_use["input"] = {"text": "It went through"}
+    local.result["content"] = [{"text": '{"status": "ok"}'}]
+    guard._after_tool(local)
+
+    after_local = _BeforeModelCall()
+    guard._before_model(after_local)
+    assert after_local.cancel

@@ -260,7 +260,7 @@ def _make__room_result(deps):
     return _room_result
 
 
-def _make_media_send(deps):
+def _make_send_media(deps):
     blob_store = deps.blob_store
     deliverer = deps.deliverer
     media_store = deps.media_store
@@ -270,24 +270,10 @@ def _make_media_send(deps):
     giphy_source = deps.giphy_source
     gif_query = deps.gif_query
 
-    async def media_send(handle: str, caption: str = "", more: bool = False) -> dict:
-        """Send stored media or a GIF to this chat. Call this when the room
-        wants the media itself or a GIF would make the right reply.
-
-        Use a handle from media_search (library scope) or a candidate id from
-        gif_search this turn. A photo somebody sent cannot be sent.
-        The turn ends after delivery unless you pass more=true.
-
-        Returns status: ok, held_for_review, nothing_found, ambiguous or unavailable.
-
-        Args:
-            handle: A stored media handle or a GIF candidate id from this turn.
-            caption: Optional text to send with the media.
-            more: True when more work is needed in this turn.
-        """
+    async def send_media(handle: str, caption: str, quote) -> dict:
         if giphy_source is not None and handle in gif_candidates:
             return await _deliver_gif(
-                giphy_source, gif_candidates[handle], gif_query[0], caption, deliverer,
+                giphy_source, gif_candidates[handle], gif_query[0], caption, deliverer, quote=quote,
             )
         caption = _strip_media_markers(caption)
         if media_store is None or blob_store is None:
@@ -316,7 +302,7 @@ def _make_media_send(deps):
                     "note": "More than one media object has that code. Ask which one they mean.",
                 }
         except Exception:
-            log.exception("media_send: store by_prefix failed")
+            log.exception("message_send: store by_prefix failed")
             return {
                 "status": "unavailable",
                 "note": "I can't look up my media right now. Say so plainly.",
@@ -330,7 +316,7 @@ def _make_media_send(deps):
         try:
             raw = await blob_store.get(key=meta.sha256)
         except Exception:
-            log.exception("media_send: blob get failed")
+            log.exception("message_send: blob get failed")
             raw = None
         if raw is None:
             return {
@@ -350,6 +336,7 @@ def _make_media_send(deps):
         sent = await deliverer.deliver(
             caption,
             source="tool",
+            quote=quote,
             attachments=(
                 OutboundAttachment(
                     content=raw,
@@ -374,10 +361,12 @@ def _make_media_send(deps):
             }
         return {"status": "ok", "handle": meta.handle}
 
-    return media_send
+    return send_media
 
 
-async def _deliver_gif(giphy_source, candidate, query: str, caption: str, deliverer) -> dict:
+async def _deliver_gif(
+    giphy_source, candidate, query: str, caption: str, deliverer, *, quote=None,
+) -> dict:
     attachment = await giphy_source.fetch(candidate=candidate)
     if attachment is None:
         raise RuntimeError("GIF unavailable; reply in words instead.")
@@ -390,6 +379,7 @@ async def _deliver_gif(giphy_source, candidate, query: str, caption: str, delive
     sent = await deliverer.deliver(
         caption,
         source="tool",
+        quote=quote,
         attachments=(attachment,),
         record_text=record_text,
         record_metadata={

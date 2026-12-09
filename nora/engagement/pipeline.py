@@ -90,6 +90,7 @@ from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room, trigger_message_ids
+from nora.agent.toolkit.results import send_message_text
 from nora.domain import audience as audience_names
 from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
@@ -146,7 +147,7 @@ _EXHAUSTED_FALLBACK = "唔好意思，我一時搞唔掂，遲啲再問我啦 �
 # Unattributed means the invocation produced no reliable trace.
 _ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = (
     VALID_OUTCOMES - {TOOL_DELIVERY_OUTCOME}
-) | {"reply_send", "unattributed"}
+) | {"message_send", "unattributed"}
 
 
 def _outcome_label(trace: TagTrace | None) -> str:
@@ -161,7 +162,7 @@ def _outcome_label(trace: TagTrace | None) -> str:
     """
     label = trace.outcome if trace is not None else "unattributed"
     if label == TOOL_DELIVERY_OUTCOME:
-        return "reply_send"
+        return "message_send"
     if label not in _ENGAGEMENT_METRIC_OUTCOMES:
         raise ValueError(
             f"nora_engagement_outcomes_total outcome must be one of "
@@ -910,7 +911,7 @@ class EngagementPipeline:
                         "(tag=%s, reason=%s, %d chars)",
                         request.tag_id, stop_reason, len(drafted),
                     )
-                elif await handle.deliverer.deliver(
+                elif not handle.deliverer.delivered and await handle.deliverer.deliver(
                     _EXHAUSTED_FALLBACK, source="fallback"
                 ):
                     self._metrics.inc(
@@ -961,12 +962,12 @@ class EngagementPipeline:
                 and not handle.guard.cancelled_model_call
                 and _nothing_answered(handle)
                 and final_text.strip()
-                and await handle.deliverer.deliver(final_text, source="recovered")
+                and await send_message_text(handle.deliverer, final_text, source="recovered")
             ):
                 recovered_delivered = True
                 self._metrics.inc("nora_recovered_replies_total", platform=msg.platform)
                 log.warning(
-                    "recovered a reply the model wrote WITHOUT calling reply_send "
+                    "recovered a reply the model wrote WITHOUT calling message_send "
                     "(tag=%s, %d chars, after_heads_up=%s) — without a heads-up "
                     "the route is not honouring tool_choice=required",
                     request.tag_id, len(final_text),
@@ -984,21 +985,7 @@ class EngagementPipeline:
                 # pipeline IS the tag path (the A8 filter reads this label).
                 audience="tag",
             )
-            # Correct `trace`'s placeholder `outcome` now that the
-            # turn's real disposition is known — mirroring `check_outcome`'s
-            # OWN delivered/called split (deliver.py:222-238) rather than
-            # inventing a second one. `check_outcome` itself only returns a
-            # bool; the finer reply_send/recovered split reuses
-            # `recovered_delivered`, the SAME local flag the branch above just
-            # set, so this reads off state that already exists rather than
-            # re-deriving it a third way. `deliverer.called` — True the moment
-            # ANY `deliver()` call was attempted, whether by the tool or by
-            # this method's own fallback/recovery attempts — is exactly
-            # `check_outcome`'s own `if not deliverer.called` branch
-            # (deliver.py:231): it distinguishes a guard-refused attempt
-            # ("vetoed" — she or the pipeline tried and R-2/R-4/R-6/R-18
-            # blocked every attempt) from a turn that never tried at all
-            # ("silent", R-5's deliberate silence).
+            # Keep recovered prose distinct from ordinary tool delivery.
             real_outcome = (
                 ("recovered" if recovered_delivered else TOOL_DELIVERY_OUTCOME)
                 if delivered

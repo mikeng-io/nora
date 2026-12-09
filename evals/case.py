@@ -23,7 +23,7 @@ _CASE_KEYS = {
 }
 _TOOL_KEYS = {
     "any", "all", "forbid", "before", "args_include", "args_exclude", "args_last",
-    "args_date", "delivered_via_reply_send",
+    "args_date", "delivered_via_message_send",
 }
 _WAITS = {"turn_settled", "wake_closed"}
 OWNER_WAITS = {"proactive_settled", "debrief_settled", "intention_ended"}
@@ -232,18 +232,18 @@ def _seed(value: Any) -> Seed:
 
 
 def _delivery_spec(spec: dict[str, Any]) -> None:
-    delivery = spec.pop("delivered_via_reply_send", False)
+    delivery = spec.pop("delivered_via_message_send", False)
     if not isinstance(delivery, bool):
-        raise ValueError("delivered_via_reply_send must be a boolean")
+        raise ValueError("delivered_via_message_send must be a boolean")
     if delivery:
         required = _names(spec.get("all", []), "tools.all")
         last = _mapping(spec.get("args_last", {}), "tools.args_last")
-        send = _mapping(last.get("reply_send", {}), "tools.args_last.reply_send")
-        flags = {"more": False, "heads_up": False}
+        send = _mapping(last.get("message_send", {}), "tools.args_last.message_send")
+        flags = {"more": False, "heads_up": False, "room": None, "media": None, "reaction": None}
         if any(key in send and send[key] is not value for key, value in flags.items()):
-            raise ValueError("delivered_via_reply_send conflicts with tools.args_last.reply_send")
-        spec["all"] = list(dict.fromkeys((*required, "reply_send")))
-        spec["args_last"] = last | {"reply_send": send | flags}
+            raise ValueError("delivered_via_message_send conflicts with tools.args_last")
+        spec["all"] = list(dict.fromkeys((*required, "message_send")))
+        spec["args_last"] = last | {"message_send": send | flags}
 
 
 def _expectation(value: Any, stimuli: dict[str, int]) -> Expectation:

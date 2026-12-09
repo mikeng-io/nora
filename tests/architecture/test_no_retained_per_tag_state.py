@@ -79,11 +79,11 @@ class _ReplyingRunner:
     async def invoke(self, *, tools, guard, ctx, **_kwargs) -> tuple[str | None, str, TagTrace]:
         tools_by_name = {t.tool_name: t for t in tools}
         args = {"text": "ok"}
-        if guard.evaluate("reply_send", args) is None:
-            result = tools_by_name["reply_send"](**args)
+        if guard.evaluate("message_send", args) is None:
+            result = tools_by_name["message_send"](**args)
             if hasattr(result, "__await__"):
                 await result
-            guard.record("reply_send")
+            guard.record("message_send")
         # `(stop_reason, final_text, trace)` (DEC-93). The empty
         # text is the point: this double SENDS through the tool, so there is
         # no un-routed prose to recover and the recovery path must stay

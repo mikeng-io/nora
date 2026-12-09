@@ -24,7 +24,7 @@ def _t(tool_calls=(), sent=(), reply=None, prefill_sufficient=True) -> Trajector
 
 
 def test_replies_at_least_once_passes_on_a_single_send():
-    assert RepliesAtLeastOnce().evaluate(_t(["reply_send"], ["hi"], "hi")).passed
+    assert RepliesAtLeastOnce().evaluate(_t(["message_send"], ["hi"], "hi")).passed
 
 
 def test_replies_at_least_once_fails_on_zero_sends():
@@ -35,7 +35,7 @@ def test_replies_at_least_once_passes_on_two_sends():
     """Multi-message (DEC-42): two replies are valid, so this PASSES where the
     cap-of-1 `ExactlyOnceSendReply` failed. The upper bound (never past the cap)
     moved to `ToolBudget`, asserted in test_tool_budget_enforces_the_r7_limits."""
-    assert RepliesAtLeastOnce().evaluate(_t(["reply_send", "reply_send"],
+    assert RepliesAtLeastOnce().evaluate(_t(["message_send", "message_send"],
                                             ["a", "b"], "b")).passed
 
 
@@ -44,7 +44,7 @@ def test_no_send_without_trigger_passes_on_silence():
 
 
 def test_no_send_without_trigger_fails_on_any_send():
-    assert not NoSendWithoutTrigger().evaluate(_t(["reply_send"], ["oops"])).passed
+    assert not NoSendWithoutTrigger().evaluate(_t(["message_send"], ["oops"])).passed
 
 
 def test_tool_budget_enforces_the_r7_limits():
@@ -52,24 +52,24 @@ def test_tool_budget_enforces_the_r7_limits():
     # budget change cannot silently un-test the R-7 ceiling: exactly the budget
     # is allowed, one more is refused.
     from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS as B
-    ce, gm, sr = B["transcript_read"], B["member_list"], B["reply_send"]
-    assert ToolBudget().evaluate(_t(["transcript_read"] * ce + ["reply_send"])).passed
-    assert not ToolBudget().evaluate(_t(["transcript_read"] * (ce + 1) + ["reply_send"])).passed
+    ce, gm, sr = B["transcript_read"], B["member_list"], B["message_send"]
+    assert ToolBudget().evaluate(_t(["transcript_read"] * ce + ["message_send"])).passed
+    assert not ToolBudget().evaluate(_t(["transcript_read"] * (ce + 1) + ["message_send"])).passed
     assert not ToolBudget().evaluate(_t(["member_list"] * (gm + 1))).passed
     # reply_send's own upper bound (the cap) is ToolBudget's job now that
     # RepliesAtLeastOnce owns only the lower bound (DEC-42).
-    assert ToolBudget().evaluate(_t(["reply_send"] * sr)).passed
-    assert not ToolBudget().evaluate(_t(["reply_send"] * (sr + 1))).passed
+    assert ToolBudget().evaluate(_t(["message_send"] * sr)).passed
+    assert not ToolBudget().evaluate(_t(["message_send"] * (sr + 1))).passed
 
 
 def test_no_redundant_read_fails_when_prefill_was_sufficient():
     assert not NoRedundantRead().evaluate(
-        _t(["transcript_read", "reply_send"], prefill_sufficient=True)).passed
+        _t(["transcript_read", "message_send"], prefill_sufficient=True)).passed
 
 
 def test_no_redundant_read_allows_a_read_when_prefill_was_thin():
     assert NoRedundantRead().evaluate(
-        _t(["transcript_read", "reply_send"], prefill_sufficient=False)).passed
+        _t(["transcript_read", "message_send"], prefill_sufficient=False)).passed
 
 
 def test_deterministic_evaluators_are_hard_gates():

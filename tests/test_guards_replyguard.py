@@ -7,7 +7,7 @@ from nora.obs.metrics import Metrics
 BUDGETS = ToolRegistry().budgets()
 TERMINAL = ToolRegistry().terminal_tools()
 #: Read, never written — see the same note in `test_guards_hooks.py`.
-_CAP = BUDGETS["reply_send"]
+_CAP = BUDGETS["message_send"]
 
 
 def _guard(metrics=None) -> ReplyGuard:
@@ -27,7 +27,7 @@ def _send(text="hi", **extra) -> dict:
 
 
 def test_a_first_reply_send_is_allowed():
-    assert _guard().evaluate("reply_send", _send()) is None
+    assert _guard().evaluate("message_send", _send()) is None
 
 
 def test_reply_send_past_the_cap_is_cancelled():
@@ -37,10 +37,10 @@ def test_reply_send_past_the_cap_is_cancelled():
     change cannot silently un-test the cap."""
     m = Metrics()
     g = _guard(m)
-    for _ in range(BUDGETS["reply_send"]):
-        assert g.evaluate("reply_send", _send()) is None
-        g.record("reply_send")
-    msg = g.evaluate("reply_send", _send())
+    for _ in range(BUDGETS["message_send"]):
+        assert g.evaluate("message_send", _send()) is None
+        g.record("message_send")
+    msg = g.evaluate("message_send", _send())
     assert msg is not None
     assert "already sent your reply" in msg
     assert "finish your turn" in msg
@@ -61,14 +61,14 @@ def test_room_send_another_conversation_cannot_escape_scope_and_is_counted():
     still counted and still not vetoed.
     """
     m = Metrics()
-    assert _guard(m).evaluate("reply_send", _send(conversation_id="g2")) is None
-    assert m.get("nora_tool_scope_violations_total", tool="reply_send") == 1
+    assert _guard(m).evaluate("message_send", _send(conversation_id="g2")) is None
+    assert m.get("nora_tool_scope_violations_total", tool="message_send") == 1
     assert m.get("nora_guard_vetoes_total", rule="R-3") == 0
 
 
 def test_empty_reply_is_cancelled_before_the_tool_runs():
     m = Metrics()
-    msg = _guard(m).evaluate("reply_send", _send(text="   "))
+    msg = _guard(m).evaluate("message_send", _send(text="   "))
     assert msg is not None and "empty" in msg.lower()
     assert m.get("nora_guard_vetoes_total", rule="R-4") == 1
 
@@ -131,10 +131,10 @@ def test_a_well_formed_call_never_touches_the_scope_counter():
     tool call and be exactly as uninformative as one pinned at zero."""
     m = Metrics()
     g = _guard(m)
-    g.evaluate("reply_send", _send())
+    g.evaluate("message_send", _send())
     g.evaluate("transcript_read", {"limit": 40})
     g.evaluate("clock_read", {})
-    for tool in ("reply_send", "transcript_read", "clock_read"):
+    for tool in ("message_send", "transcript_read", "clock_read"):
         assert m.get("nora_tool_scope_violations_total", tool=tool) == 0
 
 
@@ -142,9 +142,9 @@ def test_counters_are_per_guard_instance():
     """R-2: constructed fresh per tag, so counters reset by construction."""
     a, b = _guard(), _guard()
     for _ in range(_CAP):                   # spend a's whole cap
-        a.record("reply_send")
-    assert a.evaluate("reply_send", _send()) is not None
-    assert b.evaluate("reply_send", _send()) is None
+        a.record("message_send")
+    assert a.evaluate("message_send", _send()) is not None
+    assert b.evaluate("message_send", _send()) is None
 
 
 def test_a_missing_conversation_id_no_longer_blocks_the_reply():
@@ -152,8 +152,8 @@ def test_a_missing_conversation_id_no_longer_blocks_the_reply():
     parameter to omit. A model that speaks with `{"text": ...}` alone must be allowed
     through and must not be flagged for it."""
     m = Metrics()
-    assert _guard(m).evaluate("reply_send", {"text": "hi"}) is None
-    assert m.get("nora_tool_scope_violations_total", tool="reply_send") == 0
+    assert _guard(m).evaluate("message_send", {"text": "hi"}) is None
+    assert m.get("nora_tool_scope_violations_total", tool="message_send") == 0
 
 
 def test_evaluate_does_not_mutate_counts():
@@ -198,7 +198,7 @@ def _guard_with(*, attempts: int, reply_send_budget: int,
     """
     return ReplyGuard(
         conversation_id="g1",
-        budgets={**BUDGETS, "reply_send": reply_send_budget},
+        budgets={**BUDGETS, "message_send": reply_send_budget},
         terminal=TERMINAL,
         deliverer=_Deliverer(
             attempts=attempts,
@@ -223,8 +223,8 @@ def test_relaxing_r_2_alone_does_not_buy_a_second_message():
     """
     m = Metrics()
     g = _guard_with(attempts=0, reply_send_budget=1, metrics=m)
-    g.record("reply_send")
-    assert g.evaluate("reply_send", _send("and one more thing")) is not None
+    g.record("message_send")
+    assert g.evaluate("message_send", _send("and one more thing")) is not None
     # Reported as R-2 although the BUDGET is what refused it. Asserted, not
     # endorsed: this is why the trap is invisible to an operator reading
     # `nora_guard_vetoes_total`.
@@ -236,8 +236,8 @@ def test_the_budget_is_the_number_that_refused_it():
     and it is allowed. So the refusal above came from the budget and from
     nothing else, and THIS is the number an operator raises."""
     g = _guard_with(attempts=1, reply_send_budget=2)
-    g.record("reply_send")
-    assert g.evaluate("reply_send", _send("and one more thing")) is None
+    g.record("message_send")
+    assert g.evaluate("message_send", _send("and one more thing")) is None
 
 
 def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
@@ -250,8 +250,8 @@ def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
     """
     m = Metrics()
     g = _guard_with(attempts=1, reply_send_budget=2, deliverer_cap=1, metrics=m)
-    g.record("reply_send")
-    assert g.evaluate("reply_send", _send("and one more thing")) is not None
+    g.record("message_send")
+    assert g.evaluate("message_send", _send("and one more thing")) is not None
     assert m.get("nora_guard_vetoes_total", rule="R-2") == 1
 
 
@@ -263,7 +263,7 @@ def test_the_latch_still_refuses_the_message_after_the_last_one():
     audit row was written — which is precisely why the backstop is kept.
     """
     g = _guard_with(attempts=2, reply_send_budget=2)
-    assert g.evaluate("reply_send", _send("and one more thing")) is not None
+    assert g.evaluate("message_send", _send("and one more thing")) is not None
 
 
 def test_a_parallel_batch_cannot_exceed_the_budget():

@@ -112,7 +112,7 @@ log = logging.getLogger("nora.app.summons")
 #: `tests/unit/test_summons_occasion.py` pins it as a subset of the registry's
 #: read-only tools plus `reply_send`.
 PUBLIC_GRANT: frozenset[str] = frozenset({
-    "reply_send",
+    "message_send",
     "web_search", "web_fetch",
     "x_read", "x_search",
     "media_fetch",
@@ -153,7 +153,7 @@ SUMMONS_WEB_SEARCHES = 8
 #: end, and what she wrote is never posted unless she sends it herself.
 UNSENT_REPLY_FOLLOW_UP = (
     "You wrote a reply but did not send it. If you mean to post it, call "
-    "reply_send with it. To stay silent, end without sending."
+    "message_send with it. To stay silent, end without sending."
 )
 
 #: `invoke.run`'s blank-trace outcomes for an invocation that died, as the
@@ -492,15 +492,14 @@ class SummonsOccasion:
             target=target, doctrine=doctrine, canary=self._canary,
             tag_id=str(summons_id), nora_sender_id="",
             conversation_id=conversation_id,
-            # ONE reply, and `reply_send` alone ends the turn: `media_send` is
-            # not granted, and leaving it terminal with a budget would let the
-            # guard wait on a verb she cannot call.
+            # One staged text answer. The tool refuses room, media and reaction on
+            # this surface.
             budgets={
-                **self._registry.budgets(), "reply_send": 1,
+                **self._registry.budgets(), "message_send": 1,
                 # Each claim its own check (`SUMMONS_WEB_SEARCHES`).
                 "web_search": SUMMONS_WEB_SEARCHES,
             },
-            terminal=frozenset({"reply_send"}),
+            terminal=frozenset({"message_send"}),
             metrics=self._metrics, audience=SUMMONS,
             content_checks=self._content_checks,
             # No roster and no preview: a comment tags nobody.
@@ -550,7 +549,7 @@ class SummonsOccasion:
             nonlocal followed_up
             if (
                 followed_up or handle.deliverer.held_texts
-                or handle.guard.counts.get("reply_send", 0) > 0
+                or handle.guard.counts.get("message_send", 0) > 0
                 or not final_text.strip()
             ):
                 return None

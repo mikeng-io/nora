@@ -278,7 +278,7 @@ def test_a_guard_cancelled_model_call_is_not_treated_as_her_words():
     veto = "Reply already sent — the turn is finished."
     assert scan_reply(veto) is None            # R-18 cannot see it
     guard = ReplyGuard(
-        conversation_id="g1", budgets={"reply_send": 1}, terminal={"reply_send"},
+        conversation_id="g1", budgets={"message_send": 1}, terminal={"message_send"},
         metrics=Metrics(),
     )
     assert guard.cancelled_model_call is False

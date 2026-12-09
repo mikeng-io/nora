@@ -440,7 +440,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
         doctrine_store=doctrine_store, persons=Persons(by_person={"miles": MILES}, index={}),
         metrics=Metrics(), adapter=adapter, registry=ToolRegistry(documents=service),
         runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[("reply_send", {"text": reply})], final_text=reply),
+            ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ]),
     )
     # A room that names Miles: the document Miles made there is one the room's audience reads.

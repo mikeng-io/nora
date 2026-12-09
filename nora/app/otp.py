@@ -169,7 +169,7 @@ class OtpService:
                 tag_id=f"otp-{challenge_id}", nora_sender_id=identity.primary,
                 conversation_id=target.conversation_id,
                 # One message, no tools: nothing here is a model turn.
-                budgets={"reply_send": 1}, terminal=frozenset(),
+                budgets={"message_send": 1}, terminal=frozenset(),
                 metrics=self._metrics, audience=ONE_TIME_CODE, composer=None,
             )
             sent = await handle.deliverer.deliver(

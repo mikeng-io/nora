@@ -29,10 +29,10 @@ def projection():
         shown=(EvidenceItem("sp:time", "Right now it is Wednesday 23 September 2026, 14:00."),),
         facts=(),
         did=(
-            _span("tool_load", 1, {"tools": ["read_item", "reply_send"]}),
+            _span("tool_load", 1, {"tools": ["read_item", "message_send"]}),
             _span("read_item", 2, {"query": "Tuesday, 29 September 2026"}),
-            _span("reply_send", 3, {"text": "generated first", "more": True}),
-            _span("reply_send", 4, {"text": "generated final"}),
+            _span("message_send", 3, {"text": "generated first", "more": True}),
+            _span("message_send", 4, {"text": "generated final"}),
         ),
         happened=(), outcome=None, final=EvidenceItem("bnd:final", "generated final"), earlier=(),
     )
@@ -54,13 +54,14 @@ def test_outcome_matches_observed_state_and_exact_silence_reason(
 
 
 @pytest.mark.parametrize(("criterion", "passing", "failing"), [
-    ("any", ["unknown", "reply_send"], ["tool_load"]),
-    ("all", ["read_item", "reply_send"], ["read_item", "missing"]),
+    ("any", ["unknown", "message_send"], ["tool_load"]),
+    ("all", ["read_item", "message_send"], ["read_item", "missing"]),
     ("forbid", ["tool_load", "missing"], ["read_item"]),
-    ("before", {"read_item": ["reply_send"]}, {"reply_send": ["read_item"]}),
-    ("args_include", {"reply_send": ["GENERATED", "final"]}, {"reply_send": ["first", "final"]}),
-    ("args_exclude", {"reply_send": ["missing"]}, {"reply_send": ["first"]}),
-    ("args_last", {"reply_send": {"more": False}}, {"reply_send": {"more": True}}),
+    ("before", {"read_item": ["message_send"]}, {"message_send": ["read_item"]}),
+    ("args_include", {"message_send": ["GENERATED", "final"]},
+     {"message_send": ["first", "final"]}),
+    ("args_exclude", {"message_send": ["missing"]}, {"message_send": ["first"]}),
+    ("args_last", {"message_send": {"more": False}}, {"message_send": {"more": True}}),
     ("args_date", {"read_item": "tuesday"}, {"read_item": "wednesday"}),
 ])
 def test_each_tools_criterion_distinguishes_pass_from_fail(projection, criterion, passing, failing):
@@ -101,8 +102,8 @@ def test_tool_results_cannot_satisfy_an_argument_criterion(projection):
 
 
 def test_a_missing_input_cannot_clear_an_exclusion(projection):
-    calls = (*projection.did, _span("reply_send", 5, None))
-    assert tools(replace(projection, did=calls), {"args_exclude": {"reply_send": ["unknown"]}},
+    calls = (*projection.did, _span("message_send", 5, None))
+    assert tools(replace(projection, did=calls), {"args_exclude": {"message_send": ["unknown"]}},
                  semantic_now_ms=NOW).verdict == ERROR
 
 
