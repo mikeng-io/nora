@@ -43,7 +43,7 @@ _KEY_ORDER = [
     "room_list",
     "poll_list",
     "poll_read",
-    "room_read",
+    "observation_query",
     "social_read",
     "member_list",
     "member_search",

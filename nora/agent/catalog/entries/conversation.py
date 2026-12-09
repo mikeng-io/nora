@@ -54,7 +54,7 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "room_read": NativeTool(
+    "observation_query": NativeTool(
         1,
         source_tier="remembered",
         read_only=True,

@@ -370,7 +370,7 @@ class ToolRegistry:
         self._withheld: frozenset[str] = (
             (frozenset() if social_items is not None else frozenset({"social_read"}))
             | (frozenset() if observations is not None
-               else frozenset({"poll_list", "poll_read", "room_read"}))
+               else frozenset({"poll_list", "poll_read", "observation_query"}))
             | (frozenset() if computer is not None else COMPUTER_TOOLS)
             | (frozenset() if browser is not None and computer_admission is not None
                and browser_manager is not None else frozenset({"web_browse"}))

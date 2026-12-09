@@ -1376,11 +1376,8 @@ cases:
     snapshot: *room_a
 
   # --- platform-observation source reads (docs/design/platform/observations.md) ---
-  # The task-shaped reads vs their siblings: a poll is a SOURCE OBJECT, not a
-  # message — «did the poll close» is `poll_list`/`poll_read`, never
-  # `record_query`'s message branch (whose `kind` branch exists but the task
-  # reads answer the shaped question directly). And the negative controls:
-  # what people SAID uses message or memory reads, never the object reads.
+  # Poll tools read current results. Observation queries read object changes
+  # and earlier states. Message reads recover what people said.
   - name: route_poll_list_open_polls
     entry: tag
     expect: reply
@@ -1388,7 +1385,7 @@ cases:
     input: 呢個group有冇poll未close？
     metadata:
       tools: [poll_list]
-      not_tools: [transcript_search, room_read]
+      not_tools: [transcript_search, observation_query]
     snapshot: *room_a
 
   # No handle exists in this snapshot: discover first, never invent one.
@@ -1401,7 +1398,7 @@ cases:
     metadata:
       tools: [poll_list, poll_read]
       required_tools: [poll_list]
-      not_tools: [transcript_search]
+      not_tools: [transcript_search, observation_query]
     snapshot: *room_a
 
   - name: route_room_state_read_renamed
@@ -1412,10 +1409,19 @@ cases:
     # The room's own recorded state, not the roster (`member_list`) and not
     # the room catalogue (`room_list`).
     metadata:
-      tools: [room_read]
+      tools: [observation_query]
       not_tools: [member_list, room_list]
     snapshot: *room_a
 
+  - name: route_poll_change_history
+    entry: tag
+    expect: reply
+    mention: true
+    input: "Which recorded changes did the dinner poll go through before it closed?"
+    metadata:
+      tools: [observation_query]
+      not_tools: [poll_read, transcript_search]
+    snapshot: *room_a
 
   - name: route_message_words_not_poll
     entry: tag
@@ -1426,7 +1432,7 @@ cases:
     # graph search; the poll and room-state tools read objects, not words.
     metadata:
       tools: [transcript_search, transcript_read, graph_search]
-      not_tools: [poll_list, poll_read, room_read]
+      not_tools: [poll_list, poll_read, observation_query]
     snapshot: *room_a
 
   - name: route_reaction_only

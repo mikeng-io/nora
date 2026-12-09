@@ -149,7 +149,7 @@ def test_every_declared_tool_is_built(wiring):
         # answer `unavailable` rather than `nothing_found`.
         "poll_list",
         "poll_read",
-        "room_read",
+        "observation_query",
         # Built here like every closure; only a Dreamer loop is OFFERED them
         # (`nora.agent.surface.DREAMER_LOOP_TOOLS`).
         "social_read",

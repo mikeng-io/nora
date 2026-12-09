@@ -19,9 +19,9 @@ def build(deps):
     from nora.conversation.adapters.tools.rooms import _make_poll_read
 
     poll_read = _make_poll_read(deps)
-    from nora.conversation.adapters.tools.rooms import _make_room_read
+    from nora.conversation.adapters.tools.rooms import _make_observation_query
 
-    room_read = _make_room_read(deps)
+    observation_query = _make_observation_query(deps)
     from nora.conversation.adapters.tools.replies import _make_reply_send
 
     reply_send = _make_reply_send(deps)
@@ -40,7 +40,7 @@ def build(deps):
         _spec("room_list", room_list),
         _spec("poll_list", poll_list),
         _spec("poll_read", poll_read),
-        _spec("room_read", room_read),
+        _spec("observation_query", observation_query),
         _spec("reply_send", reply_send),
         _spec("reaction_send", reaction_send),
         _spec("room_send", room_send),

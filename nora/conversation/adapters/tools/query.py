@@ -12,8 +12,7 @@ from nora.agent.toolkit.rooms import _name_rows, _speaker
 from nora.agent.toolkit.transcript import (
     _DISCOVERY_LIMIT,
     _HISTORY_LIMIT,
-    _RECORD_QUERY_AS_OF_TARGET,
-    _RECORD_QUERY_OFF,
+    _OBSERVATION_AS_OF_TARGET,
     _TARGET_MAX,
     _target_item,
 )
@@ -204,17 +203,16 @@ def _make__observation_query(deps):
         object: str | None,
         history: bool,
         at_id: int | None,
-        tool: str,
     ) -> dict:
         """Read one bounded, room-scoped source object or its history."""
         c = SimpleNamespace(
-            tool=tool,
             kind=kind,
             object=object,
             history=history,
             at_id=at_id,
             metrics=deps.metrics,
             observations=deps.observations,
+            unavailable_note=deps._obs_off,
             room=deps.room,
             _head_target=_make__head_target(deps),
             _resolve_targets=_make__resolve_targets(deps),
@@ -223,7 +221,8 @@ def _make__observation_query(deps):
             now_fn=deps.now_fn,
         )
         if c.observations is None:
-            return (await _observation_query__fail(c))[2]
+            _record(c.metrics, "observation_query", "unavailable", kind=c.kind, reason="unwired")
+            return {"status": "unavailable", "note": c.unavailable_note}
         k_, _, v_ = await _observation_query__check_kind(c)
         if k_:
             return v_
@@ -245,7 +244,7 @@ def _make__observation_query(deps):
 
 async def _observation_query__check_kind(c):
     if c.kind in UNSUPPORTED_KINDS.get(c.room.platform, frozenset()):
-        _record(c.metrics, c.tool, "unavailable", kind=c.kind, reason="unsupported")
+        _record(c.metrics, "observation_query", "unavailable", kind=c.kind, reason="unsupported")
         return (
             True,
             None,
@@ -285,7 +284,7 @@ async def _observation_query__discover_heads(c):
             for h in c.heads[:_DISCOVERY_LIMIT]
         ]
         if not c.out:
-            _record(c.metrics, c.tool, "nothing_found", kind=c.kind)
+            _record(c.metrics, "observation_query", "nothing_found", kind=c.kind)
             return (
                 True,
                 None,
@@ -294,7 +293,7 @@ async def _observation_query__discover_heads(c):
                     "note": (f"No {c.kind} objects are recorded for this room."),
                 },
             )
-        _record(c.metrics, c.tool, "ok", kind=c.kind, objects=len(c.out), more=c.more)
+        _record(c.metrics, "observation_query", "ok", kind=c.kind, objects=len(c.out), more=c.more)
         return (
             True,
             None,
@@ -311,7 +310,7 @@ async def _observation_query__discover_heads(c):
         )
     c.head = await c.observations.head_for_handle(scope=c.scope, handle=c.object)
     if c.head is None or c.head.kind != c.kind:
-        _record(c.metrics, c.tool, "nothing_found", kind=c.kind, handle=bool(c.object))
+        _record(c.metrics, "observation_query", "nothing_found", kind=c.kind, handle=bool(c.object))
         return (
             True,
             None,
@@ -333,8 +332,8 @@ async def _observation_query__discover_heads(c):
             for _w1 in await c.observations.by_ids(scope=c.scope, ids=(c.folded.head_id,)):
                 c.row = _w1
                 if c.row.target_message_id is not None:
-                    c.note = " ".join(n for n in (c.note, _RECORD_QUERY_AS_OF_TARGET) if n)
-        _record(c.metrics, c.tool, "ok", kind=c.kind, as_of=True)
+                    c.note = " ".join(n for n in (c.note, _OBSERVATION_AS_OF_TARGET) if n)
+        _record(c.metrics, "observation_query", "ok", kind=c.kind, as_of=True)
         return (
             True,
             None,
@@ -403,7 +402,7 @@ async def _observation_query__read_history(c):
             }
             for r in c.rows[:_HISTORY_LIMIT]
         ]
-        _record(c.metrics, c.tool, "ok", kind=c.kind, events=len(c.out))
+        _record(c.metrics, "observation_query", "ok", kind=c.kind, events=len(c.out))
         return (
             True,
             None,
@@ -421,7 +420,7 @@ async def _observation_query__read_history(c):
     c.target = await c._head_target(c.scope, c.head)
     if c.target is not None:
         c.detail["target"] = c.target
-    _record(c.metrics, c.tool, "ok", kind=c.kind, detail=True)
+    _record(c.metrics, "observation_query", "ok", kind=c.kind, detail=True)
     return (
         True,
         None,
@@ -431,7 +430,7 @@ async def _observation_query__read_history(c):
 
 
 async def _observation_query__fail(c):
-    log.exception("room object read failed")
-    _record(c.metrics, c.tool, "unavailable", kind=c.kind)
-    return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
+    log.exception("observation_query object read failed")
+    _record(c.metrics, "observation_query", "unavailable", kind=c.kind)
+    return (True, None, {"status": "unavailable", "note": c.unavailable_note})
     return (False, None, None)

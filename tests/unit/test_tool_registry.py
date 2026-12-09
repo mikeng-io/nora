@@ -306,7 +306,7 @@ def test_budgets_match_todays_table():
         "room_list": 2,
         # an interval, then a narrower
         # one, then one person.
-        "poll_list": 1, "poll_read": 2, "room_read": 1,
+        "poll_list": 1, "poll_read": 2, "observation_query": 1,
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
         "member_list": 1, "member_search": 4, "member_update": 4,
@@ -522,12 +522,12 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
         # no index wired: the Honcho memory surface (DEC-316)
         - {*GRAPH_TOOLS, "graph_commit"}
-        - {"poll_list", "poll_read", "room_read"}  # observation store unwired
+        - {"poll_list", "poll_read", "observation_query"}  # observation store unwired
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS,
         *GRAPH_TOOLS, "graph_commit",
-        "poll_list", "poll_read", "room_read", "member_update",
+        "poll_list", "poll_read", "observation_query", "member_update",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
 
@@ -918,7 +918,7 @@ READ_ONLY = frozenset({"document_list",
     # and stored messages, and write nothing.
     "room_list", "transcript_read",
     # a Record read under lineage.
-    "poll_list", "poll_read", "room_read",
+    "poll_list", "poll_read", "observation_query",
     "place_list", "transcript_search", "member_list", "member_search",
     "media_fetch",
     # DEC-316: the graph surface's memory search, an index read

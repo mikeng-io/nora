@@ -127,7 +127,7 @@ _ORDER = [
     "room_list",
     "poll_list",
     "poll_read",
-    "room_read",
+    "observation_query",
     "social_read",
     "member_list",
     "member_search",
@@ -337,9 +337,8 @@ def build_tool_specs(
     # the policy is, `nora.app.assembler.lineage_policy`). `None` for either
     # (offline, eval, every test that does not care) answers `unavailable`.
     record: RecordQuerySource | None = None,
-    # The typed platform-observation Record (`ObservationStore`), for
-    # `record_query`'s `kind` branch: `None` answers it `unavailable`,
-    # never an empty list that reads as «no such objects».
+    # Typed platform observations for poll and observation reads.
+    # `None` answers `unavailable`, never «no such objects».
     observations: Any = None,
     lineage: LineagePolicy | None = None,
     # Current Rollup rows.
@@ -607,9 +606,8 @@ def build_tools(
     lineage: LineagePolicy | None = None,
     rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
-    # The typed platform-observation Record: `record_query`'s `kind` branch,
-    # `poll_list`/`poll_read`/`room_read` and the source events a
-    # transcript read carries. `None` answers those `unavailable`.
+    # Source state for `poll_list`, `poll_read` and `observation_query`, plus
+    # the source events a transcript read carries.
     observations: Any = None,
     # `social_read`'s read of the social stream's Record. `None` answers
     # `unavailable`; the registry withholds the tool before that matters.

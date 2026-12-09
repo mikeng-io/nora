@@ -42,16 +42,17 @@ CLAIM = replace(
     [
         pytest.param(
             ITEM,
-            "item: row-1 | basis=observed | occurred=2026-11-02 Mon 18:00 (2h ago)"
-            " | asserted=just now | state=live"
+            "item: row-1 | 2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=2026-11-02 Mon 20:00 (just now)"
             " | exposure=internal"
-            " | people=author=fixture-person | edges=none | source=messages | a message",
+            " | author=fixture-person | a message",
             id="item",
         ),
         pytest.param(
             CLAIM,
-            "claim: row-1 | basis=inferred (told, high confidence) | occurred=unknown"
-            " | asserted=just now | state=live | exposure=internal | people=subject=fixture-person"
+            "claim: row-1 | basis=inferred (told, high confidence)"
+            " | 2026-11-02 Mon 20:00 (just now)"
+            " | exposure=internal | subject=fixture-person"
             " | edges=cites to item-2 | citations=item-2 | part=trait"
             " | support=2, last evidenced=2h ago | a trait",
             id="claim",
@@ -60,9 +61,9 @@ CLAIM = replace(
             replace(ITEM, kind="intention", basis="committed", state="open", identities=(),
                     content={"holds_while": "the room stays open"},
                     close_when={"drop_when": "the pass is cancelled", "deadline": None}),
-            "intention: row-1 | basis=committed | occurred=2026-11-02 Mon 18:00 (2h ago)"
-            " | asserted=just now"
-            ' | state=open | exposure=internal | people=none | edges=none'
+            "intention: row-1 | 2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=2026-11-02 Mon 20:00 (just now)"
+            ' | state=open | exposure=internal'
             ' | close when={"drop_when": '
             '"the pass is cancelled", "holds_while": "the room stays open"}',
             id="intention",
@@ -71,26 +72,26 @@ CLAIM = replace(
             replace(ITEM, kind="entity", basis="computed", state="admitted", identities=(),
                     content={"name": "a topic"},
                     edges=(RetrievedEdge("about", "claim-2", "row-1"),)),
-            "entity: row-1 | basis=computed | occurred=2026-11-02 Mon 18:00 (2h ago)"
-            " | asserted=just now"
-            ' | state=admitted | exposure=internal | people=none | edges=about from claim-2'
+            "entity: row-1 | 2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=2026-11-02 Mon 20:00 (just now)"
+            ' | state=admitted | exposure=internal | edges=about from claim-2'
             ' | {"name": "a topic"}',
             id="entity",
         ),
         pytest.param(
             replace(ITEM, kind="aggregate", basis="computed", identities=(), content={}),
-            "aggregate: row-1 | basis=computed | occurred=2026-11-02 Mon 18:00 (2h ago)"
-            " | asserted=just now"
-            " | state=live | exposure=internal | people=none | edges=none",
+            "aggregate: row-1 | 2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=2026-11-02 Mon 20:00 (just now)"
+            " | exposure=internal",
             id="aggregate",
         ),
         pytest.param(
             replace(ITEM, kind="edge", basis="computed", identities=(),
                     content={"type": "cites", "src_id": "claim-2", "dst_id": "item-2"}),
-            "edge: row-1 | basis=computed | occurred=2026-11-02 Mon 18:00 (2h ago)"
-            " | asserted=just now | state=live"
+            "edge: row-1 | 2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=2026-11-02 Mon 20:00 (just now)"
             " | exposure=internal"
-            " | people=none | edges=none | type=cites | source=claim-2 | target=item-2",
+            " | type=cites | source=claim-2 | target=item-2",
             id="edge",
         ),
     ],

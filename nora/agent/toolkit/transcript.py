@@ -217,8 +217,6 @@ _RECORD_SOURCE_MAX = 24
 
 _TARGET_MAX = 8
 
-_RECORD_QUERY_OFF = "I can't search what was said right now. Say so; do not guess what was said."
-
 _RECORD_QUERY_TIME = (
     'I could not read that time. Give it as "YYYY-MM-DD HH:MM" Hong Kong time, '
     'or "YYYY-MM-DD" for a whole day.'
@@ -249,7 +247,7 @@ _RECORD_QUERY_NEAR = (
     "not quote it as saying them."
 )
 
-_RECORD_QUERY_AS_OF_TARGET = "An as-of read does not attach the affected message's current text."
+_OBSERVATION_AS_OF_TARGET = "An as-of read does not attach the affected message's current text."
 
 _REACTIONS_NOTE = (
     "Reaction counts fold recorded changes, including captured clears and "
