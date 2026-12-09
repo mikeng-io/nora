@@ -1,9 +1,0 @@
-[
-  {
-    "name": "resolved relationship target remains searchable",
-    "file": "nora/infra/sql/memory_index.py",
-    "old": "if row.fact_key == \"relationship\" and isinstance(row.fact_value, dict):",
-    "new": "if False:",
-    "target": "tests/infra/test_memory_projection_profile.py::test_relationship_projection_retrieval_preserves_scoped_targets"
-  }
-]
