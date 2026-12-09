@@ -308,6 +308,25 @@ async def probe_duration(
     return seconds if seconds > 0 else None
 
 
+async def extract_frame(
+    data: bytes, at_seconds: float, *, runner: Runner | None = None,
+    timeout_seconds: float | None = None,
+) -> bytes | None:
+    """One PNG frame from clip-like bytes, or `None` when it cannot be decoded."""
+    if not data:
+        return None
+    args = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        "-ss", f"{max(0.0, at_seconds):.3f}", "-i", "pipe:0",
+        "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+    ]
+    run: Runner = runner if runner is not None else _run_video
+    returncode, out, _err = await run(
+        args, timeout_seconds or PREPROCESS_TIMEOUT_SECONDS, data,
+    )
+    return out if returncode == 0 and out else None
+
+
 @dataclass(frozen=True)
 class VideoWindow:
     """One transient chunk, WITH the instant it was cut from.

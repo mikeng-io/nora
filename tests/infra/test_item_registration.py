@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import identities_column
+from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage, PersonRef, Quote
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
@@ -82,7 +83,7 @@ _MS = 1_795_000_000_127
 _AT = datetime.fromtimestamp(_MS / 1000, tz=UTC)
 _REVISIONS = {f"rev_{key}": f"test-{key}" for key in ("code", "config", "policy", "identity")}
 _ROOM_SOURCES = frozenset({
-    "messages", "message_edit", "message_reaction", "message_delete",
+    "messages", "media_item", "message_edit", "message_reaction", "message_delete",
     "fetched_pages", "platform_observation",
 })
 _FANOUT_SOURCES = tuple(source for source in BACKFILL_ITEM_SOURCES if source not in _ROOM_SOURCES)
@@ -223,7 +224,13 @@ class _Writer:
             await attempt.record("fixture-hash", _AT)
 
     async def write(self, table: str) -> None:
-        if table == "messages" or table.startswith("message_"):
+        if table == "media_item":
+            store = SqlRecordStore(self.engine, registration=self.registration)
+            message = replace(self._message(), media_blobs=(MediaBlob(
+                "0" * 64, "image/png", 8, "generated.png",
+            ),))
+            await store.append(message=message, person_id=_PERSON)
+        elif table == "messages" or table.startswith("message_"):
             await self._message_event(table)
         elif table.startswith("social_"):
             await self._social(table)
@@ -321,7 +328,10 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     assert row["identities"] == ([_PERSON] if source.identity_columns else [])
     assert before <= row["asserted_at"] <= datetime.now(UTC)
     assert row["excluded_identities"] == []
-    assert row["lineage"] == {}
+    assert row["lineage"] == (
+        [["message", None, "signal:test-room"]]
+        if name in {"messages", "media_item"} else {}
+    )
     assert {key: row[key] for key in _REVISIONS} == _REVISIONS
     for null in (
         "valid_to", "replaces", "occasion", "pass", "trace", "model",

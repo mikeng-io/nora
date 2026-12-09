@@ -23,7 +23,7 @@ from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -526,6 +526,67 @@ class SqlItemRegistration:
                 graph_id, at, table.name, room, next(iter(people), None), cues,
             ))
         return values
+
+    async def inherited_item_planes(
+        self, conn: AsyncConnection, table: sa.Table, source: Mapping[str, Any], *,
+        key: tuple[Any, ...],
+    ) -> dict[str, Any]:
+        """Planes inherited from the carrying item, without a second stimulus."""
+        unit = source.get("unit")
+        if unit is None:
+            return {"unit": None, "graph_id": None}
+        graph_id = item_graph_id(table.name, key, unit)
+        await _register_item(conn, table, graph_id, unit)
+        people = tuple(source.get("identities") or ())
+        occurred_at = source.get("occurred_at")
+        asserted_at = source.get("asserted_at")
+        await self.scope.write_about_in(conn, (ItemPointers(
+            graph_id, unit, people, source.get("origin_room"), occurred_at, asserted_at,
+        ),))
+        copied = (
+            "kind", "basis", "writer", "exposure", "state", "origin_room", "identities",
+            "excluded_identities", "lineage", "occurred_at", "asserted_at", "valid_from",
+            "valid_to", "rev_code", "rev_instruction", "rev_skill", "rev_config",
+            "rev_identity", "rev_policy",
+        )
+        values = {
+            name: source.get(name) for name in copied
+            if name in table.c and source.get(name) is not None
+        }
+        values.update(unit=unit, graph_id=graph_id)
+        return values
+
+
+async def write_item_edge_in(
+    conn: AsyncConnection, source: Mapping[str, Any], *, edge_type: str,
+    src_id: str, dst_id: str,
+) -> str:
+    """Write one deterministic observed item-to-item edge inside the source transaction."""
+    unit = source.get("unit")
+    if unit is None:
+        raise ValueError("an item edge requires a scoped source")
+    wire = json.dumps([edge_type, src_id, dst_id], ensure_ascii=False)
+    edge_id = f"item-edge:{hashlib.sha256(wire.encode()).hexdigest()}"
+    registry = pg_insert(REGISTRY).values(
+        id=edge_id, unit=unit, kind="edge", table_name="edge",
+    ).on_conflict_do_nothing()
+    await conn.execute(registry)
+    copied = (
+        "origin_room", "identities", "excluded_identities", "lineage", "exposure",
+        "occurred_at", "asserted_at", "valid_from", "valid_to", "rev_code",
+        "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy",
+    )
+    values = {
+        name: source.get(name) for name in copied
+        if name in EDGE.c and source.get(name) is not None
+    }
+    values.update(
+        id=edge_id, unit=unit, kind="edge", basis="observed", state="live",
+        writer=source.get("writer") or "SqlRecordStore", type=edge_type,
+        src_id=src_id, dst_id=dst_id,
+    )
+    await conn.execute(pg_insert(EDGE).values(values).on_conflict_do_nothing())
+    return edge_id
 
 
 async def _register_item(

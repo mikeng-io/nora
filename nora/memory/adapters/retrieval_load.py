@@ -45,6 +45,16 @@ def _content(source: str, image: Mapping[str, Any]) -> object:
         }
     if source == "graph_exchange":
         return image.get("text")
+    if source == "media_item":
+        sha256 = str(image.get("sha256") or "")
+        return {
+            "title": image.get("title") or "",
+            "description": image.get("description") or "",
+            "media_type": image.get("media_type") or "",
+            "handle": sha256[:6],
+            "media_fetch": sha256[:6],
+            "message_id": image.get("message_id"),
+        }
     if source in ("claim", "nora_pass_output"):
         return image.get("content")
     if source == "edge":

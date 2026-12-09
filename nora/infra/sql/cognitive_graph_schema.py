@@ -336,7 +336,7 @@ EDGE = sa.Table(
     sa.PrimaryKeyConstraint("id", "unit", name="pk_edge"),
     sa.CheckConstraint(
         "type IN ('cites', 'about', 'draws_on', 'rests_on', 'serves', 'watches',"
-        " 'closed_by', 'merged_into', 'grades')",
+        " 'closed_by', 'merged_into', 'grades', 'carries')",
         name="ck_edge_type",
     ),
     sa.ForeignKeyConstraint(
@@ -388,7 +388,10 @@ GRAPH_SEARCH = sa.Table(
         "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)",
         name="ck_graph_search_lineage_room",
     ),
-    sa.CheckConstraint("embed_input = 'text'", name="ck_graph_search_embed_input"),
+    sa.CheckConstraint(
+        "embed_input IS NULL OR embed_input IN ('text', 'bytes')",
+        name="ck_graph_search_embed_input",
+    ),
 )
 sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
          GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
@@ -538,6 +541,7 @@ sa.Index("idx_debrief_obligation_room", DEBRIEF_OBLIGATION.c.unit,
 
 _ITEM_WRITERS = {
     "messages": ("SqlRecordStore", "external"),
+    "media_item": ("SqlRecordStore", "external"),
     "message_edit": ("SqlRecordStore", "external"),
     "message_reaction": ("SqlRecordStore", "external"),
     "message_delete": ("SqlRecordStore", "external"),

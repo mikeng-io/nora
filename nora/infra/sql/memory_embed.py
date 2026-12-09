@@ -32,7 +32,9 @@ from nora.infra.embedder import (
     EmbedderRejectedError,
     EmbedderUnavailableError,
     LlamaEmbedder,
+    TextVector,
 )
+from nora.infra.media_embedding import embed_media_bytes
 from nora.infra.sql import graph_search_embed
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.graph_search_embed import GraphEmbeddable
@@ -50,6 +52,7 @@ class MemoryEmbedWorker:
         model: str, model_file: str, batch: int,
         metrics: Any = None, clock: Callable[[], float] = time.time,
         units: Callable[[], Iterable[str]] | None = None,
+        blobs: Any = None,
     ) -> None:
         self._engine = engine
         self._embedder = embedder
@@ -60,6 +63,7 @@ class MemoryEmbedWorker:
         self._clock = clock
         self._units = units
         self._ready = False
+        self._blobs = blobs
 
     async def _prepare(self) -> bool:
         """Confirm the served model once, then clear vectors of every other one."""
@@ -112,12 +116,21 @@ class MemoryEmbedWorker:
             async with self._engine.begin() as conn:
                 if not await graph_search_embed.lock_current(conn, item):
                     return None
-                if nothing_to_embed(item.kind, item.text):
+                if item.embed_input == "text" and nothing_to_embed(item.kind, item.text):
                     await graph_search_embed.failed(
                         conn, item, error="empty", now_ms=int(self._clock() * 1000), counts=True,
                     )
                     return "empty"
-            embedded = await self._embedder.embed_document(item.text)
+            if item.embed_input == "bytes":
+                if self._blobs is None or item.sha256 is None:
+                    raise EmbedderUnavailableError("media custody unavailable")
+                data = await self._blobs.get(key=item.sha256)
+                if data is None:
+                    raise EmbedderUnavailableError("media bytes unavailable")
+                embedded_vector = await embed_media_bytes(self._embedder, data, item.media_type)
+                embedded = TextVector(embedded_vector, False)
+            else:
+                embedded = await self._embedder.embed_document(item.text)
             async with self._engine.begin() as conn:
                 current = await graph_search_embed.lock_current(conn, item)
                 stored = current and await graph_search_embed.store(

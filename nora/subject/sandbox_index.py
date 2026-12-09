@@ -1,31 +1,8 @@
-"""The Cognitive Graph search index in an eval sandbox, with real vectors.
+"""Build, adopt and reuse an eval sandbox's scoped graph-search index.
 
-A snapshot-seeded sandbox restores no derived `graph_search` rows
-(`nora.infra.sql.history.NOT_RESTORED`), and the subject's `graph_search`
-reads that index through the graph retrieval surface. Building the legacy
-`memory_node` index would therefore seed one index while the subject reads
-another. After seeding and before the drive this module:
-
-1. rebuilds `graph_search` with production's own projection,
-   `nora.memory.adapters.graph_search.rebuild_graph_search`;
-2. adopts the embedding worker's result from the read-only source wherever
-   the embedded input is identical. `graph_search` embeds text only
-   (`embed_input = 'text'`, migration `0175_graph_search`), so identity is
-   the exact indexed text, never a row id; and
-3. reads coverage back fail-closed. Below `COVERAGE_FLOOR` of the source's
-   coverage the draw is refused: an ERROR, never graded.
-
-`IndexCache` keeps the first build's `IndexImage` — the full `graph_search`
-contents, vectors rendered as text — for draws seeding the same graph. Its
-key includes the caller's key, the source and model, the digest of the
-searchable rows the sandbox's own sources project, and the digest of the
-source worker state adoption would copy. A reuse must equal a build exactly:
-after an image is applied, the rows actually written are read back inside
-the same transaction and must equal the cached image in full, and their
-`(graph_id, unit, text)` keys must equal both the sandbox's current source
-projection and the projection recorded at the build, or the draw is refused.
-There is no node-id sequence, projection queue or `memory_index_state` in
-`graph_search`; those legacy elements have no counterpart here.
+The index is rebuilt with production projection, worker state is copied only
+for identical text or byte input, and coverage below the floor refuses the
+draw. Cached reuse must read back exactly the build's image and source keys.
 """
 
 from __future__ import annotations
@@ -55,7 +32,7 @@ from nora.infra.sql.graph_revocations import (
     restore_mark_in,
 )
 from nora.infra.sql.graph_search_embed import not_revoked
-from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
+from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MEDIA_ITEM
 from nora.subject.eval_evidence import current
 from nora.subject.sandbox_restore import require_revocation_authority
 
@@ -312,15 +289,28 @@ async def _source_visibility(conn: AsyncConnection) -> sa.ColumnElement[bool] | 
     )
 
 
+def _input_key(embed_input: object, text: object, sha256: object) -> str:
+    return (
+        f"bytes:{sha256}" if sha256 or embed_input == "bytes" else f"text:{text}"
+    )
+
+
 async def _adoptable_state(
-    conn: AsyncConnection, model: str, *, unit: str, eligible_text: set[str],
-    batch: int = _ADOPTION_BATCH,
+    conn: AsyncConnection, model: str, *, unit: str, eligible_inputs: set[str] | None = None,
+    eligible_text: set[str] | None = None, batch: int = _ADOPTION_BATCH,
 ) -> dict[str, tuple[Any, ...]]:
-    """Read worker state per exact text, holding at most one batch of source locks."""
+    """Read worker state per exact embedded input, holding at most one batch of locks."""
+    if eligible_inputs is None:
+        eligible_inputs = {f"text:{text}" for text in (eligible_text or set())}
     row = GRAPH_SEARCH.c
+    media = MEDIA_ITEM.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
     pending = sa.and_(row.embedding.is_(None), row.embed_input.isnot(None))
-    text_matches = row.text == sa.any_(sa.bindparam("eligible_text", type_=sa.ARRAY(sa.Text)))
+    input_key = sa.case(
+        (media.sha256.is_not(None), sa.func.concat("bytes:", media.sha256)),
+        else_=sa.func.concat("text:", row.text),
+    )
+    matches = input_key == sa.any_(sa.bindparam("eligible_inputs", type_=sa.ARRAY(sa.Text)))
     async with conn.begin():
         if not await _has_vectors(conn):
             return {}
@@ -330,13 +320,18 @@ async def _adoptable_state(
             "SELECT to_regprocedure('nora_graph_visibility_lock(text,text)') IS NOT NULL"
         ))
         keys = (await conn.scalars(
-            sa.select(row.graph_id).where(*eligible, text_matches).order_by(row.graph_id),
-            {"eligible_text": sorted(eligible_text)},
+            sa.select(row.graph_id).select_from(GRAPH_SEARCH.outerjoin(
+                MEDIA_ITEM, (row.graph_id == media.graph_id) & (row.unit == media.unit),
+            )).where(*eligible, matches).order_by(row.graph_id),
+            {"eligible_inputs": sorted(eligible_inputs)},
         )).all()
     read = sa.select(
-        row.text, sa.cast(row.embedding, sa.Text).label("vector"), row.embedding_model,
-        row.embedded_at, row.embed_attempts, row.embed_error, row.embed_input,
-    ).where(*eligible).order_by(row.graph_id)
+        row.text, row.embed_input, media.sha256,
+        sa.cast(row.embedding, sa.Text).label("vector"), row.embedding_model,
+        row.embedded_at, row.embed_attempts, row.embed_error,
+    ).select_from(GRAPH_SEARCH.outerjoin(
+        MEDIA_ITEM, (row.graph_id == media.graph_id) & (row.unit == media.unit),
+    )).where(*eligible).order_by(row.graph_id)
     state: dict[str, tuple[Any, ...]] = {}
     for start in range(0, len(keys), batch):
         ids = keys[start:start + batch]
@@ -348,11 +343,14 @@ async def _adoptable_state(
                 ), {"unit": unit, "ids": ids})
             # Recheck visibility after a concurrent forget could have won the lock.
             for r in await conn.execute(read.where(row.graph_id.in_(ids))):
-                if r.text not in eligible_text:
+                key = _input_key(r.embed_input, r.text, r.sha256)
+                if key not in eligible_inputs:
                     continue
-                prior = state.get(r.text)
-                if prior is None or (prior[0] is None and r.vector is not None):
-                    state[r.text] = tuple(r)[1:]
+                prior = state.get(key)
+                worker = (r.vector, r.embedding_model, r.embedded_at, r.embed_attempts,
+                          r.embed_error, "bytes" if r.sha256 else "text")
+                if prior is None or (prior[0] is None and worker[0] is not None):
+                    state[key] = worker
     return state
 
 
@@ -361,35 +359,65 @@ def _state_digest(state: dict[tuple[str, str], tuple[Any, ...]]) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
+
+async def _adoption_inputs(
+    conn: AsyncConnection, rows: Iterable[tuple[object, ...]],
+) -> tuple[tuple[object, ...], ...]:
+    """Projected rows keyed by the input their worker vector embeds."""
+    rows = tuple(rows)
+    media_keys = tuple((str(row[1]), str(row[0])) for row in rows)
+    media: dict[tuple[str, str], str] = {}
+    if media_keys:
+        item = MEDIA_ITEM.c
+        found = await conn.execute(sa.select(item.unit, item.graph_id, item.sha256).where(
+            sa.tuple_(item.unit, item.graph_id).in_(media_keys),
+        ))
+        media = {(str(unit), str(graph_id)): str(sha256) for unit, graph_id, sha256 in found}
+    return tuple(
+        (row[0], row[1], row[2], (
+            f"bytes:{media[str(row[1]), str(row[0])]}"
+            if (str(row[1]), str(row[0])) in media else f"text:{row[2]}"
+        ))
+        for row in rows
+    )
+
+
 async def _source_adoption(
     source: AsyncConnection, rows: Iterable[tuple[object, ...]], model: str,
     *, batch: int = _ADOPTION_BATCH,
 ) -> dict[tuple[str, str], tuple[Any, ...]]:
-    texts: dict[str, set[str]] = {}
+    inputs: dict[str, set[str]] = {}
     for row in rows:
-        texts.setdefault(str(row[1]), set()).add(str(row[2]))
+        inputs.setdefault(str(row[1]), set()).add(str(row[3]))
     state = {}
-    for unit, eligible in texts.items():
-        found = await _adoptable_state(source, model, unit=unit, eligible_text=eligible,
+    for unit, eligible in inputs.items():
+        found = await _adoptable_state(source, model, unit=unit, eligible_inputs=eligible,
                                        batch=batch)
-        state.update({(unit, text): worker for text, worker in found.items()})
+        state.update({(unit, key): worker for key, worker in found.items()})
     return state
 
 
 async def _adopt_worker_state(
     source: AsyncConnection, target: AsyncConnection, *, model: str, batch: int = _ADOPTION_BATCH,
 ) -> None:
-    """Copy worker state for exactly equal indexed text."""
+    """Copy worker state for exactly equal embedded input."""
     row = GRAPH_SEARCH.c
+    media = MEDIA_ITEM.c
     updates = []
     target_rows = (await target.execute(sa.select(
         row.graph_id, row.unit, row.text,
-    ).where(row.embedding.is_(None), row.embed_attempts == 0, row.embed_input.is_(None),
+        sa.case(
+            (media.sha256.is_not(None), sa.func.concat("bytes:", media.sha256)),
+            else_=sa.func.concat("text:", row.text),
+        ).label("input_key"),
+    ).select_from(GRAPH_SEARCH.outerjoin(
+        MEDIA_ITEM, (row.graph_id == media.graph_id) & (row.unit == media.unit),
+    )).where(row.embedding.is_(None), row.embed_attempts == 0, row.embed_input.is_(None),
             not_revoked()))).all()
     source_rows = await _source_adoption(source, (tuple(r) for r in target_rows), model,
                                          batch=batch)
     for t in target_rows:
-        adopted = source_rows.get((str(t.unit), str(t.text)))
+        adopted = source_rows.get((str(t.unit), str(t.input_key)))
         if adopted is not None:
             updates.append({
                 "b_graph_id": t.graph_id, "b_unit": t.unit, "b_vector": adopted[0],
@@ -453,7 +481,9 @@ async def index_sandbox(
         if cache is not None:
             async with source.connect() as src, target.connect() as conn:
                 seeded_expected = await _expected_rows(conn)
-                state_digest = _state_digest(await _source_adoption(src, seeded_expected, model))
+                state_digest = _state_digest(await _source_adoption(
+                    src, await _adoption_inputs(conn, seeded_expected), model,
+                ))
             cache_key = (
                 source_url, model, key, overlay.digest, _keys_digest(seeded_expected), state_digest,
             )
