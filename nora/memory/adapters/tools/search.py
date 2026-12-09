@@ -10,6 +10,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.security import scan_identifiers
+from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
     _memory_day,
     _memory_result,
@@ -56,7 +57,10 @@ class GraphReadTools:
         start = max(bounds.since, since) if since is not None else bounds.since
         end = min(bounds.until, until) if until is not None else bounds.until
         if start > end:
-            return {"status": "nothing_found", "note": "No time in that window is in scope."}
+            return {"status": "nothing_found", "note": (
+                "That window is outside what this search reaches: "
+                f"{_day(bounds.since)} to {_day(bounds.until)}."
+            )}
         bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))
         view = await room.scope()
         reading = scope.room if scope is not None else ReadingRoom(
@@ -127,9 +131,13 @@ class GraphReadTools:
 
         if result.status == "partial":
             reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
-            note = f"Graph read is partial: {reasons}."
+            note = (
+                f"Graph read is partial: {reasons}. These are the closest matches only; more"
+                " exist past the read limit. Something missing here may still have been said:"
+                " say you did not find it, not that it was never said."
+            )
         elif result.status == "nothing_found":
-            note = "No graph rows matched in this scope."
+            note = f"No graph rows matched in this scope, which reaches back to {_day(start)}."
         else:
             note = "These graph rows matched in this scope."
         payload = {
@@ -148,6 +156,10 @@ class GraphReadTools:
         if result.status != "ok":
             raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
         return result.values[0].graph_id if result.values else None
+
+
+def _day(at: datetime) -> str:
+    return f"{at.astimezone(_HKT):%Y-%m-%d}"
 
 
 _GRAPH_NOTES = {

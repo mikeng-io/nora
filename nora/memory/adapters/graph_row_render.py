@@ -5,9 +5,10 @@ from collections.abc import Mapping, Sequence, Set
 from datetime import datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
+from nora.agent.toolkit.clock import _HKT
 from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import age
+from nora.domain.prompt import age, stamp
 from nora.memory.app.act_scope import remember_internal
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.retrieval import RetrievedRow
@@ -15,6 +16,12 @@ from nora.memory.domain.retrieval import RetrievedRow
 
 def _age(at: datetime | None, now: datetime) -> str:
     return "unknown" if at is None else age(int(at.timestamp() * 1000), now)
+
+
+def _when(at: datetime | None, now: datetime) -> str:
+    """The calendar day as well as the age, as the transcript shows it: a reply
+    that dates a row must not do the arithmetic from «23d ago» itself."""
+    return "unknown" if at is None else stamp(int(at.timestamp() * 1000), now.astimezone(_HKT))
 
 
 _COORD_KEYS = frozenset({"lat", "lng", "latitude", "longitude", "lon"})
@@ -129,7 +136,7 @@ def _line(
     return mask_coordinates(" | ".join(field for field in (
         row.graph_id,
         f"basis={basis}",
-        f"occurred={_age(row.occurred_at, now)}",
+        f"occurred={_when(row.occurred_at, now)}",
         f"asserted={_age(row.asserted_at, now)}",
         f"state={row.state}",
         "exposure=internal" if row.exposure == "internal" else "",

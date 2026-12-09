@@ -42,7 +42,8 @@ CLAIM = replace(
     [
         pytest.param(
             ITEM,
-            "item: row-1 | basis=observed | occurred=2h ago | asserted=just now | state=live"
+            "item: row-1 | basis=observed | occurred=2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=just now | state=live"
             " | exposure=internal"
             " | people=author=fixture-person | edges=none | source=messages | a message",
             id="item",
@@ -59,7 +60,8 @@ CLAIM = replace(
             replace(ITEM, kind="intention", basis="committed", state="open", identities=(),
                     content={"holds_while": "the room stays open"},
                     close_when={"drop_when": "the pass is cancelled", "deadline": None}),
-            "intention: row-1 | basis=committed | occurred=2h ago | asserted=just now"
+            "intention: row-1 | basis=committed | occurred=2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=just now"
             ' | state=open | exposure=internal | people=none | edges=none'
             ' | close when={"drop_when": '
             '"the pass is cancelled", "holds_while": "the room stays open"}',
@@ -69,21 +71,24 @@ CLAIM = replace(
             replace(ITEM, kind="entity", basis="computed", state="admitted", identities=(),
                     content={"name": "a topic"},
                     edges=(RetrievedEdge("about", "claim-2", "row-1"),)),
-            "entity: row-1 | basis=computed | occurred=2h ago | asserted=just now"
+            "entity: row-1 | basis=computed | occurred=2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=just now"
             ' | state=admitted | exposure=internal | people=none | edges=about from claim-2'
             ' | {"name": "a topic"}',
             id="entity",
         ),
         pytest.param(
             replace(ITEM, kind="aggregate", basis="computed", identities=(), content={}),
-            "aggregate: row-1 | basis=computed | occurred=2h ago | asserted=just now"
+            "aggregate: row-1 | basis=computed | occurred=2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=just now"
             " | state=live | exposure=internal | people=none | edges=none",
             id="aggregate",
         ),
         pytest.param(
             replace(ITEM, kind="edge", basis="computed", identities=(),
                     content={"type": "cites", "src_id": "claim-2", "dst_id": "item-2"}),
-            "edge: row-1 | basis=computed | occurred=2h ago | asserted=just now | state=live"
+            "edge: row-1 | basis=computed | occurred=2026-11-02 Mon 18:00 (2h ago)"
+            " | asserted=just now | state=live"
             " | exposure=internal"
             " | people=none | edges=none | type=cites | source=claim-2 | target=item-2",
             id="edge",
