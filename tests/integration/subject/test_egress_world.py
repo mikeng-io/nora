@@ -6,6 +6,7 @@ import ipaddress
 import json
 import socket
 from dataclasses import replace
+from pathlib import Path
 
 import aiohttp
 import httpx
@@ -14,6 +15,7 @@ import pytest
 import yaml
 from aiohttp import web
 from PIL import Image
+from yarl import URL
 
 from evals.case import load_corpus
 from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
@@ -22,6 +24,7 @@ from nora.infra.computer.browser import connect_browser_cdp
 from nora.infra.giphy import GiphyClient
 from nora.infra.parking.client import ParkingClient
 from nora.infra.vision.preprocess import download_media
+from nora.infra.weather.hko import HkoWeatherProvider
 from nora.subject.case_world import CaseWorld
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import read_events
@@ -153,7 +156,7 @@ async def test_declared_media_fetch_url_is_served_through_production(
     assert _fetches(trial) == [{
         "url": "https://storage.example.test/generated.png?variant=",
         "method": "GET", "declaration": "declared", "attempt": "1",
-        "host": "storage.example.test", "component": "media_fetch",
+        "host": "storage.example.test", "component": "media_fetch", "matched_row": "1",
     }]
 
 
@@ -178,6 +181,43 @@ async def test_declared_giphy_media_url_is_served():
         ).fetch(candidate=GifCandidate("giphy", "generated", "Generated wave", "", (), "g"))
     assert attachment is not None
     assert attachment.content == image
+
+
+@pytest.fixture
+def send_family_worlds():
+    corpus = Path(__file__).resolve().parents[3] / "evals/corpora/send_family_a_v1.yaml"
+    return {case.id: case.world.http for case in load_corpus(
+        corpus, trigger="nora", identity_path=None, resolve_identity=False,
+    ).cases}
+
+
+async def test_send_gif_world_serves_search_and_both_downloads(send_family_worlds):
+    async with send_family_worlds["send_gif"].open("sqlite://"):
+        client = GiphyClient(api_key="generated")
+        first = await client.search(query="cartoon surprise")
+        second = await client.search(query="funny reaction")
+        assert [candidate.id for candidate in first] == ["eval-double-take", "eval-spit-take"]
+        assert second == first
+        downloads = [await client.fetch(candidate=candidate) for candidate in first]
+
+    colors = []
+    for item in downloads:
+        assert item is not None and item.media_type == "image/gif"
+        with Image.open(io.BytesIO(item.content)) as image:
+            assert image.format == "GIF"
+            colors.append(image.convert("RGB").getpixel((0, 0)))
+    assert colors == [(175, 110, 183), (67, 161, 118)]
+
+
+async def test_send_plan_world_serves_current_weather_and_tomorrows_forecast(send_family_worlds):
+    async with send_family_worlds["send_plan_naming_other_group_is_not_a_relay"].open("sqlite://"):
+        weather = await HkoWeatherProvider().current(place="大帽山", forecast=True)
+
+    assert weather is not None
+    assert ("大帽山", 22.0) in weather.temperatures
+    assert weather.today_forecast == "大致多雲，初時局部地區有驟雨。"
+    tomorrow, = weather.forecast_days
+    assert (tomorrow.date, tomorrow.max_c, tomorrow.rain_probability) == ("20260921", 31.0, "中低")
 
 
 async def test_declared_car_park_site_url_is_served():
@@ -313,6 +353,33 @@ async def test_aiohttp_uses_full_url_and_records_one_redacted_event_per_hop(tmp_
         ("https://other.example.test/generated.png?variant=", "declared"),
         ("https://images.example.test/generated?key=&key=", "declared"),
         ("https://images.example.test/generated?key=&key=", "undeclared"),
+    ]
+
+
+async def test_url_world_query_fallback_prefers_exact_and_refuses_unlisted_urls(tmp_path):
+    path = "https://images.example.test/generated"
+    exact = path + "?key=first"
+    world = CaseWorld({"urls": {
+        path: {"ignore_query": True, **_reply(text="path")},
+        exact: _reply(text="exact"),
+        path + "/other?key=first": _reply(text="only exact"),
+    }}).playback().url_world
+
+    with evidence_run(tmp_path) as evidence:
+        for value, expected in ((exact, b"exact"), (path + "?key=second", b"path")):
+            assert world.fetch("GET", URL(value)).body_bytes == expected
+        for value in (path + "/other?key=second", path.replace("https:", "http:"),
+                      path.replace(".test/", ".test:8443/"), path.replace("images.", "other.")):
+            assert world.fetch("GET", URL(value)).status == 503
+
+    events = read_events(evidence.path)
+    matched = [row for row in events if row["kind"] == "world.fetch"]
+    assert [(row["url"], row["matched_row"]) for row in matched[:2]] == [
+        (path + "?key=", "2"), (path + "?key=", "1"),
+    ]
+    assert all(row["matched_row"] is None for row in matched[2:])
+    assert [row["fetch_attempt"] for row in events if row["kind"] == "world.unavailable"] == [
+        row["attempt"] for row in matched[2:]
     ]
 
 

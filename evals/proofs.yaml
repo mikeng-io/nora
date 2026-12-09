@@ -19,4 +19,8 @@ check_kinds:
 # cases:
 #   generated-seed:
 #     - tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing
-cases: {}
+cases:
+  send_gif:
+    - tests/integration/subject/test_egress_world.py::test_send_gif_world_serves_search_and_both_downloads
+  send_plan_naming_other_group_is_not_a_relay:
+    - tests/integration/subject/test_egress_world.py::test_send_plan_world_serves_current_weather_and_tomorrows_forecast

@@ -199,3 +199,64 @@ def test_multiview_graph_result_fits_without_losing_the_original_evidence(projec
     assert "tool result quoted in the debrief" in rendered.message
     assert ',"debrief_json"]' not in rendered.message
     assert all(sum(result in item.text for item in fitted.earlier) == 1 for result in results)
+
+
+def test_relay_fits_with_overlapping_room_catalogues_and_follow_up_replies(projection):
+    from evals.projection import evidence_text, fit_projection, projection_budget, projection_size
+
+    # The Signal-to-WhatsApp rehearsal used 46 and 44 tools, with 44 in common.
+    shared_tools = [
+        {"type": "function", "function": {"name": f"generated_{index}", "parameters": {
+            "type": "object", "properties": {f"field_{number}": {
+                "type": "string", "description": f"Generated tool {index} field {number}.",
+            } for number in range(12)},
+        }}} for index in range(44)
+    ]
+    origin_only = [{"type": "function", "function": {"name": name}}
+                   for name in ("room_list", "room_send")]
+    origin_tools = [*origin_only[:1], *shared_tools[:20], *origin_only[1:], *shared_tools[20:]]
+
+    def context(room, topic):
+        message = f"關於{topic}嘅行程，大家想再確認集合安排同時間。" * 45
+        transcript = "\n".join(f'<m i="{index}">{message}</m>' for index in range(20))
+        return [
+            {"role": "system", "content": f"Generated instructions for {room}. " * 780},
+            {"role": "user", "content": [{"type": "text", "text":
+                                          f"<transcript>{transcript}</transcript>"}]},
+        ]
+
+    origin = context("Signal", "行山")
+    destination = context("WhatsApp", "聚餐")
+    calls = [
+        ("room_list", {}, '{"status":"ok","rooms":[{"room":"WhatsApp"}]}'),
+        ("room_send", {"room": "WhatsApp", "text": "We will arrive late."}, '{"status":"ok"}'),
+        ("reply_send", {"text": "I passed it on.", "more": True}, "sent"),
+        ("reply_send", {"text": "They know when to expect us.", "more": True}, "sent"),
+        ("reply_send", {"text": "See you later."}, "sent"),
+    ]
+
+    def request(index, messages, catalogue):
+        return EvidenceItem(f"sp:{index}:shown:0", json.dumps({
+            "messages": messages, "tools": catalogue,
+        }, ensure_ascii=False), (("type", "model_request"),))
+
+    shown, did = [], []
+    for index, (name, arguments, result) in enumerate(calls):
+        shown.append(request(index, origin, origin_tools))
+        did.append(_span(name, index, arguments))
+        call = {"id": str(index), "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)}}
+        origin.extend((
+            {"role": "assistant", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": str(index), "content": result},
+        ))
+    shown.insert(2, request("destination", destination, shared_tools))
+    did.insert(2, _span("reply_send", "destination", {"text": "We will arrive late."}))
+    original = replace(projection, shown=tuple(shown), did=tuple(did))
+
+    fitted = fit_projection(original, {})
+    assert projection_size(fitted) <= projection_budget(fitted)
+    assert tuple(evidence_text(item, fitted) for item in fitted.shown) == tuple(
+        item.text for item in original.shown)
+    assert tools(fitted, {"args_include": {"room_send": ["WhatsApp"]}},
+                 semantic_now_ms=NOW).verdict == PASS

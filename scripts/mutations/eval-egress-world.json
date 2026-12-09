@@ -37,8 +37,8 @@
   {
     "name": "fetch ownership matches full URL before redaction",
     "file": "nora/subject/url_world.py",
-    "old": "        row = self._rows.get(url)",
-    "new": "        row = self._rows.get(url.with_query(None))",
+    "old": "        matched = self._rows.get(url) or self._path_rows.get(http_path_key(url))",
+    "new": "        matched = self._rows.get(url.with_query(None)) or self._path_rows.get(http_path_key(url))",
     "target": "tests/integration/subject/test_egress_world.py::test_aiohttp_uses_full_url_and_records_one_redacted_event_per_hop"
   },
   {
