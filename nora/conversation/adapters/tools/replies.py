@@ -274,6 +274,7 @@ def _make_message_send(deps):
         reaction: str | None = None,
         caption: str | None = None,
         more: bool | None = False,
+        heads_up: bool | None = False,
     ) -> dict:
         """Send a message when you have an answer or someone asks you to tell another room.
         Leave room out to answer here and end your turn.
@@ -281,8 +282,9 @@ def _make_message_send(deps):
         You MUST call this tool to answer. Choose one of text, media or
         reaction. Set room only to relay text someone asked you to pass on. Use
         room_list and ask if several rooms fit. The text arrives under the asker's
-        name. A relay leaves you owing an answer here. Set more=true on a local
-        send if you still owe work.
+        name. A relay leaves you owing an answer here. Set more=true when work
+        follows a complete answer. Use heads_up=true only when the answer is
+        still owed.
 
         Returns `status`: `ok`, `held_for_review`, `refused`, `ambiguous`,
         `nothing_found` or `unavailable`, with a note on how to report a failure.
@@ -295,13 +297,14 @@ def _make_message_send(deps):
             media: Library handle from media_search or candidate id from gif_search.
             reaction: Emoji to attach to the message at reply_to.
             caption: Optional text for the media attachment.
-            more: True if another action follows this answer.
+            more: True if another action follows this complete answer.
+            heads_up: True only for text sent here that is not the answer.
         """
-        result = await dispatch(text, room, reply_to, media, reaction, caption)
+        result = await dispatch(text, room, reply_to, media, reaction, caption, heads_up)
         _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
         return result
 
-    async def dispatch(text, room, reply_to, media, reaction, caption) -> dict:
+    async def dispatch(text, room, reply_to, media, reaction, caption, heads_up) -> dict:
         parts = (text, media, reaction)
         # A blank local text goes on so the Deliverer refuses and counts it.
         if sum(part is not None for part in parts) != 1 or any(
@@ -310,6 +313,11 @@ def _make_message_send(deps):
             return {"status": "refused", "note": "Choose one non-empty text, media or reaction."}
         if caption is not None and media is None:
             return {"status": "refused", "note": "A caption requires media."}
+        if heads_up and (text is None or room is not None):
+            return {
+                "status": "refused",
+                "note": "A heads-up is text sent here, not a relay, media or reaction.",
+            }
         if room is not None:
             if not room.strip() or text is None or reply_to is not None:
                 return {"status": "refused", "note": "Relay text to a named room without reply_to."}

@@ -104,7 +104,7 @@ async def _drive(script: list[dict], statuses: list[str] | None = None):
     )
 
     async def message_send(text: str, reply_to: int | None = None,
-                         more: bool | None = False) -> str:
+                         more: bool | None = False, heads_up: bool | None = False) -> str:
         """Record the local send."""
         sent.append(text)
         return answers.pop(0) if answers else "sent"
@@ -208,16 +208,25 @@ async def test_a_null_more_is_false_and_the_send_still_goes():
 async def test_a_heads_up_keeps_the_turn_open_and_owes_its_answer():
     """The pipeline's recovery reads this: without it a delivered heads-up
     would disable DEC-93's recovery and the prose answer would be dropped."""
-    _calls, sent, guard = await _drive([{"text": "let me check", "more": True},
+    _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
                                         {"__tool__": "clock_read"}])
     assert sent == ["let me check"] and guard.later == ["ran"]
     assert guard.reply_still_owed is True
 
 
 async def test_an_answer_sent_after_the_heads_up_settles_it():
-    _calls, sent, guard = await _drive([{"text": "let me check", "more": True},
+    _calls, sent, guard = await _drive([{"text": "let me check", "heads_up": True},
                                         {"__tool__": "clock_read"}, {"text": "it is Thursday"}])
     assert sent == ["let me check", "it is Thursday"]
+    assert guard.reply_still_owed is False
+
+
+async def test_an_answer_with_more_then_a_note_owes_nothing():
+    """Inferring the heads-up from «a `more=true` send, then work» would read
+    this as owed, and closing prose after the note would reach the room."""
+    _calls, sent, guard = await _drive([{"text": "it is Thursday", "more": True},
+                                        {"__tool__": "clock_read"}])
+    assert sent == ["it is Thursday"] and guard.later == ["ran"]
     assert guard.reply_still_owed is False
 
 

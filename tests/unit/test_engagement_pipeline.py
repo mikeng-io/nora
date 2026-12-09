@@ -657,16 +657,11 @@ async def test_a_partial_multi_message_turn_is_not_topped_up_by_the_recovery():
 
 
 async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
-    """DEC-294's heads-up meets DEC-93. A line sent with `more=true` IS
-    delivered, so the recovery's «nothing delivered» gate must not drop an
-    answer she then wrote as prose while the turn reads as `replied`. The
-    heads-up owes its answer until a send lands after the work.
+    """A delivered heads-up does not drop the later prose answer.
 
-    `reply_still_owed` is pinned here: this double hands hooks the tool's raw
-    return, not Strands' envelope, so the guard cannot read `sent` in it. The
-    guard's own reading is proven on the real Strands loop in
-    `tests/integration/test_guards_reply_more.py`; this proves the pipeline
-    honours it."""
+    `reply_still_owed` is pinned because this double returns the tool's raw
+    payload rather than Strands' envelope, which carries no readable `sent`.
+    """
     from nora.agent.guards import ReplyGuard
 
     monkeypatch.setattr(ReplyGuard, "reply_still_owed", property(lambda _self: True))
@@ -674,7 +669,7 @@ async def test_a_heads_up_then_work_then_prose_answer_is_recovered(monkeypatch):
     pipeline, metrics, _audit, background = _build_pipeline(
         adapter=adapter,
         runner=ScriptedRunner([ScriptedTurn(
-            tool_calls=[("message_send", {"text": "let me check", "more": True}),
+            tool_calls=[("message_send", {"text": "let me check", "heads_up": True}),
                         ("clock_read", {})],
             final_text="it is Thursday",
         )]),

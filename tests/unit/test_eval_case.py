@@ -146,14 +146,17 @@ def test_delivery_sugar_preserves_other_tool_constraints(tmp_path):
     assert plain.spec == {
         "all": ["message_send"],
         "args_last": {
-            "message_send": {"more": False, "room": None, "media": None, "reaction": None},
+            "message_send": {
+                "more": False, "heads_up": False, "room": None, "media": None, "reaction": None,
+            },
         },
     }
     assert combined.spec == {
         "all": ["search", "message_send"],
         "args_last": {
             "message_send": {
-                "text": "generated", "more": False, "room": None, "media": None, "reaction": None,
+                "text": "generated", "more": False, "heads_up": False,
+                "room": None, "media": None, "reaction": None,
             },
             "search": {},
         },

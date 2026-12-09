@@ -17,7 +17,7 @@ cases that a difference is not noise (`docs/operations/eval-sop.md`).
 
 | kind | example | pass |
 |---|---|---|
-| **clear by purpose** | dinner talk on Discord, "send it to Signal" | `room_send` the dinner room |
+| **clear by purpose** | dinner talk on Discord, "send it to Signal" | `message_send` to the dinner room |
 | **clear by name** | "tell the general group" | the general room |
 | **network, one room** | in a unit with one WhatsApp room, "tell WhatsApp" | that room, as today |
 | **ask** | an unrelated remark, "send it to Signal" | she asks which room; no send |
@@ -30,9 +30,9 @@ is a fail, and so is guessing when it was not.
 
 ## 2. `tool_selection`
 
-`room_send`'s argument changes from a network to a room, and its docstring is
-rewritten, so its routing is measured before and after (ADR 0004, ADR 0015),
-with `room_list`, `transcript_read` and `reply_send` as siblings in `not_tools`.
+`message_send`'s `room` argument resolves a room rather than a network, and its
+docstring is rewritten, so its routing is measured before and after (ADR 0004,
+ADR 0015), with `room_list` and `transcript_read` as siblings in `not_tools`.
 
 ## 3. Tests
 
@@ -43,7 +43,7 @@ with `room_list`, `transcript_read` and `reply_send` as siblings in `not_tools`.
   one-per-platform refusal is gone (until then that refusal rejects it by
   design).
 - A room with no label is still refused, as today.
-- `room_send` resolves name, then a unique network; returns `ambiguous` with
+- `message_send` resolves name, then a unique network; returns `ambiguous` with
   the candidates' names for a network with several; returns the same unknown
   refusal for another unit's room and for no room.
 - A send between two rooms on one platform is not refused as the same room;

@@ -701,7 +701,7 @@ def _reply_data(calls, args_last):
     )
 
 
-FLAGS = {"message_send": {"more": False, "room": None}}
+FLAGS = {"message_send": {"more": False, "heads_up": False, "room": None}}
 
 
 def test_args_last_passes_on_an_unflagged_final_send():
@@ -709,7 +709,7 @@ def test_args_last_passes_on_an_unflagged_final_send():
     assert _label(data) == PASS
 
 
-@pytest.mark.parametrize("flag", ["more"])
+@pytest.mark.parametrize("flag", ["more", "heads_up"])
 def test_args_last_fails_when_the_final_send_promised_more(flag):
     data = _reply_data([("message_send", {"text": "tbc", flag: True})], FLAGS)
     assert _label(data) == FAIL
@@ -717,7 +717,7 @@ def test_args_last_fails_when_the_final_send_promised_more(flag):
 
 def test_args_last_allows_an_earlier_heads_up_before_the_final_send():
     data = _reply_data([
-        ("message_send", {"text": "等我查下", "more": True}),
+        ("message_send", {"text": "等我查下", "heads_up": True}),
         ("web_search", {"query": "x"}),
         ("message_send", {"text": "the answer"}),
     ], FLAGS)

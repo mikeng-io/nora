@@ -195,6 +195,15 @@ async def test_message_send_without_room_uses_only_the_bound_destination():
     relay.send.assert_not_awaited()
 
 
+async def test_a_heads_up_text_is_delivered_here():
+    tool, _, adapter, _ = rig()
+
+    result = await tool.call(text="let me check", heads_up=True)
+
+    assert result == {"status": "ok"}
+    assert adapter.sent == [(TARGET, "let me check")]
+
+
 @pytest.mark.parametrize("arguments", [
     {},
     {"text": "hello", "media": "abc123"},
@@ -206,6 +215,9 @@ async def test_message_send_without_room_uses_only_the_bound_destination():
     {"room": "elsewhere", "reaction": "👍", "reply_to": 1},
     {"room": "elsewhere", "text": "hello", "reply_to": 1},
     {"room": "", "text": "hello"},
+    {"room": "elsewhere", "text": "hello", "heads_up": True},
+    {"media": "abc123", "heads_up": True},
+    {"reaction": "👍", "reply_to": 1, "heads_up": True},
 ])
 async def test_message_send_refuses_invalid_combinations_without_delivery(arguments):
     relay = AsyncMock()

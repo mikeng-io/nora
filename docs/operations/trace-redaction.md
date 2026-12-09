@@ -133,7 +133,7 @@ different kind of disclosure from the transcript — but it is worth knowing tha
 `docker-compose.yml`. One line, no code, no new service.
 *Cost:* every trace becomes structure-only — span tree, tool NAMES, token
 counts, latency, `tag_id`, `conversation_id`. You keep "she called `clock_read` then
-`reply_send` and it took 9s"; you lose every string. The canonical judge
+`message_send` and it took 9s"; you lose every string. The canonical judge
 (`evals/judge.py`) reads the trace projection, so this is not neutral for
 evals: redacted prompt and output text leaves the projection without the
 evidence those judgements cite, and they must fail closed as `cannot_tell` or

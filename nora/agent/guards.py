@@ -50,15 +50,14 @@ from .outbound import Outbound, OutboundComposer
 
 log = logging.getLogger("nora.guards")
 
-#: `reply_send`'s `more`, validated as Strands validates the tool's own input.
-_MORE: TypeAdapter[bool | None] = TypeAdapter(bool | None)
+#: A send flag, validated as Strands validates the tool's own input.
+_SEND_FLAG: TypeAdapter[bool | None] = TypeAdapter(bool | None)
 
 
 def _flag(tool_input: Mapping[str, Any], key: str) -> bool:
-    """A `reply_send` flag read the way the tool reads it (pydantic's lax
-    bool); unreadable is False."""
+    """A send flag read with pydantic's lax bool; unreadable is False."""
     try:
-        return bool(_MORE.validate_python(tool_input.get(key)))
+        return bool(_SEND_FLAG.validate_python(tool_input.get(key)))
     except ValueError:
         return False
 
@@ -920,7 +919,7 @@ class ReplyGuard(HookProvider):
         # one was merely attempted. See `_before_model`.
         self._spoke = False
         self._turn_is_over = False
-        # A landed local send can leave work outstanding for prose recovery.
+        # A landed local heads-up leaves its answer outstanding for prose recovery.
         self._followup_owed = False
         # Did THIS guard cancel a model call? Public because
         # `nora.engagement.pipeline` and `nora.app.fire` read it to refuse DEC-93's
@@ -1037,6 +1036,7 @@ class ReplyGuard(HookProvider):
             or (tool_input or {}).get("reply_to") is not None
             or (tool_input or {}).get("caption") is not None
             or _flag(tool_input or {}, "more")
+            or _flag(tool_input or {}, "heads_up")
         ):
             return self._veto("R-3", "Send the recovered text here without other arguments.")
 
@@ -1176,7 +1176,7 @@ class ReplyGuard(HookProvider):
 
     @property
     def reply_still_owed(self) -> bool:
-        """A landed local send with more=true leaves this turn open for recovery."""
+        """A landed local heads-up still owes the answer it announced."""
         return self._followup_owed
 
     @staticmethod
@@ -1197,27 +1197,12 @@ class ReplyGuard(HookProvider):
 
     @staticmethod
     def _reply_closes_turn(name: str, tool_input: Any, result: Any) -> bool:
-        """True when a `reply_send` that LANDED said it was the last (DEC-42).
-
-        After her first message the relaxed loop makes one more full model call so
-        she can send a second, and that call almost always ends with nothing while
-        re-sending the whole input. So the turn ends after a `reply_send` unless
-        she passed `more=true` (any work after the reply, not only a second
-        message), which keeps the relaxed path.
-
-        Fail-open on purpose: only the tool's own `sent` or `held_for_review` word
-        ends the turn. A `refused` send (R-6, R-18, an audit or send failure) is
-        not the last word, since she may retry with different text, so it keeps the
-        relaxed path, as does a result this cannot read. Media delivery follows the same rule.
-        """
+        """True when a landed local `message_send` carried no `more` or `heads_up`."""
         if name != "message_send" or not isinstance(tool_input, dict):
             return False
         if tool_input.get("room") is not None:
             return False
-        try:
-            if _MORE.validate_python(tool_input.get("more")):
-                return False
-        except ValueError:
+        if _flag(tool_input, "more") or _flag(tool_input, "heads_up"):
             return False
         return ReplyGuard._landed(result)
 
@@ -1409,9 +1394,11 @@ class ReplyGuard(HookProvider):
                 result = getattr(event, "result", None)
                 if self._landed(result):
                     self._spoke = True
-                    self._followup_owed = _flag(tool_input, "more")
+                    if key == name:
+                        self._followup_owed = _flag(tool_input, "heads_up")
                     self._turn_is_over |= self._reply_closes_turn(name, tool_input, result)
-                if key == name and not _flag(tool_input, "more"):
+                if (key == name and not _flag(tool_input, "more")
+                        and not _flag(tool_input, "heads_up")):
                     self._turn_is_over |= self.counts[name] >= self._budgets[name]
             else:
                 self._spoke = True

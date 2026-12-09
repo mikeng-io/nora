@@ -313,7 +313,7 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     # handle the model can READ — not an id it has to produce.
     assert set(
         wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more"}
+    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more", "heads_up"}
 
 
 _DOCTRINE = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
@@ -392,8 +392,8 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
         # exactly one key.
         ("message_send", {"conversation_id": "gEVIL", "conversation_type": "group",
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
-                                       "room": None, "media": None, "reaction": None,
-                                       "caption": None}),
+                                       "heads_up": False, "room": None, "media": None,
+                                       "reaction": None, "caption": None}),
         ("transcript_read", {"conversation_id": "gEVIL", "limit": 5},
          {"limit": 5, "before": None, "thread": None, "kind": "all", "room": None}),
     ):

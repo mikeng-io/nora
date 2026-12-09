@@ -239,7 +239,7 @@ def _delivery_spec(spec: dict[str, Any]) -> None:
         required = _names(spec.get("all", []), "tools.all")
         last = _mapping(spec.get("args_last", {}), "tools.args_last")
         send = _mapping(last.get("message_send", {}), "tools.args_last.message_send")
-        flags = {"more": False, "room": None, "media": None, "reaction": None}
+        flags = {"more": False, "heads_up": False, "room": None, "media": None, "reaction": None}
         if any(key in send and send[key] is not value for key, value in flags.items()):
             raise ValueError("delivered_via_message_send conflicts with tools.args_last")
         spec["all"] = list(dict.fromkeys((*required, "message_send")))
