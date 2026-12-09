@@ -138,7 +138,7 @@ async def test_a_kept_template_outlives_its_run_and_only_its_key_reuses_it(
 async def test_registered_template_adopts_history_before_the_trial_seed(
     clean_pg_url, pg_template, tmp_path,
 ):
-    await _cut_before_registration(clean_pg_url, tmp_path)
+    await _cut_before_registration(clean_pg_url, tmp_path, embed_pointers=True)
     async with AsyncExitStack() as stack:
         templates = RegisteredTemplates(stack, keep=True, revocation_authority_url=clean_pg_url)
         stack.push_async_callback(drop_kept, clean_pg_url)

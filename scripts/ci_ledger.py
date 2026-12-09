@@ -150,6 +150,12 @@ class Results:
 
 
 def _case_node(case: ET.Element) -> str:
+    recorded = case.find("properties/property[@name='nora_node']")
+    if recorded is not None:
+        node = recorded.get("value", "")
+        if not _node_ok(node):
+            raise ValueError("JUnit nora_node is not a repo-relative pytest node ID")
+        return node
     file = case.get("file", "")
     classname = case.get("classname", "")
     module = file.removesuffix(".py").replace("/", ".")
@@ -232,8 +238,8 @@ def inventoried_cases(files: dict[str, bytes]) -> tuple[list[JUnitCase], list[st
     phases = sorted(name for name in files if re.fullmatch(r"phase-[0-9]+\.xml", name))
     cases = [case for name in phases for case in junit_cases(files[name])]
     reported = {case.node.partition("::")[0] for case in cases}
-    if not reported | set(deselected) <= set(planned):
-        raise ValueError("shard report lists files outside its plan")
+    if outside := sorted((reported | set(deselected)) - set(planned)):
+        raise ValueError(f"shard report lists files outside its plan: {', '.join(outside)}")
     if omitted := sorted(set(planned) - reported - set(deselected)):
         raise ValueError(f"shard report omits planned files: {', '.join(omitted)}")
     return cases, deselected

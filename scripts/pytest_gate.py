@@ -34,11 +34,6 @@ _TOKEN = re.compile(r"[0-9a-f]{32}-(all|[0-9]+)")
 _LEASE = pytest.StashKey[Any]()
 _ORDER = pytest.StashKey[int]()
 _REPLAY = pytest.StashKey[Path]()
-NAMED_TEST_FILES = frozenset({
-    "tests/infra/test_graph_query_acceptance.py",
-    "tests/infra/test_graph_query_cutover.py",
-    "tests/infra/test_graph_query_wall_time.py",
-})
 TIMING_TESTS = (
     "tests/integration/test_latency.py",
     "tests/unit/test_engagement_pipeline.py",

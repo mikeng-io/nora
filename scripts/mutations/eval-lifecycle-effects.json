@@ -51,8 +51,8 @@
   {
     "name": "HTML renders the same canonical effects",
     "file": "scripts/cognition_loop/html.py",
-    "old": "_block(\"effects\", trajectory.get(\"effects\") or {",
-    "new": "_block(\"effects\", None or {",
+    "old": "block(\"effects\", trajectory.get(\"effects\") or {",
+    "new": "block(\"effects\", None or {",
     "target": "tests/integration/subject/test_canonical_effects.py::test_versions_survive_creation_retirement_withdrawal_and_deletion"
   },
   {

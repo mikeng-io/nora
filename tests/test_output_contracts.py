@@ -319,27 +319,10 @@ def test_spec_carries_the_contract_rather_than_the_default(tool: str) -> None:
 
 
 def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
-    """ADR 0009 §5: the constant is the single source, scanned not hand-listed.
+    """Match tool status literals and the membership outcome map to the vocabulary.
 
-    Every `{"status": "<literal>"}` in `nora.agent.**` plus the area tool
-    sources — the tools, the relay,
-    the whereis ladder, the arithmetic refusals — is a status the model can
-    actually be handed, so each one has to be a value the validator will accept.
-    A literal outside the vocabulary is a tool that fails closed on its own
-    honest answer, and it would reach production as a silent `unavailable`
-    rather than as a red test.
-
-    Scanned across the package rather than pinned to `tools.py` because the
-    statuses are NOT all written there; a hand-copied list of the modules that
-    happen to contain one is the second definition this test exists to avoid.
-
-    `no_route` is the one vocabulary member with no literal in this package: it
-    is minted in `nora.infra.routes` and reaches the model verbatim through
-    `route`'s pass-through of the provider's own dict. It is subtracted by NAME
-    below rather than by loosening the assertion to an inequality, so the day it
-    grows a call site here — or the day a second value goes the same way — this
-    test says which one and why.
-    """
+    The routing provider returns `no_route` directly to the route tool."""
+    from nora.people.adapters.tools.membership import _OUTCOME_STATUS
     from tests.tool_view import _tool_source_paths
 
     found: dict[str, list[str]] = {}
@@ -375,7 +358,8 @@ def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
     # Positive control FIRST: an empty `outside` below is also true of a scan
     # that parsed nothing. Asserted as an EQUALITY so it works both ways — no
     # literal here is outside the vocabulary, and no vocabulary member is dead.
-    assert set(found) | {"no_route"} == set(OUTPUT_STATUSES), sorted(found)
+    statuses = set(found) | {"no_route"} | set(_OUTCOME_STATUS.values())
+    assert statuses == set(OUTPUT_STATUSES), statuses.symmetric_difference(OUTPUT_STATUSES)
     assert sum(len(v) for v in found.values()) > 100
 
     outside = {s: sites for s, sites in found.items() if s not in OUTPUT_STATUSES}

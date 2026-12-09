@@ -18,10 +18,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scripts import ci_ledger, testmon_record
-from scripts.pytest_gate import NAMED_TEST_FILES
 
 if TYPE_CHECKING:
     import pytest
+
+NAMED_TEST_FILES = frozenset({
+    "tests/infra/test_graph_query_acceptance.py",
+    "tests/infra/test_graph_query_cutover.py",
+    "tests/infra/test_graph_query_wall_time.py",
+})
 
 SHARDS = 12
 DURATIONS = "test-durations.json"
@@ -129,7 +134,7 @@ def run_shard(index: int) -> int:
     durations: Counter[str] = Counter()
     for report in reports:
         for case in ET.parse(report).iter("testcase"):  # noqa: S314 -- pytest-owned report
-            name = case.get("file")
+            name = ci_ledger._case_node(case).partition("::")[0]
             if name not in files:
                 raise ValueError(f"Shard {index} produced a report for an unassigned file: {name}")
             durations[name] += float(case.attrib["time"])

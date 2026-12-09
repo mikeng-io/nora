@@ -660,7 +660,7 @@ async def test_memory_search_finds_a_restored_row(clean_pg_url, pg_template, tmp
         ("GET", "/props"), ("POST", "/embedding"), ("POST", "/embedding"),
     ]
     summary, = [event["summary"] for event in events if event["kind"] == "index.restored"]
-    assert summary.startswith("graph search index: 4 with a vector, 0 owed")
+    assert summary.startswith("graph search index: 5 with a vector, 0 owed")
     judge, = [request for request in model.requests if request["model"] == JUDGE]
     assert "graph search index:" not in json.dumps(judge["messages"])
 

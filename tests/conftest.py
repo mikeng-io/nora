@@ -34,7 +34,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
-from scripts.pytest_gate import NAMED_TEST_FILES
+from scripts.ci_shards import NAMED_TEST_FILES
 from tests.infra.pg_baseline import PgBaseline
 from tests.isolation_hooks import (
     OBTAIN,
@@ -240,7 +240,7 @@ class _PgAdmin:
 def _pg_container() -> Iterator[PostgresContainer]:
     container = (
         PostgresContainer(PG_IMAGE, driver="psycopg")
-        .with_tmpfs_mount("/var/lib/postgresql", "size=1g")
+        .with_tmpfs_mount("/var/lib/postgresql", "size=2g")
         .with_command([
             "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
             "-c", "full_page_writes=off", "-c", "max_wal_size=128MB",

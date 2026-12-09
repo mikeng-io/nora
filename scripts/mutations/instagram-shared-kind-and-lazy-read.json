@@ -29,8 +29,8 @@
  },
  {
   "name": "the host is not validated",
-  "file": "nora/domain/instagram_links.py",
-  "old": "            and parts.hostname in INSTAGRAM_HOSTS",
+  "file": "nora/domain/url_origin.py",
+  "old": "            and parts.hostname in allowed_hosts",
   "new": "            and True",
   "target": "tests/unit/test_instagram_parser.py::test_a_url_that_fails_validation_leaves_no_link_at_all"
  },
@@ -113,8 +113,8 @@
  },
  {
   "name": "the host is matched by suffix rather than exactly",
-  "file": "nora/domain/instagram_links.py",
-  "old": "            and parts.hostname in INSTAGRAM_HOSTS",
+  "file": "nora/domain/url_origin.py",
+  "old": "            and parts.hostname in allowed_hosts",
   "new": "            and (parts.hostname or \"\").rstrip(\".\").endswith(\"instagram.com\")",
   "target": "tests/unit/test_instagram_parser.py::test_a_url_that_fails_validation_leaves_no_link_at_all"
  }

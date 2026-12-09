@@ -20,7 +20,7 @@ def _shard(
     shard: Path, *cases: tuple[str, str], locations: dict[str, str] | None = None,
 ) -> Path:
     shard.mkdir()
-    suite = ET.Element("testsuite")
+    suite = ET.Element("testsuite", tests=str(len(cases)), errors="0", failures="0")
     locations = locations or {}
     for node, seconds in cases:
         file = locations.get(node, node.split("::", 1)[0])
@@ -107,6 +107,20 @@ def test_a_call_and_teardown_failure_keep_one_node_id(tmp_path, pytestconfig):
     assert [case.outcome for case in failures] == ["failed", "failed"]
     assert [case.properties.get("nora_node") for case in failures] == [node, node]
 
+
+def test_shard_inventory_uses_the_collection_path_for_imported_tests(tmp_path):
+    node = "tests/infra/test_stimuli.py::test_due"
+    shard = _shard(
+        tmp_path / "shard", (node, "0.01"), locations={node: "tests/infra/test_clock.py"},
+    )
+    files = {
+        "phase-0.xml": (shard / "phase-0.xml").read_bytes(),
+        ci_ledger.INVENTORY: b'{"planned": ["tests/infra/test_stimuli.py"], "deselected": []}',
+    }
+    cases, _ = ci_ledger.inventoried_cases(files)
+    assert [case.node for case in cases] == [node]
+
+
 def test_automatic_shard_inventory_keeps_artifact_cases_in_the_named_lane(tmp_path):
     named = "tests/infra/test_graph_query_acceptance.py"
     ordinary = "tests/infra/test_regular.py"
@@ -116,3 +130,11 @@ def test_automatic_shard_inventory_keeps_artifact_cases_in_the_named_lane(tmp_pa
         file.write_text("def test_collects(): pass\n")
     assert ci_shards.test_files(tmp_path) == [ordinary]
     assert ci_affected.expand([named, "tests/infra"], tmp_path) == [ordinary]
+
+
+def test_shard_ledger_imports_before_python_dependencies_are_installed():
+    result = subprocess.run(
+        [sys.executable, "-S", "-c", "from scripts.ci_shards import NAMED_TEST_FILES"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr

@@ -51,8 +51,8 @@
   {
     "name": "successful execution cannot compensate for collection below 90 percent",
     "file": "scripts/ci_fast_tests.py",
-    "old": "(len(record.fast) - len(missing)) * 10 < len(record.fast) * 9",
-    "new": "(len(record.fast) - len(missing)) * 10 < len(record.fast) * 8",
+    "old": "(len(expected) - len(missing)) * 10 < len(expected) * 9",
+    "new": "(len(expected) - len(missing)) * 10 < len(expected) * 8",
     "target": "tests/unit/test_ci_fast_tests.py::test_coverage_below_ninety_percent_fails_even_when_selected_tests_pass"
   },
   {
@@ -65,8 +65,8 @@
   {
     "name": "the runner reads the fast-class record",
     "file": "scripts/ci_fast_tests.py",
-    "old": "return run_id, FastClass.read(data)",
-    "new": "return run_id, FastClass(set(), set())",
+    "old": "return run_id, run[\"head_sha\"], FastClass.read(data)",
+    "new": "return run_id, run[\"head_sha\"], FastClass(set(), set())",
     "target": "tests/architecture/test_ci_backend_acceptance.py::test_fast_backend_reads_the_record_without_hand_listing_test_files"
   },
   {
