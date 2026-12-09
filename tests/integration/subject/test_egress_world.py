@@ -6,6 +6,7 @@ import ipaddress
 import json
 import socket
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 
 import aiohttp
@@ -28,6 +29,7 @@ from nora.infra.weather.hko import HkoWeatherProvider
 from nora.subject.case_world import CaseWorld
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import read_events
+from nora.subject.obtain import default_policy
 from nora.subject.url_world import UrlWorld
 from tests.integration.subject.eval_runner_support import (
     WORLD,
@@ -183,12 +185,16 @@ async def test_declared_giphy_media_url_is_served():
     assert attachment.content == image
 
 
-@pytest.fixture
-def send_family_worlds():
+def _send_family_cases():
     corpus = Path(__file__).resolve().parents[3] / "evals/corpora/send_family_a_v1.yaml"
-    return {case.id: case.world.http for case in load_corpus(
+    return {case.id: case for case in load_corpus(
         corpus, trigger="nora", identity_path=None, resolve_identity=False,
     ).cases}
+
+
+@pytest.fixture
+def send_family_worlds():
+    return {case_id: case.world.http for case_id, case in _send_family_cases().items()}
 
 
 async def test_send_gif_world_serves_search_and_both_downloads(send_family_worlds):
@@ -207,6 +213,56 @@ async def test_send_gif_world_serves_search_and_both_downloads(send_family_world
             assert image.format == "GIF"
             colors.append(image.convert("RGB").getpixel((0, 0)))
     assert colors == [(175, 110, 183), (67, 161, 118)]
+
+
+class _GifSendModel(GeneratedModel):
+    """The model route `send_gif` names: search once, then send the second candidate."""
+
+    async def __call__(self, request):
+        body = await request.json()
+        self.requests.append(body)
+        if body["model"] == self.judge_model:
+            return self._judge(body)
+        tools = {tool["function"]["name"] for tool in body.get("tools", ())}
+        calls = [call["function"]["name"] for message in body["messages"]
+                 for call in message.get("tool_calls") or ()]
+        if "gif_search" in tools and not calls:
+            return await self._tool_call(
+                request, body, "gif_search", {"query": "funny reaction"})
+        if "media_send" in tools and calls[-1:] == ["gif_search"]:
+            return await self._tool_call(
+                request, body, "media_send", {"handle": "eval-spit-take"})
+        return await self._text(request, body)
+
+
+async def test_send_gif_media_send_settles_confirmed_offline(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("GIPHY_API_KEY", "generated-token")
+    send_gif = _send_family_cases()["send_gif"]
+    with evidence_run(tmp_path) as evidence:
+        policy = default_policy(
+            (send_gif.anchor.platform, send_gif.anchor.conversation_id), unit="generated-unit",
+        ).replace('persons = "*"', 'persons = ["miles_novak"]') + "home_room = true\n"
+        run = runner(
+            clean_pg_url, pg_template, _GifSendModel(), tmp_path,
+            template_cut=datetime.fromtimestamp(send_gif.anchor.before_ms / 1000, UTC),
+        )
+        run.spec = replace(run.spec, policy=policy)
+        trial = await run.run(send_gif)
+        events = read_events(evidence.path)
+
+    assert trial.verdict == PASS, trial.error or trial.checks
+    (projection,) = trial.projections
+    actions = [projection.resolve(item.citation)["row"] for item in projection.happened
+               if item.citation.startswith("db:")
+               and projection.resolve(item.citation)["source"] == "bridge_action"]
+    assert [row["state"] for row in actions if row["op"] == "send"] == ["confirmed"]
+    request = next(row["request"] for row in actions if row["op"] == "send")
+    (attachment,) = request["attachments"]
+    assert attachment["key"].startswith("out-")
+    assert attachment["media_type"] == "image/gif"
+    assert not [event for event in events if event["kind"] == "external_service_mismatch"]
 
 
 async def test_send_plan_world_serves_current_weather_and_tomorrows_forecast(send_family_worlds):

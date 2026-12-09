@@ -1,0 +1,30 @@
+[
+  {
+    "name": "the Signal eval bridge serves attachment custody",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "        if not direct:\n            app.router.add_put(\"/v1/attachments/{key}\", partial(self._put_attachment, platform))\n            app.router.add_get(\"/v1/attachments/{key}\", partial(self._get_attachment, platform))\n",
+    "new": "",
+    "target": "tests/integration/subject/test_egress_world.py::test_send_gif_media_send_settles_confirmed_offline"
+  },
+  {
+    "name": "outbound attachment bytes reach custody",
+    "file": "nora/subject/bridge_stubs.py",
+    "old": "        custody[key] = body\n",
+    "new": "        pass\n",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_signal_attachment_custody_round_trips_the_production_upload"
+  },
+  {
+    "name": "missing bridge routes record an unrecorded response",
+    "file": "nora/subject/environment.py",
+    "old": "            if request.match_info.http_exception is not None:\n",
+    "new": "            if False:\n",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call"
+  },
+  {
+    "name": "unrecorded response evidence names its path",
+    "file": "nora/subject/environment.py",
+    "old": "            \"method\": request.method, \"path\": request.url.path,\n",
+    "new": "            \"method\": request.method,\n",
+    "target": "tests/integration/subject/test_bridge_stubs.py::test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call"
+  }
+]

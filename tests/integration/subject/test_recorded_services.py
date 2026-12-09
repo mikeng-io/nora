@@ -150,8 +150,10 @@ async def test_unmatched_does_not_consume(tmp_path, method, path, body):
     actual = tuple(first[k] for k in ("host", "component", "position", "method"))
     assert actual == ("127.0.0.1", "one", "0", method)
     assert first["expected_method"] == "POST"
+    assert first["path"] == path.split("?")[0]
     assert (exhausted["position"], exhausted["expected_method"]) == ("1", "exhausted")
-    assert all("path" not in event and "expected_path" not in event for event in events)
+    assert exhausted["path"] == "/v1"
+    assert all("expected_path" not in event for event in events)
     assert all(e["cause"] == "external_response_not_recorded" for e in events)
 
 
