@@ -2063,6 +2063,9 @@
  "tests/integration/test_composition_bridge.py": {
   "internal_docstrings": 1
  },
+ "tests/integration/test_composition_runtime.py": {
+  "comment_blocks": 1
+ },
  "tests/integration/test_discord_bridge_control.py": {
   "comment_blocks": 3,
   "file_lines": 1147,
@@ -2209,8 +2212,7 @@
   "internal_docstrings": 3
  },
  "tests/test_composition.py": {
-  "comment_blocks": 5,
-  "file_lines": 1351,
+  "comment_blocks": 4,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {

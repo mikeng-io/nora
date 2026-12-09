@@ -61,8 +61,8 @@ ENGINE_SQL_OWNERS = (
     | {
         ("nora.memory.adapters.query_engine_matches", name)
         for name in (
-            "_indexed", "_messages", "_kind_statement", "exact_matches",
-            "ranked_matches", "claim_seeds", "exchange_rows",
+            "_indexed", "_messages", "_exchange_citations", "_kind_statement",
+            "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
     | {

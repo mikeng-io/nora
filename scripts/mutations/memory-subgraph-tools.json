@@ -86,8 +86,8 @@
  {
   "name": "graph_read uses the bound reading room outside an active pass",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "        bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))\n        view = await room.scope()\n        reading = scope.room if scope is not None else ReadingRoom(\n            room.platform, conversation_id,",
-  "new": "        bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))\n        view = await room.scope()\n        reading = scope.room if scope is not None else ReadingRoom(\n            room.platform, \"outside-bound-room\",",
+  "old": "        bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))\n        view = await room.scope()\n        reading = scope.room if scope is not None else ReadingRoom(\n            room.platform, conversation_id,\n            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,\n                     view.available, view.degraded),\n        )\n        concerns = scope.concerns if scope is not None else frozenset()\n        subject_note = \"\"",
+  "new": "        bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))\n        view = await room.scope()\n        reading = scope.room if scope is not None else ReadingRoom(\n            room.platform, \"outside-bound-room\",\n            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,\n                     view.available, view.degraded),\n        )\n        concerns = scope.concerns if scope is not None else frozenset()\n        subject_note = \"\"",
   "target": "tests/infra/test_graph_read_tools.py::test_read_outside_a_pass_uses_the_bound_room_without_creating_a_shown_set"
  },
  {

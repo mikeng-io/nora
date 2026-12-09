@@ -472,6 +472,57 @@ async def test_an_exact_message_term_is_found_through_its_exchange_with_complete
     assert term in result["rows"] and "item:evidence" not in str(result["keys"])
 
 
+async def test_exact_terms_reach_message_text_past_the_exchange_clip(scenario):
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    term = "generated-term-past-the-exchange-clip"
+    body = "x" * 5000 + term
+    await scenario.item("item:long-evidence", body=body)
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+    async with scenario.engine.connect() as conn:
+        indexed = await conn.scalar(sa.select(GRAPH_SEARCH.c.text).where(
+            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.table_name == "graph_exchange",
+        ))
+    assert indexed is not None and term not in indexed
+    result = await specs(scenario)["graph_search"](exact_terms=[term])
+    assert result["status"] == "ok" and result["coverage"] == "complete", result
+    assert result["match_count"] == 1 and len(result["keys"]) == 1
+    assert result["keys"][0][0] == "aggregate"
+    assert "item:long-evidence" not in str(result["keys"])
+
+
+async def test_exact_message_scan_returns_the_exchange_not_another_citing_row(scenario):
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    term = "generated-only-exchange-match"
+    await scenario.item("item:cited-evidence", body=term)
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+    await scenario.claim("claim:cites-the-same-message", content={"text": "unrelated claim"})
+    await write_edge(scenario, "claim:cites-the-same-message", "item:cited-evidence", "cites")
+    result = await specs(scenario)["graph_search"](exact_terms=[term])
+    assert result["status"] == "ok" and result["coverage"] == "complete", result
+    assert result["match_count"] == 1 and len(result["keys"]) == 1
+    assert result["keys"][0][0] == "aggregate"
+
+
+async def test_transcript_history_exact_scan_failure_is_unavailable_never_nothing_found(
+    scenario, monkeypatch,
+):
+    from nora.memory.adapters.tools import search as search_adapter
+    from nora.memory.domain.retrieval import RetrievalUnavailableError
+
+    async def fail_exact(*args, **kwargs):
+        raise RetrievalUnavailableError("generated_exact_scan_unavailable")
+
+    monkeypatch.setattr(search_adapter, "exact_matches", fail_exact)
+    result = await specs(scenario)["transcript_search"](words="generated unchecked words")
+    assert result["status"] == "unavailable", result
+    assert "couldn't check" in result["note"]
+
+
 async def test_transcript_search_reads_whole_history_and_honours_hide_and_forget(scenario):
     visible = "generated-transcript-visible-outside-the-window"
     hidden = "generated-transcript-hidden"
