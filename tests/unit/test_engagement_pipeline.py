@@ -2247,7 +2247,7 @@ async def test_no_debrief_wiring_means_the_stage_is_never_reached(monkeypatch):
 
 
 @pytest.mark.parametrize("turns, outcome", [
-    (_reply_turns(), "reply_send"),
+    (_reply_turns(), TOOL_DELIVERY_OUTCOME),
     ([ScriptedTurn(final_text="")], "silent"),
 ])
 async def test_the_debrief_runs_on_a_delivered_turn_and_on_a_silence(
