@@ -1159,7 +1159,7 @@
  },
  "nora/infra/sql/snapshot_at.py": {
   "comment_blocks": 1,
-  "internal_docstrings": 4
+  "internal_docstrings": 6
  },
  "nora/infra/sql/social_stream.py": {
   "file_lines": 892,

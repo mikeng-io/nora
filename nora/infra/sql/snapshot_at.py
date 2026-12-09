@@ -1,4 +1,65 @@
-"""Nora as of T: every store's as-of-T view, copied into a sandbox database."""
+"""Nora as of T: every store's as-of-T view, copied into a sandbox database.
+
+`nora snapshot --at T`.
+Where `nora.infra.sql.snapshot` reconstructs ONE room's four tiers and has
+the eval layer rewrite them through the stores, this copies what EVERY
+restorable store held at T, row for row with its own ids, into a migrated
+database that holds nothing yet — the per-case sandbox
+`nora.subject.sandbox.sandbox_database` clones from the blank template. A
+subject composed against it with its clock at T reads what Nora read then.
+
+WHAT IS COPIED, per `nora.infra.sql.history`:
+
+- every `HISTORY_TABLES` table: the version of each row open at T in
+  `row_history` (a row hidden by then is not in it);
+- every `APPEND_ONLY` table: the rows recorded at or before T;
+- `row_history` itself up to T, with any supersession after T cleared, so the
+  sandbox's own history as of any T' <= T answers as the source's does.
+
+WHAT IS NOT, and the snapshot says so rather than leaving it empty
+silently (`EXCEPTED`, printed by the CLI):
+
+- **the Rollup before migration 0071**: from 0071 it is versioned
+  builds with history, restored like every history table — the build
+  `rollup_build` says was current at T, with its rows as they were at T —
+  but its history starts at that migration, so a T before it holds none.
+  (A Rollup AT an arbitrary watermark T can also be rebuilt from the Record
+  restored here: it is a pure function of it.)
+- **events and RSVPs before migration 0074**: updated in place
+  until `event_revision` and RSVP transition rows started there, so a T
+  before it holds none; restored like every other history/append-only table
+  from 0074 on.
+- **an event's `unit_id` before an operator's cross-room backfill**
+  (see `0074_event_revision`'s module docstring): every event
+  migrated by 0074 holds `unit_id = ''` until that backfill runs, so a
+  restore at a T before it ran cannot resolve those rows to a unit either.
+
+WHAT WAS IN FORCE: `in_force` reads the doctrine, the Dreamer's doctrine and
+objectives, the three config files and the deploy recorded at or before T
+(`nora.app.revisions` writes them at load), and `materialise` writes them out
+as files a subject can be composed from. A corpus with no load recorded by T
+is reported unavailable, never guessed from today's files.
+
+SEEDING WRITES NO HISTORY OF ITS OWN. The trigger is switched off for the
+seeding transaction (`SET LOCAL nora.row_history = 'off'`,
+`history.CAPTURE_SETTING`): recording the copy as new writes would date
+every restored row at the moment of the copy.
+
+The source is only read (`plan`, `in_force` and the read half of `seed` take
+a read-only transaction at REPEATABLE READ, so every table is read at one
+instant of the source).
+
+VERSIONS ARE DATED WHEN THE TRIGGER RAN, NOT WHEN THEIR TRANSACTION
+COMMITTED. `recorded_at` is `clock_timestamp()` at the write, so a restore at
+T includes a version whose transaction was still open at T and committed
+after it (or later rolled back never reached the table at all). The window
+is a transaction's length, milliseconds on every write path here; a T that
+falls inside one is the only case where the restore differs from what a
+reader at T could see.
+
+THE SOURCE AND THE TARGET MUST BE AT THE SAME MIGRATION. `seed` refuses a
+mismatch rather than copying rows into columns the source never had.
+"""
 
 from __future__ import annotations
 
@@ -272,9 +333,14 @@ async def in_force(conn: AsyncConnection, at: datetime) -> InForce:
 async def materialise(
     source: AsyncEngine, at: datetime, out_dir: Path,
 ) -> tuple[InForce, tuple[Path, ...]]:
-    """Write what was in force at `at` under `out_dir`: `doctrine/`,     `dreamer/` and the
-    three config files, from their recorded content, plus     `in_force.json` naming each
-    load."""
+    """Write what was in force at `at` under `out_dir`: `doctrine/`,
+    `dreamer/` and the three config files, from their recorded content, plus
+    `in_force.json` naming each load. A subject is composed from them with
+    `overrides={"doctrine.dir": out_dir/"doctrine", "dreamer.dir":
+    out_dir/"dreamer"}` and the recorded `policy.toml`/`identity.toml` as
+    `SubjectSpec.policy`/`identity`. Nothing is written for a corpus with no
+    recorded load; `in_force.json` lists it under `missing`.
+    """
     written: list[Path] = []
     _export_root(out_dir)
     async with source.connect() as conn, conn.begin():
@@ -419,7 +485,15 @@ def _same_database(a: str, b: str) -> bool:
 
 
 async def _target_columns(conn: AsyncConnection, table: str) -> list[tuple[str, str | None, bool]]:
-    """(name, default expression, not-null) of each column, in table order."""
+    """(name, default expression, not-null) of each column, in table order.
+
+    GENERATED columns (`is_generated = 'ALWAYS'`) are not insertable:
+    Postgres refuses an explicit value for them, and their value is
+    derived from the columns the expression reads anyway. A column the
+    contract wants WRITABLE (`due_tick`, the eligibility authority a
+    restore must carry) is a real stored column: the insert names it, and
+    `BACKFILLED` coalesces the derivation for an image that predates it.
+    """
     rows = (await conn.execute(sa.text(
         "SELECT column_name, column_default, is_nullable = 'NO' "
         "FROM information_schema.columns "
@@ -462,7 +536,18 @@ def _insert_sql(
     table: str, columns: list[tuple[str, str | None, bool]], *,
     images: str = "jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image)",
 ) -> str:
-    """`INSERT ..."""
+    """`INSERT ... SELECT` from a JSON array of row images.
+
+    A column with a default reads its default where the image has no key for
+    it: an image recorded before a later migration added the column holds no
+    key, and the migration's own default is what such a row got. That holds
+    for a column a later migration made nullable too; a NULL the image does
+    record stays NULL. A NOT NULL column also reads its default for a NULL.
+    A column whose migration dropped its backfill default reads the backfill
+    instead (`BACKFILLED`), for the same reason.
+    A foreign key to ANOTHER table keeps only the rows whose parent is
+    already there (parents are copied first); `seed` counts what it drops.
+    """
     names = ", ".join(f'"{c}"' for c, _, _ in columns)
     exprs = []
     for name, default, not_null in columns:
@@ -622,9 +707,12 @@ async def _register_old_rollup_images(
 
 
 async def _rebuild_derived(dst: AsyncConnection) -> None:
-    """Rebuild `stimulus_pending` on the restored rows: it is DERIVED state — the «not
-    permanently consumed» set `view` walks — not restorable state, so nothing copies it;
-    it is recomputed once…"""
+    """Rebuild `stimulus_pending` on the restored rows: it is DERIVED state —
+    the «not permanently consumed» set `view` walks — not restorable state,
+    so nothing copies it; it is recomputed once, exactly as `view` would
+    lazily seed it: a mode sentinel plus every live stimulus not CONSUMED in
+    that `(unit, mode)` — claimed by a `closed` wake, or by an untracked one
+    (already the watermark, never releasable), in either case not failed."""
     await dst.execute(sa.text(
         "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
         " SELECT s.unit, m.mode, s.id FROM stimulus s"
