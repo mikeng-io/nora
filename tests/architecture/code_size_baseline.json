@@ -436,7 +436,7 @@
  },
  "nora/domain/blocks.py": {
   "comment_blocks": 16,
-  "file_lines": 945,
+  "file_lines": 950,
   "internal_docstrings": 2
  },
  "nora/domain/bounds.py": {
@@ -1666,6 +1666,11 @@
  "scripts/secret_delivery.py": {
   "comment_blocks": 1
  },
+ "scripts/snapshot_block_equivalence.py": {
+  "functions": {
+   "_main": 122
+  }
+ },
  "scripts/verify-deploy.py": {
   "comment_blocks": 1
  },
@@ -2803,7 +2808,7 @@
  },
  "tests/unit/test_tool_registry.py": {
   "comment_blocks": 16,
-  "file_lines": 1024,
+  "file_lines": 1022,
   "functions": {
    "test_budgets_match_todays_table": 166
   },

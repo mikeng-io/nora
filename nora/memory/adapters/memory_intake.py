@@ -89,7 +89,8 @@ class SqlMemoryIntake:
                 **planes, author=author, targets=list(targets), delete_now=delete_now,
                 blocked=[asdict(target) for target in blocked],
             ))
-            await SqlExchanges().refresh_removed(
+            exchanges = SqlExchanges()
+            await exchanges.refresh_removed(
                 conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
             )
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))

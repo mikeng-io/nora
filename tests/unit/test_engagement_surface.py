@@ -64,7 +64,7 @@ CALLED = AMBIENT | {
 
 def _registry():
     return ToolRegistry(
-        engagement_graph_retrieval=object(), intention_admission=object(), rollup=object(),
+        engagement_graph_retrieval=object(), intention_admission=object(),
         subagent=object(), video=object(),
     )
 

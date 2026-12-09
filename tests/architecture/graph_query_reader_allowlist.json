@@ -6794,7 +6794,7 @@
       "to": "excused",
       "reason": "The compatible old-source predicate checks revocation, hidden state and graph identity by existence only.",
       "proof_kind": "structural-statement",
-      "owner": "87123d96dff4ce267134"
+      "owner": "18825fb7233850cb24ef"
     }
   },
   {

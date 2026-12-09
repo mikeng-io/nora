@@ -263,4 +263,8 @@ def _presentation_order(
         rows = related(result, shown | hidden)
         late.append(builder.related_block(result, rows))
         shown.update(row.graph_id for row in rows)
+        shown.update(
+            cite.graph_id for row in rows if row.source == "graph_exchange"
+            for cite in row.evidence if not cite.deleted_source
+        )
     return (*early, *floor, *late), frozenset(shown if result.status != "unavailable" else ())

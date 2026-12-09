@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.blocks import speaker_label
+from nora.domain.blocks import plain_speaker_label
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
@@ -33,7 +33,7 @@ def _exchange_text(rows: list[sa.RowMapping]) -> str:
     line_bytes = MAX_EXCHANGE_TEXT_BYTES // len(rows) - 1
     lines = []
     for row in rows:
-        name = speaker_label(row["sender_name"] or "Unknown", markup=False)
+        name = plain_speaker_label(row["sender_name"] or "Unknown")
         prefix = f"{clip_exchange_text(name, 80)}: "
         body = row["line"] or ""
         available = line_bytes - len(prefix.encode("utf-8"))
@@ -91,6 +91,7 @@ class SqlExchanges:
 
     async def rebuild_exchanges(
         self, conn: AsyncConnection, *, before_room: Callable[[], Awaitable[None]] | None = None,
+        historical: bool = False,
     ) -> int:
         m = MESSAGES.c
         e = GRAPH_EXCHANGE.c
@@ -104,12 +105,12 @@ class SqlExchanges:
                 await before_room()
             room = (unit, platform, conversation)
             await self.lock(conn, room)
-            total += await self._refresh_room(conn, room)
+            total += await self._refresh_room(conn, room, historical=historical)
         return total
 
     async def _refresh_room(
         self, conn: AsyncConnection, room: Room, *,
-        changed: Position | None = None, through: Position | None = None,
+        changed: Position | None = None, through: Position | None = None, historical: bool = False,
     ) -> int:
         e = GRAPH_EXCHANGE.c
         key = (e.unit == room[0], e.platform == room[1], e.conversation_id == room[2])
@@ -125,7 +126,7 @@ class SqlExchanges:
         if through is None:
             rows = await self._messages(conn, room, beginning)
             fresh = {
-                await self._write(conn, room, members)
+                await self._write(conn, room, members, historical=historical)
                 for members in exchanges((row["ts"], row) for row in rows)
             }
             cutoff = None
@@ -199,7 +200,9 @@ class SqlExchanges:
         return list((await conn.execute(statement)).mappings())
 
     @staticmethod
-    async def _write(conn: AsyncConnection, room: Room, rows: list[sa.RowMapping]) -> str:
+    async def _write(
+        conn: AsyncConnection, room: Room, rows: list[sa.RowMapping], *, historical: bool = False,
+    ) -> str:
         unit, platform, conversation = room
         first, last = rows[0], rows[-1]
         key = (*room, first["graph_id"])
@@ -244,13 +247,13 @@ class SqlExchanges:
         targets.extend(("about", pointer_id(unit, "identity", person)) for person in sorted(people))
         if origin:
             targets.append(("about", pointer_id(unit, "room", origin)))
-        await _write_edges(conn, unit, graph_id, row, targets)
+        await _write_edges(conn, unit, graph_id, row, targets, historical=historical)
         return graph_id
 
 
 async def _write_edges(
     conn: AsyncConnection, unit: str, exchange: str, row: dict[str, Any],
-    targets: list[tuple[str, str]],
+    targets: list[tuple[str, str]], *, historical: bool,
 ) -> None:
     e = EDGE.c
     ids = {aggregate_graph_id("exchange_edge", (exchange, kind, target), None): (kind, target)
@@ -274,9 +277,13 @@ async def _write_edges(
     ]
     if not edges:
         return
-    await conn.execute(insert(REGISTRY).values([
+    registry_rows = [
         {"id": edge["id"], "unit": unit, "kind": "edge", "table_name": "edge"} for edge in edges
-    ]).on_conflict_do_nothing())
+    ]
+    if historical:
+        for entry in registry_rows:
+            entry["registered_at"] = row["asserted_at"]
+    await conn.execute(insert(REGISTRY).values(registry_rows).on_conflict_do_nothing())
     statement = insert(EDGE).values(edges)
     fields = (*planes, "state")
     await conn.execute(statement.on_conflict_do_update(

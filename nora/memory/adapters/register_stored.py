@@ -74,7 +74,7 @@ async def register_rows(
     counts = await RegisterStoredRows(store, batch_size=batch_size).run()
     async with engine.begin() as conn:
         fold = SqlExchanges()
-        exchanges = await fold.rebuild_exchanges(conn, before_room=before_batch)
+        exchanges = await fold.rebuild_exchanges(conn, before_room=before_batch, historical=True)
         counts["graph_exchange"] = TableRegistration(exchanges, 0)
     return counts
 

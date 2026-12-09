@@ -30,6 +30,7 @@ _VALUES: dict[str, dict[str, object]] = {
     "messages": {"platform": "signal", "conversation_type": "group"},
     "reminders": {"platform": "signal", "conversation_type": "group", "state": "pending"},
     "registry": {"kind": "item", "table_name": "messages"},
+    "graph_exchange": {"kind": "aggregate", "basis": "computed"},
 }
 
 # Tables with domain contracts the generic fixture cannot construct.
@@ -152,8 +153,18 @@ async def seed_catalog_cut(
                     table.c[key] for key in HISTORY_TABLES.get(table.name, ()))
                 try:
                     async with conn.begin_nested():
-                        stmt = sa.insert(table).values(
-                            **_values(table, refs, cohort * 1000 + index, tick))
+                        serial = cohort * 1000 + index
+                        parents = refs
+                        if table.name == "graph_exchange":
+                            exchange = {
+                                "id": f"generated-exchange-{serial}",
+                                "unit": refs["registry"]["unit"], "kind": "aggregate",
+                                "table_name": table.name, "registered_at": tick,
+                            }
+                            registry = metadata.tables["registry"]
+                            await conn.execute(sa.insert(registry).values(exchange))
+                            parents = {**refs, "registry": exchange}
+                        stmt = sa.insert(table).values(**_values(table, parents, serial, tick))
                         inserted = (await conn.execute(stmt.returning(table))).mappings().one()
                         refs[table.name] = dict(inserted)
                         rows[table.name] = {col.name: inserted[col.name] for col in keys}

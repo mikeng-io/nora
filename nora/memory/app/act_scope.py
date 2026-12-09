@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -49,23 +49,24 @@ def internal_corpus() -> frozenset[str]:
 @contextmanager
 def act_event(
     trigger_id: str, authority: ActAuthority, envelope: ActEnvelope | None = None,
-    *, shown: frozenset[str] = frozenset(),
-) -> Iterator[None]:
-    token = _active_pass.set(ActPass(authority, trigger_id, envelope, shown=set(shown)))
+    *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
+) -> Iterator[ActPass]:
+    active = ActPass(authority, trigger_id, envelope, shown=set(shown), handles=dict(handles or {}))
+    token = _active_pass.set(active)
     try:
-        yield
+        yield active
     finally:
         _active_pass.reset(token)
 
 
 def act_pass(
     authority: ActAuthority, envelope: ActEnvelope | None = None,
-    *, shown: frozenset[str] = frozenset(),
+    *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
 ):
     context = authority.pass_context
     if context is None:
         raise ValueError("pass authority requires its provenance")
-    return act_event(context.pass_id, authority, envelope, shown=shown)
+    return act_event(context.pass_id, authority, envelope, shown=shown, handles=handles)
 
 
 def pass_shown() -> set[str] | None:

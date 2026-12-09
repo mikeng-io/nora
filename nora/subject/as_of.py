@@ -108,7 +108,7 @@ def _opening_tag(block_text: str) -> str:
 
 async def render_tag_blocks(
     subject: Subject, *, message: NormalizedMessage, now: datetime,
-    row_id: int | None = None,
+    row_id: int | None = None, prepare_lexical_index: bool = False,
 ) -> dict[str, str]:
     """The blocks a tag turn answering `message` would be handed, rendered by
     the production assembler and renderer from `subject`'s stores at `now`.
@@ -121,6 +121,16 @@ async def render_tag_blocks(
     equivalent of the platform's live membership list. The tool catalogue is
     not rendered — it is a Live block and compared by nobody.
     """
+    if prepare_lexical_index:
+        from nora import memory as memory_area
+        from nora.infra.sql import create_sql_engine
+
+        engine = create_sql_engine(subject.database_url)
+        try:
+            async with engine.begin() as conn:
+                await memory_area.wire.rebuild_graph_search(conn, subject.unit)
+        finally:
+            await engine.dispose()
     ctx = await subject.deps.assembler.assemble(request=EngagementRequest(
         message=message, decision=EngageDecision(engage=True, reason="tag"),
         tag_id=f"as-of-{uuid.uuid4().hex[:12]}",

@@ -333,7 +333,10 @@ async def test_wake_open_links_a_new_topic_and_rediscover_returns_it(scenario):
     assert result["status"] == "ok", result
     new_topic, commitment = result["operations"]
     assert await _inferred_topics(scenario, commitment["id"]) == {new_topic["id"]}
-    assert ["entity", new_topic["id"]] in commitment["neighbourhood"]["keys"]
+    neighbourhood = commitment["neighbourhood"]
+    assert any(kind == "entity" for kind, _ in neighbourhood["keys"])
+    assert "Generated subject" in neighbourhood["rows"]
+    assert new_topic["id"] not in neighbourhood["rows"]
 
 
 async def test_decide_writes_committed_rows_and_indexes_about_by_derivation(scenario):

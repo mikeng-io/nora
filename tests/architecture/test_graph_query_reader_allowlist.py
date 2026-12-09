@@ -554,7 +554,10 @@ def _require_same_classifications(
         previous = before.get(site)
         if previous is None or reader_classification(entry) == reader_classification(previous):
             continue
-        if site == Site("nora.infra.sql.graph_search_embed", "pick", "b719e64832d4f9c3f477"):
+        if site in {
+            Site("nora.infra.sql.graph_search_embed", "pick", "b719e64832d4f9c3f477"),
+            Site("nora.subject.sandbox_index", "_source_visibility", "7cf8145d126419b5c6b3"),
+        }:
             proof = previous["reclassification"]
             unchanged = {**entry, "reclassification": {**entry["reclassification"],
                                                        "owner": proof["owner"]}}

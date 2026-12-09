@@ -186,7 +186,8 @@ async def tombstone_items(
         expired.extend(items)
     await _record_coverage(conn, expired)
     if table is MESSAGES:
-        await SqlExchanges().refresh_removed(conn, removed)
+        exchanges = SqlExchanges()
+        await exchanges.refresh_removed(conn, removed)
     return removed
 
 

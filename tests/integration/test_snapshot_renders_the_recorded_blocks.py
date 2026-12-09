@@ -333,7 +333,7 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
         offline_subject(_spec(url, src, tmp_path / "restored")) as restored_subject,
     ):
         restored = await render_tag_blocks(
-            restored_subject, message=tag, now=NOW, row_id=tag_id)
+            restored_subject, message=tag, now=NOW, row_id=tag_id, prepare_lexical_index=True)
 
     diff = compare_blocks(recorded, restored)
     assert set(diff.compared) >= MUST_COMPARE, diff
