@@ -23,21 +23,21 @@
   {
     "name": "the case accepts a platform without an action executor",
     "file": "nora/subject/case_world.py",
-    "old": "actions = _object(value, set(), {\"signal\"})",
-    "new": "actions = _object(value, set(), {\"signal\", \"discord\", \"unknown\"})",
+    "old": "actions = _object(value, set(), set(ACTION_OUTCOME_PLATFORMS))",
+    "new": "actions = _object(value, set(), set(ACTION_OUTCOME_PLATFORMS) | {\"discord\", \"unknown\"})",
     "target": "tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load[platform] tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load[no-executor]"
   },
   {
     "name": "the case accepts an op outside the bridge vocabulary",
     "file": "nora/subject/case_world.py",
-    "old": "outcomes = _object(actions[\"signal\"], set(), set(SIGNAL_OPS))",
-    "new": "outcomes = _object(actions[\"signal\"], set(), set(SIGNAL_OPS) | {\"unknown\"})",
+    "old": "outcomes = _object(declaration, set(), set(ACTION_OPS))",
+    "new": "outcomes = _object(declaration, set(), set(ACTION_OPS) | {\"unknown\"})",
     "target": "tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load[op]"
   },
   {
     "name": "the case accepts an outcome outside the declared states",
     "file": "nora/subject/case_world.py",
-    "old": "    if any(state not in (\"rejected\", \"uncertain\") for state in outcomes.values()):\n        raise ValueError(\"invalid world action outcome\")\n",
+    "old": "        if any(state not in (\"rejected\", \"uncertain\") for state in outcomes.values()):\n            raise ValueError(\"invalid world action outcome\")\n",
     "new": "",
     "target": "tests/unit/test_eval_case.py::test_world_refuses_invalid_action_declarations_at_load"
   },
