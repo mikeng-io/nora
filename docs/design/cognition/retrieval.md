@@ -73,10 +73,13 @@ the read partial.
 - A read marks rows the pass was already shown and states how many were new;
   repeats are metadata, never a status.
 - **Derived before raw.** Claims, entities and aggregates come before the
-  items they cite. A derived row answers when it is linked to the read's
-  anchors or contains its exact terms; a vector neighbour alone answers
+  items they cite. When a read names a query or exact terms, a derived row
+  answers only by matching them; being linked to a scoping anchor answers only
+  a read that names nothing else, and a vector neighbour alone answers
   nothing. Items stand in only when no derived row answers, and the read says
-  so. Newer items about a returned claim's subject still come with it (above).
+  so. Rows containing an exact term are never suppressed: they are returned or
+  counted after the derived rows. Newer items about a returned claim's subject
+  still come with it (above).
 - **A row carries what its judgement turns on, and nothing else:** its
   content, who it concerns and how (author, depicted, participant), when it
   happened as a calendar time, and one short handle that every graph read and
@@ -92,7 +95,9 @@ the read partial.
   in scope says X" is a result the model can report. It is partial when the
   scan stopped at a bound or a matching row was dropped. Ranked text and
   vector candidates that fill the returned slots decide what is shown, never
-  coverage. The read states the window it searched.
+  coverage. A read that names no exact terms claims no coverage: finding
+  nothing close is not "nothing says X". The read states the window it
+  searched.
 - **A profile reads the claims about its entity**, never every item about it,
   so an entity with no claims has an empty, complete profile. Reading an
   entity's neighbourhood, such as the exchanges and play sessions about a

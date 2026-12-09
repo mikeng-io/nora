@@ -75,10 +75,12 @@ Three edge families never stand in for each other:
 | **about** | a row → the entities it concerns | no: an index for retrieval |
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
 
-An `about` edge is a retrieval index written with the row it indexes, computed
-when code derives it from that row's identity pointers and inferred when the
-model declares its subject, while each stage's basis rule governs the row and
-its evidential and premise edges (`cites`, `draws on`, `rests on`, `serves`).
+An `about` edge is a retrieval index. It is computed with the row it indexes
+when code derives it from that row's identity pointers, and inferred when the
+model declares a subject: with a new row, or later in orient's link from an
+existing item or exchange to an entity that already exists. Each stage's basis
+rule governs the row and its evidential and premise edges (`cites`, `draws on`,
+`rests on`, `serves`).
 
 **Support and dependency stay apart.** `cites` is evidential support: it gives
 a claim its strength and must trace to observed or computed rows. `draws on` is
@@ -143,8 +145,9 @@ rooms, units and Nora have code-resolved pointers to authored identity and polic
 no model proposes, merges or retires those canonical records. Each unit has its
 own graph pointer to a canonical identity, preserving that unit's disclosure
 boundary. A sender code cannot resolve stays unresolved on the item. Other
-entities are inferred and exist only as endpoints of admitted, evidenced edges,
-except a thing a platform names by a stable key (a game's or a track's id),
+entities are inferred and exist only as endpoints of admitted, evidenced edges:
+a new inferred entity is admitted with a claim about it that cites the items or
+exchanges naming it, and only then can `about` edges reach it. The exception is a thing a platform names by a stable key (a game's or a track's id),
 which code resolves when an item carries that key. A chat mention links to that
 entity by an inferred `about` edge; a judged sameness is a claim, never a merge
 of the code-resolved entity. A graph entity or inferred same-as claim never

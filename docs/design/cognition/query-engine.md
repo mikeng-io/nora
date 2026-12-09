@@ -94,8 +94,9 @@ revisions or sources unrelated to the request.
   answer says how many slots stayed empty; vector ranking never decides
   coverage.
 
-- Every operation runs under its own work bound. Candidates left unexamined
-  when a bound is reached make the answer partial, never a silent omission and
+- Every operation runs under its own work bound. Except for vector ranking's
+  unfilled slots (above), candidates left unexamined when a bound is reached
+  make the answer partial, never a silent omission and
   never a scan of the unit. A count stopped by its bound is partial and a lower
   bound, never an exact-looking number.
 - A read's content is serialised only for the rows it selects.

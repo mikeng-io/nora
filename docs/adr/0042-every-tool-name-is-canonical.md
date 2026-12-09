@@ -46,7 +46,8 @@ have measured Nora against names the cutover was meant to retire.
   - `place_info` and `reverse_geocode` become `place_read`, by name or by
     coordinate;
   - `send_gif` becomes `media_send`, which sends a found GIF like any other
-    media;
+    media. `media_send` takes over `send_gif`'s delivery rules: it ends the
+    turn unless it asks for more, and carries an optional caption;
   - the six music controls become four;
   - `rollup_read` and `record_query`'s message search fold into `graph_search`
     with the graph read rewrite (cognition [retrieval](../design/cognition/retrieval.md));
@@ -58,7 +59,9 @@ have measured Nora against names the cutover was meant to retire.
   (delivers to another room of the group). Arm B unifies every send, reply,
   cross-room, media and reaction, into one `message_send`. Arm A is built
   first; arm B is measured against it, and only the winner ships. Arm B also
-  rewrites the reply-target, terminality and prose-recovery rules it touches.
+  rewrites the reply-target, terminality and prose-recovery rules it touches,
+  and moves the relay permit from refusing a tool to guarding a destination
+  argument.
 
 | today | canonical |
 |---|---|
@@ -69,9 +72,9 @@ have measured Nora against names the cutover was meant to retire.
 | `profile_dispute` | `graph_dispute` |
 | `rollup_read` | `graph_search` (aggregates) |
 | `record_query` | `graph_search` (messages); `observation_query` (objects and their history) |
-| `send_reply` | `reply_send` |
+| `send_reply` | `reply_send` (arm A) |
 | `send_to` | `room_send` (arm A) |
-| `send_gif` | `media_send` |
+| `send_gif` | `media_send` (arm A) |
 | `search_gifs` | `gif_search` |
 | `load_transcript` | `transcript_read` |
 | `room_read` | `transcript_read` (with a room) |
@@ -104,8 +107,11 @@ Unchanged names already match the rule:
 - `web_search`, `web_fetch`, `web_browse`, `file_fetch`;
 - `media_fetch`, `media_search`, `media_send`, `video_create`, `reaction_send`;
 - `room_list`, `room_state_read`, `social_read`, `routine_read`, `member_update`;
-- `skills`, vended by the framework (above);
 - `checkpoint_update`, `version_list`, `version_read`.
+
+`skills` is vended by the framework under its own name and is outside the rule
+(above). Under arm B, `reply_send`, `room_send`, `media_send` and
+`reaction_send` all become `message_send`.
 
 ## Consequences
 

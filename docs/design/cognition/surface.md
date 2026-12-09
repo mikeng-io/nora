@@ -12,7 +12,8 @@ links:
 The model's surface is what a pass shows the model and lets it call. It is
 derived from the graph: the instruction states what each kind means, the
 context is retrieval's prefetch, and the tools are retrieval plus one write
-verb per basis the model may propose.
+verb per basis the model may propose, and `graph_dispute`, which records a
+person's request as an item.
 
 ## Instruction
 
@@ -35,8 +36,11 @@ verb per basis the model may propose.
 | **reply_send** | act | nothing; delivery is recorded by observe |
 | **act tools**: deliveries (a reaction, an image, a GIF), effects (music, a document, the computer) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
-**Names.** Every tool is named `<domain>_<verb>` from one canonical table,
-with no exemptions and no aliases ([ADR 0042](../../adr/0042-every-tool-name-is-canonical.md)).
+`graph_dispute` is offered on called and ambient passes, never on reflection.
+
+**Names.** Every tool Nora defines is named `<domain>_<verb>` from one
+canonical table, with no exemptions and no aliases; a tool a framework vends
+under its own fixed name is outside the rule ([ADR 0042](../../adr/0042-every-tool-name-is-canonical.md)).
 The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what
 the tool is, never which store or legacy subsystem serves it.
