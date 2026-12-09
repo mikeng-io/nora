@@ -1,22 +1,7 @@
 """`ToolRegistry`: the tool-extension axis (DEC-10).
-
-`ToolRegistry.budgets()` is what a `ReplyGuard` is constructed with
-(`nora.engagement.stages.deliver.build`, threaded from `nora.app.composition`/
-`nora.app.offline`), so a tool's budget comes from wherever it is registered,
-not from a table in `guards.py`. `ReplyGuard.evaluate` (`nora/agent/guards.py`)
-vetoes any tool absent from that dict under R-7.
-
-It registers whatever `nora.agent.tools` builds, at the budgets that module
-declares: `NATIVE_TOOL_BUDGETS` is the single table both this class and
-`build_tool_specs` read, so the number `ReplyGuard` enforces and the number a
-tool is declared to cost cannot drift apart. A tool becomes callable by
-appearing in that one table, with no edit to `guards.py`.
-
-Deliberately NOT here: a `ToolProvider` protocol, MCP tool discovery/lifecycle,
-or anything dynamic. `ToolRegistry` is a plain, constructed collaborator (no
-module-level singleton, per CLAUDE.md's test-seam policy) built once per
-process by the composition root.
-"""
+It registers whatever `nora.agent.tools` builds, at the budgets that module declares:
+`NATIVE_TOOL_BUDGETS` is the single table both this class and `build_tool_specs` read, so the number
+`ReplyGuard` enforces and the number a tool is declared to cost cannot drift apart."""
 
 from __future__ import annotations
 
@@ -122,20 +107,11 @@ _SPECIAL_TOOL_PARAMS: frozenset[str] = frozenset({"self", "cls", "agent", "tool_
 
 
 def _opening(description: str) -> str:
-    """A tool description's OPENING (ADR 0007's L1: what it does and when to
-    call it) as one unwrapped line.
-
-    The opening is the description's FIRST PARAGRAPH, a declared unit rather
-    than a heuristic: `tests/test_tool_surface_policy.py::
-    test_the_opening_paragraph_is_an_l1` pins every tool's first paragraph to
-    carry a when-to-call clause and to fit a catalogue line. The first
-    SENTENCE would hold the «what» and drop the «when» (a deferred turn would
-    judge whether to call `calculate` from «Work out a number exactly»
-    without the «use this for ALL arithmetic» that decides it).
-
-    Unwrapped, because a line break inside the paragraph is a typographic
-    accident that would render a catalogue line cut mid-clause at the column.
     """
+    A tool description's OPENING (ADR 0007's L1: what it does and when to call it) as one
+    unwrapped line. Unwrapped, because a line break inside the paragraph is a typographic
+    accident that would render a catalogue line cut mid-clause at the column.
+"""
     unwrapped = " ".join(description.strip().split("\n\n")[0].split())
     return unwrapped.rstrip(".")
 
@@ -203,19 +179,10 @@ def aggregate_budgeted_tools(group: McpToolGroup, envelope: Any = None) -> list[
 
 class ToolRegistry:
     """Owns which native tools exist and what each costs (DEC-10).
-
-    It also HOLDS the one long-lived collaborator a tool needs across tags.
-    `TransitClient` caches both operators' route catalogues (large, republished
-    daily), and a per-tag instance would re-pull that for every bus question.
-    The registry is the right owner because it is already the one thing the
-    composition root builds once per process (DEC-10), and because putting the
-    cache anywhere else would mean a module-level mutable singleton, which
-    CLAUDE.md's test-seam policy forbids and
-    `tests/architecture/test_no_module_level_mutable_singletons.py` enforces.
-
-    Composition supplies the transit and parking providers. Without them the
-    registry still describes their tools, but has no feed to query.
-    """
+    The registry is the right owner because it is already the one thing the composition root builds
+    once per process (DEC-10), and because putting the cache anywhere else would mean a module-level
+    mutable singleton, which CLAUDE.md's test-seam policy forbids and
+    `tests/architecture/test_no_module_level_mutable_singletons.py` enforces."""
 
     def __init__(
         self, *,
@@ -246,55 +213,51 @@ class ToolRegistry:
         weather: WeatherProvider | None = None,
         presence: PresenceReader | None = None,
         circles: Sequence[Circle] = (),
-        # DEC-105. `None` is the honest not-configured state every offline and
-        # eval composition ships in — `send_to` then answers `unavailable`,
-        # never a silent no-op.
+        # DEC-105.
+        # `None` is the honest not-configured state every offline and eval composition ships in
+        # — `send_to` then answers `unavailable`, never a silent no-op.
         relay: Relay | None = None,
-        # The room tools' collaborator: the ONE presence reader, seen through
-        # `RoomDirectory`. `None` leaves `room_list`/`room_read` answering
-        # `unavailable` (R-5) — the shape offline and eval compositions ship.
+        # The room tools' collaborator: the ONE presence reader, seen through `RoomDirectory`.
+        # `None` leaves `room_list`/`room_read` answering `unavailable` (R-5) — the shape
+        # offline and eval compositions ship.
         rooms: RoomDirectory | None = None,
         refresher: Any = None,
         geocoder: Any = None,
-        # The DERIVED-presence read behind `where_been` (DEC-155): the
-        # composition root's ONE `SqlMobilityStore` (same engine, same lifecycle
-        # as every other store). NOT default-constructed, for the reason
-        # `route`/`presence` are not: there is no storeless default, so every
-        # composition that has not built the substrate (offline, eval) leaves
-        # `where_been` answering `unavailable`, honest and inert (R-5). The
-        # per-call R-31 guard lives in the tool itself, through the same
-        # `DisclosureGuard` seam.
+        # The DERIVED-presence read behind `where_been` (DEC-155): the composition root's ONE
+        # `SqlMobilityStore` (same engine, same lifecycle as every other store).
+        # NOT default-constructed, for the reason `route`/`presence` are not: there is no
+        # storeless default, so every composition that has not built the substrate (offline,
+        # eval) leaves `where_been` answering `unavailable`, honest and inert (R-5).
         mobility: Any = None,
         ai_peer: str = "nora",
         unit_for: Callable[[str, str], str | None] | None = None,
-        # Nora's computer (DEC-243): the runtime is `None` whenever `[computer]
-        # enabled` is false, and every computer tool then answers
-        # `unavailable`. `computer_events` is the audit store, built
-        # unconditionally by the composition root so an `unavailable` call is
-        # audited too; `computer_settings` the bounds.
+        # Nora's computer (DEC-243): the runtime is `None` whenever `[computer] enabled` is
+        # false, and every computer tool then answers `unavailable`.
+        # `computer_events` is the audit store, built unconditionally by the composition root so
+        # an `unavailable` call is audited too; `computer_settings` the bounds.
         computer: SandboxRuntime | None = None,
         computer_events: ComputerEventStore | None = None,
         computer_settings: ComputerToolSettings | None = None,
-        # Sessions and leases: the session store and the process's ONE
-        # `ComputerLeases`, shared by every turn this registry builds tools
-        # for, which is what makes an in-process lock a lock.
+        # Sessions and leases: the session store and the process's ONE `ComputerLeases`, shared
+        # by every turn this registry builds tools for, which is what makes an in-process lock a
+        # lock.
         computer_sessions: ComputerSessionStore | None = None,
         computer_leases: ComputerLeases | None = None,
         # `computer_export`'s record of what left the computer (always built
         # by the composition root).
         computer_exports: ComputerExportStore | None = None,
-        # `web_browse`: None while `[computer.browse]` is off.
         browser: BrowserRunner | None = None,
-        # The scoped-computer runtime ([computer.scoped]): `ComputerAdmission`
-        # is the per-scope FIFO the write-path tools queue through (None: they
-        # run synchronously as before); `browser_manager` owns task-bound tabs
-        # and answers `computer_capture`. Both `None` keep the shared-VM shape.
+        # The scoped-computer runtime ([computer.scoped]): `ComputerAdmission` is the per-scope
+        # FIFO the write-path tools queue through (None: they run synchronously as before);
+        # `browser_manager` owns task-bound tabs and answers `computer_capture`.
+        # Both `None` keep the shared-VM shape.
         computer_admission: Any = None,
         browser_manager: Any = None,
-        # The canonical-DM scope resolver (`docs/design/people/direct-messages.md`): a DM
-        # room's `(person, anchor unit)` scope id — process-lifetime because
-        # it is the policy, not the turn. `None` leaves DM computer calls
-        # `unavailable` (fail-closed, never a group VM for a DM).
+        # The canonical-DM scope resolver (`docs/design/people/direct-messages.md`): a DM room's
+        # `(person, anchor unit)` scope id — process-lifetime because it is the policy, not the
+        # turn.
+        # `None` leaves DM computer calls `unavailable` (fail-closed, never a group VM for a
+        # DM).
         computer_scope_for: Callable[..., str] | None = None,
         # The context block's cache invalidation: a mutating segment calls
         # it with the scope so the next turn re-reads the machine.
@@ -320,12 +283,11 @@ class ToolRegistry:
         documents: DocumentPublisher | None = None,
         budget_overrides: Mapping[str, int] | None = None,
         # `record_query`'s Record read and the process's one `LineagePolicy`.
-        # Process-lifetime, like `rooms`: the per-turn part (which room) is the
-        # turn's own `conversation_id`. `None` answers `unavailable`.
+        # Process-lifetime, like `rooms`: the per-turn part (which room) is the turn's own
+        # `conversation_id`.
         record: RecordQuerySource | None = None,
         lineage: LineagePolicy | None = None,
         rollup: RollupReadSource | None = None,
-        # Scoped graph profiles for room_list.
         profile_reader: GraphProfileReader | None = None,
         # `social_read`'s read of the social stream's Record: `None` withholds it.
         social_items: SocialItemsSource | None = None,
@@ -333,12 +295,12 @@ class ToolRegistry:
         # call. Without it the registry withholds them from every turn.
         subagent: SubagentDesk | None = None,
         # `[video_gen]` wired (ships off): the desk `video_create` calls, and the reference
-        # kinds its gates allow (`image`, `video`, `audio`). Without the desk the registry
-        # withholds the tool from every turn.
+        # kinds its gates allow (`image`, `video`, `audio`).
+        # Without the desk the registry withholds the tool from every turn.
         video: VideoDesk | None = None, video_ref_kinds: frozenset[str] = frozenset(),
-        # `[external_files]` (ships off): the one read-only source a shared file
-        # link is opened through; `None` answers the open `unavailable`. Its
-        # `google_account` names who the NOT_SHARED note says to share with.
+        # `[external_files]` (ships off): the one read-only source a shared file link is opened
+        # through; `None` answers the open `unavailable`.
+        # Its `google_account` names who the NOT_SHARED note says to share with.
         external_files: ExternalFilesSource | None = None, google_account: str = "",
         graph_retrieval: Any = None,
         engagement_graph_retrieval: Any = None,
@@ -394,96 +356,84 @@ class ToolRegistry:
         self._transit = transit
         self._parking = parking
         self._street_parking = street_parking
-        # Without a configured Google API key the `route` tool stays in the
-        # catalogue and answers `unavailable` (R-5). Composition supplies the
-        # client built from the resolved `[route]` key (DEC-8).
+        # Without a configured Google API key the `route` tool stays in the catalogue and
+        # answers `unavailable` (R-5).
+        # Composition supplies the client built from the resolved `[route]` key (DEC-8).
         self._route = route
-        # `vision`/`blobs` are the `media_fetch` collaborators (DEC-56), wired
-        # together and only when custody is on (`[media] enabled` + key -> a blob
-        # store) AND a reachable OmniRoute client exists. Either being None
-        # leaves `media_fetch` answering `unavailable`, the same inert-by-config
-        # shape as keyless `route`, so it is present-but-inert while
-        # `[media] enabled=false`.
+        # `vision`/`blobs` are the `media_fetch` collaborators (DEC-56), wired together and only
+        # when custody is on (`[media] enabled` + key -> a blob store) AND a reachable OmniRoute
+        # client exists.
+        # Either being None leaves `media_fetch` answering `unavailable`, the same
+        # inert-by-config shape as keyless `route`, so it is present-but-inert while `[media]
+        # enabled=false`.
         self._vision = vision
-        # `describe_models` rides alongside `vision`, the same VALUE-not-object
-        # split `ai_peer` makes on this class: `nora.agent` may not import
-        # `nora.config` (CLAUDE.md), so the composition root resolves
-        # `cfg.media.describer_for(...)` and hands plain strings in here, as it
-        # resolves the `VisionClient` itself.
-        #
-        # A modality is PRESENT here only when it is enabled AND names a model,
-        # so absence is the single meaning of «no describer» and the tool needs
-        # no second flag to read.
+        # `describe_models` rides alongside `vision`, the same VALUE-not-object split `ai_peer`
+        # makes on this class: `nora.agent` may not import `nora.config` (CLAUDE.md), so the
+        # composition root resolves `cfg.media.describer_for(...)` and hands plain strings in
+        # here, as it resolves the `VisionClient` itself.
+        # A modality is PRESENT here only when it is enabled AND names a model, so absence is
+        # the single meaning of «no describer» and the tool needs no second flag to read.
         self._describe_models = dict(describe_models or {})
         self._describe_providers = dict(describe_providers or {})
-        # Per-modality byte ceilings for the describer, present only when the
-        # modality names one (0/None = inherit the VisionClient's shared
-        # ceiling). Same VALUE-not-object split as the two maps above.
+        # Per-modality byte ceilings for the describer, present only when the modality names one
+        # (0/None = inherit the VisionClient's shared ceiling).
+        # Same VALUE-not-object split as the two maps above.
         self._describe_max_bytes = dict(describe_max_bytes or {})
-        # `[media.describe.video]`'s chunk geometry. Held here for the same
-        # reason the per-modality maps are: `media_fetch` is built per turn and
-        # must read a clip the same way the ingest-side comprehension pass
-        # does, or the deliberate look and the automatic one disagree about how
-        # much of it was seen.
+        # `[media.describe.video]`'s chunk geometry.
+        # Held here for the same reason the per-modality maps are: `media_fetch` is built per
+        # turn and must read a clip the same way the ingest-side comprehension pass does, or the
+        # deliberate look and the automatic one disagree about how much of it was seen.
         self._video_chunk_seconds = video_chunk_seconds
         self._video_max_chunks = video_max_chunks
-        # The SHARED media join: `load_transcript` is a transcript builder
-        # inside a tool, and it must render a photo the same way the prefill
-        # does or one prompt carries two answers about it.
+        # The SHARED media join: `load_transcript` is a transcript builder inside a tool, and it
+        # must render a photo the same way the prefill does or one prompt carries two answers
+        # about it.
         self._media_join = media_join
         self._blobs = blobs
-        # The description cache lives HERE, once per process, for the reason the
-        # transit catalogue does: keyed by content hash, a per-tag cache would
-        # never hit, and a module-level singleton is what the test-seam policy
-        # forbids. Held even when `media_fetch` is inert: it costs an empty
-        # dict and means turning custody on wires nothing new here.
-        #
-        # `store=descriptions` makes it a read-through onto the durable table
-        # rather than a memory-only cache; `None` (every composition that has
-        # not wired one) leaves it memory-only.
+        # The description cache lives HERE, once per process, for the reason the transit
+        # catalogue does: keyed by content hash, a per-tag cache would never hit, and a
+        # module-level singleton is what the test-seam policy forbids.
+        # `store=descriptions` makes it a read-through onto the durable table rather than a
+        # memory-only cache; `None` (every composition that has not wired one) leaves it
+        # memory-only.
         self._vision_cache = VisionCache(store=descriptions)
         # `media_fetch`'s VIDEO reading cache; None leaves every video read
         # uncached.
         self._video_readings = video_readings
-        # `search` (Tavily, DEC-73/DEC-116) is NOT default-constructed, for the
-        # same reason `route` is not: `web_search`/`web_fetch` ship INERT behind
-        # `[search] enabled` AND a key, so every composition that has not wired
-        # one (offline, eval, keyless) leaves this None and both answer
-        # `unavailable` (the honest «not configured» state, R-5). No SSRF gate
-        # is needed for either verb: Tavily fetches from its own servers, never
+        # `search` (Tavily, DEC-73/DEC-116) is NOT default-constructed, for the same reason
+        # `route` is not: `web_search`/`web_fetch` ship INERT behind `[search] enabled` AND a
+        # key, so every composition that has not wired one (offline, eval, keyless) leaves this
+        # None and both answer `unavailable` (the honest «not configured» state, R-5).
+        # No SSRF gate is needed for either verb: Tavily fetches from its own servers, never
         # Nora's, whether it is handed a query or a url.
         self._search = search
-        # `fetch` is `web_fetch`'s own backend when `[search] fetch_provider`
-        # splits it (None: `search` serves both verbs); `fetched_pages` is the
-        # page index its `offset`/`about` reads answer from (None: no
-        # persistence, the pre-split shape).
+        # `fetch` is `web_fetch`'s own backend when `[search] fetch_provider` splits it (None:
+        # `search` serves both verbs); `fetched_pages` is the page index its `offset`/`about`
+        # reads answer from (None: no persistence, the pre-split shape).
         self._fetch = fetch
         self._fetched_pages = fetched_pages
         # `social` (OpenCLI bridge, DEC-151) is NOT default-constructed either:
-        # `x_read`/`x_search` ship INERT behind `[social] enabled` (keyless; the
-        # bridge is loopback-only and holds the read-only allowlist host-side),
-        # so every composition that has not wired one leaves this None and the
-        # tool answers `unavailable` (the honest «not configured» state, R-5).
+        # `x_read`/`x_search` ship INERT behind `[social] enabled` (keyless; the bridge is
+        # loopback-only and holds the read-only allowlist host-side), so every composition that
+        # has not wired one leaves this None and the tool answers `unavailable` (the honest «not
+        # configured» state, R-5).
         self._social = social
-        # `linkedin` is the same router, handed over only when `[social.linkedin]
-        # enabled`: the router's one default backend also serves X, so
-        # LinkedIn's switch cannot live in it. `None` leaves both LinkedIn tools
-        # answering «not set up».
+        # `linkedin` is the same router, handed over only when `[social.linkedin] enabled`: the
+        # router's one default backend also serves X, so LinkedIn's switch cannot live in it.
+        # `None` leaves both LinkedIn tools answering «not set up».
         self._linkedin = linkedin
-        # `weather` (HKO, DEC-72) is NOT default-constructed either, for symmetry
-        # with `route`/`search`: it ships behind `[weather] enabled`, and every
-        # composition that has not wired one leaves this None and `weather`
-        # answers `unavailable`. Keyless, so the composition root wires one on
-        # `enabled` alone.
+        # `weather` (HKO, DEC-72) is NOT default-constructed either, for symmetry with
+        # `route`/`search`: it ships behind `[weather] enabled`, and every composition that has
+        # not wired one leaves this None and `weather` answers `unavailable`.
+        # Keyless, so the composition root wires one on `enabled` alone.
         self._weather = weather
         # `presence`/`circles` are `whereis`'s collaborators (DEC-59): the local
-        # `presence_fixes` reader and the circle rosters derived from
-        # identity.toml (`circles_from_persons`). NOT default-constructed, for
-        # the reason `route` is not: there is no readerless default, so every
-        # composition that has not wired them (offline, eval, `[presence]`
-        # disabled, an identity with no circle) leaves `whereis` answering
-        # `unavailable`, honest and inert (R-5). The per-call R-31 subset guard
-        # lives in `nora.agent.whereis`, not here.
+        # `presence_fixes` reader and the circle rosters derived from identity.toml
+        # (`circles_from_persons`).
+        # NOT default-constructed, for the reason `route` is not: there is no readerless
+        # default, so every composition that has not wired them (offline, eval, `[presence]`
+        # disabled, an identity with no circle) leaves `whereis` answering `unavailable`, honest
+        # and inert (R-5).
         self._presence = presence
         self._circles = circles
         self._relay = relay
@@ -495,9 +445,9 @@ class ToolRegistry:
         # answers without an address.
         self._geocoder = geocoder
         # The derived-presence read behind `where_been` (DEC-155): the same
-        # optional-collaborator shape as `presence` above. None in the
-        # offline/eval compositions, where the tool answers `unavailable`
-        # rather than a guessed empty (R-5).
+        # optional-collaborator shape as `presence` above.
+        # None in the offline/eval compositions, where the tool answers `unavailable` rather
+        # than a guessed empty (R-5).
         self._mobility = mobility
         # Nora's configured author id for tool calls that act as her.
         self._ai_peer = ai_peer
@@ -524,73 +474,49 @@ class ToolRegistry:
         self._giphy = giphy
         # `nora.agent.reaction`: None keeps every reply exactly as written.
         self._reaction = reaction
-        # `MusicToolBridge`, wired the identical honest way `events`/`reminders`
-        # are: NOT default-constructed (there is no bridgeless default), and
-        # every composition that has not wired `DiscordMusicToolBridge`
-        # (offline, eval, `[music] enabled = false`, or Discord itself disabled)
-        # leaves this None and all four music tools answer `unavailable` (R-5).
-        # The Discord-only gate is a SEPARATE check each tool makes on
-        # `room.platform` before ever touching this collaborator.
+        # `MusicToolBridge`, wired the identical honest way `events`/`reminders` are: NOT
+        # default-constructed (there is no bridgeless default), and every composition that has
+        # not wired `DiscordMusicToolBridge` (offline, eval, `[music] enabled = false`, or
+        # Discord itself disabled) leaves this None and all four music tools answer
+        # `unavailable` (R-5).
+        # The Discord-only gate is a SEPARATE check each tool makes on `room.platform` before
+        # ever touching this collaborator.
         self._music = music
-        # `online_now`'s live-state reads, wired the identical honest way
-        # `mobility`/`music` are: NOT default-constructed (there is no
-        # clientless default), so every composition that has not wired them
-        # (offline, eval, `[online]` disabled or keyless, Discord disabled)
-        # leaves them None and the matching arms answer `unavailable` (R-5),
-        # never `nothing_found`. `voice` and `discord_presence` are independent
-        # of `[online]`: they read the live Discord client and wire whenever the
-        # Discord platform is enabled. `voice` is the narrow "who is in which
-        # voice channel" sub-arm; `discord_presence` is the `online` arm's
-        # Discord half: per-person presence (status + rich presence).
+        # `online_now`'s live-state reads, wired the identical honest way `mobility`/`music`
+        # are: NOT default-constructed (there is no clientless default), so every composition
+        # that has not wired them (offline, eval, `[online]` disabled or keyless, Discord
+        # disabled) leaves them None and the matching arms answer `unavailable` (R-5), never
+        # `nothing_found`.
+        # `voice` and `discord_presence` are independent of `[online]`: they read the live
+        # Discord client and wire whenever the Discord platform is enabled.
         self._online = online
         self._voice = voice
         self._discord_presence = discord_presence
-        # `ImageGenerator` (DEC-137), wired the same honest way: NOT
-        # default-constructed. `None` (config `[image_gen] enabled = false`)
-        # leaves the `generate_image` tool present in the catalogue answering
-        # `unavailable`: the wiring-gap state, never `nothing_found`.
+        # `ImageGenerator` (DEC-137), wired the same honest way: NOT default-constructed.
+        # `None` (config `[image_gen] enabled = false`) leaves the `generate_image` tool present
+        # in the catalogue answering `unavailable`: the wiring-gap state, never `nothing_found`.
         self._image_generator = image_generator
         self._image_refs_allowed = image_refs_allowed
         self._media_store = media_store
         # `_descriptions()`'s memo — process-lifetime for the reason the
         # transit catalogue is, and empty until the first catalogue renders.
         self._described: dict[str, str] | None = None
-        # `tool_param_names()`'s memo, the same shape and the same reason
-        # (R-99): a tool's signature is fixed by the code that shipped, so
-        # re-introspecting it every tag would be pure waste.
+        # `tool_param_names()`'s memo, the same shape and the same reason (R-99): a tool's
+        # signature is fixed by the code that shipped, so re-introspecting it every tag would be
+        # pure waste.
         self._param_names: dict[str, frozenset[str]] | None = None
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()) -> Mapping[str, int]:
         """The per-tool call-count ceiling `ReplyGuard` enforces under R-7.
-
-        Includes an MCP tool's budget ONLY when its server name is in
-        `allowed_mcp`, the SAME set the caller passes (or will pass) to
-        `.build()`. `ReplyGuard.evaluate` renders the WHOLE dict's keys into
-        the model-facing R-7 unknown-tool veto message
-        (`guards.py::_list_tool_names`), so an unconditional fold would tell a
-        conversation with no `demo` allowlist entry that
-        `demo_server_status` exists the moment the model named any wrong
-        tool, and R-7's default-deny would not cover those names for an
-        unauthorized conversation. The default (`frozenset()`) is the safe
-        one: a caller with no conversation context (`nora.app.composition`'s
-        throwaway registries) gets exactly the native table, nothing more."""
+        Includes an MCP tool's budget ONLY when its server name is in `allowed_mcp`, the SAME set
+        the caller passes (or will pass) to `.build()`."""
         budgets = dict(NATIVE_TOOL_BUDGETS)
-        # `[llm.budgets]` from config.toml, applied OVER the table rather than
-        # instead of it, so the file may carry one line without restating the
-        # rest.
-        #
-        # This keeps DEC-10/DEC-32's ONE-NUMBER rule, and that is why it is
-        # applied HERE. The table states the default and the reasoning next to
-        # the tool; config states a per-deployment DELTA; and `budgets()` is the
-        # single place anything reads a budget from (`ReplyGuard`'s R-7 ceiling,
-        # the `Deliverer`'s message cap and the tests all resolve to one value
-        # at runtime). Putting one budget alone in config would split the
-        # table between code and config, which those decisions exist to
-        # prevent.
-        #
-        # Unknown names are REJECTED at config load (`nora.config`), not
-        # silently dropped here: a typo'd tool name in `[llm.budgets]` is an
-        # operator who thinks they raised a cap and did not.
+        # `[llm.budgets]` from config.toml, applied OVER the table rather than instead of it, so
+        # the file may carry one line without restating the rest.
+        # The table states the default and the reasoning next to the tool; config states a
+        # per-deployment DELTA; and `budgets()` is the single place anything reads a budget from
+        # (`ReplyGuard`'s R-7 ceiling, the `Deliverer`'s message cap and the tests all resolve
+        # to one value at runtime).
         budgets.update(self._budget_overrides)
         for name in allowed_mcp:
             group = self._mcp_tools.get(name)
@@ -602,60 +528,32 @@ class ToolRegistry:
 
     def terminal_tools(self) -> frozenset[str]:
         """The verbs that END A TURN, for `ReplyGuard`'s model-call hook (DEC-32).
-
-        Exposed exactly the way `budgets()` is, and for the same reason. Under
-        `tool_choice="required"` the model must call something on every pass, so
-        the guard's `BeforeModelCallEvent` cancellation is the ONLY thing that
-        ends a turn (DEC-21). Terminality is declared on the tool, not in the
-        guard and not as a single tool's side effect, so any verb that ends a
-        turn (`send_gif` included) is one `terminal=True` in `NATIVE_TOOLS`.
-
-        A `frozenset` rather than a mapping: membership is the whole question,
-        and there is no per-tool value to carry.
-        """
+        Under `tool_choice="required"` the model must call something on every pass, so the guard's
+        `BeforeModelCallEvent` cancellation is the ONLY thing that ends a turn (DEC-21)."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.terminal)
 
     def cacheable_tools(self) -> frozenset[str]:
         """Tools whose successful results may be registered in the graph log.
-
-        A `frozenset`, the same shape `terminal_tools()` returns and for the
-        same reason: membership is the whole question, and there is no
-        per-tool value to carry.
-        """
+        A `frozenset`, the same shape `terminal_tools()` returns and for the same reason: membership
+        is the whole question, and there is no per-tool value to carry."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.cacheable)
 
     def lookup_tools(self) -> frozenset[str]:
-        """The tools that LOOK and report whether they found anything: R-97's
-        set, and the one thing "did this turn come back with something" can be
-        asked of.
-
-        Two declared fields ANDed, derived here and hand-listed nowhere: a tool
-        is a lookup when it only reads (`read_only`) **and** its result carries
-        R-27's status axis (`output_contract == "three_state"`). Both halves are
-        load-bearing.
-
-        A write such as `intention_commit` also declares `three_state`.
-        Counting its failure as an empty read would silence an otherwise
-        useful reply.
-
-        Without `output_contract` it would swallow `load_transcript`, the one
-        read on the table that deliberately carries NO status (its empty list
-        IS the answer, ADR 0009 §2). Reading an unparseable result as "found
-        nothing" is the `unavailable`-as-`nothing_found` substitution R-27
-        exists to prevent, and it would make "she read older messages and then
-        spoke" indistinguishable from "she went looking and came back empty".
-
-        A `frozenset`, the same shape the three above return and for the same
-        reason: membership is the whole question.
         """
+        The tools that LOOK and report whether they found anything: R-97's set, and the one
+        thing "did this turn come back with something" can be asked of. Two declared fields
+        ANDed, derived here and hand-listed nowhere: a tool is a lookup when it only reads
+        (`read_only`) **and** its result carries R-27's status axis (`output_contract ==
+        "three_state"`).
+    """
         return frozenset(
             name for name, spec in NATIVE_TOOLS.items()
             if spec.read_only and spec.output_contract == "three_state"
-            # The one named exception. `load_tools` is read-only and carries a
-            # status, so the derivation admits it, but what it reports is
-            # whether a SCHEMA loaded, and counting that as the turn having
-            # found something would let a successful load silence a reply
-            # after a lookup that came back empty.
+            # The one named exception.
+            # `load_tools` is read-only and carries a status, so the derivation admits it, but
+            # what it reports is whether a SCHEMA loaded, and counting that as the turn having
+            # found something would let a successful load silence a reply after a lookup that
+            # came back empty.
             and name != LOADER_TOOL
         )
 
@@ -670,66 +568,35 @@ class ToolRegistry:
         return scoped
 
     def withheld_tools(self) -> frozenset[str]:
-        """The tools no occasion in this process is offered: a read with no
-        store wired, and the memory surface not selected (DEC-316). The ONE
-        answer to «is X offered here», so a consumer that keeps its own
-        catalogue (Cognition's `read_surface`) reads it rather than
-        re-deriving it from config."""
+        """
+        The tools no occasion in this process is offered: a read with no store wired, and
+        the memory surface not selected (DEC-316). The ONE answer to «is X offered here», so
+        a consumer that keeps its own catalogue (Cognition's `read_surface`) reads it rather
+        than re-deriving it from config.
+    """
         return self._withheld
 
     def read_only_tools(self) -> frozenset[str]:
         """The tools that only LOOK: the Dreamer's ceiling.
-
-        A background research loop **may look and may not act**: a process that
-        can speak to the group unprompted, set a reminder, or write to the
-        events store with nobody waiting on it is categorically more dangerous
-        than one that can only read. That is a property of the runtime, not a
-        setting, so it is DERIVED here and hand-listed nowhere.
-
-        The session supplies its narrower set by tool name. Its tool source
-        only builds names that also appear in this read-only set.
-
-        A `frozenset`, the same shape `terminal_tools()` and `cacheable_tools()`
-        return and for the same reason: membership is the whole question.
-        """
+        A background research loop **may look and may not act**: a process that can speak to the
+        group unprompted, set a reminder, or write to the events store with nobody waiting on it is
+        categorically more dangerous than one that can only read."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.read_only)
 
     def tool_names(self) -> tuple[str, ...]:
         """Every registered tool's name, for the doctrine loader's catalogue gate.
-
-        `nora.doctrine` sits BELOW `nora.agent` in the layer contract and cannot
-        import the tool table, so the composition root hands it these instead
-        (`nora.doctrine.loader.check_kind_boundaries`).
-
-        Plugin tools (`spec.plugin`, DEC-50) are EXCLUDED: `skills` is not a tool
-        this registry builds, and the catalogue gate exists to stop an authored
-        `identity`/`conduct` file naming a tool it does not have. `skills` is
-        not built or described here (see `specs()`), so it does not belong in
-        the gate's list either."""
+        `nora.doctrine` sits BELOW `nora.agent` in the layer contract and cannot import the tool
+        table, so the composition root hands it these instead
+        (`nora.doctrine.loader.check_kind_boundaries`)."""
         return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
 
     def capability_digest(self) -> str:
-        """The read-only tool surface as one line each, for a reader that has
-        to judge what Nora can answer WITHOUT being able to call anything.
-
-        That reader is the Relevance Gate, which decides «is there something
-        in this room she can actually serve?», a question about her
-        capabilities. DEC-150 deleted `kind: capability` because tools are the
-        source of truth and an authored copy is a cache that goes stale
-        silently; this is derived for the same reason.
-
-        DERIVED, so it cannot go stale: a tool added to `NATIVE_TOOLS` appears
-        here on the next start with nothing to edit.
-
-        READ-ONLY tools only (`read_only_tools`). The gate is asking whether an
-        ANSWER exists, and a verb that acts (`send_reply`, `intention_commit`,
-        `play_music`) is never the reason a window is worth a turn.
-
-        FIRST SENTENCE only. The full descriptions are written for a model that
-        is about to CALL the tool and carry long when-to-use guidance; a reader
-        deciding whether an answer could exist needs the verb and its subject,
-        not its usage rules.
         """
+        The read-only tool surface as one line each, for a reader that has to judge what
+        Nora can answer WITHOUT being able to call anything. DEC-150 deleted `kind:
+        capability` because tools are the source of truth and an authored copy is a cache
+        that goes stale silently; this is derived for the same reason.
+    """
         return "\n".join(self._digest_lines(
             self.read_only_tools() - {LOADER_TOOL} - TAG_ONLY_TOOLS
             - self._withheld - (DREAMER_LOOP_TOOLS - TAG_READABLE_LOOP_TOOLS),
@@ -739,12 +606,8 @@ class ToolRegistry:
         self, names: Iterable[str], *, hot: Container[str] = frozenset()
     ) -> list[str]:
         """`- name — first sentence`, one line per name, sorted.
-
-        Extracted so `capability_digest` and `tool_catalogue` cannot drift into
-        two renderings of the same thing. They differ only in WHICH names and
-        whether a name is marked resident; the line itself has one
-        implementation.
-        """
+        Extracted so `capability_digest` and `tool_catalogue` cannot drift into two renderings of
+        the same thing."""
         described = self._descriptions()
         lines = []
         for name in sorted(names):
@@ -755,43 +618,15 @@ class ToolRegistry:
 
     def tool_catalogue(self, *, hot: Container[str] = HOT_TOOLS) -> str:
         """EVERY tool, one line each: the index the model selects from.
-
-        The difference from `capability_digest` is the reader and therefore the
-        scope. The Relevance Gate asks «could an answer exist here?», so it
-        gets READ-ONLY tools. This is read by the model that is about to
-        CHOOSE, so it gets all of them; leaving `send_reply` or `intention_commit` out
-        would leave out a thing she can do.
-
-        A line answers ONE question: is this the tool I want, or not? It
-        carries the capability and, where a confusable sibling exists, the
-        discriminator against it (`where_is` says RIGHT NOW, `where_been` says
-        HAS BEEN). It carries no parameters, no arms, no `status` values and no
-        reporting rules; those are answered by the schema and by the result.
-
-        DERIVED, like `capability_digest` and for the same reason: a tool added
-        to `NATIVE_TOOLS` appears here on the next start with nothing to edit.
-
-        FIRST SENTENCE, not a separate authored field: the first sentences
-        already discriminate between confusable siblings
-        (`find_parking`/`parking_status`), so a repair
-        belongs in the docstring, one source of truth per tool.
-
-        `hot` marks the tools whose full schema is already resident, so the
-        model does not spend a round trip fetching what it already holds. It
-        defaults to the one declaration in `nora.agent.tools`; the parameter
-        exists so a test can render a catalogue without depending on the
-        current set.
-        """
+        The Relevance Gate asks «could an answer exist here?», so it gets READ-ONLY tools."""
         names = set(self.tool_names()) - {LOADER_TOOL}
         return "\n".join(self._digest_lines(names, hot=hot))
 
     def _descriptions(self) -> Mapping[str, str]:
         """Each tool's model-facing description, introspected once per process.
-
-        Docstrings are fixed by the code that shipped, so this cannot go stale
-        within a process, and `ToolSurface.catalogue` renders per turn, where
-        re-introspecting every closure every tag would be pure waste.
-        """
+        Docstrings are fixed by the code that shipped, so this cannot go stale within a process, and
+        `ToolSurface.catalogue` renders per turn, where re-introspecting every closure every tag
+        would be pure waste."""
         if self._described is None:
             self._described = {
                 entry["name"]: str(entry.get("description") or "")
@@ -800,26 +635,13 @@ class ToolRegistry:
         return self._described
 
     def catalog(self) -> tuple[dict, ...]:
-        """Every built tool's public metadata (name, model-facing
-        description, and declared registry fields) for the web portal's
-        `/app/v1/tools` endpoint.
-
-        This is the LIVE surface: the descriptions come from the same
-        Strands introspection the agent loop derives (`FunctionToolMetadata.
-        extract_metadata`, Args-stripped), and the declared fields are read
-        straight off `NATIVE_TOOLS`, so what the portal shows IS what the
-        deployed agent can call.
-
-        This method lives HERE and not in `nora.web` because the strands import
-        boundary (`tests/test_boundaries.py::test_strands_import_boundary`)
-        allows `strands` only under `nora/agent/`. The registry already owns
-        the tool table, so it is the natural single reader.
-
-        Plugin tools are excluded by construction (`build_tool_specs` does
-        not build them). A spec whose `call` cannot be introspected keeps its
-        declared fields with `description` dropped: one bad tool must never
-        sink the endpoint (R-27), and the failure is logged server-side.
         """
+        Every built tool's public metadata (name, model-facing description, and declared
+        registry fields) for the web portal's `/app/v1/tools` endpoint. This method lives
+        HERE and not in `nora.web` because the strands import boundary
+        (`tests/test_boundaries.py::test_strands_import_boundary`) allows `strands` only
+        under `nora/agent/`.
+    """
         catalog = []
         for spec in self._introspection_specs():
             declared = NATIVE_TOOLS[spec.name]
@@ -848,13 +670,8 @@ class ToolRegistry:
 
     def _introspection_specs(self) -> tuple[ToolSpec, ...]:
         """Every native tool, built ONLY to introspect its callable, never invoked.
-
-        Shared by `catalog()` and `tool_param_names()` (R-99) so both read the
-        identical built specs rather than two copies of the all-but-one-argument
-        -None `build_tool_specs()` call. `_catalog_room()`'s docstring says why
-        the room stand-in is enough for both callers: no tool is CALLED here,
-        only introspected.
-        """
+        Shared by `catalog()` and `tool_param_names()` (R-99) so both read the identical built specs
+        rather than two copies of the all-but-one-argument -None `build_tool_specs()` call."""
         return build_tool_specs(
             display_name=self._display_name,
             store=None,
@@ -864,23 +681,21 @@ class ToolRegistry:
             deliverer=None,
             metrics=None,
             room=self._catalog_room(),
-            # The catalog is the DECLARED surface: «what can this deployment
-            # call», not «what does one room see». `_catalog_room()` says
-            # platform="discord" so the Discord-only music verbs appear; this is
-            # the same exception for the Dreamer-only memory verb. Both gates
-            # live in `build_tool_specs`, and an endpoint that dropped either
-            # would under-report what the agent can do.
+            # The catalog is the DECLARED surface: «what can this deployment call», not «what
+            # does one room see».
+            # `_catalog_room()` says platform="discord" so the Discord-only music verbs appear;
+            # this is the same exception for the Dreamer-only memory verb.
             dream_adaptor="catalog",
-            # Both memory surfaces, for the same reason (DEC-316): the flag
-            # picks one per deployment, and the catalog and R-99's argument
-            # table describe what the code declares, not one config.
+            # Both memory surfaces, for the same reason (DEC-316): the flag picks one per
+            # deployment, and the catalog and R-99's argument table describe what the code
+            # declares, not one config.
             all_memory_surfaces=True,
             question="",
             context_window=40,
             transit_source=self._transit,
-            # `generate_image` states the wired provider's reference limit in
-            # its description (DEC-307); without the generator the portal
-            # would show a description no deployed turn reads.
+            # `generate_image` states the wired provider's reference limit in its description
+            # (DEC-307); without the generator the portal would show a description no deployed
+            # turn reads.
             image_generator=self._image_generator,
             content_checks=self._content_checks,
         )
@@ -891,48 +706,31 @@ class ToolRegistry:
 
     @property
     def video_chunk_seconds(self) -> int:
-        """One video reading window, as configured (`[media.describe.video]
-        chunk_seconds`): the longest clip an automatic reading reads, the
-        cutoff `instagram_read`'s items use inside `build_tool_specs`, handed
-        to a reader outside it (the public summons) so both cut at the same
-        place."""
+        """
+        One video reading window, as configured (`[media.describe.video] chunk_seconds`):
+        the longest clip an automatic reading reads, the cutoff `instagram_read`'s items use
+        inside `build_tool_specs`, handed to a reader outside it (the public summons) so
+        both cut at the same place.
+    """
         return self._video_chunk_seconds
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]:
-        """Each tool's ACCEPTED argument names, read off its own signature,
-        never hand-copied, for `ReplyGuard`'s R-99 unknown-argument veto.
-
-        `strands.tools.decorator.FunctionToolMetadata._create_input_model`
-        builds its validating pydantic model from exactly these names: one
-        field per signature parameter, with no `model_config` set, so pydantic
-        v2's default (`extra="ignore"`) makes `validate_input` SILENTLY DROP
-        any key a call carries that is not one of them. Reading the same
-        signature here, the same way, is what lets `ReplyGuard` veto that call
-        BEFORE Strands' validation runs (`BeforeToolCallEvent` fires on the raw
-        `tool_use`, ahead of it).
-
-        A tool this registry does not BUILD (a `plugin=True` entry such as
-        `skills`, or an MCP tool folded in only through
-        `budgets(allowed_mcp=...)`) has no entry here at all, deliberately:
-        this table is read from `build_tool_specs()`'s own output, which never
-        constructs either kind, so there is no signature to derive one from.
-        `evaluate` treats a missing entry as "cannot verify", never as "reject
-        everything", the same fail-closed-on-the-CHECK-itself direction
-        `catalog()`'s per-spec `except Exception` takes.
-
-        Memoized like `_descriptions()`: fixed by the code that shipped, so
-        re-introspecting every closure every tag would be pure waste.
-        """
+        """Each tool's ACCEPTED argument names, read off its own signature, never hand-copied, for
+        `ReplyGuard`'s R-99 unknown-argument veto.
+        `strands.tools.decorator.FunctionToolMetadata._create_input_model` builds its validating
+        pydantic model from exactly these names: one field per signature parameter, with no
+        `model_config` set, so pydantic v2's default (`extra="ignore"`) makes `validate_input`
+        SILENTLY DROP any key a call carries that is not one of them."""
         if self._param_names is None:
             names: dict[str, frozenset[str]] = {}
             for spec in self._introspection_specs():
                 try:
                     params = inspect.signature(spec.call).parameters
                 except (TypeError, ValueError):
-                    # Mirrors `catalog()`'s own `except Exception` around the
-                    # identical introspection call: one tool whose callable
-                    # cannot be read must not sink this table for every other
-                    # tool (R-27's fail-closed direction applied to the CHECK).
+                    # Mirrors `catalog()`'s own `except Exception` around the identical
+                    # introspection call: one tool whose callable cannot be read must not sink
+                    # this table for every other tool (R-27's fail-closed direction applied to
+                    # the CHECK).
                     log.exception(
                         "could not introspect tool %s for tool_param_names", spec.name)
                     continue
@@ -945,21 +743,15 @@ class ToolRegistry:
     @staticmethod
     def _catalog_room() -> Any:
         """The minimal `Room` stand-in `build_tool_specs` reads while building.
-
-        Only the attributes the builder touches while constructing the tool
-        list matter (`platform`/`conversation_id` for the conversation-scoped
-        closures); every collaborator is `None` because no tool is CALLED
-        here (a call would be the only thing touching a socket or a roster).
-        A real `Room` is constructed per tag with a roster source; the
-        catalog needs none of it.
-        """
+        Only the attributes the builder touches while constructing the tool list matter
+        (`platform`/`conversation_id` for the conversation-scoped closures); every collaborator is
+        `None` because no tool is CALLED here (a call would be the only thing touching a socket or a
+        roster)."""
         return SimpleNamespace(
-            # platform="discord": the catalog is the REGISTRY FULL TABLE, the
-            # operator-facing surface of what the deployed agent can call, not
-            # one room's per-turn catalog. Music verbs are filtered at
-            # catalog-BUILD time for non-Discord rooms, so a "signal" stand-in
-            # would hide them from the portal. Per-turn catalogs still filter
-            # correctly for their own room.
+            # platform="discord": the catalog is the REGISTRY FULL TABLE, the operator-facing
+            # surface of what the deployed agent can call, not one room's per-turn catalog.
+            # Music verbs are filtered at catalog-BUILD time for non-Discord rooms, so a
+            # "signal" stand-in would hide them from the portal.
             platform="discord", conversation_id="catalog", tagger=None,
         )
 
@@ -1097,12 +889,7 @@ class ToolRegistry:
         message: Any = None,
     ) -> list[Any]:
         """`surface(...).tools`, for a caller that wants only the list.
-
-        Every production loop calls `surface()` itself, the one builder (see
-        its docstring). This stays for the callers that ask «what tools would
-        this turn get» and nothing else: tests, and anything reading the
-        adapted objects without placing a catalogue. It takes no `grant` and
-        never defers, so it is the resident-everything build."""
+        It takes no `grant` and never defers, so it is the resident-everything build."""
         return self.surface(
             store=store, conversation_id=conversation_id, conversation_type=conversation_type,
             persons=persons, deliverer=deliverer, metrics=metrics,
@@ -1201,8 +988,8 @@ class ToolRegistry:
             shelf=shelf,
             admitted=(spec.name for spec in admitted),
             render=lambda names, hot: self._digest_lines(names, hot=hot),
-            # A shelved tool called by name loads on the spot (`ShelfLoader`'s
-            # docstring has the reasoning): without it, every direct call
-            # costs a failed round trip and a cache miss.
+            # A shelved tool called by name loads on the spot (`ShelfLoader`'s docstring has the
+            # reasoning): without it, every direct call costs a failed round trip and a cache
+            # miss.
             hooks=(ShelfLoader(shelf),) if shelf else (),
         )

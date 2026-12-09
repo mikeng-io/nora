@@ -64,16 +64,8 @@ def _flag(tool_input: Mapping[str, Any], key: str) -> bool:
 
 class DeliveredObserver(Protocol):
     """Told once a reply has actually reached the group (DEC-83).
-
-    A delivery-lifecycle port so `Deliverer` (in `nora.agent`) never imports the
-    reaction stage in `nora.engagement`, which the layered import contract
-    forbids in that direction. `nora.engagement.stages.indicate.DeliverySettler`
-    is the implementation; `_NoDeliveredObserver` below is the default.
-
-    `settle()` returns None and must never raise: it is decoration on the far
-    side of a message the group already has, and R-5's rule is that decoration
-    failing is never allowed to become the turn's problem.
-    """
+    A delivery-lifecycle port so `Deliverer` (in `nora.agent`) never imports the reaction stage in
+    `nora.engagement`, which the layered import contract forbids in that direction."""
 
     async def prepare_reaction(self) -> None: ...
 
@@ -83,13 +75,10 @@ class DeliveredObserver(Protocol):
 
 
 class _NoDeliveredObserver:
-    """The default. Delivery still happens; nothing is told about it.
-
+    """The default.
     Constructed PER `Deliverer` rather than shared as a module-level instance:
-    `tests/architecture/test_no_module_level_mutable_singletons.py` refuses one,
-    even for a stateless object, so nobody has to re-audit statelessness on later
-    edits. A `Deliverer` lives and dies with one tag, so this costs one empty
-    object per tag."""
+    `tests/architecture/test_no_module_level_mutable_singletons.py` refuses one, even for a
+    stateless object, so nobody has to re-audit statelessness on later edits."""
 
     async def prepare_reaction(self) -> None:
         return None
@@ -105,30 +94,8 @@ class _NoDeliveredObserver:
 
 
 class Deliverer:
-    """Bounded delivery: audit-first, then send. The ONLY caller of adapter.send().
-
-    The latch counts *attempts*, not successes (R-2): a failed send consumes a
-    message, because v2 has no auto-retry and a second attempt would be an
-    unbounded loop.
-
-    `message_cap` is REQUIRED (DEC-42). It is the same number `ReplyGuard`
-    enforces as `send_reply`'s R-7 budget, threaded from the same
-    `ToolRegistry.budgets()` mapping through `nora.engagement.stages.deliver.build`,
-    because the cap must be ONE number: R-7's budget check runs BEFORE R-2's
-    latch, so two numbers that disagree resolve silently in favour of the smaller
-    and report the refusal under the other one's name. There is no default, so
-    "raised the budget and forgot the deliverer" cannot construct cleanly.
-
-    `audience` is REQUIRED for the same reason. It labels every
-    `nora_silent_failures_total` this class raises with which path was speaking
-    (`"tag"` or `"heartbeat"`). A default would let the heartbeat's fire path
-    report its failures as conversation failures, spending the A8 budget
-    (`docs/operations/runbook.md`) that is filtered to `audience="tag"`. A missing keyword
-    is a `TypeError` at construction.
-
-    `sent_texts` is a list: every delivered message is appended, in order. A
-    scalar would drop the earlier messages of a multi-message turn.
-    """
+    """Bounded delivery: audit-first, then send.
+    The ONLY caller of adapter.send()."""
 
     def __init__(
         self,
@@ -170,64 +137,45 @@ class Deliverer:
         # Told when a reply actually reaches the group (DEC-83). Defaults to a
         # no-op so `Deliverer` never branches on None at the call site.
         self._on_delivered = on_delivered or _NoDeliveredObserver()
-        # What decoration rides with the text (`nora.agent.outbound`). Unlike
-        # `message_cap` and `audience`, this defaults to None: a missing value
-        # for those would be wrong while looking right (capping her at one
-        # message, or charging a heartbeat's failures to the tag budget), whereas
-        # a missing composer produces a plain message, with no wrong claim
-        # available. `deliver.build` takes it with no default, so the production
-        # callers still have to decide.
+        # What decoration rides with the text (`nora.agent.outbound`).
+        # `deliver.build` takes it with no default, so the production callers still have to
+        # decide.
         self._composer = composer
         # DEC-89: the links `place_info` minted this turn, shared with the tools
-        # (`nora.agent.links.LinkCarry`). Defaults to a fresh empty carrier, which
-        # appends nothing. Whether to SHARE one with the tools is `deliver.build`'s
-        # decision; a `Deliverer` holding its own private carrier is the inert
-        # case.
+        # (`nora.agent.links.LinkCarry`).
+        # Defaults to a fresh empty carrier, which appends nothing.
         self._links = links if links is not None else LinkCarry()
-        # The participation occasion's SEND cooldown, enforced at the last inch:
-        # `False` means "evaluate, but if she concludes 'speak', hold the
-        # message". Defaults True (the tag path and the heartbeat have no
-        # cooldown); only `FirePath.speak(occasion, send_permitted=...)` passes
-        # False. The suppression point is in `deliver`, after every guard has
-        # measured the text and before the audit write: `called` still reads True
-        # (the cooldown, not a malfunction, held it), so the turn never lands in
-        # `no_send_call`.
+        # The participation occasion's SEND cooldown, enforced at the last inch: `False` means
+        # "evaluate, but if she concludes 'speak', hold the message".
+        # Defaults True (the tag path and the heartbeat have no cooldown); only
+        # `FirePath.speak(occasion, send_permitted=...)` passes False.
         self._send_permitted = send_permitted
-        # The held-text seam: a message the cooldown held is retained here, so
-        # the shadow mirror can answer "what she WOULD have said" for a held
-        # send. Appended only after every guard has measured the text, exposed
-        # read-only, and never fed anywhere: the room never heard it.
+        # The held-text seam: a message the cooldown held is retained here, so the shadow mirror
+        # can answer "what she WOULD have said" for a held send.
+        # Appended only after every guard has measured the text, exposed read-only, and never
+        # fed anywhere: the room never heard it.
         self._held_texts: list[str] = []
         self._attempts = 0
-        # Every `deliver()` ENTRY, whether or not it survived the guards. Distinct
-        # from `_attempts`, which counts the ones that reached the platform: R-2's
+        # Every `deliver()` ENTRY, whether or not it survived the guards.
+        # Distinct from `_attempts`, which counts the ones that reached the platform: R-2's
         # latch counts attempts (an empty reply does not consume a message,
-        # `test_an_empty_reply_does_not_consume_the_latch`), while `check_outcome`
-        # asks whether the model called `send_reply` AT ALL. A turn whose every
-        # reply was guard-refused must not read as `no_send_call`; she did try to
-        # speak, and a guard stopped her.
+        # `test_an_empty_reply_does_not_consume_the_latch`), while `check_outcome` asks whether
+        # the model called `send_reply` AT ALL.
         self._send_calls = 0
         self._delivered_count = 0
         self._reaction_delivered = False
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
-        # Every message actually SENT this turn, recorded with a fire turn's
-        # determination. Populated only on a successful send, so a
-        # refused/failed message is never recorded.
+        # Every message actually SENT this turn, recorded with a fire turn's determination.
+        # Populated only on a successful send, so a refused/failed message is never recorded.
         self._sent_texts: list[str] = []
-        # WHY the last `deliver` answered as it did. `deliver` returns a bool,
-        # which cannot tell a guard refusal from a send that reached the wire and
-        # failed there; both are False. A field rather than a richer return type,
-        # because `deliver`'s bool is what every tool call site reads.
+        # WHY the last `deliver` answered as it did.
+        # `deliver` returns a bool, which cannot tell a guard refusal from a send that reached
+        # the wire and failed there; both are False.
         self._last_outcome = ""
     @property
     def last_outcome(self) -> str:
         """How the last `deliver` ended: `"sent"`, or the reason it did not.
-
-        The refusal names are the ones the metrics use (`empty_reply`,
-        `doctrine_leak`, `egress_block`, ...). `"send_failed"` is not a refusal:
-        the text passed every guard and the platform rejected it. `""` before the
-        first call.
-        """
+        `""` before the first call."""
         return self._last_outcome
 
     @property
@@ -246,12 +194,10 @@ class Deliverer:
     @property
     def held_count(self) -> int:
         """How many sends the cooldown or the shadow gate HELD this turn.
-
-        The four model-facing send tools read this across one `deliver` call to
-        tell a HOLD from a REFUSAL: `deliver` answers `False` to both, and a model
-        that cannot tell them apart rewrites and calls again, costing a model
-        call per retry and leaving near-identical drafts on `held_texts`.
-        """
+        The four model-facing send tools read this across one `deliver` call to tell a HOLD from a
+        REFUSAL: `deliver` answers `False` to both, and a model that cannot tell them apart rewrites
+        and calls again, costing a model call per retry and leaving near-identical drafts on
+        `held_texts`."""
         return len(self._held_texts)
 
     @property
@@ -265,10 +211,7 @@ class Deliverer:
     @property
     def delivered_count(self) -> int:
         """How many messages actually reached the group this tag.
-
-        `delivered` is derived from this counter, so the two cannot disagree.
-        `nora_messages_per_tag` reads it.
-        """
+        `delivered` is derived from this counter, so the two cannot disagree."""
         return self._delivered_count
 
     @property
@@ -283,35 +226,19 @@ class Deliverer:
     @property
     def called(self) -> bool:
         """Did the model call `send_reply` at all, however it went?
-
-        `attempted` asks whether a message reached the platform; this asks
-        whether she TRIED. A guard-refused turn is False for the first and True
-        for the second; conflating them would put `no_send_call` on a blocked
-        turn."""
+        `attempted` asks whether a message reached the platform; this asks whether she TRIED."""
         return self._send_calls > 0
 
     @property
     def exhausted(self) -> bool:
         """No message left: R-2's latch, generalised to `message_cap`.
-
-        `ReplyGuard` asks this rather than `attempted`: with the cap at 1 the two
-        are the same predicate, and above 1 `attempted` would refuse the second
-        message.
-        """
+        `ReplyGuard` asks this rather than `attempted`: with the cap at 1 the two are the same
+        predicate, and above 1 `attempted` would refuse the second message."""
         return self._attempts >= self._message_cap
 
     async def _compose(self, styled: Styled) -> Outbound:
         """`styled` as an `Outbound`: decorated if a composer is wired, bare if not.
-
-        The `except` is not redundant with `compose`'s own never-raise contract.
-        A mention is decoration on a message a human is waiting for, and she must
-        not go silent because a name lookup failed. Degrading to
-        `Outbound(styled)` sends the message the composer-less path sends.
-
-        The degraded answer keeps the text and its style ranges, which live in
-        the `Styled` this was handed. A failing composer costs the @-mention and
-        the preview card, not the bold.
-        """
+        The `except` is not redundant with `compose`'s own never-raise contract."""
         if self._composer is None:
             return Outbound(styled)
         try:
@@ -434,24 +361,19 @@ class Deliverer:
             self._last_outcome = "empty_reply"
             return False
 
-        # DEC-89: put back the links this reply EARNED and dropped. The position
-        # is pinned by three constraints:
-        #   - AFTER R-4, so a link can never rescue an empty reply into a sent
-        #     one (R-4 reads the DRAFT: the authored reply must be non-empty).
-        #   - BEFORE the render, so `render_markdown` is called ONCE
-        #     (`test_the_composer_is_handed_the_rendered_value`); a second call is
-        #     a second model of one message.
-        #   - BEFORE R-6/R-18, so those guards measure the bytes that actually
-        #     LEAVE. A text transformation in front of a fail-closed guard that
-        #     does not see its output is a hole.
+        # DEC-89: put back the links this reply EARNED and dropped.
+        # The position is pinned by three constraints: - AFTER R-4, so a link can never rescue
+        # an empty reply into a sent one (R-4 reads the DRAFT: the authored reply must be
+        # non-empty). - BEFORE the render, so `render_markdown` is called ONCE
+        # (`test_the_composer_is_handed_the_rendered_value`); a second call is a second model of
+        # one message. - BEFORE R-6/R-18, so those guards measure the bytes that actually LEAVE.
         if record_text is not None:
             # R-100: the recorded copy of a GIF caption never keeps a link the
             # room did not see.
             record_text = self._links.scrub(record_text)
         stripped_before, documents_before = self._links.stripped, self._links.documents_added
-        # A message the turn ends on may carry the not-saved note after a catalog
-        # read alone; a `send_reply` may be a progress message, so it does not
-        # (`LinkCarry.apply`).
+        # A message the turn ends on may carry the not-saved note after a catalog read alone; a
+        # `send_reply` may be a progress message, so it does not (`LinkCarry.apply`).
         text, carried = self._links.apply(text, final=source != "tool")
         documents = self._links.documents_added - documents_before
         if carried - documents > 0:
@@ -474,29 +396,23 @@ class Deliverer:
                 self._last_outcome = "empty_reply"
                 return False
 
-        # Media code carries for this turn (a finished video clip) rides on the
-        # message, after R-4 for the links' reason: it never makes an empty reply
-        # sendable. Merged with the message's own attachments, so whichever
-        # message is sent first carries it.
+        # Media code carries for this turn (a finished video clip) rides on the message, after
+        # R-4 for the links' reason: it never makes an empty reply sendable.
+        # Merged with the message's own attachments, so whichever message is sent first carries
+        # it.
         carried_media, carried_blobs = self._links.pending_media
         if carried_media:
             attachments = (*attachments, *carried_media)
             media_blobs = (*media_blobs, *carried_blobs)
 
-        # DEC-82: the one interpretation of this reply. `render_markdown` removes
-        # the emphasis delimiters and produces the offsets into what is left, so
-        # the text and its ranges are never separated.
+        # DEC-82: the one interpretation of this reply.
+        # `render_markdown` removes the emphasis delimiters and produces the offsets into what
+        # is left, so the text and its ranges are never separated.
         styled = render_markdown(text)
 
         # R-6 against BOTH forms, because the Markdown rewrite cuts both ways.
-        # Removing the delimiters reveals a doctrine span broken up by emphasis,
-        # so the draft alone would miss it. But `_MD_HEADING` also deletes the
-        # `# ` that the raw doctrine haystack still contains, so a window
-        # straddling a heading stops matching in the rendered form. Neither form
-        # is a superset of the other: check both and refuse on either (a false
-        # block costs one silent reply, a leak is not recoverable). Converting
-        # emphasis to a style does not weaken this: `styled.text` is the string
-        # the guard measures, and the ranges ride in a parallel field.
+        # Converting emphasis to a style does not weaken this: `styled.text` is the string the
+        # guard measures, and the ranges ride in a parallel field.
         reason = self._leak.check(styled.text) or self._leak.check(drafted)  # R-6
         if reason:
             log.error("doctrine_leak_blocked: %s (tag=%s)", reason, self._tag_id)
@@ -568,12 +484,11 @@ class Deliverer:
             self._last_outcome = "audit_write_failed"
             return False
 
-        # Durable-owner binding for bridge adapters: the committed pending
-        # audit row above IS the live_invocation authority — its id is bound
-        # HERE, the only place the row exists yet (bind_owner before
-        # `deliver.build` would bind an id that does not exist). An adapter
-        # already carrying a work/otp_challenge owner is never rebound; an
-        # adapter without bind_owner is not a bridge adapter at all.
+        # Durable-owner binding for bridge adapters: the committed pending audit row above IS
+        # the live_invocation authority — its id is bound HERE, the only place the row exists
+        # yet (bind_owner before `deliver.build` would bind an id that does not exist).
+        # An adapter already carrying a work/otp_challenge owner is never rebound; an adapter
+        # without bind_owner is not a bridge adapter at all.
         adapter = self._adapter
         bind_owner = getattr(adapter, "bind_owner", None)
         if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
@@ -613,10 +528,10 @@ class Deliverer:
                         if getattr(result, "uncertain", False)
                         else DeliveryStatus.FAILED),
                 ts=result.timestamp,          # the platform's stamp, not ours
-                # The platform's own handle for the message — what a later
-                # inbound reaction/edit/quote names it by (`find_edited`'s
-                # `platform_message_id` match). Only on a CONFIRMED send: a
-                # failed or uncertain one never minted the id it would claim.
+                # The platform's own handle for the message — what a later inbound
+                # reaction/edit/quote names it by (`find_edited`'s `platform_message_id` match).
+                # Only on a CONFIRMED send: a failed or uncertain one never minted the id it
+                # would claim.
                 platform_message_id=(
                     result.platform_message_id if result.ok else None),
                 platform_message_ids=(
@@ -629,26 +544,22 @@ class Deliverer:
         if result.ok:
             self._sent_message_ids.append(row_id)
             self._delivered_count += 1
-            # The never-silent fallback (`source="fallback"`) is delivered to the
-            # group, so the turn counts as non-silent (`delivered`), but it is a
-            # canned apology, not Nora's authored words, so it stays out of
-            # `sent_texts` and is never recorded as what she said.
+            # The never-silent fallback (`source="fallback"`) is delivered to the group, so the
+            # turn counts as non-silent (`delivered`), but it is a canned apology, not Nora's
+            # authored words, so it stays out of `sent_texts` and is never recorded as what she
+            # said.
             if source != "fallback" and (not attachments or outbound.text.strip()):
                 self._sent_texts.append(outbound.text)
             self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)
-            # DEC-83: the group can see the reply now, so mark the turn done now
-            # rather than when the agent loop drains, a whole extra model round
-            # trip later. Told to a collaborator, not a callback (the
-            # `__init__`-only seam rule); the default is a no-op.
-            #
-            # `source != "fallback"` is deliberately not applied here: the
-            # fallback is delivered, and leaving the 👀 up through a fallback turn
-            # would misreport the case where a human is most likely watching.
+            # DEC-83: the group can see the reply now, so mark the turn done now rather than
+            # when the agent loop drains, a whole extra model round trip later.
+            # Told to a collaborator, not a callback (the `__init__`-only seam rule); the
+            # default is a no-op.
             self._on_delivered.settle()
         elif getattr(result, "uncertain", False):
-            # Not a proven non-send: its own status and reason, never folded
-            # into `failed` — and still a possible silent failure, so the
-            # counter keeps it visible under the honest reason.
+            # Not a proven non-send: its own status and reason, never folded into `failed` — and
+            # still a possible silent failure, so the counter keeps it visible under the honest
+            # reason.
             self._metrics.inc("nora_replies_total", status="uncertain",
                               platform=self._target.platform)
             self._metrics.inc(
@@ -668,11 +579,11 @@ class Deliverer:
             if carried_media:
                 self._links.media_sent()
                 self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
-        # The row still RESOLVES on an uncertain send — as `uncertain`, not
-        # `failed` (a pending row would keep the live_invocation owner valid
-        # and invite a blind second send; calling it failed misreports an
-        # outcome nobody disproved). The durable truth is the action row's,
-        # and the outcome name keeps the in-process view equally honest.
+        # The row still RESOLVES on an uncertain send — as `uncertain`, not `failed` (a pending
+        # row would keep the live_invocation owner valid and invite a blind second send; calling
+        # it failed misreports an outcome nobody disproved).
+        # The durable truth is the action row's, and the outcome name keeps the in-process view
+        # equally honest.
         self._last_outcome = act_refusal or (
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
@@ -693,25 +604,16 @@ def _list_tool_names(names: Any) -> str:
 def _unknown_argument_result(
     tool_name: str, *, unknown: frozenset[str], accepted: frozenset[str],
 ) -> str:
-    """R-99's veto text, in Nora's own status-result shape (R-27): a JSON object
-    carrying `status`/`note`, the same two keys every dict-returning tool's own
-    bad-input answer carries (see `instagram_read`'s "Give exactly one of person,
-    handle or link" in `nora.agent.tools`). Serialised once, so a model reading
-    this veto and one reading a real tool's status-shaped answer see identical
-    shapes.
-
-    `status` is `bad_arguments` (`nora.agent.ports.DECLARED_STATUS_EXTENSIONS`),
-    not `unavailable`. `unavailable` means "I could not check" and, per
-    `conduct.md`, stays true of the whole turn afterwards; this veto's text also
-    reaches the debrief/Standing fold unfiltered
-    (`nora.engagement.debrief_render._block`'s `toolResult` branch), so a
-    malformed call misreported as a broken tool could fold a false "I can't check
-    that" into her self-knowledge. `bad_arguments` says the narrower, correctable
-    truth: this call, as written, could not run.
-
-    `note` names both axes the model needs to correct the call: what it sent that
-    does not exist, and what the tool actually takes.
     """
+    R-99's veto text, in Nora's own status-result shape (R-27): a JSON object carrying
+    `status`/`note`, the same two keys every dict-returning tool's own bad-input answer carries
+    (see `instagram_read`'s "Give exactly one of person, handle or link" in `nora.agent.tools`).
+    `unavailable` means "I could not check" and, per `conduct.md`, stays true of the whole turn
+    afterwards; this veto's text also reaches the debrief/Standing fold unfiltered
+    (`nora.engagement.debrief_render._block`'s `toolResult` branch), so a malformed call
+    misreported as a broken tool could fold a false "I can't check that" into her
+    self-knowledge.
+"""
     what_it_takes = (
         f"It accepts {_list_tool_names(accepted)}." if accepted
         else "It takes no arguments."
@@ -726,31 +628,14 @@ def _unknown_argument_result(
 def unknown_arguments_veto(
     tool_name: str, tool_input: dict, param_names: Mapping[str, frozenset[str]] | None,
 ) -> str | None:
-    """R-99's whole check, shared by `ReplyGuard.evaluate` (the tag/participation
-    path) and `DreamGuard.evaluate` (`nora.agent.dream_guard`, a Dreamer pass) so
-    both use one implementation of the exemption and the message shape. The
-    Dreamer runs native tools built by the same `build_tool_specs`, so the same
-    `file=`-shaped defect is reachable from a background pass as from a tag.
-
-    `param_names` absent (`None`, the rule off) or missing this tool's own entry
-    (a plugin tool like `skills`, or an MCP tool folded in only through
-    `allowed_mcp`; neither is built by `build_tool_specs`, so
-    `ToolRegistry.tool_param_names()` has no signature for them) both mean
-    "cannot verify", never "reject everything": a guard with no schema data must
-    not invent a veto it cannot ground (R-27's fail-closed direction applied to
-    the check itself).
-
-    `conversation_id` is exempted: `ReplyGuard`'s R-3 is the deliberate DEC-24
-    decision that an invented one is counted and never vetoed, and the Dreamer
-    holds no per-conversation scope to invent one about. Excluding it keeps both
-    callers' behaviour identical to R-3 on the tag path.
-
-    Pure and SDK-free, like both callers' `evaluate`: no budget is touched and no
-    metric is incremented. That stays with each guard's own `_veto`, so each
-    guard's rule label and counter is its own
-    (`nora_guard_vetoes_total{rule="R-99"}` on the tag path,
-    `nora_dream_guard_vetoes_total{adaptor, rule="R-99"}` on a Dreamer pass).
-    """
+    """R-99's whole check, shared by `ReplyGuard.evaluate` (the tag/participation path) and
+    `DreamGuard.evaluate` (`nora.agent.dream_guard`, a Dreamer pass) so both use one implementation
+    of the exemption and the message shape.
+    `param_names` absent (`None`, the rule off) or missing this tool's own entry (a plugin tool like
+    `skills`, or an MCP tool folded in only through `allowed_mcp`; neither is built by
+    `build_tool_specs`, so `ToolRegistry.tool_param_names()` has no signature for them) both mean
+    "cannot verify", never "reject everything": a guard with no schema data must not invent a veto
+    it cannot ground (R-27's fail-closed direction applied to the check itself)."""
     if param_names is None:
         return None
     accepted = param_names.get(tool_name)
@@ -763,22 +648,12 @@ def unknown_arguments_veto(
 
 
 def _unwrap_tool_status(result: Any) -> str | None:
-    """The tool's OWN status (`ok`/`refused`/`unavailable`/...), unwrapped from
-    Strands' success/error envelope.
-
-    `AfterToolCallEvent.result` is a `strands.types.tools.ToolResult`
-    (`{"status": "success"/"error", "content": [...], "toolUseId": ...}`), which
-    is Strands' verdict on whether the call raised, not the tool's semantic
-    answer. Every native tool returns a plain dict with no `content` key, so
-    `DecoratedFunctionTool._wrap_tool_result` takes its else branch: `content`
-    becomes `[{"text": json.dumps(the_tools_own_dict)}]`. This is the one place
-    that parses that text back out, shared by `ToolCallLog` and `ReplyGuard` so
-    the unwrap logic exists once.
-
-    Returns `None` for a result this cannot parse (a tool that carries no
-    `status` key: `now` and `send_reply` return a bare value, `load_transcript` a
-    status-free envelope). Callers treat `None` as "not `ok`", never as "assume
-    ok"."""
+    """
+    The tool's OWN status (`ok`/`refused`/`unavailable`/...), unwrapped from Strands'
+    success/error envelope. Every native tool returns a plain dict with no `content` key, so
+    `DecoratedFunctionTool._wrap_tool_result` takes its else branch: `content` becomes
+    `[{"text": json.dumps(the_tools_own_dict)}]`.
+"""
     try:
         content = result["content"]
         payload = json.loads(content[0]["text"])
@@ -863,24 +738,8 @@ class ToolCallLog(HookProvider):
 
 
 class ReplyGuard(HookProvider):
-    """Model-facing veto logic (R-2/R-3/R-4/R-7). Constructed fresh per tag.
-
-    `evaluate` is pure and SDK-free so every rule is testable without strands; the
-    hook adapter in _before_tool is a thin translation layer (RK-2).
-
-    `budgets` is the per-tool call-count ceiling R-7 enforces, injected (DEC-10)
-    via `nora.agent.registry.ToolRegistry.budgets()` and
-    `nora.engagement.stages.deliver.build`, so the number a tool costs lives with
-    the tool. R-7's other half, unknown-tool default-deny, holds: a tool absent
-    from `budgets` is vetoed.
-
-    `terminal` (DEC-32) is which verbs end a turn. It comes from
-    `ToolRegistry.terminal_tools()` along the same path and has NO DEFAULT on
-    purpose: a guard constructed without it would end no turn at all, since
-    `tool_choice="required"` means the loop cannot stop by itself (the runaway
-    DEC-21 addressed), and a default of `()` would hide that behind a
-    working-looking constructor.
-    """
+    """Model-facing veto logic (R-2/R-3/R-4/R-7).
+    Constructed fresh per tag."""
 
     def __init__(
         self, *, conversation_id: str, budgets: Mapping[str, int],
@@ -894,25 +753,20 @@ class ReplyGuard(HookProvider):
         self._terminal = frozenset(terminal)
         self._deliverer = deliverer
         self._metrics = metrics
-        # R-97's set, or None. `None` is the rule OFF and the default, because
-        # the rule is false of the tag path: there she was called, and "I looked
-        # and there is nothing" is an answer she owes the person who asked. A
-        # collection turns it on and names the lookups it watches
-        # (`ToolRegistry.lookup_tools()`, threaded from `deliver.build`, so the set
-        # is derived from the tool table). Off is distinct from on-and-empty,
-        # which is a wiring fault: a rule armed with nothing can never fire
-        # (DEC-42's inert feature). `tests/unit/test_participation_false_speak.py`
-        # pins the live path's set as non-empty.
+        # R-97's set, or None.
+        # `None` is the rule OFF and the default, because the rule is false of the tag path:
+        # there she was called, and "I looked and there is nothing" is an answer she owes the
+        # person who asked.
         self._lookups = frozenset(lookups) if lookups is not None else None
-        # R-97's two counters: lookups that RAN this turn, and how many answered
-        # `ok`. Two numbers, because the rule turns on the difference between
-        # "she never looked" (speak from what is already in front of her) and "she
-        # looked and everything came back empty" (nothing to say).
+        # R-97's two counters: lookups that RAN this turn, and how many answered `ok`.
+        # Two numbers, because the rule turns on the difference between "she never looked"
+        # (speak from what is already in front of her) and "she looked and everything came back
+        # empty" (nothing to say).
         self._lookups_made = 0
         self._lookups_found = 0
         # Completed calls and admitted-but-unfinished ones, in one object
-        # (`nora.agent.call_ledger`): DEC-33's reservation, held here so
-        # `DreamGuard` enforces the identical ceiling with the identical code.
+        # (`nora.agent.call_ledger`): DEC-33's reservation, held here so `DreamGuard` enforces
+        # the identical ceiling with the identical code.
         self._ledger = CallLedger(self._budgets)
         # Set by `_after_tool` when a terminal verb has actually RUN, not when
         # one was merely attempted. See `_before_model`.
@@ -921,38 +775,34 @@ class ReplyGuard(HookProvider):
         # A heads-up that still owes its answer: the last landed `send_reply`
         # carried `heads_up=true`. Read by `reply_still_owed`.
         self._heads_up_owed = False
-        # Did THIS guard cancel a model call? Public because
-        # `nora.engagement.pipeline` and `nora.app.fire` read it to refuse DEC-93's
-        # recovery: the text such a turn ends with is this class's veto string,
-        # not anything the model authored.
+        # Did THIS guard cancel a model call?
+        # Public because `nora.engagement.pipeline` and `nora.app.fire` read it to refuse
+        # DEC-93's recovery: the text such a turn ends with is this class's veto string, not
+        # anything the model authored.
         self.cancelled_model_call = False
-        # Routing (`nora.agent.intent_router`): a tool to FORCE via `tool_choice`
-        # on the turn's FIRST model call, or None to abstain. The counter lets
-        # `_before_model` force on call 1 and release the pin on call 2; a pin
+        # Routing (`nora.agent.intent_router`): a tool to FORCE via `tool_choice` on the turn's
+        # FIRST model call, or None to abstain.
+        # The counter lets `_before_model` force on call 1 and release the pin on call 2; a pin
         # left in place would make her call it every pass and never `send_reply`.
         self._forced_first_tool = forced_first_tool
-        # Model calls that COMPLETED, not attempts. `BeforeModelCallEvent` fires
-        # inside the retry loop
-        # (`strands/event_loop/event_loop.py::_handle_model_execution`: the
-        # `while True:` invokes it at the top of every pass, and both the
-        # exception path and the hook-requested path `continue` back to it), so
-        # counting there would let a throttle-retry of the first call release the
-        # `forced_first_tool` pin before any successful call had used it. Counted
-        # in `_after_model`, where "the model answered" and "the attempt raised"
-        # are distinguishable.
+        # Model calls that COMPLETED, not attempts.
+        # `BeforeModelCallEvent` fires inside the retry loop
+        # (`strands/event_loop/event_loop.py::_handle_model_execution`: the `while True:`
+        # invokes it at the top of every pass, and both the exception path and the
+        # hook-requested path `continue` back to it), so counting there would let a
+        # throttle-retry of the first call release the `forced_first_tool` pin before any
+        # successful call had used it.
         self._model_calls = 0
         # A real (not cancelled) model call is admitted and not yet counted.
-        # Distinguishes the retry pass, which must not advance the counter, from
-        # a fresh call, and keeps a call this guard cancelled out of the count:
-        # Strands fires `AfterModelCallEvent` with a synthesised stop response for
-        # a cancelled call, indistinguishable from a real answer at that event
-        # alone.
+        # Distinguishes the retry pass, which must not advance the counter, from a fresh call,
+        # and keeps a call this guard cancelled out of the count: Strands fires
+        # `AfterModelCallEvent` with a synthesised stop response for a cancelled call,
+        # indistinguishable from a real answer at that event alone.
         self._model_call_in_flight = False
-        # R-99: each tool's accepted parameter names, keyed by tool name, derived
-        # from the callable's own signature (`ToolRegistry.tool_param_names()`),
-        # like `terminal`/`budgets`. `None` means the rule is OFF (as for
-        # `lookups`), not "everything is unknown". A production caller always
-        # passes the real table (`nora.engagement.stages.deliver.build`).
+        # R-99: each tool's accepted parameter names, keyed by tool name, derived from the
+        # callable's own signature (`ToolRegistry.tool_param_names()`), like
+        # `terminal`/`budgets`.
+        # `None` means the rule is OFF (as for `lookups`), not "everything is unknown".
         self._param_names: Mapping[str, frozenset[str]] | None = param_names
 
     def _veto(self, rule: str, message: str) -> str:
@@ -985,44 +835,21 @@ class ReplyGuard(HookProvider):
                        f"Use {_list_tool_names(self._budgets)}.",
             )
 
-        # R-99: an argument the tool's OWN signature does not declare must not
-        # run silently. Strands' generated pydantic model ignores any key it does
-        # not declare (`FunctionToolMetadata.validate_input`, built by
-        # `_create_input_model` with no `model_config`; pydantic v2's default is
-        # `extra="ignore"`), so `media_fetch(file=...)` arrived empty. This fires
-        # BEFORE that validation, on the same raw `tool_use` the R-3 comment below
-        # establishes reaches this hook first.
-        #
-        # The whole check lives in `unknown_arguments_veto` (module level), shared
-        # with `DreamGuard.evaluate`.
-        #
-        # Costs no budget whichever way it fires: this is a veto in `evaluate`, so
-        # `_before_tool` never reaches `self.reserve` for it (DEC-33; see
-        # `_after_tool`'s "a cancelled call did not run" branch).
+        # R-99: an argument the tool's OWN signature does not declare must not run silently.
+        # Strands' generated pydantic model ignores any key it does not declare
+        # (`FunctionToolMetadata.validate_input`, built by `_create_input_model` with no
+        # `model_config`; pydantic v2's default is `extra="ignore"`), so `media_fetch(file=...)`
+        # arrived empty.
         bad_arguments = unknown_arguments_veto(tool_name, tool_input, self._param_names)
         if bad_arguments is not None:
             return self._veto("R-99", bad_arguments)
 
-        # R-3: scope is held by construction (DEC-21) and, since DEC-24, not even
-        # expressible: no tool declares a conversation parameter, so
-        # `load_transcript` reads the closure value and `send_reply` calls
-        # `deliverer.deliver(text)` against a target its `Deliverer` bound at
-        # construction. Vetoing on a value that changes nothing protects nothing
-        # and makes a weak model unable to speak at all.
-        #
-        # This is not dead code (R-17: a counter that can never increment is
-        # indistinguishable from a deleted one). The hook fires on the RAW
-        # tool_use the model emitted, before Strands validates it, and validation
-        # is a pydantic model built from the callable's signature, which ignores
-        # properties it does not declare (`FunctionToolMetadata.validate_input`).
-        # So a model that names a conversation still reaches here, its argument is
-        # counted, and it is dropped before the tool body runs. The group id is
-        # not in the prompt, so a value appearing here is invented.
-        #
-        # The check is `is not None`, not `!=`: absence is the normal case for
-        # every well-formed call, so comparing a missing key against the bound id
-        # would peg this counter at one-per-tool-call. Applied to every tool,
-        # because the argument is out-of-schema everywhere.
+        # R-3: scope is held by construction (DEC-21) and, since DEC-24, not even expressible:
+        # no tool declares a conversation parameter, so `load_transcript` reads the closure
+        # value and `send_reply` calls `deliverer.deliver(text)` against a target its
+        # `Deliverer` bound at construction.
+        # This is not dead code (R-17: a counter that can never increment is indistinguishable
+        # from a deleted one).
         target = (tool_input or {}).get("conversation_id")
         if target is not None and target != self._conversation_id:
             log.warning(
@@ -1032,56 +859,30 @@ class ReplyGuard(HookProvider):
             )
             self._metrics.inc("nora_tool_scope_violations_total", tool=tool_name)
 
-        # R-7's per-tool budget, and for `send_reply` the message cap. THIS CHECK
-        # RUNS BEFORE R-2's latch below, and that ordering is half of DEC-32.
-        # `NATIVE_TOOLS["send_reply"].budget` is the cap (see the budget table in
-        # `nora.agent.tools`), so the (cap+1)th reply is refused HERE and never
-        # reaches `Deliverer.exhausted`. Relaxing R-2 alone would leave
-        # multi-message dead: the model would be told "you already sent your
-        # reply" by a budget nobody edited. Raising the number in
-        # `NATIVE_TOOLS` is therefore required, and the latch below refuses the
-        # message once it is raised. Both halves are pinned in
-        # `tests/test_guards_replyguard.py`, under "the message cap lives in the
-        # budget, not in R-2's latch".
-        # The count is finished plus admitted-and-still-running, which makes the
-        # ceiling hold inside one model turn's parallel batch (see
-        # `nora.agent.call_ledger`).
+        # R-7's per-tool budget, and for `send_reply` the message cap.
+        # THIS CHECK RUNS BEFORE R-2's latch below, and that ordering is half of DEC-32.
         if self._ledger.at_ceiling(tool_name):
             if tool_name == "send_reply":
-                # Labelled R-2 although the BUDGET is what refused it: the
-                # model-facing sentence is the same either way, and the rule an
-                # operator cares about is "one reply per tag". This counter cannot
-                # tell the two branches apart, so anyone changing the cap must read
-                # them together. `rule` values are append-only like metric names (a
-                # new value silently splits every existing `rule="R-2"` query, R-17).
+                # Labelled R-2 although the BUDGET is what refused it: the model-facing sentence
+                # is the same either way, and the rule an operator cares about is "one reply per
+                # tag".
+                # This counter cannot tell the two branches apart, so anyone changing the cap
+                # must read them together.
                 return self._veto(
                     "R-2", "You already sent your reply. Do not call send_reply "
                            "again. If you still need something, use one of the "
                            "other tools; otherwise finish your turn.",
                 )
-            # The number the model is TOLD is finished plus in-flight, not `counts`
-            # alone: vetoing the fifth call of a parallel batch while saying "you
-            # already called it 0 time(s)" contradicts itself and reads as a
-            # reason to retry.
+            # The number the model is TOLD is finished plus in-flight, not `counts` alone:
+            # vetoing the fifth call of a parallel batch while saying "you already called it 0
+            # time(s)" contradicts itself and reads as a reason to retry.
             spent = self._ledger.spent(tool_name)
             if tool_name == "skills":
-                # The one budgeted tool whose repeat call returns DIFFERENT content,
-                # because the argument selects which body loads. Every other
-                # budgeted tool is rationed on the premise that a second call
-                # returns the identical answer, which is what makes "have that
-                # context, answer from what you already have" true for them. For
-                # `skills`, a budget smaller than the directory leaves some skills
-                # unreachable, and the generic sentence would tell her she holds a
-                # context she does not, inviting her to fill the gap from her own
-                # vocabulary. The sentence below must be true at any budget and any
-                # directory size, so the budget is not the fix;
-                # `nora.agent.tools.NATIVE_TOOLS["skills"]` carries the reasoning
-                # for the number itself.
-                # "called", not "activated": `spent` counts what `record` saw, and
-                # `record` fires for any completed call this guard did not veto,
-                # `skills(<something that resolved nothing>)` included. A call that
-                # came back empty spends the budget and loads no body, hence the
-                # sentence is worded off what came BACK rather than what was asked.
+                # The one budgeted tool whose repeat call returns DIFFERENT content, because the
+                # argument selects which body loads.
+                # Every other budgeted tool is rationed on the premise that a second call
+                # returns the identical answer, which is what makes "have that context, answer
+                # from what you already have" true for them.
                 return self._veto(
                     "R-7", f"You already called {spent} skill(s) this turn, and "
                            "that is the limit. Any skill that did not come back is "
@@ -1091,9 +892,8 @@ class ReplyGuard(HookProvider):
                 )
             spec = NATIVE_TOOLS.get(tool_name)
             if spec is not None and not spec.read_only:
-                # A write tool's earlier calls may all have failed, so "you have
-                # that context" is false and "answer" invites a claim it did not
-                # earn.
+                # A write tool's earlier calls may all have failed, so "you have that context"
+                # is false and "answer" invites a claim it did not earn.
                 return self._veto(
                     "R-7", f"You already called {tool_name} {spent} time(s), which is the "
                            "limit, and no more will run. Only a call that returned ok did "
@@ -1110,47 +910,21 @@ class ReplyGuard(HookProvider):
             if not text.strip():
                 return self._veto("R-4", "Your reply text is empty. "
                                          "Send real text or end your turn.")
-            # R-2's latch, the authoritative bounded-delivery mechanism (spec S4),
-            # asked of the DELIVERER rather than recomputed here. It is unreachable
-            # for a well-behaved turn (the budget check above refuses the (cap+1)th
-            # call first, from the same number) and is the backstop for the one
-            # case where the two counters disagree: `record` skips a call that
-            # raised or was cancelled, while `Deliverer` has already spent the
-            # message if it got as far as the audit write.
-            #
-            # `exhausted`, not `attempted` (DEC-42): `attempted` would refuse the
-            # second `send_reply` by the latch instead of the budget, leaving
-            # multi-message dead after the budget was raised.
+            # R-2's latch, the authoritative bounded-delivery mechanism (spec S4), asked of the
+            # DELIVERER rather than recomputed here.
+            # `exhausted`, not `attempted` (DEC-42): `attempted` would refuse the second
+            # `send_reply` by the latch instead of the budget, leaving multi-message dead after
+            # the budget was raised.
             if self._deliverer is not None and self._deliverer.exhausted:
                 return self._veto(
                     "R-2", "You already sent your reply. Do not call send_reply "
                            "again. If you still need something, use one of the "
                            "other tools; otherwise finish your turn.",
                 )
-            # R-97: a turn nobody asked for does not take the floor to report an
-            # absence. In tagged mode "I don't know" is an obligation, because she
-            # was called; in participation nobody called her, and announcing the
-            # absence is participation speech without grounding. A lookup's
-            # `nothing_found`/`unavailable` must not be relayed as a contribution.
-            #
-            # It is a veto and not a sentence in the header because her
-            # instruction already says it (silence.md: "silence is a complete
-            # answer here, not a failure"; `ParticipationHeader`: "stay silent
-            # anyway if you hold nothing") and she spoke anyway. What has to
-            # change is the emission decision, not another paragraph.
-            #
-            # The predicate is "went looking and came back empty", not "holds
-            # nothing". Zero lookups does not fire: the fast path answers from the
-            # transcript, standing, notes and memory already in front of her
-            # without opening a tool, and refusing that would silence the grounded
-            # half too. One lookup answering `ok` does not fire either: she found
-            # something, and what she does with it is hers.
-            #
-            # Costs no budget (DEC-33: `_after_tool` never `record`s a cancelled
-            # call), and is not one-shot: the remedy is a
-            # different call. A lookup that finds something lifts the refusal for
-            # the rest of the turn; a model that re-fires `send_reply` against an
-            # unchanged state is refused again.
+            # R-97: a turn nobody asked for does not take the floor to report an absence.
+            # In tagged mode "I don't know" is an obligation, because she was called; in
+            # participation nobody called her, and announcing the absence is participation
+            # speech without grounding.
             if (self._lookups is not None and self._lookups_made > 0
                     and self._lookups_found == 0):
                 return self._veto(
@@ -1174,16 +948,8 @@ class ReplyGuard(HookProvider):
 
     def _terminal_budget_spent(self) -> bool:
         """True once NO terminal verb can be called again this turn.
-
-        The turn-ending condition (DEC-32, generalised by DEC-42). With
-        `send_reply`'s budget at 1 it is the same predicate as "a terminal verb has
-        run", so raising the budget stops it firing after the first message
-        without any other edit.
-
-        `self._terminal` is checked for emptiness first because `all(())` is
-        True: a guard told nothing is terminal would otherwise end the turn
-        before the first model call.
-        """
+        With `send_reply`'s budget at 1 it is the same predicate as "a terminal verb has run", so
+        raising the budget stops it firing after the first message without any other edit."""
         return bool(self._terminal) and all(
             self.counts.get(name, 0) >= self._budgets.get(name, 0) for name in self._terminal
         )
@@ -1194,16 +960,13 @@ class ReplyGuard(HookProvider):
 
     @property
     def reply_still_owed(self) -> bool:
-        """Her last landed `send_reply` was a heads-up (`heads_up=true`): the
-        answer she announced has not reached the room.
-
-        `nora.engagement.pipeline` reads it to let DEC-93's recovery, the salvage
-        and the cut-off fallback run although something WAS delivered; otherwise a
-        delivered heads-up would disable all three, and an answer she then wrote as
-        prose would be dropped while the turn read as `replied`.
-
-        Her own flag, not an inference: "a `more=true` send, then work" cannot
-        tell a heads-up from an answer followed by a note."""
+        """
+        Her last landed `send_reply` was a heads-up (`heads_up=true`): the answer she
+        announced has not reached the room. `nora.engagement.pipeline` reads it to let
+        DEC-93's recovery, the salvage and the cut-off fallback run although something WAS
+        delivered; otherwise a delivered heads-up would disable all three, and an answer she
+        then wrote as prose would be dropped while the turn read as `replied`.
+    """
         return self._heads_up_owed
 
     @staticmethod
@@ -1225,26 +988,15 @@ class ReplyGuard(HookProvider):
     @staticmethod
     def _reply_closes_turn(name: str, tool_input: Any, result: Any) -> bool:
         """True when a `send_reply` that LANDED said it was the last (DEC-42).
-
-        After her first message the relaxed loop makes one more full model call so
-        she can send a second, and that call almost always ends with nothing while
-        re-sending the whole input. So the turn ends after a `send_reply` unless
-        she passed `more=true` (any work after the reply, not only a second
-        message), which keeps the relaxed path.
-
-        Fail-open on purpose: only the tool's own `sent` or `held_for_review` word
-        ends the turn. A `refused` send (R-6, R-18, an audit or send failure) is
-        not the last word, since she may retry with different text, so it keeps the
-        relaxed path, as does a result this cannot read. Only `send_reply` has the
-        argument; `send_gif` is not covered here.
-        """
+        After her first message the relaxed loop makes one more full model call so she can send a
+        second, and that call almost always ends with nothing while re-sending the whole input."""
         if name not in {"send_reply", "reaction_send"}:
             return False
-        # Read `more` the way the TOOL does: Strands validates the input with
-        # pydantic's lax bool, so "true", "True", 1 and "yes" are all True to the
-        # tool, and an `is True` here would end a turn the tool saw as continuing.
-        # An unreadable value means the call itself failed validation, so it never
-        # carries a `sent` word below.
+        # Read `more` the way the TOOL does: Strands validates the input with pydantic's lax
+        # bool, so "true", "True", 1 and "yes" are all True to the tool, and an `is True` here
+        # would end a turn the tool saw as continuing.
+        # An unreadable value means the call itself failed validation, so it never carries a
+        # `sent` word below.
         if not isinstance(tool_input, dict):
             return False
         for key in ("more", "heads_up"):
@@ -1257,70 +1009,36 @@ class ReplyGuard(HookProvider):
 
     def _before_model(self, event: BeforeModelCallEvent) -> None:
         """Relax `tool_choice` once she has spoken; end the turn at the cap.
-
-        Two things, in that order, and the order is the mechanism (DEC-42).
-
-        The cancel half. `tool_choice="required"` (see `nora.agent.factory`) is
-        what makes this model call `send_reply` at all, but it applies to EVERY
-        turn, so once the reply has gone the model is still forced to call
-        something and the loop cannot terminate; it would run until the invocation
-        timeout, costing time and resolving the indicator wrongly (the timeout path
-        exits before `delivered` is set, so a succeeded turn would show the group
-        a failure). Cancelling here is the narrow fix. The R-7 budget already
-        refuses a `send_reply` past the cap (checked before R-2's latch), so
-        nothing after the last allowed call can change what the group sees.
-
-        "The turn is over" is a property of the tools, not of one tool's side
-        effect: a verb is terminal by `terminal=True` in `NATIVE_TOOLS` (DEC-32),
-        with no edit to this file. A `send_reply` the `Deliverer` REFUSED (R-6
-        canary, R-18 egress, an audit-write or send failure) is still recorded, so
-        it spends one of the cap instead of ending the turn; the turn ends when
-        the terminal budget is spent.
-
-        The relaxation half. Once a terminal verb has run she has spoken, and from
-        that model call onwards `tool_choice` becomes `auto`, so she may stop by
-        declining to call anything, which under `required` she structurally
-        cannot. It is done here, and only here, because
-        `BeforeModelCallEvent._can_write` is `return name == "cancel"`: the event
-        refuses attribute assignment on itself, but `HookEvent.agent` is a public
-        field and `OpenAIModel.update_config` exists, so `event.agent.model` is
-        reachable and writable. `tests/test_strands_api_contract.py` pins this
-        against the real SDK, because the mechanism rests on it.
-
-        Reaching the model is only safe because it is per tag
-        (`nora.agent.factory.ModelSource`); shared, this line would relax a
-        concurrent tag's FIRST call. `tests/test_model_per_tag.py` is that probe.
-
-        Ordered cancel-first so the relaxation is never applied to a model call
-        that is not going to happen.
-        """
+        `tool_choice="required"` (see `nora.agent.factory`) is what makes this model call
+        `send_reply` at all, but it applies to EVERY turn, so once the reply has gone the model is
+        still forced to call something and the loop cannot terminate; it would run until the
+        invocation timeout, costing time and resolving the indicator wrongly (the timeout path exits
+        before `delivered` is set, so a succeeded turn would show the group a failure)."""
         if self._turn_is_over:
             event.cancel = "Reply already sent — the turn is finished."
-            # DEC-93: this turn's last "assistant text" is now the guard's, not
-            # hers. Strands synthesises `message={"content":[{"text": cancel_text}]}`
-            # with `stop_reason="end_turn"` for a cancelled model call
-            # (`strands/event_loop/event_loop.py`), indistinguishable from the model
-            # having written prose, and this string passes R-6 and R-18, so nothing
-            # downstream would stop it reaching the group. Recorded here, at the one
-            # place that knows.
+            # DEC-93: this turn's last "assistant text" is now the guard's, not hers.
+            # Strands synthesises `message={"content":[{"text": cancel_text}]}` with
+            # `stop_reason="end_turn"` for a cancelled model call
+            # (`strands/event_loop/event_loop.py`), indistinguishable from the model having
+            # written prose, and this string passes R-6 and R-18, so nothing downstream would
+            # stop it reaching the group.
             self.cancelled_model_call = True
             return
         model = getattr(getattr(event, "agent", None), "model", None)
         # A real call from here on. Set before the `_spoke` return so a relaxed
         # call is counted like any other.
         self._model_call_in_flight = True
-        # Which call this is, counting from 1: completed calls plus this one. A
-        # retry pass re-enters here with `_model_calls` unchanged, so it
-        # re-computes the same index and re-applies the same pin.
+        # Which call this is, counting from 1: completed calls plus this one.
+        # A retry pass re-enters here with `_model_calls` unchanged, so it re-computes the same
+        # index and re-applies the same pin.
         call_index = self._model_calls + 1
         if self._spoke:
             tool_choice.relax(model)
             return
-        # Not spoken yet. Routing: force the routed tool on the FIRST model call,
-        # then release the pin on the next so the loop is free to reach
-        # `send_reply` (still `required`, never `auto`: before she has spoken,
-        # `auto` sends prose, R-5's silent shape). Ordered after the `_spoke`
-        # return so a forced pin never survives into the post-reply relaxation.
+        # Not spoken yet.
+        # Routing: force the routed tool on the FIRST model call, then release the pin on the
+        # next so the loop is free to reach `send_reply` (still `required`, never `auto`: before
+        # she has spoken, `auto` sends prose, R-5's silent shape).
         if self._forced_first_tool is not None:
             if call_index == 1:
                 tool_choice.force(model, self._forced_first_tool)
@@ -1329,21 +1047,10 @@ class ReplyGuard(HookProvider):
 
     def _after_model(self, event: AfterModelCallEvent) -> None:
         """Count the model call that just COMPLETED.
-
-        `exception is None` is the whole discriminator, and it is exact: the retry
-        strategy (`strands/event_loop/_retry.py`) sets `event.retry` only after
-        `is_retryable(event.exception)`, so a pass that raised produced no answer,
-        and the next `BeforeModelCallEvent` is a re-attempt of the same call.
-
-        `event.retry` is deliberately not consulted. `AfterModelCallEvent` uses
-        reverse callback ordering, so a strategy registered after this guard has
-        not necessarily run yet and the flag is not final here. A hook discarding a
-        SUCCESSFUL response to re-ask is counted as a call, which is honest: the
-        model was called and it answered.
-
-        Never raises, for `_before_tool`'s reason: a counter is not worth killing a
-        turn over.
-        """
+        `exception is None` is the whole discriminator, and it is exact: the retry strategy
+        (`strands/event_loop/_retry.py`) sets `event.retry` only after
+        `is_retryable(event.exception)`, so a pass that raised produced no answer, and the next
+        `BeforeModelCallEvent` is a re-attempt of the same call."""
         try:
             if not self._model_call_in_flight:
                 return                      # a call this guard cancelled
@@ -1365,67 +1072,48 @@ class ReplyGuard(HookProvider):
             if message:
                 event.cancel_tool = message
                 return
-            # ADMITTED. Held against the ceiling from here until `_after_tool`
-            # releases it, so the rest of a parallel batch is measured against this
-            # call too. The mutation lives here rather than in `evaluate`, which is
-            # pure and SDK-free so every rule stays testable without strands; this
-            # hook is the thin translation layer that owns lifecycle.
+            # ADMITTED.
+            # Held against the ceiling from here until `_after_tool` releases it, so the rest of
+            # a parallel batch is measured against this call too.
             self.reserve(name, ref=str(tool_use.get("toolUseId") or ""))
         except Exception:
             log.exception("ReplyGuard._before_tool raised; allowing the call")
 
     def _after_tool(self, event) -> None:
-        """Two early returns, and two kinds of per-call state with opposite
-        correct placements:
-
-        - "this call FINISHED": the in-flight reservation. True on every path,
-          including the ones that raised or were vetoed, so it belongs ABOVE both
-          returns.
-        - "this call SUCCEEDED": `record` and the terminal latch. True on one
-          path, so each belongs BELOW both returns.
-
-        Only the second kind is visible through `counts`, which is why a mistake
-        in the first kind survives a suite that asserts on `counts`.
         """
+        Two early returns, and two kinds of per-call state with opposite correct placements:
+        - "this call FINISHED": the in-flight reservation. True on every path, including the
+        ones that raised or were vetoed, so it belongs ABOVE both returns. - "this call
+        SUCCEEDED": `record` and the terminal latch.
+    """
         try:
-            # The reservation comes back first, on every path, because it is not
-            # budget: it is "this call is still running". Releasing it after the
-            # early return below would leak: a tool call that RAISED would hold its
-            # reservation for the rest of the tag, `spent` would stay one too high,
-            # and R-7 would refuse a later call the model was entitled to. `counts`
-            # stays correct throughout, so only a direct read of the in-flight half
-            # sees it.
+            # The reservation comes back first, on every path, because it is not budget: it is
+            # "this call is still running".
+            # Releasing it after the early return below would leak: a tool call that RAISED
+            # would hold its reservation for the rest of the tag, `spent` would stay one too
+            # high, and R-7 would refuse a later call the model was entitled to.
             tool_use = getattr(event, "tool_use", None) or {}
             name = tool_use.get("name", "")
-            # Keyed on the SDK's `toolUseId`, so this drops THIS call's reservation
-            # and not whichever one happens to be outstanding. A vetoed call reaches
-            # this hook too and never reserved: a name-keyed release would let it
-            # decrement a SIBLING's reservation in the same parallel batch,
-            # reopening the ceiling by one (the trace `call_ledger` exists to
-            # prevent).
+            # Keyed on the SDK's `toolUseId`, so this drops THIS call's reservation and not
+            # whichever one happens to be outstanding.
+            # A vetoed call reaches this hook too and never reserved: a name-keyed release would
+            # let it decrement a SIBLING's reservation in the same parallel batch, reopening the
+            # ceiling by one (the trace `call_ledger` exists to prevent).
             self.release(name, ref=str(tool_use.get("toolUseId") or ""))
             if getattr(event, "exception", None) is not None:
                 return                       # a failed call does not consume budget
-            # A cancelled call did not run, so it consumes no budget and cannot have
-            # ended the turn. Strands fires this hook for a call `_before_tool`
-            # vetoed too (`cancel_tool` produces an error `ToolResult` and
-            # `exception=None`, `strands.tools.executors._executor`), so
-            # `cancel_message` is the only field that separates the two.
-            # `tests/test_strands_api_contract.py` asserts it against the real SDK.
-            #
-            # This applies to `record` as well as the terminal latch (DEC-32,
-            # DEC-33): `send_reply`'s budget can be 1, so a `send_reply("")`
-            # refused by R-4 must not spend the tag's only reply, or the model's
-            # own correction would be refused by R-7 with "you already sent your
-            # reply", blocking the recovery silently.
+            # A cancelled call did not run, so it consumes no budget and cannot have ended the
+            # turn.
+            # Strands fires this hook for a call `_before_tool` vetoed too (`cancel_tool`
+            # produces an error `ToolResult` and `exception=None`,
+            # `strands.tools.executors._executor`), so `cancel_message` is the only field that
+            # separates the two.
             if getattr(event, "cancel_message", None) is not None:
                 return
             self.record(name)
-            # R-97's two counters, below both early returns: they
-            # mean "this lookup RAN", true on one path only. A call that raised, or
-            # that this guard cancelled, went looking nowhere. Accumulated over the
-            # turn: a turn whose first lookup found the answer and whose second came
-            # back empty still holds the answer.
+            # R-97's two counters, below both early returns: they mean "this lookup RAN", true
+            # on one path only.
+            # A call that raised, or that this guard cancelled, went looking nowhere.
             if self._lookups is not None and name in self._lookups:
                 self._lookups_made += 1
                 if _unwrap_tool_status(getattr(event, "result", None)) == "ok":
@@ -1434,11 +1122,11 @@ class ReplyGuard(HookProvider):
                 self._heads_up_owed = name == "send_reply" and _flag(
                     tool_use.get("input") or {}, "heads_up")
             if name in self._terminal:
-                # She has spoken: `_before_model` relaxes `tool_choice` from here
-                # on, and ends the turn once every terminal verb's budget is spent.
-                # Two flags because they answer two questions, "may she stop?" and
-                # "must she?"; at a `send_reply` budget of 1 they flip together,
-                # and collapsing them would cap her at one message.
+                # She has spoken: `_before_model` relaxes `tool_choice` from here on, and ends
+                # the turn once every terminal verb's budget is spent.
+                # Two flags because they answer two questions, "may she stop?" and "must she?";
+                # at a `send_reply` budget of 1 they flip together, and collapsing them would
+                # cap her at one message.
                 self._spoke = True
                 self._turn_is_over = (
                     (name != "reaction_send"
