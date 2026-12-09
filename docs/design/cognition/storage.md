@@ -71,7 +71,9 @@ is in.
   - the registry by id, which names the row's kind and table;
   - the edge table by endpoint, type and time;
   - the search index by text and vector, carrying the unit and the scope,
-    lifecycle and time planes that narrow its candidates;
+    lifecycle and time planes that narrow its candidates; it holds the rows a
+    read answers from ([retrieval](retrieval.md#what-the-index-holds)),
+    media embedded from their bytes;
   - keyed lookups and ranges on a kind's or a source's table, such as
     admitted entity pointers, a room's open intentions, the reviews now due,
     earlier verdicts of the same class, a revision's successor, a subject's

@@ -21,13 +21,60 @@ everything it may see.
 |---|---|---|
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons, exclusions and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
-| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the search index, and scans the scope for the terms the read names as exact; conversation is indexed as [exchanges](observation.md#aggregates), not lone messages; each hit is resolved along its revision chain to its current revision, inside the scope |
+| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the [search index](storage.md#access), and scans the scope for the terms the read names as exact; each hit is resolved along its revision chain to its current revision, inside the scope |
 | **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
 | **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
 Prefetch is retrieval with code-chosen anchors; a read tool is retrieval with
 model-chosen anchors. Both return the same shape.
+
+## What the index holds
+
+A read searches what Nora can answer from, never the raw record row by row.
+
+| indexed | by text | by vector |
+|---|---|---|
+| claims, entities, intentions | their content and names | their content |
+| conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
+| media items: images, stickers, GIFs, video | the reading's title and description ([reading](../media/reading.md)) | the bytes, in the same space as text; a GIF or video by frames sampled from it |
+| other items that are not conversation: social posts, fetched pages, her outputs | their text | their text |
+
+- A single message is evidence, not a search row: a read reaches it through
+  the `cites` edge of the exchange or claim that answered, for a quote or its
+  author.
+- A text query and a picture land in one vector space, so "the noodles photo"
+  can find an image nobody described.
+- An exact-term scan covers exchanges, which hold every message's words, so
+  coverage still speaks for the whole conversation.
+
+## Worked example
+
+A room of two, made up for illustration. The raw input arrives as items:
+
+| item | content |
+|---|---|
+| m1 | Ana, Fri 19:02: 「聽日行山？」 |
+| m2 | Ana, Fri 19:02: 「獅子山」 |
+| m3 | Ben, Fri 19:20: 「ok 8點」 |
+| m4 | Ben, Sat 13:40: a photo (media item p1) |
+
+Observe derives, and reflection infers:
+
+| row | basis | content | edges |
+|---|---|---|---|
+| x1 exchange | computed | m1–m3, Ana and Ben, Fri 19:02–19:20 | cites m1, m2, m3; about Ana, Ben |
+| e1 entity | inferred | place: Lion Rock (獅子山) | |
+| c1 claim | inferred, told, high | Ana and Ben planned to hike Lion Rock on Saturday at 08:00 | cites x1; about Ana, Ben, e1 |
+| c2 claim | inferred (perception) | p1 shows a summit trig point with the harbour behind | cites p1 |
+| c3 claim | inferred, abduced, medium | they reached the Lion Rock summit on Saturday | cites p1, x1; draws on c1, c2 |
+
+The index then holds x1, e1, c1, c2, c3 and p1 (by its bytes), but not m1–m4.
+Asked 「上個月行咗邊座山？」 ("which hill did we hike last month?"), a read seeds
+c1, c3 and e1 by text and vector, and p1 by vector, then walks one hop. It returns,
+derived first: c3 and c1 with their handles, e1, then p1 as the photo's
+handle, each citing x1 or p1 for the quote and the picture. Without reflection,
+the same read could only return x1: a transcript, not an answer.
 
 ## Prefetch anchors
 
