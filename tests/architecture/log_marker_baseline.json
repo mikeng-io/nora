@@ -560,7 +560,7 @@
  "tests/test_metrics_export.py": 1,
  "tests/test_migrate_media_to_rustfs.py": 1,
  "tests/test_model_per_tag.py": 1,
- "tests/test_output_contracts.py": 18,
+ "tests/test_output_contracts.py": 17,
  "tests/test_parking_client.py": 3,
  "tests/test_persons.py": 5,
  "tests/test_platform_registry.py": 1,
