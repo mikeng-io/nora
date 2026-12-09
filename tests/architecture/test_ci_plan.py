@@ -695,10 +695,11 @@ def test_affected_shard_count_follows_the_recorded_share(files, selected, suite,
     assert ci_affected.shard_count(files, selected, suite) == count
 
 
-def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("selection", "full"), [(SUITE[:3], "false"), ("ALL", "true")])
+def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, selection, full):
     from scripts import ci_affected
 
-    first, event = _affected_plan(tmp_path, SUITE[:3])
+    first, event = _affected_plan(tmp_path, selection)
     written = json.loads(json.dumps(first))
     later, reused = ci_affected.plan_once(
         tmp_path, event, 2, earlier=lambda repo: written,
@@ -710,6 +711,7 @@ def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
     ci_affected.publish(tmp_path, later, reused)
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert values["reused"] == "true" and json.loads(values["shards"]) == first["shards"]
+    assert values["full"] == full
     assert json.loads((tmp_path / "affected-selection/plan.json").read_text()) == first
     replanned, reused = ci_affected.plan_once(
         tmp_path, event, 1, earlier=_unreachable,

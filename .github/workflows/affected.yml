@@ -21,6 +21,7 @@ jobs:
       actions: read
     outputs:
       count: ${{ steps.plan.outputs.count }}
+      full: ${{ steps.plan.outputs.full }}
       matrix: ${{ steps.plan.outputs.matrix }}
       shards: ${{ steps.plan.outputs.shards }}
     steps:
@@ -43,7 +44,7 @@ jobs:
   affected-shard:
     needs: affected-plan
     if: needs.affected-plan.outputs.count != '0'
-    timeout-minutes: 14
+    timeout-minutes: ${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

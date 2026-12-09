@@ -72,9 +72,13 @@ def test_a_newer_run_for_the_same_pull_request_cancels_the_older():
     }
 
 
-def test_jobs_check_out_full_history_and_keep_their_timeouts():
-    for name, minutes in (("affected-plan", 5), ("affected-shard", 14), ("acceptance", 3)):
+def test_jobs_check_out_full_history_and_keep_bounded_timeouts():
+    for name, minutes in (("affected-plan", 5), ("acceptance", 3)):
         assert JOBS[name]["timeout-minutes"] == minutes, name
+    assert JOBS["affected-plan"]["outputs"]["full"] == "${{ steps.plan.outputs.full }}"
+    assert JOBS["affected-shard"]["timeout-minutes"] == (
+        "${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}"
+    )
     for name in ("affected-plan", "affected-shard"):
         checkout = JOBS[name]["steps"][0]
         assert checkout["uses"].startswith("actions/checkout@")
