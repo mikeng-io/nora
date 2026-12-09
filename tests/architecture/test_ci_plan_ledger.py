@@ -759,6 +759,17 @@ def test_a_twelve_shard_complete_run_still_reads_every_shard(tmp_path):
         ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=SHARDS + 1)
 
 
+def test_a_lone_shard_unpacked_without_its_folder_is_read(tmp_path):
+    reports = tmp_path / "backend-reports"
+    reports.mkdir()
+    (reports / "phase-0.xml").write_bytes(_xml({NAME: "passed"}))
+    (reports / "pytest-exit").write_text("0")
+    attempts = ci_ledger.downloaded_attempts(reports, 2, sharded=True, count=1)
+    assert len(attempts) == 1 and len(attempts[0].passed) == 1
+    with pytest.raises(ValueError, match="missing shard report evidence"):
+        ci_ledger.downloaded_attempts(reports, 2, sharded=True, count=2)
+
+
 def test_complete_verdict_reports_the_twenty_costliest_files_and_stays_green(
     tmp_path, monkeypatch, capsys,
 ):
