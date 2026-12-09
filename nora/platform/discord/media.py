@@ -37,6 +37,8 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from nora.domain.media import MediaBytes, MediaRef
+from nora.domain.stream_read import read_limited
+from nora.platform.bridge.media import get_bounded
 
 log = logging.getLogger("nora.platform.discord.media")
 
@@ -108,21 +110,16 @@ class DiscordMediaSource:
 
     async def _get(self, url: str) -> MediaBytes:
         try:
-            async with (
-                aiohttp.ClientSession(
-                    timeout=aiohttp.ClientTimeout(total=self._timeout)
-                ) as session,
-                session.get(url) as resp,
-            ):
-                if resp.status == 404:
-                    return MediaBytes(available=False, reason="not_found")
-                if resp.status != 200:
-                    log.warning("discord CDN: HTTP %s", resp.status)
-                    return MediaBytes(available=False, reason="unreachable")
-                declared = resp.content_length
-                if declared is not None and declared > self._max_bytes:
-                    return MediaBytes(available=False, reason="too_large")
-                data = await _read_limited(resp.content, self._max_bytes)
+            status, declared, data = await get_bounded(
+                url, timeout_seconds=self._timeout, max_bytes=self._max_bytes,
+            )
+            if status == 404:
+                return MediaBytes(available=False, reason="not_found")
+            if status != 200:
+                log.warning("discord CDN: HTTP %s", status)
+                return MediaBytes(available=False, reason="unreachable")
+            if declared is not None and declared > self._max_bytes:
+                return MediaBytes(available=False, reason="too_large")
         except Exception as exc:                                   # noqa: BLE001
             # Blind and narrowly scoped: every transport failure is the same
             # answer to this caller, and the port forbids raising.
@@ -147,14 +144,4 @@ async def _read_limited(stream: aiohttp.StreamReader, limit: int) -> bytes:
     ceiling, so a
     body larger than `limit` is detected by MEASUREMENT, not by luck.
     """
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = await stream.read(65536)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > limit:
-            return b"".join(chunks) + chunk
-        chunks.append(chunk)
-    return b"".join(chunks)
+    return await read_limited(stream, limit)

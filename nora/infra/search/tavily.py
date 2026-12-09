@@ -43,13 +43,11 @@ page is far bigger than a snippet, and this is the field most likely to blow it.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from typing import Any
 
-import aiohttp
-
+from ._http import POST_FAILED, post_json
 from ._shared import (
     UNAVAILABLE_FETCH,
     UNAVAILABLE_SEARCH,
@@ -117,22 +115,12 @@ class TavilySearchProvider:
             "include_answer": False,          # Nora authors the reply, not Tavily
             "include_raw_content": False,     # the snippet is enough; full pages bloat
         }
-        headers = {"Authorization": f"Bearer {self._api_key}"}
-        timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
-        async with (
-            aiohttp.ClientSession(timeout=timeout) as session,
-            session.post(self._url, json=body, headers=headers) as response,
-        ):
-            text = await response.text()
-            if response.status != 200:
-                # 401 (bad key), 422 (bad param), 429 (rate limit) all land here —
-                # the key never rides in a log line.
-                log.warning("tavily answered %s", response.status)
-                return dict(UNAVAILABLE_SEARCH)
-        try:
-            payload: Any = json.loads(text)
-        except ValueError:
-            log.warning("tavily did not return JSON")
+        payload: Any = await post_json(
+            self._url, body,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            timeout_seconds=self._timeout_seconds, log=log, label="tavily",
+        )
+        if payload is POST_FAILED:
             return dict(UNAVAILABLE_SEARCH)
         results = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(results, list) or not results:
@@ -202,22 +190,13 @@ class TavilySearchProvider:
             "format": "markdown",
             "include_images": True,           # links only, for `media_fetch`
         }
-        headers = {"Authorization": f"Bearer {self._api_key}"}
-        timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
-        async with (
-            aiohttp.ClientSession(timeout=timeout) as session,
-            session.post(self._extract_url, json=body, headers=headers) as response,
-        ):
-            text = await response.text()
-            if response.status != 200:
-                # 401 (bad key), 422 (bad param), 429 (rate limit) all land here —
-                # the key never rides in a log line.
-                log.warning("tavily extract answered %s", response.status)
-                return dict(UNAVAILABLE_FETCH)
-        try:
-            payload: Any = json.loads(text)
-        except ValueError:
-            log.warning("tavily extract did not return JSON")
+        payload: Any = await post_json(
+            self._extract_url, body,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            timeout_seconds=self._timeout_seconds, log=log,
+            label="tavily extract",
+        )
+        if payload is POST_FAILED:
             return dict(UNAVAILABLE_FETCH)
         # A real `/extract` 200 always carries BOTH `results` and
         # `failed_results` as lists — the submitted url lands in exactly one.

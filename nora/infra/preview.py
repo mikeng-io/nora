@@ -63,6 +63,7 @@ from urllib.parse import urljoin, urlsplit
 import aiohttp
 
 from nora.domain.ports import LinkPreview
+from nora.domain.stream_read import read_limited
 from nora.infra.public_http import PublicTCPConnector, is_public_address
 
 log = logging.getLogger("nora.preview")
@@ -421,17 +422,7 @@ async def _read_limited(stream: aiohttp.StreamReader, limit: int) -> bytes:
     limit` check below then misses. Loop until EOF or the ceiling so the
     size check is a measurement, not a first-packet guess.
     """
-    chunks: list[bytes] = []
-    total = 0
-    while True:
-        chunk = await stream.read(65536)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > limit:
-            return b"".join(chunks) + chunk
-        chunks.append(chunk)
-    return b"".join(chunks)
+    return await read_limited(stream, limit)
 
 
 # Anonymous requests; no caller credentials are forwarded.

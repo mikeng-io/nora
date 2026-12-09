@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 
 from nora.domain.ports import VoiceChannelRef
+from nora.platform.bridge.cache import find_members
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.channels import is_voice_channel
 
@@ -51,25 +52,18 @@ class DiscordVoicePresence:
 
     def _scan(self, *, member_ids: frozenset[str]) -> dict[str, VoiceChannelRef] | None:
         client = self._adapter.current_client()
-        if client is None:
+        members = find_members(
+            client, member_ids,
+            accepts=lambda member: (
+                member.voice is not None and is_voice_channel(member.voice.channel)
+            ),
+        )
+        if members is None:
             return None
-        wanted = set(member_ids)
         out: dict[str, VoiceChannelRef] = {}
-        for guild in client.guilds:
-            for member_id in sorted(wanted):
-                try:
-                    member = guild.get_member(int(member_id))
-                except ValueError:
-                    continue  # not a Discord snowflake at all
-                if member is None or member.voice is None:
-                    continue
-                channel = member.voice.channel
-                # Voice channels only — a stage channel is not "in voice"
-                # for this tool's purposes.
-                if is_voice_channel(channel):
-                    out[member_id] = VoiceChannelRef(
-                        channel_id=str(channel.id),
-                        channel_name=channel.name,
-                    )
-                    wanted.discard(member_id)
+        for member_id, member in members.items():
+            channel = member.voice.channel
+            out[member_id] = VoiceChannelRef(
+                channel_id=str(channel.id), channel_name=channel.name,
+            )
         return out

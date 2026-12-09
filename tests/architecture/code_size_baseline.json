@@ -1438,10 +1438,6 @@
  "nora/platform/instagram/ids.py": {
   "comment_blocks": 1
  },
- "nora/platform/instagram/listener.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
  "nora/platform/instagram/media.py": {
   "comment_blocks": 2,
   "internal_docstrings": 2
@@ -1469,9 +1465,6 @@
  },
  "nora/platform/signal/directory.py": {
   "internal_docstrings": 1
- },
- "nora/platform/signal/listener.py": {
-  "comment_blocks": 1
  },
  "nora/platform/signal/media.py": {
   "comment_blocks": 3,
