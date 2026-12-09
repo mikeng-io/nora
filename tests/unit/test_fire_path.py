@@ -5,7 +5,7 @@ observability contract: a fire turn that half-arrived, a fault before the
 model, and the two shared LLM series that must say which audience was speaking.
 The model side is the scripted double (`nora.testing.FakeAgentRunner`) replaying
 against the REAL tools and the REAL guards — the same seam the tag path's own
-tests use, so a fire turn here spends the real `send_reply` budget and is cut
+tests use, so a fire turn here spends the real `reply_send` budget and is cut
 off by the real `limits`.
 """
 
@@ -336,7 +336,7 @@ class _HangsAfterSending(FakeAgentRunner):
 def _send_turns(*texts: str, tokens: int = 0) -> list[ScriptedTurn]:
     """One model cycle per message — the shape a real multi-message turn has."""
     return [
-        ScriptedTurn(tool_calls=[("send_reply", {"text": t})], final_text=t,
+        ScriptedTurn(tool_calls=[("reply_send", {"text": t})], final_text=t,
                      total_tokens=tokens)
         for t in texts
     ]
@@ -803,7 +803,7 @@ async def test_a_fire_turn_speaks_on_the_platform_the_occasion_names(
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([ScriptedTurn(
-            tool_calls=[("send_reply", {"text": "收到"})], final_text="收到",
+            tool_calls=[("reply_send", {"text": "收到"})], final_text="收到",
         )]),
         records=records,
         adapters={"signal": signal_adapter, "discord": discord_adapter},
@@ -954,7 +954,7 @@ async def test_participation_never_recovers_a_written_draft(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
     """The DEC-93 branch, occasion-gated OFF. Under `tool_choice="auto"` prose
-    without a `send_reply` call is the model DECLINING the floor; recovering it
+    without a `reply_send` call is the model DECLINING the floor; recovering it
     would deliver exactly the turn the determination declined."""
     adapter = _FireAdapter()
     path = _fire_path(
@@ -1121,7 +1121,7 @@ _MILES_ONLINE = SteamPlayerState(
 
 
 def _online_persons() -> Persons:
-    """The `persons` fixture plus the `steam` index entry `online_now` reads —
+    """The `persons` fixture plus the `steam` index entry `activity_read` reads —
     Miles's Steam id, so the room roster resolves to a checkable account."""
     return Persons(
         by_person={"miles": MILES},
@@ -1132,23 +1132,23 @@ def _online_persons() -> Persons:
     )
 
 
-def _captured_online_now(calls: list):
-    """The `online_now` tool the turn was ACTUALLY handed — found in the
+def _captured_activity_read(calls: list):
+    """The `activity_read` tool the turn was ACTUALLY handed — found in the
     `tools` kwarg the participation runner's `invoke` received (the same list
     `LiveAgentRunner.invoke` gets in production), driven through
     `_tool_func`, the seam every adapted-tool test in this repo uses."""
     tools = calls[-1]["tools"]
-    return next(t for t in tools if t.tool_name == "online_now")
+    return next(t for t in tools if t.tool_name == "activity_read")
 
 
-async def test_a_participation_turn_exposes_the_online_now_tool(
+async def test_a_participation_turn_exposes_the_activity_read_tool(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
     """The exposure pin. The participation turn
     is `FirePath.speak`, and `speak` builds its tools with no per-occasion
-    filter — `online_now` is on the turn by construction, not by decision.
+    filter — `activity_read` is on the turn by construction, not by decision.
     That is precisely the shape that regresses silently: a future occasion
-    filter that excluded tools would strip `online_now` from the one
+    filter that excluded tools would strip `activity_read` from the one
     unprompted occasion («有冇人喺度», asked of a quiet room with nobody to
     tag) and every test in this file would stay green."""
     adapter = _FireAdapter()
@@ -1165,10 +1165,10 @@ async def test_a_participation_turn_exposes_the_online_now_tool(
     outcome = await path.speak(_participation())
 
     assert outcome == fire_module.SILENT         # the full turn really ran
-    assert "online_now" in {t.tool_name for t in calls[-1]["tools"]}
+    assert "activity_read" in {t.tool_name for t in calls[-1]["tools"]}
 
 
-async def test_a_participation_turn_answers_online_now_from_the_room_roster(
+async def test_a_participation_turn_answers_activity_read_from_the_room_roster(
     doctrine_store, metrics: Metrics,
 ) -> None:
     """The input domain on this occasion. A participation turn has no tagger
@@ -1193,7 +1193,7 @@ async def test_a_participation_turn_answers_online_now_from_the_room_roster(
 
     await path.speak(_participation())
 
-    out = await _captured_online_now(calls)._tool_func(what="online", names=["Miles"])
+    out = await _captured_activity_read(calls)._tool_func(what="online", names=["Miles"])
 
     assert out["status"] == "ok"
     (miles,) = out["people"]
@@ -1206,7 +1206,7 @@ async def test_a_participation_turn_answers_online_now_from_the_room_roster(
     assert steam.calls == [frozenset({"111"})]
 
 
-async def test_a_participation_turn_with_an_unreadable_room_makes_online_now_unavailable(
+async def test_a_participation_turn_with_an_unreadable_room_makes_activity_read_unavailable(
     doctrine_store, metrics: Metrics,
 ) -> None:
     """The fail-closed half, for the one occasion with NO tagger. A tag turn
@@ -1231,7 +1231,7 @@ async def test_a_participation_turn_with_an_unreadable_room_makes_online_now_una
 
     await path.speak(_participation())
 
-    out = await _captured_online_now(calls)._tool_func(what="online")
+    out = await _captured_activity_read(calls)._tool_func(what="online")
 
     assert out["status"] == "unavailable"
     assert steam.calls == []
@@ -1449,7 +1449,7 @@ async def test_a_fire_turn_produces_one_named_root_span(
     fire = _fire_path(
         persons=persons, doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([ScriptedTurn(
-            tool_calls=[("send_reply", {"text": "收到"})], final_text="收到",
+            tool_calls=[("reply_send", {"text": "收到"})], final_text="收到",
         )]),
         adapters={"discord": adapter},
     )
@@ -2009,7 +2009,7 @@ def test_the_mirror_window_renders_through_the_shared_renderer() -> None:
 
 def test_a_fire_path_turn_is_never_spoken(caplog):
     """THE DECISION THIS PINS. Every occasion the fire path serves — a reminder,
-    a proactive row, a participation turn, the destination half of `send_to` —
+    a proactive row, a participation turn, the destination half of `room_send` —
     goes out as TEXT, even when the request that created it was SPOKEN.
 
     It needs a test because it is a DEFAULT, and a default nobody asserts is
@@ -2126,12 +2126,12 @@ async def test_a_fire_turn_publishes_the_heartbeat_deadline_not_the_loops(
 
 
 @pytest.mark.parametrize("location", [True, False])
-async def test_a_fire_turn_carries_its_rooms_location_trust_into_where_is(
+async def test_a_fire_turn_carries_its_rooms_location_trust_into_location_read(
     persons: Persons, doctrine_store, metrics: Metrics, location: bool,
 ) -> None:
     """DEC-74 on the fire path: the room's `location` flag reaches the tool
     surface, as it does on a tag. Left at the surface's `False` default,
-    `where_is` would refuse a proactive turn in a `location = true` room whose
+    `location_read` would refuse a proactive turn in a `location = true` room whose
     roster holds sealed-sender accounts, where a tag in the same room answers."""
     seen: list[bool] = []
 
@@ -2159,7 +2159,7 @@ async def test_a_relayed_turn_is_told_it_is_a_relay_and_a_finished_job_is_not(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
     """8765_44837 on the fire path: a relayed message's turn carries `relay_turn` into the
-    surface, so `send_to` is left off it; a finished job's turn, which is no relay, does not."""
+    surface, so `room_send` is left off it; a finished job's turn, which is no relay, does not."""
     from nora.app.fire import relay_occasion
 
     seen: list[bool] = []
@@ -2191,7 +2191,7 @@ async def test_a_shadow_held_participation_turn_stays_strict_in_a_location_room(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
     """A held participation turn's text goes to the review channel, a room
-    other than the one `where_is` checks, so the room's trust is not lent to
+    other than the one `location_read` checks, so the room's trust is not lent to
     it."""
     seen: list[bool] = []
 
@@ -2350,9 +2350,9 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
 
     (call,) = calls
     tools = {tool.tool_name for tool in call["tools"]}
-    assert {"memory_read", "memory_search", "send_reply"} <= tools
+    assert {"graph_read", "graph_search", "reply_send"} <= tools
     assert not {"note_read", "note_search", "memo_read", "standing_read"} & tools
-    assert ("intention_commit" in tools) == (kind in {"compute", "relay"})
+    assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
     assert "<standing" in call["tag_message"]
     assert "<tag_message" in call["tag_message"]
 

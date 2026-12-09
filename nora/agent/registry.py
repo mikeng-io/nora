@@ -127,7 +127,7 @@ def _opening(description: str) -> str:
     test_the_opening_paragraph_is_an_l1` pins every tool's first paragraph to
     carry a when-to-call clause and to fit a catalogue line. The first
     SENTENCE would hold the «what» and drop the «when» (a deferred turn would
-    judge whether to call `calculate` from «Work out a number exactly»
+    judge whether to call `math_run` from «Work out a number exactly»
     without the «use this for ALL arithmetic» that decides it).
 
     Unwrapped, because a line break inside the paragraph is a typographic
@@ -244,21 +244,21 @@ class ToolRegistry:
         presence: PresenceReader | None = None,
         circles: Sequence[Circle] = (),
         # DEC-105. `None` is the honest not-configured state every offline and
-        # eval composition ships in — `send_to` then answers `unavailable`,
+        # eval composition ships in — `room_send` then answers `unavailable`,
         # never a silent no-op.
         relay: Relay | None = None,
         # The room tools' collaborator: the ONE presence reader, seen through
-        # `RoomDirectory`. `None` leaves `room_list`/`room_read` answering
+        # `RoomDirectory`. `None` leaves `room_list`/named transcript reads answering
         # `unavailable` (R-5) — the shape offline and eval compositions ship.
         rooms: RoomDirectory | None = None,
         refresher: Any = None,
         geocoder: Any = None,
-        # The DERIVED-presence read behind `where_been` (DEC-155): the
+        # The DERIVED-presence read behind `location_query` (DEC-155): the
         # composition root's ONE `SqlMobilityStore` (same engine, same lifecycle
         # as every other store). NOT default-constructed, for the reason
-        # `route`/`presence` are not: there is no storeless default, so every
+        # `route_search`/`presence` are not: there is no storeless default, so every
         # composition that has not built the substrate (offline, eval) leaves
-        # `where_been` answering `unavailable`, honest and inert (R-5). The
+        # `location_query` answering `unavailable`, honest and inert (R-5). The
         # per-call R-31 guard lives in the tool itself, through the same
         # `DisclosureGuard` seam.
         mobility: Any = None,
@@ -340,7 +340,7 @@ class ToolRegistry:
         graph_retrieval: Any = None,
         engagement_graph_retrieval: Any = None,
         intention_admission: Any = None,
-        # The graph's dispute and forget verbs `profile_dispute` writes through;
+        # The graph's dispute and forget verbs `graph_dispute` writes through;
         # without them the registry withholds the tool from every turn.
         memory_intake: Any = None,
         # Typed observation reads; None withholds them, not the message Record read.
@@ -381,8 +381,8 @@ class ToolRegistry:
             | (frozenset() if documents is not None else DOCUMENT_TOOLS)
             | (frozenset() if subagent is not None else SUBAGENT_TOOLS)
             | (frozenset() if video is not None else VIDEO_TOOLS)
-            | ({"profile_dispute"} if memory_intake is None else set())
-            | ({"memory_search", "memory_read"} if graph_retrieval is None else set())
+            | ({"graph_dispute"} if memory_intake is None else set())
+            | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
             | GRAPH_PASS_TOOLS
         )
         self._subagent = subagent
@@ -391,7 +391,7 @@ class ToolRegistry:
         self._transit = transit
         self._parking = parking
         self._street_parking = street_parking
-        # Without a configured Google API key the `route` tool stays in the
+        # Without a configured Google API key the `route_search` tool stays in the
         # catalogue and answers `unavailable` (R-5). Composition supplies the
         # client built from the resolved `[route]` key (DEC-8).
         self._route = route
@@ -399,7 +399,7 @@ class ToolRegistry:
         # together and only when custody is on (`[media] enabled` + key -> a blob
         # store) AND a reachable OmniRoute client exists. Either being None
         # leaves `media_fetch` answering `unavailable`, the same inert-by-config
-        # shape as keyless `route`, so it is present-but-inert while
+        # shape as keyless `route_search`, so it is present-but-inert while
         # `[media] enabled=false`.
         self._vision = vision
         # `describe_models` rides alongside `vision`, the same VALUE-not-object
@@ -424,7 +424,7 @@ class ToolRegistry:
         # much of it was seen.
         self._video_chunk_seconds = video_chunk_seconds
         self._video_max_chunks = video_max_chunks
-        # The SHARED media join: `load_transcript` is a transcript builder
+        # The SHARED media join: `transcript_read` is a transcript builder
         # inside a tool, and it must render a photo the same way the prefill
         # does or one prompt carries two answers about it.
         self._media_join = media_join
@@ -443,7 +443,7 @@ class ToolRegistry:
         # uncached.
         self._video_readings = video_readings
         # `search` (Tavily, DEC-73/DEC-116) is NOT default-constructed, for the
-        # same reason `route` is not: `web_search`/`web_fetch` ship INERT behind
+        # same reason `route_search` is not: `web_search`/`web_fetch` ship INERT behind
         # `[search] enabled` AND a key, so every composition that has not wired
         # one (offline, eval, keyless) leaves this None and both answer
         # `unavailable` (the honest «not configured» state, R-5). No SSRF gate
@@ -467,16 +467,16 @@ class ToolRegistry:
         # LinkedIn's switch cannot live in it. `None` leaves both LinkedIn tools
         # answering «not set up».
         self._linkedin = linkedin
-        # `weather` (HKO, DEC-72) is NOT default-constructed either, for symmetry
-        # with `route`/`search`: it ships behind `[weather] enabled`, and every
-        # composition that has not wired one leaves this None and `weather`
+        # `weather_read` (HKO, DEC-72) is NOT default-constructed either, for symmetry
+        # with `route_search`/`search`: it ships behind `[weather] enabled`, and every
+        # composition that has not wired one leaves this None and `weather_read`
         # answers `unavailable`. Keyless, so the composition root wires one on
         # `enabled` alone.
         self._weather = weather
         # `presence`/`circles` are `whereis`'s collaborators (DEC-59): the local
         # `presence_fixes` reader and the circle rosters derived from
         # identity.toml (`circles_from_persons`). NOT default-constructed, for
-        # the reason `route` is not: there is no readerless default, so every
+        # the reason `route_search` is not: there is no readerless default, so every
         # composition that has not wired them (offline, eval, `[presence]`
         # disabled, an identity with no circle) leaves `whereis` answering
         # `unavailable`, honest and inert (R-5). The per-call R-31 subset guard
@@ -485,13 +485,13 @@ class ToolRegistry:
         self._circles = circles
         self._relay = relay
         self._rooms = rooms
-        # The LIVE-refresh client (DEC-67): None leaves `where_is` reading the
+        # The LIVE-refresh client (DEC-67): None leaves `location_read` reading the
         # last stored fix (offline/eval, or [presence] refresh_url unset).
         self._refresher = refresher
         # Passed to `Whereis`, which accepts it but does not call it: `locate`
         # answers without an address.
         self._geocoder = geocoder
-        # The derived-presence read behind `where_been` (DEC-155): the same
+        # The derived-presence read behind `location_query` (DEC-155): the same
         # optional-collaborator shape as `presence` above. None in the
         # offline/eval compositions, where the tool answers `unavailable`
         # rather than a guessed empty (R-5).
@@ -529,7 +529,7 @@ class ToolRegistry:
         # The Discord-only gate is a SEPARATE check each tool makes on
         # `room.platform` before ever touching this collaborator.
         self._music = music
-        # `online_now`'s live-state reads, wired the identical honest way
+        # `activity_read`'s live-state reads, wired the identical honest way
         # `mobility`/`music` are: NOT default-constructed (there is no
         # clientless default), so every composition that has not wired them
         # (offline, eval, `[online]` disabled or keyless, Discord disabled)
@@ -544,7 +544,7 @@ class ToolRegistry:
         self._discord_presence = discord_presence
         # `ImageGenerator` (DEC-137), wired the same honest way: NOT
         # default-constructed. `None` (config `[image_gen] enabled = false`)
-        # leaves the `generate_image` tool present in the catalogue answering
+        # leaves the `image_create` tool present in the catalogue answering
         # `unavailable`: the wiring-gap state, never `nothing_found`.
         self._image_generator = image_generator
         self._image_refs_allowed = image_refs_allowed
@@ -605,7 +605,7 @@ class ToolRegistry:
         the guard's `BeforeModelCallEvent` cancellation is the ONLY thing that
         ends a turn (DEC-21). Terminality is declared on the tool, not in the
         guard and not as a single tool's side effect, so any verb that ends a
-        turn (`send_gif` included) is one `terminal=True` in `NATIVE_TOOLS`.
+        turn (`media_send` included) is one `terminal=True` in `NATIVE_TOOLS`.
 
         A `frozenset` rather than a mapping: membership is the whole question,
         and there is no per-tool value to carry.
@@ -631,11 +631,11 @@ class ToolRegistry:
         R-27's status axis (`output_contract == "three_state"`). Both halves are
         load-bearing.
 
-        A write such as `intention_commit` also declares `three_state`.
+        A write such as `graph_commit` also declares `three_state`.
         Counting its failure as an empty read would silence an otherwise
         useful reply.
 
-        Without `output_contract` it would swallow `load_transcript`, the one
+        Without `output_contract` it would swallow `transcript_read`, the one
         read on the table that deliberately carries NO status (its empty list
         IS the answer, ADR 0009 §2). Reading an unparseable result as "found
         nothing" is the `unavailable`-as-`nothing_found` substitution R-27
@@ -648,7 +648,7 @@ class ToolRegistry:
         return frozenset(
             name for name, spec in NATIVE_TOOLS.items()
             if spec.read_only and spec.output_contract == "three_state"
-            # The one named exception. `load_tools` is read-only and carries a
+            # The one named exception. `tool_load` is read-only and carries a
             # status, so the derivation admits it, but what it reports is
             # whether a SCHEMA loaded, and counting that as the turn having
             # found something would let a successful load silence a reply
@@ -724,7 +724,7 @@ class ToolRegistry:
 
         A line answers ONE question: is this the tool I want, or not? It
         carries the capability and, where a confusable sibling exists, the
-        discriminator against it (`where_is` says RIGHT NOW, `where_been` says
+        discriminator against it (`location_read` says RIGHT NOW, `location_query` says
         HAS BEEN). It carries no parameters, no arms, no `status` values and no
         reporting rules; those are answered by the schema and by the result.
 
@@ -733,7 +733,7 @@ class ToolRegistry:
 
         FIRST SENTENCE, not a separate authored field: the first sentences
         already discriminate between confusable siblings
-        (`find_parking`/`parking_status`), so a repair
+        (`parking_search`/`parking_read`), so a repair
         belongs in the docstring, one source of truth per tool.
 
         `hot` marks the tools whose full schema is already resident, so the
@@ -838,7 +838,7 @@ class ToolRegistry:
             question="",
             context_window=40,
             transit_source=self._transit,
-            # `generate_image` states the wired provider's reference limit in
+            # `image_create` states the wired provider's reference limit in
             # its description (DEC-307); without the generator the portal
             # would show a description no deployed turn reads.
             image_generator=self._image_generator,
@@ -1132,9 +1132,9 @@ class ToolRegistry:
         )
         withheld = self._withheld
         if engagement and self._engagement_graph_retrieval is not None:
-            withheld = withheld - {"memory_search", "memory_read"}
+            withheld = withheld - {"graph_search", "graph_read"}
         if commit_intentions and self._intention_admission is not None:
-            withheld = withheld - {"intention_commit"}
+            withheld = withheld - {"graph_commit"}
         loader = next(spec for spec in specs if spec.name == LOADER_TOOL)
         admitted = [
             spec for spec in specs

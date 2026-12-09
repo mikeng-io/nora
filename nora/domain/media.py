@@ -232,7 +232,7 @@ class MediaObject:
     describe_model: str | None = None
     created_at_ms: int = 0
     # Defaulted, so a construction site that has read nothing (the ingest
-    # index write, `generate_image`) yields the honest "not comprehended yet"
+    # index write, `image_create`) yields the honest "not comprehended yet"
     # row.
     title: str = ""
     content: str = ""

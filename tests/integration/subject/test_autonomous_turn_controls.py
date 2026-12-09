@@ -74,7 +74,7 @@ def _turn_work(**overrides: Any) -> dict[str, Any]:
     """The `turn` work row production settles with its disposition."""
     return {"id": 43, "kind": "turn", "state": "done",
             "result": {"tag_id": "generated-tag",
-                       "disposition": "send_reply"},
+                       "disposition": "reply_send"},
             **overrides}
 
 
@@ -141,7 +141,7 @@ def _trajectory() -> dict[str, Any]:
         "model_calls": [{"model": "generated-subject", "messages": [
             {"role": "system", "content": "generated subject instructions"},
             {"role": "user", "content": "generated follow-up"}]}],
-        "tool_calls": [{"tool": "send_reply",
+        "tool_calls": [{"tool": "reply_send",
                         "arguments": {"text": "the venue is Cedar Hall"},
                         "status": "ok", "result": {"status": "ok"}}],
         "effects": _effects(),
@@ -195,7 +195,7 @@ def test_an_unrelated_delivery_cannot_stand_in_for_the_turn():
 
 
 def test_missing_output_never_reads_as_restraint():
-    """A settled `send_reply` turn with no bound action and no recorded
+    """A settled `reply_send` turn with no bound action and no recorded
     abstention is unconfirmed — quiet is not a decision."""
     outcome = _turn_outcome(_ctx(), [], _effects())
     assert outcome["status"] == "unconfirmed"
@@ -444,7 +444,7 @@ async def test_a_behavior_expectation_reaches_both_judges():
 
 
 @pytest.mark.parametrize("mutate", [
-    # The declared send's `send_reply` turn produced no output at all:
+    # The declared send's `reply_send` turn produced no output at all:
     # a missing decision, never intentional restraint.
     lambda ctx: _turn_outcome(ctx, [], _effects()),
     # Another occasion's confirmed send is in the interval — owner-bound

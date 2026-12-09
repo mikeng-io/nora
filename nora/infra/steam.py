@@ -2,7 +2,7 @@
 implementation. One batched `GetPlayerSummaries`
 call against the Steam Web API answers "who is online / playing what" for
 the whole room: Steam accepts up to 100 comma-separated SteamID64s per
-request, so `online_now`'s one question costs one network round trip, never
+request, so `activity_read`'s one question costs one network round trip, never
 one per person (that is why the port's method takes the whole frozenset).
 
 Keyed (the key comes from `STEAM_WEB_API_KEY` by default — `[online]

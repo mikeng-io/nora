@@ -123,7 +123,7 @@
     "file": "evals/runner.py",
     "old": "        if spec.room[0] in {\"signal\", \"discord\"}:\n            bridge.wire_roster(spec.room[1], RecordedRoster(\n                platform=spec.room[0], database_url=spec.database_url, now=cut))\n",
     "new": "",
-    "target": "tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster"
+    "target": "tests/integration/subject/test_eval_runner.py::test_member_list_reads_the_restored_signal_roster"
   },
   {
     "name": "World proof parameter must exist",

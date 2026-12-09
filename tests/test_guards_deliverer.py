@@ -51,7 +51,7 @@ def doctrine(tmp_path):
 #: budget is raised in `nora.agent.tools`, `test_deliverer_latch_is_single_shot`
 #: below follows it rather than pinning a number the rest of the system does not
 #: enforce.
-MESSAGE_CAP = NATIVE_TOOL_BUDGETS["send_reply"]
+MESSAGE_CAP = NATIVE_TOOL_BUDGETS["reply_send"]
 
 
 def _deliverer(store, doctrine, sink, metrics=None, *, message_cap=MESSAGE_CAP,
@@ -137,7 +137,7 @@ async def test_the_latch_counts_attempts_not_successes(store, doctrine):
 
 # ── the cap, above 1: what multi-message actually buys ──────────────────────
 #
-# `message_cap` is `NATIVE_TOOLS["send_reply"].budget` in production, so the
+# `message_cap` is `NATIVE_TOOLS["reply_send"].budget` in production, so the
 # tests below pass the number directly. That is not a second source of truth —
 # it is how this file asks what happens WHEN the operator raises the cap, which
 # the shipped value cannot answer.
@@ -429,7 +429,7 @@ async def test_ordinary_cantonese_with_a_bare_number_still_sends(store, doctrine
 async def test_a_delivered_reply_settles_the_indicator_immediately(store, doctrine):
     """THE PROBE. The observer must be told INSIDE `deliver`, at the point the
     group can see the message — not by the pipeline afterwards. The agent
-    loop always makes one more model call after `send_reply`, so settling at
+    loop always makes one more model call after `reply_send`, so settling at
     end-of-turn would leave a long gap between the reply landing and the ✅
     appearing.
 
@@ -783,7 +783,7 @@ async def test_a_reply_that_does_not_name_the_place_gets_no_link(store, doctrine
 
 
 async def test_a_reply_carrying_a_coordinate_pair_is_blocked(store, doctrine):
-    """DEC-156: where_been/where_is results carry lat/lng, so the reply screen
+    """DEC-156: location_query/location_read results carry lat/lng, so the reply screen
     blocks the coordinate PAIR — the material is in the model's context and a
     sloppy turn could echo it (R-28's speech half is enforced here, not just in
     the docstring)."""

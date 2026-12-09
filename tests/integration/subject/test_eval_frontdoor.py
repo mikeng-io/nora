@@ -34,12 +34,12 @@ async def test_a_turn_wait_settles_on_the_actions_its_own_work_owns(clean_pg_url
     driver = _driver(clean_pg_url)
     try:
         async with driver.engine.begin() as conn:
-            turn = await _work(conn, result={"disposition": "send_reply"})
-            other = await _work(conn, result={"disposition": "send_reply"})
+            turn = await _work(conn, result={"disposition": "reply_send"})
+            other = await _work(conn, result={"disposition": "reply_send"})
             await _action(conn, turn)
             await _action(conn, other, action_id="foreign")
         admitted = _admitted(work=[{"id": turn, "kind": "turn", "state": "done",
-                                    "result": {"disposition": "send_reply"}}])
+                                    "result": {"disposition": "reply_send"}}])
         settled = await SETTLERS["turn_settled"](driver, admitted, 1)
         assert (settled.state, settled.text) == ("delivered", "same body")
         assert settled.receipt["actions"] == [f"action-{turn}"]
@@ -51,10 +51,10 @@ async def test_a_rejected_send_is_a_typed_silence_not_an_error(clean_pg_url):
     driver = _driver(clean_pg_url)
     try:
         async with driver.engine.begin() as conn:
-            turn = await _work(conn, result={"disposition": "send_reply"})
+            turn = await _work(conn, result={"disposition": "reply_send"})
             await _action(conn, turn, state="rejected")
         admitted = _admitted(work=[{"id": turn, "kind": "turn", "state": "done",
-                                    "result": {"disposition": "send_reply"}}])
+                                    "result": {"disposition": "reply_send"}}])
         settled = await settle_turn(driver, admitted, 1)
         assert (settled.state, settled.reason) == ("silent", "delivery_rejected")
     finally:

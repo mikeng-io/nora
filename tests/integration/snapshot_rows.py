@@ -71,7 +71,7 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     },
     "tool_call_log": lambda n: {
         "id": _uuid("tc", n), "conversation_id": "g1", "conversation_type": "group",
-        "tag_id": f"t{n}", "tool_name": "now", "tool_input": {}, "tool_result": {"n": n},
+        "tag_id": f"t{n}", "tool_name": "clock_read", "tool_input": {}, "tool_result": {"n": n},
     },
     "intention_verdict": lambda i: {
         "intention_id": f"cg-verdict-parent-{i}", "unit": "u", "graph_id": f"generated-verdict-{i}",
@@ -605,7 +605,7 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
         "written_at": MS0 + n, "written_by_session": "test",
     },
     # One dispute of a Profile line.
-    "profile_dispute": lambda n: {
+    "graph_dispute": lambda n: {
         "id": _uuid("pd", n), "profile_key": f"u#character:p{n}", "line_id": None,
         "disputed_by": f"p{n}", "kind": "dispute", "claim": f"not so {n}",
         "message_id": n + 1, "unit": "u", "written_at": MS0 + n,

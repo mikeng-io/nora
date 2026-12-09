@@ -86,7 +86,7 @@ def _make_routine_read(deps):
         """Usual whereabouts by hour of the week. Call this when somebody asks
         where someone will be.
 
-        Never for right now (`where_is`) or the past (`where_been`).
+        Never for right now (`location_read`) or the past (`location_query`).
 
         Returns `status`: ok, nothing_found, unavailable, refused, not_found or
         ambiguous, with a `note` on how to report it.

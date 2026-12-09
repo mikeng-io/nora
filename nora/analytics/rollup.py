@@ -19,7 +19,7 @@ sources' observed frontiers.
 **Why the clock is logical.** Deciding a tail (an open stay's close, a trip's
 settlement, a provisional arrival's hold, a place label's staleness) on wall
 time makes a tick-by-tick run and a batch re-derive disagree: the first
-evaluates it between every pair of fixes, the second once at a `now` long
+evaluates it between every pair of fixes, the second once at a `clock_read` long
 after every fix, so every tail inside the history would be decided by the NEXT
 FIX instead. A quiet phone at home (one fix, then 35 minutes of silence, then
 a fix at the same place) would be two stays tick by tick and one in the batch.

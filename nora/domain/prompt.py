@@ -150,7 +150,7 @@ def ago(delta_ms: int) -> str:
 
 def stamp(ts_ms: int, now: datetime) -> str:
     """When something was, as a calendar moment AND an age:
-    «YYYY-MM-DD Thu 21:14 (13h ago)», in `now`'s own zone.
+    «YYYY-MM-DD Thu 21:14 (13h ago)», in `clock_read`'s own zone.
 
     For a record a model is asked to place in time, not only to judge fresh.
     `age` answers «is this still current»; «what did we say yesterday» turns on
@@ -159,7 +159,7 @@ def stamp(ts_ms: int, now: datetime) -> str:
     there for «last Tuesday» on the same grounds.
 
     No zone on the line: the clock line every turn carries names it once
-    (`nora.agent.clock.state_time`), and a caller passes `now` already in that
+    (`nora.agent.clock.state_time`), and a caller passes `clock_read` already in that
     zone. The age is `age`'s own wording, so a row read through a tool and the
     same row in the prefilled transcript agree on it.
     """

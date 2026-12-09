@@ -13,9 +13,9 @@ The measurements, once, so the constants below are not magic:
   single-call completions           3,993 / 3,987 / 3,974 tokens against
                                     `max_tokens = 4000`
   largest legitimate completion     371 tokens
-  load_transcript(200) round trip       6,592 tokens, in context for the rest
-  load_transcript(40) round trip        1,368 tokens
-  about / lookup_person    151 / 112 tokens (the first measured
+  transcript_read(200) round trip       6,592 tokens, in context for the rest
+  transcript_read(40) round trip        1,368 tokens
+  about / member_search    151 / 112 tokens (the first measured
                                     before DEC-38 widened it; see tools.py)
 
 Asserted against BOTH config files. `config.toml` is what the deployment runs;
@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.agent.catalog.groups import LOAD_TRANSCRIPT_DEFAULT, LOAD_TRANSCRIPT_MAX
+from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.registry import ToolRegistry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +45,7 @@ MEASURED_TOKENS_PER_CALL = 36_748 // 6         # 6,124
 # One tool result is charged again on every later call in the loop, so its
 # cost is multiplied by the calls that follow it. A single tool result must
 # stay well under a third of the turn.
-MEASURED_TOKENS_PER_LOAD_TRANSCRIPT_ROW = 6_592 / 200      # ~33
+MEASURED_TOKENS_PER_TRANSCRIPT_READ_ROW = 6_592 / 200      # ~33
 
 
 def _llm(name: str) -> dict:
@@ -102,7 +102,7 @@ def test_no_single_call_can_spend_the_whole_turn_budget(config_name):
     #    without being so large that one call could swallow the loop budget.
     assert llm["max_tokens"] >= 4 * 371, config_name
 
-    # 4. One `load_transcript` result — the only tool whose size the MODEL picks —
+    # 4. One `transcript_read` result — the only tool whose size the MODEL picks —
     #    cannot be a third of the turn. At a ceiling of 200, two calls
     #    (its R-7 budget) were 13,184 tokens.
     #    The budget is RESOLVED through the registry, not read off the table:
@@ -111,13 +111,13 @@ def test_no_single_call_can_spend_the_whole_turn_budget(config_name):
     #    production. `budget_overrides` comes from the
     #    config file under test, so each config is checked against ITS OWN caps.
     effective = ToolRegistry(
-        budget_overrides=llm.get("budgets", {})).budgets()["load_transcript"]
-    worst_load_transcript = (
-        LOAD_TRANSCRIPT_MAX * MEASURED_TOKENS_PER_LOAD_TRANSCRIPT_ROW * effective
+        budget_overrides=llm.get("budgets", {})).budgets()["transcript_read"]
+    worst_transcript_read = (
+        TRANSCRIPT_READ_MAX * MEASURED_TOKENS_PER_TRANSCRIPT_READ_ROW * effective
     )
-    assert worst_load_transcript < limits["total_tokens"] / 3, (
-        f"{config_name}: load_transcript budget {effective} x "
-        f"{LOAD_TRANSCRIPT_MAX} rows exceeds a third of the turn"
+    assert worst_transcript_read < limits["total_tokens"] / 3, (
+        f"{config_name}: transcript_read budget {effective} x "
+        f"{TRANSCRIPT_READ_MAX} rows exceeds a third of the turn"
     )
 
 
@@ -139,35 +139,35 @@ def test_all_three_caps_are_declared(config_name):
     assert set(_llm(config_name)["limits"]) == {"turns", "total_tokens", "output_tokens"}
 
 
-def test_the_load_transcript_clamp_is_the_only_bound_on_a_model_supplied_size():
+def test_the_transcript_read_clamp_is_the_only_bound_on_a_model_supplied_size():
     """`limit` is the one argument in `nora.agent.tools` a model invents on
     every call, and nothing downstream bounds it — `store.recent` will happily
     serve whatever it is given. 200 costs 6,592 tokens per call, paid again on
     every subsequent call of the loop."""
-    assert LOAD_TRANSCRIPT_MAX <= 60
-    assert LOAD_TRANSCRIPT_DEFAULT <= LOAD_TRANSCRIPT_MAX
+    assert TRANSCRIPT_READ_MAX <= 60
+    assert TRANSCRIPT_READ_DEFAULT <= TRANSCRIPT_READ_MAX
     # STRICTLY below the prefill's own context window (`store.context_window`
     # = 40, which the model already has in front of it): a call that does not
     # say how far back it wants is asking for a little more, not for the whole
     # room. `<=` would be satisfied by a default of exactly 40.
-    assert LOAD_TRANSCRIPT_DEFAULT < 40
+    assert TRANSCRIPT_READ_DEFAULT < 40
 
 
 def test_the_model_is_told_the_same_ceiling_the_clamp_enforces():
     """The docstring IS the model-facing schema (Strands derives `description`
     and `inputSchema` from the callable), and it cannot interpolate
-    `LOAD_TRANSCRIPT_MAX` — an f-string would not be a docstring at all and
+    `TRANSCRIPT_READ_MAX` — an f-string would not be a docstring at all and
     `__doc__` would be None. So the literal is checked here instead. A clamp
     the model is not told about produces a silently truncated answer it thinks
     is complete."""
-    # Twice: `load_transcript` and `room_read` share the clamp; after the ADR
+    # Twice: `transcript_read` and `transcript_read` share the clamp; after the ADR
     # 0037 split they live in `conversation`'s area adapters. «recent» is not
     # in the wording because `before` makes the window movable.
     from tests.tool_view import _tool_source_paths
 
     count = sum(
         path.read_text().count(
-            f"limit: How many messages to fetch (max {LOAD_TRANSCRIPT_MAX})."
+            f"limit: How many messages to fetch (max {TRANSCRIPT_READ_MAX})."
         )
         for path in _tool_source_paths()
     )

@@ -1,6 +1,6 @@
 """Every tool says that it ran (DEC-28's unfinished half).
 
-**The failure this file guards.** `grep lookup_person data/nora.log` returning
+**The failure this file guards.** `grep member_search data/nora.log` returning
 zero would read as "the tool was never called", yet a tool that logs nothing on
 success returns zero either way. A silence that reads identically whether the
 code ran on every turn or never is not evidence, so every tool emits a line on
@@ -64,7 +64,7 @@ phone = "+85290000102"
 
 
 class _Store:
-    """Two rows, one of them a reply — so `load_transcript`'s `rows` and `threaded`
+    """Two rows, one of them a reply — so `transcript_read`'s `rows` and `threaded`
     counts are different numbers and a line that reported one as the other
     would be visible. A store that answered every call with `[]` would let the
     counts be anything at all."""
@@ -88,7 +88,7 @@ class _Store:
         return [row for row in self.rows if row.ts < bound][-limit:] if limit > 0 else []
 
 
-# `transit` is not what these tests are about — see `UNREACHABLE_TRANSIT` in
+# `transit_read` is not what these tests are about — see `UNREACHABLE_TRANSIT` in
 # tests/test_tools.py for why this is a real client aimed at a closed port
 # rather than a stand-in object.
 _UNREACHABLE_TRANSIT = TransitClient(
@@ -151,7 +151,7 @@ def wiring(tmp_path, restore_logging):
         store=_FakeAudit(), adapter=sink,
         target=ConversationTarget("signal", GROUP, "group"), doctrine=doctrine,
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["reply_send"], audience="tag", metrics=Metrics(),
     )
     room = Room(
         platform="signal", conversation_id=GROUP,
@@ -194,43 +194,43 @@ def _tool_lines(log) -> list[dict]:
 # ---- the probe ---------------------------------------------------------------
 
 
-async def test_a_turn_that_calls_lookup_person_says_so_in_the_log(wiring):
-    """THE PROBE, in the shape of `grep lookup_person data/nora.log`.
+async def test_a_turn_that_calls_member_search_says_so_in_the_log(wiring):
+    """THE PROBE, in the shape of `grep member_search data/nora.log`.
 
-    Delete `_log_call` from `lookup_person` and this goes red — which that
+    Delete `_log_call` from `member_search` and this goes red — which that
     grep alone could not do.
     """
-    await _call(wiring["tools"]["lookup_person"], name="阿豹")
-    assert "lookup_person" in wiring["log"].read_text()
+    await _call(wiring["tools"]["member_search"], name="阿豹")
+    assert "member_search" in wiring["log"].read_text()
     line = _tool_lines(wiring["log"])[-1]
-    assert line["tool"] == "lookup_person"
+    assert line["tool"] == "member_search"
     assert line["status"] == "ok"
-    assert "lookup_person" in line["message"]
+    assert "member_search" in line["message"]
 
 
 async def test_every_tool_leaves_exactly_one_line_naming_itself(wiring):
     """All six, not just the one that was grepped for. The failure is not
-    "lookup_person is quiet", it is "a tool is not expected to say anything",
+    "member_search is quiet", it is "a tool is not expected to say anything",
     and a test covering one tool would leave the others free to regress.
     """
     tools = wiring["tools"]
-    await _call(tools["now"])
-    await _call(tools["load_transcript"], limit=40)
-    await _call(tools["group_members"])
-    await _call(tools["lookup_person"], name="阿豹")
-    await _call(tools["calculate"], expression="1485/7")
-    await _call(tools["send_reply"], text="七點半")
+    await _call(tools["clock_read"])
+    await _call(tools["transcript_read"], limit=40)
+    await _call(tools["member_list"])
+    await _call(tools["member_search"], name="阿豹")
+    await _call(tools["math_run"], expression="1485/7")
+    await _call(tools["reply_send"], text="七點半")
     named = [record["tool"] for record in _tool_lines(wiring["log"])]
     assert sorted(named) == sorted([
-        "now", "load_transcript", "group_members",
-        "lookup_person", "calculate", "send_reply",
+        "clock_read", "transcript_read", "member_list",
+        "member_search", "math_run", "reply_send",
     ])
     assert len(named) == 6
 
 
 async def test_no_calculate_line_carries_the_expression_the_model_wrote(wiring):
     """`_log_call` takes COUNTS and statuses, never the model's own argument,
-    and `calculate`'s argument is no different from `lookup_person`'s `name`.
+    and `math_run`'s argument is no different from `member_search`'s `name`.
 
     `+85290000101 + 0` is valid arithmetic, so a model can put a phone number
     in this parameter as easily as in that one — and the log is a
@@ -238,10 +238,10 @@ async def test_no_calculate_line_carries_the_expression_the_model_wrote(wiring):
     way out. The expression reaches the TRACE through the tool result, which is
     where DEC-31 wanted it; it does not reach the log.
     """
-    await _call(wiring["tools"]["calculate"], expression="+85290000101 + 0")
-    await _call(wiring["tools"]["calculate"], expression="1485/7")
+    await _call(wiring["tools"]["math_run"], expression="+85290000101 + 0")
+    await _call(wiring["tools"]["math_run"], expression="1485/7")
     lines = [record for record in _tool_lines(wiring["log"])
-             if record["tool"] == "calculate"]
+             if record["tool"] == "math_run"]
     assert len(lines) == 2
     for line in lines:
         rendered = json.dumps(line, ensure_ascii=False)
@@ -257,8 +257,8 @@ async def test_a_line_says_how_the_tool_answered_not_just_that_it_ran(wiring):
     distinction R-22 exists for, and a line that only proved the call happened
     would send the next investigation to the same wrong place."""
     tools = wiring["tools"]
-    await _call(tools["lookup_person"], name="阿豹")
-    await _call(tools["lookup_person"], name="Nobody At All")
+    await _call(tools["member_search"], name="阿豹")
+    await _call(tools["member_search"], name="Nobody At All")
     statuses = [record["status"] for record in _tool_lines(wiring["log"])]
     assert statuses == ["ok", "not_found"]
 
@@ -266,7 +266,7 @@ async def test_a_line_says_how_the_tool_answered_not_just_that_it_ran(wiring):
 async def test_the_counts_in_a_line_are_the_real_ones(wiring):
     """A line reporting a constant would be as useless as no line. The fixture's
     store holds two rows, exactly one of which is a reply."""
-    await _call(wiring["tools"]["load_transcript"], limit=40)
+    await _call(wiring["tools"]["transcript_read"], limit=40)
     line = _tool_lines(wiring["log"])[-1]
     assert (line["rows"], line["threaded"], line["limit"]) == (2, 1, 40)
 
@@ -275,7 +275,7 @@ async def test_a_clamped_limit_is_reported_as_the_clamped_value(wiring):
     """`limit` is the one model-supplied number in this module and the clamp is
     the only bound on it — a line reporting what the model ASKED for rather
     than what was served would hide the clamp working."""
-    await _call(wiring["tools"]["load_transcript"], limit=10_000)
+    await _call(wiring["tools"]["transcript_read"], limit=10_000)
     assert _tool_lines(wiring["log"])[-1]["limit"] == 60
 
 
@@ -285,21 +285,21 @@ async def test_a_clamped_limit_is_reported_as_the_clamped_value(wiring):
 async def test_no_tool_line_carries_a_phone_number_or_an_aci(wiring):
     """The log leaves the process unscanned — nothing redacts identifiers on
     the way out.
-    `lookup_person` takes a model-supplied string that has arrived as a phone
+    `member_search` takes a model-supplied string that has arrived as a phone
     number or an ACI before (`_asked_about` exists for that) — so it is called
     here with each."""
     tools = wiring["tools"]
-    await _call(tools["lookup_person"], name="+85290000101")
-    await _call(tools["lookup_person"], name="+85260000000")
-    await _call(tools["lookup_person"], name="+85290000102")
-    await _call(tools["lookup_person"], name="a1000001-0000-4000-8000-000000000001")
+    await _call(tools["member_search"], name="+85290000101")
+    await _call(tools["member_search"], name="+85260000000")
+    await _call(tools["member_search"], name="+85290000102")
+    await _call(tools["member_search"], name="a1000001-0000-4000-8000-000000000001")
     # ...and the remaining three, so the scan below covers the whole file
-    # rather than the three lines that happened to be written. `now` emits an
+    # rather than the three lines that happened to be written. `clock_read` emits an
     # ISO timestamp with a `+08:00` offset, which is the one detail in here
     # shaped anything like a phone number.
-    await _call(tools["now"])
-    await _call(tools["load_transcript"], limit=40)
-    await _call(tools["group_members"])
+    await _call(tools["clock_read"])
+    await _call(tools["transcript_read"], limit=40)
+    await _call(tools["member_list"])
     text = wiring["log"].read_text()
     assert scan_identifiers(text) is None, text
     assert "+8529" not in text and "+8526" not in text
@@ -309,8 +309,8 @@ async def test_no_tool_line_carries_a_transcript_body_or_a_reply(wiring):
     """Counts and statuses only. A transcript body is the group's own words and a
     reply is hers — neither becomes safe by being written to a different file."""
     tools = wiring["tools"]
-    await _call(tools["load_transcript"], limit=40)
-    await _call(tools["send_reply"], text="今晚七點半得")
+    await _call(tools["transcript_read"], limit=40)
+    await _call(tools["reply_send"], text="今晚七點半得")
     text = wiring["log"].read_text()
     for secret in ("去邊食", "你屋企", "今晚七點半得"):
         assert secret not in text, secret
@@ -329,7 +329,7 @@ async def test_a_tool_line_carries_the_tag_id_without_the_tool_knowing_it(wiring
     """
     bind_tag_id("tag-42")
     try:
-        await _call(wiring["tools"]["group_members"])
+        await _call(wiring["tools"]["member_list"])
     finally:
         clear_tag_id()
     assert _tool_lines(wiring["log"])[-1]["tag_id"] == "tag-42"
@@ -345,7 +345,7 @@ async def test_the_tag_id_survives_the_task_hop_strands_makes_per_tool_call(wiri
     """
     bind_tag_id("tag-77")
     try:
-        await asyncio.create_task(_call(wiring["tools"]["now"]))
+        await asyncio.create_task(_call(wiring["tools"]["clock_read"]))
     finally:
         clear_tag_id()
     assert _tool_lines(wiring["log"])[-1]["tag_id"] == "tag-77"
@@ -354,5 +354,5 @@ async def test_the_tag_id_survives_the_task_hop_strands_makes_per_tool_call(wiri
 async def test_a_line_emitted_outside_a_tag_carries_no_tag_id(wiring):
     """The other direction — otherwise a hardcoded default would pass the test
     above while attributing every line to the same phantom tag."""
-    await _call(wiring["tools"]["now"])
+    await _call(wiring["tools"]["clock_read"])
     assert "tag_id" not in _tool_lines(wiring["log"])[-1]

@@ -11,7 +11,7 @@ from nora.agent.room import Room
 from nora.agent.toolkit.spec import _spec
 from nora.app.fire import lost_job_occasion, relay_occasion
 from nora.domain.events import Event
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
@@ -27,7 +27,7 @@ from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
 
 @pytest.mark.parametrize("kind", ["compute", "compute_lost", "relay", "other"])
-async def test_fire_grants_intention_commit_at_its_occasion(kind, doctrine_store):
+async def test_fire_grants_graph_commit_at_its_occasion(kind, doctrine_store):
     room = Conversation(
         platform="signal", ids=frozenset({"conv-1"}), persons=None,
         label="Fixture", primary_id="conv-1", unit="fixture",
@@ -56,8 +56,8 @@ async def test_fire_grants_intention_commit_at_its_occasion(kind, doctrine_store
     assert await path.speak(events[kind]) == "sent"
     (call,) = calls
     tools = {tool.tool_name for tool in call["tools"]}
-    assert "send_reply" in tools
-    assert ("intention_commit" in tools) == (kind in {"compute", "relay"})
+    assert "reply_send" in tools
+    assert ("graph_commit" in tools) == (kind in {"compute", "relay"})
     assert not {"note_create", "note_revise"} & tools
 
 
@@ -67,18 +67,18 @@ def test_fire_intention_opt_in_respects_the_grant_ceiling():
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=persons, deliverer=_deliverer(), metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons),
-        fire_turn=True, commit_intentions=True, grant=frozenset({"send_reply"}),
+        fire_turn=True, commit_intentions=True, grant=frozenset({"reply_send"}),
     )
 
-    assert "send_reply" in surface.admitted
-    assert "intention_commit" not in surface.admitted
+    assert "reply_send" in surface.admitted
+    assert "graph_commit" not in surface.admitted
 
 
 class _RegistryWithPrebuiltIntention(ToolRegistry):
     """Exercise the registry ceiling even if a spec reaches it unwired."""
 
     def specs(self, **bindings):
-        prebuilt = _spec("intention_commit", _make_intention_commit(
+        prebuilt = _spec("graph_commit", _make_graph_commit(
             SimpleNamespace(intention_admission=None, metrics=bindings["metrics"]),
         ))
         return (*super().specs(**bindings), prebuilt)
@@ -96,5 +96,5 @@ def test_fire_intention_opt_in_requires_admission(registry_type):
         room=Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons),
         fire_turn=True, commit_intentions=True,
     )
-    assert "send_reply" in surface.admitted
-    assert "intention_commit" not in surface.admitted
+    assert "reply_send" in surface.admitted
+    assert "graph_commit" not in surface.admitted

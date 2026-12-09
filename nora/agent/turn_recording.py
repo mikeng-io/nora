@@ -20,9 +20,9 @@ _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
 # Sources whose only disclosure boundary is the room they ran in. All other
 # tools must record their source's gates; an unmodelled gate stays withheld.
 _ROOM_SOURCES = frozenset({
-    "now", "calculate", "transit", "route", "place_info", "weather",
-    "web_search", "web_fetch", "parking_status", "find_parking",
-    "reverse_geocode", "search_gifs", "send_reply", "send_gif", "media_send",
+    "clock_read", "math_run", "transit_read", "route_search", "place_read", "weather_read",
+    "web_search", "web_fetch", "parking_read", "parking_search",
+    "gif_search", "reply_send", "media_send",
 })
 
 

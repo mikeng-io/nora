@@ -46,8 +46,8 @@ DEFAULT_ROOM = ("signal", "g1")
 #: Not `config.example.toml`, whose JOB is to be a safe template for a new
 #: deployment, so it ships with almost everything off: a different
 #: `llm.model`, `llm.reasoning_effort`, and `participation`,
-#: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather`,
-#: `route` and `preview` all DISABLED. A case run against it would measure a
+#: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
+#: `route_search` and `preview` all DISABLED. A case run against it would measure a
 #: different model, at a different reasoning effort, with most of Nora switched
 #: off.
 #:
@@ -370,7 +370,7 @@ class SubjectSpec:
     #: clock is frozen at this instant; a journey does not use it.
     now: datetime | None = None
 
-    #: WHERE A JOURNEY'S SEMANTIC TIME STARTS. Unlike `now`, this clock keeps
+    #: WHERE A JOURNEY'S SEMANTIC TIME STARTS. Unlike `clock_read`, this clock keeps
     #: moving at wall rate so quiet windows, due claims and recovery deadlines
     #: can open while the journey remains anchored after its restore cut.
     start: datetime | None = None
@@ -385,7 +385,7 @@ class SubjectSpec:
     #: THE CONTROLLED STATE OF THE WORLD AROUND HER — which external boundary
     #: is absent, degraded or held: a subagent job still running or delivered,
     #: the reaction endpoint down, the GIF provider unconfigured, the memory
-    #: index partial or out. A seam for `now`'s reason: WHAT THE WORLD IS
+    #: index partial or out. A seam for `clock_read`'s reason: WHAT THE WORLD IS
     #: DOING is not part of her, and a case that cannot state it can only
     #: watch her on a world that happens to be healthy. `None` is the
     #: unmarked world — every boundary exactly as composed.

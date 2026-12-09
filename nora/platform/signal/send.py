@@ -240,7 +240,7 @@ _DECORATION_KEYS = ("mention", "textStyle", "previewUrl", "previewTitle",
 #: a megabyte-scale picture is two orders of magnitude more to serialize, ship
 #: and have signal-cli hand to the service. It regularly needs longer than ten
 #: seconds and it is not stuck. A send that times out while the image still
-#: arrives makes `send` return `ok=False`, `send_reply` report a failure, and
+#: arrives makes `send` return `ok=False`, `reply_send` report a failure, and
 #: Nora tell the room the path is broken when it is not.
 #:
 #: 60 s is the wall for "signal-cli is genuinely wedged", not a budget anybody

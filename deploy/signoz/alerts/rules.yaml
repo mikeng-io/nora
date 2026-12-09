@@ -169,7 +169,7 @@ rules:
     summary: "presence has written no location fix for anyone in 2 hours"
     description: >-
       No new fix has been recorded for any member in 2h, including across
-      restarts. Every where_is / where_been answer stops at the last one.
+      restarts. Every location_read / location_query answer stops at the last one.
       Check the presence container log for `life360 auth failed`,
       `banned/refused` or `access token rejected`, and its restart count.
   - name: PresenceAuthRefused
@@ -197,7 +197,7 @@ rules:
     severity: critical
     summary: "Life360 rejected LIFE360_AUTH_TOKEN — no locations are being recorded"
     description: >-
-      Every where_is / where_been answer stops at the last fix until this is
+      Every location_read / location_query answer stops at the last fix until this is
       fixed. Sign in at https://life360.com/login as Nora's Life360 account,
       open DevTools > Application > Cookies > life360.com, and copy the
       LIFE360_AUTH_TOKEN value into secret.toml on the host. Then recreate

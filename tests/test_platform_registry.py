@@ -403,7 +403,7 @@ async def test_a_CHECKPOINTED_instagram_does_NOT_fail_the_whole_registry(aiohttp
 
 
 class _Clock:
-    """Fake time for the bounded bridge wait: `sleep` advances `now`."""
+    """Fake time for the bounded bridge wait: `sleep` advances `clock_read`."""
 
     def __init__(self) -> None:
         self.now = 0.0

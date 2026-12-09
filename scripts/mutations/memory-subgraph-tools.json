@@ -84,7 +84,7 @@
   "target": "tests/infra/test_graph_read_tools.py::test_read_returns_neighbours_only_up_to_the_requested_depth"
  },
  {
-  "name": "memory_read uses the bound reading room outside an active pass",
+  "name": "graph_read uses the bound reading room outside an active pass",
   "file": "nora/memory/adapters/tools/search.py",
   "old": "            room.platform, conversation_id,",
   "new": "            room.platform, \"outside-bound-room\",",

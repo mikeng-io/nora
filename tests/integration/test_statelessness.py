@@ -2,7 +2,7 @@ from nora.testing import ScriptedTurn, group_event
 
 
 def _script(text):
-    return [ScriptedTurn(tool_calls=[("send_reply", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
 
 
 async def test_two_tags_produce_two_independent_invocations(harness_factory):
@@ -42,4 +42,4 @@ async def test_a_fresh_reply_guard_is_built_per_tag(harness_factory):
     await h.drain()
     assert len(h.guards) == 2
     assert h.guards[0] is not h.guards[1]
-    assert all(g.counts["send_reply"] == 1 for g in h.guards)
+    assert all(g.counts["reply_send"] == 1 for g in h.guards)

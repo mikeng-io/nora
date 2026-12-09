@@ -226,7 +226,7 @@ _RECORD_QUERY_TIME = (
 
 _RECORD_QUERY_NO_AUTHOR = (
     "Nobody in this conversation goes by that. Check the name with "
-    "lookup_person; do not guess who was meant."
+    "member_search; do not guess who was meant."
 )
 
 _RECORD_QUERY_NONE = (

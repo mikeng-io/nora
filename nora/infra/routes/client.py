@@ -1,12 +1,12 @@
-"""`RouteClient` — the one public entry point behind the `route` tool.
+"""`RouteClient` — the one public entry point behind the `route_search` tool.
 
-Paid, external, keyed — the opposite of `transit` on every axis.
+Paid, external, keyed — the opposite of `transit_read` on every axis.
 It answers "how do I get from A to B, and how long does it take", and unlike
-`transit` it can answer about a FUTURE arrival: Google Routes accepts an
-`arrivalTime`, which is why `route` is the first `time_shiftable=True` tool.
+`transit_read` it can answer about a FUTURE arrival: Google Routes accepts an
+`arrivalTime`, which is why `route_search` is the first `time_shiftable=True` tool.
 `rt.data.gov.hk` cannot time-travel; Google can.
 
-**Two halves behind one seam.** `route` takes place NAMES, never coordinates
+**Two halves behind one seam.** `route_search` takes place NAMES, never coordinates
 (DEC-24). `PlaceResolver` (`nora.infra.routes.places`) turns each name into a
 coordinate — and it is the scope boundary: places only, never a person.
 `RouteClient` then asks Google Routes for the journey between the two
@@ -123,7 +123,7 @@ ROUTES_FIELD_MASK = (
 
 
 class RouteClient:
-    """Google Routes + Places, behind the `route` tool.
+    """Google Routes + Places, behind the `route_search` tool.
 
     Constructed once per process and held by `nora.agent.registry.ToolRegistry`
     — it owns the resolver and the one HTTP identity. A per-tag instance would
@@ -257,7 +257,7 @@ class RouteClient:
                 result["destination_info"] = dining
         return result
 
-    async def place_info(self, name: str) -> dict[str, Any]:
+    async def place_read(self, name: str) -> dict[str, Any]:
         """Google's structured facts about ONE named place — rating, price band,
         open-now — reusing the Places resolver the route path already uses. NEVER
         raises. This is the reliable answer to «好唔好味»: a 4.2★ from Google is
@@ -272,7 +272,7 @@ class RouteClient:
         try:
             res = await self._resolver.resolve(name)
         except Exception:
-            log.exception("place_info resolve failed")
+            log.exception("place_read resolve failed")
             return {"status": "unavailable"}
         if res.status == "ambiguous":
             return {"status": "ambiguous", "could_be": list(res.could_be)}
@@ -294,7 +294,7 @@ class RouteClient:
 
     async def locate(self, name: str) -> dict[str, Any]:
         """The coordinate of ONE named place, for a SERVICE and never for the model.
-        NEVER raises. Same resolver as `place_info`, so the same
+        NEVER raises. Same resolver as `place_read`, so the same
         four statuses (`ok`, `ambiguous`, `not_found`, `unavailable`), but `ok` carries
         `lat` and `lng` as well as `name`.
 
@@ -319,11 +319,11 @@ class RouteClient:
     async def nearby_parking(
         self, *, lat: float, lng: float, radius_m: float | None = None,
     ) -> tuple[Any, ...] | None:
-        """Car parks near a point, for `find_parking`. NEVER raises.
+        """Car parks near a point, for `parking_search`. NEVER raises.
 
         This is the FIND layer — «附近邊度有停車場» — answered from Google
         Places Nearby Search (`includedTypes: ["parking"]`). It reuses the
-        same key/HTTP identity as `route`/`place_info`; the field mask keeps
+        same key/HTTP identity as `route_search`/`place_read`; the field mask keeps
         billing to what the tool renders. `None` = the call failed (tool
         reports `unavailable`); an empty tuple = Google searched and found
         nothing nearby (honest answer, never a fabricated list).

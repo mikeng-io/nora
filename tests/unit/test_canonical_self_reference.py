@@ -1,6 +1,6 @@
 """DEC-193: her canonical self picture resolves as a reference in ANY room.
 
-The custody rule `generate_image` enforces (R-21/DEC-24) is that a reference
+The custody rule `image_create` enforces (R-21/DEC-24) is that a reference
 code resolves to bytes Nora already holds, from THIS conversation's own media
 window, and nothing else. DEC-193 carves exactly one exception: the media row
 whose `provenance.role` is exactly `"self"`, matched on its FULL sha256, and
@@ -106,7 +106,7 @@ def _tool(persons, *, store, media_store, blob_store, generator, refs_allowed=Tr
         image_refs_allowed=refs_allowed, media_store=media_store,
         blob_store=blob_store,
     )
-    return next(s for s in specs if s.name == "generate_image").call
+    return next(s for s in specs if s.name == "image_create").call
 
 
 @pytest.fixture

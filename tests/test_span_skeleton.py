@@ -193,7 +193,7 @@ def test_annotate_on_an_ended_span_does_not_raise(spans):
     than caught."""
     with span("engagement"):
         pass
-    annotate(**{"nora.outcome": "send_reply"})     # must not raise
+    annotate(**{"nora.outcome": "reply_send"})     # must not raise
     (recorded,) = spans.get_finished_spans()
     assert "nora.outcome" not in (recorded.attributes or {})
 
@@ -207,7 +207,7 @@ def test_annotate_survives_a_broken_tracer(monkeypatch):
         raise RuntimeError("tracer is broken")
 
     monkeypatch.setattr(t.trace, "get_current_span", boom)
-    annotate(**{"nora.outcome": "send_reply"})     # must not raise
+    annotate(**{"nora.outcome": "reply_send"})     # must not raise
 
 
 def test_attached_replaces_the_inherited_context_rather_than_nesting_in_it(spans):

@@ -73,7 +73,7 @@ def axis1_consumer_vector_requests(world):
         assert result.ids or result.outside_window or result.cause == "vector_candidates", result
         return asdict(result)
 
-    # memory_search uses the active occasion's declaration, which defaults to called.
+    # graph_search uses the active occasion's declaration, which defaults to called.
     return {
         "vector_called_slots": partial(vector, called),
         "vector_wake_slots": partial(vector, wake),

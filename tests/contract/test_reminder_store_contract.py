@@ -580,7 +580,7 @@ async def test_a_late_claim_resumes_at_the_next_future_occurrence(store):
 
     The process was down for three days. The one overdue row fires once — that
     is `due()`'s ordinary behaviour and unchanged — and its successor is the
-    next occurrence STRICTLY AFTER `now`, not the day after the row that just
+    next occurrence STRICTLY AFTER `clock_read`, not the day after the row that just
     fired. A store that stepped from `due_at` instead would leave three more
     overdue rows behind it, and the next three ticks would fire them one after
     another into a group where every one of them is about a moment that has

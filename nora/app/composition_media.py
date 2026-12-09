@@ -154,7 +154,7 @@ def _image_gen_wiring(
     *,
     state_dir: Path,
 ) -> tuple[ImageGenerator | None, OAuthKeepalive | None]:
-    """The `generate_image` provider and the OAuth keepalive ([image_gen])."""
+    """The `image_create` provider and the OAuth keepalive ([image_gen])."""
     if not cfg.image_gen.enabled:
         return None, None
     from nora.infra.image_gen import (
@@ -241,7 +241,7 @@ def _image_gen_wiring(
         selected_token = xai_token
     if not selected_token:
         log.warning(
-            "image_gen enabled but %s is unset — generate_image stays unavailable",
+            "image_gen enabled but %s is unset — image_create stays unavailable",
             token_env,
         )
     elif image_generator is None:
@@ -249,7 +249,7 @@ def _image_gen_wiring(
         # the tool, never crashes the daemon.
         log.warning(
             "image_gen enabled but provider %r could not be built — "
-            "generate_image stays unavailable",
+            "image_create stays unavailable",
             cfg.image_gen.provider,
         )
     keeper = OAuthKeepalive(metrics)

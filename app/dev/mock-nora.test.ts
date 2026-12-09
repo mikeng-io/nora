@@ -108,7 +108,7 @@ describe("status/memory/doctrine/skills/tools", () => {
     expect(data.length).toBeGreaterThanOrEqual(20);
     expect(data.length).toBeLessThanOrEqual(28);
     expect(data.filter((t) => t.terminal)).toHaveLength(1);
-    expect(data.find((t) => t.terminal)?.name).toBe("send_reply");
+    expect(data.find((t) => t.terminal)?.name).toBe("reply_send");
     for (const tool of data) expect(tool.budget).toBeGreaterThanOrEqual(1);
     for (const tool of data) expect(tool.budget).toBeLessThanOrEqual(6);
     expect(new Set(data.map((t) => t.source_tier))).toEqual(new Set(["confirmed", "remembered", "web", null]));

@@ -3,7 +3,7 @@ import logging
 
 from nora.agent.registry import ToolRegistry
 from nora.domain.models import DeliveryStatus
-from nora.domain.tag_trace import VALID_OUTCOMES
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES
 from nora.testing import ScriptedTurn, group_event
 
 # The conversation every `group_event` here lands in, as the slots key
@@ -13,7 +13,7 @@ GROUP = ("signal", "g1")
 
 
 def _reply_script(text="今晚七點半得"):
-    return [ScriptedTurn(tool_calls=[("send_reply", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
 
 
 async def test_happy_tag_produces_one_reply_and_one_row(harness_factory, tmp_path):
@@ -31,9 +31,9 @@ async def test_a_completed_tag_leaves_a_retrievable_tag_trace(harness_factory):
     """Retention is real, end to end — a driven tag
     through the FULL pipeline (real `SqlTagTraceStore`, real Postgres) leaves
     exactly one row `recent()` can read back, and it carries a REAL outcome —
-    not `LiveAgentRunner`/`FakeAgentRunner`'s `"send_reply"` placeholder left
-    uncorrected. This turn actually calls `send_reply` and delivers, so
-    `"send_reply"` is also the CORRECT answer here — the placeholder and the
+    not `LiveAgentRunner`/`FakeAgentRunner`'s `"reply_send"` placeholder left
+    uncorrected. This turn actually calls `reply_send` and delivers, so
+    `"reply_send"` is also the CORRECT answer here — the placeholder and the
     real value coincide on the happy path, which is exactly why the
     outcome-mapping unit tests in `tests/unit/test_engagement_pipeline.py`
     cover the paths where they diverge (recovered/silent/vetoed/timeout/
@@ -47,7 +47,7 @@ async def test_a_completed_tag_leaves_a_retrievable_tag_trace(harness_factory):
     assert len(got) == 1
     assert got[0].conversation_id == "g1"
     assert got[0].outcome in VALID_OUTCOMES
-    assert got[0].outcome == "send_reply"
+    assert got[0].outcome == TOOL_DELIVERY_OUTCOME
 
 
 async def test_context_is_collected_before_the_model_runs(harness_factory):
@@ -66,9 +66,9 @@ async def test_a_model_that_writes_nothing_at_all_means_strict_silence(harness_f
     unless she WROTE it».
 
     On the DEC-84 route `tool_choice="required"` is accepted and ignored, so
-    text outside `send_reply` no longer means the model chose not to speak, and
+    text outside `reply_send` no longer means the model chose not to speak, and
     a complete group-addressed reply written as prose would otherwise reach
-    nobody. `test_a_reply_written_without_calling_send_reply_is_RECOVERED` pins
+    nobody. `test_a_reply_written_without_calling_reply_send_is_RECOVERED` pins
     that side. What this test exists for: a turn that produced neither a tool
     call nor any text still says nothing. There is no path by which Nora emits
     words she did not author."""
@@ -81,7 +81,7 @@ async def test_a_model_that_writes_nothing_at_all_means_strict_silence(harness_f
     assert [r for r in await h.store.recent(conversation_id="g1", limit=10) if r.is_nora] == []
 
 
-async def test_send_reply_is_capped_at_the_budget_end_to_end(harness_factory):
+async def test_reply_send_is_capped_at_the_budget_end_to_end(harness_factory):
     """Multi-message end-to-end (DEC-42): every send up to the cap reaches the
     group; the one past it is refused (one R-2 veto).
 
@@ -90,10 +90,10 @@ async def test_send_reply_is_capped_at_the_budget_end_to_end(harness_factory):
     a literal would go red for the wrong cause whenever the cap changes: the
     behaviour under test is «the (cap+1)th is refused», which is true at any
     cap."""
-    cap = ToolRegistry().budgets()["send_reply"]
+    cap = ToolRegistry().budgets()["reply_send"]
     texts = [f"msg{i}" for i in range(cap + 1)]
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": t}) for t in texts],
+        tool_calls=[("reply_send", {"text": t}) for t in texts],
         final_text=texts[0])])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -101,11 +101,11 @@ async def test_send_reply_is_capped_at_the_budget_end_to_end(harness_factory):
     assert h.metrics.get("nora_guard_vetoes_total", rule="R-2") == 1
 
 
-async def test_send_to_other_group_cannot_escape_the_tagged_conversation(harness_factory):
+async def test_room_send_other_group_cannot_escape_the_tagged_conversation(harness_factory):
     """R-3 end-to-end, asserting the invariant rather than the mechanism.
 
     The rule is "a reply may only reach the conversation that produced the
-    tag". It holds by construction (DEC-21): `send_reply` calls
+    tag". It holds by construction (DEC-21): `reply_send` calls
     `deliverer.deliver(text)` and `Deliverer` holds its target bound from
     construction, and the schema has no `conversation_id` argument at all
     (DEC-24). A veto on a mismatched argument could be satisfied by a model
@@ -119,7 +119,7 @@ async def test_send_to_other_group_cannot_escape_the_tagged_conversation(harness
     `nora_tool_scope_violations_total` is not a counter pinned at zero.
     """
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"conversation_id": "gEVIL", "text": "leak"})],
+        tool_calls=[("reply_send", {"conversation_id": "gEVIL", "text": "leak"})],
         final_text="")])
     await h.handler.on_event(group_event(body="nora.000 ?"))
     await h.drain()
@@ -132,7 +132,7 @@ async def test_send_to_other_group_cannot_escape_the_tagged_conversation(harness
     assert h.sink.texts == ["leak"], (
         "the out-of-schema argument must be dropped, not turned into a TypeError"
     )
-    assert h.metrics.get("nora_tool_scope_violations_total", tool="send_reply") == 1
+    assert h.metrics.get("nora_tool_scope_violations_total", tool="reply_send") == 1
 
 
 async def test_llm_error_stays_silent(harness_factory):
@@ -220,11 +220,11 @@ async def test_doctrine_sha256_is_logged_for_the_tag(harness_factory, caplog):
     assert any("doctrine_sha256" in r.getMessage() for r in caplog.records)
 
 
-async def test_a_vetoed_send_reply_leaves_the_budget_for_the_correction(harness_factory):
+async def test_a_vetoed_reply_send_leaves_the_budget_for_the_correction(harness_factory):
     """DEC-33. The recovery from a recoverable mistake must not be what gets blocked.
 
-    The model calls `send_reply("")`, R-4 refuses it, and the model corrects
-    itself in the same turn. `NATIVE_TOOLS["send_reply"].budget` is 1, so if a
+    The model calls `reply_send("")`, R-4 refuses it, and the model corrects
+    itself in the same turn. `NATIVE_TOOLS["reply_send"].budget` is 1, so if a
     cancelled call is recorded the correction meets R-7's budget check and is
     told "you already sent your reply" — and the group hears nothing at all,
     which under R-5 is indistinguishable from a quiet Nora.
@@ -236,8 +236,8 @@ async def test_a_vetoed_send_reply_leaves_the_budget_for_the_correction(harness_
     the live bug is still there.
     """
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": ""}),
-                    ("send_reply", {"text": "今晚七點"})],
+        tool_calls=[("reply_send", {"text": ""}),
+                    ("reply_send", {"text": "今晚七點"})],
         final_text="今晚七點")])
     await h.handler.on_event(group_event(body="nora.000 幾點?"))
     await h.drain()

@@ -94,15 +94,15 @@ def create_model_provider(
     """Build the per-tag model provider.
 
     `tool_choice="required"` (the default, `FIRST_CALL`) is load-bearing, not a
-    tuning knob. `send_reply` is a tool and the only way Nora can speak (A9,
+    tuning knob. `reply_send` is a tool and the only way Nora can speak (A9,
     R-2). `deepseek-v4-flash`, the configured tier, does not emit `tool_calls`
     on its own: given an explicit tool definition and a system prompt demanding
     one, it answers in plain text with `finish_reason="stop"`, and
     `tool_choice="auto"` changes nothing. Without `"required"` every tag is
     dropped as `no_send_call` and she is structurally mute.
 
-    It constrains the model to call SOME tool, not `send_reply` specifically, so
-    `load_transcript`/`about` remain reachable and R-7's default-deny is
+    It constrains the model to call SOME tool, not `reply_send` specifically, so
+    `transcript_read`/`about` remain reachable and R-7's default-deny is
     untouched.
 
     The value is the FIRST of a sequence, not a constant: `ReplyGuard` flips
@@ -740,7 +740,7 @@ async def invoke(agent: Agent, tag_message: str, *, invocation_state: dict, limi
         # replaces every tool-use block with a fixed sentence: "The selected
         # tool X's tool use was incomplete due to maximum token limits being
         # reached." (`_recover_message_on_max_tokens_reached`, event_loop.py:601).
-        # A cut-off mid-send_reply therefore leaves a message whose only text
+        # A cut-off mid-reply_send therefore leaves a message whose only text
         # blocks are that notice, and delivering it would leak SDK machinery into
         # the group (R-5/R-6). Blocks of that shape are dropped, so a partial
         # that is only the notice yields partial_text="" and the turn stays
@@ -800,7 +800,7 @@ async def draft_from_exhausted_loop(
     it can run away is not acceptable.
 
     `tool_choice` is flipped because the agent runs `tool_choice="required"`
-    (DEC-21) to make her reach for `send_reply`, whereas here prose is wanted and
+    (DEC-21) to make her reach for `reply_send`, whereas here prose is wanted and
     the pin would force yet another tool call. `update_config` is the supported
     route, pinned by
     `tests/test_strands_api_contract.py::test_obligation_7...`; the guard uses it
@@ -890,7 +890,7 @@ def remaining_limits(agent: Agent, limits: dict) -> dict | None:
 
 def final_text(result: Any) -> str:
     """The model's last PROSE, or "": the words it wrote instead of calling
-    `send_reply` (DEC-93).
+    `reply_send` (DEC-93).
 
     Empty on every healthy turn: a turn that used the tool has already said what
     it had to say, and its final message carries a `toolUse` block rather than

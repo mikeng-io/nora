@@ -317,7 +317,7 @@
   {
     "name": "plumbing calls can satisfy a tool expectation",
     "file": "evals/checks.py",
-    "old": "ran = [name for name in called if name != \"load_tools\"]",
+    "old": "ran = [name for name in called if name != \"tool_load\"]",
     "new": "ran = list(called)",
     "target": "tests/unit/test_eval_projection_checks.py::test_each_tools_criterion_distinguishes_pass_from_fail"
   }

@@ -189,11 +189,11 @@ def resolve(
 
     - `DeliverySettler`, the instant the first reply is delivered. This is the
       one people see: the pipeline's `finally` runs only after the agent loop
-      drains, and the loop ALWAYS makes one more model call after `send_reply`
+      drains, and the loop ALWAYS makes one more model call after `reply_send`
       returns, so waiting for it would leave the reply on every device while
       the 👀 stays, which reads as «she answered but is still stuck».
     - the pipeline's `finally`, so every exit path a tag has — timeout, model
-      error, guard veto, a model that never called `send_reply`, and the outer
+      error, guard veto, a model that never called `reply_send`, and the outer
       `BaseException` catch — still replaces the 👀. That placement is the whole
       guarantee: there is no way to leave the turn with the 👀 still on.
 
@@ -264,7 +264,7 @@ class DeliverySettler:
         NEVER RAISES, and that is load-bearing rather than tidy. This runs SYNCHRONOUSLY inside
         `Deliverer.deliver`,
         after `adapter.send` has already succeeded — the message is on every
-        device by now. An exception escaping here would climb `send_reply` →
+        device by now. An exception escaping here would climb `reply_send` →
         `invoke.run`'s `except Exception` and be counted
         `nora_silent_failures_total{reason="llm_error"}`: a delivered reply
         reported as a failed turn. Decoration is never allowed to become the

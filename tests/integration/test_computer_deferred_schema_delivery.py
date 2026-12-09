@@ -1,8 +1,8 @@
 """Deferred computer tools reach the REAL formatted model request.
 
 End to end through `nora.agent.factory` and a real Strands agent: the first
-OpenAI-formatted request carries only resident tools + `load_tools` and the
-deferred catalogue in the prompt; scripted `load_tools` replies load the
+OpenAI-formatted request carries only resident tools + `tool_load` and the
+deferred catalogue in the prompt; scripted `tool_load` replies load the
 computer verbs from the shelf onto the agent's own registry; subsequent
 formatted requests contain their real schemas. A wrong name answers
 `nothing_found` (negative), and `computer_write` then executes for real
@@ -112,8 +112,8 @@ def _rig(persons):
 
 
 async def test_deferred_computer_schemas_reach_the_real_request(persons):
-    """Req1: no computer schema resident, `load_tools` is, catalogue in the
-    prompt. `load_tools(["web_browse","computer_wrong"])` loads one and
+    """Req1: no computer schema resident, `tool_load` is, catalogue in the
+    prompt. `tool_load(["web_browse","computer_wrong"])` loads one and
     names the other `unknown`; a second call loads the remaining three — req3
     carries all four schemas. `computer_write` then runs against the runtime
     and lands bytes on the bound scope."""

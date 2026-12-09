@@ -1,14 +1,14 @@
 """The reaction picker: whether a GIF makes her reply land better, and which.
 
 **Why this is its own call and not a tool she chooses.** An optional garnish on
-the one verb a turn must end with (`send_reply`) is never the thing a cheap
+the one verb a turn must end with (`reply_send`) is never the thing a cheap
 model spends its call on, however it is framed: with the reply as the first
 call of a no-reasoning turn she sends a GIF only when asked. The choice needs a
 moment of its own. Asked as its OWN question, over the last few lines and the
 reply she already wrote, the same model puts a GIF on teasing or banter and not
 on practical answers.
 
-**It never touches her words.** It runs after `send_reply` has her text and
+**It never touches her words.** It runs after `reply_send` has her text and
 before delivery, and it can only put a GIF under the text (`with`) or in its
 place (`alone`). Everything else, and every failure, is the text exactly as
 she wrote it: this is a garnish, so the fail-closed direction is «no GIF»,
@@ -16,7 +16,7 @@ never «no reply». The whole pick is bounded by one timeout.
 
 The instruction is `reaction.md` (doctrine audience `reaction`, hot-reloaded,
 never shown to her); the candidates it chooses between are Giphy's own
-described results, as `search_gifs` returns them to her, so a GIF is chosen
+described results, as `gif_search` returns them to her, so a GIF is chosen
 from its description, never sent because it came first.
 """
 
@@ -153,7 +153,7 @@ def _json(text: str) -> dict[str, Any]:
 
 
 def _usable_query(query: str, *, content_checks: bool = True) -> bool:
-    # The same bar `search_gifs` holds her own queries to: short, and nothing
+    # The same bar `gif_search` holds her own queries to: short, and nothing
     # that looks like an identifier leaves for Giphy.
     return (bool(query) and len(query) <= 60 and len(query.split()) <= 6
             and scan_outside(query, content_checks=content_checks) is None)

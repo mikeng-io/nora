@@ -86,7 +86,7 @@ def test_the_reply_scan_still_reports_the_identifier_when_both_are_present():
 
 
 def test_a_coordinate_pair_is_blocked_by_the_reply_scan_after_dec156():
-    """where_been/where_is results carry lat/lng (DEC-156) — the model holds
+    """location_query/location_read results carry lat/lng (DEC-156) — the model holds
     the material a reply could echo, so the reply screen blocks the
     pair (the same shape `looks_like_coordinate` uses for tool ARGUMENTS;
     redefined here because security.py imports from this module). Ordinary

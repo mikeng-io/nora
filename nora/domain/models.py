@@ -300,7 +300,7 @@ class TranscriptRow:
     # Signal profile name — group-authored, spoofable, and the thing R-13 escapes
     # on the way into the prefill. `person_name` is operator-authored, so it is
     # the one the transcript renders and the one every OTHER surface (the
-    # `tag_message from=`, `group_members`, `lookup_person`) already used. Keeping
+    # `tag_message from=`, `member_list`, `member_search`) already used. Keeping
     # both is what makes the projection auditable instead of a silent rewrite.
     person_name: str | None = None
     # The RESOLVED person, or None when the sender mapped to nobody at ingest.
@@ -802,7 +802,7 @@ class TagContext:
     subagents: SubagentsView | None = None
     # The rows READ, when the prompt shows fewer of them (`[store] prompt_window`).
     # `transcript` is what `<group_transcript>` renders and what `#n` / `reply_to`
-    # index; this is the deeper read a LOOKUP (`who_said`) searches. Empty means
+    # index; this is the deeper read a LOOKUP (`transcript_search`) searches. Empty means
     # the two are the same rows: use `transcript`.
     lookup_transcript: tuple[TranscriptRow, ...] = ()
 
@@ -827,10 +827,10 @@ class WeatherObservation:
 
     Region-neutral on purpose (the port has more than one provider ahead): a
     provider fills what it has and leaves the rest empty (`""`/`None`/`()`), and
-    the `weather` tool renders whatever is present. `temperatures` is (place, °C)
+    the `weather_read` tool renders whatever is present. `temperatures` is (place, °C)
     pairs — a region may report many stations (HK reports 26) or one; the MODEL
     picks the station nearest the place it was asked about (DEC-24, the division
-    `where_is`/`transit` draw). `warnings` and `typhoon` are always carried
+    `location_read`/`transit_read` draw). `warnings` and `typhoon` are always carried
     because a signal in force is relevant to EVERY weather answer — Nora must not
     say 「天氣幾好」 with a T8 up. `forecast_days` is empty unless the caller asked
     for the multi-day forecast (`forecast=True`), keeping the default payload lean."""

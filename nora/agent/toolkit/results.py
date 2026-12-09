@@ -149,7 +149,7 @@ def _audit_safe(value: Any) -> Any:
 
 
 def _memory_day(raw: str, *, end: bool) -> datetime | None:
-    """`memory_search`'s `since` (`end=False`) or `until` (`end=True`) as an"""
+    """`graph_search`'s `since` (`end=False`) or `until` (`end=True`) as an"""
     text = str(raw).strip()
     try:
         day = date.fromisoformat(text)

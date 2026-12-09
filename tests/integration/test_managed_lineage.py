@@ -125,11 +125,11 @@ async def test_implicit_parking_reads_current_circle_but_explicit_public_place_i
 ):
     deps = replace(location.deps, route_source=CannedRouteSource())
     tools = {tool.name: tool.call for tool in build(deps)}
-    assert (await tools["find_parking"]())["status"] == "ok"
+    assert (await tools["parking_search"]())["status"] == "ok"
     await case.bindings.revoke_binding(account=case.ident)
-    assert (await tools["find_parking"]())["status"] == "unavailable"
+    assert (await tools["parking_search"]())["status"] == "unavailable"
     await location.server.close()
-    assert (await tools["find_parking"]("Generated Public Plaza"))["status"] == "ok"
+    assert (await tools["parking_search"]("Generated Public Plaza"))["status"] == "ok"
 
 
 async def test_tool_lineage_target_reads_current_selected_members(case, location, boundary):
@@ -155,10 +155,10 @@ async def test_implicit_parking_rechecks_after_provider_await(case, location):
 
     tools = {tool.name: tool.call for tool in build(
         replace(location.deps, route_source=HoldAfterSearch()))}
-    result = await tools["find_parking"]()
+    result = await tools["parking_search"]()
     assert result["status"] == "unavailable" and "parking" not in result
     await case.bindings.release_identity_hold(person_id=PERSON,
                                              operation_id="generated-search-hold")
     positive = {tool.name: tool.call for tool in build(
         replace(location.deps, route_source=CannedRouteSource()))}
-    assert (await positive["find_parking"]())["status"] == "ok"
+    assert (await positive["parking_search"]())["status"] == "ok"

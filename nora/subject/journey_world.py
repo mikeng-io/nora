@@ -177,11 +177,11 @@ class GeneratedJudge:
         said = " ".join(str(v) for v in (
             (payload.get("turn_outcome") or {}).get("said") or []))
         said = f"{said} {payload.get('final_output') or ''}"
-        # Only delivered output and successful send_reply/remind calls establish the token.
+        # Only delivered output and successful reply_send/remind calls establish the token.
         said += " " + " ".join(
             json.dumps(call.get("arguments"), ensure_ascii=False)
             for call in payload.get("tool_calls") or []
-            if call.get("tool") in ("send_reply", "remind")
+            if call.get("tool") in ("reply_send", "remind")
             and (call.get("result") or {}).get("status") == "ok"
             and not call.get("refusal")
             and call.get("arguments") is not None)

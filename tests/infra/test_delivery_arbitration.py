@@ -25,7 +25,7 @@ from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
@@ -49,7 +49,7 @@ from tests.infra.test_cognitive_graph_admission import (
     _rows,
     engine,  # noqa: F401
 )
-from tests.infra.test_intention_commit import _open
+from tests.infra.test_graph_commit import _open
 from tests.test_room_tools import _call
 
 _RECIPIENT = PersonRef("second-recipient", "Generated Recipient")
@@ -92,7 +92,7 @@ def _tool(engine, graph=None):
             identity, guard, content_checks=False,
             room_slots=FakeRoomSlots({}),
         )
-    return _make_intention_commit(SimpleNamespace(intention_admission=service, metrics=Metrics()))
+    return _make_graph_commit(SimpleNamespace(intention_admission=service, metrics=Metrics()))
 
 
 def _scheduled(*parents, **fields):
@@ -382,7 +382,7 @@ async def test_only_an_explicit_rooms_list_admits_a_shared_identity_for_two_room
     refused, = await _commit(tool, _scheduled(parent), room=_B, shown=(parent,))
     _duplicate(refused, first)
     await _drop(tool, first)
-    wrapped = adapt(_spec("intention_commit", tool))
+    wrapped = adapt(_spec("graph_commit", tool))
     with act_pass(
         ActAuthority(PASS.unit, pass_context=_CONTEXT), shown=frozenset((parent, "item-1")),
     ):

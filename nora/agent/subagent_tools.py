@@ -14,7 +14,7 @@ or schedules. So the list is one allowlist, derived where the registry can answe
   `document_publish`. `skills` is the model's on-demand know-how and is wired by
   the agent factory, not built here, so it is in `granted_names` for the guard only.
 - `NOT_LOOKUPS` is what is read-only and still not the worker's: every read that
-  leaves the room (`room_list`, `room_read`), the
+  leaves the room (`room_list`, `transcript_read`), the
   social reads, and the reads that only make sense to a live turn.
 - `NEVER` is what must never be held, stated so a test can walk it and so `build`
   can refuse a surface that contains one. It is a CHECK on the allowlist, not the
@@ -53,15 +53,15 @@ ACTS: frozenset[str] = frozenset({
 #: Read-only tools that are still not the worker's.
 NOT_LOOKUPS: frozenset[str] = frozenset({
     # reads that leave the launching room: the worker's reach is one room
-    "room_list", "room_read",
-    # `memory_search` (DEC-316) reads the memory index across the unit's
+    "room_list",
+    # `graph_search` (DEC-316) reads the memory index across the unit's
     # rooms, so it is not the worker's either
-    "memory_search", "memory_read",
+    "graph_search", "graph_read",
     # the social reads stay on the tag path (a person asked for that account, now)
     "instagram_read", "instagram_search", "x_read", "x_search",
     "linkedin_read", "linkedin_search",
     # reads that belong to a live turn or to a Dreamer pass
-    "load_tools", "music_status", "search_gifs",
+    "tool_load", "music_read", "gif_search",
     "computer_session_list", "rollup_read",
     # Nora's own handle on background jobs: a worker that held it would recurse
     "subagent_list", "subagent_read",
@@ -70,10 +70,10 @@ NOT_LOOKUPS: frozenset[str] = frozenset({
 #: Held by nobody on a worker, whatever the registry grows: every send path, every
 #: note and memory write, and the document state change.
 NEVER: frozenset[str] = frozenset({
-    "send_reply", "reaction_send", "send_to", "send_gif", "media_send",
-    "generate_image", "video_create",
+    "reply_send", "reaction_send", "room_send", "media_send",
+    "image_create", "video_create",
     "document_set_status",
-    "play_music", "skip_music", "stop_music", "top_music", "set_music_volume",
+    "music_play", "music_cancel", "music_update",
     # no recursion: a worker never starts, reads or stops a worker
     "subagent_create", "subagent_list", "subagent_read", "subagent_cancel",
 })

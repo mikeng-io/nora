@@ -1,4 +1,4 @@
-"""`profile_dispute` writes the graph's dispute and forget verbs for a cited claim id.
+"""`graph_dispute` writes the graph's dispute and forget verbs for a cited claim id.
 
 Through the real `SqlMemoryIntake` and Postgres, so what a call changes is what
 every graph read sees (`visible_to_reads`).
@@ -39,7 +39,7 @@ def _dispute(engine, *, speaker: str = _PERSON):
         supplied_unit=_UNIT, graph_retrieval=object(),
         memory_intake=memory_intake(engine, _registration()),
     )
-    return {t.tool_name: t for t in built}["profile_dispute"]
+    return {t.tool_name: t for t in built}["graph_dispute"]
 
 
 async def _rows(engine, table):

@@ -133,7 +133,7 @@
   "target": "tests/integration/test_media_fetch_covers.py::test_a_cover_served_from_a_fresh_look_says_it_is_only_the_cover"
  },
  {
-  "name": "a send_gif caption is not stripped of media markers",
+  "name": "a media_send caption is not stripped of media markers",
   "file": "nora/conversation/adapters/tools/replies.py",
   "old": "        caption = _strip_media_markers(caption)\n",
   "new": "",

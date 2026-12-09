@@ -3,7 +3,7 @@
 WHY THIS TEST EXISTS
 --------------------
 The link carry has two halves in two different modules, and either half alone
-is silent. `place_info` offering a url into a `LinkCarry` that no `Deliverer`
+is silent. `place_read` offering a url into a `LinkCarry` that no `Deliverer`
 ever reads collects perfectly and appends nothing; a `Deliverer` holding an
 empty carrier sends exactly the message it sent before the feature existed.
 Neither raises, neither logs, neither moves a counter — the whole feature is

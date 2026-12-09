@@ -3,7 +3,7 @@ from __future__ import annotations
 from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
-    "transit": NativeTool(
+    "transit_read": NativeTool(
         4,
         outside=True,
         time_shiftable=False,
@@ -16,7 +16,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "route": NativeTool(
+    "route_search": NativeTool(
         8,
         outside=True,
         time_shiftable=True,
@@ -29,7 +29,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "where_is": NativeTool(
+    "location_read": NativeTool(
         8,
         time_shiftable=False,
         source_tier="confirmed",
@@ -40,7 +40,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "place_info": NativeTool(
+    "place_read": NativeTool(
         4,
         outside=True,
         source_tier="confirmed",
@@ -50,9 +50,9 @@ TOOLS = {
         idempotency="idempotent",
         retry="safe",
         output_contract="three_state",
-        level=1,
+        level=2,
     ),
-    "saved_places": NativeTool(
+    "place_list": NativeTool(
         1,
         source_tier="remembered",
         read_only=True,
@@ -62,19 +62,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "reverse_geocode": NativeTool(
-        2,
-        outside=True,
-        time_shiftable=None,
-        source_tier="confirmed",
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
-    "where_been": NativeTool(
+    "location_query": NativeTool(
         8,
         time_shiftable=True,
         source_tier="confirmed",
@@ -98,7 +86,7 @@ TOOLS = {
         output_contract="three_state",
         level=3,
     ),
-    "weather": NativeTool(
+    "weather_read": NativeTool(
         2,
         source_tier="confirmed",
         cacheable=True,
@@ -109,7 +97,7 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "parking_status": NativeTool(
+    "parking_read": NativeTool(
         2,
         source_tier="confirmed",
         cacheable=False,
@@ -120,7 +108,7 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "find_parking": NativeTool(
+    "parking_search": NativeTool(
         3,
         outside=True,
         source_tier="confirmed",

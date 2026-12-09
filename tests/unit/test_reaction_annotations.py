@@ -3,7 +3,7 @@
 First platform-observations slice: the `message_reaction` rows a platform
 already records fold once (`fold_reactions`, the definition `record_query`
 established) and the result annotates the target in the prompt transcript,
-in `load_transcript`/`room_read`/`record_query` output, and in the Cognition
+in `transcript_read`/`transcript_read`/`record_query` output, and in the Cognition
 agenda — with the same counts, the newest recorded SOURCE event's time and
 the `recorded` coverage. A reaction is never a fake utterance, and unknown
 or unread state is never rendered as a complete empty set or a zero.
@@ -374,7 +374,7 @@ def test_the_reaction_fields_are_glossed_where_the_model_reads_them():
 
 async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_path):
     """The coverage reading rides the RESULT, paid only when the keys
-    appear: `load_transcript`'s real output, built by `build_tools`, carries
+    appear: `transcript_read`'s real output, built by `build_tools`, carries
     the note beside the annotation — and no note on a reaction-free read."""
     from nora.agent.room import Room as AgentRoom
     from nora.agent.tools import build_tools
@@ -411,8 +411,8 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
             clock=lambda: NOW,
         )
     }
-    events = [e async for e in tools["load_transcript"].stream(
-        {"toolUseId": "t1", "name": "load_transcript", "input": {}},
+    events = [e async for e in tools["transcript_read"].stream(
+        {"toolUseId": "t1", "name": "transcript_read", "input": {}},
         {"agent": None},
     )]
     answer = json.loads(events[-1].tool_result["content"][0]["text"])

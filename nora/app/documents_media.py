@@ -3,7 +3,7 @@
 `resolve_media` rewrites every Image's room-scoped media code to its full
 sha256 — a stored document holds content addresses, never the short code a
 model typed. `ground_maps` fills every Map place's coordinates from its NAME,
-through the same outbound and return-path screens `place_info` runs. Both
+through the same outbound and return-path screens `place_read` runs. Both
 answer `(document, findings, down)`: `down` marks a store or locator failure,
 which the caller answers `unavailable`, never a pass.
 """
@@ -191,8 +191,8 @@ async def ground_maps(
     """Fill every Map place's coordinate from its NAME.
 
     The model writes names and never a coordinate (DEC-24), so whatever `lat`, `lng` or
-    `route` a spec carries is DISCARDED and the pair is looked up here, through the same
-    outbound and return-path screens `place_info` runs: a person's name, an identifier or a
+    `route_search` a spec carries is DISCARDED and the pair is looked up here, through the same
+    outbound and return-path screens `place_read` runs: a person's name, an identifier or a
     coordinate in the name is refused before any call. A place that does not resolve to
     exactly one is a finding that names it, never a guess. Returns the document, the
     findings, and whether the locator was down."""
@@ -211,8 +211,8 @@ async def ground_maps(
     async def look(name: str) -> None:
         folded = key(name)
         if any(a in folded or folded in a for a in live):
-            # R-57: an address `reverse_geocode` gave out THIS turn is a live position, the
-            # one `route` already refuses; naming it on a Map would pin it in a document.
+            # R-57: an address `place_read` gave out THIS turn is a live position, the
+            # one `route_search` already refuses; naming it on a Map would pin it in a document.
             resolved[key(name)] = {"status": "refused", "reason": "live_position"}
             return
         async with gate:
@@ -255,7 +255,7 @@ async def ground_maps(
                     c
                     for c in (str(c) for c in got.get("could_be", [])[:3])
                     if scan_identifiers(c, content_checks=content_checks)
-                    is None  # as `place_info` screens its candidates
+                    is None  # as `place_read` screens its candidates
                 )
                 findings.append(Finding(
                     path, "place_ambiguous",

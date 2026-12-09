@@ -21,7 +21,7 @@ import re
 
 # High-precision opening-hours / still-open surface, Cantonese + English. Keyed on
 # the ASK (hours / open-close / 營業), never on a place name — because "same place,
-# different intent" is the trap: 又一城…幾點關門 (place_info) and 太古廣場…有冇車位
+# different intent" is the trap: 又一城…幾點關門 (place_read) and 太古廣場…有冇車位
 # (web_search) both name a mall. `車位`/`泊車`/`貴唔貴` deliberately do NOT match.
 _HOURS_OPEN = re.compile(
     r"幾點.{0,4}(開|關|收)"          # 幾點開門 / 幾點關門 / 幾點收
@@ -38,11 +38,11 @@ def route_intent(question: str) -> str | None:
     """The tool to FORCE for this turn's first model call, or None to abstain.
 
     Pure and stateless — a `measure` over the comprehended message, not a
-    collaborator with IO, so the pipeline calls it directly. Returns `"place_info"`
+    collaborator with IO, so the pipeline calls it directly. Returns `"place_read"`
     only for an explicit opening-hours / still-open ask; None otherwise.
     """
     if not question:
         return None
     if _HOURS_OPEN.search(question):
-        return "place_info"
+        return "place_read"
     return None

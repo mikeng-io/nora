@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from nora.agent.shared_state import read_shared
 from nora.domain.cognition_remind import PendingRemind, RemindContext, check_remind
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 
 T0_MS = 1_780_000_000_000
 T0 = datetime.fromtimestamp(T0_MS / 1000, UTC)
@@ -203,7 +204,7 @@ async def test_an_unresolved_remind_persists_until_a_newer_ok_discharges_it():
     )
     await store.save(TagTrace(
         tag_id="t1", conversation_id="room-a", messages=messages,
-        transcript=(), outcome="send_reply", created_at=T0_MS - 1000,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 1000,
         unit="u1", occasion="cognition",
     ))
     view = await read_shared(
@@ -224,7 +225,7 @@ async def test_an_unresolved_remind_persists_until_a_newer_ok_discharges_it():
     )
     await store.save(TagTrace(
         tag_id="t2", conversation_id="room-a", messages=resolved_messages,
-        transcript=(), outcome="send_reply", created_at=T0_MS - 500,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 500,
         unit="u1", occasion="cognition",
     ))
     view2 = await read_shared(
@@ -253,13 +254,13 @@ async def test_a_filtered_fact_walk_finds_unresolved_past_irrelevant_turns():
                                 "content": [{"json": {
                                     "status": "unresolved",
                                     "reason": "subject_unresolved"}}]}}]},
-        ), transcript=(), outcome="send_reply", created_at=T0_MS - 5000,
+        ), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 5000,
         unit="u1", occasion="cognition"))
     for i in range(40):
         await store.save(TagTrace(
             tag_id=f"t-chatter-{i}", conversation_id="room-a", messages=(
                 {"role": "user", "content": [{"text": f"noise {i}"}]},),
-            transcript=(), outcome="send_reply",
+            transcript=(), outcome=TOOL_DELIVERY_OUTCOME,
             created_at=T0_MS - 4000 + i, unit="u1", occasion="tag"))
 
     view = await read_shared(
@@ -287,7 +288,7 @@ async def test_closed_history_does_not_poison_the_fact_read():
                                 "content": [{"json": {
                                     "status": "unresolved",
                                     "reason": "subject_unresolved"}}]}}]},
-        ), transcript=(), outcome="send_reply", created_at=T0_MS - 9_000_000,
+        ), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 9_000_000,
         unit="u1", occasion="cognition"))
     for i in range(205):
         await store.save(TagTrace(
@@ -298,7 +299,7 @@ async def test_closed_history_does_not_poison_the_fact_read():
                 {"role": "user", "content": [
                     {"toolResult": {"toolUseId": f"c{i}", "status": "success",
                                     "content": [{"json": {"status": "ok"}}]}}]},
-            ), transcript=(), outcome="send_reply",
+            ), transcript=(), outcome=TOOL_DELIVERY_OUTCOME,
             created_at=T0_MS - 10_000 + i, unit="u1", occasion="cognition"))
 
     view = await read_shared(

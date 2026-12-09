@@ -187,7 +187,7 @@ async def test_dependencies_speaker_is_none_when_tts_is_disabled(cfg, monkeypatc
 
 
 async def test_dependencies_speaker_is_none_when_tts_is_enabled_but_keyless(cfg, monkeypatch):
-    """The keyless-`route`/`search` shape: enabled with a provider named but the env var
+    """The keyless-`route_search`/`search` shape: enabled with a provider named but the env var
     unset is a loud warning and NO speaker, never a speaker that fails on every call."""
     monkeypatch.delenv("MINIMAX_CN_API_KEY", raising=False)
     keyless = override_config(cfg, {
@@ -268,7 +268,7 @@ async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_
     """The catalogue gate's backticked half is inert without `tool_names`, and an inert gate
     that nobody notices is worse than no gate.
 
-    It has to be a tool whose name is an ordinary English word, such as `now`.
+    It has to be a tool whose name is an ordinary English word, such as `clock_read`.
     Every other native is snake_case, which the STRUCTURAL detector catches on its own, so
     injecting one of those would make this pass whether or not `tool_names` was ever
     handed over.
@@ -281,7 +281,7 @@ async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_
     conduct = d / "rooms" / "conduct.md"
     conduct.write_text(conduct.read_text().replace(
         "# Ground your understanding",
-        "Reach for `now` when you need to.\n\n# Ground your understanding", 1))
+        "Reach for `clock_read` when you need to.\n\n# Ground your understanding", 1))
     with pytest.raises(StartupError, match="may not name a tool"):
         await build_dependencies(override_config(cfg, {"doctrine.dir": d}))
 
@@ -370,8 +370,8 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
 async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
     """ONE ROSTER PER PLATFORM, and Instagram's is built for a DEGRADED adapter.
 
-    Every Instagram room needs a roster: without one `group_members` answers
-    `unavailable`, `where_is` cannot establish the room and refuses, and every outbound
+    Every Instagram room needs a roster: without one `member_list` answers
+    `unavailable`, `location_read` cannot establish the room and refuses, and every outbound
     @-mention resolves to nobody and goes out as plain text with no ping.
 
     The adapter here IS degraded (the base_url refuses), and that is the point: a
@@ -1348,6 +1348,6 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=deps.persons), transcript=(own,),
     )}
-    result = await tools["who_said"](words="checked the venue")
+    result = await tools["transcript_search"](words="checked the venue")
     assert result["status"] == "ok"
     assert result["said_by"] == [{"who": "AgentAlpha", "line": "I checked the venue"}]

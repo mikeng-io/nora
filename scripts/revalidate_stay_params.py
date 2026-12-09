@@ -95,7 +95,7 @@ def _stays_for(
 
     The FINAL chunk's open group is included on the same min-dwell test.
     `run_once` additionally requires `settled_seconds` to have elapsed
-    against wall-clock `now`; this script reads a historical corpus whose
+    against wall-clock `clock_read`; this script reads a historical corpus whose
     last fix is minutes-to-days old, so that gate is already satisfied for
     every person but the one currently mid-stay — at most one stay across
     the whole run, far below the resolution of what is being compared here.

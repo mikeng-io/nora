@@ -173,7 +173,7 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
 - **Never read an instrument's output as evidence without first checking it
   can measure the thing.** Absence is not evidence when the instrument was
   never wired to produce presence. On 2026-08-06 a grep of `data/nora.log` for
-  `lookup_person` returned nothing and was read as "the tool is never called" —
+  `member_search` returned nothing and was read as "the tool is never called" —
   but no tool logged its own name on any success path, so that grep returned
   nothing whether it ran every turn or never. Two confident architectural
   conclusions followed, one of which nearly retracted a design document, and

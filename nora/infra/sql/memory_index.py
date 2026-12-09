@@ -5,7 +5,7 @@ and offline rebuilds share this projector. An explicit projection runs in a
 savepoint. A failure queues the source without undoing a write already made.
 
 `project` re-reads a source and upserts its node and edges; `drop` removes
-retired sources. `nora.infra.sql.memory_read` reads the standalone index.
+retired sources. `nora.infra.sql.graph_read` reads the standalone index.
 
 **What a node's text holds** (R-18, R-28): a message's body, and an
 attachment's reading. Never a sender id, a sender name, a raw envelope or a
@@ -2361,7 +2361,7 @@ async def embed_counts(
     fresh_seconds: float = 0.0,
 ) -> EmbedCounts:
     """`EmbedCounts` over every node, or over those `where` also holds (the
-    search passes its scope, `nora.infra.sql.memory_read`). `fresh_seconds`
+    search passes its scope, `nora.infra.sql.graph_read`). `fresh_seconds`
     is measured on the database's clock, the one `owed_since` is written
     with."""
     node = MEMORY_NODE.c
@@ -2545,7 +2545,7 @@ async def _adopt_owed_since(
 #: What a build decides, per node: every column but the two wall-clock ones
 #: (`projected_at`, `owed_since`), which `apply_index_image` re-derives the
 #: way a build would. The vector and the row id ride after them: the id
-#: because a read breaks ties on it (`memory_read`).
+#: because a read breaks ties on it (`graph_read`).
 _IMAGE_NODE_COLUMNS = (
     "kind", "source_id", "unit", "origin_room", "persons", "exclude_persons", "lineage",
     "sha256", "text", "at_ms", "state", "embedding_model", "embedded_at", "embed_attempts",

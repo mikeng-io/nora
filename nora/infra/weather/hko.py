@@ -3,12 +3,12 @@
 The `WeatherProvider` port's only implementation, and the reason weather needs
 no key at all: HKO's Open Data API is fully public — no key, no registration,
 no email gate. That
-is why it is the DEFAULT and why `[weather]` ships ENABLED, unlike `route` (paid,
+is why it is the DEFAULT and why `[weather]` ships ENABLED, unlike `route_search` (paid,
 keyed) or `search` (keyed): there is nothing to turn on and nothing to leak. A
 coordinate never enters here — the request carries no location; HKO returns the
 whole territory and the model picks the station nearest the asked place.
 
-One `weather` call reads several HKO `dataType`s CONCURRENTLY and combines them,
+One `weather_read` call reads several HKO `dataType`s CONCURRENTLY and combines them,
 so a comprehensive answer costs one tool round, not three:
 * `rhrread` — current report: per-station `temperature`, one-station `humidity`,
   and `warningMessage` (Very Hot Weather / Rainstorm / Typhoon lines, verbatim).

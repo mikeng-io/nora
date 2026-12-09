@@ -40,7 +40,7 @@ persons = ["miles"]        # person_ids. [] means no DMs.
 #    `nora persons pending` as a bare snowflake once they have spoken.
 #
 #    `unit` (default "nora") is the social unit a room belongs to: the same
-#    people reachable in more than one place (DEC-105). `send_to` never crosses
+#    people reachable in more than one place (DEC-105). `room_send` never crosses
 #    a unit. Address a room by its unique label; a network resolves only when
 #    the unit has one room on it, otherwise Nora asks which room. Several rooms
 #    on one platform are allowed. A single-group deployment needs no `unit`.
@@ -57,7 +57,7 @@ persons  = ["miles", "ada"]   # Only these may trigger Nora here. A new group
                              # member is ignored until added.
 tools    = []                # MCP servers this room may use, by configured server name.
                              # Empty means none.
-# location = true            # (default false) Relax where_is's disclosure gate
+# location = true            # (default false) Relax location_read's disclosure gate
                              # for this room. Normally Nora will not say where
                              # someone is unless the room is a subset of their
                              # Life360 circle. Set true when you trust the
@@ -68,8 +68,8 @@ tools    = []                # MCP servers this room may use, by configured serv
                              # still refuses.
 # home_room = true             # (default false) The room Nora acts from when she
                              # acts for the unit unprompted. The proactive
-                             # pass's roster-gated reads (`where_is`, `about`,
-                             # `ask_memory`, `group_members`) resolve through
+                             # pass's roster-gated reads (`location_read`, `about`,
+                             # `ask_memory`, `member_list`) resolve through
                              # it, its `location` flag applies as on a tag, and
                              # proactive rows fire into it. Exactly one per
                              # unit; a second is a startup error. Without a

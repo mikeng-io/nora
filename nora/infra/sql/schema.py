@@ -941,7 +941,7 @@ IDX_ROLLUP_RESPONSE_KEY = sa.Index(
 # Owned by Nora, never by the presence collector or `nora.analytics`:
 # `Whereis.locate` (`nora/agent/whereis.py`) is the ONLY writer, and only
 # reaches Google when a fix has neither a saved-place match nor a Life360
-# address AND someone actually asked `where_is` about it (the on-demand posture
+# address AND someone actually asked `location_read` about it (the on-demand posture
 # `nora/infra/geocode.py`'s docstring argues for).
 #
 # `nora.analytics`'s derived-place `label` (`presence_derived_places.label`)

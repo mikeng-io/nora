@@ -221,7 +221,7 @@ def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring
 
     # `[speech.tts]`'s speaker: wired ONLY when enabled AND a provider is named AND that
     # provider's key is present — the same inert-ship rule as the transcriber above, plus
-    # the keyless- `route`/`search` shape. Off (or providerless, or keyless) leaves no…
+    # the keyless- `route_search`/`search` shape. Off (or providerless, or keyless) leaves no…
     try:
         doctrine_store = DoctrineStore(
             cfg.doctrine.dir,

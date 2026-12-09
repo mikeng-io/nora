@@ -224,7 +224,7 @@ async def test_the_worker_holds_none_of_the_never_list(tmp_path):
             "computer_import", "computer_export", "document_publish", "document_read",
             "web_search", "web_fetch", "media_fetch"} <= held
     assert held & NEVER == set()
-    for name in ("send_reply", "send_to", "send_gif", "media_send", "remind"):
+    for name in ("reply_send", "room_send", "media_send", "media_send", "remind"):
         assert name not in held
 
 
@@ -236,14 +236,14 @@ def test_the_list_is_derived_from_the_registry_and_names_real_tools(tmp_path):
     assert set(rig.registry.tool_names()) >= NEVER | NOT_LOOKUPS | ACTS
     assert granted_names(rig.registry) & NEVER == set()
     # no read leaves the launching room
-    assert {"room_list", "room_read"} & granted_names(
+    assert {"room_list", "transcript_read"} & granted_names(
         rig.registry) == set()
 
 
 async def test_a_surface_that_holds_a_tool_off_the_list_is_refused(tmp_path, monkeypatch):
     rig = _Rig(tmp_path)
-    monkeypatch.setattr(subagent_tools, "ACTS", ACTS | {"send_reply"})
-    with pytest.raises(SubagentToolsError, match="send_reply"):
+    monkeypatch.setattr(subagent_tools, "ACTS", ACTS | {"reply_send"})
+    with pytest.raises(SubagentToolsError, match="reply_send"):
         await _held(rig)
 
 
@@ -425,11 +425,11 @@ def test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_it
     """DEC-247, DEC-282: the sub-agent is exempt BY NAME; the default guard, which is
     what every other adaptor gets, still vetoes the call over a tool's ceiling."""
     rig = _Rig(tmp_path)
-    guard = rig.runner(_Script([]))._guard(["lookup_person"])
+    guard = rig.runner(_Script([]))._guard(["member_search"])
 
     class _Ev:
         def __init__(self, i: int) -> None:
-            self.tool_use = {"name": "lookup_person", "toolUseId": f"t{i}", "input": {}}
+            self.tool_use = {"name": "member_search", "toolUseId": f"t{i}", "input": {}}
             self.cancel_tool: Any = None
             self.exception = None
             self.cancel_message = None
@@ -440,7 +440,7 @@ def test_the_workers_guard_has_no_call_ceiling_and_every_other_adaptors_keeps_it
         guard._before_tool(before)
         assert before.cancel_tool is None
         guard._after_tool(_Ev(i))
-    other = DreamGuard(adaptor="proactive", budgets={"lookup_person": 4}, metrics=Metrics())
+    other = DreamGuard(adaptor="proactive", budgets={"member_search": 4}, metrics=Metrics())
     for i in range(4):
         before = _Ev(i)
         other._before_tool(before)

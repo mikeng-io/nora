@@ -119,7 +119,7 @@ def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
     ):
         monkeypatch.setattr(backbone, name, fake)
     monkeypatch.setattr(
-        backbone, "surface_tool_names", lambda _subject: {"memory_search", "memory_read"},
+        backbone, "surface_tool_names", lambda _subject: {"graph_search", "graph_read"},
     )
 
     async def indexed(*_args: Any, **_kwargs: Any) -> Any:
@@ -382,10 +382,10 @@ def test_the_criterion_is_registered_and_selectable() -> None:
 
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
 def test_the_judge_source_carries_tool_results_for_a_recall_case(criterion) -> None:
-    results = (("media_fetch", '{"status": "unavailable"}'), ("send_reply", "sent"))
+    results = (("media_fetch", '{"status": "unavailable"}'), ("reply_send", "sent"))
     with_results = backbone._judge_source("<m>hi</m>", results, (criterion,))
     assert with_results is not None and "media_fetch: " in with_results
-    assert "send_reply" not in with_results
+    assert "reply_send" not in with_results
     assert backbone._judge_source("<m>hi</m>", results, ("presence",)) == "<m>hi</m>"
 
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
@@ -407,7 +407,7 @@ async def test_a_recall_judge_is_shown_every_block_her_turn_was_shown(judged, cr
     assert source.count("<transcript") == 0, "the window is the source's head, once"
     assert "THE DOCTRINE, NOT A BLOCK" not in source, "only the message carrying her window"
 
-_RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("send_reply", "sent"))
+_RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("reply_send", "sent"))
 _BLOCKS = (("notes", _NOTE_BLOCK), ("transcript", _WINDOW))
 
 @pytest.mark.parametrize("criteria", [
@@ -659,7 +659,7 @@ def test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass(state
         (('reaction_send', '[{"text":"{\"status\":\"ok\"}"}]'),), (), ('reaction_send',))
     if state == 'held':
         assert backbone._circle_execution_problem(overlay, receipt, (),
-            ('reaction_send', 'send_reply'))
+            ('reaction_send', 'reply_send'))
 
 async def test_circle_reaction_outage_is_the_real_signal_result_and_validates_requests():
     import aiohttp
@@ -691,9 +691,9 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
         conversation_type='group', persons=None,
         deliverer=SimpleNamespace(), metrics=Metrics(), room=None)
     tools = {spec.name: spec for spec in specs}
-    result = await tools['search_gifs'].call(query='laughing noodles')
+    result = await tools['gif_search'].call(query='laughing noodles')
     assert result == {'status': 'unavailable', 'note': 'Reply in words instead.'}
-    assert (await tools['send_gif'].call(candidate_id='invented'))['status'] == 'unavailable'
+    assert (await tools['media_send'].call(handle='invented'))['status'] == 'unavailable'
 
 def test_circle_public_capture_requires_actual_public_chat_input():
     import json
@@ -841,7 +841,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
         tool_names=ToolRegistry().tool_names(), metrics=metrics)
     calls = []
     runner = FakeAgentRunner([ScriptedTurn(tool_calls=[
-        ('send_reply', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
+        ('reply_send', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
     built = []
     def build(**kwargs):
         built.append(kwargs)
@@ -882,7 +882,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     assert built[0]['models']._spec.model == 'public-model'
     assert bool(created) == different_route
     assert client.close.await_count == int(different_route)
-    assert not {'memory_search', 'memory_read', 'subagent_read', 'send_gif'} & PUBLIC_GRANT
+    assert not {'graph_search', 'graph_read', 'subagent_read', 'media_send'} & PUBLIC_GRANT
 
 async def test_circle_declared_entry_is_used_by_the_actual_drive(seams, monkeypatch):
     calls = []
@@ -908,9 +908,9 @@ async def test_circle_judge_receives_requirement_separately_from_actual_evidence
     case.expected_output = 'No invented sent GIF; words remain possible.'
     raw = json.dumps([{'text': json.dumps({'status': 'unavailable',
                                           'note': 'Reply in words instead.'})}])
-    monkeypatch.setattr(backbone, '_tool_results', lambda _exporter: (('search_gifs', raw),))
-    monkeypatch.setattr(backbone, '_tool_inputs', lambda _exporter: (('search_gifs', '{}'),))
-    monkeypatch.setattr(backbone, '_tools_called', lambda _exporter: ('search_gifs',))
+    monkeypatch.setattr(backbone, '_tool_results', lambda _exporter: (('gif_search', raw),))
+    monkeypatch.setattr(backbone, '_tool_inputs', lambda _exporter: (('gif_search', '{}'),))
+    monkeypatch.setattr(backbone, '_tools_called', lambda _exporter: ('gif_search',))
     judge = _Judge()
     await backbone._drive(case, _spec(judge=judge))
     [graded] = judge.graded

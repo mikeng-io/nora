@@ -260,8 +260,8 @@ def test_no_doctrine_file_carries_a_tool_catalogue():
     doctrine.
 
     A tool is "named" here if it appears backticked (`about`) or as a bare
-    snake_case identifier (load_transcript) — the two forms a catalogue is written
-    in. Matching the bare word alone would be useless: `now` and `about` are
+    snake_case identifier (transcript_read) — the two forms a catalogue is written
+    in. Matching the bare word alone would be useless: `clock_read` and `about` are
     also ordinary English, and `identity.md` says "I don't know" and "what you
     remember" in prose that is exactly what this file is supposed to encourage.
     """

@@ -4142,7 +4142,7 @@
     "purpose": "Full projected unit for sandbox digest",
     "guard": "unguarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster."
+    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_member_list_reads_the_restored_signal_roster."
   },
   {
     "module": "nora.memory.adapters.graph_search",
@@ -5205,7 +5205,7 @@
     "purpose": "Entire eligible source index ordered by exact text and model",
     "guard": "unguarded",
     "reachable_from": null,
-    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_group_members_reads_the_restored_signal_roster."
+    "proof": "SQL execution traced through tests/integration/subject/test_eval_runner.py::test_member_list_reads_the_restored_signal_roster."
   },
   {
     "module": "nora.subject.sandbox_index",

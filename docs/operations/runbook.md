@@ -139,8 +139,8 @@ To tell "quiet" from "broken":
    for anything platform-specific; the unlabelled one is a compatibility
    surface, not the general answer.
 
-   **If every room-scoped tool answers «I can't check» on Discord** — `where_is`,
-   `group_members`, `lookup_person` all `unavailable`, while `/health` shows
+   **If every room-scoped tool answers «I can't check» on Discord** — `location_read`,
+   `member_list`, `member_search` all `unavailable`, while `/health` shows
    `platforms.discord.connected: true` and messages are clearly arriving — the
    roster read is failing, not the gateway. It has its own failure modes and
    they are invisible in `/health`:
@@ -541,7 +541,7 @@ silent.
 
 ## 4c. "Nora says everyone is home" — Life360 refused the collector's login
 
-The presence collector stops recording, and every `where_is`/`where_been`
+The presence collector stops recording, and every `location_read`/`location_query`
 answer freezes on the last fix. In `docker logs presence`:
 
 ```

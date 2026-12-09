@@ -257,7 +257,7 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
 async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
     """DEC-80. The assembler is where identity is interpreted for the turn, so
     the `TagContext` must leave with ONE name space — the same canonical name
-    `tag_message from=`, `group_members` and `lookup_person` use.
+    `tag_message from=`, `member_list` and `member_search` use.
 
     The row is stored under the SELF-SET Signal profile name («陳志明 Chi Ming»),
     which is what the prefill would otherwise render; `person_name` is the projection

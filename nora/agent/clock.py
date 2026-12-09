@@ -1,7 +1,7 @@
 """How Nora states the time: ONE formatter for every place she is told it.
 
 Two surfaces tell her when it is: the clock line at the top of every turn
-(`nora.agent.prefill._now_line`) and the `now` tool, which she may call in
+(`nora.agent.prefill._now_line`) and the `clock_read` tool, which she may call in
 the middle of one. Both read `local_now()` and render through `state_time`, so
 they cannot disagree about anything but the minute that passed between them.
 
@@ -48,11 +48,11 @@ def local_zone() -> ZoneInfo | None:
 
 
 def zone_key(now: datetime) -> str | None:
-    """The IANA name of the zone `now` is stated in, or None.
+    """The IANA name of the zone `clock_read` is stated in, or None.
 
     A `ZoneInfo`-aware clock carries its own key. `local_now()` carries only an
     offset and an abbreviation, so the process's own zone is named for it, and
-    only when that zone's offset at `now` IS `now`'s offset: a clock stated in
+    only when that zone's offset at `clock_read` IS `clock_read`'s offset: a clock stated in
     some other zone gets no name rather than the wrong one."""
     key = getattr(now.tzinfo, "key", None)
     if isinstance(key, str) and key:

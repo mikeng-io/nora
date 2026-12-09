@@ -154,7 +154,7 @@ items:
     - citation: bnd:e111
       text: ''
       fields:
-        tool: send_reply
+        tool: reply_send
         status: unavailable
     final:
       citation: sp:e008

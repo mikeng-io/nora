@@ -76,7 +76,7 @@ Screen = Callable[[str], str | None]
 #: it reaches, so a static-only guard would be a claim.
 JoinPath = Literal[
     "tag", "fire", "debrief", "dreamer", "cognition", "wake",
-    "load_transcript",
+    "transcript_read",
     "judge_source",
     "unknown",
 ]

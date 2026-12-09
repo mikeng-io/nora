@@ -245,7 +245,7 @@ def reverse_geocoder(
     """The on-demand reverse-geocoder `[presence] geocode_provider` names, or
     `None` when that backend's credential (read from `environ` under the env
     var the config names) or endpoint is absent. Independent of `[presence]
-    enabled`: `reverse_geocode` holds it whatever the reader's state. A name of
+    enabled`: `place_read` holds it whatever the reader's state. A name of
     its own so a composition's geocoder can be checked without driving a turn
     (`tests/unit/test_eval_full_restore.py`)."""
     if cfg.presence.geocode_provider == "hkgov":

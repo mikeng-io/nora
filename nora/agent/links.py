@@ -4,7 +4,7 @@
 leave. This is the positive half: a fact a tool already minted, that the model
 then throws away.
 
-**Why it exists (DEC-89).** `place_info` returns a `maps_url` for every place it
+**Why it exists (DEC-89).** `place_read` returns a `maps_url` for every place it
 resolves — a real Google deep link (the full Maps URL, ADR 0023: no
 shortener), already screened, already in the tool result the
 model is reasoning over, and named in the tool's own docstring («include it in
@@ -50,9 +50,9 @@ turn, whatever she wrote, is that nothing was saved, so the reply carries it
 once, whether or not a public origin is configured.
 
 It goes on a message that can be the last one, never on a progress message sent before the
-work: a catalog read alone does not mark a message sent through `send_reply` (she may still be
+work: a catalog read alone does not mark a message sent through `reply_send` (she may still be
 writing), while a publish that was tried and refused does, and so does any message the turn
-ends on (recovered, salvaged, drafted or the fallback). A turn that ends through `send_reply`
+ends on (recovered, salvaged, drafted or the fallback). A turn that ends through `reply_send`
 after reading the catalog and nothing else is not caught.
 """
 
@@ -97,7 +97,7 @@ class LinkCarry:
     """Links minted for THIS turn, and the reply text with the dropped ones put back.
 
     Per turn, constructed by `nora.engagement.stages.deliver.build` and shared
-    by exactly two collaborators: the tools that mint (`place_info`) and the
+    by exactly two collaborators: the tools that mint (`place_read`) and the
     `Deliverer` that sends. A process-wide instance would carry one
     conversation's places into another's reply, which is the shape of a real
     disclosure rather than a cosmetic bug — so it is built per turn like every

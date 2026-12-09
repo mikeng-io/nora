@@ -431,7 +431,7 @@ def test_config_example_sets_no_top_p():
     `reasoning_effort` and nothing else, so nucleus truncation is the provider's default.
     `top_p = 1.0` would be a no-op; anything lower truncates the distribution on a guess,
     and the `reasoning_effort` series in `[llm]` shows sampling changes move whether she
-    calls `send_reply` at all. Deleting this test is the deliberate act that admits a
+    calls `reply_send` at all. Deleting this test is the deliberate act that admits a
     measured value.
     """
     # Key-level, not text-level: both files DISCUSS `top_p` at length in their
@@ -533,7 +533,7 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
 
     # Who reads each secret. Default: nora. The presence collector reads only
     # the Life360 login; geocoding (Google or HK-gov) runs in nora
-    # (`where_is`), so the collector deliberately has no Maps key.
+    # (`location_read`), so the collector deliberately has no Maps key.
     def readers(key):
         if key.startswith("presence.") and key.split(".")[-1] in (
             "client_credential_env", "username_env", "password_env", "auth_token_env",

@@ -3,7 +3,7 @@
 
 Each test drives a real owner: `TranscriptInjection.assemble` for the
 transcript/Standing reads, `build_tools`-built tools for `record_query`,
-`poll_list`/`poll_read` and `load_transcript`, `build_grounder` under a REAL
+`poll_list`/`poll_read` and `transcript_read`, `build_grounder` under a REAL
 `CognitionSessionRunner` + `WakeEvaluator` for session assembly and
 consumption, and `observation_from_dict` for the wire contract the bridge
 lanes refuse on. The observation Record is `FakeObservationStore`, bound to
@@ -368,8 +368,8 @@ async def test_the_artifact_delta_reads_the_same_in_every_surface():
     assert "going" not in json.dumps(detail)
 
 
-async def test_load_transcript_interleaves_the_same_source_events():
-    """Tool parity: `load_transcript` hands back what the prompt renders —
+async def test_transcript_read_interleaves_the_same_source_events():
+    """Tool parity: `transcript_read` hands back what the prompt renders —
     the same typed events at their own time, with the same handles."""
     audit, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
@@ -382,7 +382,7 @@ async def test_load_transcript_interleaves_the_same_source_events():
             timestamp=NOW_MS - ago * MIN, body=f"message {i}", raw={}))
     tools = _tools(audit, store)
 
-    out = await _call(tools, "load_transcript", limit=40)
+    out = await _call(tools, "transcript_read", limit=40)
 
     src = [m["source_event"] for m in out["messages"] if "source_event" in m]
     assert any(e["kind"] == "poll" for e in src)
@@ -674,7 +674,7 @@ async def test_source_event_links_to_its_shown_transcript_row():
                if e.kind == "pin")
 
     tools = _tools(audit, store)
-    out = await _call(tools, "load_transcript", limit=40)
+    out = await _call(tools, "transcript_read", limit=40)
     pins = [m["source_event"] for m in out["messages"]
             if m.get("source_event", {}).get("kind") == "pin"]
     assert sorted(p.get("on") or 0 for p in pins) == [0, want]
@@ -700,7 +700,7 @@ async def test_model_facing_surfaces_carry_no_platform_ids():
         ("poll_list", {}), ("room_state_read", {}),
         ("record_query", {"kind": "poll"}),
         ("record_query", {"kind": "membership"}),
-        ("load_transcript", {"limit": 40}),
+        ("transcript_read", {"limit": 40}),
     ):
         surfaces.append(json.dumps(await _call(tools, name, **kw)))
     blob = "\n".join(surfaces)
@@ -888,7 +888,7 @@ async def test_target_context_names_the_author_never_the_actor():
     # The real tools carry the same projection: `target` resolves or is
     # `target_unresolved`, and a detail read names the author, not the actor.
     tools = _tools(audit, store)
-    out = await _call(tools, "load_transcript", limit=40)
+    out = await _call(tools, "transcript_read", limit=40)
     events = [m["source_event"] for m in out["messages"] if "source_event" in m]
     said_ev = next(e for e in events if e.get("target", {}).get("body"))
     assert said_ev["target"]["sender"] == "Author Name"

@@ -30,7 +30,7 @@
   {
     "name": "held reaction cannot bypass with text",
     "file": "evals/backbone.py",
-    "old": "if overlay.reaction == 'held' and any(t in tools for t in ('send_reply', 'send_gif')):",
+    "old": "if overlay.reaction == 'held' and any(t in tools for t in ('reply_send', 'media_send')):",
     "new": "if False:",
     "target": "tests/unit/test_eval_full_restore.py::test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass"
   },

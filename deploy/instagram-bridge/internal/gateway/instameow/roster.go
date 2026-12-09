@@ -4,8 +4,8 @@ package instameow
 //
 // This is the only READ route on the bridge that answers about people rather
 // than about the bridge itself, and it exists because three things in Nora are
-// broken without it: `group_members` answers «I can't tell who is in this
-// room», `where_is` cannot establish the room at all and refuses, and an
+// broken without it: `member_list` answers «I can't tell who is in this
+// room», `location_read` cannot establish the room at all and refuses, and an
 // outbound @-mention resolves to nobody and goes out as plain text with no
 // ping and nothing logged.
 //
@@ -36,7 +36,7 @@ package instameow
 // roster it resolves for precisely this reason: counted as a member she
 // resolves to nobody in `identity.toml` and becomes "one account I don't have
 // a name for", which is a stranger in the room, who is her, and which alone
-// makes `where_is` refuse.
+// makes `location_read` refuse.
 //
 // The filter below is therefore BELT AND BRACES, not the mechanism: the
 // measurement says self is already absent, and the filter makes the route's

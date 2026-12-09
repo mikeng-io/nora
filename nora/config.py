@@ -275,7 +275,7 @@ class LLMConfig(BaseModel):
     reasoning_effort: str = "low"
     # Deferred tool loading on the TAG and FIRE paths. True: only `HOT_TOOLS` ship with
     # full schemas; every other tool the room's scope admits is a one-line
-    # `<tool_catalogue>` entry she loads with `load_tools`, and `[llm.limits] turns` rises
+    # `<tool_catalogue>` entry she loads with `tool_load`, and `[llm.limits] turns` rises
     # by one for that call (`ToolSurface.limits`). False: every admitted schema is
     # resident. A config switch so one build serves both arms of a selection-accuracy
     # comparison and turning it off is an edit and a restart, not a deploy. The Dreamer
@@ -474,7 +474,7 @@ class StoreConfig(BaseModel):
     quote_margin: int = 10
     quote_window_multiplier: int = 3
     # How many of those rows the TAG prompt's `<group_transcript>` renders.
-    # `context_window` stays the READ depth: `who_said` (DEC-146) keeps searching
+    # `context_window` stays the READ depth: `transcript_search` (DEC-146) keeps searching
     # all of it, and the quote resolver above sizes from it, so a lookup never
     # shrinks with the prompt. A quoted parent inside the read window is never cut
     # off: the render reaches back to it. The default (20, clamped to
@@ -1483,7 +1483,7 @@ class SocialConfig(BaseModel):
 
 
 class WeatherConfig(BaseModel):
-    """Current weather + forecast for the `weather` tool (DEC-72).
+    """Current weather + forecast for the `weather_read` tool (DEC-72).
 
     **Optional and every field defaults**, the `RouteConfig` shape. UNLIKE the other
     grounding sections it can safely default `enabled=True` in a fresh config because
@@ -1494,7 +1494,7 @@ class WeatherConfig(BaseModel):
 
     `provider` selects the `WeatherProvider` adapter: `Literal["hko"]`, the `[presence]
     geocode_provider` precedent (also a `Literal`, not a bare string): a typo is a
-    startup `ConfigError`, not a daemon that boots with `weather` silently dead, and
+    startup `ConfigError`, not a daemon that boots with `weather_read` silently dead, and
     adding a region extends the literal by one value. `url`/`lang` are the HKO Open
     Data endpoint and language; `lang="tc"` for a Cantonese group.
     """

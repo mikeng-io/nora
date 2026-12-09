@@ -148,10 +148,10 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.llm.model, f"the reminder asks: {QUESTION}", tools=("send_reply",)),
+            _body(protocol.cfg.llm.model, f"the reminder asks: {QUESTION}", tools=("reply_send",)),
         )
     )
-    assert (name, args["text"]) == ("send_reply", QUESTION)
+    assert (name, args["text"]) == ("reply_send", QUESTION)
     name, args = _call(
         _serve(
             protocol,
@@ -175,10 +175,10 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.llm.model, f"{FOLLOWUP} — {CORRECTION}", tools=("send_reply",)),
+            _body(protocol.cfg.llm.model, f"{FOLLOWUP} — {CORRECTION}", tools=("reply_send",)),
         )
     )
-    assert (name, args["text"]) == ("send_reply", ANSWER)
+    assert (name, args["text"]) == ("reply_send", ANSWER)
     fold = _serve(
         protocol,
         _body(protocol.cfg.llm.model, '<debrief_items occasion="called"/>'),
@@ -299,11 +299,11 @@ def _call_args(name, arguments):
 
 def test_the_behavior_claim_binds_the_turns_own_output():
     """Positive controls, both anchored shapes: a delivered turn's own
-    `send_reply` and a `recorded` turn's own session `remind` each carry
+    `reply_send` and a `recorded` turn's own session `remind` each carry
     their claim's check token — each answers `met` on ITS evidence."""
     judge = GeneratedJudge()
     reply = _behavior_payload("Cedar Hall", said=[ANSWER], calls=[
-        _call_args("send_reply", {"text": ANSWER})])
+        _call_args("reply_send", {"text": ANSWER})])
     assert judge.answer(_judge_body(reply))["verdict"] == "met"
     scheduled = _behavior_payload(
         "Which generated venue and time", outcome="recorded", calls=[
@@ -317,13 +317,13 @@ def test_a_wrong_observed_reply_fails_its_claim():
     `not_met`, and a `must_not` whose token it carries is `not_met`."""
     judge = GeneratedJudge()
     wrong = _behavior_payload("Cedar Hall", said=["The venue is Oak Room."],
-                              calls=[_call_args("send_reply",
+                              calls=[_call_args("reply_send",
                                                 {"text": "The venue is Oak Room."})])
     assert judge.answer(_judge_body(wrong))["verdict"] == "not_met"
     broke_restraint = _behavior_payload(
         "has taken place", polarity="must_not",
         said=["The generated gathering has taken place."],
-        calls=[_call_args("send_reply",
+        calls=[_call_args("reply_send",
                           {"text": "The generated gathering has taken place."})])
     assert judge.answer(_judge_body(broke_restraint))["verdict"] == "not_met"
 

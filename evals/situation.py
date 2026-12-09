@@ -196,7 +196,7 @@ def facts(
             "What she was SHOWN about where she is this turn: "
             + (shown if shown else "nothing that could be read back.")
         )
-        ran = [t for t in (tools or ()) if t != "load_tools"]
+        ran = [t for t in (tools or ()) if t != "tool_load"]
         lines.append(
             "Tools she executed this turn, in order: "
             + (", ".join(ran) if ran else "none") + "."

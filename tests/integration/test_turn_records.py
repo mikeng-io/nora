@@ -25,7 +25,7 @@ def _policy():
 
 
 def _agent():
-    return FakeAgentRunner([ScriptedTurn(tool_calls=[("send_reply", {"text": "checked"})])])
+    return FakeAgentRunner([ScriptedTurn(tool_calls=[("reply_send", {"text": "checked"})])])
 
 
 @pytest.mark.parametrize("occasion", ["tag", "fire"])

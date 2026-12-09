@@ -2,7 +2,7 @@
 
 **DEC-80's missing half.** That decision unified the name space — the transcript
 labels a speaker by their `identity.toml` name, not their self-set platform
-profile name — so that one prompt never holds `group_members: ["Grant Carver"]`
+profile name — so that one prompt never holds `member_list: ["Grant Carver"]`
 while every transcript line reads `陳志明 Chi Ming`.
 
 Its named tests each go through ONE consumer. So a renderer ending the chain in
@@ -124,7 +124,7 @@ def test_the_projection_is_preferred_over_the_profile_name():
     """`person_name` FIRST, always. Reversing the order is DEC-80 undone while
     every other assertion here stays green: the label would resolve, carry no
     identifier, and still be the spoofable self-set platform name that the
-    roster and `group_members` do not use."""
+    roster and `member_list` do not use."""
     for site, chain in _speaker_chains().items():
         parts = [p.strip() for p in chain.split(" or ")]
         assert parts[0].endswith(".person_name"), (

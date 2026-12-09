@@ -69,7 +69,7 @@ SUMMONS_OUTCOMES: tuple[str, ...] = (
 
 #: `nora_summons_follow_ups_total`'s `outcome` label: what one follow-up
 #: (`nora.app.summons.UNSENT_REPLY_FOLLOW_UP`) ended in. `replied` is a
-#: `send_reply` that passed the guards and was held (the flush may still
+#: `reply_send` that passed the guards and was held (the flush may still
 #: refuse it, and a dry run posts nothing); `silent` is nothing held;
 #: `timed_out` / `failed` is nothing held because the invocation hit its
 #: timeout or raised after the follow-up began.
@@ -460,8 +460,8 @@ def with_readings(
     ctx: SummonsContext, readings: tuple[ItemReading, ...], *, now: datetime,
 ) -> SummonsContext:
     """`ctx` with what each of its items shows, one reading per item in the
-    context's own order, and `now` moved to when the reading ENDED: the read
-    can take minutes, and every age she is shown is measured from `now`. A
+    context's own order, and `clock_read` moved to when the reading ENDED: the read
+    can take minutes, and every age she is shown is measured from `clock_read`. A
     count that does not match is a wiring bug and raises: a reading pinned to
     the wrong item is worse than none."""
     if len(readings) != len(ctx.items):

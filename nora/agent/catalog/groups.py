@@ -10,12 +10,12 @@ NATIVE_TOOL_BUDGETS: Mapping[str, int] = {name: spec.budget for name, spec in NA
 HOT_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
-        "send_reply",
+        "reply_send",
         "reaction_send",
         "web_fetch",
-        "now",
-        "memory_search",
-        "intention_commit",
+        "clock_read",
+        "graph_search",
+        "graph_commit",
     }
 )
 
@@ -39,11 +39,11 @@ def hot_tools(occasion: str | None = None) -> frozenset[str]:
     )
 
 
-LOADER_TOOL = "load_tools"
+LOADER_TOOL = "tool_load"
 
-LOAD_TRANSCRIPT_MAX = 60
+TRANSCRIPT_READ_MAX = 60
 
-LOAD_TRANSCRIPT_DEFAULT = 25
+TRANSCRIPT_READ_DEFAULT = 25
 
 COMPUTER_TOOLS: frozenset[str] = frozenset(
     {
@@ -75,7 +75,7 @@ DOCUMENT_TOOLS: frozenset[str] = frozenset(
     {"document_publish", "document_read", "document_set_status", "document_list", "document_revise"}
 )
 
-GRAPH_MEMORY_TOOLS: frozenset[str] = frozenset({"memory_search", "memory_read", "profile_dispute"})
+GRAPH_TOOLS: frozenset[str] = frozenset({"graph_search", "graph_read", "graph_dispute"})
 
 # These tools are offered by a graph pass through its own dependencies.
-GRAPH_PASS_TOOLS: frozenset[str] = frozenset({"intention_commit"})
+GRAPH_PASS_TOOLS: frozenset[str] = frozenset({"graph_commit"})

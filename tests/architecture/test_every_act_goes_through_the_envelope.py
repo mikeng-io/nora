@@ -246,7 +246,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'computer/adapters/tools/transfer.py': {'_copy_in_put runtime.put': 1},
  'computer/wire.py': {"_scoped_computer_queues._reconcile_scope lifecycle.request 'observe'": 1},
  'conversation/adapters/tools/replies.py': {'_make_reaction_send.reaction_send deliverer.react': 1,
-                                            '_make_send_to.send_to relay.send': 1},
+                                            '_make_room_send.room_send relay.send': 1},
  'documents/adapters/tools.py': {'_document_publish__publish c.documents.publish': 1,
                                  '_make_session_document_revise.document_revise service.publish': 1},
  'engagement/stages/indicate.py': {'_react.call react': 1},
@@ -347,7 +347,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/voice/hub.py': {'VoiceControllerHub.stream_speech self._client_for(guild_id).stream': 1},
  'ingest/stages/media.py': {'_take blobs.put': 1},
  'ingest/stickers.py': {'StickerReader._read self._blobs.put': 1},
- 'media/adapters/tools/create.py': {'_generate_image__store_blob c.blob_store.put': 1},
+ 'media/adapters/tools/create.py': {'_image_create__store_blob c.blob_store.put': 1},
  'media/adapters/tools/fetch.py': {'_media_fetch__answer c.video_readings.put': 1},
  # Released claims discard their unrun internal journal rows in the settlement transaction.
  'memory/adapters/proactive_claims.py': {'_settle_claims sa.delete DEBRIEF_OBLIGATION': 1},

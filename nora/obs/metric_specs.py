@@ -352,7 +352,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_tool_scope_violations_total",
         "A model-supplied tool argument disagreed with the scope the tool was "
-        "bound to (e.g. load_transcript asked for a conversation_id other than the "
+        "bound to (e.g. transcript_read asked for a conversation_id other than the "
         "tagged one) and was ignored rather than honoured, by tool.",
         ("tool",),
     ),
@@ -368,7 +368,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "for, by platform and reason.",
         ("platform", "reason"),
     ),
-    # The three room-scoped tools (`group_members`, `lookup_person`, `about`),
+    # The three room-scoped tools (`member_list`, `member_search`, `about`),
     # by how they ANSWERED. `unavailable` means Nora could not read the group's
     # membership at all, and must never be summed with `not_found`: one says "I
     # could not look", the other "I looked and nobody here is called that".
@@ -381,12 +381,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Room-scoped tool calls, by tool and how the tool answered. FIVE values, "
         "and two pairs of them are easy to conflate: "
         "`ok`; "
-        "`not_found` — a NAME resolved to nobody in this room (lookup_person, "
-        "where_is, saved_places), and it deliberately cannot be told apart from "
+        "`not_found` — a NAME resolved to nobody in this room (member_search, "
+        "location_read, place_list), and it deliberately cannot be told apart from "
         "«that person was never written down», because a behaviour difference "
         "would disclose membership (docs/design/agent/doctrine.md §3); "
         "`nothing_found` — a SEARCH over what was said matched nothing "
-        "(memory_search). A different question from `not_found`, hence a "
+        "(graph_search). A different question from `not_found`, hence a "
         "different label; it was recorded as `ok` until 2026-08-11, which made "
         "hit-rate unreadable on the one series that would show her searching "
         "constantly and finding nothing; "
@@ -407,7 +407,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # returning normally (the limit check, `_reached_own_limit`, yields an `EventLoopStopEvent` with
     # `stop_reason="limit_total_tokens"`): no exception, no log line. Without this
     # series a turn cut off by the token cap is byte-identical to a model that chose
-    # not to call `send_reply`; both surface as
+    # not to call `reply_send`; both surface as
     # `nora_silent_failures_total{reason="no_send_call"}`.
     #
     # Recorded on EVERY completed invocation, not only the failing ones, so the
@@ -426,8 +426,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "which path was speaking (audience=\"tag\" | \"heartbeat\").",
         ("reason", "audience"),
     ),
-    # The tools that have NO counter of their own: `now`, `load_transcript`,
-    # `send_reply`, and `calculate` (DEC-35), whose two statuses are `ok` and
+    # The tools that have NO counter of their own: `clock_read`, `transcript_read`,
+    # `reply_send`, and `math_run` (DEC-35), whose two statuses are `ok` and
     # `refused` (a refusal counted as `ok` would make "is the model writing
     # expressions she can actually evaluate" unanswerable from /metrics). Same
     # `{tool, status}` shape as `nora_room_lookups_total`, and deliberately NOT a
@@ -591,13 +591,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("reason",),
     ),
     # `nora_recovered_replies_total` (DEC-93): a reply the model WROTE without
-    # calling `send_reply`, recovered and delivered rather than discarded. A
+    # calling `reply_send`, recovered and delivered rather than discarded. A
     # non-zero value means «the LLM route is not honouring `tool_choice=required`»,
     # not «this feature is working»; it is the cheapest signal that catches a
     # provider that accepts `required` and ignores it.
     _CounterSpec(
         "nora_recovered_replies_total",
-        "Replies the model wrote as prose instead of calling send_reply, "
+        "Replies the model wrote as prose instead of calling reply_send, "
         "recovered and delivered (DEC-93). Non-zero means the route is not "
         "honouring tool_choice=required.",
         ("platform",),
@@ -623,12 +623,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # (as for `nora_ingest_outcomes_total`). Deliberately NOT gated on the retention
     # store the way `nora_tagtrace_writes_total` is: this answers "what did the turn
     # end as", which must stay visible even if retention is unwired. `recovered` vs
-    # `send_reply` is DEC-93's own split: a rising `recovered` share means the route
+    # `reply_send` is DEC-93's own split: a rising `recovered` share means the route
     # is not honouring `tool_choice=required`.
     _CounterSpec(
         "nora_engagement_outcomes_total",
         "Every admitted tag, by how the turn ended (see TagTrace.VALID_OUTCOMES "
-        "plus \"unattributed\"), and by audience. recovered vs send_reply is "
+        "plus \"unattributed\"), and by audience. recovered vs reply_send is "
         "DEC-93's tell: a rising recovered share means the route is not "
         "honouring tool_choice=required. `audience` was added before the "
         "participation occasion shipped (docs/design/cognition/loop.md): the "
@@ -906,11 +906,11 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "(the fetched title/description carried an identifier, R-18).",
         ("outcome",),
     ),
-    # DEC-89. Answers: is the model quoting the links `place_info` mints, or is
+    # DEC-89. Answers: is the model quoting the links `place_read` mints, or is
     # the egress carry the only reason the group ever sees one? A reply that already
     # carried its link increments NOTHING (like `nora_link_previews_total`, this
     # counts DECISIONS, not messages), so a rising rate is the model dropping links
-    # and a flat zero (with `place_info` calls happening) is the model behaving.
+    # and a flat zero (with `place_read` calls happening) is the model behaving.
     # `outcome` is a label rather than a bare counter so a further value (a link
     # EARNED but suppressed) can be added without a rename; names are append-only.
     _CounterSpec(
@@ -1233,7 +1233,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
-    # `nora_reaction_total`: one per TAG turn that reached `send_reply` with a picker
+    # `nora_reaction_total`: one per TAG turn that reached `reply_send` with a picker
     # wired (`nora.agent.reaction`). `with`/`alone` are GIFs that went out with the
     # reply; `none` is the model deciding against one; the rest are the ways a pick
     # fails, every one of which sends the reply as written. The GIF rate is
@@ -1329,7 +1329,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_summons_follow_ups_total",
         "Public summons turns that ended on their own with prose and no "
-        "send_reply and were asked once, in the same conversation, whether to "
+        "reply_send and were asked once, in the same conversation, whether to "
         "send it; by what that follow-up ended in ("
         + " / ".join(FOLLOW_UP_OUTCOMES)
         + ") and mode (" + " / ".join(SUMMONS_MODES) + "). replied is a reply "
@@ -1471,11 +1471,11 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "write kept; lost = the queue write failed too.",
         ("kind", "outcome"),
     ),
-    # The memory index's read (`nora.agent.memory_search`): one per search, by
+    # The memory index's read (`nora.agent.graph_search`): one per search, by
     # the status the caller was given. `partial` is an answer from an index still
     # being rebuilt or with sources waiting on its queue; `unavailable` an error.
     _CounterSpec(
-        "nora_memory_search_total",
+        "nora_graph_search_total",
         "Memory index searches, by status (" + " / ".join(SEARCH_STATUSES) + "). "
         "partial = the index is not complete, its projection queue is not "
         "empty, the seeds fell back to lexical (no embedder, or it failed), or "
@@ -1500,7 +1500,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     # The dense seed's HNSW scan coming back with fewer nodes than the search's
     # scope holds vectors (and fewer than it asked for): the scan hit
-    # `hnsw.max_scan_tuples` first (`nora.infra.sql.memory_read`). No label, no
+    # `hnsw.max_scan_tuples` first (`nora.infra.sql.graph_read`). No label, no
     # content: a count of searches.
     _CounterSpec(
         "nora_memory_dense_short_total",

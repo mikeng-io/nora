@@ -192,7 +192,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "presence_corridor_speed": "legacy",
     "presence_fixes": "operational",
     "profile": "legacy",
-    "profile_dispute": "legacy",
+    "graph_dispute": "legacy",
     "profile_line": "legacy",
     "reasoning_strip_log": "operational",
     "registry": "graph kind",

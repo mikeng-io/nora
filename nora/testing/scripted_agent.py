@@ -23,7 +23,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 
 
 def group_event(*, body: str, sender: str = "+852111", conv: str = "g1",
@@ -88,7 +88,7 @@ def limit_stop_reason(
     when the previous one ended in `tool_use` — so a turn that answers in one
     shot can never trip a limit however much it spent. Callers must therefore
     only consult this after a cycle that would recurse; `FakeAgentRunner`
-    below does. Nora's turns always use tools (`send_reply` IS one and
+    below does. Nora's turns always use tools (`reply_send` IS one and
     `tool_choice="required"` forces a call — DEC-21), so this is the shape
     every real turn has. Pinned by
     `tests/test_agent_runner_stop_reason.py`, which drives the REAL SDK.
@@ -341,7 +341,7 @@ class FakeAgentRunner:
 
         `final_text` is `ScriptedTurn.final_text` for the LAST turn replayed,
         and it is what makes DEC-93 reproducible here: a scenario whose script
-        ends with prose and no `send_reply` is exactly the shape that reached
+        ends with prose and no `reply_send` is exactly the shape that reached
         the group as silence, and this double has to be able to express it.
 
         The budget check is not a flag this double is TOLD to return — it is
@@ -374,7 +374,7 @@ class FakeAgentRunner:
         trace = TagTrace(
             tag_id=ctx.tag_id if ctx is not None else "",
             conversation_id=ctx.message.conversation_id if ctx is not None else "",
-            messages=(), transcript=(), outcome="send_reply", created_at=0,
+            messages=(), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=0,
         )
         tools_by_name = {t.tool_name: t for t in kwargs["tools"]}
         guard = kwargs["guard"]

@@ -65,7 +65,7 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.mark.parametrize("units", [_UNITS, ()], ids=["two-units", "no-unit"])
-async def test_saved_places_register_once_per_observing_unit(
+async def test_place_list_register_once_per_observing_unit(
     engine: AsyncEngine,
     units: tuple[str, ...],
 ) -> None:
@@ -90,7 +90,7 @@ async def test_saved_places_register_once_per_observing_unit(
 
 
 @pytest.mark.parametrize("partial", [True, False], ids=["malformed", "complete"])
-async def test_partial_saved_places_snapshot_preserves_uncovered_heads_in_each_unit(
+async def test_partial_place_list_snapshot_preserves_uncovered_heads_in_each_unit(
     engine: AsyncEngine, partial: bool,
 ) -> None:
     from nora.infra.life360 import Life360Client
@@ -184,7 +184,7 @@ async def test_saved_place_rebuild_keeps_registry_and_tombstones_missing_head(
     assert all(head[key] is None for key in ("name", "lat", "lng", "radius_m", "address"))
 
 
-async def test_saved_places_inherit_only_their_own_units_input_scope(
+async def test_place_list_inherit_only_their_own_units_input_scope(
     engine: AsyncEngine,
 ) -> None:
     first, second = _UNITS

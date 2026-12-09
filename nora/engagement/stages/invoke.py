@@ -37,7 +37,7 @@ computation — one clock read, not two independent ones that could drift apart 
 and `stop_reason` is how the agent LOOP ended (R-23), which no amount of
 `ok` can express: a turn that Strands cut off on `limit_total_tokens` returns
 normally with `ok=True` and no reply, which is exactly what a model declining
-to call `send_reply` also looks like from here. The distinction is made at
+to call `reply_send` also looks like from here. The distinction is made at
 `nora.engagement.stages.deliver.check_outcome`, which needs this value.
 
 `trace` is a `TagTrace`: the reasoning-continuity record of
@@ -88,7 +88,7 @@ class AgentRunner(Protocol):
         ctx: TagContext,
         trace_attributes: dict[str, Any],
         follow_up: Callable[[str], str | None] | None = None,
-        force_send_reply: bool = False,
+        force_reply_send: bool = False,
     ) -> tuple[str | None, str, TagTrace]: ...
 
 
@@ -120,7 +120,7 @@ async def run(
     metrics: Any,
     audience: str,
     follow_up: Callable[[str], str | None] | None = None,
-    force_send_reply: bool = False,
+    force_reply_send: bool = False,
 ) -> tuple[bool, float, str | None, str, TagTrace]:
     """Return `(ok, elapsed, stop_reason, final_text, trace)`. `ok` is False on a timeout or any
     other exception, in which case the model was never allowed to reply — the
@@ -159,7 +159,7 @@ async def run(
     ok = True
     stop_reason: str | None = None
     # The model's FINAL prose, when it ended a turn without calling the tool.
-    # Empty on every healthy turn, because a turn that called `send_reply` has
+    # Empty on every healthy turn, because a turn that called `reply_send` has
     # said what it had to say through the tool. See `pipeline`'s recovery.
     final_text = ""
     trace: TagTrace
@@ -175,7 +175,7 @@ async def run(
                     tool_hooks=tool_hooks, tag_message=tag_message, limits=limits,
                     ctx=ctx,
                     trace_attributes=build_trace_attributes(ctx, doctrine),
-                    follow_up=follow_up, force_send_reply=force_send_reply,
+                    follow_up=follow_up, force_reply_send=force_reply_send,
                 ),
                 timeout=timeout_seconds,
             )

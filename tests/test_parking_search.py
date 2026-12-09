@@ -1,4 +1,4 @@
-"""`find_parking` — fetch nearby car parks from Google + TD cross-reference.
+"""`parking_search` — fetch nearby car parks from Google + TD cross-reference.
 
 Pins the nearby-parse unit (the data layer), and each status's result
 `note` through the tool over faked collaborators (ADR 0015 §3). The real
@@ -58,7 +58,7 @@ class _Resolver:
 
 
 class _Places:
-    """A route client with the two things `find_parking` reads off it."""
+    """A route client with the two things `parking_search` reads off it."""
 
     def __init__(self, resolved=None, nearby=()):
         self._resolver = _Resolver(resolved)
@@ -82,7 +82,7 @@ _HERE = SimpleNamespace(status="ok", place=SimpleNamespace(lat=22.28, lng=114.18
                         could_be=())
 
 
-def _find_parking(route_source, *, parking_source=None, street=None, presence=None):
+def _parking_search(route_source, *, parking_source=None, street=None, presence=None):
     from nora.agent.room import Room
     from nora.agent.tools import build_tools
     from nora.agent.whereis import Circle
@@ -104,29 +104,29 @@ def _find_parking(route_source, *, parking_source=None, street=None, presence=No
         presence_circles=(Circle(circle_id="c1", person_ids=frozenset()),)
         if presence is not None else (),
     )
-    return {t.tool_name: t for t in tools}["find_parking"]._tool_func
+    return {t.tool_name: t for t in tools}["parking_search"]._tool_func
 
 
-async def test_every_non_ok_find_parking_carries_a_dash_free_note():
+async def test_every_non_ok_parking_search_carries_a_dash_free_note():
     """The description only NAMES the statuses; what to say for each is the
     result's `note`. Every non-ok branch is driven, so one that loses its
     sentence goes red."""
     near = [SimpleNamespace(name="Lot A", address="1 Road", distance_m=120)]
     cases = {
-        "unavailable/unwired": (_find_parking(None), "銅鑼灣"),
-        "not_found/identifier": (_find_parking(_Places(_HERE)), "+85290000101"),
-        "not_found/person": (_find_parking(_Places(_HERE)), "陳生"),
-        "unavailable/resolve_raised": (_find_parking(_Places(RuntimeError("x"))), "銅鑼灣"),
-        "unavailable/resolve_none": (_find_parking(_Places(None)), "銅鑼灣"),
-        "ambiguous": (_find_parking(_Places(SimpleNamespace(
+        "unavailable/unwired": (_parking_search(None), "銅鑼灣"),
+        "not_found/identifier": (_parking_search(_Places(_HERE)), "+85290000101"),
+        "not_found/person": (_parking_search(_Places(_HERE)), "陳生"),
+        "unavailable/resolve_raised": (_parking_search(_Places(RuntimeError("x"))), "銅鑼灣"),
+        "unavailable/resolve_none": (_parking_search(_Places(None)), "銅鑼灣"),
+        "ambiguous": (_parking_search(_Places(SimpleNamespace(
             status="ambiguous", place=None, could_be=("A", "B")))), "Central"),
-        "not_found/place": (_find_parking(_Places(SimpleNamespace(
+        "not_found/place": (_parking_search(_Places(SimpleNamespace(
             status="not_found", place=None, could_be=()))), "nowhere"),
-        "unavailable/no_presence": (_find_parking(_Places(_HERE, near)), ""),
-        "unavailable/no_position": (_find_parking(_Places(_HERE, near),
+        "unavailable/no_presence": (_parking_search(_Places(_HERE, near)), ""),
+        "unavailable/no_position": (_parking_search(_Places(_HERE, near),
                                                   presence=_NoFix()), ""),
-        "unavailable/nearby": (_find_parking(_Places(_HERE, None)), "銅鑼灣"),
-        "nothing_found": (_find_parking(_Places(_HERE, [])), "銅鑼灣"),
+        "unavailable/nearby": (_parking_search(_Places(_HERE, None)), "銅鑼灣"),
+        "nothing_found": (_parking_search(_Places(_HERE, [])), "銅鑼灣"),
     }
     for case, (tool, place) in cases.items():
         out = await tool(place=place)
@@ -135,7 +135,7 @@ async def test_every_non_ok_find_parking_carries_a_dash_free_note():
         assert not any(d in out["note"] for d in _DASHES), case
 
 
-async def test_a_find_parking_ok_note_carries_each_clause_only_with_its_field(monkeypatch):
+async def test_a_parking_search_ok_note_carries_each_clause_only_with_its_field(monkeypatch):
     """The vacancy, distance and street-meter rules left the description; each
     arrives only when the field it is about is in THIS answer. Live vacancy
     comes from the real `ParkingClient` over the feed's captured shape."""
@@ -147,14 +147,14 @@ async def test_a_find_parking_ok_note_carries_each_clause_only_with_its_field(mo
                             address="1 Road", distance_m=120),
             SimpleNamespace(name="Lot B", address="2 Road", distance_m=300)]
 
-    bare = await _find_parking(_Places(_HERE, lots))(place="銅鑼灣")
+    bare = await _parking_search(_Places(_HERE, lots))(place="銅鑼灣")
     assert bare["status"] == "ok"
     assert "distance_m" in bare["note"]
     assert "without vacancy" in bare["note"]
     assert "is the live answer" not in bare["note"]
     assert "street_parking" not in bare["note"]
 
-    covered = await _find_parking(
+    covered = await _parking_search(
         _Places(_HERE, lots[:1]),
         parking_source=ParkingClient(),
         street=_Street(),

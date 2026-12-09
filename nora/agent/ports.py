@@ -100,7 +100,7 @@ OUTPUT_STATUSES: frozenset[str] = R27_CORE_STATES | frozenset(DECLARED_STATUS_EX
 #: contract name -> the keys a result declaring it MUST carry.
 #:
 #: `three_state` is the DEFAULT for a tool whose result carries the status axis.
-#: `messages` is `load_transcript`'s deliberately status-free shape (ADR 0009)
+#: `messages` is `transcript_read`'s deliberately status-free shape (ADR 0009)
 #: — the recall ladder's middle rung answers `{"messages": [...]}` on both
 #: its paths, and validating it against `required: ["status"]` would turn every
 #: successful call into `unavailable`. A tool whose contract does not require
@@ -156,7 +156,7 @@ class ToolSpec:
     delivered, which is terminality expressed as one specific tool's side
     effect: a second terminal verb
     (`docs/design/media/reading.md` «One turn, several distinct acts»'s
-    `send_gif`, or a distinct feed step on the tag path) could not be added
+    `media_send`, or a distinct feed step on the tag path) could not be added
     without editing the guard. It is now declared here, read through
     `ToolRegistry.terminal_tools()`, so the next terminal verb is a table edit.
     It defaults to False — the conservative choice, since a tool wrongly marked
@@ -167,7 +167,7 @@ class ToolSpec:
     (docs/design/location/README.md). It is a THREE-valued field on purpose:
 
       * `None` — the tool has no time dimension at all. `1485/7` is the same
-        number whenever it is asked, and `lookup_person` is not about a moment.
+        number whenever it is asked, and `member_search` is not about a moment.
         This is the default because it is the answer for almost every tool, and
         because a tool wrongly marked live-only would have Nora refusing to use
         it for a perfectly ordinary question.
@@ -176,7 +176,7 @@ class ToolSpec:
         seconds» for a 19:30 departure is a confident wrong answer of exactly
         the shape R-5 is about.
       * `True` — the tool accepts a target time. Nothing sets this yet;
-        `route(origin, destination, mode, arrive_by)` (docs/design/location/README.md) is the
+        `route_search(origin, destination, mode, arrive_by)` (docs/design/location/README.md) is the
         first, and `arrive_by` is the point of it.
 
     The `False` set is the per-tool declaration that its answer describes this
@@ -214,11 +214,11 @@ class ToolSpec:
     `call` so every result is checked against it before Strands hands the result
     to the model. It names a key of `OUTPUT_CONTRACTS` above — `three_state` for
     a tool whose result carries the R-27 status axis, `messages` for
-    `load_transcript`'s deliberately status-free shape.
+    `transcript_read`'s deliberately status-free shape.
 
     `None` means NOT VALIDATED, and it is the default because it is the honest
     answer for a tool whose result is not an object with a declared shape at
-    all: `now` returns a formatted string, `send_reply` returns a bool. It is
+    all: `clock_read` returns a formatted string, `reply_send` returns a bool. It is
     also what a `plugin=True` entry takes — this registry does not build that
     callable, so there is no result of ours to check. The direction is the
     opposite of `side_effect_state`'s: a missing declaration here loses a check,
@@ -263,6 +263,9 @@ def contract_violation(contract: str, result: Any) -> str | None:
         return "undeclared contract"
     if not isinstance(result, dict):
         return "not an object"
+    # A named transcript can fail before any messages are available.
+    if contract == "messages" and result.get("status") in ("unavailable", "nothing_found"):
+        return None
     if not required <= set(result):
         return "missing required key"
     if "status" in required and (
@@ -334,7 +337,7 @@ def adapt(spec: ToolSpec) -> Any:
     declaring no contract the two are the same object, so nothing is wrapped
     that has nothing to check.
     """
-    # A tool that must act on its OWN agent — `load_tools`, which registers
+    # A tool that must act on its OWN agent — `tool_load`, which registers
     # shelf tools on the running agent's registry — declares a `tool_context`
     # parameter, and Strands injects the context there (and leaves it out of
     # the model-facing schema) only when told to. Read off the signature

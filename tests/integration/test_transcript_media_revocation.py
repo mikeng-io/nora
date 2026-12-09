@@ -106,7 +106,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
         last_message = await _append(audit, 3, "Missing ordinary media", (_MISSING,))
         await _append(audit, 4, "Control unit", (_REVOKED,), room="g2")
         primary = _tools(persons, audit, media, blobs, vision, "g1")
-        before = await primary["load_transcript"](kind="all")
+        before = await primary["transcript_read"](kind="all")
         assert _REVOKED.handle in str(before) and _VISIBLE.handle in str(before)
         assert (await primary["media_fetch"](code=_REVOKED.handle))["status"] == "ok"
         async with engine.connect() as conn:
@@ -140,7 +140,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
         assert refused["status"] == "nothing_found" and _REVOKED.handle not in str(refused)
         fresh = await primary["media_fetch"](code=_REVOKED.handle, question="What is in it?")
         assert fresh["status"] == "nothing_found" and vision.calls == 0
-        after = await primary["load_transcript"](kind="all")
+        after = await primary["transcript_read"](kind="all")
         first, second, third = [message["body"] for message in after["messages"]]
         assert first.startswith("Some parent text") and _VISIBLE.handle in first
         assert second == "Keep this caption"
@@ -182,7 +182,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
         ]
 
         control = _tools(persons, audit, media, blobs, vision, "g2")
-        intact = await control["load_transcript"](kind="all")
+        intact = await control["transcript_read"](kind="all")
         assert _REVOKED.handle in str(intact)
         assert (await control["media_fetch"](code=_REVOKED.handle))["status"] == "ok"
         fresh = await control["media_fetch"](code=_REVOKED.handle, question="What is in it?")
@@ -243,7 +243,7 @@ async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, perso
         message = await _append(audit, 1, "Keep this caption", (_REVOKED, _VISIBLE))
         tools = _tools(persons, audit, media, FakeBlobStore(), CountingVision(), "g1")
         assert set((await scoped.lookup(sha256s=digests)).objects) == set(digests)
-        assert _REVOKED.handle in str(await tools["load_transcript"](kind="all"))
+        assert _REVOKED.handle in str(await tools["transcript_read"](kind="all"))
         async with engine.begin() as conn:
             cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
             overlay = RestoreRevocations(
@@ -254,7 +254,7 @@ async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, perso
         lookup = await scoped.lookup(sha256s=digests)
         search = await scoped.lookup_search(query="Overlay fixture")
         prefix = await scoped.lookup_prefix(handle=_REVOKED.handle)
-        transcript_result = await tools["load_transcript"](kind="all")
+        transcript_result = await tools["transcript_read"](kind="all")
         assert lookup.available and search.available and prefix.available
         assert {
             "lookup": set(lookup.objects),

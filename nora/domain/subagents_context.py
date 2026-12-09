@@ -1,7 +1,7 @@
 """`SubagentsView`: what the `<subagents>` block renders.
 
 A plain value the reader builds and the renderer only formats, the shape
-`nora.domain.documents_context` gives `<documents>`. It carries `now`, so every age is
+`nora.domain.documents_context` gives `<documents>`. It carries `clock_read`, so every age is
 computed against the moment the turn read, never the moment the prompt was rendered.
 
 The view holds only what code read: the room's job rows and, for a job still running, what

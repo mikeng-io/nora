@@ -249,7 +249,7 @@ def _memory_tool_args(
 
     return {
         "graph_retrieval": graph_retrieval,
-        # `profile_dispute`'s writes: the graph's dispute and forget verbs. No flag:
+        # `graph_dispute`'s writes: the graph's dispute and forget verbs. No flag:
         # the engagement turn always reads the graph whose IDs the tool takes.
         "memory_intake": memory_area.wire.memory_intake(engine),
         "lineage": lineage,
@@ -364,16 +364,16 @@ def _room_tool_args(
         "weather": weather_client,
         "presence": presence_store,
         "circles": presence_circles,
-        # `where_been`'s read seam (DEC-155): the SAME `SqlMobilityStore` the
+        # `location_query`'s read seam (DEC-155): the SAME `SqlMobilityStore` the
         # web dashboards read through, built once above on the shared engine —
         # no second store, no new lifecycle (one pool, one lifecycle).
         "mobility": mobility,
-        # `room_list`/`room_read` read through the
+        # `room_list`/`transcript_read` read through the
         # SAME presence reader `<presence>` renders from: one model of which
         # rooms exist, not a second one for the tools.
         "rooms": presence_reader,
         "geocoder": geocoder,
-        # `online_now`'s two live-state reads. Either None leaves its arms answering
+        # `activity_read`'s two live-state reads. Either None leaves its arms answering
         # `unavailable` (R-5), never `nothing_found` — the same optional-collaborator shape
         # `mobility` above uses.
         "online": steam_client,

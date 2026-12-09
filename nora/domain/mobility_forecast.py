@@ -662,7 +662,7 @@ class TimeForecast:
     weekday alone has fewer than the minimum), `all_days` (the weakest),
     `none` (no event at all).
 
-    `today`, when `now` falls inside the asked day's window:
+    `today`, when `clock_read` falls inside the asked day's window:
     - `done`: it already happened (`done_minute` when the time is known);
     - `pending`: not yet, with `like_today`, the habits of only the past days
       that were in the same state at this minute (not there yet, or still

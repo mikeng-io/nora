@@ -108,7 +108,7 @@ ROOM = (
 
 def test_every_line_names_its_speaker_as_the_prompt_does() -> None:
     """The identity-canonical name (DEC-80), not the self-set profile name —
-    the same name `tag_message from=` and `group_members` use, so an
+    the same name `tag_message from=` and `member_list` use, so an
     attribution in the reply joins to the source by literal match."""
     assert [_speaker(e) for e in _source(ROOM)] == [
         "Miles Novak", "Grant Carver", "Miles Novak", "Nora", "Miles Novak",

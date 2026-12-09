@@ -34,7 +34,7 @@ _EPOCH = datetime.fromtimestamp(0, tz=UTC)
 
 def tick_of_ms(at_ms: int) -> int:
     """The tick `at_ms` falls IN: `floor(at_ms / 60_000)` — the current tick
-    for a `now`. Python floors toward negative infinity, which is right: an
+    for a `clock_read`. Python floors toward negative infinity, which is right: an
     instant before the epoch still lands in a well-defined tick rather than
     truncating toward zero and colliding with its neighbour."""
     return at_ms // TICK_MS

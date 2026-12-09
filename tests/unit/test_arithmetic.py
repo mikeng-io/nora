@@ -1,4 +1,4 @@
-"""`nora.agent.arithmetic.evaluate` — the safe evaluator behind the `calculate` tool.
+"""`nora.agent.arithmetic.evaluate` — the safe evaluator behind the `math_run` tool.
 
 Each asserted number is a case where the obvious implementation is confidently
 wrong rather than obviously broken:

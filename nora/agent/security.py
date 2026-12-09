@@ -15,7 +15,7 @@ one gets called later. Re-exporting keeps one source of truth.
 without reaching into that tool-definitions module for one regex predicate.
 
 `screen_and_resolve_place` screens queries and returned place data for
-the `place_info` tool and the location route adapters.
+the `place_read` tool and the location route adapters.
 """
 
 from __future__ import annotations
@@ -66,7 +66,7 @@ def trace_safe(text: str, *, content_checks: bool = True) -> tuple[str, str]:
     **A trace is an egress.** The collector is a third party over the network,
     and `nora.agent.egress`'s own docstring says an identifier is «never safe to emit
     **or transmit**, whatever the destination». A prompt carries a turn's raw
-    tool results — a `where_is` result is a live coordinate — so the two floor
+    tool results — a `location_read` result is a live coordinate — so the two floor
     predicates that guard every other write of that class run here too.
 
     **Reused, not reinvented**, and deliberately the same pair
@@ -108,7 +108,7 @@ def _names_a_person(text: str, names: frozenset[str]) -> bool:
 
 
 class _PlaceSource(Protocol):
-    async def place_info(self, name: str) -> dict[str, Any]: ...
+    async def place_read(self, name: str) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,9 +192,9 @@ async def screen_and_resolve_place(
     if route_source is None:
         return PlaceScreenResult(status="unavailable")
     try:
-        out = await route_source.place_info(query)
+        out = await route_source.place_read(query)
     except Exception:
-        log.exception("screen_and_resolve_place: place_info call failed")
+        log.exception("screen_and_resolve_place: place_read call failed")
         return PlaceScreenResult(status="unavailable")
     out = dict(out)
     if scan_identifiers(str(out.get("name", "")), content_checks=content_checks) is not None:

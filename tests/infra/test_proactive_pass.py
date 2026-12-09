@@ -37,7 +37,7 @@ from nora.infra.sql.item_registration import RegistrationScope
 from nora.memory import ActAuthority, ActEnvelope, DebriefObligation, act_pass, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.subject import sandbox_as_of
@@ -164,7 +164,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     await scenario.claim("internal-basis", content={"text": internal})
     await write_edge(scenario, "internal-basis", "internal-witness", "cites")
     await write_edge(scenario, "scheduled", "internal-basis", "rests_on")
-    runner = ScriptedRunner((("send_reply", {"text": internal}),))
+    runner = ScriptedRunner((("reply_send", {"text": internal}),))
     worker, sender, debrief = setup(scenario, runner, [])
 
     await worker.poll()
@@ -209,7 +209,7 @@ async def test_no_dm_records_authorized_unit_silence_without_a_model_call(scenar
 
 async def test_the_proactive_surface_cannot_open_another_intention(scenario):
     await seed_due(scenario)
-    runner = ScriptedRunner((("intention_commit", {"operations": [opening()]}),))
+    runner = ScriptedRunner((("graph_commit", {"operations": [opening()]}),))
     poller, _, _ = setup(scenario, runner, [])
     await poller.poll()
     [outcome] = runner.results
@@ -226,7 +226,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
     trigger = {"kind": "time", "at": "2099-11-01T12:00:00Z", "zone": "UTC"}
     move = opening(op="revise", base="scheduled", delivery="choose_moment",
                    trigger=trigger, citations=["move-evidence"])
-    runner = ScriptedRunner((("intention_commit", {"operations": [move]}),))
+    runner = ScriptedRunner((("graph_commit", {"operations": [move]}),))
     poller, _, _ = setup(scenario, runner, [])
     await poller.poll()
     assert runner.fire_timeouts == 1
@@ -241,7 +241,7 @@ async def test_the_proactive_surface_moves_its_trigger_with_a_shown_item(scenari
 @pytest.mark.parametrize("sends", [True, False], ids=["send", "silence"])
 async def test_a_routed_proactive_pass_debriefs_once_and_refuses_its_open(scenario, sends):
     await seed_due(scenario)
-    script = (("send_reply", {"text": "Generated reminder"}),) if sends else ()
+    script = (("reply_send", {"text": "Generated reminder"}),) if sends else ()
     runner = ScriptedRunner(script)
     poller, sender, debrief = setup(scenario, runner, [opening()])
     await poller.poll()
@@ -263,15 +263,45 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
     await poller.poll()
     [request] = runner.calls
     assert {tool.tool_name for tool in request["tools"]} == {
-        "calculate", "file_fetch", "find_parking", "generate_image",
-        "group_members", "instagram_read", "instagram_search", "intention_commit", "linkedin_read",
-        "linkedin_search", "load_transcript", "lookup_person", "media_fetch",
-        "media_search", "media_send", "memory_read", "memory_search",
-        "now", "online_now", "parking_status", "place_info", "reaction_send",
-        "reverse_geocode", "room_list", "room_read", "route", "routine_read", "saved_places",
-        "search_gifs", "send_gif", "send_reply", "transit", "version_list",
-        "version_read", "weather", "web_fetch", "web_search", "where_been", "where_is", "who_said",
-        "x_read", "x_search",
+        "calculate",
+        "file_fetch",
+        "parking_search",
+        "image_create",
+        "member_list",
+        "instagram_read",
+        "instagram_search",
+        "graph_commit",
+        "linkedin_read",
+        "linkedin_search",
+        "transcript_read",
+        "member_search",
+        "media_fetch",
+        "media_search",
+        "media_send",
+        "graph_read",
+        "graph_search",
+        "now",
+        "activity_read",
+        "parking_read",
+        "place_read",
+        "reaction_send",
+        "room_list",
+        "route",
+        "routine_read",
+        "place_list",
+        "gif_search",
+        "reply_send",
+        "transit",
+        "version_list",
+        "version_read",
+        "weather",
+        "web_fetch",
+        "web_search",
+        "location_query",
+        "location_read",
+        "transcript_search",
+        "x_read",
+        "x_search",
     }
 
 
@@ -324,7 +354,7 @@ async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, r
     assert states == (["settled"] if recorded else [])
     assert len(debrief.client.prompts) == (1 if recorded else 0)
 
-_SEND = ("send_reply", {"text": "Generated reminder"})
+_SEND = ("reply_send", {"text": "Generated reminder"})
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
@@ -564,7 +594,7 @@ async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_fir
     runner = ScriptedRunner((_SEND,), (_SEND,))
     now = await scenario.now() + timedelta(minutes=1)
     worker, sender, debrief = setup(scenario, runner, [], [], now=now, room_slots=room_slots)
-    tool = _make_intention_commit(SimpleNamespace(
+    tool = _make_graph_commit(SimpleNamespace(
         intention_admission=debrief.admission, metrics=debrief.metrics,
     ))
     context = replace(CONTEXT, room=f"signal:{ROOM}", occasion="called")

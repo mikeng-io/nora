@@ -1,4 +1,4 @@
-"""Arithmetic that is actually arithmetic — the evaluator behind `calculate`.
+"""Arithmetic that is actually arithmetic — the evaluator behind `math_run`.
 
 WHY THIS IS NOT A PROMPT PROBLEM. 「每人 $247.50」 reads identically whether it
 is right or wrong, and the group has no way to tell. That is R-5's family: a

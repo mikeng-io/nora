@@ -174,7 +174,7 @@ def _make__kept_image_code(deps):
             media_type=media_type,
             size=size,
             source=COMPUTER_MEDIA_SOURCE,
-            # Seeded like `generate_image`'s: Nora made it, so what it is needs
+            # Seeded like `image_create`'s: Nora made it, so what it is needs
             # no vision call. `describe_model` stays empty.
             description=title,
             title=title,

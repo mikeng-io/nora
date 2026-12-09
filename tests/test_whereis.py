@@ -121,7 +121,7 @@ async def test_whereis_returns_the_latest_fix_with_its_age(persons, store):
     assert out["person"] == "Miles Novak"
     assert out["age_seconds"] == 20 * 60          # the fix's age reaches the model
     # DEC-156 follow-through: NO address in the payload — lat/lng instead,
-    # for `reverse_geocode` to fetch one on demand.
+    # for `place_read` to fetch one on demand.
     assert "address" not in out
     assert out["lat"] == 22.44 and out["lng"] == 114.02
     assert out["wire_state"] == "live"
@@ -146,7 +146,7 @@ async def test_a_fix_past_the_record_edge_says_the_record_stopped(persons, store
 
 
 async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
-    """DEC-67: `where_is` is asking WHERE they ARE. With a refresher wired it
+    """DEC-67: `location_read` is asking WHERE they ARE. With a refresher wired it
     pings for a fresh fix (which the collector writes) BEFORE the read, so the
     answer is the live one — not the stale stored fix. The refresh is asked only
     for the RESOLVED person, after disclosure passed."""
@@ -162,7 +162,7 @@ async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
 
 async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(persons, store):
     """Never load-bearing: a refresh that times out / cannot reach the collector
-    returns False and writes nothing, and `where_is` still answers from the last
+    returns False and writes nothing, and `location_read` still answers from the last
     stored fix rather than «unavailable»."""
     await _record(store, person="miles_novak", ts=NOW - 20 * 60_000, address="Yoho Mall")
     refresher = _FakeRefresher(ok=False)                 # refresh failed, no fresh write
@@ -183,7 +183,7 @@ async def test_no_address_is_ever_geocoded_or_carried(persons, store):
     """DEC-156: locate() NEVER
     geocodes and NEVER carries an address — not Life360's own field, not an
     on-demand lookup. The geocoder stays wired but untouched; the coordinate
-    is the fetch surface (`reverse_geocode` resolves it when asked)."""
+    is the fetch surface (`place_read` resolves it when asked)."""
     await _record(store, person="miles_novak", ts=NOW - 5 * 60_000, address="Grand Century Place")
     geocoder = FakeReverseGeocoder("should never be returned")
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), geocoder=geocoder)
@@ -287,7 +287,7 @@ async def test_a_location_trusted_room_discloses_past_an_unmapped_account(person
 
     A real group can permanently hold sealed-sender accounts (no phone number on
     the wire, never spoken, so nothing to key identity.toml on). Refusing on
-    them would refuse EVERY `where_is` call in a room already marked
+    them would refuse EVERY `location_read` call in a room already marked
     `location = true`. Trust that cannot be expressed is not a safety property,
     it is a dead tool.
 
@@ -498,7 +498,7 @@ def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
         presence_source=presence_source, presence_circles=presence_circles,
         location_trusted=location_trusted, supplied_unit=PLACE_UNIT,
     )
-    return next(s for s in specs if s.name == "where_is")
+    return next(s for s in specs if s.name == "location_read")
 
 
 async def test_the_whereis_tool_is_unavailable_when_presence_is_not_wired(persons):
@@ -616,7 +616,7 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons, store):
     )
     assert out["status"] == "ok"
     assert "age_seconds" in out["note"]
-    assert "reverse_geocode" in out["note"]
+    assert "place_read" in out["note"]
     assert "`place`" not in out["note"]           # no saved place in this answer
     assert "promise" not in out["note"]           # and no movement either
 
@@ -644,7 +644,7 @@ async def test_location_trust_threads_through_build_tool_specs_to_the_tool(perso
 
 async def test_location_trust_threads_through_the_registry_build(persons, store):
     """The registry hop (`ToolRegistry.build(location_trusted=…) → specs()`): the
-    same policy-driven bool must reach the built `where_is` tool. Trusted builds
+    same policy-driven bool must reach the built `location_read` tool. Trusted builds
     disclose, the default (strict) build refuses — catches a drop in `build()`/
     `specs()`."""
     from nora.agent.registry import ToolRegistry
@@ -657,11 +657,11 @@ async def test_location_trust_threads_through_the_registry_build(persons, store)
         "persons": persons, "deliverer": None, "room": room,
         "metrics": Metrics(),
     }
-    def _where_is(tools):
-        return next(t for t in tools if t.tool_name == "where_is")
+    def _location_read(tools):
+        return next(t for t in tools if t.tool_name == "location_read")
 
-    trusted = _where_is(reg.build(**common, location_trusted=True))
-    strict = _where_is(reg.build(**common))            # default location_trusted=False
+    trusted = _location_read(reg.build(**common, location_trusted=True))
+    strict = _location_read(reg.build(**common))            # default location_trusted=False
     assert (await trusted._tool_func(person="Miles"))["status"] == "ok"
     assert (await strict._tool_func(person="Miles"))["status"] == "refused"
 
@@ -689,7 +689,7 @@ member_id = "m-sam"
     assert circle.circle_id == "c1"
     assert circle.person_ids == frozenset({"miles_novak", "grant_carver"})
     # R-47: the circle carries its members RESOLVED, not just their ids — that
-    # is what lets `where_is` match a NAME against the circle rather than
+    # is what lets `location_read` match a NAME against the circle rather than
     # against room membership. Ids alone cannot answer "who did they mean?".
     assert {p.person_id for p in circle.people} == {"miles_novak", "grant_carver"}
 
@@ -771,14 +771,14 @@ async def test_an_unreadable_roster_resolves_no_saved_place(persons, store):
     ) == ()
 
 
-async def test_a_location_trusted_room_resolves_saved_places_past_an_unmapped_account(
+async def test_a_location_trusted_room_resolves_place_list_past_an_unmapped_account(
     persons, store,
 ):
-    """DEC-79 reaches the SECOND disclosure surface too: `saved_places` must not
-    answer «there are no saved places» in a room where `where_is` discloses.
-    Otherwise `saved_places` alone refuses on the unmappable accounts `where_is`
+    """DEC-79 reaches the SECOND disclosure surface too: `place_list` must not
+    answer «there are no saved places» in a room where `location_read` discloses.
+    Otherwise `place_list` alone refuses on the unmappable accounts `location_read`
     discloses past, and the `where_work` journey (DEC-77/78), which routes onto
-    `saved_places`, dies with it. Drop the
+    `place_list`, dies with it. Drop the
     `location_trusted` term from `resolvable_places` and this reds."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA))
@@ -791,7 +791,7 @@ async def test_a_location_trusted_room_resolves_saved_places_past_an_unmapped_ac
 async def test_a_location_trusted_room_still_resolves_nothing_on_an_unreadable_roster(
     persons, store,
 ):
-    """The same line `where_is` holds: trust overrules what a roster SAYS, never
+    """The same line `location_read` holds: trust overrules what a roster SAYS, never
     the absence of one. `()` here rather than `None` — the room was read well
     enough to know it cannot be verified; `None` is reserved for a read that
     THREW, which is a different fact (see the next test)."""
@@ -892,7 +892,7 @@ async def test_inside_a_place_the_containment_wins_over_movement(persons, store)
 
 
 # ── speed (Life360's own reported ground speed, converted to km/h at parse
-# time by `nora.infra.life360.members`; `where_is` only relays it) ───────────
+# time by `nora.infra.life360.members`; `location_read` only relays it) ───────────
 
 async def test_whereis_reports_speed_when_above_the_jitter_floor(persons, store):
     await store.record_fix(fix=PresenceFix(
@@ -910,7 +910,7 @@ async def test_whereis_reports_speed_when_above_the_jitter_floor(persons, store)
 
 async def test_whereis_omits_speed_when_the_fix_carries_none(persons, store):
     """Life360's own `-1` "unknown" sentinel is already `None` by the time a
-    fix reaches the store — `where_is` must not render that as stationary."""
+    fix reaches the store — `location_read` must not render that as stationary."""
     await _record(store, person="miles_novak", ts=NOW - 60_000, address="Jvvilxgd Road")
     out = await _whereis(persons, store, members=(MILES, NORA)).locate(
         "Miles", now_ms=NOW
@@ -987,7 +987,7 @@ def _route_tool(persons, store, *, members):
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
         question="點去", context_window=40,
     )
-    return {t.tool_name: t for t in tools}["route"], rec
+    return {t.tool_name: t for t in tools}["route_search"], rec
 
 
 async def test_a_subset_room_hands_the_route_client_the_saved_place_map(persons, store):
@@ -1012,10 +1012,10 @@ async def test_a_non_subset_room_hands_the_route_client_no_map(persons, store):
     assert rec.local_places is None
 
 
-# ── saved_places tool: list names, model picks (the model matches
+# ── place_list tool: list names, model picks (the model matches
 #    «屋企»→"Home" semantically, no casefold filter) ──────────────────────────
 
-def _saved_places_tool(persons, store, *, members, location_trusted=False,
+def _place_list_tool(persons, store, *, members, location_trusted=False,
                        metrics=None):
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
@@ -1027,15 +1027,15 @@ def _saved_places_tool(persons, store, *, members, location_trusted=False,
         location_trusted=location_trusted,
         question="", context_window=40,
     )
-    return {t.tool_name: t for t in tools}["saved_places"]
+    return {t.tool_name: t for t in tools}["place_list"]
 
 
-async def test_saved_places_lists_names_for_a_subset_room(persons, store):
+async def test_place_list_lists_names_for_a_subset_room(persons, store):
     """The model gets NAMES (never coordinates) and picks the match itself."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[
         _saved("Home"), _saved("Miles Home"), _saved("Acme Tower"),
     ])
-    tool = _saved_places_tool(persons, store, members=(MILES, GRANT, NORA))
+    tool = _place_list_tool(persons, store, members=(MILES, GRANT, NORA))
     out = await tool._tool_func()
     assert out["status"] == "ok"
     assert out["names"] == ["Acme Tower", "Home", "Miles Home"]
@@ -1043,26 +1043,26 @@ async def test_saved_places_lists_names_for_a_subset_room(persons, store):
     assert "lat" not in json.dumps(out) and "22.4" not in json.dumps(out)
 
 
-async def test_saved_places_is_empty_for_a_non_subset_room(persons, store):
+async def test_place_list_is_empty_for_a_non_subset_room(persons, store):
     """R-35 fall-through: an outsider in the room means NO names surface —
     silently, so the guarded names' existence is never confirmed."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool = _saved_places_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
+    tool = _place_list_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
     out = await tool._tool_func()
     assert out["status"] == "ok"
     assert out["names"] == []
 
 
-async def test_saved_places_lists_names_in_a_location_trusted_room(persons, store):
+async def test_place_list_lists_names_in_a_location_trusted_room(persons, store):
     """DEC-79's second surface, end-to-end through the TOOL rather than the seam.
 
-    This is the `where_work` journey DEC-77/78 routed onto `saved_places`: in a
+    This is the `where_work` journey DEC-77/78 routed onto `place_list`: in a
     room with unmapped accounts and `location = true` it must not answer 「冇 save
     過任何地方」. The room here is the same one
-    `test_saved_places_is_empty_for_a_non_subset_room` proves stays empty
+    `test_place_list_is_empty_for_a_non_subset_room` proves stays empty
     untrusted — the flag is the only difference."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("返工")])
-    tool = _saved_places_tool(
+    tool = _place_list_tool(
         persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
         location_trusted=True,
     )
@@ -1071,39 +1071,39 @@ async def test_saved_places_lists_names_in_a_location_trusted_room(persons, stor
     assert out["names"] == ["返工"]
 
 
-async def test_saved_places_says_unavailable_when_the_read_fails(persons):
+async def test_place_list_says_unavailable_when_the_read_fails(persons):
     """R-27 end-to-end. A thrown read must not render as `{"status": "ok",
     "names": []}` — with the presence store unreachable Nora would say
     「你冇 save 過任何地方」, a confident wrong answer, while
-    `nora_tool_total{tool="saved_places",status="ok"}` read healthy. The model
+    `nora_tool_total{tool="place_list",status="ok"}` read healthy. The model
     must be told she could not look, not that there is nothing.
 
     Revert `resolvable_places`' `except` branch to `return ()` and this reds."""
     metrics = Metrics()
-    tool = _saved_places_tool(
+    tool = _place_list_tool(
         persons, _ThrowingPresence(), members=(MILES, GRANT, NORA), metrics=metrics,
     )
     out = await tool._tool_func()
     assert out["status"] == "unavailable"
     assert "names" not in out                    # never an empty list on a failure
     m = "nora_tool_calls_total"
-    assert metrics.get(m, tool="saved_places", status="unavailable") == 1
-    assert metrics.get(m, tool="saved_places", status="ok") == 0
+    assert metrics.get(m, tool="place_list", status="unavailable") == 1
+    assert metrics.get(m, tool="place_list", status="ok") == 0
 
 
-async def test_saved_places_unavailable_when_presence_not_wired(persons):
+async def test_place_list_unavailable_when_presence_not_wired(persons):
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, NORA)),
         transit_source=None, question="", context_window=40,
     )
-    tool = {t.tool_name: t for t in tools}["saved_places"]
+    tool = {t.tool_name: t for t in tools}["place_list"]
     out = await tool._tool_func()
     assert out["status"] == "unavailable"
 
 
-async def test_every_non_ok_saved_places_carries_a_dash_free_note(persons):
+async def test_every_non_ok_place_list_carries_a_dash_free_note(persons):
     """ADR 0015 §3/§6: the description only NAMES `unavailable`; what to say
     is the result's `note`. Both unavailable paths (unwired, failed read)."""
     unwired = {t.tool_name: t for t in build_tools(
@@ -1111,8 +1111,8 @@ async def test_every_non_ok_saved_places_carries_a_dash_free_note(persons):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, NORA)),
         transit_source=None, question="", context_window=40,
-    )}["saved_places"]
-    failed = _saved_places_tool(persons, _ThrowingPresence(), members=(MILES, GRANT, NORA))
+    )}["place_list"]
+    failed = _place_list_tool(persons, _ThrowingPresence(), members=(MILES, GRANT, NORA))
     for case, tool in (("unwired", unwired), ("failed", failed)):
         out = await tool._tool_func()
         assert out["status"] == "unavailable", case
@@ -1120,18 +1120,18 @@ async def test_every_non_ok_saved_places_carries_a_dash_free_note(persons):
         assert "—" not in out["note"] and "–" not in out["note"], case
 
 
-async def test_a_saved_places_ok_note_carries_the_rules_its_list_needs(persons, store):
+async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, store):
     """How to use the list left the description and rides with it: the
     match-and-pass clause only when there are names, the ask-instead clause
     only when there are none, and the address clause only with `addresses`."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    named = await _saved_places_tool(persons, store, members=(MILES, GRANT, NORA))._tool_func()
+    named = await _place_list_tool(persons, store, members=(MILES, GRANT, NORA))._tool_func()
     assert named["names"] == ["Home"]
     assert "pass that name to route" in named["note"]
     assert "no saved names" not in named["note"]
     assert "street address" not in named["note"]          # no `addresses` here
 
-    empty = await _saved_places_tool(
+    empty = await _place_list_tool(
         persons, store, members=(MILES, GRANT, STRANGER, NORA),
     )._tool_func()
     assert empty["names"] == []
@@ -1142,7 +1142,7 @@ async def test_a_saved_places_ok_note_carries_the_rules_its_list_needs(persons, 
         SavedPlace(circle_id=CIRCLE_ID, place_id="p-work", name="Work", lat=22.44,
                    lng=114.02, radius_m=300.0, updated_ms=NOW, address="1 Main St"),
     ])
-    addressed = await _saved_places_tool(persons, store, members=(MILES, GRANT, NORA))._tool_func()
+    addressed = await _place_list_tool(persons, store, members=(MILES, GRANT, NORA))._tool_func()
     assert addressed["addresses"] == {"Work": "1 Main St"}
     assert "street address" in addressed["note"]
     for out in (named, empty, addressed):
@@ -1157,7 +1157,7 @@ async def test_a_saved_places_ok_note_carries_the_rules_its_list_needs(persons, 
 async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
     persons, store,
 ):
-    """Only an identified person can use where_is, and it can ask about
+    """Only an identified person can use location_read, and it can ask about
     anyone in the circle.
 
     The target is resolved against the circle, not `RoomView.find` (room

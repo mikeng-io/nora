@@ -4,19 +4,19 @@
     "file": "nora/memory/adapters/tools/profile.py",
     "old": "            if kind == \"forget\" and not subject:\n",
     "new": "            if False:\n",
-    "target": "tests/infra/test_profile_dispute_graph.py::test_only_the_person_a_claim_is_about_may_ask_to_forget_it"
+    "target": "tests/infra/test_graph_dispute_graph.py::test_only_the_person_a_claim_is_about_may_ask_to_forget_it"
   },
   {
     "name": "a dispute lands on the graph's dispute verb",
     "file": "nora/memory/adapters/tools/profile.py",
     "old": "                await intake.dispute(unit=unit, author=tagger.person_id, claim_id=target, at=at)\n",
     "new": "                pass\n",
-    "target": "tests/infra/test_profile_dispute_graph.py::test_another_persons_dispute_marks_the_claim_for_weighing"
+    "target": "tests/infra/test_graph_dispute_graph.py::test_another_persons_dispute_marks_the_claim_for_weighing"
   },
   {
-    "name": "an unwired intake withholds profile_dispute",
+    "name": "an unwired intake withholds graph_dispute",
     "file": "nora/agent/registry.py",
-    "old": "{\"profile_dispute\"} if memory_intake is None else set()",
+    "old": "{\"graph_dispute\"} if memory_intake is None else set()",
     "new": "set()",
     "target": "tests/unit/test_engagement_surface.py::test_the_graph_dispute_verb_is_offered_on_the_engagement_surface_with_its_intake"
   },
@@ -24,7 +24,7 @@
     "name": "Engagement incorrectly withholds a wired profile dispute",
     "file": "nora/agent/surface.py",
     "old": "    def admits(self, name: str) -> bool:\n",
-    "new": "    def admits(self, name: str) -> bool:\n        if self.engagement and name == \"profile_dispute\":\n            return False\n",
+    "new": "    def admits(self, name: str) -> bool:\n        if self.engagement and name == \"graph_dispute\":\n            return False\n",
     "target": "tests/unit/test_engagement_surface.py::test_the_graph_dispute_verb_is_offered_on_the_engagement_surface_with_its_intake"
   }
 ]

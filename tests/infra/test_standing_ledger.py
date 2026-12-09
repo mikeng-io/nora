@@ -16,7 +16,7 @@ from nora.domain.lineage import message as origin_message
 from nora.domain.models import NormalizedMessage
 from nora.domain.note_body import Shown, ShownMessage
 from nora.domain.standing_ledger import LedgerOp
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.domain.turn_record import DisclosureRequirement
 from nora.engagement.debrief_types import Completion
 from nora.infra.sql.audit import SqlRecordStore
@@ -297,7 +297,7 @@ async def test_cited_turn_exclusions_and_location_survive_in_entry(ledger, ledge
         tag_id=__import__("uuid").uuid4().hex,
         conversation_id="room-a",
         created_at=1000,
-        outcome="send_reply",
+        outcome=TOOL_DELIVERY_OUTCOME,
         transcript=(),
         messages=(
             {
@@ -450,7 +450,7 @@ async def test_revising_one_section_preserves_evidence_after_source_retention(le
             conversation_id="room-a",
             messages=(),
             transcript=(),
-            outcome="send_reply",
+            outcome=TOOL_DELIVERY_OUTCOME,
             created_at=1000,
             unit="u",
             platform="signal",

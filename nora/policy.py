@@ -95,7 +95,7 @@ class Conversation:
     tools: frozenset[str] = frozenset()
     # Location opt-in remains independent of `[content_checks]`. The audience
     # checks below apply only in enabled mode; collection consent is unchanged.
-    # LOCATION-DISCLOSURE TRUST (DEC-74). Default False: `where_is` refuses to
+    # LOCATION-DISCLOSURE TRUST (DEC-74). Default False: `location_read` refuses to
     # disclose a member's position unless this conversation is a verified SUBSET
     # of that member's Life360 circle (R-31/DisclosureGuard). Setting `location =
     # true` is the operator saying "I trust THIS room with my location."
@@ -128,7 +128,7 @@ class Conversation:
     # Defaults to `"nora"` rather than being required, so an existing
     # policy.toml keeps working — but the default is the LOOSE direction, so
     # an operator who runs two real social units must
-    # say so. That is why `send_to` also requires the requester to be allowed
+    # say so. That is why `room_send` also requires the requester to be allowed
     # in the destination independently: the unit bounds WHICH rooms may
     # ever be paired, and the persons list still decides who may use the pair.
     unit: str = "nora"
@@ -642,11 +642,11 @@ class _ConversationEntry(BaseModel):
     label: str = ""
     persons: list[str] | str = Field(default_factory=list)
     tools: list[str] = Field(default_factory=list)
-    # See `Conversation.location` (DEC-74/79): relaxes `where_is`'s disclosure
+    # See `Conversation.location` (DEC-74/79): relaxes `location_read`'s disclosure
     # gate for this room. Default False — the disclosure guard stays strict.
     location: bool = False
     # See `Conversation.unit` (DEC-105): the social unit this room belongs
-    # to. `send_to` may only relay BETWEEN rooms that share it.
+    # to. `room_send` may only relay BETWEEN rooms that share it.
     unit: str = "nora"
     # See `Conversation.home_room`: the ONE
     # room of this unit the proactive adaptor stands in. Default False.

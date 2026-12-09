@@ -58,8 +58,8 @@ async def test_turn_actions_are_bound_to_their_own_work_owner(clean_pg_url):
     driver = _driver(clean_pg_url)
     try:
         async with driver.engine.begin() as conn:
-            first = await _work(conn, result={"disposition": "send_reply"})
-            second = await _work(conn, result={"disposition": "send_reply"})
+            first = await _work(conn, result={"disposition": "reply_send"})
+            second = await _work(conn, result={"disposition": "reply_send"})
             await _action(conn, first)
 
         first_actions = await driver.wait_turn_settled({"id": first}, seconds=1)
@@ -87,8 +87,8 @@ async def test_a_terminal_send_without_owned_action_is_an_error(clean_pg_url):
     driver = _driver(clean_pg_url)
     try:
         async with driver.engine.begin() as conn:
-            foreign = await _work(conn, result={"disposition": "send_reply"})
-            missing = await _work(conn, result={"disposition": "send_reply"})
+            foreign = await _work(conn, result={"disposition": "reply_send"})
+            missing = await _work(conn, result={"disposition": "reply_send"})
             await _action(conn, foreign)
         with pytest.raises(EvidenceError, match="without owned action evidence"):
             await driver.wait_turn_settled({"id": missing}, seconds=1)

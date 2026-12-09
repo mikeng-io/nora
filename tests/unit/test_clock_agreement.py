@@ -1,7 +1,7 @@
-"""The clock line and the `now` tool state the same facts.
+"""The clock line and the `clock_read` tool state the same facts.
 
 Two surfaces tell her when it is: the line at the top of every turn and the
-`now` tool she may call mid-turn. Both read `nora.agent.clock.local_now` and
+`clock_read` tool she may call mid-turn. Both read `nora.agent.clock.local_now` and
 render through `state_time`. Pinned here by giving both ONE instant: a tool
 that reads its own clock, or formats its own way, answers something else.
 """
@@ -32,7 +32,7 @@ def _now_tool(**kw):
                   persons=persons),
         transit_source=None,
     )
-    return next(s for s in specs if s.name == "now")
+    return next(s for s in specs if s.name == "clock_read")
 
 
 def test_the_now_tool_states_exactly_the_clock_lines_facts(monkeypatch):
@@ -51,7 +51,7 @@ def test_the_now_tool_states_exactly_the_clock_lines_facts(monkeypatch):
 def test_the_now_tool_reads_the_injected_clock_not_the_wall(monkeypatch):
     """A turn whose clock is injected (the fire path's `clock`, frozen at a
     past instant in an eval sandbox) states that instant on its clock line.
-    `now` must state the same one: reading the wall instead would give a
+    `clock_read` must state the same one: reading the wall instead would give a
     different day mid-turn than the clock line."""
     monkeypatch.setenv("TZ", "Asia/Hong_Kong")
     frozen = datetime(2026, 10, 11, 1, 5, tzinfo=UTC)

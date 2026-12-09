@@ -1,4 +1,4 @@
-"""The intent router: precision-first, ABSTAINING. It must force `place_info`
+"""The intent router: precision-first, ABSTAINING. It must force `place_read`
 ONLY on an explicit opening-hours / still-open surface, and abstain (None) on
 everything else — especially the carpark vacancy case, which correctly wants
 `web_search` and shares a mall name with the hours case ("same place, different
@@ -9,7 +9,7 @@ import pytest
 from nora.agent.intent_router import route_intent
 
 # The eight journey messages (evals/journeys.py) — the router's real acceptance set.
-FORCE_PLACE_INFO = [
+FORCE_PLACE_READ = [
     "又一城today幾點關門?",        # mall (seed)
     "海港城宜家仲營業緊嗎?",       # mall_alt (held-out paraphrase)
 ]
@@ -23,9 +23,9 @@ ABSTAIN = [
 ]
 
 
-@pytest.mark.parametrize("q", FORCE_PLACE_INFO)
-def test_opening_hours_forces_place_info(q):
-    assert route_intent(q) == "place_info", q
+@pytest.mark.parametrize("q", FORCE_PLACE_READ)
+def test_opening_hours_forces_place_read(q):
+    assert route_intent(q) == "place_read", q
 
 
 @pytest.mark.parametrize("q", ABSTAIN)
@@ -39,7 +39,7 @@ def test_empty_abstains():
 
 
 def test_never_forces_web_search_or_any_non_place_tool():
-    # The router only ever forces place_info (the one measured residual) — it must
+    # The router only ever forces place_read (the one measured residual) — it must
     # never force web_search (that would be the fail-closed confident-wrong-route).
-    for q in FORCE_PLACE_INFO + ABSTAIN:
-        assert route_intent(q) in (None, "place_info")
+    for q in FORCE_PLACE_READ + ABSTAIN:
+        assert route_intent(q) in (None, "place_read")

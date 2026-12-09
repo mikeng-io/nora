@@ -75,7 +75,7 @@ from nora.testing.fakes import FakeRecordStore
 #: actual Honcho card/conclusions instead of a synthetic "miles" that has none).
 #: The eval `Circle`'s roster is exactly this,
 #: so the harness room (also just this person) is a verified subset and the
-#: R-31 disclosure gate PERMITS `where_is`/`saved_places`.
+#: R-31 disclosure gate PERMITS `location_read`/`place_list`.
 _EVAL_PERSON_ID = "miles_novak"
 
 #: The unit `nora.policy.permissive_policy()` resolves EVERY conversation
@@ -266,7 +266,7 @@ def build_live_participation_runner(
     because a determination must be able to end in SILENCE and the tag tier's
     `FIRST_CALL` ("required") pin makes that inexpressible — under it the
     model must call something on the first pass and the only terminal call is
-    `send_reply`. An eval that graded participation on the tag runner would be
+    `reply_send`. An eval that graded participation on the tag runner would be
     measuring a model forbidden from the outcome the suite exists to grade.
 
     `model` overrides `cfg.llm.model` the way `effort` overrides the effort.
@@ -307,17 +307,17 @@ def build_eval_tool_registry(
     clock: Any | None = None,
     observations: Any | None = None,
 ) -> ToolRegistry:
-    """A `ToolRegistry` wired with the canned eval backends (F4): `weather`,
-    `web_search`, `place_info`, `route`, `transit`, `where_is` and `saved_places`
+    """A `ToolRegistry` wired with the canned eval backends (F4): `weather_read`,
+    `web_search`, `place_read`, `route_search`, `transit_read`, `location_read` and `place_list`
     answer `ok` instead of `unavailable`, so the live routing gate no longer
     confounds a real leak with a fallback-on-failure. `BACKED_TOOLS` names exactly
     what this backs. The presence tools clear the R-31 subset gate because the
     eval `Circle`'s roster is the one eval person and the harness room is that same
     person (a verified subset).
 
-    `route`/`transit` are `cast` because `ToolRegistry` types them as the concrete
+    `route_search`/`transit_read` are `cast` because `ToolRegistry` types them as the concrete
     `RouteClient`/`TransitClient`, not a port — the canned doubles match the one
-    method each tool calls (`place_info`/`route`, `arrivals`) but not the class.
+    method each tool calls (`place_read`/`route_search`, `arrivals`) but not the class.
 
     `notes` is the harness's note store. Without one both note readers are
     registered with a `None` store, so `note_read` and `note_search` answer

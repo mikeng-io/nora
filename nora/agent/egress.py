@@ -91,7 +91,7 @@ _IDENTIFIER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("keylike", _KEYLIKE),
 )
 
-# DEC-156: where_been/where_is results CARRY lat/lng, so a sloppy or injected
+# DEC-156: location_query/location_read results CARRY lat/lng, so a sloppy or injected
 # turn can echo a coordinate into a reply. The pair pattern is the same shape
 # `looks_like_coordinate` (nora/agent/security.py) uses for tool ARGUMENTS; it
 # is REDEFINED here rather than imported because security.py already imports
@@ -283,7 +283,7 @@ def scan_outside(text: str, *, content_checks: bool = True) -> str | None:
 #: rendered, so a literal `<m n=` in her draft can only have come from the
 #: PROMPT, never from anything a member wrote. It is the deterministic tell of
 #: prose that is her deliberation quoting a transcript row (recovered by the
-#: DEC-93 delivery of a turn that ended without `send_reply`); deliberation
+#: DEC-93 delivery of a turn that ended without `reply_send`); deliberation
 #: without one is not caught here.
 _TRANSCRIPT_TAG = re.compile(r"<m\s+n\s*=")
 

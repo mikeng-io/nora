@@ -31,13 +31,13 @@ Details:
   rows, so a room of another unit never passes. A `*` room in A's place has no
   roster a subset can be checked against, so nothing from it leaves it; a `*`
   room in B's place is refused.
-- **`presence`: the guard is not waived by the flag.** `where_is` treats
+- **`presence`: the guard is not waived by the flag.** `location_read` treats
   `location = true` as trust that relaxes the subset check (DEC-79). Here the
   flag AND the guard must both pass: B's live roster is read, a degraded or
   unreadable one denies (R-27), an account Nora cannot name denies (8765_44856:
   the circle never approved a member it cannot name), and B's people must be a
   subset of a circle holding P. Nothing here is DEC-79's waiver, which relaxes
-  `where_is` and not this predicate. A presence entry with no subject denies:
+  `location_read` and not this predicate. A presence entry with no subject denies:
   the guard is a rule about a person.
 - **Unknown is deny.** An entry of a kind with no predicate, `UNRESOLVED`
   included, passes only in the row's origin room; so does a section with no

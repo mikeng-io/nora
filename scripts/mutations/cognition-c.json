@@ -18,7 +18,7 @@
     "file": "nora/domain/note_body.py",
     "old": "    if keys and not ids:",
     "new": "    if False:",
-    "target": "tests/unit/test_note_body.py::test_a_rollup_row_does_not_say_who_said_a_line"
+    "target": "tests/unit/test_note_body.py::test_a_rollup_row_does_not_say_transcript_search_a_line"
   },
   {
     "name": "minor: a tag catalogue lists the Dreamer-only tools",

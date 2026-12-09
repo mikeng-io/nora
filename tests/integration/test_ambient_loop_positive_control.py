@@ -238,7 +238,7 @@ async def _drive(tmp_path: Path, engine: AsyncEngine) -> _Journey:
     )
     participation_runner = FakeAgentRunner([
         ScriptedTurn(
-            tool_calls=[("send_reply", {"text": ROUTE_ANSWER})],
+            tool_calls=[("reply_send", {"text": ROUTE_ANSWER})],
             final_text=ROUTE_ANSWER,
         ),
     ])

@@ -20,7 +20,7 @@ matching one to decide *who sent this* hands identity to whoever can type it).
 Resolving a lookup TARGET is a different operation: the answer is bounded
 before any alias is consulted.
 
-The bound is the room for `group_members`, `lookup_person` and `about`. For
+The bound is the room for `member_list`, `member_search` and `about`. For
 `whereis` it is the location-sharing CIRCLE unioned with the room (R-47),
 resolved through `find_by_name`: a wrong alias match there can name a circle
 member who is NOT in the room, which is a stronger claim than "somebody already
@@ -166,8 +166,8 @@ def trigger_message_ids(
 class Room:
     """One tag's conversation, resolved to people. Constructed fresh per tag.
 
-    Holds the roster read for the length of the tag: `group_members` followed
-    by two `lookup_person` calls is three tool calls and must stay ONE daemon
+    Holds the roster read for the length of the tag: `member_list` followed
+    by two `member_search` calls is three tool calls and must stay ONE daemon
     round trip. The observation dies with the tag; managed bindings and names
     are resolved again on each read rather than cached with the roster.
     """

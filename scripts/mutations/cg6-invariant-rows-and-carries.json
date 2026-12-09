@@ -11,21 +11,21 @@
     "file": "nora/memory/adapters/admission_store.py",
     "old": "edges = [{**shared, **_link_values(link), \"id\": f\"edge:{uuid4().hex}\"} for link in links]",
     "new": "edges = [{**shared, **_link_values(link), \"id\": f\"edge:{uuid4().hex}\"} for link in links]\n    for edge in edges:\n        if edge[\"type\"] == \"cites\" and edge[\"basis\"] == \"committed\":\n            edge[\"basis\"] = \"computed\"",
-    "target": "tests/infra/test_intention_commit.py::test_decide_writes_committed_rows_and_indexes_about_by_derivation"
+    "target": "tests/infra/test_graph_commit.py::test_decide_writes_committed_rows_and_indexes_about_by_derivation"
   },
   {
     "name": "A revision indexes the model's inferred subject",
     "file": "nora/memory/adapters/admission_store.py",
     "old": "        e.basis == \"inferred\",\n",
     "new": "        e.basis == \"observed\",\n",
-    "target": "tests/infra/test_intention_commit.py::test_decide_writes_committed_rows_and_indexes_about_by_derivation"
+    "target": "tests/infra/test_graph_commit.py::test_decide_writes_committed_rows_and_indexes_about_by_derivation"
   },
   {
     "name": "A revision indexes people by their computed identity pointers",
     "file": "nora/memory/adapters/admission_store.py",
     "old": "    if not people:\n        return\n",
     "new": "    if people:\n        return\n",
-    "target": "tests/infra/test_intention_commit.py::test_decide_writes_committed_rows_and_indexes_about_by_derivation"
+    "target": "tests/infra/test_graph_commit.py::test_decide_writes_committed_rows_and_indexes_about_by_derivation"
   },
   {
     "name": "An inferred claim cannot cite an inferred entity",

@@ -216,7 +216,7 @@ class World:
                  turns: list[ScriptedTurn] | None = None) -> SummonsOccasion:
         self.runner = FakeAgentRunner(
             turns if turns is not None else [ScriptedTurn(
-                tool_calls=[("send_reply", {"text": REPLY})],
+                tool_calls=[("reply_send", {"text": REPLY})],
             )],
             on_call=self.seen.update,
         )
@@ -365,7 +365,7 @@ async def test_the_whole_reads_budget_ends_every_look_still_running(world):
 
 
 async def test_the_ages_she_reads_are_measured_after_the_reading(world):
-    """A read can take minutes: `now` in her context is the clock AFTER it,
+    """A read can take minutes: `clock_read` in her context is the clock AFTER it,
     not when the card was picked up."""
     ticks = iter([NOW, NOW + timedelta(minutes=3)])
     world.items(_image(0))
@@ -554,7 +554,7 @@ async def test_a_summons_turn_may_search_eight_times_and_a_room_tag_keeps_the_re
 
     (budgets,) = built
     assert budgets["web_search"] == SUMMONS_WEB_SEARCHES == 8
-    assert budgets["send_reply"] == 1
+    assert budgets["reply_send"] == 1
     assert budgets["x_search"] == registry_before["x_search"]
     # A room tag's: the registry's value, unchanged by the summons.
     assert world.registry.budgets()["web_search"] == registry_before["web_search"]

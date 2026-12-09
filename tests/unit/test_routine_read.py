@@ -1,7 +1,7 @@
 """`routine_read`.
 
 «Where will Grant be on Wednesday night?» answered from the Tier 4
-forecast, behind `where_been`'s own guard (`_presence_audience`). The legs:
+forecast, behind `location_query`'s own guard (`_presence_audience`). The legs:
 every status with its note; the guard matrix (refused, unnamed, degraded,
 waiver counted, not_found, ambiguous) with NO store read before it passes; the
 answer carrying its evidence (window, basis, weeks, observed share) and no
@@ -19,7 +19,7 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.mobility import DerivedPlace, Stay
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from tests.test_where_been import (
+from tests.test_location_query import (
     GRANT,
     HK,
     IDENTITY,
@@ -192,7 +192,7 @@ async def test_a_store_failure_is_unavailable(persons):
     assert "not that they have no routine" in out["note"]
 
 
-# ---- the guard is where_been's: same matrix, no read before it passes -------
+# ---- the guard is location_query's: same matrix, no read before it passes -------
 
 
 async def test_a_stranger_in_the_room_is_refused_before_any_read(persons):
@@ -239,7 +239,7 @@ async def test_not_found_and_ambiguous(persons):
 
 
 async def test_a_person_known_only_to_a_later_circle_is_still_answered(persons):
-    """The fold is `where_been`'s: every circle is tried for `ok` first. Pat is
+    """The fold is `location_query`'s: every circle is tried for `ok` first. Pat is
     on circle B only; circle A's `not_found` must not end the call."""
     from nora.agent.whereis import Circle
 
@@ -447,7 +447,7 @@ async def test_today_against_the_routine_names_where_they_usually_are(persons):
 
 
 async def test_no_result_carries_a_handle(persons):
-    """Places are named in words `route` takes back this turn, never an id
+    """Places are named in words `route_search` takes back this turn, never an id
     (DEC-216 M3: an id in a result is a low-level identifier)."""
     out = await _tool(persons, _FakeMobility(stays=_history(6)))(WEDNESDAY, 22, 6, name="Chi")
     assert "ref" not in str(out) and "place:" not in str(out)

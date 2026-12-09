@@ -105,7 +105,7 @@ def walk_sql(query: Walk) -> tuple[str, dict[str, Any]]:
         return WALK_SQL, {}
     from sqlalchemy.dialects import postgresql
 
-    from nora.infra.sql.memory_read import _in_scope
+    from nora.infra.sql.graph_read import _in_scope
 
     n = MEMORY_NODE.alias("scoped_node")
     scoped_select = sa.select(n.c.kind, n.c.source_id, n.c.origin_room).where(
@@ -710,7 +710,7 @@ class SqlMemoryGraph:
                     ("event", i) if k == "event_entry" else (k, i) for k, i in source_keys
                 }
                 if source_keys:
-                    from nora.infra.sql.memory_read import _columns, _node
+                    from nora.infra.sql.graph_read import _columns, _node
 
                     n = MEMORY_NODE.alias("n")
                     stmt = sa.select(*_columns(n)).where(

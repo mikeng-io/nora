@@ -41,6 +41,11 @@ person's request as an item.
 **Names.** Every tool Nora defines is named `<domain>_<verb>` from one
 canonical table, with no exemptions and no aliases; a tool a framework vends
 under its own fixed name is outside the rule ([ADR 0042](../../adr/0042-every-tool-name-is-canonical.md)).
+A transcript read can name another room in the same group. Place reads
+resolve either a name or coordinates. Media delivery uses stored media or a
+GIF found in the current turn and can include a caption. It ends a successful
+turn unless more work is requested. Music controls play, read, update and cancel.
+
 The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what
 the tool is, never which store or legacy subsystem serves it.

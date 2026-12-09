@@ -78,8 +78,8 @@ class ReadProbe:
     expected: str = "found"
 
     def __post_init__(self) -> None:
-        if self.tool not in ("memory_search", "memory_read"):
-            raise EvidenceError("a read probe can only call memory_search or memory_read")
+        if self.tool not in ("graph_search", "graph_read"):
+            raise EvidenceError("a read probe can only call graph_search or graph_read")
         if self.expected not in ("found", "nothing_found", "refused"):
             raise EvidenceError("a read probe expects found, nothing_found or refused")
 

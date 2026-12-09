@@ -44,7 +44,7 @@ from nora.agent.tag_trace_extract import extract_tag_trace
 from nora.agent.turn_recording import TurnRecording
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import TagContext
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.turn_record import retain_exchange
 from nora.memory import record_interrupted_pass_tools, record_pass_expression
@@ -93,19 +93,19 @@ def _stop_reason_of(result: Any) -> str | None:
 
 
 _REPLY_REPAIR_INSTRUCTION = (
-    "You wrote your answer as prose instead of sending it. Call send_reply now "
+    "You wrote your answer as prose instead of sending it. Call reply_send now "
     "with that same answer, preserving its wording and meaning. Do not do more work."
 )
 
 #: The one `tool_choice` a repair may run under — nothing else counts, not
 #: even a pin already installed for a different tool.
-_SEND_REPLY_CHOICE = {"type": "function", "function": {"name": "send_reply"}}
+_REPLY_SEND_CHOICE = {"type": "function", "function": {"name": "reply_send"}}
 
 
 async def repair_unsent_reply(
     agent: Any, *, limits: dict[str, Any], timeout_seconds: float,
 ) -> Any | None:
-    """Send an already-written answer through send_reply, within the remaining budget.
+    """Send an already-written answer through reply_send, within the remaining budget.
 
     Fail-closed, like `factory.draft_from_exhausted_loop`: a failed, timed-out
     or raising repair returns None and the caller keeps the original prose for
@@ -121,11 +121,11 @@ async def repair_unsent_reply(
     except Exception:  # noqa: BLE001 — a config the model will not take is not worth losing the prose over
         return None
     try:
-        tool_choice.force(model, "send_reply")
+        tool_choice.force(model, "reply_send")
         # A pin may already be installed for a DIFFERENT tool (`force`'s own
         # return only says whether it changed anything): run under exactly the
-        # named `send_reply` choice or not at all.
-        if (model.get_config().get("params") or {}).get("tool_choice") != _SEND_REPLY_CHOICE:
+        # named `reply_send` choice or not at all.
+        if (model.get_config().get("params") or {}).get("tool_choice") != _REPLY_SEND_CHOICE:
             return None
         return await asyncio.wait_for(
             agent.invoke_async(
@@ -215,7 +215,7 @@ class LiveAgentRunner:
         ctx: TagContext,
         trace_attributes: dict[str, Any],
         follow_up: Callable[[str], str | None] | None = None,
-        force_send_reply: bool = False,
+        force_reply_send: bool = False,
     ) -> tuple[str | None, str, TagTrace]:
         """Run the turn and return Strands' `stop_reason` (R-23) plus a
         `TagTrace` of what happened.
@@ -243,7 +243,7 @@ class LiveAgentRunner:
         `baseline` onward. `transcript` is left empty here: this class has no
         access to the assembled window, only `nora.engagement.stages.invoke.run`
         does (via `ctx`), and fills it in. `outcome` is PROVISIONAL —
-        `"send_reply"` — because this layer has no visibility into delivery,
+        `"reply_send"` — because this layer has no visibility into delivery,
         recovery or veto; `nora.engagement.pipeline` corrects it via
         `dataclasses.replace` once `deliver.check_outcome` has run. `created_at`
         is stamped here (frozen dataclass, so `dataclasses.replace`) because the
@@ -295,7 +295,7 @@ class LiveAgentRunner:
                     stop_reason = _stop_reason_of(result)
                     text = factory.final_text(result)
             repaired = await self._repair_owed_reply(
-                agent, guard, limits, force_send_reply, followed_up, stop_reason, text)
+                agent, guard, limits, force_reply_send, followed_up, stop_reason, text)
             if repaired is not None:
                 result, stop_reason = repaired, _stop_reason_of(repaired)
             # THE BUDGET-EXHAUSTION DRAFT. The loop hit one of R-8's caps mid-work
@@ -332,7 +332,7 @@ class LiveAgentRunner:
             trace = extract_tag_trace(
                 agent, baseline=baseline, tag_id=ctx.tag_id,
                 conversation_id=ctx.message.conversation_id, transcript=(),
-                outcome="send_reply", max_chars=self._max_trace_chars,
+                outcome=TOOL_DELIVERY_OUTCOME, max_chars=self._max_trace_chars,
                 metrics=self._metrics,
             )
             trace = dataclasses.replace(
@@ -354,14 +354,14 @@ class LiveAgentRunner:
 
     async def _repair_owed_reply(
         self, agent: Any, guard: ReplyGuard, limits: dict[str, Any],
-        force_send_reply: bool, followed_up: bool, stop_reason: str | None,
+        force_reply_send: bool, followed_up: bool, stop_reason: str | None,
         text: str,
     ) -> Any | None:
         # A tag turn that ended on authored prose without a send gets one
-        # bounded call forcing the named send_reply choice; any refusal
+        # bounded call forcing the named reply_send choice; any refusal
         # leaves the prose for the recovery path.
         if not (
-            force_send_reply and not followed_up and stop_reason == "end_turn"
+            force_reply_send and not followed_up and stop_reason == "end_turn"
             and text.strip() and not guard.cancelled_model_call
             and guard.answer_still_owed
         ):

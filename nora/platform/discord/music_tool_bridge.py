@@ -115,7 +115,7 @@ class DiscordMusicToolBridge:
         return None
 
     def _notify(self, conversation_id: str):
-        """The announcement destination for a session started by `play_music`:
+        """The announcement destination for a session started by `music_play`:
         the guild's `music_channel` if one of its rooms names one, else the
         room she was tagged in — resolved per-post by `music_notify.make_notify`, the ONE
         place any surface decides this. `current_client` is passed as the getter, not called:
@@ -170,7 +170,7 @@ class DiscordMusicToolBridge:
                 notify_channel_id=notify_channel_id or None,
             )
         except Exception:
-            log.exception("agent tool play_music failed for guild %s", guild_id)
+            log.exception("agent tool music_play failed for guild %s", guild_id)
             return MusicToolOutcome(status="unavailable", note=m.join_failed_note())
         if outcome is None:
             return _UNAVAILABLE_NOT_IN_VOICE

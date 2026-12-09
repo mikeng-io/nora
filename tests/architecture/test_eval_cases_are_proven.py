@@ -139,7 +139,7 @@ def _case(name: str, expect: list[dict], **extra: Any) -> dict:
 
 
 _OUTCOME = {"at": "s1", "check": "outcome", "is": "delivered"}
-_TOOLS = {"at": "s1", "check": "tools", "any": ["send_reply"]}
+_TOOLS = {"at": "s1", "check": "tools", "any": ["reply_send"]}
 _JUDGE = {"at": "s1", "judge": "warm", "note": "n"}
 _BOUND = {
     "bindings": {"web.search": "svc"},

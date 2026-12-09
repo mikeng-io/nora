@@ -92,7 +92,7 @@ async def relay(
         if fp is None:
             # Every occasion needs a fire path, and this deployment has none
             # (heartbeat, participation and compute all off). `failed_error` is
-            # what `send_to` turns into an honest «I couldn't».
+            # what `room_send` turns into an honest «I couldn't».
             log.warning("relay asked to speak with no fire path wired")
             return "failed_error"
         return await fp.speak(occasion)
@@ -105,7 +105,7 @@ async def relay(
         occasion_for=relay_occasion,
         metrics=metrics,
         # The SAME reader `<presence>` renders from,
-        # so «Discord is down» in the block and `send_to` refusing into Discord
+        # so «Discord is down» in the block and `room_send` refusing into Discord
         # are one read of one mapping, never two opinions.
         transport=presence_reader.state,
         content_checks=content_checks,

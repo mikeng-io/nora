@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from nora.memory import ActAuthority, act_pass
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.domain.admission import fields
 from nora.memory.domain.admission_ports import AdmissionResult, Stored
 from nora.obs.metrics import Metrics
@@ -45,7 +45,7 @@ def tool_and_admission():
         return AdmissionResult(outcomes, (), ())
 
     admission = AsyncMock(side_effect=admit)
-    tool = _make_intention_commit(SimpleNamespace(
+    tool = _make_graph_commit(SimpleNamespace(
         intention_admission=SimpleNamespace(admit=admission), metrics=Metrics(),
     ))
     return tool, admission

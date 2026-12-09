@@ -121,7 +121,7 @@ def one_path(monkeypatch, unit_dispatch_capture):
     monkeypatch.setattr(backbone, "sandbox_database", _fake_sandbox_database)
     monkeypatch.setattr(backbone, "obtain", _fake_obtain)
     monkeypatch.setattr(backbone, "sandbox_from_snapshot", _fake_sandbox)
-    monkeypatch.setattr(backbone, "surface_tool_names", lambda _s: {"memory_search", "memory_read"})
+    monkeypatch.setattr(backbone, "surface_tool_names", lambda _s: {"graph_search", "graph_read"})
 
     async def indexed(*_args, **_kwargs):
         return SimpleNamespace(line=lambda: "indexed")

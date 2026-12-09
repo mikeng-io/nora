@@ -227,7 +227,7 @@ async def test_every_non_ok_weather_carries_a_dash_free_note():
             persons=None, deliverer=None, room=None,
             transit_source=None, weather_source=source, metrics=Metrics(),
         )
-        out = await next(s for s in specs if s.name == "weather").call()
+        out = await next(s for s in specs if s.name == "weather_read").call()
         assert out["status"] == "unavailable"
         assert out["note"].strip()
         assert "—" not in out["note"] and "–" not in out["note"]

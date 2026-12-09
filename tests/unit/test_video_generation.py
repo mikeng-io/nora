@@ -1346,7 +1346,7 @@ async def _deliver_a_finished_clip(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, adapter=adapter,
         registry=ToolRegistry(), records=records,
         runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[("send_reply", {"text": reply})], final_text=reply),
+            ScriptedTurn(tool_calls=[("reply_send", {"text": reply})], final_text=reply),
         ], on_call=lambda kw: prompts.append(str(kw))),
     )
     store = FakeComputeJobStore()
@@ -1406,7 +1406,7 @@ async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(doc
 
 
 async def test_a_clip_the_store_refused_is_still_attached_and_counted(doctrine_store):
-    """A failed store costs the library entry, never the delivery (`generate_image`'s rule)."""
+    """A failed store costs the library entry, never the delivery (`image_create`'s rule)."""
     media = FakeMediaObjectStore()
     out = await _deliver_a_finished_clip(
         doctrine_store, [httpx.Response(200, content=MP4)],

@@ -88,10 +88,10 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                 content=_sse({"role": "assistant", "content": "{}"}, "stop"))
         step = len(requests)
         if step == 1:
-            assert "load_tools" in names
+            assert "tool_load" in names
             assert "web_browse" not in names
             assert "web_browse" in str(body["messages"])
-            tool = {"name": "load_tools",
+            tool = {"name": "tool_load",
                     "arguments": json.dumps({"names": ["web_browse"]})}
         elif step == 2:
             assert "web_browse" in names
@@ -107,8 +107,8 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                        if m.get("role") == "tool" and m.get("tool_call_id") == "c2"]
             assert len(replies) == 1
             assert '"unavailable"' in str(replies[0]["content"])
-            assert "send_reply" in names
-            tool = {"name": "send_reply",
+            assert "reply_send" in names
+            tool = {"name": "reply_send",
                     "arguments": json.dumps({"text": "done."})}
         delta = {"role": "assistant", "tool_calls": [
             {"index": 0, "id": f"c{step}", "type": "function",

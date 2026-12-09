@@ -1,6 +1,6 @@
 """The place resolver, Google half — a POI NAME becomes coordinates, and NOTHING ELSE.
 
-`route` takes place NAMES (「Yoho Mall」, 「黃大仙祠」, 「打邊爐」) and must turn
+`route_search` takes place NAMES (「Yoho Mall」, 「黃大仙祠」, 「打邊爐」) and must turn
 each into a coordinate before it can ask Google for a route
 (DEC-24: coordinates are Nora's working state and never appear in any schema).
 Open transit data (`nora.infra.transit.places`, DEC-41) covers bus STOPS; it
@@ -37,7 +37,7 @@ call for a few extra field-mask entries, and those are numbers, an enum and a
 boolean — closer to `listGroups` than to a web page, so they are NOT wrapped
 `untrusted="true"`. Deliberately NOT requested: `reviews`,
 which are STRANGER-WRITTEN free text and would have to be wrapped, and which
-belong to the later composite dining tool rather than to `route` — keeping them
+belong to the later composite dining tool rather than to `route_search` — keeping them
 out of the field mask keeps this both minimal and off the more expensive
 Atmosphere billing SKU.
 """

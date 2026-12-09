@@ -60,14 +60,14 @@ def _now_line(now: datetime | None) -> str:
     it does not need one, and a model that does not know the time also does
     not know that it doesn't. It is short and cannot fail.
 
-    `now` is injected rather than read from the clock here so a test can pin
+    `clock_read` is injected rather than read from the clock here so a test can pin
     it.
 
     It names the zone and the place the zone is named for, because «HKT» alone
     is an abbreviation she has to decode, and a picture that needs a place
     («Hong Kong» on a poster) needs something in her input to copy it from.
-    The wording is `nora.agent.clock.state_time`, the same formatter the `now`
-    tool answers with, so a mid-turn `now()` states exactly this line's facts.
+    The wording is `nora.agent.clock.state_time`, the same formatter the `clock_read`
+    tool answers with, so a mid-turn `clock_read()` states exactly this line's facts.
     """
     if now is None:
         now = local_now()
@@ -126,7 +126,7 @@ def _label(row: TranscriptRow, display_name: str) -> str:
 
     `person_name` FIRST (DEC-80): the identity-canonical name is what every other
     surface of the prompt calls this person (`tag_message from=`,
-    `group_members`, `lookup_person`), so preferring it makes the transcript
+    `member_list`, `member_search`), so preferring it makes the transcript
     join to them by literal match too. Falling back to the self-set Signal
     profile name keeps an unmapped account visible as SOMEBODY rather than
     collapsing it to "unknown"; the assembler leaves `person_name` None
@@ -202,7 +202,7 @@ def _transcript_block(
 ) -> ContextBlock:
     """The room, with a HANDLE on every line.
 
-    `#n` is what `send_reply(reply_to=n)` takes, and it is a per-render index
+    `#n` is what `reply_send(reply_to=n)` takes, and it is a per-render index
     rather than a row id or a timestamp for `note_handle`'s reason: «an id is
     not something a person says in a chat». Three properties follow from the
     index being ours and small:

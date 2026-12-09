@@ -303,7 +303,7 @@ class PresenceStore:
             return set()
         # A later forget still applies when the restored row predates registration.
         keys = sa.values(sa.column("place_id", sa.Text), sa.column("graph_id", sa.Text),
-                         name="unplaced_saved_places").data([
+                         name="unplaced_place_list").data([
             (place, aggregate_graph_id(PRESENCE_PLACES.name, (circle_id, place, unit), None))
             for place in places
         ]).c

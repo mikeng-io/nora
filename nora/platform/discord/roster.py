@@ -17,7 +17,7 @@ That over-reports for a restricted channel — the roster may name people who
 cannot actually see this room. For the disclosure invariant that is the SAFE
 direction and not merely an acceptable one: R-21/R-31 ask whether the room's
 people are a SUBSET of a Life360 circle, so a LARGER reported room can only
-ever make `where_is` refuse where it might otherwise have spoken. It can never
+ever make `location_read` refuse where it might otherwise have spoken. It can never
 cause a disclosure that a true channel roster would have blocked. The reverse
 error — under-reporting, then disclosing to somebody the roster forgot — is the
 one that would be unsafe, and this cannot make it.

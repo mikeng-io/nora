@@ -94,7 +94,7 @@ def match_tool_order(
     called: Iterable[str], spec: Mapping[str, Any],
 ) -> tuple[CheckResult, list[str]]:
     """Apply routing and order criteria to calls in execution start order."""
-    ran = [name for name in called if name != "load_tools"]
+    ran = [name for name in called if name != "tool_load"]
     before = spec.get("before", {})
     if not isinstance(before, Mapping) or not all(
         isinstance(v, (list, tuple)) for v in before.values()
@@ -136,7 +136,7 @@ def match_tool_args(
         return CheckResult(ERROR, "no tool inputs recorded")
     calls: dict[str, list[str]] = {}
     for name, text in inputs:
-        if name != "load_tools":
+        if name != "tool_load":
             calls.setdefault(str(name), []).append(str(text))
     for tool in {*include, *exclude, *dated, *last}:
         if tool in calls and not any(calls[tool]):

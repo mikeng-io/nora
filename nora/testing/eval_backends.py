@@ -1,11 +1,11 @@
 """Canned-data tool backends for the LIVE eval.
 
 The eval harness drives the REAL model through the real pipeline but, by default,
-wires NO tool backends — so `weather`, `web_search`, `place_info`, `route`,
-`transit` all answer `unavailable`. That is honest but it CONFOUNDS the routing
+wires NO tool backends — so `weather_read`, `web_search`, `place_read`, `route_search`,
+`transit_read` all answer `unavailable`. That is honest but it CONFOUNDS the routing
 gate: a tool that always fails drives fallback calls, so `[web_search →
-unavailable → place_info]` (she web-searched, it failed, she fell back) grades
-identically to `[place_info]` (she preferred the right tool). `NoSiblingLeakage`
+unavailable → place_read]` (she web-searched, it failed, she fell back) grades
+identically to `[place_read]` (she preferred the right tool). `NoSiblingLeakage`
 cannot tell a real leak from a fallback artifact.
 
 These deterministic canned providers return a fixed, well-formed `ok` result so
@@ -16,7 +16,7 @@ choice, not a fallback — so the confound is gone and `NoSiblingLeakage` /
 satisfy the same `nora.domain.ports` protocols the production adapters do; the
 eval reaches them through `nora.app.eval_support.build_eval_tool_registry`.
 
-Deliberately NOT faked here: the presence stack (`where_is`, `saved_places`),
+Deliberately NOT faked here: the presence stack (`location_read`, `place_list`),
 whose subset-gated roster/circle wiring is a separate, larger effort — those
 tools stay `unavailable` in the eval, so a journey that leaks into them keeps its
 leakage check advisory (its PATH check, "did she reach the right tool", is
@@ -40,9 +40,9 @@ from nora.domain.presence import PresenceFix, SavedPlace, WireState
 #: leakage/budget checks promoted to hard.
 BACKED_TOOLS = frozenset(
     {
-        "weather", "web_search", "web_fetch", "place_info", "route", "transit",
-        "where_is", "saved_places",
-        "parking_status", "find_parking",
+        "weather", "web_search", "web_fetch", "place_read", "route", "transit",
+        "location_read", "place_list",
+        "parking_read", "parking_search",
     }
 )
 
@@ -52,7 +52,7 @@ BACKED_TOOLS = frozenset(
 EVAL_CIRCLE_ID = "eval-circle"
 
 # A fixed 2026 timestamp (epoch ms) for the canned fix/place — a live run does not
-# need determinism, and a concrete value keeps `where_is`/`saved_places` answering
+# need determinism, and a concrete value keeps `location_read`/`place_list` answering
 # `ok` rather than degrading on a missing timestamp.
 _FIX_TS = 1_786_320_000_000
 
@@ -93,7 +93,7 @@ class CannedParkingProvider:
             "vacancy": 30,
             "lastupdate": "2026-08-31 11:35:34",
             # `opening_status`, NOT `status` — the real client never writes
-            # `status` because `parking_status` spreads this dict under its
+            # `status` because `parking_read` spreads this dict under its
             # own `{"status": "ok", **data}` and a provider `status` would
             # overwrite the contract's `ok` (nora/infra/parking/client.py).
             "opening_status": "OPEN",
@@ -108,7 +108,7 @@ class CannedParkingProvider:
 class CannedStreetParkingProvider:
     """`nora.domain.ports.StreetParkingProvider` — a fixed summary, always `ok`.
 
-    Completeness matters: a find_parking result that
+    Completeness matters: a parking_search result that
     omits the street row would look like "no streets", so return a real
     summary with names the model can repeat.
     """
@@ -184,19 +184,19 @@ class CannedSearchProvider:
 
 
 class CannedRouteSource:
-    """The `route`/`place_info`/`find_parking` collaborator (`RouteClient`
+    """The `route_search`/`place_read`/`parking_search` collaborator (`RouteClient`
     shape) — canned dicts, written COMPLETE (see `CannedSearchProvider`) so
     the model does not re-call looking for a missing field and blow
     `ConvergesInBudget`."""
 
     def __init__(self) -> None:
-        # The resolver seam `find_parking` uses to turn a named place into a
+        # The resolver seam `parking_search` uses to turn a named place into a
         # point (route_source._resolver.resolve).
         self._resolver = _CannedResolver()
 
-    async def place_info(self, name: str) -> dict[str, Any]:
-        # `status` is REQUIRED: the place_info tool does `_record(..., out["status"])`
-        # (a direct key access, tools.py) — omit it and place_info raises KeyError,
+    async def place_read(self, name: str) -> dict[str, Any]:
+        # `status` is REQUIRED: the place_read tool does `_record(..., out["status"])`
+        # (a direct key access, tools.py) — omit it and place_read raises KeyError,
         # errors silently, records nothing, and vanishes from the trajectory.
         return {
             "status": "ok",
@@ -209,7 +209,7 @@ class CannedRouteSource:
         self, *, lat: float, lng: float, radius_m: float | None = None,
     ) -> tuple[NearbyParking, ...]:
         # Complete, fixed list — the model accepts it and does not re-search
-        # (the self-terminating shape `find_parking` needs).
+        # (the self-terminating shape `parking_search` needs).
         return (
             NearbyParking("g1", "Langham Place Car Park",
                           "31 Ashcombe St, Mong Kok", lat, lng, 50),
@@ -226,7 +226,7 @@ class CannedRouteSource:
 
 class _CannedResolver:
     """A `PlaceResolver`-shaped seam — one fixed ok resolution so
-    `find_parking(place=...)` returns a point instead of `unavailable`."""
+    `parking_search(place=...)` returns a point instead of `unavailable`."""
 
     async def resolve(self, text: str):
         class _P:
@@ -241,7 +241,7 @@ class _CannedResolver:
 
 
 class CannedTransitSource:
-    """The `transit` collaborator (`TransitClient.arrivals` shape) — a canned ETA."""
+    """The `transit_read` collaborator (`TransitClient.arrivals` shape) — a canned ETA."""
 
     async def arrivals(self, route: str, near: str = "") -> dict[str, Any]:
         return {"status": "ok", "route": route, "arrivals": ["3 min", "12 min"]}
@@ -249,7 +249,7 @@ class CannedTransitSource:
 
 class CannedPresenceReader:
     """`nora.agent.whereis.PresenceReader` — a fixed live fix + a saved «work»
-    place, so `where_is` and `saved_places` answer `ok` in the eval instead of
+    place, so `location_read` and `place_list` answer `ok` in the eval instead of
     `unavailable`. The R-31 subset gate is still enforced by the real
     `resolvable_places`/`Whereis` code; `build_eval_tool_registry` sets up the
     matching `Circle` and the harness the matching room so the gate PERMITS. This

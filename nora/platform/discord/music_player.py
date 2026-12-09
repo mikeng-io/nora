@@ -572,7 +572,7 @@ class MusicPlayer:
         await self._voice.disconnect()
 
     async def top(self, position: int) -> QueuedTrack | None:
-        """`/music top` / the `top_music` agent tool: moves the `position`-th
+        """`/music top` / the `music_update` agent tool: moves the `position`-th
         queued track (1-based, matching `/music queue`'s own display) to the
         front so it plays next. `None` for an out-of-range `position`
         (including an empty queue) — never guesses which track was meant.

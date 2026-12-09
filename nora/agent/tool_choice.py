@@ -74,7 +74,7 @@ def force(model: Any, tool_name: str) -> bool:
     how you force a SPECIFIC tool rather than merely `required` (some tool). Set
     from `ReplyGuard._before_model` on the first call for a routed intent, and
     released with `require` on the next — a pin left in place would make her call
-    the same tool every pass and never `send_reply`. Same per-tag safety and same
+    the same tool every pass and never `reply_send`. Same per-tag safety and same
     READ-COPY-WRITE-WHOLE `params` handling as `relax`; never raises (failing to
     force just leaves `required`, which is the safe direction — she still speaks).
     """

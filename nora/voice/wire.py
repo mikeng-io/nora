@@ -255,7 +255,7 @@ def platforms(
                 "internal error: registry's 'discord' entry is not a DiscordAdapter "
                 "— music agent tools stay unavailable"
             )
-    # `DiscordVoicePresence` — `online_now`'s voice arm. Built whenever a Discord adapter
+    # `DiscordVoicePresence` — `activity_read`'s voice arm. Built whenever a Discord adapter
     # exists: it reads the live client's guild cache (`voice_states` is already in the
     # default intents), so unlike the Steam half there is no `[online]` gate and no key —…
     voice_presence: VoicePresenceSource | None = None
@@ -279,7 +279,7 @@ def platforms(
         else:
             log.error(
                 "internal error: registry's 'discord' entry is not a DiscordAdapter "
-                "— online_now's Discord arms stay unavailable"
+                "— activity_read's Discord arms stay unavailable"
             )
     return PlatformsWiring(
         discord_presence=discord_presence, music_bridge=music_bridge, voice_presence=voice_presence

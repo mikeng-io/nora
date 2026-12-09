@@ -24,6 +24,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from nora.agent.tag_trace_extract import extract_tag_trace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, ScriptedTurn
 
@@ -47,7 +48,7 @@ class _ReasoningCapturingRunner(FakeAgentRunner):
     `nora.agent.tag_trace_extract.extract_tag_trace` over it, rather than
     inventing a second, private notion of what a trace looks like.
 
-    Tool execution and guard dispatch (does `send_reply` actually run, does
+    Tool execution and guard dispatch (does `reply_send` actually run, does
     `ReplyGuard` see it) still go through the real `FakeAgentRunner.invoke`
     machinery via `super().invoke` — only the returned TRACE is replaced.
     """
@@ -63,7 +64,7 @@ class _ReasoningCapturingRunner(FakeAgentRunner):
                 # goes RED (the red-on-revert drill).
                 {"reasoningContent": {"reasoningText": {"text": REASONING_TEXT}}},
                 {"toolUse": {
-                    "toolUseId": "t1", "name": "send_reply",
+                    "toolUseId": "t1", "name": "reply_send",
                     "input": {"text": final_text or ""},
                 }},
             ]},
@@ -74,7 +75,7 @@ class _ReasoningCapturingRunner(FakeAgentRunner):
         trace = extract_tag_trace(
             agent, baseline=0, tag_id=ctx.tag_id,
             conversation_id=ctx.message.conversation_id, transcript=(),
-            outcome="send_reply", max_chars=10_000, metrics=Metrics(),
+            outcome=TOOL_DELIVERY_OUTCOME, max_chars=10_000, metrics=Metrics(),
         )
         return stop_reason, final_text, trace
 
@@ -90,7 +91,7 @@ async def test_reasoning_content_survives_into_a_retained_tag_trace():
     restore, confirm GREEN.
     """
     runner = _ReasoningCapturingRunner([
-        ScriptedTurn(tool_calls=[("send_reply", {"text": "今晚七點半得"})],
+        ScriptedTurn(tool_calls=[("reply_send", {"text": "今晚七點半得"})],
                      final_text="今晚七點半得"),
     ])
     pipeline, _metrics, _audit, background = _build_pipeline(runner=runner)
@@ -100,7 +101,7 @@ async def test_reasoning_content_survives_into_a_retained_tag_trace():
 
     got = pipeline._tag_trace_store.saved
     assert len(got) == 1
-    assert got[0].outcome == "send_reply"  # the outcome correction still ran
+    assert got[0].outcome == TOOL_DELIVERY_OUTCOME  # the outcome correction still ran
     assert any(
         "reasoningContent" in block
         for msg in got[0].messages
