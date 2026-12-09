@@ -82,7 +82,14 @@ The wake's orient links s1 to e1 and finds that k1 fulfils c1. The
 photo only adds support. Without presence, c3 would be abduced from p1 at
 medium confidence, and the trip would stay a plan.
 
-The index then holds x1, e1, c1, c2, c3, s1, k1 and p1 (by its bytes), never
+At 09:10 the social collector records Ana's story i1, tagged Lion Rock. That
+is another stimulus, so another wake runs. Its prefetch starts from Ana and
+reaches c1, s1, k1 and c3, because every earlier wake linked them to the same
+people and place. Its orient links i1 to e1 and revises c3 to cite i1 as well.
+The wakes never talk to each other: the graph is where their work meets, and
+"search before creating" keeps one Lion Rock and one hike.
+
+The index then holds x1, e1, c1, c2, c3, s1, k1, i1 and p1 (by its bytes), never
 m1–m4 or a raw location fix. Asked 「上個月行咗邊座山？」 ("which hill did we
 hike last month?"), a read seeds c3, c1 and e1 by text and vector, and p1 by
 vector, then walks one hop. It returns, derived first: c3 citing s1 and k1, c1,
