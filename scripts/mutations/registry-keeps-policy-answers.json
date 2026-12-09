@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a room admits only the people it lists",
+    "file": "nora/_file_access.py",
+    "old": "    return allowed() if verdict is Verdict.ALLOWED else check_denied()",
+    "new": "    return allowed()",
+    "target": "tests/unit/test_registry_keeps_policy_answers.py::test_registry_keeps_the_installed_policy_shape_answers"
+  }
+]

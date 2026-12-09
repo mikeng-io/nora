@@ -19,7 +19,8 @@ async def test_whatsapp_roster_decodes_the_bridge_response(aiohttp_server):
     answers = [FIXTURE["response"], {"available": True, "members": [["+85290000101", 7]]},
                {"available": False, "members": []}, "not json", ["a list"],
                {"available": True, "members": ["+85290000101"]},
-               {"available": True, "members": [["+85290000101", ""]]}]
+               {"available": True, "members": [["+85290000101", ""]]},
+               {"available": True, "members": {}}, {"available": True, "members": []}]
     seen = []
 
     async def reads(request):
@@ -36,6 +37,7 @@ async def test_whatsapp_roster_decodes_the_bridge_response(aiohttp_server):
                                                      "generated-token"))
     known = await roster.roster(conversation_id=FIXTURE["conversation_id"])
     assert known.available
+    assert all(isinstance(m, frozenset) for m in known.members)
     assert known.members == tuple(frozenset(m) for m in FIXTURE["response"]["members"])
     assert seen[0] == ("Bearer generated-token", {
         "op": "roster", "params": {"conversation_id": FIXTURE["conversation_id"]}})
@@ -43,3 +45,6 @@ async def test_whatsapp_roster_decodes_the_bridge_response(aiohttp_server):
     assert not (await roster.roster(conversation_id="x")).available
     for _ in range(4):
         assert not (await roster.roster(conversation_id="x")).available
+    assert not (await roster.roster(conversation_id="x")).available
+    empty = await roster.roster(conversation_id="x")
+    assert empty.available and empty.members == ()

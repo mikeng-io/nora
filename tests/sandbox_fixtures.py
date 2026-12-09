@@ -40,7 +40,7 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 from nora.subject.obtain import _DEFAULT_IDENTITY, default_policy
 from nora.subject.sandbox import eval_host_lock
-from nora.testing.signal_daemon import FakeSignalDaemon
+from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
 
 #: One room, the shape `SubjectSpec`'s defaults give a test.
 ROOM = ("signal", "g1")
@@ -85,13 +85,7 @@ class OfflineSubjectServices:
 
         model.router.add_post("/v1/chat/completions", unavailable)
         daemon = FakeSignalDaemon()
-        bridge = web.Application()
-
-        async def identity(_request: web.Request) -> web.Response:
-            return web.json_response({"primary": "generated-self", "aliases": []})
-
-        async def health(_request: web.Request) -> web.Response:
-            return web.json_response({"ok": True})
+        bridge = signal_bridge_reads(lambda: daemon.groups)
 
         async def action(request: web.Request) -> web.Response:
             body = await request.json()
@@ -118,9 +112,6 @@ class OfflineSubjectServices:
             ])
 
         bridge.router.add_post("/api/v1/rpc", signal_rpc)
-        bridge.router.add_get("/v1/self", identity)
-        bridge.router.add_post("/v1/reads", daemon.bridge_read)
-        bridge.router.add_get("/v1/health", health)
         bridge.router.add_post("/v1/actions", action)
         async with IsolatedServices(database_url=database_url, redis=redis, applications={
             "llm.base_url": model,

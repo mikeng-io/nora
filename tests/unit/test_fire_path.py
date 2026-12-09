@@ -1401,7 +1401,7 @@ async def test_a_missing_shadow_adapter_fails_soft_and_is_counted(
 
 
 @pytest.fixture
-def fire_spans():
+def fire_spans(monkeypatch, request):
     """Captured spans from the REAL fire path.
 
     Deliberately not the pattern in `tests/test_span_skeleton.py`, whose own
@@ -1418,17 +1418,14 @@ def fire_spans():
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     # The RAW slot, not `get_tracer_provider()`: with no provider set that
     # returns the global PROXY, and restoring the proxy into the slot makes it
     # resolve to itself, so every later `get_tracer` in the same worker
     # recurses.
-    previous = trace._TRACER_PROVIDER
-    trace._TRACER_PROVIDER = provider
-    try:
-        yield exporter
-    finally:
-        trace._TRACER_PROVIDER = previous
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    return exporter
 
 
 async def test_a_fire_turn_produces_one_named_root_span(

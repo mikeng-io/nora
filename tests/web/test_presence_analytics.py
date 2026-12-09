@@ -7,7 +7,7 @@ from nora.domain.models import PersonRef
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
 from nora.web.api import register_web_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 
 MILES = PersonRef(person_id="miles", name="Miles")
 DAISY = PersonRef(person_id="daisy", name="Daisy")

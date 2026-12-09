@@ -1,66 +1,203 @@
-"""Bounded automatic CI baseline; complete backend acceptance is manual."""
+"""Run the recorded fast class and plumbing guards for automatic CI."""
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+from collections.abc import Iterator
+from datetime import date, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
+import pytest
+
+from scripts import ci_ledger, testmon_record
 from tests.architecture.test_ci_runs_the_plumbing_guards import PLUMBING_GUARDS
 
-# Measured slow modules in hosted runs 43459625923 and 43471519120.
-# They remain in `pytest_gate`'s complete suite, run through workflow_dispatch.
-ON_DEMAND = (
-    "test_adoption.py",
-    "test_bridge_capture_review.py",
-    "test_cognition_failure_backoff.py",
-    "test_cognition_loop_eval.py",
-    "test_computerd_instance.py",
-    "test_dreamer_runtime.py",
-    "test_engagement_pipeline.py",
-    "test_eval_main_budget.py",
-    "test_eval_main_shared_db_guard.py",
-    "test_fire_path.py",
-    "test_generate_image_description.py",
-    "test_memory_search_tool.py",
-    "test_nora_computer_backup.py",
-    "test_nora_computer_lifecycle.py",
-    "test_nora_computer_script.py",
-    "test_pii_scan.py",
-    "test_pr584_astra_readiness.py",
-    "test_release_deployment.py",
-    "test_rollup_determinism.py",
-    "test_room_list_and_read.py",
-    "test_runtime.py",
-    "test_scoped_computer.py",
-    "test_summons_occasion.py",
-    "test_testmon_selection.py",
-)
+_TEST_LEVELS = ("tests/unit", "tests/domain")
+_RECORD = "fast-class.json"
+_REPORT = "fast-class-report.json"
 
 
-def main() -> int:
-    # Explicit files keep excluded timing modules out of the runner's serial
-    # phase as well as ordinary collection. Directory targets re-add that phase.
-    unit = Path("tests/unit")
-    targets = sorted({
-        str(path) for pattern in ("test_*.py", "*_test.py") for path in unit.rglob(pattern)
-        if path.relative_to(unit).as_posix() not in ON_DEMAND
-    })
-    if not targets:
-        raise RuntimeError("unit test tree unavailable")
-    command = [
-        sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", "backend-results",
-        *targets, "tests/domain",
-        *PLUMBING_GUARDS,
-        "tests/architecture/test_ci_plan.py",
-        "tests/architecture/test_ci_backend_acceptance.py",
-        "tests/architecture/test_ci_runs_the_plumbing_guards.py",
-        "tests/architecture/test_portal_browser_ci.py",
+def _service_free(node: str) -> bool:
+    return node.startswith(tuple(f"{level}/" for level in _TEST_LEVELS))
+
+
+class FastClass(NamedTuple):
+    fast: set[str]
+    recorded: set[str]
+
+    @classmethod
+    def read(cls, data: bytes) -> FastClass:
+        def nodes(value: object) -> set[str]:
+            if not isinstance(value, list) or any(
+                not isinstance(node, str) or not node.partition("::")[2]
+                for node in value
+            ):
+                raise ValueError("expected a list of exact pytest node IDs")
+            return set(value)
+
+        record = json.loads(data)
+        fast, recorded = nodes(record["fast"]), nodes(record["recorded"])
+        if not fast <= recorded:
+            raise ValueError("fast IDs are missing from the recorded inventory")
+        if not any(map(_service_free, fast)):
+            raise ValueError("record has no fast unit or domain test IDs")
+        return cls(fast, recorded)
+
+
+def _fetch_record(reports: ci_ledger.GitHubReports) -> tuple[int, FastClass]:
+    since = date.today() - timedelta(days=31)
+    pages = reports._api(
+        "actions/workflows/complete.yml/runs?branch=master&status=completed"
+        f"&created=%3E%3D{since}&per_page=100",
+        paginate=True,
+    )
+    runs = (
+        run for page in pages for run in page["workflow_runs"]
+        if run.get("path") == ci_ledger.COMPLETE_WORKFLOW
+        and testmon_record._provenance_ok(run, reports.name)
+    )
+    for run in sorted(runs, key=ci_ledger._run_order, reverse=True):
+        run_id = run["id"]
+        artifact = reports.artifacts(run_id).get("complete-durations")
+        if artifact is None:
+            continue
+        if type(artifact["id"]) is not int or artifact["id"] < 1:
+            raise ValueError("invalid complete-durations artifact ID")
+        producer = artifact.get("workflow_run")
+        if producer is not None and (
+            producer.get("id") != run_id or producer.get("head_sha") != run["head_sha"]
+        ):
+            continue
+        if not reports.complete_level(run):
+            continue
+        try:
+            data = testmon_record.artifact_file(reports.repo, reports.name, artifact, _RECORD)
+        except KeyError as exc:
+            if _RECORD not in str(exc):
+                raise
+            continue
+        return run_id, FastClass.read(data)
+    raise ValueError(f"no qualifying master complete run published {_RECORD}")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption("--fast-class-record", type=Path)
+
+
+@pytest.hookimpl(tryfirst=True, wrapper=True)
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item],
+) -> Iterator[None]:
+    yield
+    record = FastClass.read(config.option.fast_class_record.read_bytes())
+    slow = record.recorded - record.fast
+    deselected = [
+        item for item in items if item.nodeid in slow
+        and _service_free(item.nodeid) and item.nodeid.partition("::")[0] not in PLUMBING_GUARDS
     ]
-    print("Fast baseline only; full backend acceptance: dispatch CI manually.", flush=True)
-    # The job's timeout-minutes is the bound; an inner wall-clock fired during
-    # healthy teardown (xdist worker shutdown, receipt write) and reported 137.
-    return subprocess.run(command).returncode  # noqa: S603
+    worker = getattr(config, "workerinput", {}).get("workerid")
+    if worker in (None, "gw0"):
+        # xdist requires every worker to collect the same selected IDs.
+        Path(config.option.xmlpath).with_suffix(".collection.json").write_text(json.dumps({
+            "collected": [item.nodeid for item in items],
+            "slow": [item.nodeid for item in deselected],
+        }))
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        removed = set(deselected)
+        items[:] = [item for item in items if item not in removed]
+
+
+def _report(
+    directory: Path, run_id: int, record: FastClass, rc: int,
+) -> int:
+    collected: set[str] = set()
+    slow: set[str] = set()
+    ran: set[str] = set()
+    last_phase_emptied = False
+    for inventory in sorted(directory.glob("phase-*.collection.json")):
+        phase = json.loads(inventory.read_bytes())
+        collected.update(phase["collected"])
+        slow.update(phase["slow"])
+        xml = inventory.with_suffix("").with_suffix(".xml")
+        if xml.is_file():
+            ran.update(
+                prop.attrib["value"] for prop in ET.parse(xml).iter("property")  # noqa: S314
+                if prop.get("name") == "nora_node"
+            )
+        last_phase_emptied = (
+            xml.is_file() and bool(phase["slow"]) and phase["collected"] == phase["slow"]
+        )
+
+    missing = record.fast - collected
+    report = {
+        "source_run_id": run_id,
+        "recorded_fast_ids": len(record.fast),
+        "collected": len(collected),
+        "unrecorded_run": sum(_service_free(node) for node in ran - record.recorded),
+        "slow_deselected": len(slow),
+        "recorded_fast_ids_not_collected": sorted(missing),
+    }
+    (directory / _REPORT).write_text(json.dumps(report, indent=2) + "\n")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    counts = {**report, "recorded_fast_ids_not_collected": len(missing)}
+    print(f"Fast-class selection: {json.dumps(counts)}", flush=True)
+    if summary:
+        with Path(summary).open("a") as stream:
+            stream.write("### Fast-class selection\n\n")
+            for label, value in counts.items():
+                stream.write(f"- {label.replace('_', ' ')}: {value}\n")
+            if missing:
+                stream.write(f"\nMissing recorded fast IDs: {json.dumps(sorted(missing))}\n")
+    if rc == pytest.ExitCode.NO_TESTS_COLLECTED and last_phase_emptied and ran:
+        rc = 0
+    if rc:
+        return rc
+    if not ran:
+        print("Fast-class selection ran no tests", file=sys.stderr)
+        return int(pytest.ExitCode.NO_TESTS_COLLECTED)
+    if (len(record.fast) - len(missing)) * 10 < len(record.fast) * 9:
+        print("Fast-class selection collected fewer than 90% of the recorded fast IDs",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+def main(reports: ci_ledger.GitHubReports | None = None) -> int:
+    repo = Path.cwd()
+    try:
+        reports = reports or ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
+        run_id, record = _fetch_record(reports)
+    except (AttributeError, OSError, RuntimeError, KeyError, TypeError, ValueError,
+            zipfile.BadZipFile, subprocess.SubprocessError) as exc:
+        print(f"Fast-class record unavailable: {exc}", file=sys.stderr)
+        return 1
+
+    results = repo / "backend-results"
+    results.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=results) as temporary:
+        directory = Path(temporary)
+        source = directory / _RECORD
+        source.write_text(json.dumps({
+            "recorded": sorted(record.recorded), "fast": sorted(record.fast),
+        }))
+        rc = subprocess.run(  # noqa: S603 — fixed interpreter and local arguments
+            [sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", str(directory),
+             "--fast-class", str(source), *_TEST_LEVELS, *PLUMBING_GUARDS],
+            env={name: value for name, value in os.environ.items() if name != "GH_TOKEN"},
+            check=False,
+        ).returncode
+        verdict = _report(directory, run_id, record, rc)
+        for path in (*directory.glob("phase-*.xml"), directory / _REPORT):
+            path.replace(results / path.name)
+        return verdict
 
 
 if __name__ == "__main__":

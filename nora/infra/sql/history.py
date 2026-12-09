@@ -67,6 +67,7 @@ CAPTURE_SETTING = "nora.row_history"
 HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "debrief_obligation": ("unit", "pass_id"),
     "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
+    "resource_channel_observation": ("guild_id", "channel_id"),
     "managed_person": ("person_id",),
     "managed_account": ("account_id",),
     "managed_identifier": ("platform", "kind", "value"),

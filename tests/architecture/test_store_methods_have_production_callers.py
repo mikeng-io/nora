@@ -446,9 +446,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlRecordStore.since` shares the name with `RunEvidence.since`
         # (nora/subject/eval_evidence.py).
         "since",
-        # `SqlObservationStore.heads` shares the name with `StoredAggregateInputs.heads`
-        # (nora/memory/adapters/stored_aggregate_inputs.py).
-        "heads",
+        # Runtime wiring calls the registry store. The graph adapters and
+        # compute poller call their methods through ports.
+        "heads", "flush", "hydrate", "pending",
     }
 )
 
@@ -480,7 +480,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "otp.py",
         "profile.py", "presence.py",
         "reasoning_strip.py", "record_query.py",
-        "reminders.py", "revisions.py", "rollup_read.py", "rollups.py",
+        "reminders.py", "resource_registry.py", "revisions.py", "rollup_read.py", "rollups.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "source_health.py", "tag_debounce.py",

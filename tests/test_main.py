@@ -614,9 +614,18 @@ async def test_app_run_starts_a_listener_for_every_adapter_not_just_signal(env, 
             self.listened = True
             await asyncio.sleep(3600)
 
+        def promote(self) -> None:
+            pass
+
+    from nora.domain.ports import PlatformIdentity
+
     app = await build_app(env)
     second = _SecondAdapter()
     app.deps.registry.adapters["discord"] = second
+    app.deps.registry.promote(
+        "discord",
+        PlatformIdentity(platform="discord", primary="generated-bot", aliases=frozenset()),
+    )
 
     started: list[str] = []
     real_start = runtime_module.start_adapters

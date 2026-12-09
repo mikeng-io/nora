@@ -75,13 +75,22 @@ least that answers them.
 
 | Change | Usual review |
 |---|---|
-| Docs, agent-skill wording, comments, images; one- or two-line fixes whose effect is obvious; small off-by-default additions | none: the orchestrator reads the diff and checks the changed property |
-| Tests, CI, hooks, test selection; larger additive work; a fix in shared code | light, when the orchestrator cannot settle it alone with confidence |
-| Live behaviour on merge: defaults, prompts, doctrine, tool text, routing, model settings | full |
-| Disclosure, security, locks/concurrency, hot-table migrations, new model spending | full, with critical execution capability |
+| Not app code: docs, agent skills, tests, evals, CI, hooks, scripts, the site, images | none: the orchestrator reads the diff and checks the changed property and its conformance (the code standards' rows it reaches: tests, comments, documents) |
+| App code: what ships in a release image or runs on the host (`nora/`, `app/`, `deploy/`, Dockerfiles, compose, migrations) | code review, light |
+| App code that changes live behaviour on merge: defaults, prompts, doctrine, tool text, routing, model settings | code review, full |
+| Disclosure, security, locks/concurrency, hot-table migrations, new model spending | code review, full, with critical execution capability |
 
-The last row is the only fixed minimum; elsewhere move a step on judgement and
-say why in the PR's Gate section. A missed first fix, a scope surprise or an
+Two review types run on a change. A **code review** is required for every
+app-code change and for nothing else. A **security review**
+(`nora-review/references/security.md`) is a separate member, added whenever
+triage records a security trigger (`nora-work`), on app code or not; on a
+change with no code review it runs alone. The devil's advocate is a product
+and architecture role for briefs and designs, never a code-review member
+(`nora-review/references/council.md`).
+
+The last row and the security review are the fixed minimums; elsewhere move a
+step on judgement, including a review the orchestrator wants outside app code,
+and say why in the PR's Gate section. A missed first fix, a scope surprise or an
 unplanned gate repair raises review a step. The operator can require any check.
 
 Review tiers set inspection depth on the same agreed slice, never severity or
@@ -91,15 +100,12 @@ Validation follows the same judgement: run the focused checks that prove what
 changed. Required hosted checks always apply, and an old exact-tree receipt is
 never relabelled as a run on a new tree.
 
-A hosted comparison runs by test ID over both phases against a run at the exact
-base; a missing or aborted phase makes it unavailable. A failure only at the
-head blocks when the diff causes it, or when it repeats: in a second run at the
-same head or a rerun of the failed job. A one-off that passes on rerun is
-noise and goes to the flake ledger, never a waiver. The orchestrator owns the
-comparison; a builder dispatches the run and hands back.
+The orchestrator reads hosted results from `scripts.ci_plan verify`, which
+checks them against `tests/known_red.toml`.
+
 A change that touches only eval case data (the corpora under `evals/corpora/`,
-and the eval rubric and suite registries) or documentation needs no hosted
-comparison: its required PR checks, its own gates and its review decide.
+and the eval rubric and suite registries) or documentation needs no
+hosted complete run: its required PR checks, its own gates and its review decide.
 
 ## Intent, evidence and completion
 

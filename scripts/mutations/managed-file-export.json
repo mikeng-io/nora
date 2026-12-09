@@ -51,7 +51,7 @@
   {
     "name": "export verifies the correlated identity answers for this person",
     "file": "nora/people/app/managed_export_prepare.py",
-    "old": "        if snapshot.identity_id != kid or snapshot.external_id != pid:",
+    "old": "        if snapshot.kratos_identity_id != kid or snapshot.external_id != pid:",
     "new": "        if False:",
     "target": "tests/unit/test_managed_export.py::test_export_refuses_when_the_kratos_id_correlates_elsewhere"
   },

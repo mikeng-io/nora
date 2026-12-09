@@ -124,13 +124,13 @@ async def _enrolled(
                                frozenset({account}), AccountState.BOUND),
         membership=ManagedMembership(person_id, ROOM, MembershipState.MEMBER,
                                      "registration"))
-    outcome, identity_id = await registry.ensure_identity(
+    outcome, kratos_identity_id = await registry.ensure_identity(
         external_id=person_id,
         traits={"display_name": display_name, "social": False,
                 "labels": {"generated": "label"}})
     assert outcome.status is OutcomeStatus.COMPLETE
     await store.correlate_kratos(person_id=person_id,
-                               kratos_identity_id=identity_id)
+                               kratos_identity_id=kratos_identity_id)
 
 
 async def _authentication(
