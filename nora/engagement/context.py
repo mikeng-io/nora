@@ -1,17 +1,4 @@
-"""`TranscriptInjection` — assembles the `TagContext` a tag reply needs.
-Replaces `Handler._collect_context`; this module preserves its two
-failure-shaped behaviours:
-
-- A transcript read failure logs, counts `nora_errors_total{stage="context"}`,
-  and continues with an EMPTY transcript rather than raising — a thinner
-  reply beats no reply (R-5-adjacent).
-- An unmapped sender (`Persons.resolve` returns `None`) yields `tagger=None`.
-
-Takes an `EngagementRequest`, not a bare message, because `decision` is the
-only route by which a classifier's `rationale` can reach the prefill; `assemble`
-accepts it even though nothing reads it yet, so that seam needs no signature
-change later.
-"""
+"""`TranscriptInjection` — assembles the `TagContext` a tag reply needs."""
 
 from __future__ import annotations
 
@@ -246,11 +233,9 @@ class TranscriptInjection:
     def _shown(
         self, read: Sequence[TranscriptRow], msg: NormalizedMessage,
     ) -> tuple[TranscriptRow, ...]:
-        """The rows the prompt renders: the newest `prompt_window` of `read`,
-        reaching further back only to include the quoted parent (R-20, DEC-195)
-        so a reply never loses the message it answers. Deterministic in
-        (`read`, `msg.quote`), so it can be applied again after the rows are
-        named and enriched and land on the same rows."""
+        """The rows the prompt renders: the newest `prompt_window` of `read`, reaching
+        further back only to include the quoted parent (R-20, DEC-195) so a reply never
+        loses the message it answers."""
         rows = tuple(read)
         if self._prompt_window is None or len(rows) <= self._prompt_window:
             return rows
@@ -301,12 +286,7 @@ class TranscriptInjection:
         ))
 
     async def _presence(self, msg: NormalizedMessage) -> Presence | None:
-        """Where she is, read at turn start, or `None` with no reader wired.
-
-        `PresenceReader.read` is written never to raise; guarded anyway for
-        the reason every read in the `gather` is — an unreachable exception
-        is not a thinner prompt but six cancelled reads and a dead turn.
-        """
+        """Where she is, read at turn start, or `None` with no reader wired."""
         if self._presence_reader is None:
             return None
         try:
@@ -322,17 +302,7 @@ class TranscriptInjection:
             return None
 
     async def _recent(self, msg: NormalizedMessage) -> tuple[TranscriptRow, ...]:
-        """The transcript, or an empty one — a thinner reply beats no reply.
-
-        Delegates to `QuoteWindow.recent_for_quote` (DEC-195) when one was wired
-        in, which is the tag path's own shape — `msg.quote` is the ONE quote to
-        check, known before any fetch. With `quote_window is None` it falls back
-        to the plain `context_window` fetch. Either way a read failure yields an
-        empty transcript: a thinner reply beats no reply (R-5-adjacent).
-
-        Both branches go through `traced_read` (`nora.obs.tracing`) as
-        `store.record.recent` — the one wrapper this class's reads share.
-        """
+        """The transcript, or an empty one — a thinner reply beats no reply."""
         if self._quote_window is not None:
             return await traced_read(
                 "record", "recent", self._quote_window.recent_for_quote(
@@ -443,16 +413,7 @@ class TranscriptInjection:
         self, msg: NormalizedMessage, scope: SourceScope,
         rows: Sequence[Any], head_ids: Sequence[int],
     ) -> dict[int, TargetContext]:
-        """The shown events' and heads' affected messages, keyed by message ID.
-
-        TWO bounded reads, both inside the room's own boundary:
-        `observations.by_ids` maps each shown head's newest applied row to
-        its `target_message_id`, then `RecordStore.by_ids` resolves those
-        ids — same-room only, hidden rows absent, recorded deletes named.
-        A failed read resolves NOTHING (fail-soft and counted, like the
-        observation reads themselves): `target` stays absent rather than
-        guessed, and `target_unresolved` on the render says why.
-        """
+        """The shown events' and heads' affected messages, keyed by message ID."""
         try:
             head_rows = (
                 await traced_read(

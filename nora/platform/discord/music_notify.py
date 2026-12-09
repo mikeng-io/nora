@@ -1,39 +1,4 @@
-"""The ONE place a music announcement's destination is decided.
-
-Three surfaces announce music: `/music play`
-(`music_commands._notify_factory`, off `interaction.channel`), the agent tool
-bridge (`DiscordMusicToolBridge._notify`, off the `conversation_id`'s channel
-half) and boot resume (`music_commands.resume_persisted_sessions`, off the
-persisted row). Left to themselves they would each answer "which channel" a
-different way and agree only by accident. `music_messages.py` does this for
-the WORDING of a music message; this module does it for the DESTINATION, and
-for the same reason: a surface can only change where an announcement lands
-by changing THIS file.
-
-**Resolved at send time, not at capture time.** A closure that captured a
-channel when the session started would be stuck with it for the session's
-whole life. Resolving per-post means a boot resume honours a `music_channel`
-set while Nora was down (fresh policy, old session), and there is one code
-path for all three surfaces. The resolver reads the live policy holder, so a
-valid `music_channel` edit
-also lands mid-session after the next validated reload, within three seconds.
-
-**Announcements only** (`MusicPlayerManager._notify_now_playing` and
-`_announce_teardown`). A slash command still replies where it was invoked —
-the person who typed it is looking there — and Nora's conversational reply on
-the tag path still lands in the room she was tagged in.
-
-**Nothing here may raise.** `Notify` is awaited inside
-`MusicPlayerManager`'s transitions — `_notify_now_playing` at the end of
-`skip()` and `on_track_finished()` — and neither guards it. An escape would
-propagate all the way out: a `Forbidden` from `send` would leave
-`/music skip`'s deferred interaction unresolved ("The application did not
-respond") while the skip had actually happened, and turn every natural
-track-end into an HTTP 500 back to the audio-controller with the event
-unconsumed, freezing the `last_event_seq` baseline. The manager already
-treats a `Notify` as non-raising in `_announce_teardown` (which wraps it);
-this module is where that becomes true rather than assumed.
-"""
+"""The ONE place a music announcement's destination is decided."""
 
 from __future__ import annotations
 
@@ -78,26 +43,13 @@ ClientGetter = Callable[[], "discord.Client | None"]
 
 
 def no_music_channel(_guild_id: str) -> None:
-    """The unwired default: no guild names a channel, so every announcement
-    falls back to where its session started — the behaviour without a
-    `music_channel`. Named rather than inlined as `lambda _: None` so a
-    caller that has no policy to thread says so."""
+    """The unwired default: no guild names a channel, so every announcement falls back to
+    where its session started — the behaviour without a `music_channel`."""
     return None
 
 
 def is_snowflake(value: str) -> bool:
-    """Whether `value` is usable as a Discord channel id.
-
-    ASCII decimal digits with a plausible snowflake length — NOT
-    `str.isdigit()`, which is fail-open in both directions: it accepts
-    superscripts (`"²"`) and other non-decimal digit characters that `int()`
-    then refuses, so a line that can NEVER route would pass startup and fail at
-    send time indistinguishably from a deleted channel — PASS standing in for
-    ERROR. It also accepts Arabic-Indic digits, which `int()` DOES parse, so
-    such an id would silently route while reading as something else entirely.
-
-    The length bound additionally rejects `"0"` and a 30-digit number, both
-    of which parse and neither of which can name a channel."""
+    """Whether `value` is usable as a Discord channel id."""
     return (
         value.isascii()
         and value.isdecimal()
@@ -113,24 +65,7 @@ def make_notify(
     resolve_music_channel: ResolveMusicChannel = no_music_channel,
     command_acts: DiscordCommandActs | None = None,
 ):
-    """The `MusicPlayerManager.Notify` closure for one guild's session.
-
-    `client` is a getter, not a client, and callers must pass a REAL one
-    (`DiscordAdapter.current_client`) rather than a lambda over a captured
-    one. `DiscordAdapter.listen` builds a fresh `discord.Client` per
-    connection attempt and closes the old one, while this closure lives in
-    `MusicPlayerManager._notify` and outlives the attempt — and a closed
-    client is not `None`: discord.py deliberately does not clear its cache on
-    close ("users rely on cache being available post-close"), so
-    `get_channel` still answers with a real channel object whose `send` then
-    fails. That is why `_live_client` below tests `is_closed()` too.
-
-    `fallback_channel_id` is "the channel where it started" — the persisted
-    `MusicSession.notify_channel_id`. It stays the fallback rather than
-    becoming dead weight: a guild naming no `music_channel` announces there,
-    and a guild WITH one still needs somewhere to go if that
-    channel stops resolving.
-    """
+    """The `MusicPlayerManager.Notify` closure for one guild's session."""
 
     async def notify(text: str) -> None:
         try:
@@ -240,11 +175,7 @@ async def _send(channel: discord.abc.Messageable, text: str, guild_id: str) -> s
 
 
 def _live_client(get: Callable[[], discord.Client | None]) -> discord.Client | None:
-    """`None` for absent OR closed. A closed client is the dangerous one: it
-    keeps its channel cache by design, so without this check it passes the
-    `is None` guard, resolves a channel, and fails at `send` — on every
-    announcement for the rest of the session, since `MusicPlayerManager`
-    re-registers a notify closure only when a session is CREATED."""
+    """`None` for absent OR closed."""
     live = get()
     if live is None or live.is_closed():
         return None
@@ -254,22 +185,8 @@ def _live_client(get: Callable[[], discord.Client | None]) -> discord.Client | N
 def _messageable(
     client: discord.Client, channel_id: str | None, guild_id: str,
 ) -> discord.abc.Messageable | None:
-    """`None` for every reason a channel id cannot carry this guild's
-    announcements — unset, not a snowflake, not in the cache, not messageable,
-    or **not in `guild_id`**. The caller treats all of them the same way, so
-    they answer the same thing (`_member_voice_channel`'s discipline in
-    `music_tool_bridge.py`).
-
-    The guild check is the one that has to be here rather than in
-    `load_policy`: a channel's guild is not knowable before a Discord client
-    exists. `policy.toml` refuses a `<guild>/<channel>` pair, but a BARE
-    snowflake from another guild has the identical shape — and
-    `ConnectionState.get_channel` searches private channels first and then
-    every guild the bot is in, so without this it resolves happily. A DM
-    channel is `Messageable` too, so one guild's `Now playing:` lines could
-    have been posted into another guild, or as a DM.
-    Digits-only blocked the SYNTAX that expresses cross-guild routing, never
-    the capability."""
+    """`None` for every reason a channel id cannot carry this guild's announcements — unset,
+    not a snowflake, not in the cache, not messageable, or **not in `guild_id`**."""
     if channel_id is None or not is_snowflake(channel_id):
         return None
     channel = client.get_channel(int(channel_id))

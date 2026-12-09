@@ -1,37 +1,4 @@
-"""Programmatic Alembic. Runtime never reads `alembic.ini`.
-
-`alembic.ini` exists at the repo root for CLI use (`uv run alembic check`,
-`uv run alembic revision --autogenerate`). The application builds its Config
-here instead, so a missing or unmounted ini can never stop Nora from starting.
-
-Migrations run SYNCHRONOUSLY (Alembic is a sync tool), against a
-`postgresql+psycopg://` URL, while the application itself talks to the same
-database over `postgresql+asyncpg://`. `sync_url_for` derives the sync URL from
-whatever URL it is handed, swapping the async driver for psycopg so a single
-`DATABASE_URL` (asyncpg-shaped, what the app uses) is the one source of truth.
-
-**Concurrency guard.** Several containers built from the same image (nora,
-presence, analytics) each run `run_migrations` at their own startup (see each
-composition root), so two can race the same DDL on the shared database and one
-would fail. `run_migrations` and `stamp_head` therefore wrap their Alembic call
-in a Postgres SESSION-level advisory lock (`MIGRATION_LOCK_KEY`, a fixed 64-bit key both hold),
-taken on a DEDICATED
-connection so a caller that already holds a connection or is inside its own
-transaction is never touched. A losing process POLLS for the lock (see
-`MIGRATION_LOCK_POLL_INTERVAL_S` — a plain blocking wait deadlocks against this
-repo's three `CREATE INDEX CONCURRENTLY` migrations, 0013/0014/0019), logging
-once it starts waiting and again every ~30s, and raising after
-`MIGRATION_LOCK_DEADLINE_S` rather than waiting forever — a composition root
-then surfaces that as an ordinary startup failure instead of an unexplained
-hang. A losing process that DOES acquire the lock finds the database already
-at head and does nothing — `command.upgrade`/`command.stamp` are idempotent,
-so this is a no-op, not a retry. The lock is released in `finally`, including
-on an Alembic failure, so one caller's error never wedges the database for the
-next; closing the dedicated connection right after (`engine.dispose()`) would
-eventually release it too (Postgres drops session-level advisory locks when
-the session ends), but the explicit unlock is what makes release immediate and
-deterministic rather than incidental to connection teardown.
-"""
+"""Programmatic Alembic."""
 
 from __future__ import annotations
 
@@ -110,12 +77,8 @@ MIGRATION_LOCK_LOG_INTERVAL_S = 30.0
 
 
 def sync_url_for(url: str, *, session_settings: Mapping[str, str] | None = None) -> str:
-    """The synchronous (psycopg) URL Alembic uses, derived from the application
-    URL (which is asyncpg — see `nora.infra.sql.engine.create_sql_engine`).
-
-    An asyncpg driver is swapped for psycopg; a URL that already names a sync
-    driver, or a bare `postgresql://`, is normalised to `postgresql+psycopg`.
-    """
+    """The synchronous (psycopg) URL Alembic uses, derived from the application URL (which is
+    asyncpg — see `nora.infra.sql.engine.create_sql_engine`)."""
     parsed = make_url(url)
     if session_settings:
         options = " ".join(f"-c {key}={value}" for key, value in session_settings.items())
@@ -148,24 +111,8 @@ def current_revision(url: str) -> str | None:
 
 
 def revision_is_known(revision: str) -> bool:
-    """Whether `revision` is one THIS CHECKOUT'S OWN migration chain
-    defines — a file under `nora/infra/sql/migrations/versions/` names it
-    as its `revision =`.
-
-    Answers "behind head" vs. "ahead of head" with NO database connection,
-    using only the local script directory: this repo keeps ONE linear
-    alembic chain (`uv run alembic heads` must print exactly one line), so a
-    revision this checkout recognizes at all is, by construction, an ANCESTOR of (or equal to)
-    `head_revision()` — never a
-    sibling branch. A revision this checkout has never heard of is
-    therefore either ahead of head (introduced by a branch not yet merged)
-    or simply invalid; either way, "known" is what tells the two apart from
-    "not known", and `SourceRevisionMismatchError`'s callers use exactly
-    that.
-
-    `ScriptDirectory.get_revision` raises `CommandError` for an unknown id
-    and returns the `Script` (never `None`) for a known one.
-    """
+    """Whether `revision` is one THIS CHECKOUT'S OWN migration chain defines — a file under
+    `nora/infra/sql/migrations/versions/` names it as its `revision =`."""
     script = ScriptDirectory(str(_MIGRATIONS))
     try:
         return script.get_revision(revision) is not None
@@ -174,45 +121,14 @@ def revision_is_known(revision: str) -> bool:
 
 
 class SourceRevisionMismatchError(RuntimeError):
-    """An eval source's alembic revision cannot be trusted for this
-    checkout's reads.
-
-    Raised in two places, deliberately the SAME type so a caller handles
-    one case rather than two:
-
-    - `nora.subject.sandbox.refuse_if_source_diverges_from_head` — the
-      upfront, no-query refusal, when the source is AHEAD of this
-      checkout's head (a revision `revision_is_known` does not recognize).
-      This never runs a query; it only compares two revision strings.
-    - `nora.infra.sql.snapshot.snapshot` — the fail-closed catch, when a
-      source BEHIND head (which `refuse_if_source_diverges_from_head`
-      allows, since most migrations add nothing `snapshot()` selects) turns
-      out to be missing a column or table a read actually named.
-    """
+    """An eval source's alembic revision cannot be trusted for this checkout's reads."""
 
 
 @contextlib.contextmanager
 def _migration_lock(url: str) -> Iterator[None]:
-    """Hold `MIGRATION_LOCK_KEY` as a Postgres session-level advisory lock for
-    the duration of the wrapped Alembic call, on a connection dedicated to the
-    lock alone — never the one Alembic migrates through, so a caller already
-    holding a connection or running inside its own transaction is unaffected.
-
-    Waits by POLLING `pg_try_advisory_lock` (`MIGRATION_LOCK_POLL_INTERVAL_S`
-    between tries), never the plain blocking `pg_advisory_lock` — see that
-    constant's docstring for the deadlock a single long blocking call caused
-    against this repo's `CREATE INDEX CONCURRENTLY` migrations. Logs once it
-    starts waiting, again every `MIGRATION_LOCK_LOG_INTERVAL_S` while still
-    waiting, and raises `RuntimeError` past `MIGRATION_LOCK_DEADLINE_S` rather
-    than waiting forever.
-
-    Always releases in `finally`, including when the wrapped call raises — the
-    unlock itself is wrapped so that IT raising (e.g. a connection already
-    broken) never replaces the original exception from the wrapped call; it is
-    logged instead. `engine.dispose()` right after would eventually release
-    the lock regardless (Postgres drops session-level advisory locks when the
-    session ends), but that is a safety net, not the mechanism this relies on.
-    """
+    """Hold `MIGRATION_LOCK_KEY` as a Postgres session-level advisory lock for the duration
+    of the wrapped Alembic call, on a connection dedicated to the lock alone — never the
+    one Alembic migrates…"""
     engine = create_engine(sync_url_for(url))
     try:
         with engine.connect() as conn:
@@ -269,10 +185,7 @@ def _migration_lock(url: str) -> Iterator[None]:
 
 def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = None) -> None:
     """`alembic upgrade head` against `url`, serialized against every other
-    `run_migrations`/`stamp_head` caller on the same database (module
-    docstring). A process that loses the race waits, then finds the database
-    already at head — `alembic upgrade head` is idempotent, so this is a
-    no-op — and returns exactly as it would have running alone."""
+    `run_migrations`/`stamp_head` caller on the same database (module docstring)."""
     sync_url = sync_url_for(url, session_settings=session_settings)
     with _migration_lock(sync_url):
         command.upgrade(alembic_config(sync_url), "head")

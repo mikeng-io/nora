@@ -1,54 +1,4 @@
-"""`MiniMaxVideoBackend` — `video_create`'s `ComputeBackend`, against MiniMax CN's video API.
-
-Provider vocabulary lives here and nowhere above it: the model name, `content[]`, `role:
-"reference_image"`, `task.error`, the 480P string. The tool and the poller speak
-`nora.domain.video` and the `ComputeBackend` port.
-
-Two calls, both on `api.minimaxi.com` with the CN plan key (`MINIMAX_CN_API_KEY` by NAME,
-DEC-8, the convention `nora.infra.tts` and `[speech.tts]` already use):
-
-- **create**, `POST /v2/video_generation` with `model`, `content[]` (the prompt as a text item,
-  then each reference in the order given: a photo as `{"type": "image_url", "role":
-  "reference_image"}`, a clip as `{"type": "video_url", "role": "reference_video"}`, a voice
-  note or other audio as `{"type": "audio_url", "role": "reference_audio"}`, each a `data:` URI
-  built from a blob Nora holds; a clip or audio is first fitted to the provider's limits by
-  `nora.infra.video_refs`, inside `reference_seconds` per kind), `resolution`, `duration` and
-  an explicit `ratio`. A first-frame request
-  sends its one photo as `role: "first_frame"` instead (never beside a reference, which the
-  provider refuses) and `ratio: "adaptive"` (`FIRST_FRAME_RATIO`), since the frame decides the
-  shape. `start` reads the answer:
-  a `task_id` is `started`; an HTTP or vendor (`base_resp`) refusal is `refused`, and nothing
-  was spent; a transport failure is `unavailable`.
-- **poll**, `GET /v2/query/video_generation/{task_id}`: `queued` / `running` are RUNNING,
-  `succeeded` with `task.content.url` is SUCCEEDED, `failed` (with `task.error {code,
-  message}`) and `cancelled` are FAILED. A refused parameter surfaces HERE, seconds after a
-  create that returned a task id (e.g. the `adaptive` ratio), so `task.error`
-  is logged on EVERY failed task.
-- **fetch**, `GET` on the succeeded task's `content.url` (a signed Aliyun OSS link that expires
-  about a day later): the clip's bytes, bounded by `MAX_CLIP_BYTES` and `FETCH_SECONDS` and
-  sniffed for MP4, ride on the SUCCEEDED `JobResult` that `fetch_result` returns (the poller
-  calls it only once it holds the room's slot, so a held room costs no download); the poller
-  keeps them in Nora's own storage and the room receives the clip itself. A fetch
-  that failed is tried again on later ticks until `KEEP_DEADLINE_SECONDS` after launch;
-  then, or at once for bytes that can never be a clip, the link is delivered instead
-  (`LINK_SUMMARY`).
-
-The backend is STATELESS. `backend_job_id` is `<task_id>@<launch epoch seconds>`: the task id
-is the provider's (queryable for 7 days), and the launch time is what lets `poll` stop a job
-that never finishes (`MAX_WAIT_SECONDS`) after a restart as well as before one. So a video
-row survives a restart and boot recovery leaves it pending (`recover(durable_kinds=...)`).
-
-NEVER raises (the port's rule): every failure is a `VideoStart` or a FAILED `JobResult`.
-
-`_task` reads the task object at the top level or under `task`, so either response nesting
-reads the same.
-
-Reference behaviour at 480P and 4 s: a reference clip as a `data:video/mp4` URI renders
-(`usage.input_seconds` counts the clip, billed beside the output seconds); a reference audio
-alone, as a `data:audio/mp3` URI, renders and is not billed (`input_seconds` 0,
-`input_audio_seconds` set); `data:audio/mpeg` and a 12 fps clip are accepted at create and fail
-at the poll with an empty `usage`.
-"""
+"""`MiniMaxVideoBackend` — `video_create`'s `ComputeBackend`, against MiniMax CN's video API."""
 
 from __future__ import annotations
 
@@ -414,11 +364,7 @@ class MiniMaxVideoBackend:
 
     async def fetch_result(self, *, job_id: str, result: JobResult) -> JobResult:
         """A succeeded clip `poll` reported, with its bytes when they could be fetched; the
-        poller calls this only while it holds the room's slot, just before it delivers. A
-        transient failure is RUNNING, so the row stays pending and a later tick fetches again,
-        until `KEEP_DEADLINE_SECONDS` after launch; then, or at once for bytes that can never be
-        a clip, the link is delivered instead. Never raises, never a silent loss: every path is
-        counted."""
+        poller calls this only while it holds the room's slot, just before it delivers."""
         url = result.url or ""
         if result.status is not JobStatus.SUCCEEDED or not url:
             return result

@@ -1,45 +1,4 @@
-"""Lineage: the `(kind, subject, origin room)` set a derived row's citations
-reach down to.
-
-This module is the DATA half: the entry and the per-section set, how they
-serialise to the `lineage` JSONB column, and the closed vocabularies the
-schema's CHECKs are frozen from. The per-room predicates that decide whether a
-room may be shown a section are the other half and live in
-`nora.agent.lineage`, beside the live `DisclosureGuard` the `presence`
-predicate re-runs (DEC-222).
-
-**The column's shape** is the one written on every Rollup row
-(`nora.domain.rollup.lineage_json`), so there is one lineage format in the
-store. An entry is the triple `[kind, subject, origin]`; a set is a JSON array
-of them, sorted and de-duplicated. A row with lineage per ROW (a Register row,
-a Rollup row) stores the array itself:
-
-    [["message", null, "signal:<conversation_id>"]]
-
-A row with lineage per SECTION stores an object, section name to array: a
-Standing row has `body`, `working_set`, `hold_open` and `i_owe`; a culture row
-(Character · room) has `body`, being prose with no sections (DEC-184).
-
-**An entry.** `kind` names the predicate. `subject` is the person it is about
-(`presence`, `face`, `social`, `play`) and null for `message`. `origin` is a
-room, keyed `platform:conversation_id` (`room_key`): for `message` the room the
-words were said in, for `face` the media's room, for `unresolved` the row's own
-room. An optional fourth element holds the entries of the item a `perception`
-or `face` entry reads (the lineage of the item it reads); Rollup rows write
-none. A room reference without a known platform prefix is a bare
-conversation id (a note's `established_in` carries no platform) and is matched
-within the unit.
-
-**Unknown is deny.** A section whose list is missing or empty, an
-entry of a kind no predicate is written for, and a malformed entry all render
-only in the row's origin room, and nowhere when it has none. `UNRESOLVED` is
-the one such kind this code writes on purpose: a citation that could not be
-resolved (a message pruned since, a note index a fold was shown and did not
-record) is stated rather than dropped, so such a row gets origin-room-only
-lineage.
-
-Framework-free, per `nora/domain/`'s rule: stdlib and dataclasses only.
-"""
+"""Lineage: the `(kind, subject, origin room)` set a derived row's citations reach down to."""
 
 from __future__ import annotations
 
@@ -118,11 +77,7 @@ CONFIDENCES: tuple[str, ...] = ("low", "medium", "high")
 
 @dataclass(frozen=True, slots=True)
 class LineageEntry:
-    """One source, its nested reads, and any recorded audience exclusions.
-
-    A fifth JSON element keeps exclusions on a cited turn item; legacy triples
-    and four-element entries retain their original shape.
-    """
+    """One source, its nested reads, and any recorded audience exclusions."""
 
     kind: str
     subject: str | None = None
@@ -140,11 +95,9 @@ class LineageEntry:
 
     @classmethod
     def from_json(cls, raw: Any, *, origin: str | None = None) -> LineageEntry:
-        """Tolerant: anything that is not a well-formed triple (or its
-        four-element form) becomes an `UNRESOLVED` entry at `origin`, never an
-        exception and never a permissive value. A reader that raised here
-        would take a whole block down over one bad row; one that skipped the
-        entry would widen the row (fewer entries, fewer predicates to fail)."""
+        """Tolerant: anything that is not a well-formed triple (or its four-element form)
+        becomes an `UNRESOLVED` entry at `origin`, never an exception and never a
+        permissive value."""
         if not isinstance(raw, list | tuple) or len(raw) not in (3, 4, 5):
             return cls(kind=UNRESOLVED, origin=origin)
         kind, subject, entry_origin = raw[0], raw[1], raw[2]
@@ -179,14 +132,7 @@ def _canonical(entries: Iterable[LineageEntry]) -> tuple[LineageEntry, ...]:
 
 @dataclass(frozen=True, slots=True)
 class Lineage:
-    """A row's lineage: section name to its entries. Hashable on purpose (a
-    tuple of pairs, not a dict), because the frozen domain rows that carry it
-    (`Note`, `Standing`, `CultureRevision`) hash their fields.
-
-    The empty `Lineage()` is every section unknown, which renders only in the
-    row's origin room: the default for a row built without one, so a harness
-    that constructs a row by hand is on the fail-closed side.
-    """
+    """A row's lineage: section name to its entries."""
 
     sections: tuple[tuple[str, tuple[LineageEntry, ...]], ...] = ()
 
@@ -316,15 +262,7 @@ class LiveRoom:
 
 @dataclass(frozen=True, slots=True)
 class RenderRoom:
-    """Room B, and what the predicates read about every other room.
-
-    `room` is `None` for a room outside the policy: nothing derived is shown
-    into it. `circles` are the location-sharing circles, each as its members'
-    person ids (the `DisclosureGuard` roster). `live` is `None` when no live
-    roster was read; a predicate that needs one (`presence`,
-    `exclude_persons`) then denies. `mode` travels with it so a context
-    carries one value, not two.
-    """
+    """Room B, and what the predicates read about every other room."""
 
     room: RoomFacts | None
     rooms: tuple[RoomFacts, ...] = ()
@@ -360,26 +298,8 @@ def note_revision_lineage(
     origin_key: str | None, first: bool, evidence_room: str | None = None,
     rollup_lineages: Mapping[str, Lineage | None] | None = None,
 ) -> Lineage:
-    """A note revision's lineage from its body's citations (migration
-    `0073_lineage`'s backfill rule, applied to every new revision by
-    `nora.infra.sql.notes`).
-
-    `cited` are the `messages.id`s the body cites; `rooms` maps each one still
-    on record to the room key it was said in. Every such room is
-    `message:<room>`. The FIRST revision also rests on the room the note was
-    raised in: `origin` is its bare `established_in`, `origin_key` that room's
-    key when the Record names its platform. A revision written from a known
-    room rests on that room key too. A cited id
-    no longer on record, a first revision whose room has no platform on
-    record, or a later revision citing nothing from no known room, is
-    `unresolved` at the origin: shown only there.
-
-    `rollup_lineages` maps each Rollup key the body cites to the lineage of the
-    current row it names (`None` for a key that names no current row): a cited
-    row brings the entries its own lineage holds, so a note resting on a
-    presence row is shown only where that row may be; a key that resolves to
-    nothing is `unresolved` at the origin, never widened.
-    """
+    """A note revision's lineage from its body's citations (migration `0073_lineage`'s
+    backfill rule, applied to every new revision by `nora.infra.sql.notes`)."""
     ids = frozenset(cited)
     here = origin_key or origin
     entries = [message(rooms[i]) for i in ids if i in rooms]
@@ -400,16 +320,7 @@ def topic_revision_lineage(
     *, cited: Iterable[tuple[str, str]],
     lineages: Mapping[tuple[str, str], Lineage | None],
 ) -> Lineage:
-    """A topic revision's lineage, derived by code from its citation keys.
-
-    `lineages` is the caller's resolution of each cited key to the cited
-    row's OWN lineage — the rule `note_revision_lineage` applies to a cited
-    Rollup row, applied to every cited row: a cited row brings the entries
-    its own lineage holds, so a topic resting on a presence row is shown only
-    where that row may be. A key that resolves to nothing is `unresolved` at
-    NO origin: an account belongs to the unit, not a room, so what cannot be
-    placed is shown nowhere — and the store refuses the write instead.
-    """
+    """A topic revision's lineage, derived by code from its citation keys."""
     entries: list[LineageEntry] = []
     missing = False
     for key in sorted(set(cited)):
@@ -424,11 +335,8 @@ def topic_revision_lineage(
 
 
 def own_room_lineage(room: str, sections: Iterable[str], *, keyed: bool = True) -> Lineage:
-    """A Standing or culture row's lineage: its own room, and `unresolved` at
-    it for what its fold was shown and did not cite (the unit-wide `<notes>`
-    index). Shown only in `room` (migration `0073_lineage`). `keyed=False` is
-    a room with no platform on record: only the `unresolved` entry, since a
-    `message` entry must name a room key."""
+    """A Standing or culture row's lineage: its own room, and `unresolved` at it for what its
+    fold was shown and did not cite (the unit-wide `<notes>` index)."""
     entries = (message(room), unresolved(room)) if keyed else (unresolved(room),)
     return Lineage.of(dict.fromkeys(sections, entries))
 

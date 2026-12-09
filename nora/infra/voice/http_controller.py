@@ -1,20 +1,4 @@
-"""`VoiceControllerClient` / `HttpVoiceSession` — nora's HTTP half of the
-audio-controller contract.
-
-The audio-controller owns the Discord voice connections; nora keeps every
-decision and never touches the voice socket. Every verb here is one POST
-against the controller's control plane (`GET` for `/voice/status`), and every
-failure maps onto exactly one of the three exception types below — the R-27
-discipline applied to a network port: a wiring gap is `unavailable`, never a
-silent wrong answer. NOTHING else raises out of this module into callers.
-
-Response-shape contract (controller-side, pinned): a success body is
-`{"ok": true, "request_id": ..., "state": {...}}`; an error body is
-`{"error": "<reason>", "request_id": ..., "state": ...}`. The control verbs
-return the parsed `state` snapshot dict; `status()` returns the whole GET
-body (the same snapshot plus `last_event_seq`, `streaming`, `last_error`,
-`wake`, `pump`).
-"""
+"""HTTP client and session for the audio-controller contract."""
 
 from __future__ import annotations
 
@@ -39,19 +23,14 @@ class VoiceControllerError(Exception):
 
 
 class VoiceControllerUnavailable(VoiceControllerError):  # noqa: N818 — pinned contract name
-    """The controller could not be reached or could not answer: transport
-    errors, timeouts, 5xx, and success answers whose body does not parse or
-    lacks the pinned shape. Fail-closed — the caller reports «I couldn't
-    check», never guesses a state."""
+    """The controller could not be reached or could not answer: transport errors, timeouts,
+    5xx, and success answers whose body does not parse or lacks the pinned shape."""
 
 
 class GenerationConflict(VoiceControllerError):  # noqa: N818 — pinned contract name
-    """HTTP 409 — the command's `generation` is not the controller's current
-    one (the connection was exited, replaced, or never joined), or an
-    arbiter-state rejection such as `pause_during_speech`. Carries the
-    controller's own `error` reason string: `generation_conflict` is
-    recoverable (reconcile via `/voice/status` and retry), an arbiter
-    rejection is NOT — the two must never be conflated."""
+    """HTTP 409 — the command's `generation` is not the controller's current one (the
+    connection was exited, replaced, or never joined), or an arbiter-state rejection such
+    as `pause_during_speech`."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -69,14 +48,7 @@ class VoiceControllerRejected(VoiceControllerError):  # noqa: N818 — pinned co
 
 
 class VoiceControllerNoConnection(VoiceControllerUnavailable):
-    """HTTP 404 `unknown_guild` — the controller holds NO connection for this
-    guild. Since one process serves several guilds this is
-    an ordinary answer, not an outage: on a cold boot every guild answers it.
-
-    Subclasses `VoiceControllerUnavailable` ON PURPOSE, so every existing
-    handler keeps its fail-closed behaviour unchanged and only the callers
-    that care — boot adoption, which must not log a WARNING on every start —
-    need to know the difference."""
+    """HTTP 404 `unknown_guild` — the controller holds NO connection for this guild."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -84,14 +56,7 @@ class VoiceControllerNoConnection(VoiceControllerUnavailable):
 
 
 class VoiceControllerClient:
-    """One HTTP client for the whole control plane. `base_url` is the
-    `[speech.tts] sidecars` config value — that endpoint IS the
-    audio-controller's base.
-
-    With no injected `session`, each call opens its own
-    `aiohttp.ClientSession` (a per-call session):
-    the call volume is a handful per track, and no session lifecycle
-    leaks across reconnects."""
+    """One HTTP client for the whole control plane."""
 
     def __init__(
         self,
@@ -134,11 +99,8 @@ class VoiceControllerClient:
         resumable: bool | None = None,
         request_id: str,
     ) -> dict[str, Any]:
-        """`POST /music/play` — REPLACE semantics: the controller has no
-        upcoming queue; this supersedes whatever the music slot holds.
-        `resumable=False` marks a live/non-seekable source (§5 position
-        policy: speech preemption ENDS it instead of reviving from 0);
-        `None` (every caller today) leaves the controller's default."""
+        """`POST /music/play` — REPLACE semantics: the controller has no upcoming queue; this
+        supersedes whatever the music slot holds."""
         body: dict[str, Any] = {
             "guild_id": guild_id, "generation": generation,
             "stream_url": stream_url, "request_id": request_id,
@@ -199,10 +161,10 @@ class VoiceControllerClient:
         guild_id: str | None = None,
         request_id: str,
     ) -> dict[str, Any]:
-        """`POST /stream` — the ONLY speech path: synthesized audio (≤2 MB)
-        base64'd into the body; the controller hard-cuts it over music.
-        409 for a dead generation, 503 `speech_queue_full` when its bounded
-        speech queue is full (surfaces as `VoiceControllerUnavailable`)."""
+        """`POST /stream` — the ONLY speech path: synthesized audio (≤2 MB) base64'd into the
+        body; the controller hard-cuts it over music. 409 for a dead generation, 503
+        `speech_queue_full` when its bounded speech queue is full (surfaces as
+        `VoiceControllerUnavailable`)."""
         body: dict[str, Any] = {
             "generation": generation,
             "audio_b64": base64.b64encode(audio).decode("ascii"),
@@ -214,13 +176,9 @@ class VoiceControllerClient:
         return await self._control("/stream", body)
 
     async def status(self, guild_id: str) -> dict[str, Any]:
-        """`GET /voice/status` — the full snapshot (voice state, generation,
-        channel, playback id, player, speech queue depth, `last_event_seq`,
-        `streaming`, `last_error`, `wake`, `pump`) for ONE guild.
-
-        The guild rides the query string because a GET carries no body;
-        one controller process serves several, so an unqualified status could
-        only answer for whichever it picked."""
+        """`GET /voice/status` — the full snapshot (voice state, generation, channel,
+        playback id, player, speech queue depth, `last_event_seq`, `streaming`,
+        `last_error`, `wake`, `pump`) for ONE guild."""
         return await self._request("GET", f"/voice/status?guild_id={guild_id}", None)
 
     async def _control(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -299,24 +257,8 @@ class VoiceControllerClient:
 
 
 class HttpVoiceSession:
-    """The music player's `VoiceSession` over the control plane — one
-    instance per (guild, generation), built by `VoiceControllerHub.join`.
-
-    Deliberately does NOT import the `VoiceSession` Protocol from
-    `nora.platform.discord.music_player`: `nora.infra` sits BELOW
-    `nora.platform` in the layers contract, so the conformance is
-    structural (the protocol's methods, awaited, same names).
-
-    Every call mints a fresh `request_id` (the controller dedupes
-    retries on it); `playback_id` is recorded from each play's state
-    snapshot so the hub can recognise the controller's `track-finished` /
-    `stream-failed` callbacks as current or stale.
-
-    The generation can go STALE under a cached session (a controller
-    restart re-joins under a new one). The hub and the manager's
-    player hold THIS SAME object, so adopting the live generation here
-    reconciles both at once: a verb that 409s `generation_conflict` reads
-    `/voice/status`, adopts, and retries ONCE."""
+    """The music player's `VoiceSession` over the control plane — one instance per (guild,
+    generation), built by `VoiceControllerHub.join`."""
 
     def __init__(
         self, client: VoiceControllerClient, *, guild_id: str, generation: str,
@@ -331,15 +273,7 @@ class HttpVoiceSession:
         return self._generation
 
     async def read_playback(self) -> PlaybackReading:
-        """One `/voice/status` sample, reduced to the liveness fields.
-
-        `playback_id is not None` is true in five arbiter states and audible
-        in at most one, so liveness is read from these fields instead.
-
-        NEVER raises. An unreachable or unparseable controller comes back as
-        `PlaybackReading.unreachable()`, which the rule turns into UNKNOWN —
-        "I could not check" must not reach a caller looking like "not
-        playing"."""
+        """One `/voice/status` sample, reduced to the liveness fields."""
         try:
             status = await self._client.status(self._guild_id)
         except VoiceControllerError:
@@ -373,12 +307,8 @@ class HttpVoiceSession:
         return self._guild_id
 
     async def _reconcile_generation(self) -> bool:
-        """Adopt the controller's CURRENT generation after a 409
-        `generation_conflict` (a restart or a replaced connection).
-        `False` — and the original conflict climbs — when the controller
-        has no live connection to adopt: an exited connection is not a
-        stale generation, it is a gone one, and retrying against it would
-        resurrect audio nora already tore down."""
+        """Adopt the controller's CURRENT generation after a 409 `generation_conflict` (a
+        restart or a replaced connection)."""
         try:
             status = await self._client.status(self._guild_id)
         except VoiceControllerError:
@@ -401,10 +331,9 @@ class HttpVoiceSession:
     async def _with_reconcile(
         self, verb: Callable[[str], Awaitable[dict[str, Any]]],
     ) -> dict[str, Any]:
-        """Run a generation-scoped verb; on a `generation_conflict` 409
-        reconcile and retry ONCE (a fresh `request_id` — the controller
-        memoized the rejection under the first one). Arbiter rejections
-        (`pause_during_speech`) are not staleness and propagate as-is."""
+        """Run a generation-scoped verb; on a `generation_conflict` 409 reconcile and retry
+        ONCE (a fresh `request_id` — the controller memoized the rejection under the first
+        one)."""
         try:
             return await verb(self._request_id())
         except GenerationConflict as exc:
@@ -443,12 +372,7 @@ class HttpVoiceSession:
         )
 
     async def stop(self) -> None:
-        """`/music/stop`. TOLERATES a 409 `generation_conflict` WITHOUT a
-        reconcile-retry: a generation the controller no longer recognises
-        has no music slot to stop — the end state this call asks for
-        already holds. That tolerance is what lets a dead-connection
-        teardown complete locally instead of
-        dying on a controller that is already gone."""
+        """`/music/stop`."""
         try:
             await self._client.stop_music(
                 self._generation, guild_id=self._guild_id, request_id=self._request_id(),
@@ -475,10 +399,7 @@ class HttpVoiceSession:
         )
 
     async def disconnect(self) -> None:
-        """`/voice/exit`. TOLERATES `GenerationConflict`: the connection
-        being already gone controller-side (a voice-death the controller
-        saw first, an exit someone else issued) is exactly the end state
-        this call asks for."""
+        """`/voice/exit`."""
         try:
             await self._client.exit(
                 self._generation, guild_id=self._guild_id, request_id=self._request_id(),

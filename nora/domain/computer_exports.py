@@ -1,53 +1,4 @@
-"""Files leaving Nora's computer: the record
-of every `computer_export`, and the one rule that types what leaves.
-
-**Any file, never a web page.**
-What leaves is a file of any kind: a picture, a chart, a PDF, data, audio,
-video, an archive. The one exception is a page people open as a document,
-which is the document path's (ADR 0020: a JSON spec the portal renders), so
-HTML never leaves here at all, and an SVG, which can carry script, may be
-attached or kept but never published as a link.
-
-**The VM only produces files; Nora publishes.** `computer_export` fetches the
-bytes out of the VM, and everything that decides what they ARE happens on
-Nora's side, on the bytes she received: the size, the sha256 and the media
-type. Nothing the VM claims about its own output is trusted: not a digest it
-sent, not a file extension.
-
-**The record** (`ComputerExport`, table `computer_exports`, migration
-`0083_computer_exports`): one row per export that reached its destination,
-`link`, `chat` or `keep`, insert-only. It is the manifest (room,
-path, sha256, artifact_id, url, turn), and it is what makes a revision
-safe: `computer_export(..., artifact_id=X)` revises the artifact X only
-when X's FIRST row belongs to the same room (`for_artifact`). An artifact
-this table has never seen (one made before the computer existed, or one
-another room made) is refused, not revised.
-
-**Artifacts** (ADR 0023): every export holds its bytes in Nora's blob store
-(`blob_key`), a link included. The portal's Artifacts section lists the
-`chat` and `link` rows of the rooms that name the viewer (`list_shared`),
-one line per link (its newest revision) and one per attachment; `keep` rows
-are Nora's private record and are never listed. A link is addressed by its
-`artifact_id`, a 12-hex handle Nora mints (`mint_artifact_id`); an
-attachment, which has none, by its row `id`. The room rule is applied in the
-same statement that reads the row, at read time, so leaving a room revokes
-access to its files.
-
-**The type rule** (`sniff_export_type`): read off the BYTES, never the
-extension. A binary file is typed by its magic number
-(`nora.domain.media.sniff_media_type` for the image four and ISO MP4, the
-signatures in `_BINARY_SIGNATURES` for the rest), and a binary nothing
-recognises leaves as `application/octet-stream`, which the portal serves as
-a download. A text file is HTML when it opens the way the WHATWG MIME sniffing
-standard says an HTML document opens (so a `.png` holding a page is refused
-as the page it is, never typed as an image), SVG when its root element is
-`<svg`, JSON when it parses as an object or an array. Only a text file that
-is none of those, plain UTF-8 with no markup the standard recognises, takes
-its subtype (`csv`, `md`, `txt`) from the file name, and every one of those
-three is inert text. HTML is the only thing that is not exportable (`None`).
-
-Every datetime crossing this port is UTC-aware.
-"""
+"""Records computer exports and defines which files may leave."""
 
 from __future__ import annotations
 
@@ -198,10 +149,8 @@ def _is_mpeg_frame(data: bytes) -> bool:
 
 
 def sniff_export_type(data: bytes, path: str) -> str | None:
-    """The media type `data` leaves the computer as, or None when it is a web
-    page, the one kind of file that may not leave. `path` is consulted only
-    to name plain text (see the module docstring); it never overrules what
-    the bytes are."""
+    """The media type `data` leaves the computer as, or None when it is a web page, the one
+    kind of file that may not leave."""
     binary = sniff_media_type(data)
     if binary:
         return binary
@@ -243,18 +192,7 @@ def sniff_export_type(data: bytes, path: str) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class ComputerExport:
-    """One file that left the computer.
-
-    WHERE FROM: the room (`platform`, `conversation_id`), its workspace
-    (`scope`) and the `path` in it. WHAT: `sha256` and `size_bytes` of the
-    bytes Nora received (computed on her side), `media_type` from
-    `sniff_export_type`, `title`. WHERE TO: `destination`; for `link`, the
-    `artifact_id` and portal `url` (`revised` when this row revised an
-    artifact the room had exported before); for every destination, the
-    `blob_key` the bytes are held under in Nora's blob store. PROVENANCE:
-    the turn (`tag_id`), the computer session and the audit operation
-    (`operation_id`, the two `computer_events` rows of this call).
-    """
+    """One file that left the computer."""
 
     id: UUID
     created_at: datetime
@@ -319,11 +257,8 @@ class ComputerExportStore(Protocol):
     async def list_shared(
         self, *, rooms: frozenset[RoomKey], limit: int, offset: int, query: str = "",
     ) -> SharedPage:
-        """The Artifacts list for a viewer in `rooms`: the `chat` rows and,
-        per `artifact_id`, the newest `link` row, of those rooms only; never a
-        `keep` row. Newest first. `query` (already `normalize_query`d) keeps
-        the rows whose title contains it, ignoring case, as text and never as
-        a pattern. No rooms is an empty page. MAY raise."""
+        """The Artifacts list for a viewer in `rooms`: the `chat` rows and, per
+        `artifact_id`, the newest `link` row, of those rooms only; never a `keep` row."""
         ...
 
     async def shared_link(

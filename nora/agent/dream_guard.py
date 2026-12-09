@@ -1,37 +1,4 @@
-"""`DreamGuard` — R-7 default-deny for an agent loop with NO terminal verb.
-
-`ReplyGuard` is the tag path's guard, and every one of its extra powers is
-about a turn that must end in `send_reply`: it holds a `Deliverer`, it relaxes
-`tool_choice` to `auto` once a terminal verb has run, it cancels the model call
-once the terminal budget is spent, and its `terminal` parameter has no default
-because a guard that ends no turn under `tool_choice="required"` is the ~25s
-runaway DEC-21 fixed. The Dreamer has none of that: nothing is delivered, no
-verb is terminal, and the loop ends when the model stops calling tools.
-
-So this is a SEPARATE guard rather than a weakened `ReplyGuard`. What it keeps:
-
-* **R-7 default-deny** — a tool absent from `budgets` is vetoed. This is the
-  half that stops the model inventing a tool name, and in a background loop
-  with no human watching it is also the tell that an objective and its granted
-  tool subset disagree about what the job needs.
-* **the per-tool call ceiling**, through the same `CallLedger` `ReplyGuard`
-  holds — reused as code, so a parallel tool batch is measured against itself
-  and not merely between model turns (`nora.agent.call_ledger`).
-
-What it drops, and each is absent BY CONSTRUCTION rather than merely unused —
-there is no `Deliverer` to hold, no `terminal` parameter, no turn-ending latch,
-no `tool_choice` relaxation, no forced-first-tool pin, no DEC-93 recovery flag:
-
-**this guard never ends a turn, and structurally cannot.** It registers
-`BeforeToolCallEvent` and `AfterToolCallEvent` only. `BeforeModelCallEvent` is
-the hook whose `cancel` is how `ReplyGuard` ends a turn, so not registering it
-is the mechanism, not a convention — the stopping condition and the wall clock
-belong to the Dreamer's runtime, which can see the whole run, rather than to a
-per-tool veto that can only see one call.
-
-`evaluate` is pure and SDK-free, so every rule is testable without strands; the
-hook methods are the thin translation layer (RK-2).
-"""
+"""`DreamGuard` — R-7 default-deny for an agent loop with NO terminal verb."""
 
 from __future__ import annotations
 
@@ -63,15 +30,7 @@ _BAD_ARGUMENTS_RULE: GuardRule = "R-99"
 
 
 class DreamGuard(HookProvider):
-    """Model-facing veto logic for one Dreamer run. Constructed fresh per run,
-    like `ReplyGuard` is per tag, so counters reset by construction.
-
-    `adaptor` is the run's identity and labels every veto —
-    `nora_dream_guard_vetoes_total{adaptor, rule}`. It is required and has no
-    default for the reason `Deliverer.audience` has none: an unlabelled series
-    from a loop nobody is watching answers "which objective is asking for a
-    tool it was never granted?" with silence.
-    """
+    """Model-facing veto logic for one Dreamer run."""
 
     def __init__(
         self, *, adaptor: str, budgets: Mapping[str, int], metrics: Metrics,
@@ -113,11 +72,7 @@ class DreamGuard(HookProvider):
         return message
 
     def evaluate(self, tool_name: str, tool_input: dict) -> str | None:
-        """The corrective sentence to cancel this call with, or None to admit it.
-
-        Pure and SDK-free. `tool_input` is the raw input the model emitted; R-99
-        is the rule that reads it.
-        """
+        """The corrective sentence to cancel this call with, or None to admit it."""
         if not self._ledger.knows(tool_name):
             return self._veto(
                 _R7_RULE, f"The tool {tool_name!r} does not exist. "
@@ -146,10 +101,7 @@ class DreamGuard(HookProvider):
         return None
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
-        """Tool hooks ONLY — see the module docstring. Registering
-        `BeforeModelCallEvent` here would hand this guard the power to end a
-        turn, which is exactly what it must not have.
-        """
+        """Tool hooks ONLY — see the module docstring."""
         registry.add_callback(BeforeToolCallEvent, self._before_tool)
         registry.add_callback(AfterToolCallEvent, self._after_tool)
 
@@ -177,33 +129,7 @@ class DreamGuard(HookProvider):
             log.exception("DreamGuard._before_tool raised; allowing the call")
 
     def _after_tool(self, event: Any) -> None:
-        """Release the reservation, then charge the budget only if the call RAN.
-
-        Two early returns, both inherited from `ReplyGuard._after_tool` and both
-        non-obvious:
-
-        1. `exception is not None` — a FAILED call consumes no budget (DEC-33).
-           The model's own retry is the thing a charge here would refuse.
-        2. `cancel_message is not None` — Strands fires this hook for a call
-           `_before_tool` VETOED as well: `cancel_tool` produces an error
-           `ToolResult` with `exception=None`
-           (`strands.tools.executors._executor`, verified against 1.50.2), so
-           `cancel_message` is the ONLY field separating the two.
-           `tests/test_strands_api_contract.py` pins that against the real SDK
-           because it is load-bearing rather than incidental. A background loop
-           that double-charges itself for the calls it refused would shrink its
-           own budget every time it corrected the model, in silence.
-
-        The reservation goes back on EVERY path — vetoed, failed, or done — and
-        therefore BEFORE both returns. It is not budget; it is "this call is
-        still running".
-
-        **Keyed on the SDK's `toolUseId`**, so it drops THIS call's reservation
-        rather than whichever one is outstanding. A vetoed call reaches this
-        hook and never reserved, so a name-keyed release would decrement a
-        SIBLING's reservation in the same parallel batch — reopening the
-        ceiling by one, and with it the trace `call_ledger` exists to prevent.
-        """
+        """Release the reservation, then charge the budget only if the call RAN."""
         try:
             tool_use = getattr(event, "tool_use", None) or {}
             name = tool_use.get("name", "")
@@ -221,16 +147,7 @@ class DreamGuard(HookProvider):
             log.exception("DreamGuard._after_tool raised; ignoring")
 
     def _clamp_result(self, event: Any, name: str, cap: int) -> None:
-        """Cut a capped tool's result text down to its cap, IN PLACE.
-
-        The marker says the cap exists: a truncated result reads as truncated,
-        not as the whole answer, which is what stops the model summarising half a page as if it were
-        the page. Only `text` content blocks are clamped: the dream tools
-        return plain dicts, which Strands wraps as one `text` block
-        (`strands.tools.decorator._wrap_tool_result`, verified against the
-        installed SDK), and a block of any other shape is left exactly as it
-        arrived rather than guessed at.
-        """
+        """Cut a capped tool's result text down to its cap, IN PLACE."""
         result = getattr(event, "result", None)
         if not isinstance(result, dict):
             return

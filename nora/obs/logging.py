@@ -1,22 +1,4 @@
-"""structlog-backed JSON-line logging with secret redaction (R-16, spec C.9)
-and a periodic heartbeat.
-
-Every log call in this codebase goes through plain stdlib `logging.getLogger`
-— there is no `structlog.get_logger()` call site anywhere, and this module
-doesn't add one. structlog sits in front of the root logger's handler
-instead, via `structlog.stdlib.ProcessorFormatter`'s `foreign_pre_chain`: any
-stdlib `LogRecord` — this codebase's own loggers and a third-party library's
-alike — is converted into a structlog event dict (adding `logger`, `level`,
-`ts`, exception text, redaction) before being rendered to JSON. That
-`foreign_pre_chain` list is exactly "the stdlib bridge" a third-party
-library's `logging` calls ride into the same JSON-lines stream.
-
-`tag_id` rides `structlog.contextvars`: `bind_tag_id`/`clear_tag_id` set and
-clear a context-local value that `merge_contextvars` copies into every log
-line emitted while it's bound, crossing `await` boundaries within the same
-task without being threaded through every call signature in between.
-`nora.engagement.pipeline` binds it for the lifetime of one tag.
-"""
+"""JSON-line logging with secret redaction and a periodic heartbeat."""
 
 from __future__ import annotations
 
@@ -66,10 +48,9 @@ class CredentialRedactor:
 
 
 def _make_redactor(secrets: list[str]) -> _Processor:
-    """Redacts every configured secret from every value in the event dict —
-    the message, the formatted exception text, and any extra field a call
-    site attaches (`extra={...}`), for however many secrets `setup_logging`
-    is given."""
+    """Redacts every configured secret from every value in the event dict — the message, the
+    formatted exception text, and any extra field a call site attaches (`extra={...}`),
+    for however many secrets `setup_logging` is given."""
     redactor = CredentialRedactor(secrets)
 
     def redact(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
@@ -87,18 +68,8 @@ def _make_redactor(secrets: list[str]) -> _Processor:
 
 #: OpenTelemetry's SeverityNumber, by stdlib level name.
 #:
-#: A comparable severity. `level` is a STRING that sorts alphabetically, so
-#: "at least a warning" is not a range query. The OTel Logs Data Model defines
-#: the answer as a NUMBER in fixed bands: TRACE 1-4, DEBUG 5-8, INFO 9-12,
-#: WARN 13-16, ERROR 17-20, FATAL 21-24.
-#:
-#: Each level emits the BASE of its band: nothing here distinguishes "a
-#: slightly worse ERROR", and a higher number would imply a scale we do not
-#: have.
-#:
-#: `level` stays, uppercase: it is what a human greps and what
-#: `docs/operations/runbook.md`'s saved queries use; `severity_number` is the field a
-#: machine filters on.
+#: Map uppercase stdlib levels to the base of each OTel severity band.
+#: Keep `level` for human searches; machines filter on `severity_number`.
 SEVERITY_NUMBERS: dict[str, int] = {
     "DEBUG": 5,
     "INFO": 9,
@@ -109,11 +80,7 @@ SEVERITY_NUMBERS: dict[str, int] = {
 
 
 def _severity_number(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict:
-    """`severity_number` beside `level`, when the level is one we map.
-
-    An UNMAPPED level gets no field rather than a guessed one, which would put
-    it in a band nobody chose: absent means "not stated", never "zero".
-    """
+    """`severity_number` beside `level`, when the level is one we map."""
     number = SEVERITY_NUMBERS.get(str(event_dict.get("level", "")).upper())
     if number is not None:
         event_dict["severity_number"] = number
@@ -121,17 +88,7 @@ def _severity_number(_logger: Any, _method_name: str, event_dict: dict[str, Any]
 
 
 def _exception_fields(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict:
-    """Split the formatted traceback into OTel's three exception fields.
-
-    `format_exc_info` renders one `exception` string — the whole traceback,
-    type and message buried in its last line. The OTel exception semantic
-    conventions name the three parts `exception.type`, `exception.message` and
-    `exception.stacktrace`. The stacktrace is kept WHOLE and the other two are
-    derived from its last line, so type and message become field lookups.
-
-    The original `exception` key is left in place, because `docs/operations/runbook.md`'s
-    saved greps read it.
-    """
+    """Split the formatted traceback into OTel's three exception fields."""
     blob = event_dict.get("exception")
     if not isinstance(blob, str) or not blob:
         return event_dict
@@ -165,13 +122,7 @@ def bind_tag_id(tag_id: str) -> None:
 
 
 def current_tag_id() -> str:
-    """The tag bound by `bind_tag_id` in this context, or `""` when none is.
-
-    The one reader of the binding outside the log pipeline: a tool closure
-    runs in a task that copied the tag's context (see
-    `nora.agent.tools._log_call`), so this names the turn a tool call ran
-    under without the tool taking it as an argument. Empty outside a tag
-    (a fire turn or a Dreamer pass binds none)."""
+    """The tag bound by `bind_tag_id` in this context, or `""` when none is."""
     value = structlog.contextvars.get_contextvars().get("tag_id")
     return value if isinstance(value, str) else ""
 
@@ -181,15 +132,7 @@ def clear_tag_id() -> None:
 
 
 def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict:
-    """`trace_id`/`span_id` of the live OTel span, when there is one.
-
-    What makes a log line join its trace in a backend that holds both. A line
-    emitted outside a span gets NO fields rather than an invented correlation
-    id — absent means "there was no recording span", never a guessed one.
-    Imported lazily: `nora.obs.tracing` is a sibling module, but this processor
-    must also survive a process that never set up a provider (it reads the
-    current span, which is then simply absent).
-    """
+    """`trace_id`/`span_id` of the live OTel span, when there is one."""
     from nora.obs.tracing import current_span_ids
 
     trace_id, span_id = current_span_ids()
@@ -234,11 +177,7 @@ _QUERY = re.compile(r"(https?://[^\s?\"']+)\?[^\s\"']*")
 
 
 class _DropUrlQueries(logging.Filter):
-    """Removes the query string from every URL `httpx` logs. Its own `HTTP Request: GET <url>`
-    line is INFO, on every request any client makes, and a fetched video clip's URL is a signed
-    Aliyun OSS link whose `Signature=` grants the clip to anyone holding it. The method, host,
-    path and status stay. A filter on the LOGGER, not a handler, so every handler (and pytest's
-    capture) gets the redacted record."""
+    """Removes the query string from every URL `httpx` logs."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
@@ -300,17 +239,8 @@ def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
 
 
 async def heartbeat(metrics: Any, *, interval: float = 60.0) -> None:
-    """Ingest counters every `interval` seconds until cancelled — **INFO when
-    they MOVED, DEBUG when they did not.**
-
-    "The process is alive" is answered by `/health` (polled by the container
-    healthcheck and `deploy/watchdog.sh`), so the log does not restate it every
-    minute. "Work happened, and here is how much" is an event and stays at INFO.
-
-    Consequence: an idle-but-alive deployment emits nothing at the default
-    level, so the log alone does not distinguish idle from dead; use `/health`
-    and the `nora_*` gauges.
-    """
+    """Ingest counters every `interval` seconds until cancelled — **INFO when they MOVED,
+    DEBUG when they did not.**"""
     log = logging.getLogger("nora.heartbeat")
     previous: tuple[Any, ...] | None = None
     while True:

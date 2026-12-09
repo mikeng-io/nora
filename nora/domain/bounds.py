@@ -1,91 +1,4 @@
-"""Bounded reads that say when the bound actually bit.
-
-THE SHAPE THIS EXISTS FOR
--------------------------
-A caller passes `limit=N`; the callee returns `tuple[T, ...]`. That return type
-has room for the rows and no room for the cut, so the one fact Postgres knew —
-whether an N+1th row existed — is destroyed at the exact point it was known.
-Everything downstream then cannot tell «there were N» from «there were N and I
-stopped counting», and a reader that was shown a clipped slice and found
-nothing reports `nothing_found` — «there is nothing» — when the honest answer
-is `unavailable`, «I could not see all of it». That substitution is the one
-R-27 exists to forbid, and a bound is a quiet way to commit it.
-
-The distribution of this repo's HONEST bounds is what says this is one defect
-and not seventeen. Every bound counted correctly here is one where the cap was
-applied in the CALLER, while the total was still in scope: the (since removed, DEC-277)
-`NoteCuratorAdaptor` asked `SqlNoteStore.due_for_revisit`
-for `over_fetch(max_revisits_per_tick)` rows and counted
-`nora_note_curator_deferred_total` when more came back than it judged —
-`SqlNoteStore` itself takes no metrics collaborator (its own constructor's
-stated affordance), so that was a caller applying the SAME over-fetch-by-one
-probe this module hands to `audit.recent`, one layer up. Nobody in this repo
-has ever failed to count a bound they could see. They fail exactly when the
-bound is one layer down, in SQL.
-
-**Counting the post-cut length is not a weaker version of this — it is a
-different measurement wearing its clothes.** `count=len(hits)` after a `LIMIT
-5` is bounded by 5 by construction, so 5-of-5 and 5-of-500 emit the identical
-event. Several call sites already do this and read as though they measure
-truncation.
-
-THE PROBE: OVER-FETCH BY ONE
-----------------------------
-Ask for `limit + 1`, keep `limit`, and the extra row's existence IS the answer.
-One row, no `COUNT(*)`, no second statement — and unlike a companion count it
-cannot disagree with the rows it accompanies, because it is the same snapshot
-of the same query. It works identically on a SQL `LIMIT` and on a Python slice.
-
-**A BIT, NOT A MAGNITUDE, and that is a decision.** The counter moves by one,
-never by "how many were left". The remainder is only truthfully available where
-the caller already holds the unbounded set, and over-fetching by one is the
-only probe that is cheap and correct everywhere. A series carrying "1" from one
-site and "30" from another would be lying about its own unit. Sites that can
-cheaply know the depth keep their own magnitude counters unchanged — this does
-not replace magnitude counters (the deleted `nora_note_curator_deferred_total` was one).
-
-WHAT THIS CLOSES, AND WHAT IT DOES NOT
---------------------------------------
-It closes **operator** visibility, with no caller cooperation: the counter
-fires inside the store, so a bound that bites is visible whether or not anyone
-downstream thought about it.
-
-It does NOT close **model** calibration. Turning "there was more" into text the
-model reads is per-site render work — an extent line on the block itself is
-the model of it — and follows separately. One change, two audiences, and only one of them
-is served class-wide. Saying so here rather than letting the next reader assume
-both: a bounded tool result is still handed to the model as `ok` with no hint
-that its list was a ceiling.
-
-THE REVERSAL CONDITION
-----------------------
-This design is wrong for a site if `nora_bound_truncated_total{site=...}` sits
-at or near that site's call rate, sustained. A bit that is always 1 carries no
-information — the operator learns "there is more" and never "it is growing" —
-and such a site needs a queue-DEPTH gauge instead, an unbounded `COUNT(*)` of
-eligible rows.
-
-**`audit.recent` is expected to read exactly that way from day one, and that
-is measured rather than predicted.** `[audit] context_window` is 40 while
-`max_per_conversation` is 500 and `prune_enabled` is false, so nothing trims a
-conversation; the busiest room held 970 rows when this was wired, against a
-window of 40. Both per-turn readers pass the window, so this bound bites on
-every turn in every established room, permanently. It is wired anyway — the
-window IS the thing whose clipping made an empty derived block ambiguous
-three ways — but an operator must read its always-1 as foreseen, not as a
-discovery. Its useful reading is the DAY it stops: a room whose transcript
-window suddenly fits is a room that went quiet or got pruned.
-
-`audit.recent` is the ONLY site wired today, and it is the one whose reading is
-always-1 — so this series carries no rate information at all right now. The
-companion it needs is an unbounded queue-DEPTH gauge, and it has none. That is
-the thing to fix first if this series is ever to be read as a rate.
-
-The second site, `fact_candidates.pending`, was the genuinely event-shaped one
-— truncating only under real backlog, and shipping the unbounded census this
-condition prescribes. It went with the knowledge tier. Its removal is why the
-paragraph above is the whole story rather than half of it.
-"""
+"""Bounded reads that say when the bound actually bit."""
 
 from __future__ import annotations
 
@@ -129,13 +42,7 @@ class _Counter(Protocol):
 
 
 def over_fetch(limit: int) -> int:
-    """The row count to actually ask the database for.
-
-    Paired with `cut`: a site that calls one without the other is the bug this
-    module exists to prevent, so both take the same `limit` and
-    `tests/architecture/test_bounded_reads_are_counted.py` checks that every
-    wired site uses both.
-    """
+    """The row count to actually ask the database for."""
     return limit + 1
 
 
@@ -146,22 +53,7 @@ def cut(
     site: BoundSite,
     metrics: _Counter | None = None,
 ) -> tuple[T, ...]:
-    """Trim an over-fetched read back to `limit`, counting when it truncated.
-
-    `rows` must have been fetched with `over_fetch(limit)`. `len(rows) > limit`
-    is then exactly "at least one more row existed", which is the whole datum.
-
-    The site name is checked TWICE, and it needs both. `site: BoundSite` is
-    what makes a typo fail `make gate` at the two wired sites, which live in
-    `nora/infra` and are inside mypy's scope. But that scope
-    does NOT cover `nora/language` or `nora/agent`, where most of the remaining
-    bounded reads live, so a static-only guard would be a claim there: hence
-    the runtime check below, which is the repo's rule for exactly this gap.
-
-    The runtime half LOGS and still records rather than raising. A mistyped
-    label must not take down a read path, and the wrong-label series then shows
-    up in the same place the right one would have.
-    """
+    """Trim an over-fetched read back to `limit`, counting when it truncated."""
     if limit <= 0:
         # BEFORE everything else. `0 > -1` is true, so an unguarded negative
         # limit FABRICATES a truncation in the one series whose whole job is

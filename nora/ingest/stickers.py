@@ -1,44 +1,4 @@
-"""The sticker dedup ladder — CUSTODY, and the identity that makes a repeat
-sighting free.
-
-Separated from `nora.ingest.stages.media` because the responsibilities really
-are two: that module makes the body's media claims TRUE (fetch, strip, hash,
-store, render), and this one decides whether any of that work is needed at all.
-Folding the ladder into `_take` would put four cache branches inside the
-function whose job is custody.
-
-**There is no model rung: this module is only custody.** Describing a sticker
-is the spawned comprehension job's, one job for every medium
-(`nora/ingest/comprehension.py`). What lives here is what that job cannot do:
-turn a repeat sighting into zero platform RPC, before any bytes move, on a path
-the ingest listener awaits.
-
-**Order matters.** Repeats are common and grow as a group's sticker vocabulary
-saturates, so the cheapest check runs first.
-
-* **Level 1, identity** (`resolve`) — known at parse time. A hit means ZERO
-  platform RPC: the blob Nora already holds IS the answer.
-* **Level 2, custody** — a miss fetches once, stores once, and records the
-  identity so the next sighting is a level-1 hit. Content-level dedup (the same
-  art in a second pack) still happens, one layer up: the comprehension job
-  keys on the sha256 and a row that is already comprehended is never read again.
-
-**Nothing here is cached on failure.** A fetch that does not land records no
-identity — a remembered identity pointing at a blob Nora does not hold would
-serve itself as a custody claim on every later sighting.
-
-**Single-flight** sits outside all of it. Signal ingest is serialized, but the
-Discord listener is a separate task, so two people sending the same new sticker
-seconds apart is a real race, not a theoretical one; without it that costs two
-fetches and two model calls for one answer — and two concurrent `remember`
-calls racing on the same row.
-
-**`read` is total.** It runs on the ingest path a sticker must never cost the
-message over, so any exception from a collaborator degrades to an honest
-`unavailable` outcome rather than propagating, and the in-flight entry is
-always cleaned up — on the success path and the exception path alike, or a
-leaked future would wedge every later sighting of that sticker forever.
-"""
+"""The sticker dedup ladder — CUSTODY, and the identity that makes a repeat sighting free."""
 
 from __future__ import annotations
 
@@ -59,17 +19,7 @@ log = logging.getLogger("nora.ingest.stickers")
 
 @dataclass(frozen=True)
 class StickerOutcome:
-    """What one sticker cost and what it yielded.
-
-    `level` is a metric label, not a branch: `identity` / `content` / `none` —
-    which rung of the ladder actually answered. It is what makes "the cache is
-    working" an observation instead of a belief, and it is a SEPARATE
-    vocabulary from `nora_media_fetch_total`'s boolean `cached` label —
-    enumerated here so a caller cannot confuse the two.
-
-    It carries no `description`: the comprehension is the spawned job's, keyed
-    on this blob's sha256.
-    """
+    """What one sticker cost and what it yielded."""
 
     blob: MediaBlob | None
     level: str = "none"
@@ -77,11 +27,7 @@ class StickerOutcome:
 
 
 class StickerReader:
-    """Owns the ladder and the in-flight map. One instance per process, built
-    by the composition root and handed to the pipeline — never a module-level
-    singleton, which CLAUDE.md's test-seam policy forbids and which would make
-    two tests share a cache.
-    """
+    """Owns the ladder and the in-flight map."""
 
     def __init__(
         self,

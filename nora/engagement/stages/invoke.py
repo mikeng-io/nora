@@ -1,55 +1,4 @@
-"""Stage: invoke — one bounded LLM invocation attempt (R-5, R-8).
-
-Timeout and exception behaviour:
-
-- `asyncio.wait_for(..., timeout=timeout_seconds)`; on `TimeoutError` → log +
-  `nora_silent_failures_total{reason="invocation_timeout"}` + return silently.
-- On `PartialReplyError` (a `max_tokens` cut-off carrying prose) → NOT silent:
-  `stop_reason="max_tokens"`, `final_text=partial_text`, caller delivers.
-- On any other exception → log + `nora_silent_failures_total{reason="llm_error"}`
-  + return silently.
-- `finally` → always `metrics.observe("nora_llm_latency_seconds", elapsed)`.
-
-Every series this stage moves is labelled with the `audience` keyword `run`
-takes — required, no default, all four of them: both
-`nora_silent_failures_total` increments, the latency histogram and
-`nora_llm_stop_reason_total`. The tag path passes "tag"; the participation
-occasion passes "participation". See `run`'s
-docstring.
-
-Both reasons are R-5 cases with named tests in
-`tests/test_acceptance_rules.py::RULE_TESTS` — the strings must not change.
-
-Faking the model means injecting a fake `AgentRunner` here, never an
-`_invoke_fn` hook. The real `AgentRunner` wraps `nora.agent.factory`'s already-built AsyncOpenAI
-client and `OpenAIModel` provider (built once, at process start, never per
-tag) together with `factory.create_agent`/`factory.invoke`; this stage never
-imports `nora.agent.factory` itself.
-
-`trace_attributes` is computed here, from `ctx`/`doctrine`, via
-`nora.obs.tracing.trace_attributes` and handed to the runner rather than left for it to recompute.
-
-
-Returns `(ok, elapsed, stop_reason, final_text, trace)` rather than just `ok`:
-`elapsed` is the single measurement both recorded as `nora_llm_latency_seconds`
-here AND reused by `nora.engagement.pipeline` for the `nora_overhead_seconds`
-computation — one clock read, not two independent ones that could drift apart —
-and `stop_reason` is how the agent LOOP ended (R-23), which no amount of
-`ok` can express: a turn that Strands cut off on `limit_total_tokens` returns
-normally with `ok=True` and no reply, which is exactly what a model declining
-to call `send_reply` also looks like from here. The distinction is made at
-`nora.engagement.stages.deliver.check_outcome`, which needs this value.
-
-`trace` is a `TagTrace`: the reasoning-continuity record of
-this invocation, `agent.messages` sliced/sanitised/capped by the `AgentRunner`
-itself (`nora.agent.tag_trace_extract.extract_tag_trace`) with `transcript`
-filled in HERE from `ctx.transcript` — the runner has no access to the
-assembled window, only to `agent`. On the `ok=False` paths (timeout/llm_error)
-`runner.invoke` never returned, so there is no `agent` to extract from: this
-function builds a blank trace instead (`messages=()`, `outcome` mapped from
-which exception fired) with `transcript` filled in the same way, so those
-turns debrief from `transcript` alone with `messages` empty.
-"""
+"""Stage: invoke — one bounded LLM invocation attempt (R-5, R-8)."""
 
 from __future__ import annotations
 
@@ -122,39 +71,7 @@ async def run(
     follow_up: Callable[[str], str | None] | None = None,
     force_send_reply: bool = False,
 ) -> tuple[bool, float, str | None, str, TagTrace]:
-    """Return `(ok, elapsed, stop_reason, final_text, trace)`. `ok` is False on a timeout or any
-    other exception, in which case the model was never allowed to reply — the
-    caller must not proceed to delivery.
-
-    `stop_reason` is how the agent LOOP ended and is `None` exactly when the
-    invocation did not complete (both `except` branches below), because there
-    is no loop outcome to report when the loop was abandoned — those two cases
-    already name their own cause. When it is not None it is counted here as
-    `nora_llm_stop_reason_total{reason}` and handed back for
-    `nora.engagement.stages.deliver.check_outcome` to label a silent turn
-    with (R-23): `limit_total_tokens` and `no_send_call` are different
-    failures and are counted apart.
-
-    **Every series below is labelled with the `audience` keyword, a REQUIRED
-    argument with no default**. A default would compile
-    fine and an omitted one would record `audience=""` (`Metrics._full_labels`),
-    which the A8 runbook filter `audience="tag"` then excludes — silently. The
-    tag path passes "tag"; the participation occasion passes "participation".
-    Both `nora_silent_failures_total` increments,
-    `nora_llm_latency_seconds` and `nora_llm_stop_reason_total` —
-    the last two because a fire turn is bounded by a DIFFERENT timeout and a
-    mixed histogram describes neither population. The heartbeat's fire path
-    deliberately does NOT call it: it needs `[heartbeat] timeout_seconds`
-    rather than the tier's, and it needs the failure mapped to one of the
-    reminder outcome strings so
-    the reminder row records what actually happened. It calls `runner.invoke`
-    inside its own `asyncio.wait_for` and counts its own two failures there.
-
-    `follow_up` is handed to the runner untouched (`LiveAgentRunner.invoke`
-    says what it does): one continuation of the SAME conversation, inside the
-    SAME `wait_for` below, so it can never outlive this turn's timeout. Only
-    the public summons passes one; every other caller leaves it None.
-    """
+    """Return `(ok, elapsed, stop_reason, final_text, trace)`."""
     started = time.perf_counter()
     ok = True
     stop_reason: str | None = None
@@ -217,25 +134,8 @@ async def run(
     finally:
         elapsed = time.perf_counter() - started
         metrics.observe("nora_llm_latency_seconds", elapsed, audience=audience)
-    # AFTER the try/finally, so a turn that timed out or raised still writes
-    # what its loop had already done — those are exactly the turns whose model
-    # calls are least visible from anywhere else. NOT inside the `finally`:
-    # awaiting there on a cancelled task re-raises `CancelledError` out of the
-    # cleanup path, and a record of something that has already happened must
-    # never be the reason a turn ends differently. A turn cancelled outright
-    # therefore writes nothing, which is stated rather than hidden.
-    #
-    # BOUNDED INSIDE `flush` (`ReasoningStripWatch.DEFAULT_WRITE_TIMEOUT_SECONDS`),
-    # and that is not optional here: this runs with the conversation's slot
-    # held, `release_and_dispatch` cannot run until it returns, and a wedged
-    # Postgres does not raise — it does not answer, which no `except` can see.
-    # `fire.py`'s `standing_store_timeout_seconds` states the rule and
-    # `tests/architecture/test_slot_held_awaits_are_bounded.py` is what keeps
-    # the `wait_for` inside `flush`.
-    #
-    # `flush` is idempotent, swallows its own exceptions and no-ops when the
-    # loop never went multi-turn (`nora.agent.reasoning_strip`), so this line
-    # is safe on every path through the stage.
+    # Flush after cleanup so completed turns record the strip; `flush` bounds
+    # its write and tolerates cancellation, errors, and single-turn runs.
     if reasoning_watch is not None:
         await reasoning_watch.flush()
     if stop_reason is not None:

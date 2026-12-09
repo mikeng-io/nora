@@ -1,18 +1,4 @@
-"""`/music play|skip|queue|pause|resume|stop` — the slash-command control
-surface.
-
-**Not unit-tested.** Every function here takes a real `discord.Interaction`
-— a `discord.Member`'s `.voice`, a `discord.VoiceChannel.connect()` — and
-faking those faithfully enough to be worth anything would mean
-reimplementing `discord.py`'s own object graph (CLAUDE.md's fake-realism
-rule: a low-fidelity fake here would be worse than no test, not better).
-Every actual DECISION (join-or-reject, play/skip/pause state, idle
-disconnect) already lives in `MusicPlayerManager`/`MusicPlayer`, both fully
-unit-tested — this module is deliberately kept to pure translation: pull a
-few primitives off the `Interaction`, call the manager, format one reply.
-Verify by running this against a real bot token and voice channel; there is
-no other way to verify it.
-"""
+"""`/music play|skip|queue|pause|resume|stop` — the slash-command control surface."""
 
 from __future__ import annotations
 
@@ -65,19 +51,9 @@ def _notify_factory(
     resolve_music_channel: ResolveMusicChannel,
     command_acts: DiscordCommandActs | None = None,
 ):
-    """The announcement destination for a session started by `/music play`:
-    the `music_channel` one of this guild's `policy.toml` rooms names, else
-    the channel this command was invoked from ("where it started"). Both
-    halves live in `music_notify.make_notify` — the ONE place any surface
-    decides where a music announcement goes.
-
-    `client` is the ADAPTER's getter, deliberately not `interaction.client`:
-    this closure is stored in `MusicPlayerManager._notify`
-    and outlives the connection attempt the interaction belonged to, and a
-    closed `discord.Client` keeps its channel cache — so a captured one
-    resolves a channel and then fails at `send`, on every announcement for the
-    rest of the session, with nothing re-registering the closure. Only the
-    channel id is taken off the interaction."""
+    """The announcement destination for a session started by `/music play`: the
+    `music_channel` one of this guild's `policy.toml` rooms names, else the channel this
+    command was invoked from ("where it started")."""
     return make_notify(
         client=client,
         guild_id=guild_id,
@@ -91,15 +67,8 @@ def _notify_factory(
 
 def _connect_factory(hub: VoiceControllerHub | None, guild_id: str, channel_id: str) -> Connect:
     """Built only when the invoker IS in a voice channel — `None` reaching
-    `MusicPlayerManager.play` is what triggers the join-rejection,
-    so this function is never called at all in the rejection case.
-
-    The join goes through the hub (the audio-controller owns the connection):
-    first join for a guild POSTs `/voice/join`,
-    later ones reuse the cached session. A `None` hub means music is enabled
-    without an audio-controller configured — the join then fails CLOSED as
-    `VoiceControllerUnavailable`, which the command layer already renders as
-    the join-failed reply."""
+    `MusicPlayerManager.play` is what triggers the join-rejection, so this function is
+    never called at all in the rejection case."""
 
     async def connect() -> VoiceSession:
         if hub is None:
@@ -134,12 +103,7 @@ def _reply_for(outcome: PlayOutcome) -> str:
 
 
 class _QueuePaginator(discord.ui.View):
-    """Pages through a guild's queue, `_QUEUE_PAGE_SIZE` tracks at a time.
-    Re-fetches the guild's LIVE status on every button click rather than
-    reusing the snapshot the view was built from -- the queue keeps
-    changing (tracks finish, get skipped, more get added) while the
-    message just sits in a channel, and a stale page would drift from
-    reality the longer someone waits before clicking Next."""
+    """Pages through a guild's queue, `_QUEUE_PAGE_SIZE` tracks at a time."""
 
     def __init__(
         self, manager: MusicPlayerManager, guild_id: str,
@@ -209,10 +173,7 @@ class _QueuePaginator(discord.ui.View):
 
 
 class MusicCommands(app_commands.Group):
-    """Registered as `/music` on the `CommandTree` built inside
-    `DiscordAdapter.listen()` — one instance per connection attempt, same
-    lifecycle as the `discord.Client` it's attached to (the command tree lives
-    where the client lives)."""
+    """Register `/music` on the command tree built by `DiscordAdapter.listen()`."""
 
     def __init__(
         self,
@@ -530,24 +491,7 @@ async def register(
         [discord.Interaction], Coroutine[Any, Any, bool]] | None = None,
     command_acts: DiscordCommandActs | None = None,
 ) -> None:
-    """Built and synced fresh inside `DiscordAdapter.listen()`, same lifecycle
-    as `client` itself — a fresh `discord.Client` per connection attempt
-    (`adapter.py`'s own reasoning), so a fresh `CommandTree` every attempt too.
-    Re-syncing identical commands on every reconnect is slightly wasteful but
-    always correct; tracking "already synced" to skip it is worth doing only if
-    reconnects turn out frequent enough to matter.
-
-    Registers `/music` AND the `/discord` voice-control group. There is NO
-    `on_voice_state_update` empty-channel handler here: the
-    audio-controller observes the channel itself and POSTs `channel-emptied`
-    to `/app/v1/voice/event` — nora holds no voice client to watch.
-
-    `admission` is the ONE `CommandTree.interaction_check` — the tree's own
-    seam, so it gates every command on it (`/music play` through
-    `/music volume` and `/discord join|exit`) rather than a parallel check
-    per handler. `None` keeps discord.py's default (admit-all), which is
-    what the app's direct mode registers with; the bridge passes its
-    projection-derived admission."""
+    """Build and sync the command tree for each `DiscordAdapter.listen()` connection."""
     tree = app_commands.CommandTree(client)
     if admission is not None:
         # The tree's documented global-check seam — an instance assignment,
@@ -579,20 +523,8 @@ async def resume_persisted_sessions(
     client_getter: ClientGetter | None = None,
     command_acts: DiscordCommandActs | None = None,
 ) -> None:
-    """Boot-time resume: reconnects a guild's session ONLY if its voice channel still
-    has a human in it right now -- symmetric with the "leave when a channel
-    empties of humans" rule: a deploy must not make Nora silently rejoin and
-    play into an empty room. A channel that's gone entirely, or emptied
-    while Nora was down, gets its stale row discarded instead of a reconnect
-    attempt.
-
-    The connect closure goes through `hub.join`, which ADOPTS the
-    controller's existing connection + generation when the controller
-    outlived a nora restart.
-
-    Safe to run on every `on_ready`, not just a genuine process boot --
-    `MusicPlayerManager.resume_persisted_session` already refuses to
-    clobber a guild that already has a live player."""
+    """Boot-time resume: reconnects a guild's session ONLY if its voice channel still has a
+    human in it right now -- symmetric with the "leave when a channel empties of humans"…"""
     for session in await manager.persisted_sessions():
         channel = client.get_channel(int(session.voice_channel_id))
         if channel is None:
