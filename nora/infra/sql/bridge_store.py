@@ -38,7 +38,6 @@ from .schema import (
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
-    PARTICIPATION_WINDOW_STATE,
 )
 
 log = logging.getLogger("nora.infra.sql.bridge_store")
@@ -456,115 +455,6 @@ class SqlBridgeStore:
         row = (await conn.execute(sa.select(BRIDGE_WORK.c.generation).where(
             BRIDGE_WORK.c.id == int(work_id)))).one_or_none()
         return row[0] if row else None
-
-    # ---- participation candidates -------------------------------------------
-
-    async def mark_candidate(self, work_id: int, *, noted_ms: int) -> str:
-        """Stamp `result.candidate.noted_ms` on a participation work row and
-        report where the membership stands: `"fresh"` (this call committed
-        the mark), `"noted"` (already marked, not yet judged) or `"folded"`
-        (a window close already claimed the membership — counting it again
-        would seat one candidate in two windows)."""
-        async with self._engine.begin() as conn:
-            res = await conn.execute(sa.text(
-                "UPDATE bridge_work SET result = COALESCE(result, '{}'::jsonb)"
-                " || jsonb_build_object('candidate',"
-                "   COALESCE(result->'candidate', '{}'::jsonb)"
-                "   || jsonb_build_object('noted_ms', CAST(:noted AS bigint))),"
-                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
-                " WHERE id = :id"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'candidate', 'noted_ms'), false)"),
-                {"id": work_id, "noted": noted_ms, "observed_at": sql_clock(conn, None)})
-            if res.rowcount == 1:
-                return "fresh"
-            folded = (await conn.execute(sa.text(
-                "SELECT COALESCE(jsonb_exists("
-                "   result->'candidate', 'folded_ms'), false)"
-                " FROM bridge_work WHERE id = :id"),
-                {"id": work_id})).scalar_one()
-            return "folded" if folded else "noted"
-
-    async def close_participation_window(
-        self, platform: str, conversation_id: str, window_end_ms: int,
-        conversation_type: str,
-    ) -> None:
-        """The durable window close, ONE commit: the room's watermark, every
-        noted candidate folded into this window's identity, and the
-        `participation_fire` obligation that owns the turn. A crash before it
-        rolls all three back together — a window can never persist 'judged'
-        while its turn is unowned, and a candidate can never be judged-out
-        while its membership is unread."""
-        async with self._engine.begin() as conn:
-            stmt = pg_insert(PARTICIPATION_WINDOW_STATE).values(
-                platform=platform, conversation_id=conversation_id,
-                last_window_end_at=window_end_ms,
-            )
-            await conn.execute(stmt.on_conflict_do_update(
-                index_elements=[
-                    PARTICIPATION_WINDOW_STATE.c.platform,
-                    PARTICIPATION_WINDOW_STATE.c.conversation_id,
-                ],
-                set_={
-                    "last_window_end_at": stmt.excluded.last_window_end_at,
-                    "updated_at": sql_clock(conn, sa.func.now()),
-                },
-            ))
-            # Membership is committed truth the moment `noted_ms` lands — a
-            # work row still finishing its bookkeeping is still a member, so
-            # the fold cannot filter on `state`. Serialised on the same rows,
-            # a second concurrent close folds only what the first missed: the
-            # fold is the fence that keeps one candidate in one window.
-            folded = (await conn.execute(sa.text(
-                "UPDATE bridge_work SET result = jsonb_set(result,"
-                " '{candidate,folded_ms}', to_jsonb(CAST(:end AS bigint))),"
-                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
-                " WHERE kind = 'participation' AND platform = :p"
-                " AND conversation_id = :c"
-                " AND COALESCE(jsonb_exists("
-                "   result->'candidate', 'noted_ms'), false)"
-                " AND NOT COALESCE(jsonb_exists("
-                "   result->'candidate', 'folded_ms'), false)"
-                " RETURNING account_key"),
-                {"end": window_end_ms, "p": platform,
-                 "c": conversation_id, "observed_at": sql_clock(conn, None)})).mappings().all()
-            if not folded:
-                # No committed membership, no owned turn: the watermark still
-                # commits (the window is spent) but a fire obligation with no
-                # candidate and no account would fabricate a turn for a room
-                # whose ledger recorded nothing to judge.
-                return
-            await self.enqueue_work(
-                conn, event_id=None, kind="participation_fire", ordinal=1,
-                platform=platform, account_key=folded[0]["account_key"],
-                conversation_id=conversation_id,
-                payload={
-                    "conversation_type": conversation_type,
-                    "window_end_ms": window_end_ms,
-                    "folded": len(folded),
-                })
-
-    async def send_cursor_upsert(
-        self, conn: AsyncConnection, *, platform: str, conversation_id: str,
-        at_ms: int,
-    ) -> None:
-        """`SqlParticipationStateStore.record_send` inside the caller's
-        transaction — a fire work finishes 'sent' and stamps the cooldown in
-        the same commit so neither outlives the other."""
-        stmt = pg_insert(PARTICIPATION_WINDOW_STATE).values(
-            platform=platform, conversation_id=conversation_id,
-            last_window_end_at=at_ms, last_send_at=at_ms,
-        )
-        await conn.execute(stmt.on_conflict_do_update(
-            index_elements=[
-                PARTICIPATION_WINDOW_STATE.c.platform,
-                PARTICIPATION_WINDOW_STATE.c.conversation_id,
-            ],
-            set_={
-                "last_send_at": stmt.excluded.last_send_at,
-                "updated_at": sql_clock(conn, sa.func.now()),
-            },
-        ))
 
     # ---- advisory locks --------------------------------------------------
 

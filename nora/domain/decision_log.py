@@ -6,20 +6,19 @@ WHAT THIS IS
 Nora has three decision paths that can each take a room's floor; this log is
 the shared state that lets each see what the others did:
 
-  the Relevance Gate + the participation turn  (`nora.ingest.relevance_gate`,
-                                                `FirePath.speak` kind="participation")
+  the participation turn                       (`FirePath.speak` kind="participation")
   the proactive act turn (no decide pass,      (`FirePath.speak` kind="proactive")
     DEC-277)
   the tag turn                                 (`nora.engagement.pipeline`)
 
-The gate persists NOTHING durable (metrics and trace attributes only). The
+The
 determination log (`nora.obs.determination`) is a log: written, never read back
 into a prompt. Without this table, one path could answer a question, the tag
 turn a second later re-derive the whole answer from scratch, and the proactive
 decider raise the same question in another room: three paths, one room, no
 shared state.
 
-WHO WRITES AND WHO READS — AND WHY THE GATE DOES NEITHER
+WHO WRITES AND WHO READS
 --------------------------------------------------------
 | writer | records | written by |
 |---|---|---|
@@ -43,18 +42,6 @@ reader can USE — a room whose highest-volume writer fires far more often than
 the others would otherwise fill all 20 rows by itself — and the note must name
 the deciders the block actually carries, or a filtered-out decider's absence
 reads as «that decider never ran».
-
-**`RelevanceGate` neither writes nor reads, and that is a decision rather than
-an omission.** Its own module docstring is «ONE call, transcript + standing, no
-tools, no doctrine, no loop, JSON out — admission control and nothing else», and
-a writer with a fail-soft path and a store read is not that shape. The gate
-must not be able to answer «does Nora have something true to add?», and a block
-of what she has raised carries that question in under a new label — a pending
-`kind="proactive"` row has a `payload["note_title"]` on it. So the gate stays a
-pure function on both sides of this table (DEC-179): it persists nothing
-durable, and a `no_go` — which runs no turn — is invisible to every downstream
-reader. `nora_relevance_gate_total` / `nora_relevance_gate_errors_total`
-(R-23's split) are where a gate verdict is observable at all.
 
 WHAT A ROW IS — AND WHAT IT IS NOT
 ----------------------------------
@@ -134,10 +121,6 @@ DecisionWriter = Literal[
 #: again and held back» are different facts about a room and the next decider
 #: has to be able to tell them apart.
 #:
-#: The Relevance Gate's `go`/`no_go` are deliberately absent (DEC-179): the
-#: gate writes no row, and a closed vocabulary with an unreachable member is
-#: decoration (every declared verdict must be glossed, and nothing glosses a
-#: verdict nobody writes).
 DecisionVerdict = Literal[
     "spoke", "silent",    # participation, proactive_act
     "remind", "decline",  # proactive_decide (no writer now; old rows)

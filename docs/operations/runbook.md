@@ -804,33 +804,8 @@ is missing the arm that carries what she owes a room (#222) — so the ceilings
 are per measure rather than a shared footnote. `n/a (nothing considered)` is
 NOT zero: it means the measure did not run.
 
-### The two refusal-side measures need a file
-
-`holding_refusals` and `overrides` need refusal TIMES, and those live only in a
-Prometheus counter. Produce the file on the host, where Prometheus is
-reachable, then hand it in:
-
-```bash
-python3 scripts/gate_refusals.py --range 7d > /tmp/refusals.json
-docker cp /tmp/refusals.json nora:/tmp/refusals.json
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T nora uv run --no-sync \
-    nora measure participation --days 7 --refusals /tmp/refusals.json
-```
-
-Without it those two report `0 / 0`, which reads as «did not run» and not as
-«never happens» — that distinction is the point.
-
-**The command REFUSES a refusal file that does not span the window asked for.**
-A short list makes both measures look clean, and clean is also what they would
-say if the gate had refused nothing; those two readings must never be
-confusable. If it refuses, widen `--range` or lower `--days`.
-
-**The counter is the weak half and the script says so.** Prometheus labels
-lazily and the process restarts a few times a day, so a refusal never scraped
-before a restart leaves no trace, and times are accurate only to the scrape
-interval. `docs/design/cognition/loop.md` §3 names the fix — a durable per-verdict row, which
-DEC-179 excluded from `decision_log` on purpose. Until that exists, `overrides`
-is approximate and is a lower bound.
+The refusal-side measures accept historical timestamps via `--refusals`. With no file,
+they report no observations.
 
 ## 6d. "Did the transport throw away her reasoning?" — `reasoning_strip_log`
 
@@ -839,8 +814,7 @@ does not carry `reasoningContent` in a multi-turn position. When a loop goes mul
 the agent path that means it reached for a tool — Strands drops the reasoning
 out of the request, logs one WARNING, and **continues**. In production it does
 not raise: the turn runs on and she speaks with her reasoning gone (#325, read
-back 2026-09-17). ADR 0011 measured the same transport limitation on the
-relevance gate as a **safety breach**, not merely as degradation.
+back 2026-09-17). ADR 0011 records the measured transport limitation.
 
 **Carried since #325's fix (2026-09-25, DEC-208).** Every provider `nora.agent.factory`
 builds now puts each assistant message's reasoning back on the wire as the

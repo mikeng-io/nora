@@ -531,90 +531,15 @@ async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
         await deps.background.cancel_all()
 
 
-async def test_the_participation_trigger_is_wired_to_the_real_fire_path(cfg):
-    """The participation occasion's wiring pin, the heartbeat test's shape for the same
-    reason: every unit test supplies its own fake `speak`, so only here is it asserted
-    that the composition root hands the trigger `FirePath.speak` itself, and that the
-    FirePath's participation runner composes `tool_choice="auto"`, without which a
-    determination could never end in silence (the tag runner's `required` pin demands a
-    call, and the only terminal call is a send).
-
-    Reaching through `_speak.__self__` and `_participation_runner` is the only way to see
-    it from out here, exactly as with the heartbeat above.
-    """
-    assert (await _participation_trigger_of(cfg)) is None, (
-        "off by default: no trigger unless [relevance_gate] enabled = true"
-    )
-    assert (await _participation_trigger_of(
-        override_config(cfg, {"participation.enabled": True})
-    )) is None, (
-        "[participation] enabled alone builds NOTHING: the trigger "
-        "is the gate's, and a turn with no gate in front of it is the cost "
-        "docs/design/cognition/loop.md exists to stop paying"
-    )
-
-    # `shadow_channel` is set because the shipped default is `shadow = true`
-    # and `_shadow_needs_a_channel` refuses that combination without one.
-    # `override_config` uses `model_copy`, which does NOT re-run validators, so a test can
-    # silently assert against a config that would refuse to start. This one deliberately
-    # does not, which is why it carries the GUILD half too: a bare `"999"` is a value the
-    # schema refuses, and model_copy is exactly the door through which a test keeps
-    # asserting against a config the deployment could not load.
-    on = override_config(cfg, {
-        "participation.enabled": True, "relevance_gate.enabled": True,
-        "relevance_gate.shadow_channel": "888/999",
-    })
+async def test_the_ambient_fire_path_has_a_runner_that_can_decline(cfg):
+    on = override_config(cfg, {"participation.enabled": True})
     deps = await build_dependencies(on)
     try:
-        trigger = deps.participation_trigger
-        assert trigger is not None
-        fire = trigger._speak.__self__
+        fire = deps.fire_path
         assert isinstance(fire, FirePath)
         runner = fire._participation_runner
         assert runner is not None
         assert runner._models._spec.tool_choice == tool_choice.AFTER_SPEAKING
-
-        # The gate itself, and the shadow poster. Without these two the pin
-        # above still passes while the composition root builds the WORST
-        # state this branch can produce: no admission call at all, shadow
-        # off, and every quiescence-closed window running a live turn
-        # straight into the room. Setting `gate=None`/`gate_shadow=None` in
-        # composition.py left all 65 tests in this file green.
-        assert trigger._gate is not None, (
-            "no gate wired: every closed window would run a full turn"
-        )
-        assert trigger._gate._client.model == on.relevance_gate.model
-        assert trigger._gate._persons is not None, (
-            "no Persons: every speaker label falls back to the platform "
-            "profile name (DEC-80's two-name-space bug)"
-        )
-        assert trigger._gate_shadow is not None, (
-            "shadow ships ON: without the poster a GO speaks into the room"
-        )
-        assert trigger._gate_shadow.__self__ is fire
-        assert fire._gate_shadow_channel == on.relevance_gate.shadow_channel
-    finally:
-        await deps.background.cancel_all()
-
-
-async def test_the_gate_is_not_wired_when_the_gate_is_off(cfg):
-    """`[participation] enabled` alone must build no gate AND no trigger —
-    and the composition root says so loudly rather than sitting inert, which
-    is the converse of `_the_gate_needs_something_behind_it` and cannot live
-    in that validator (a turn with no gate is a legal config that simply does
-    nothing)."""
-    on = override_config(cfg, {"participation.enabled": True})
-    deps = await build_dependencies(on)
-    try:
-        assert deps.participation_trigger is None
-    finally:
-        await deps.background.cancel_all()
-
-
-async def _participation_trigger_of(cfg):
-    deps = await build_dependencies(cfg)
-    try:
-        return deps.participation_trigger
     finally:
         await deps.background.cancel_all()
 

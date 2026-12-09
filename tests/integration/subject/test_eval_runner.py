@@ -121,15 +121,14 @@ async def test_direct_runner_pins_both_features_off_before_driving(
     clean_pg_url, pg_template, tmp_path, example_config_path,
 ):
     config = tomllib.loads(example_config_path.read_text())
-    config["relevance_gate"]["enabled"] = config["participation"]["enabled"] = True
-    config["relevance_gate"]["shadow"] = False
+    config["participation"]["enabled"] = True
     example_config_path.write_text(tomli_w.dumps(config))
     model = GeneratedModel()
     run = runner(clean_pg_url, pg_template, model, tmp_path, config=example_config_path)
     ask = (say("ask", mention=False),)
     expected = (check("ask", "outcome", **{"is": "silent:no_trigger"}),)
     with evidence_run(tmp_path) as evidence:
-        for feature in ("relevance_gate", "participation"):
+        for feature in ("participation",):
             refused = await run.run(case(ask, expected, name=feature, requires=(feature,)))
             assert (refused.verdict, refused.error) == (
                 ERROR, "EvidenceError: case requires an unknown or unavailable feature")

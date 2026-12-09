@@ -167,9 +167,7 @@ BLOCK_TYPES: dict[str, BlockType] = {
         "coverage",
         "object",
         # **A TYPE-LEVEL ANNOTATION MAY NOT NAME A TOOL.** A line like «`send_reply(
-        # reply_to=n)` threads your reply onto it» would reach the relevance gate too,
-        # which renders this block and holds no tools at all
-        # (`test_the_prompt_never_carries_doctrine_or_tools`). What a block IS is
+        # reply_to=n)` threads your reply onto it» would reach every reader. What a block IS is
         # shared across every audience, and what one audience can DO with it is not.
         # The verb belongs in the tool's own schema (`send_reply`'s `reply_to` says
         # «the `n` of the `m` element you are answering»).

@@ -320,7 +320,7 @@ async def arrive(
     layer needs both and may import neither store directly, so both live here.
 
     Untagged by construction: nothing here mentions her, which is what makes
-    the line a participation candidate rather than a tag.
+    the line untagged for a directly driven ambient case.
 
     `person` is `deliver()`'s: WHO said it, as a `person_id` the roster
     knows, with the sender id the roster maps to them on this platform.

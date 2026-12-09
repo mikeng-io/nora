@@ -87,30 +87,23 @@ _DOCUMENTS = object()
 
 def test_record_query_is_offered_only_when_its_record_read_is_wired():
     """`[record_query] enabled = false` (the shipped default) builds the
-    registry with no Record read, and then no turn and no gate digest carries
+    registry with no Record read, and then no turn carries
     the tool; wired, both do."""
     off = ToolRegistry()
     assert "record_query" not in {t.tool_name for t in _built_tools(off)}
-    assert "record_query" not in off.capability_digest()
     on = ToolRegistry(record=_RECORD)
     assert "record_query" in {t.tool_name for t in _built_tools(on)}
-    assert "record_query" in on.capability_digest()
 
 
 def test_the_document_tools_are_offered_only_when_documents_are_wired():
     """`[documents] enabled = false` (the shipped default) builds the registry with
-    no document service, and then no turn and no gate digest carries either tool:
+    no document service, and then no turn carries either tool:
     the portal pages that open a document ship later. Wired, both are offered."""
     names = {"document_publish", "document_read", "document_set_status"}
     off = ToolRegistry()
     assert names.isdisjoint({t.tool_name for t in _built_tools(off)})
-    assert "document_read" not in off.capability_digest()
     on = ToolRegistry(documents=_DOCUMENTS)
     assert names <= {t.tool_name for t in _built_tools(on)}
-    # The digest lists what she can ANSWER: the read, never the act.
-    assert "document_read" in on.capability_digest()
-    assert "document_publish" not in on.capability_digest()
-    assert "document_set_status" not in on.capability_digest()
 
 
 def _surface(registry: ToolRegistry, *, defer: bool):
@@ -124,7 +117,7 @@ def _surface(registry: ToolRegistry, *, defer: bool):
 @pytest.mark.parametrize("defer", [False, True])
 def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     """`[computer] enabled = false` (the shipped default) builds the registry
-    with no runtime, and then no turn's tools, shelf, catalogue or gate digest
+    with no runtime, and then no turn's tools, shelf, or catalogue
     carries a computer tool: they could only answer `unavailable`. Wired, all
     four are offered (deferred, so on the shelf and in the catalogue)."""
     def catalogued(surface) -> set[str]:
@@ -135,7 +128,6 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     off = _surface(ToolRegistry(), defer=defer)
     assert COMPUTER_TOOLS.isdisjoint(off.admitted | catalogued(off))
     assert COMPUTER_TOOLS.isdisjoint(set(off.shelf.names()))
-    assert "computer_read" not in ToolRegistry().capability_digest()
     # A shared VM (`[computer]` on, `[computer.scoped]` off) has no queue and
     # no browser manager, so `web_browse`, `computer_capture` and
     # `computer_cancel` would only answer `unavailable` and stay withheld.
@@ -155,7 +147,6 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     assert catalogued(on) >= COMPUTER_TOOLS
     if defer:
         assert set(on.shelf.names()) >= COMPUTER_TOOLS
-    assert "computer_read" in scoped_registry.capability_digest()
 
 
 def _built_tools(registry: ToolRegistry, *, dream_adaptor: str = "proactive") -> list:

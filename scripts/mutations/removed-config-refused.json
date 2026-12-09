@@ -2,8 +2,8 @@
   {
     "name": "a removed config section is refused by Config's own extra=forbid",
     "file": "nora/config.py",
-    "old": "    model_config = ConfigDict(extra=\"forbid\", frozen=True)\n\n    @model_validator(mode=\"before\")\n    @classmethod\n    def reject_retired_memory_names",
-    "new": "    model_config = ConfigDict(extra=\"ignore\", frozen=True)\n\n    @model_validator(mode=\"before\")\n    @classmethod\n    def reject_retired_memory_names",
+    "old": "    model_config = ConfigDict(extra=\"forbid\", frozen=True)\n\n    @model_validator(mode=\"before\")\n    @classmethod\n    def reject_retired_keys",
+    "new": "    model_config = ConfigDict(extra=\"ignore\", frozen=True)\n\n    @model_validator(mode=\"before\")\n    @classmethod\n    def reject_retired_keys",
     "target": "tests/test_config.py::test_unknown_key_is_a_startup_failure"
   },
   {

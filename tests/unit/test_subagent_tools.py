@@ -359,9 +359,6 @@ def test_the_tools_are_absent_unless_the_sub_agent_is_enabled():
     assert _surface_names(off) & SUBAGENT_TOOLS == set()
     on = _Desk().registry
     assert _surface_names(on) >= SUBAGENT_TOOLS             # positive control: it builds them
-    # the Relevance Gate's digest offers what a TAG can serve; a window nobody tagged cannot
-    # reach these, so it is never told she can answer from them
-    assert "subagent_read" not in on.capability_digest()
 
 
 def test_the_tools_are_tag_turn_only():

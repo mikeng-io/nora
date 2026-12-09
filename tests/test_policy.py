@@ -267,32 +267,18 @@ def test_location_flag_defaults_false_and_parses_true(policy, tmp_path):
     assert trusted.conversation("signal", GROUP).location is True
 
 
-def test_relevance_gate_flag_defaults_false_and_parses_true(policy, tmp_path):
-    """`relevance_gate` opts a room into the
-    Relevance Gate's consideration of its untagged traffic. It DEFAULTS False
-    (the fixture rooms set none) — being answerable when tagged has never
-    implied being allowed to speak uncalled — and a room with
-    `relevance_gate = true` carries it through to
-    `Conversation.relevance_gate`. `[relevance_gate] enabled` in config.toml
-    is the second, independent gate."""
-    assert policy.conversation("signal", GROUP).relevance_gate is False
+def test_ambient_flag_defaults_false_and_parses_true(policy, tmp_path):
+    assert policy.conversation("signal", GROUP).ambient is False
     body = (
         'default = "deny"\n[[conversations]]\nplatform="signal"\n'
-        f'id="{GROUP}"\nlabel="Ridgeline"\npersons=["miles"]\nrelevance_gate=true\n'
+        f'id="{GROUP}"\nlabel="Ridgeline"\npersons=["miles"]\nambient=true\n'
     )
     opted_in = load_policy(_write(tmp_path, body))
-    assert opted_in.conversation("signal", GROUP).relevance_gate is True
+    assert opted_in.conversation("signal", GROUP).ambient is True
 
 
-def test_permissive_policy_opts_every_room_into_the_relevance_gate():
-    """The eval/testing double: a
-    harness that wires `RelevanceGatePolicy(permissive_policy())` must have the
-    room gate OPEN so an untagged message can reach the gate and, on GO,
-    the participation occasion.
-    Inert in production — nothing ships `permissive_policy` into a live
-    `RelevanceGatePolicy`; and even in a harness it does nothing unless one is
-    wired."""
-    assert permissive_policy().conversation("signal", "g1").relevance_gate is True
+def test_permissive_policy_grants_every_room_ambient():
+    assert permissive_policy().conversation("signal", "g1").ambient is True
 
 
 # ── the home room and the proactive flag ─────────────────────────────────────
@@ -329,7 +315,7 @@ persons   = ["miles"]
 
 def test_both_flags_default_false(policy):
     """Unprompted speech is granted per room, never inherited from being
-    answerable — the `relevance_gate` precedent, applied to both new flags."""
+    answerable — the `ambient` precedent, applied to both new flags."""
     convo = policy.conversation("signal", GROUP)
     assert convo is not None
     assert convo.home_room is False

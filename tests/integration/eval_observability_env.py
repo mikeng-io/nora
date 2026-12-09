@@ -332,7 +332,7 @@ async def _structured_stream():
 
 
 async def _raw_completion():
-    from nora.app.raw_clients import _RelevanceGateModelClient
+    from nora.app.raw_clients import _StructuredCompletionClient
 
     requests = []
     wire_bodies = []
@@ -346,7 +346,7 @@ async def _raw_completion():
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
         client = factory.create_client(base_url="https://generated.invalid/v1",
                                        api_key="generated", http_client=transport)
-        raw = _RelevanceGateModelClient(
+        raw = _StructuredCompletionClient(
             client=client, model="generated-model", max_tokens=100, temperature=0,
             timeout_seconds=5, reasoning_effort="none")
         result = await raw.complete(system="Generated system", prompt="Generated prompt")

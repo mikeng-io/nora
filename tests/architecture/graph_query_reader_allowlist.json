@@ -2959,34 +2959,6 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.participation_state",
-    "symbol": "SqlParticipationStateStore.read_cursors",
-    "fingerprint": "38bce52c0f696f1d8b40",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Room participation cursor uses recorded messages and own sends",
-    "guard": "guarded",
-    "proof": "Every message anchor entering participation passes shared current visibility.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "guarded",
-      "reason": "Every message anchor entering participation passes shared current visibility.",
-      "proof_kind": "shared-visibility"
-    }
-  },
-  {
-    "module": "nora.infra.sql.participation_state",
-    "symbol": "SqlParticipationStateStore.read_cursors",
-    "fingerprint": "765f71d067c82c8d1765",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Room participation cursor uses recorded messages and own sends",
-    "guard": "guarded",
-    "proof": "A revoked inbound message cannot anchor participation.",
-    "replaces": "3259ce6bc33f858ffe4c"
-  },
-  {
     "module": "nora.infra.sql.presence",
     "symbol": "PresenceStore._visible_unplaced_places",
     "fingerprint": "023f07e89a1f17b2a578",

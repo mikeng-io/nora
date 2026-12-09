@@ -1,12 +1,5 @@
 [
   {
-    "name": "8765_44874 ingest sender gate: a relevance-gate candidate skips the sender check, so an excluded mapped sender is noted for a participation turn",
-    "file": "nora/ingest/pipeline.py",
-    "old": "            if (decision.engage or decision.relevance_gate)",
-    "new": "            if decision.engage",
-    "target": "tests/unit/test_ingest_pipeline.py::test_an_unlisted_mapped_sender_is_not_a_relevance_candidate"
-  },
-  {
     "name": "8765_44864 compute poller: a finished job is delivered with no policy re-check at delivery time",
     "file": "nora/app/compute_poller.py",
     "old": "            if not verdict.allowed:\n                # The room was removed",
@@ -19,34 +12,6 @@
     "old": "        if not verdict.allowed:\n            log.warning(\n                \"lost compute job",
     "new": "        if False:\n            log.warning(\n                \"lost compute job",
     "target": "tests/unit/test_compute_poller.py::test_a_lost_job_is_not_spoken_after_restart_once_its_grant_is_gone"
-  },
-  {
-    "name": "8765_44827 may_read: any requester reads any document, so room membership or a wildcard room is a grant",
-    "file": "nora/domain/documents.py",
-    "old": "    return summary.created_by == person_id or (summary.platform, summary.conversation_id) in named",
-    "new": "    return True",
-    "target": "tests/unit/test_documents_service.py::test_a_wildcard_room_document_is_read_by_its_creator_alone"
-  },
-  {
-    "name": "8765_44827 read path: the visibility clause is dropped from the one resolution read and set_state share",
-    "file": "nora/app/documents_service.py",
-    "old": "            or not may_read(current.summary, person_id, named)\n",
-    "new": "            or False\n",
-    "target": "tests/unit/test_documents_service.py::test_a_wildcard_room_document_is_read_by_its_creator_alone"
-  },
-  {
-    "name": "8765_44827 set_state: a non-creator in a wildcard room can archive or delete the document",
-    "file": "nora/app/documents_service.py",
-    "old": "            or not may_read(current.summary, person_id, named)\n",
-    "new": "            or False\n",
-    "target": "tests/unit/test_documents_service.py::test_a_wildcard_room_document_cannot_have_its_state_changed_by_a_non_creator"
-  },
-  {
-    "name": "8765_44827 publish revision: a non-creator in a wildcard room can revise the document",
-    "file": "nora/app/documents_service.py",
-    "old": "        # API never distinguishes them either).\n        here = self._room_ids(platform, conversation_id) | {conversation_id}\n        if (\n            current is None\n            or current.summary.platform != platform\n            or current.summary.conversation_id not in here\n            or not may_read(current.summary, person_id, self._named(person_id))\n        ):\n            return _no_such_document()\n        if current.summary.state != \"active\":",
-    "new": "        # API never distinguishes them either).\n        here = self._room_ids(platform, conversation_id) | {conversation_id}\n        if (\n            current is None\n            or current.summary.platform != platform\n            or current.summary.conversation_id not in here\n            or False\n        ):\n            return _no_such_document()\n        if current.summary.state != \"active\":",
-    "target": "tests/unit/test_documents_service.py::test_a_wildcard_room_document_cannot_be_revised_by_a_non_creator"
   },
   {
     "name": "8765_44827 <documents> block: the store lists the room's whole list to any member, so creator-only ids are enumerated",

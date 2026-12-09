@@ -11,7 +11,7 @@
 # Each case is `a real room at a real instant + incoming -> expected verdict`.
 # The incoming `input` is UNTAGGED by construction (that is what makes it a
 # participation candidate); it is driven through the real ParticipationPolicy
-# -> ParticipationTrigger -> FirePath.speak path, and the verdict is graded on
+# followed by a direct FirePath.speak call, and the verdict is graded on
 # what the room actually HEARD.
 #
 # The twins are the load-bearing half: same line, the same room, and only what

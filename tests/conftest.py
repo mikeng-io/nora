@@ -513,9 +513,6 @@ base_url = "http://signal-bridge.generated:18090"
 [dreamer]
 model = "nora-dreamer"
 reasoning_effort = "low"
-[relevance_gate]
-enabled = true
-shadow = false
 [participation]
 enabled = true
 [store]

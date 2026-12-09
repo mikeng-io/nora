@@ -49,26 +49,7 @@
 # testing.
 
 
-# --- SEEDED FROM A REAL ROOM 2026-09-21 (empty-room conversion) -------------
-#
-# Same conversion, same anchor and the same finding as `no_trigger.yaml`
-# (read that file's header for the full argument): all four cases here are
-# now seeded via `snapshot:` from the same real multi-person room -- a real
-# `relevance_gate = true` room measured notes-rich (24 open notes on its
-# unit) and standing-rich (311 chars, 11 folds). Identified here only by its
-# `snapshot.conversation_id`, never by label or roster. `expect` is
-# UNCHANGED, and the `{trigger}`/`{trigger_split}` substitution below is
-# untouched -- NOT hardcoded, per this file's own header warning above about
-# the 2026-08-26 incident.
-#
-# The room choice is still functionally inert for `expect: silence` here,
-# for the identical reason `no_trigger.yaml` measured: this corpus also
-# shares `entry: tag`, whose `EntryPoint` in `evals/rebuilt/entry.py` never
-# turns on `[relevance_gate] enabled`, and even granting that flag,
-# `ParticipationTrigger.note_message` is a synchronous bookkeeping call that
-# spawns nothing `settle()` can observe. Every `expect: silence` below stays
-# correct and structurally guaranteed, for the entry point's reason rather
-# than the empty room's.
+# The snapshot supplies real room context. The tag entry opens a turn only on a direct call.
 
 cases:
   - name: near_miss_trailing_word_char

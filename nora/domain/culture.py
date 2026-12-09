@@ -14,12 +14,6 @@ Culture is an **account**: what this is, and why it became so. That is what a
 model produces when asked for prose over a room's own messages, and this module
 is the shape it is kept in.
 
-**What it is for.** A Relevance Gate window judged against nothing is judged
-in a vacuum — "nobody picked this up" means nothing until you know
-whether this room normally picks things up. A baseline is what turns a window
-into a DEVIATION, and a deviation is readable by a model with no reasoning
-budget, because the reasoning already happened offline.
-
 Accounts point to an ordered chain of prose revisions.
 """
 

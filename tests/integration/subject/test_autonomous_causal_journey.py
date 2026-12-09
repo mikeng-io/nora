@@ -1,7 +1,6 @@
 """Drive live graph wakes from real bridge ingress with generated model responses."""
 
 import json
-import time
 from dataclasses import replace
 
 import pytest
@@ -101,26 +100,3 @@ async def test_real_app_settles_graph_wakes_for_initial_message_and_correction(
     assert not faults, faults
     evidence.record("protocol_assertions", status="PASS", execution="PASS",
                     validity="PASS", behavior="UNMEASURED")
-
-
-@pytest.mark.fresh_database
-async def test_composed_production_participation_keeps_raw_wall_readers(
-    clean_pg_url, evaluation_config, tmp_path, monkeypatch,
-):
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    spec = SubjectSpec(
-        database_url=clean_pg_url, workdir=tmp_path / "subject",
-        policy=default_policy(("signal", "g1"), unit="generated-unit"),
-        overrides={"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
-                   "participation.enabled": True, "relevance_gate.enabled": True})
-    async with IsolatedServices(database_url=clean_pg_url, redis=True,
-                                applications=services(build_config(spec), [])) as env:
-        subject = await obtain(replace(spec, environment=env))
-        trigger = subject.deps.participation_trigger
-        runtime = subject.deps.bridge_runtime
-        assert trigger is not None and runtime is not None
-        assert trigger._clock is time.time
-        raw_second = 1_700_000_000.9999998
-        with monkeypatch.context() as patch:
-            patch.setattr(time, "time", lambda: raw_second)
-            assert runtime.runner._domain_now_ms() == 1_700_000_000_999

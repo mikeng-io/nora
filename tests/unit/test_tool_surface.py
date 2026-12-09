@@ -412,17 +412,6 @@ def test_rollup_read_is_a_tag_turns_tool_and_no_other_occasions():
             platform=platform, tag_turn=False, worker=True).admits("rollup_read"), platform
 
 
-def test_the_relevance_gates_capability_digest_does_not_offer_what_a_reply_cannot_do():
-    from nora.agent.registry import ToolRegistry
-
-    wired = ToolRegistry(rollup=object(), profile_reader=object(),
-                         social_items=object())
-    digest = wired.capability_digest()
-    assert "social_read" not in digest
-    assert "rollup_read" in digest, "a tag turn can call it, so the gate may count on it"
-    assert "where_been" in digest, "positive control: the digest lists the tag path's reads"
-
-
 def test_each_read_is_withheld_from_every_surface_until_its_read_is_wired():
     from nora.agent.registry import ToolRegistry
 

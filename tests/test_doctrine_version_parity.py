@@ -89,18 +89,13 @@ PINNED: dict[str, tuple[int, str]] = {
     # Dashes are removed at the transport (`nora.agent.punctuation`), not by a
     # doctrine rule.
     "conduct": (53, "42d96db9028ae9a60df1bed70ad6f97ff639be2dadca1ba4a9d336cd8c8d96e8"),
-    # NOT Nora's: the Relevance Gate's instruction, pinned here like any other
-    # authored file so a silent edit to what the gate is told is impossible.
-    # An edit to it needs the gate's 40-case eval suite.
-    "participation": (11, "5cd1424945e0e6b89cecd2a16ec63785698727a1ccb42fe8ec4c18fb8d7d281a",
-    ),
     # The reaction picker's instruction (`nora.agent.reaction`).
     "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836",
     ),
     # The speech formatter's instruction.
     "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de",
     ),
-    "participation-conduct": (6, "19c2c4e5f0d97b5f7c3ecaf6908eb2dfb957e1f4356897a349a6b78bf3e91dbe",
+    "participation-conduct": (7, "dcca7cb6b880d452d9d05e01334035189948bcfc33dbeb45ced154b7c53ebb98",
     ),
     "constraints": (16, "c83c1597f192fdcb931e12046e8e1271ba8496b92cc5bd87585b08a608b3f753"),
     # The constraints for room occasions, ordered right after `constraints`.

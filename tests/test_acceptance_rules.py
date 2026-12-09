@@ -71,7 +71,7 @@ RULE_TESTS = {
     "DEC-97": "test_running_identity_is_independent_of_the_latest_release",
     "DEC-324": "test_a_server_entry_admits_a_discovered_channel_by_guild_id",
     "DEC-323": "test_policy_reload_admits_the_next_message_from_a_new_room",
-    "R-1": "test_ambient_reaches_the_agent_only_through_participation_gating",
+    "R-1": "test_untagged_ambient_traffic_is_recorded_without_a_turn",
     "R-2": "test_a_reaction_and_a_text_reply_share_the_message_cap",
     "R-3": "test_send_to_other_group_cannot_escape_the_tagged_conversation",
     "R-4": "test_empty_reply_not_sent",
@@ -481,7 +481,7 @@ _DOCTRINE_SCOPE_FOLDER = {
     "identity": "core", "constraints": "core",
     "voice": "rooms", "conduct": "rooms",
     "participation-conduct": "rooms",
-    "participation": "instruments", "reaction": "instruments",
+    "reaction": "instruments",
 }
 
 

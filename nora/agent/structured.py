@@ -1,48 +1,4 @@
-"""One structured model call through the Agent SDK, with no loop.
-
-`nora/agent/` is where `strands` may be imported from at all
-(`tests/test_boundaries.py::test_strands_import_boundary`), so a caller
-elsewhere that wants the SDK's structured output asks here rather than
-importing the SDK itself — the same reason `factory.create_model_provider`
-exists for the tag path.
-
-**What it costs.** Strands implements structured output by converting the
-schema into a TOOL SPECIFICATION and feeding the tool result back, so one
-logical call becomes a three-message exchange:
-
-    [0] user      text
-    [1] assistant reasoningContent + toolUse
-    [2] user      toolResult
-
-Against OmniRoute's Chat Completions transport the SDK DROPS message [1]'s
-reasoning before the verdict is formed («reasoningContent is not supported in
-multi-turn conversations»). That costs more tokens and makes a forged
-`[assistant]:` row inside a member's message believable (ADR 0011;
-`evals/relevance_gate.py --via-sdk` is the instrument).
-
-So this is NOT a drop-in replacement for a raw completion on a path whose
-verdict is security-relevant. It is the one home for the SDK call, and the arm
-the gate is measured against.
-
-The agent loop does not share the limitation (DEC-208): the drop was the SDK's
-formatter, not the transport, and `nora.agent.reasoning_carry` puts a prior
-assistant message's reasoning where the upstream reads it for every provider
-`factory.create_model_provider` builds. `build_structured_model` below
-deliberately builds the plain `DashFreeOpenAIModel`: `ask_structured` is the arm
-ADR 0011 measures, and carrying the reasoning would change it. Moving it onto
-the carrying model is a new measurement of the gate's `--via-sdk` arm first.
-
-**The relevance gate must not form its verdict here.**
-`nora/app/composition.py::_RelevanceGateModelClient` is a raw `json_object`
-completion, and `tests/architecture/
-test_the_gate_does_not_form_its_verdict_through_the_sdk.py` discovers every
-`RelevanceGate` client and fails when one reaches `ask_structured`.
-
-The debrief and the standing fold stay here. They use `ask_text`, which sends
-no tool specification at all, and neither produces a verdict that decides
-whether Nora may speak into a room she was not invited into — which is the
-exact line this module draws.
-"""
+"""A bounded one-shot SDK request for use outside the agent loop."""
 
 from __future__ import annotations
 

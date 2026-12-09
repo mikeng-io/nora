@@ -38,7 +38,6 @@ from nora.infra.sql.schema import (
     BRIDGE_EVENT,
     BRIDGE_WORK,
     MESSAGES,
-    PARTICIPATION_WINDOW_STATE,
     REMINDERS,
 )
 from nora.infra.sql.stimuli import SqlStimulusStore
@@ -395,73 +394,6 @@ class JourneyDriver:
                             raise EvidenceError(
                                 f"turn work {work['id']} ended {disposition!r} "
                                 "without owned action evidence")
-                await asyncio.sleep(0.05)
-
-    async def _participation_fires(self, *, platform: str,
-                                   conversation_id: str) -> list[dict[str, Any]]:
-        async with self.engine.connect() as conn:
-            rows = (await conn.execute(sa.select(BRIDGE_WORK).where(
-                BRIDGE_WORK.c.kind == "participation_fire",
-                BRIDGE_WORK.c.platform == platform,
-                BRIDGE_WORK.c.conversation_id == conversation_id,
-            ))).mappings().all()
-            return [dict(row) for row in rows]
-
-    async def wait_participation_settled(
-        self, candidate_work: dict[str, Any], *, seconds: float,
-    ) -> dict[str, Any]:
-        """Read the admitted candidate's fold, room watermark and fire's owned actions."""
-        work_id = int(candidate_work["id"])
-        platform = str(candidate_work["platform"])
-        conversation_id = str(candidate_work["conversation_id"])
-        window = PARTICIPATION_WINDOW_STATE.c
-        terminal = {"confirmed", "rejected", "uncertain"}
-        async with asyncio.timeout(seconds):
-            while True:
-                self._require_running()
-                candidate = await self._work_row(work_id)
-                if candidate is None or candidate["state"] in {
-                    "failed_retained", "uncertain", "intentional_skip",
-                }:
-                    raise EvidenceError(f"participation candidate {work_id} did not fold")
-                folded_ms = ((candidate["result"] or {}).get("candidate") or {}).get("folded_ms")
-                if type(folded_ms) is not int:
-                    await asyncio.sleep(0.05)
-                    continue
-                async with self.engine.connect() as conn:
-                    watermark = await conn.scalar(sa.select(window.last_window_end_at).where(
-                        window.platform == platform, window.conversation_id == conversation_id,
-                    ))
-                if watermark is None or watermark < folded_ms:
-                    await asyncio.sleep(0.05)
-                    continue
-                fires = await self._participation_fires(
-                    platform=platform, conversation_id=conversation_id)
-                exact = [row for row in fires
-                         if (row.get("payload") or {}).get("window_end_ms") == folded_ms]
-                if len(exact) > 1:
-                    raise EvidenceError(f"participation window {folded_ms} has multiple fires")
-                if not exact:
-                    await asyncio.sleep(0.05)
-                    continue
-                (fire,) = exact
-                if fire["state"] in {"failed_retained", "uncertain"}:
-                    raise EvidenceError(f"participation fire {fire['id']} failed")
-                if fire["state"] in {"done", "intentional_skip"}:
-                    actions = await self._owner_actions(f"w-{fire['id']}")
-                    outcome = (fire["result"] or {}).get("outcome")
-                    if actions:
-                        settled = all(row["state"] in terminal for row in actions)
-                    else:
-                        if outcome == "sent":
-                            raise EvidenceError(
-                                f"participation fire {fire['id']} ended sent "
-                                "without owned action evidence")
-                        settled = (fire["state"] == "intentional_skip"
-                                   or outcome in {"silent", "shadowed"})
-                    if settled:
-                        return {"candidate_id": work_id, "window_end_ms": folded_ms,
-                                "fire": fire, "actions": actions}
                 await asyncio.sleep(0.05)
 
     async def wake_admission(

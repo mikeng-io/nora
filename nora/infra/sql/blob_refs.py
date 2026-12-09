@@ -171,7 +171,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         "is re-derived content-addressed at ingest, so no blob obligation "
         "rides here"
     ),
-    ("bridge_event", "admission"): "the engage verdict (engage/reason/relevance_gate)",
+    ("bridge_event", "admission"): "the engage verdict (engage/reason/ambient)",
     ("bridge_work", "payload"): (
         "queued obligation arguments; the ingest kind carries the same "
         "envelope snapshot — custody keys and a provenance content hash, "

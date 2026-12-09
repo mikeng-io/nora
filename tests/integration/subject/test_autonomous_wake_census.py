@@ -122,7 +122,7 @@ class _Driver(JourneyDriver):
         event = {"id": event_id, "state": "done", "platform": "signal",
                  "conversation_id": "g1",
                  "admission": {"engage": False, "reason": "generated",
-                               "relevance_gate": None}}
+                               "ambient": None}}
         work = [{"id": 1, "kind": "ingest", "state": "done"}]
         return incoming, event, work
 

@@ -28,7 +28,7 @@ from nora.agent.delivery_acts import DeliveryActs
 from nora.app.assembler import lineage_policy
 from nora.app.composition_pipelines import build_graph_debrief
 from nora.app.dispatch import Dispatcher
-from nora.app.participation import ParticipationTrigger
+from nora.app.fire import SENT, FirePath, participation_occasion
 from nora.app.runtime import BackgroundTasks
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import DeliveryStatus
@@ -42,9 +42,6 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.schema import MESSAGES
-from nora.ingest.policy import RelevanceGatePolicy
-from nora.ingest.relevance_gate import Completion as GateCompletion
-from nora.ingest.relevance_gate import RelevanceGate
 from nora.memory import wire as memory_wire
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
@@ -91,28 +88,6 @@ T_DEBRIEF = _ms(16, 45, 14)
 
 QUESTION = "聽朝10點要由屋企到Cyberport ABC Service Centre，點去？"
 ROUTE_ANSWER = "聽朝 10 點到數碼港：喺天華邨搭 969P，8:25 左右出門，轉 970 入數碼港。"
-
-
-class _ScriptedGateClient:
-    """The Relevance Gate's `ModelClient`, scripted to ADMIT.
-
-    A real `RelevanceGate` around it, so the admit is a decision made by
-    production code over the room's real transcript — the prompt is built, the
-    verdict is parsed, the counters move. What is scripted is the verdict
-    itself, which is the one thing a deterministic case cannot measure.
-    """
-
-    def __init__(self, *, verdict: str = "go", score: float = 0.82) -> None:
-        self._body = json.dumps({"verdict": verdict, "relevance_score": score})
-        self.calls: list[tuple[str, str]] = []
-
-    @property
-    def model(self) -> str:
-        return "scripted-gate"
-
-    async def complete(self, *, system: str, prompt: str) -> GateCompletion:
-        self.calls.append((system, prompt))
-        return GateCompletion(content=self._body, finish_reason="stop")
 
 
 class _ScriptedDebriefClient:
@@ -163,11 +138,10 @@ class _Journey:
 
     metrics: Metrics
     home_adapter: FakeAdapter
-    gate_client: _ScriptedGateClient
     debrief_client: _ScriptedDebriefClient
     tag_runner: FakeAgentRunner
     participation_runner: FakeAgentRunner
-    windows_closed: int = 0
+    ambient_outcome: str = ''
     #: sends recorded immediately after the participation turn
     sent_after_participation: tuple[tuple[str, str], ...] = ()
     #: sends recorded immediately after the tag turn
@@ -211,7 +185,6 @@ def _config(tmp_path: Path) -> Any:
         "dreamer.dir": REPO_ROOT / "nora" / "dreamer",
         "identity_file": tmp_path / "identity.toml",
         "policy_file": tmp_path / "policy.toml",
-        "relevance_gate.enabled": True,
         "participation.enabled": True,
     })
 
@@ -222,7 +195,7 @@ async def _drive(tmp_path: Path, engine: AsyncEngine) -> _Journey:
     (tmp_path / "policy.toml").write_text(
         'default = "deny"\n'
         f'[[conversations]]\nplatform = "signal"\nid = "{THREAD_ROOM}"\n'
-        f'label = "{THREAD_ROOM}"\npersons = ["miles"]\nrelevance_gate = true\n'
+        f'label = "{THREAD_ROOM}"\npersons = ["miles"]\nambient = true\n'
         f'unit = "{UNIT}"\n'
         # Thread and cross-platform home room belong to the same unit.
         f'[[conversations]]\nplatform = "telegram"\nid = "{HOME_ROOM}"\n'
@@ -270,12 +243,6 @@ async def _drive(tmp_path: Path, engine: AsyncEngine) -> _Journey:
         ),
     ])
 
-    gate_client = _ScriptedGateClient()
-    gate = RelevanceGate(
-        client=gate_client, prompts=doctrine_store, records=audit, metrics=metrics,
-        persons=persons,
-        transcript_limit=cfg.relevance_gate.transcript_rows,
-    )
     debrief_client = _ScriptedDebriefClient()
     lineage = lineage_policy(cfg, policy=policy, persons=persons, access=access)
     debrief_wiring = build_graph_debrief(
@@ -288,30 +255,27 @@ async def _drive(tmp_path: Path, engine: AsyncEngine) -> _Journey:
         lambda _: None,
     )
 
-    dispatcher, _engagement, background, trigger = build_offline_pipeline(
+    dispatcher, _engagement, background, fire_path = build_offline_pipeline(
         cfg, adapter=adapter, audit=audit,
         access=access, room_policy=policy,
         doctrine_store=doctrine_store, runner=tag_runner, metrics=metrics,
         debrief_wiring=replace(debrief_wiring, client=debrief_client),
-        extra_engage_policies=(RelevanceGatePolicy(policy),),
         participation_runner=participation_runner,
-        participation_clock=clock.monotonic,
-        participation_gate=gate,
         extra_adapters={home_adapter.platform: home_adapter},
     )
     journey = _Journey(
         metrics=metrics, home_adapter=home_adapter,
-        gate_client=gate_client, debrief_client=debrief_client,
+        debrief_client=debrief_client,
         tag_runner=tag_runner, participation_runner=participation_runner,
     )
 
-    assert trigger is not None
+    assert fire_path is not None
     await _run_stages(
-        journey, dispatcher, background, trigger, adapter, clock, cfg.engagement.trigger.text,
+        journey, dispatcher, background, fire_path, adapter, clock, cfg.engagement.trigger.text,
     )
     journey.home_routes = (
         _engagement._adapter_for(home_adapter.platform),
-        trigger._speak.__self__._adapter_for(home_adapter.platform),
+        fire_path._adapter_for(home_adapter.platform),
     )
     async with engine.connect() as conn:
         fields = MESSAGES.c
@@ -331,7 +295,7 @@ async def _drive(tmp_path: Path, engine: AsyncEngine) -> _Journey:
 
 async def _run_stages(
     journey: _Journey, dispatcher: Dispatcher, background: BackgroundTasks,
-    trigger: ParticipationTrigger, adapter: FakeAdapter, clock: _Clock, tag_text: str,
+    fire_path: FirePath, adapter: FakeAdapter, clock: _Clock, tag_text: str,
 ) -> None:
     home_adapter = journey.home_adapter
 
@@ -351,7 +315,9 @@ async def _run_stages(
     # Timestamp the actual reply at the same second as the upcoming tag.
     clock.advance_to(T_ANSWER)
     with mock.patch("time.time", return_value=T_ANSWER / 1000):
-        journey.windows_closed = await trigger.close_due_windows()
+        journey.ambient_outcome = await fire_path.speak(participation_occasion(
+            platform="signal", conversation_id=THREAD_ROOM,
+        ))
         await drain()
     journey.sent_after_participation = _sends(adapter, home_adapter)
 
@@ -396,8 +362,7 @@ def _block_rows(block: ElementTree.Element) -> list[dict[str, Any]]:
 
 
 def test_0_every_stage_of_the_journey_actually_ran(journey: _Journey) -> None:
-    assert journey.windows_closed == 1
-    assert len(journey.gate_client.calls) == 1
+    assert journey.ambient_outcome == SENT
     assert journey.participation_runner.invocations == 1
     assert journey.tag_runner.invocations == 1
     assert journey.debrief_client.other_calls == []

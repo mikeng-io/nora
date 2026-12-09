@@ -50,11 +50,16 @@ def _declared_occasions() -> tuple[str, ...]:
 _OCCASIONS = _declared_occasions()
 
 
-def test_the_census_finds_the_five_occasions_it_used_to_list():
-    """A census that silently found nothing would pass every test below."""
+def test_the_census_finds_the_turn_and_instrument_renderers():
+    """Positive controls for the independent occasions the census inspects."""
     assert {
-        "nora/ingest/relevance_gate.py",
+        "nora/agent/reaction.py",
+        "nora/app/wake_pass.py",
+        "nora/domain/summons.py",
+        "nora/engagement/debrief_render.py",
+        "nora/language/doctrine_check.py",
     } <= set(_OCCASIONS), sorted(_OCCASIONS)
+
 
 def _local_block_names(tree: ast.Module) -> set[str]:
     """Every `ContextBlock(name="x", ...)` literal — `name` given as a plain
