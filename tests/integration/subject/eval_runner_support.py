@@ -98,8 +98,8 @@ class GeneratedModel:
         answered = any(message["role"] == "tool" for message in body["messages"])
         if self.first_tool and self.first_tool[0] in tools and not answered:
             return await self._tool_call(request, body, *self.first_tool)
-        if "reply_send" in tools and self.reply:
-            return await self._tool_call(request, body, "reply_send", {"text": self.reply})
+        if "message_send" in tools and self.reply:
+            return await self._tool_call(request, body, "message_send", {"text": self.reply})
         return await self._text(request, body)
 
     def _judge(self, body: dict[str, Any]) -> web.Response:

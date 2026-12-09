@@ -216,7 +216,7 @@ class World:
                  turns: list[ScriptedTurn] | None = None) -> SummonsOccasion:
         self.runner = FakeAgentRunner(
             turns if turns is not None else [ScriptedTurn(
-                tool_calls=[("reply_send", {"text": REPLY})],
+                tool_calls=[("message_send", {"text": REPLY})],
             )],
             on_call=self.seen.update,
         )
@@ -554,7 +554,7 @@ async def test_a_summons_turn_may_search_eight_times_and_a_room_tag_keeps_the_re
 
     (budgets,) = built
     assert budgets["web_search"] == SUMMONS_WEB_SEARCHES == 8
-    assert budgets["reply_send"] == 1
+    assert budgets["message_send"] == 1
     assert budgets["x_search"] == registry_before["x_search"]
     # A room tag's: the registry's value, unchanged by the summons.
     assert world.registry.budgets()["web_search"] == registry_before["web_search"]

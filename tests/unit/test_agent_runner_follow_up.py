@@ -79,7 +79,7 @@ class _ScriptedModel(Model):
         if kind == "tool":
             yield {"contentBlockStart": {"start": {"toolUse": {
                 "name": value, "toolUseId": f"t{len(self.seen)}"}}}}
-            tool_input = self._reply_send_input if value == "reply_send" else "{}"
+            tool_input = self._reply_send_input if value == "message_send" else "{}"
             yield {"contentBlockDelta": {"delta": {"toolUse": {"input": tool_input}}}}
         else:
             yield {"contentBlockStart": {"start": {}}}
@@ -131,7 +131,7 @@ async def _invoke_traced(
     clock = clock or _Clock()
 
     async def send(text: str) -> str:
-        model.sent.append("reply_send")
+        model.sent.append("message_send")
         if deliverer is not None:
             deliverer.delivered = True
         return "sent"
@@ -142,13 +142,13 @@ async def _invoke_traced(
         tools=[
             adapt(ToolSpec(name="clock_read", description="", schema={}, call=clock.clock_read,
                            budget=1)),
-            adapt(ToolSpec(name="reply_send", description="", schema={}, call=send,
+            adapt(ToolSpec(name="message_send", description="", schema={}, call=send,
                            budget=reply_send_budget)),
         ],
         pre_fill=[],
         guard=ReplyGuard(conversation_id="summons:1",
-                         budgets={"clock_read": 1, "reply_send": reply_send_budget},
-                         terminal=frozenset({"reply_send"}), metrics=Metrics(),
+                         budgets={"clock_read": 1, "message_send": reply_send_budget},
+                         terminal=frozenset({"message_send"}), metrics=Metrics(),
                          deliverer=deliverer),
         tag_message="<summons/>", limits=dict(limits or LIMITS), ctx=_ctx(),
         trace_attributes={}, follow_up=follow_up, force_reply_send=force_reply_send,
@@ -186,15 +186,15 @@ async def test_no_message_back_means_no_continuation():
 
 
 async def test_unsent_prose_gets_one_named_reply_send_repair():
-    model = _ScriptedModel([("text", "It is a heron."), ("tool", "reply_send")])
+    model = _ScriptedModel([("text", "It is a heron."), ("tool", "message_send")])
     stop_reason, text = await _invoke(model, follow_up=None, force_reply_send=True)
-    assert model.sent == ["reply_send"]
+    assert model.sent == ["message_send"]
     assert len(model.seen) == 2
     assert model.config_history[1]["params"]["tool_choice"] == {
-        "type": "function", "function": {"name": "reply_send"},
+        "type": "function", "function": {"name": "message_send"},
     }, model.config_history
     assert "It is a heron." in _texts(model.seen[1][-2])
-    assert "Call reply_send now" in _texts(model.seen[1][-1])[0]
+    assert "Call message_send now" in _texts(model.seen[1][-1])[0]
     assert (stop_reason, text) == ("end_turn", "It is a heron.")
 
 
@@ -214,21 +214,19 @@ async def test_reply_send_repair_uses_only_the_remaining_budget():
 
 
 async def test_reply_send_repair_does_not_run_after_a_normal_send():
-    """A send landed, then she still wrote prose: the words that follow a
-    DELIVERED reply are not an unsent answer — `answer_still_owed` is the
-    check, so drop it and the repair runs (a third model call appears)."""
+    """A terminal send settles the answer without a repair."""
     deliverer = SimpleNamespace(delivered=False, exhausted=False)
     model = _ScriptedModel(
-        [("tool", "reply_send"), ("text", "a second thought")],
-        reply_send_input='{"text": "first", "more": true}',
+        [("tool", "message_send"), ("text", "a second thought")],
+        reply_send_input='{"text": "first"}',
     )
-    stop_reason, text = await _invoke(
+    stop_reason, _text = await _invoke(
         model, follow_up=None, force_reply_send=True, deliverer=deliverer,
         reply_send_budget=2,
     )
-    assert model.sent == ["reply_send"]
-    assert len(model.seen) == 2
-    assert (stop_reason, text) == ("end_turn", "a second thought")
+    assert model.sent == ["message_send"]
+    assert len(model.seen) == 1
+    assert stop_reason == "end_turn"
 
 
 async def test_reply_send_repair_is_off_by_default():
@@ -253,6 +251,10 @@ class _Agent:
     def __init__(self, model: _ScriptedModel) -> None:
         self.model = model
         self.calls = 0
+        self.guard = ReplyGuard(
+            conversation_id="g1", budgets={"message_send": 1}, terminal={"message_send"},
+            metrics=Metrics(),
+        )
         self.limits: dict | None = None
 
     async def invoke_async(
@@ -267,13 +269,13 @@ async def test_reply_send_repair_is_capped_at_the_remaining_turns():
     """One turn left of the invocation's caps: the repair gets ONE, never the
     blanket two — a repair that spent an extra model call would exceed the
     turn's own budget."""
-    agent = _Agent(_ScriptedModel([("tool", "reply_send")]))
+    agent = _Agent(_ScriptedModel([("tool", "message_send")]))
     await repair_unsent_reply(
-        agent, limits={"turns": 1, "output_tokens": 5}, timeout_seconds=5)
+        agent, guard=agent.guard, limits={"turns": 1, "output_tokens": 5}, timeout_seconds=5)
     assert agent.limits == {"turns": 1, "output_tokens": 5}
 
-    agent = _Agent(_ScriptedModel([("tool", "reply_send")]))
-    await repair_unsent_reply(agent, limits={"turns": 5}, timeout_seconds=5)
+    agent = _Agent(_ScriptedModel([("tool", "message_send")]))
+    await repair_unsent_reply(agent, guard=agent.guard, limits={"turns": 5}, timeout_seconds=5)
     assert agent.limits["turns"] == 2
 
 
@@ -290,7 +292,7 @@ async def test_reply_send_repair_refuses_a_pin_for_a_different_tool():
 
     model.update_config = refuse  # type: ignore[method-assign]
     agent = _Agent(model)
-    assert await repair_unsent_reply(agent, limits={}, timeout_seconds=5) is None
+    assert await repair_unsent_reply(agent, guard=agent.guard, limits={}, timeout_seconds=5) is None
     assert agent.calls == 0
 
 
@@ -317,7 +319,7 @@ async def test_reply_send_repair_restores_params_when_the_pin_cannot_be_verified
 
     model.get_config = flaky_get  # type: ignore[method-assign]
     agent = _Agent(model)
-    assert await repair_unsent_reply(agent, limits={}, timeout_seconds=5) is None
+    assert await repair_unsent_reply(agent, guard=agent.guard, limits={}, timeout_seconds=5) is None
     assert agent.calls == 0
     assert writes[-1]["params"] == {}
 
@@ -464,3 +466,16 @@ def test_remaining_limits_is_the_cap_minus_the_spend():
     }
     spent = SimpleNamespace(cycles=[1] * 8, usage={"outputTokens": 0, "totalTokens": 0})
     assert factory.remaining_limits(_agent_with(spent), dict(LIMITS)) is None
+
+
+async def test_prose_repair_refuses_a_destination_and_preserves_the_original_answer():
+    model = _ScriptedModel(
+        [("text", "The original answer"), ("tool", "message_send"), ("text", "No relay")],
+        reply_send_input='{"room": "another room", "text": "The original answer"}',
+    )
+
+    stop_reason, text = await _invoke(model, follow_up=None, force_reply_send=True)
+
+    assert model.sent == []
+    assert len(model.seen) >= 2
+    assert (stop_reason, text) == ("end_turn", "The original answer")

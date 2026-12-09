@@ -570,9 +570,9 @@ const TOOLS = [
     idempotency: "non_idempotent", retry: "never", output_contract: "three_state",
   },
   {
-    name: "reply_send",
+    name: "message_send",
     description:
-      "Send your reply in words. Call this when your reply is text; a reaction GIF goes through `media_send`.\n\nThis and `media_send` are the ONLY way a reply reaches the room. You MUST call one of them whenever you reply. It always goes to the conversation you were tagged in; you do not choose where.\n\nReturns one of three words: `sent` (it reached the room), `held_for_review` (recorded, held by a review mode or cooldown), or `refused` (a guard stopped it and it will not go).",
+      "Send a message when you have an answer or someone asks you to tell another room. Leave room out to answer here and end your turn.",
     budget: 3, terminal: true, time_shiftable: null, source_tier: null,
     cacheable: false, read_only: false, side_effect_state: "unknown",
     idempotency: "non_idempotent", retry: "never", output_contract: null,

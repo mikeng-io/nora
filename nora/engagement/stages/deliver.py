@@ -150,7 +150,7 @@ def build(
         # is indexed, not `.get`-ed with a fallback — a registry with no
         # `reply_send` is a wiring fault, and a default would let it start and
         # then bound her replies by a number nobody chose.
-        message_cap=budgets["reply_send"],
+        message_cap=budgets["message_send"],
         audience=audience,
         metrics=metrics,
         # DEC-83: who to tell the moment a reply lands, so the ✅ does not wait

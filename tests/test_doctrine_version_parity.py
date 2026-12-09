@@ -97,7 +97,7 @@ PINNED: dict[str, tuple[int, str]] = {
     ),
     "participation-conduct": (7, "dcca7cb6b880d452d9d05e01334035189948bcfc33dbeb45ced154b7c53ebb98",
     ),
-    "constraints": (16, "c83c1597f192fdcb931e12046e8e1271ba8496b92cc5bd87585b08a608b3f753"),
+    "constraints": (17, "2759c5f576e050c63ba95b5e7bdd2fac8fa8df8d1ed238c94c228898fedae700"),
     # The constraints for room occasions, ordered right after `constraints`.
     "room-constraints": (4, "3cf97670e2fc376bdcf27badad486519c4266a3256a252163f3548c9e691658c"),
     # What she already knows about a picture and when to look again; loaded for room

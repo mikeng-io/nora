@@ -110,7 +110,7 @@ def test_known_spec_tools_are_covered() -> None:
     docs = dict(_model_facing_docstrings())
     # A representative set must be present so a `_spec` rename or a docstring
     # that drops below the extraction floor turns this file red loudly.
-    assert {"reply_send", "weather_read", "graph_commit", "media_fetch",
+    assert {"message_send", "weather_read", "graph_commit", "media_fetch",
             "version_list", "version_read"} <= set(docs)
 
 
@@ -307,17 +307,13 @@ def _rewritten() -> list[str]:
 def test_reply_send_is_held_to_the_policy_like_every_other_tool() -> None:
     """A reply is covered by the same description checks as other native tools.
 
-    Its description is
-    Level 3: delivery (ADR 0007 §5a's MUST) plus its
-    `sent`/`held_for_review`/`refused` contract, which stays in the
-    description because the tool returns a bare string and has no `note` to
-    carry it."""
+    The catalog gives the calling-room default and the relay condition."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
-    assert "reply_send" in _rewritten()
-    assert NATIVE_TOOLS["reply_send"].level == 3
-    sent = " ".join(_sent_descriptions()["reply_send"].split())
-    for status in ("`sent`", "`held_for_review`", "`refused`"):
+    assert "message_send" in _rewritten()
+    assert NATIVE_TOOLS["message_send"].level == 2
+    sent = " ".join(_sent_descriptions()["message_send"].split())
+    for status in ("`ok`", "`held_for_review`", "`refused`"):
         assert status in sent, status
     assert "You MUST call" in sent
 
@@ -525,7 +521,6 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 #: person-resolution branch. A tool absent here has no delegate return.
 _DELEGATE_REACHABLE_STATUSES: dict[str, frozenset[str]] = {
     "graph_read": frozenset({"ok", "partial", "nothing_found", "unavailable"}),
-    "room_send": frozenset({"ok", "ambiguous", "refused", "unavailable"}),
     "x_read": frozenset({"ok", "nothing_found", "unavailable"}),
     "x_search": frozenset({"ok", "nothing_found", "unavailable"}),
     "linkedin_read": frozenset({"ok", "nothing_found", "unavailable"}),
@@ -970,9 +965,6 @@ def _backend_notes() -> dict[str, set[str]]:
     # `_LINKEDIN_READ_NOTES` / `_LINKEDIN_SEARCH_NOTES` via `_with_note`).
     bridge = {"nothing_found", "unavailable"}
     return {
-        # Relay.send's dynamic notes are covered by tests/test_relay.py's
-        # every-non-ok-note test and its successful-delivery note control.
-        "room_send": {"ok", "ambiguous", "refused", "unavailable"},
         "x_read": set(bridge),
         "x_search": set(bridge),
         "linkedin_read": set(bridge),

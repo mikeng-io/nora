@@ -33,8 +33,8 @@ person's request as an item.
 | **graph_propose** | orient, study's learn and grade | entities, claims, edges (inferred); lessons are claims about Nora's practice; a grade is a claim about the graded row, citing its later evidence |
 | **graph_commit** | decide | intentions (committed): open, revise, drop, and close — a close names the witness its condition's form requires ([graph](graph.md)), and observe's compute writes the closed-by edge; a deadline ending is never proposed, study's verify writes it |
 | **graph_dispute** | act, on request | nothing directly: records a dispute or forget request as an item, which hides or flags the claim ([claims](claims.md)) |
-| **reply_send** | act | nothing; delivery is recorded by observe |
-| **act tools**: deliveries (a reaction, an image, a GIF), effects (music, a document, the computer) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
+| **message_send** | act | nothing; delivery is recorded by observe |
+| **act tools**: effects (music, a document, the computer) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
 `graph_dispute` is offered on called and ambient passes, never on reflection.
 
@@ -42,9 +42,14 @@ person's request as an item.
 canonical table, with no exemptions and no aliases; a tool a framework vends
 under its own fixed name is outside the rule ([ADR 0042](../../adr/0042-every-tool-name-is-canonical.md)).
 A transcript read can name another room in the same group. Place reads
-resolve either a name or coordinates. Media delivery uses stored media or a
-GIF found in the current turn and can include a caption. It ends a successful
-turn unless more work is requested. Music controls play, read, update and cancel.
+resolve either a name or coordinates. Music controls play, read, update and cancel.
+
+`message_send` delivers text, media or a reaction. With no destination it
+uses the calling room and ends the turn once the send settles, unless further
+work was declared. Recovered prose uses that same calling-room route. Naming
+another room invokes the relay permit and disclosure guard. The relay is
+attributed to the asker and leaves an answer owed in the calling room. A turn
+opened by a relay may answer locally but cannot name a relay destination.
 
 The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what
@@ -52,7 +57,7 @@ the tool is, never which store or legacy subsystem serves it.
 
 ## Surface per pass
 
-| pass | reads | graph_propose | graph_commit | reply_send |
+| pass | reads | graph_propose | graph_commit | message_send |
 |---|---|---|---|---|
 | called, ambient | yes | no | only what the reply promises | yes |
 | proactive | yes | no | only revising the intention it delivers | yes |

@@ -139,6 +139,12 @@ def test_wake_pass_verbs_use_domain_then_verb():
     assert all(_CHARSET.fullmatch(name) and _shape().fullmatch(name) for name in WAKE_VERB_NAMES)
 
 
+def test_arm_b_has_only_the_unified_send_tool():
+    assert "message_send" in NATIVE_TOOLS
+    retired = {"reply_send", "room_send", "media_send", "reaction_send"}
+    assert retired.isdisjoint(NATIVE_TOOLS)
+
+
 def test_graph_and_observation_reads_own_the_retired_tool_capabilities():
     assert {"graph_search", "graph_read", "observation_query", "poll_read"} <= NATIVE_TOOLS.keys()
     retired_room_tool = "_".join(("room", "read"))

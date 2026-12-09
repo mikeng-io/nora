@@ -324,5 +324,5 @@ class Relay:
         return {
             "status": "ok", "room": destination.label,
             "note": f"It went to {destination.label}. Tell the person here which room, "
-                    "with reply_send.",
+                    "with message_send.",
         }

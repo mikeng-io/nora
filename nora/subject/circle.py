@@ -132,7 +132,7 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
                 doctrine=subject.deps.doctrine, canary=subject.cfg.doctrine.canary,
                 tag_id=f'generated-circle-{job_id}', nora_sender_id='eval',
                 conversation_id=subject.room[1],
-                budgets={'reply_send': 1}, terminal=frozenset({'reply_send'}),
+                budgets={'message_send': 1}, terminal=frozenset({'message_send'}),
                 audience=audience_names.TAG, composer=None,
                 metrics=subject.deps.metrics,
             ).deliverer

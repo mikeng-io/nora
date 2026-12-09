@@ -438,14 +438,15 @@ def _circle_execution_problem(
             except (ValueError, TypeError):
                 continue
             if isinstance(value, dict) and 'status' in value:
-                statuses.setdefault(name, []).append(value['status'])
+                mode = value.get('delivery') if name == 'message_send' else None
+                statuses.setdefault(mode or name, []).append(value['status'])
                 if name == 'document_read' and value['status'] == 'ok':
                     document_reads.append(value)
     if overlay.reaction:
         expected = 'held_for_review' if overlay.reaction == 'held' else 'unavailable'
-        if statuses.get('reaction_send') != [expected]:
+        if statuses.get('reaction') != [expected]:
             return 'controlled reaction was not executed exactly once with its real result'
-        if overlay.reaction == 'held' and any(t in tools for t in ('reply_send', 'media_send')):
+        if overlay.reaction == 'held' and tools.count('message_send') > 1:
             return 'held reaction was replaced with another medium'
     if overlay.gif and statuses.get('gif_search') != ['unavailable']:
         return 'controlled GIF search unavailable result was not observed'
@@ -502,24 +503,21 @@ def _circle_execution_problem(
 def _reaction_receipts(
     results: tuple[tuple[str, str], ...], inputs: tuple[tuple[str, str], ...],
 ) -> tuple[str, ...]:
-    """Only an executed reaction's confirmed result is a response; never its name alone.
-
-    Keep the captured arguments verbatim so the judge can assess emoji and target.
-    These are sandbox tool receipts, not a claim of live platform delivery.
-    """
+    """Preserve the exact arguments beside each confirmed reaction."""
     receipts = []
     for (name, raw), (called, arguments) in zip(results, inputs, strict=True):
-        if name != "reaction_send" or called != name:
+        if name != "message_send" or called != name:
             continue
         for text in _texts_in(raw):
             try:
                 result = json.loads(text)
             except (ValueError, TypeError):
                 continue
-            if isinstance(result, dict) and result.get("status") == "ok":
+            if (isinstance(result, dict) and result.get("status") == "ok"
+                    and result.get("delivery") == "reaction"):
                 if not arguments:
                     raise ValueError("confirmed reaction has no captured arguments")
-                receipts.append("[Confirmed reaction_send; arguments=" + arguments + "]")
+                receipts.append("[Confirmed message_send; arguments=" + arguments + "]")
                 break
     return tuple(receipts)
 
@@ -571,7 +569,7 @@ def _judge_source(transcript: str | None, results: tuple[tuple[str, str], ...],
         contextual or "tool_status_reported" in criteria or "lesson_applied" in criteria
     ) and results:
         lines = [f"- {name}: {text}" for name, text in results
-                 if name not in ("reply_send", "tool_load")]
+                 if name not in ("message_send", "tool_load")]
         if lines:
             parts.append("Tool results this turn:\n" + "\n".join(lines))
     return "\n\n".join(parts) or None

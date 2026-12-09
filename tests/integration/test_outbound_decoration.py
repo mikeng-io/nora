@@ -35,7 +35,7 @@ IDENTITY = (
 
 
 def _says(text: str):
-    return [ScriptedTurn(tool_calls=[("reply_send", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("message_send", {"text": text})], final_text=text)]
 
 
 #: Who is actually in "g1". A mention is gated on the LIVE roster as well as on
@@ -131,8 +131,8 @@ async def test_a_turn_can_send_more_than_one_message(harness_factory):
     in parts — the doctrine decides whether it should."""
     h = await harness_factory(
         script=[ScriptedTurn(
-            tool_calls=[("reply_send", {"text": "我唔知你幾高"}),
-                        ("reply_send", {"text": "@Grant 你幾高?"})],
+            tool_calls=[("message_send", {"text": "我唔知你幾高"}),
+                        ("message_send", {"text": "@Grant 你幾高?"})],
             final_text="ok",
         )],
         identity_toml=IDENTITY, roster=ROOM,

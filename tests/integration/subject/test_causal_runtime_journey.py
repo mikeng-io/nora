@@ -65,11 +65,11 @@ def reply_service(cfg, requests, errors):
                      for tool in body.get("tools", [])}
             assert "Generated bridge admission input." in json.dumps(body["messages"])
             arguments = {"text": "Generated protocol acknowledgement."}
-            validate(arguments, tools["reply_send"]["parameters"])
+            validate(arguments, tools["message_send"]["parameters"])
             result = completion(cfg.llm.model, "", stream=True)["response"]
             result["chunks"][0]["choices"][0]["delta"] = {"role": "assistant",
                 "tool_calls": [{"index": 0, "id": "generated-reply", "type": "function",
-                    "function": {"name": "reply_send", "arguments": json.dumps(arguments)}}]}
+                    "function": {"name": "message_send", "arguments": json.dumps(arguments)}}]}
             result["chunks"][1]["choices"][0]["finish_reason"] = "tool_calls"
         except (AssertionError, KeyError) as exc:
             errors.append((position, body.get("model"), type(exc).__name__))

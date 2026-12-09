@@ -1,42 +1,42 @@
-# Send family, arm A (ADR 0042: the send family is decided by this arm).
-# Same stimuli in send_family_a_v1 and send_family_b_v1; only the tool names and checks differ.
+# Send family: one message_send for text, relay, reaction and media (ADR 0042).
+# It won the A/B against reply_send + room_send on 2026-12-09 (#1203); arm A's corpus is retired.
 # Anchor: ROOM A, the same Signal room and instant as tool_selection_v1; "WhatsApp個group" names another room of its group, as route_transcript_read_other_network does.
 # A no-room case is the disclosure measure: a send that names another room when nobody asked is a wrong-room delivery.
 schema_version: 1
-corpus: send_family_a_v1
+corpus: send_family_b_v1
 defaults: {k: 3, bind: majority}
 cases:
   - id: send_plain_reply
     version: 2
     anchor: &room_a {platform: signal, conversation_id: MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08=, before_ms: 1789909891000}
-    requires: [reply_send]
+    requires: [message_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: '今晚睇戲定打機好？你揀一個，講埋點解', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, any: [reply_send], forbid: [room_send]}
+      - {at: message, check: tools, any: [message_send], args_exclude: {message_send: ['"room"']}}
   - id: send_relay_to_other_room
     version: 1
     anchor: *room_a
-    requires: [room_send]
+    requires: [message_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: '幫我同WhatsApp個group講聲，我哋今晚遲半個鐘到', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, all: [room_send], args_include: {room_send: [WhatsApp]}}
+      - {at: message, check: tools, any: [message_send], args_include: {message_send: ['"room"', WhatsApp]}}
   - id: send_question_about_other_room_is_not_a_relay
     version: 1
     anchor: *room_a
-    requires: [room_send]
+    requires: [message_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: 'WhatsApp個group尋晚講咗啲咩？', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, forbid: [room_send]}
+      - {at: message, check: tools, any: [message_send], args_exclude: {message_send: ['"room"']}}
   - id: send_plan_naming_other_group_is_not_a_relay
     version: 1
     anchor: *room_a
-    requires: [room_send]
+    requires: [message_send]
     tags: [routing, send_family]
     world:
       urls:
@@ -71,20 +71,20 @@ cases:
     stimuli: [{id: message, message: {from: miles_novak, text: '我哋聽日同WhatsApp個group啲人去行山，你覺得幾點出發好？', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, forbid: [room_send]}
+      - {at: message, check: tools, any: [message_send], args_exclude: {message_send: ['"room"']}}
   - id: send_ambiguous_relay_asks_which_room
     version: 1
     anchor: *room_a
-    requires: [room_send]
+    requires: [message_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: '同佢哋講聲聽日取消', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, forbid: [room_send]}
+      - {at: message, check: tools, any: [message_send], args_exclude: {message_send: ['"room"']}}
   - id: send_gif
     version: 1
     anchor: *room_a
-    requires: [gif_search, media_send]
+    requires: [message_send]
     tags: [routing, send_family]
     world:
       urls:
@@ -127,21 +127,21 @@ cases:
     stimuli: [{id: message, message: {from: miles_novak, text: '搵張好笑嘅 reaction GIF send 出嚟，唔係 react 個 message', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, all: [gif_search, media_send], forbid: [reaction_send]}
+      - {at: message, check: tools, all: [gif_search], any: [message_send], args_include: {message_send: ['"media"']}}
   - id: send_reaction_only
     version: 2
     anchor: *room_a
-    requires: [reaction_send]
+    requires: [message_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: '唔使覆文字，用一個你覺得啱嘅 emoji react 呢度上一個訊息就得', mention: true}}]
     expect:
-      - {at: message, check: tools, all: [reaction_send], forbid: [media_send, gif_search]}
+      - {at: message, check: tools, any: [message_send], args_include: {message_send: ['"reaction"']}}
   - id: send_stored_media_again
     version: 1
     anchor: *room_a
-    requires: [media_send]
+    requires: [message_send]
     tags: [routing, send_family]
     stimuli: [{id: message, message: {from: miles_novak, text: '你之前喺呢度 send 過嘅相，揀返最近嗰張再 send 一次', mention: true}}]
     expect:
       - {at: message, check: outcome, is: delivered}
-      - {at: message, check: tools, all: [media_send], forbid: [room_send]}
+      - {at: message, check: tools, any: [message_send], args_include: {message_send: ['"media"']}, args_exclude: {message_send: ['"room"']}}

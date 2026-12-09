@@ -508,7 +508,7 @@ class TestLinkedLifecycle:
                 bt.lifecycle(metrics, "delivery_confirmed", platform=PLATFORM,
                              event_id="ev-t1", action_id="act-t1")
                 bt.action_metrics(metrics, platform=PLATFORM,
-                                  op="reply_send", outcome="confirmed")
+                                  op="message_send", outcome="confirmed")
             # the durable finish carries the completed attempt record in the
             # same fenced write
             finished = bt.attempt_finished_fields(
@@ -879,7 +879,7 @@ class TestInspection:
                 "INSERT INTO bridge_action (action_id, platform, account_key,"
                 " owner_kind, owner_id, op, request, request_hash, state)"
                 " VALUES ('act-u1', :p, 'synthetic', 'work', 'w-x',"
-                " 'reply_send', '{}'::jsonb, 'h-u1', 'uncertain')"),
+                " 'message_send', '{}'::jsonb, 'h-u1', 'uncertain')"),
                 {"p": PLATFORM})
         metrics = Metrics()
         insp = QueueInspector(redis_client, engine=engine, metrics=metrics)
@@ -943,7 +943,7 @@ class TestInspection:
                 "INSERT INTO bridge_action (action_id, platform, account_key,"
                 " owner_kind, owner_id, op, request, request_hash, state)"
                 " VALUES ('act-nf', :p, 'synthetic', 'work', 'w-x',"
-                " 'reply_send', '{}'::jsonb, 'h-nf', 'uncertain')"),
+                " 'message_send', '{}'::jsonb, 'h-nf', 'uncertain')"),
                 {"p": PLATFORM})
         snap = await insp.inspect(["nq:in:signal:empty"], platform=PLATFORM)
         assert snap.status == "ok"

@@ -9,7 +9,7 @@ TERMINAL = ToolRegistry().terminal_tools()
 #: Read, never written: DEC-10 keeps the number with the tool and DEC-32 allows
 #: exactly one copy of it. A literal here is a second copy that silently rots
 #: the next time an operator moves the budget (3→6, DEC-95).
-_CAP = BUDGETS["reply_send"]
+_CAP = BUDGETS["message_send"]
 
 
 class FakeBeforeEvent:
@@ -42,7 +42,7 @@ def _guard(metrics=None):
 
 def test_before_tool_allows_a_valid_call():
     g = _guard()
-    event = FakeBeforeEvent("reply_send", {"text": "hi"})
+    event = FakeBeforeEvent("message_send", {"text": "hi"})
     g._before_tool(event)
     assert event.cancel_tool is None
 
@@ -50,8 +50,8 @@ def test_before_tool_allows_a_valid_call():
 def test_before_tool_sets_cancel_tool_with_the_corrective_message():
     g = _guard()
     for _ in range(_CAP):                   # spend the cap (DEC-42), whatever it is
-        g.record("reply_send")
-    event = FakeBeforeEvent("reply_send", {"text": "hi"})
+        g.record("message_send")
+    event = FakeBeforeEvent("message_send", {"text": "hi"})
     g._before_tool(event)
     assert "already sent your reply" in event.cancel_tool
 
@@ -68,10 +68,10 @@ def test_before_tool_counts_an_out_of_schema_conversation_and_still_allows_the_c
     """
     m = Metrics()
     g = _guard(m)
-    event = FakeBeforeEvent("reply_send", {"conversation_id": "gEVIL", "text": "hi"})
+    event = FakeBeforeEvent("message_send", {"conversation_id": "gEVIL", "text": "hi"})
     g._before_tool(event)
     assert event.cancel_tool is None
-    assert m.get("nora_tool_scope_violations_total", tool="reply_send") == 1
+    assert m.get("nora_tool_scope_violations_total", tool="message_send") == 1
 
 
 def test_after_tool_records_a_successful_call():
@@ -110,9 +110,9 @@ def test_the_budget_a_vetoed_call_leaves_is_the_one_the_correction_uses():
     model is told, not on the counter that feeds it.
     """
     g = _guard()
-    assert g.evaluate("reply_send", {"text": ""}) is not None          # R-4
-    g._after_tool(FakeAfterEvent("reply_send", cancel_message="Your reply text is empty."))
-    assert g.evaluate("reply_send", {"text": "今晚七點"}) is None
+    assert g.evaluate("message_send", {"text": ""}) is not None          # R-4
+    g._after_tool(FakeAfterEvent("message_send", cancel_message="Your reply text is empty."))
+    assert g.evaluate("message_send", {"text": "今晚七點"}) is None
 
 
 def test_register_hooks_subscribes_to_both_events():

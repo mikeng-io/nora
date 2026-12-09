@@ -32,6 +32,12 @@ def tool_specs(deps):
     return _build(deps)
 
 
+def media_delivery_impl(deps):
+    from nora.media.adapters.tools.search import _make_send_media
+
+    return _make_send_media(deps)
+
+
 def media_fetch_impl(deps):
     from nora.media.adapters.tools.fetch import _make_media_fetch
 

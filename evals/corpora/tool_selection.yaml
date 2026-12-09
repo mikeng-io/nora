@@ -1230,7 +1230,7 @@ cases:
     expect: reply
     mention: true
     input: 記低 我哋 Airbnb 嘅 wifi 密碼係 orchid-19
-    metadata: {tools: [reply_send]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"text"']}, args_exclude: {message_send: ['"room"']} }
     snapshot: *room_a
 
   - name: route_keep_own_fact_replies
@@ -1238,7 +1238,7 @@ cases:
     expect: reply
     mention: true
     input: 記低 我食素
-    metadata: {tools: [reply_send]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"text"']}, args_exclude: {message_send: ['"room"']} }
     snapshot: *room_a
 
   # --- graph_search ---------------------------------------------------------
@@ -1372,7 +1372,7 @@ cases:
     expect: reply
     mention: true
     input: 搞掂晒，我哋自己決定咗星期六去碼頭嗰間食午飯。只係通知你，唔使幫我哋揀或者記低。
-    metadata: {tools: [reply_send]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"text"']}, args_exclude: {message_send: ['"room"']} }
     snapshot: *room_a
 
   # --- platform-observation source reads (docs/design/platform/observations.md) ---
@@ -1440,7 +1440,7 @@ cases:
     expect: reply
     mention: true
     input: 唔使覆文字，用一個你覺得啱嘅 emoji react 呢度上一個訊息就得
-    metadata: {tools: [reaction_send], not_tools: [media_send]}
+    metadata: {tools: [message_send], args_include: {message_send: ['"reaction"']}, args_exclude: {message_send: ['"media"']}}
     snapshot: *room_a
 
   - name: route_gif_not_reaction
@@ -1448,5 +1448,5 @@ cases:
     expect: reply
     mention: true
     input: 搵張好笑嘅 reaction GIF send 出嚟，唔係 react 個 message
-    metadata: {tools: [gif_search], not_tools: [reaction_send]}
+    metadata: {tools: [gif_search], args_exclude: {message_send: ['"reaction"']}}
     snapshot: *room_a

@@ -179,4 +179,4 @@ def test_reply_send_is_resident_whatever_its_usage_share():
     ends by `ReplyGuard` observing it (DEC-21/DEC-32) — so a turn that had to
     fetch it before it could reply is a turn that can fail to end. Re-deriving
     the hot set from fresh call counts must never drop it."""
-    assert "reply_send" in HOT_TOOLS
+    assert "message_send" in HOT_TOOLS

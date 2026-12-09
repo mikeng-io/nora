@@ -129,7 +129,7 @@ class GeneratedUpstream:
         reply = {"text": "870蚊。"}
         if self.mode == "continuation" and len(tool_messages) == 1:
             reply["more"] = True
-        return _completion(body, "reply_send", reply)
+        return _completion(body, "message_send", reply)
 
     def close(self):
         self.server.shutdown()

@@ -92,7 +92,8 @@ def _make_room_list(deps):
         Call this when choosing a destination or checking which rooms you are in.
 
         Culture reports the room's graph profile status, claim part and summary
-        when available. Pass `room` to room_send or transcript_read.
+        when available. Pass `room` to message_send with text to relay there,
+        or to transcript_read to read it.
         """
         c = SimpleNamespace(
             profile_reader=deps.profile_reader,

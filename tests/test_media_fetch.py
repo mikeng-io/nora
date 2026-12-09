@@ -116,7 +116,7 @@ async def wiring(tmp_path, record_pg_url):
     doctrine = DoctrineStore(pdir, canary="C", metrics=Metrics()).get()
     deliverer = Deliverer(store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
                           canary="C", tag_id="t1", nora_sender_id="nora",
-                          message_cap=NATIVE_TOOL_BUDGETS["reply_send"], audience="tag",
+                          message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
                           metrics=Metrics())
     metrics = Metrics()
     persons = load_persons(persons_file)
@@ -274,7 +274,7 @@ async def test_a_kept_picture_is_found_and_sent_only_in_the_room_that_kept_it(
 
     other = wiring["build_all"](media_store=index, conversation_id="g2")
     assert (await _call(other["media_search"], query=""))["results"] == []
-    sent = await _call(other["media_send"], handle=PNG_SHA[:6])
+    sent = await _call(other["message_send"], media=PNG_SHA[:6])
     assert sent["status"] == "nothing_found"
 
 

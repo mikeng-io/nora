@@ -28,11 +28,11 @@
     "target": "tests/unit/test_vision_preprocess.py::test_default_reel_windows_are_thirty_seconds_without_reducing_the_horizon"
   },
   {
-    "name": "reaction continuation and unavailable fallback survive the terminal budget",
+    "name": "a reaction closes the turn even when more is set",
     "file": "nora/agent/guards.py",
-    "old": "(name not in {\"reaction_send\", \"media_send\"}\n                     and self.counts.get(name, 0) >= self._budgets.get(name, 0))",
-    "new": "(name != \"media_send\"\n                     and self.counts.get(name, 0) >= self._budgets.get(name, 0))",
-    "target": "tests/test_guards_terminal.py::test_attachment_or_reaction_delivery_respects_more_and_failed_delivery[reaction_send]"
+    "old": "        if _flag(tool_input, \"more\") or _flag(tool_input, \"heads_up\"):\n            return False",
+    "new": "        if _flag(tool_input, \"heads_up\"):\n            return False",
+    "target": "tests/test_guards_terminal.py::test_attachment_or_reaction_delivery_respects_more_and_failed_delivery[reaction]"
   },
   {
     "name": "automatic admission stays ninety seconds with thirty second windows",

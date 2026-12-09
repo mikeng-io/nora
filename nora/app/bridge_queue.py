@@ -1284,7 +1284,7 @@ class WorkRunner:
             admission_sink=sink, queue_link=queue_link, slot_key=slot_key)
         # A vetoed turn is terminal the same way a silent one is — the guards
         # refused, and a re-run would pay a model call to refuse again.
-        if disposition in ("reply_send", "recovered", "silent", "vetoed"):
+        if disposition in ("message_send", "recovered", "silent", "vetoed"):
             state, result = "done", {"tag_id": payload["tag_id"],
                                      "disposition": disposition}
         elif disposition in ("rejected", "queue_full"):

@@ -53,14 +53,4 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "media_send": NativeTool(
-        2,
-        terminal=True,
-        read_only=False,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
-        output_contract="three_state",
-        level=2,
-    ),
 }

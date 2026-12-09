@@ -151,7 +151,7 @@ def wiring(tmp_path, restore_logging):
         store=_FakeAudit(), adapter=sink,
         target=ConversationTarget("signal", GROUP, "group"), doctrine=doctrine,
         canary="C", tag_id="t1", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["reply_send"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics(),
     )
     room = Room(
         platform="signal", conversation_id=GROUP,
@@ -219,11 +219,11 @@ async def test_every_tool_leaves_exactly_one_line_naming_itself(wiring):
     await _call(tools["member_list"])
     await _call(tools["member_search"], name="阿豹")
     await _call(tools["math_run"], expression="1485/7")
-    await _call(tools["reply_send"], text="七點半")
+    await _call(tools["message_send"], text="七點半")
     named = [record["tool"] for record in _tool_lines(wiring["log"])]
     assert sorted(named) == sorted([
         "clock_read", "transcript_read", "member_list",
-        "member_search", "math_run", "reply_send",
+        "member_search", "math_run", "message_send",
     ])
     assert len(named) == 6
 
@@ -310,7 +310,7 @@ async def test_no_tool_line_carries_a_transcript_body_or_a_reply(wiring):
     reply is hers — neither becomes safe by being written to a different file."""
     tools = wiring["tools"]
     await _call(tools["transcript_read"], limit=40)
-    await _call(tools["reply_send"], text="今晚七點半得")
+    await _call(tools["message_send"], text="今晚七點半得")
     text = wiring["log"].read_text()
     for secret in ("去邊食", "你屋企", "今晚七點半得"):
         assert secret not in text, secret
