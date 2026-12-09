@@ -93,14 +93,14 @@ async def test_declared_reaction_uncertain_reaches_the_tool(run_tag):
 async def test_declared_send_rejected(run_tag):
     projection, result = await run_tag("message_send", {"text": REPLY}, {"send": "rejected"})
     _ledger_actions(projection, "send", "rejected", text=REPLY)
-    assert result == ["refused"]
+    assert [r["status"] for r in result] == ["refused"]
 
 
 async def test_undeclared_send_is_confirmed(run_tag):
     projection, result = await run_tag("message_send", {"text": REPLY}, {"react": "uncertain"})
     rows = _ledger_actions(projection, "send", "confirmed", text=REPLY)
     assert all(row["platform_ms"] is not None for row in rows)
-    assert result == ["sent"]
+    assert result == [{"status": "ok"}]
 
 
 async def test_transport_rejection_precedes_a_declared_outcome(run_tag):
@@ -123,16 +123,16 @@ class _RelayModel(GeneratedModel):
         tools = {tool["function"]["name"] for tool in body.get("tools", ())}
         calls = [call["function"]["name"] for message in body["messages"]
                  for call in message.get("tool_calls") or ()]
-        if ("reply_send" in tools and not calls and any(
+        if ("message_send" in tools and not calls and any(
             "to pass something on to this room" in part for part in texts(body["messages"])
         )):
-            return await self._tool_call(request, body, "reply_send", {
+            return await self._tool_call(request, body, "message_send", {
                 "text": f"{MILES.name}: {REPLY}",
             })
         if "room_list" in tools and not calls:
             return await self._tool_call(request, body, "room_list", {})
-        if "room_send" in tools and calls and calls[-1] == "room_list":
-            return await self._tool_call(request, body, "room_send", {
+        if "message_send" in tools and calls and calls[-1] == "room_list":
+            return await self._tool_call(request, body, "message_send", {
                 "room": self.destination, "text": REPLY,
             })
         return await self._text(request, body)
@@ -148,7 +148,7 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     world = World({}, {}, {"signal": "up", platform: "up"}, {})
     relay_case = case((say("ask", text="Pass this on to the other room."),), (
-        check("ask", "tools", all=["room_list", "room_send"]),
+        check("ask", "tools", all=["room_list", "message_send"]),
     ), world=world)
     run = runner(clean_pg_url, pg_template, _RelayModel(room), tmp_path, overrides={
         f"platforms.{platform}.enabled": True,
@@ -167,7 +167,7 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
     (listed,) = results["room_list"]
     (destination,) = [entry for entry in listed["rooms"] if entry["room"] == room]
     assert destination["members"] == "could not check"
-    (relayed,) = results["room_send"]
+    (relayed,) = results["message_send"]
     assert (relayed["status"], relayed["room"]) == ("ok", room)
     projection, = trial.projections
     (action,) = _ledger_actions(projection, "send", "confirmed", platform=platform,
