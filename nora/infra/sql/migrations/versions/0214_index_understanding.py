@@ -30,6 +30,73 @@ _SOURCES = {
 
 _EPISODES = ("presence_stays", "presence_trips", "rollup_colocation", "rollup_outing")
 
+_PREVIOUS_SOURCES = {
+    "messages": ("graph_id", "body"),
+    "fetched_pages": ("graph_id", "url"),
+    "social_item": ("graph_id", "caption", "alt_text"),
+    "nora_pass_output": ("graph_id", "content"),
+    "claim": ("id", "content"),
+    "intention": ("id", "done_when", "holds_while", "drop_when"),
+    "entity": ("id", "name", "aliases"),
+}
+
+
+def _restore_before_exchange() -> None:
+    cases = "\n".join(
+        f"WHEN '{name}' THEN ARRAY[" + ", ".join(f"'{part}'" for part in fields) + "]"
+        for name, fields in _PREVIOUS_SOURCES.items()
+    )
+    columns = ", ".join(_PLANES)
+    projected = ", ".join(f"candidate.{plane}" for plane in _PLANES)
+    sync_planes = ", ".join(f"{plane} = excluded.{plane}" for plane in _PLANES)
+    old_planes = ", ".join(f"graph_search.{plane}" for plane in _PLANES)
+    new_planes = ", ".join(f"excluded.{plane}" for plane in _PLANES)
+    op.execute(f"""
+        CREATE OR REPLACE FUNCTION nora_graph_search_refresh_before_exchange(
+            p_unit text, p_id text, p_source text
+        ) RETURNS void LANGUAGE plpgsql VOLATILE AS $$
+        DECLARE
+            parts text[];
+            image jsonb;
+            candidate graph_search;
+        BEGIN
+            IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
+            PERFORM nora_graph_visibility_lock(p_unit, p_id);
+            parts := CASE p_source {cases} ELSE NULL END;
+            IF parts IS NOT NULL THEN
+                EXECUTE format(
+                    'SELECT to_jsonb(s) FROM %I s WHERE s.unit = $1 AND s.%I = $2',
+                    p_source, parts[1]
+                ) INTO image USING p_unit, p_id;
+                candidate := nora_graph_search_project(p_unit, p_id, p_source,
+                                                         image, parts[2:]);
+            END IF;
+            IF candidate.text IS NULL THEN
+                DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
+            ELSE
+                INSERT INTO graph_search (unit, graph_id, text, {columns})
+                VALUES (p_unit, p_id, candidate.text, {projected})
+                ON CONFLICT (graph_id, unit) DO UPDATE SET
+                    text = excluded.text, {sync_planes},
+                    embedding = CASE WHEN graph_search.text = excluded.text
+                                     THEN graph_search.embedding END,
+                    embedding_model = CASE WHEN graph_search.text = excluded.text
+                                           THEN graph_search.embedding_model END,
+                    embedded_at = CASE WHEN graph_search.text = excluded.text
+                                       THEN graph_search.embedded_at END,
+                    embed_attempts = CASE WHEN graph_search.text = excluded.text
+                                          THEN graph_search.embed_attempts ELSE 0 END,
+                    embed_error = CASE WHEN graph_search.text = excluded.text
+                                       THEN graph_search.embed_error END,
+                    embed_input = CASE WHEN graph_search.text = excluded.text
+                                       THEN graph_search.embed_input END
+                WHERE (graph_search.text, {old_planes}) IS DISTINCT FROM
+                      (excluded.text, {new_planes});
+            END IF;
+        END
+        $$
+    """)  # noqa: S608 -- identifiers come from frozen migration tables and fields
+
 
 def _episode_image() -> None:
     op.execute("""
@@ -232,7 +299,12 @@ def downgrade() -> None:
     op.execute("DELETE FROM graph_search WHERE table_name IN "
                "('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing')")
     op.execute("DROP FUNCTION nora_graph_episode_image(text, text, text)")
+    _restore_before_exchange()
     op.execute("""
         CREATE TRIGGER graph_search_sync AFTER INSERT OR UPDATE OR DELETE ON messages
         FOR EACH ROW EXECUTE FUNCTION nora_graph_search_sync('graph_id', 'body')
+    """)
+    op.execute("""
+        SELECT nora_graph_search_refresh(unit, graph_id, 'messages')
+        FROM messages WHERE unit IS NOT NULL AND graph_id IS NOT NULL
     """)
