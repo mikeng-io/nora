@@ -57,24 +57,37 @@ A room of two, made up for illustration. The raw input arrives as items:
 | m1 | Ana, Fri 19:02: 「聽日行山？」 |
 | m2 | Ana, Fri 19:02: 「獅子山」 |
 | m3 | Ben, Fri 19:20: 「ok 8點」 |
-| m4 | Ben, Sat 13:40: a photo (media item p1) |
+| m4 | Ben, Sat 10:40: a photo (media item p1) |
 
-Observe derives, and reflection infers:
+On Friday, observe derives an exchange and reflection reads it:
 
 | row | basis | content | edges |
 |---|---|---|---|
 | x1 exchange | computed | m1–m3, Ana and Ben, Fri 19:02–19:20 | cites m1, m2, m3; about Ana, Ben |
 | e1 entity | inferred | place: Lion Rock (獅子山) | |
-| c1 claim | inferred, told, high | Ana and Ben planned to hike Lion Rock on Saturday at 08:00 | cites x1; about Ana, Ben, e1 |
-| c2 claim | inferred (perception) | p1 shows a summit trig point with the harbour behind | cites p1 |
-| c3 claim | inferred, abduced, medium | they reached the Lion Rock summit on Saturday | cites p1, x1; draws on c1, c2 |
+| c1 claim | inferred, told, high | Ana and Ben plan to hike Lion Rock on Saturday at 08:00 | cites x1; about Ana, Ben, e1 |
 
-The index then holds x1, e1, c1, c2, c3 and p1 (by its bytes), but not m1–m4.
-Asked 「上個月行咗邊座山？」 ("which hill did we hike last month?"), a read seeds
-c1, c3 and e1 by text and vector, and p1 by vector, then walks one hop. It returns,
-derived first: c3 and c1 with their handles, e1, then p1 as the photo's
-handle, each citing x1 or p1 for the quote and the picture. Without reflection,
-the same read could only return x1: a transcript, not an answer.
+On Saturday, presence proves what the plan only said. The collector's
+episodes become computed stays, and arriving is a [stimulus](observation.md#stimuli)
+that wakes reflection:
+
+| row | basis | content | edges |
+|---|---|---|---|
+| s1 stay | computed | Ben at Lion Rock Park, Sat 07:55–11:30 | about Ben, e1 |
+| k1 co-location | computed | Ana and Ben together at Lion Rock Park, Sat 08:02–11:30 | about Ana, Ben, e1 |
+| c2 claim | inferred (perception) | p1 shows a summit trig point with the harbour behind | cites p1 |
+| c3 claim | inferred, deduced, high | Ana and Ben hiked Lion Rock on Saturday morning, as planned | cites s1, k1, p1; draws on c1 |
+
+The wake's orient links s1 to e1 and finds that k1 fulfils c1. The
+photo only adds support. Without presence, c3 would be abduced from p1 at
+medium confidence, and the trip would stay a plan.
+
+The index then holds x1, e1, c1, c2, c3, s1, k1 and p1 (by its bytes), never
+m1–m4 or a raw location fix. Asked 「上個月行咗邊座山？」 ("which hill did we
+hike last month?"), a read seeds c3, c1 and e1 by text and vector, and p1 by
+vector, then walks one hop. It returns, derived first: c3 citing s1 and k1, c1,
+e1, then p1 as the photo's handle. Without reflection, the same read could only
+return x1: a transcript, not an answer.
 
 ## Prefetch anchors
 
