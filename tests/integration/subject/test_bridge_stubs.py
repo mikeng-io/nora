@@ -12,6 +12,7 @@ from aiohttp import web
 from evals.case import World
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
+from nora.domain.ports import OutboundAttachment
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
@@ -19,6 +20,8 @@ from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
 from nora.platform.instagram.self_id import derive_identity, read_username
 from nora.subject.bridge_stubs import BridgeStubs
 from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
+from nora.subject.eval_evidence import read_events
+from tests.integration.subject.eval_runner_support import evidence_run
 
 
 async def _get(url: str, path: str) -> tuple[int, dict | None]:
@@ -78,19 +81,24 @@ async def test_an_instagram_session_that_needs_a_person_is_not_authenticated(
             await derive_identity(env.urls["platforms.instagram.base_url"])
 
 
-async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_pg_url):
+async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_pg_url, tmp_path):
     stubs = BridgeStubs({"signal": "up"}, {"signal": "generated-self"})
     env = IsolatedServices(
         database_url=clean_pg_url,
         applications={"platforms.signal.base_url": _app(stubs, "signal")},
         promote_denials=True)
     statuses = []
-    with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
-        async with env:
-            status, _ = await _get(env.urls["platforms.signal.base_url"], "/v1/reads")
-            statuses.append(status)
+    with evidence_run(tmp_path) as evidence:
+        with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
+            async with env:
+                status, _ = await _get(env.urls["platforms.signal.base_url"], "/v1/reads")
+                statuses.append(status)
+        events = read_events(evidence.path)
     assert statuses == [404]
-    assert [row["cause"] for row in env.denied] == ["external_response_not_recorded"]
+    assert [(row["cause"], row.get("path")) for row in env.denied] == [
+        ("external_response_not_recorded", "/v1/reads")]
+    mismatch = [event for event in events if event["kind"] == "external_service_mismatch"]
+    assert [row.get("path") for row in mismatch] == ["/v1/reads"]
 
 
 async def test_whatsapp_roster_is_unavailable_and_other_reads_are_undeclared(clean_pg_url):
@@ -173,6 +181,61 @@ async def test_bridge_action_ledger_honors_case_transport_and_outcome(
                 assert row["error"]["kind"] == "transport"
             status, body = await _get(url, f"/v1/actions/{row['action_id']}")
             assert status == 200 and body["state"] == state
+    finally:
+        await engine.dispose()
+
+
+async def test_signal_attachment_custody_round_trips_the_production_upload(clean_pg_url):
+    gif = b"GIF89a generated reaction bytes"
+    stubs = BridgeStubs({"signal": "up"}, {"signal": "generated-self"})
+    service = "platforms.signal.base_url"
+    env = IsolatedServices(database_url=clean_pg_url,
+                           applications={service: _app(stubs, "signal")}, promote_denials=True)
+    stubs.environment = env
+    engine = create_sql_engine(clean_pg_url)
+    store = SqlBridgeStore(engine)
+    runtime = SimpleNamespace(store=store, readers=[
+        SimpleNamespace(_platform="signal", _account_key="default"),
+    ])
+    stubs.wire_actions(runtime, lambda: 1, {})
+    try:
+        async with engine.begin() as conn:
+            pending_id = await conn.scalar(MESSAGES.insert().values(
+                platform="signal", conversation_id="generated-room", conversation_type="group",
+                sender_id="generated-self", ts=1, body="Generated outbound text.", is_nora=1,
+                delivery_status="pending",
+            ).returning(MESSAGES.c.id))
+        async with env:
+            url = env.urls[service]
+            client = BridgeAdapter("signal", BridgeEndpoint(url, "test"),
+                                   owner=ActionOwner("live_invocation", str(pending_id)))
+            target = ConversationTarget("signal", "generated-room", "group")
+            try:
+                result = await client.send(
+                    target=target, text="Generated outbound text.",
+                    attachments=(OutboundAttachment(
+                        content=gif, media_type="image/gif", filename="reaction.gif"),))
+            finally:
+                await client.close()
+            assert result.ok
+
+            async with engine.connect() as conn:
+                (row,) = (await conn.execute(sa.select(BRIDGE_ACTION).where(
+                    BRIDGE_ACTION.c.message_id == pending_id,
+                ))).mappings().all()
+            (attachment,) = row["request"]["attachments"]
+            assert attachment["key"] == f"out-{pending_id}:send:0-0"
+            assert attachment["media_type"] == "image/gif"
+            async with aiohttp.ClientSession() as session:
+                custody_url = f"{url}/v1/attachments/{attachment['key']}"
+                async with session.get(custody_url) as response:
+                    assert response.status == 200
+                    assert await response.read() == gif
+                async with session.put(custody_url, data=gif) as response:
+                    assert response.status == 201
+                async with session.put(custody_url, data=b"different bytes") as response:
+                    assert response.status == 409
+        assert env.denied == []
     finally:
         await engine.dispose()
 
