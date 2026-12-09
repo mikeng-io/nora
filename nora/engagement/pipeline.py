@@ -1,74 +1,9 @@
-"""`EngagementPipeline` — runs admission → context → doctrine → tools →
-invoke → deliver for a tag `nora.ingest` already decided to
-engage. A readable table of contents, not a decision-maker:
-every branch belongs to the stage that owns it (`nora.engagement.stages.*`)
-or, for doctrine/tools, to the collaborator it delegates straight to
-(`DoctrineStore.get`, `nora.agent.registry.ToolRegistry.build`) — neither is
+"""`EngagementPipeline` — runs admission → context → doctrine → tools → invoke → deliver for
+a tag `nora.ingest` already decided to engage. A readable table of contents, not a
+decision-maker: every branch belongs to the stage that owns it
+(`nora.engagement.stages.*`) or, for doctrine/tools, to the collaborator it delegates
+straight to (`DoctrineStore.get`, `nora.agent.registry.ToolRegistry.build`) — neither is
 complex enough to earn its own stage module.
-
-**R-10 lock ownership is split across two modules on purpose** — documented
-on both halves so a reader landing on either one sees the whole contract.
-`nora.engagement.stages.admission.run` ACQUIRES: it acquires `key` in
-`ConversationSlots` on admission, and only on admission. THIS module's `run`
-RELEASES via its `finally` — but only for a tag admission actually admitted.
-`run` below calls `admission.run` OUTSIDE the `try/finally` that owns `key`,
-and opens that block only once admission returns True. That ordering matters:
-if the lock-release `finally` wrapped the admission call too, a REJECTED tag
-(debounced, self-tagged, or dropped because another tag is already in flight
-for this conversation) would still release `key` on the way out — for the
-in-flight case specifically, that key belongs to a DIFFERENT, still-running
-tag, and releasing it would take that other tag's lock out from under it.
-
-The lock and the queue themselves are NOT owned here: they are
-`nora.engagement.slots.ConversationSlots`, shared with the graph proactive
-poller so both paths contend for the same per-conversation slot.
-`release_and_dispatch` is one call because a release without dispatch strands
-whatever queued behind this turn until the next tag arrived, and that tag
-would then jump the queue.
-
-The outer `except BaseException` (not `Exception`) is what makes R-5's
-silence guarantee unconditional — including on a fault that is not an
-`Exception` at all (e.g. `asyncio.CancelledError`). `finally` always runs
-regardless of what an `except` clause catches, so `key` is released either
-way — narrowing to `except Exception` would not leave it stuck.
-What WOULD break: the fault is no longer absorbed — it propagates out of
-`run` uncaught (crashing whatever awaits or spawned this tag, an outage far
-wider than one tag) — and `nora_silent_failures_total{reason="handler_error"}`
-would never be incremented, an observability gap on top of the crash. This
-module's test suite probes both.
-
-ONE TRACE PER TAG, AND HOW IT CROSSES THE QUEUE
------------------------------------------------
-A rootless span IS a trace, so the three spans this module opens need a parent
-or one tagged message would produce three separate engagement traces plus
-ingest's. `run` opens a root, `engagement`, exactly as
-`nora.ingest.pipeline.run` does, and `_run_admitted` opens `engagement.turn`
-under it with `engagement.invoke` and `engagement.debrief` under that.
-
-**The root cannot simply wrap the work, because the work may not happen here.**
-A RUN_NOW tag is awaited inside `run`; a QUEUED tag is enqueued and runs later
-on a task `ConversationSlots.release_and_dispatch` spawns. So the tag's context
-is CAPTURED at admission (`capture_context`) and re-ATTACHED in `_run_queued`
-(`attached`), and the queued turn's spans land in the admission trace — parented
-to a root that has already ended, which OTel allows and which renders as the
-queue wait it actually was.
-
-**The alternative — letting the task inherit — is not neutral, it is wrong.**
-`asyncio.create_task` copies contextvars and OTel's context is a contextvar, so
-an un-attached queued tag inherits whatever span was current when it was
-spawned. That spawn happens in the PREVIOUS turn's `finally`, inside the
-previous turn's own span: the queued tag would be filed under the tag ahead of
-it in the queue, asserting a causal relation between two people's messages that
-does not exist. `attached` therefore REPLACES
-the inherited context rather than adding to it, and a capture that failed
-attaches an empty context — a trace of its own, never someone else's.
-
-**Nothing in the span layer may raise**, and that constraint is this module's
-rather than the tracer's: `release_and_dispatch` runs in a `finally` PAST the
-outer `except BaseException`, so an exception from an observation would skip the
-lock release and wedge the conversation forever with no error anywhere.
-`nora.obs.tracing`'s `span`, `annotate`, `capture_context` and `attached` are
-each guarded on acquisition AND on exit for exactly this call site.
 """
 
 from __future__ import annotations
@@ -130,37 +65,28 @@ from .stages.invoke import AgentRunner
 
 log = logging.getLogger("nora.engagement.pipeline")
 
-# The one line Nora delivers when the agent loop is cut off by a token/turn cap
-# before she could reply (see the NEVER-SILENT FALLBACK below). It is NOT a
-# model-authored reply — the one place the strict "she only sends what send_reply
-# sent" rule bends, because a visible «I couldn't get to it» beats a void the
-# group reads as being ignored. Kept short, generic (the cause varies), Cantonese
-# (her register); a non-Cantonese clone would override it. Carries no identifier,
-# so it passes the leak/egress scans in `Deliverer.deliver` unchanged.
+# The one line Nora delivers when the agent loop is cut off by a token/turn cap before
+# she could reply (see the NEVER-SILENT FALLBACK below). It is NOT a model-authored
+# reply — the one place the strict "she only sends what send_reply sent" rule bends,
+# because a visible «I couldn't get to it» beats a void the group reads as being
+# ignored.
 _EXHAUSTED_FALLBACK = "唔好意思，我一時搞唔掂，遲啲再問我啦 😅"  # noqa: RUF001 — Cantonese fullwidth punctuation is intended
 
 # `nora_engagement_outcomes_total`'s label vocabulary.
-# `nora_tagtrace_writes_total{outcome=...}` counts the same values but only
-# when the retention store is wired, which answers "did retention get handed a
-# trace", not "what did the turn end as"; this one does not ride on the store.
-# Derived from `TagTrace.VALID_OUTCOMES`
-# itself, never hand-copied, plus the one label this module's `finally`
-# produces that `TagTrace` never does: `"unattributed"` is not a seventh
-# outcome a completed turn can end in — it is `trace is None`, meaning
-# `invoke.run` never returned, or the outer handler deliberately cleared a
-# crashed turn's placeholder rather than retain a guessed label.
+# `nora_tagtrace_writes_total{outcome=...}` counts the same values but only when the
+# retention store is wired, which answers "did retention get handed a trace", not "what
+# did the turn end as"; this one does not ride on the store.
 _ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = VALID_OUTCOMES | frozenset({"unattributed"})
 
 
 def _outcome_label(trace: TagTrace | None) -> str:
     """The ONE place `nora.outcome` (the span attribute) and the
-    `nora_engagement_outcomes_total` counter read their value from, so the
-    two can never disagree about the same turn. RUNTIME check, not just
-    mypy: this module is in `make gate`'s mypy scope, but the vocabulary
-    constant above is what the metric's help text is written from, and a
-    value drifting from it is exactly the label-vocabulary failure CLAUDE.md
-    names — cheap insurance against `TagTrace` growing an outcome this
-    module forgets to fold into `_ENGAGEMENT_METRIC_OUTCOMES`.
+    `nora_engagement_outcomes_total` counter read their value from, so the two can never
+    disagree about the same turn. RUNTIME check, not just mypy: this module is in `make
+    gate`'s mypy scope, but the vocabulary constant above is what the metric's help text
+    is written from, and a value drifting from it is exactly the label-vocabulary failure
+    CLAUDE.md names — cheap insurance against `TagTrace` growing an outcome this module
+    forgets to fold into `_ENGAGEMENT_METRIC_OUTCOMES`.
     """
     label = trace.outcome if trace is not None else "unattributed"
     if label not in _ENGAGEMENT_METRIC_OUTCOMES:
@@ -173,15 +99,9 @@ def _outcome_label(trace: TagTrace | None) -> str:
 
 
 def _nothing_answered(handle: Any) -> bool:
-    """Nothing reached the room, OR only a heads-up did and its answer is still
-    owed (`ReplyGuard.reply_still_owed`, DEC-294).
-
-    The three nets below (salvage, the cut-off fallback, DEC-93's recovery)
-    gate on this rather than on «nothing delivered»: a heads-up sent with
-    `more=true` IS delivered, so gating on delivery alone would drop an answer
-    she then wrote as prose, or a turn cut off mid-work, while the turn read as
-    `replied`. `send_unresolved` vetoes all three: a send killed mid-wire
-    may already be in the room, and speaking again could repeat it."""
+    """Nothing reached the room, OR only a heads-up did and its answer is still owed
+    (`ReplyGuard.reply_still_owed`, DEC-294).
+    """
     return (bool(handle.guard.answer_still_owed)
             and not getattr(handle.deliverer, "send_unresolved", False))
 
@@ -296,14 +216,7 @@ class EngagementPipeline:
         display_name: str, now: datetime, header: str,
         row_id: int | None = None, room: Room | None = None,
     ) -> tuple[list[dict[str, Any]], str, frozenset[str]]:
-        """The `called` pass's prompt, for one assembled `ctx`.
-
-        The single entry for this render: the tag pipeline calls it inside
-        the turn and `nora.subject.as_of.render_tag_blocks` calls it from a
-        restore, both through this pipeline rather than at `_graph`/`_policy`
-        — the room's unit and the row/room inputs cannot drift between the
-        two callers.
-        """
+        """The `called` pass's prompt, for one assembled `ctx`."""
         msg = ctx.message
         convo = self._policy.conversation(msg.platform, msg.conversation_id)
         return await self._graph.prompt(
@@ -313,18 +226,7 @@ class EngagementPipeline:
         )
 
     def _adapter_for(self, platform: str) -> Any:
-        """The adapter this tag's platform belongs to, or a hard failure.
-
-        `KeyError` rather than a fallback to any adapter that happens to be
-        wired: the fallback IS the bug this mapping exists to prevent — it
-        would send a reply to a room on another platform, which is a worse
-        outcome than the tag failing loudly (R-5: silence beats a wrong
-        answer, and a reply delivered to the wrong group is the wrong answer
-        made public). Ingest already admits only platform-qualified
-        conversations from `policy.toml` (DEC-18), so reaching this with an
-        unknown platform means the registry and the allowlist disagree — a
-        wiring fault for an operator, not a condition to paper over.
-        """
+        """The adapter this tag's platform belongs to, or a hard failure."""
         try:
             return self._adapters[platform]
         except KeyError:
@@ -334,25 +236,7 @@ class EngagementPipeline:
             ) from None
 
     async def run(self, request: EngagementRequest) -> None:
-        """Classify the tag (admission), then run it now, queue it, or drop it.
-
-        `resolve_identity()` is memoized on the adapter after its first call
-        (and is already forced to succeed once, fail-fast, at startup by
-        `nora.platform.registry.AdapterRegistry.from_config`), so calling it
-        again here is an in-process lookup, not a fresh network round-trip —
-        R-12 (`nora.engagement.stages.admission`) needs the resolved identity,
-        not the adapter itself, to check self-tag membership.
-
-        The 👀 is fired HERE, at admission, for BOTH the run-now and the queued
-        tag — before either handling or waiting begins (R-17/DEC-17 extended by
-        DEC-49), not at the turn's start: a person whose tag is queued behind
-        two others sees they were SEEN while they wait, so the wait is not
-        ambiguous. `indicate.begin` only spawns, so it adds no latency to
-        anything. A REJECTED (self-tag/debounce) or QUEUE_FULL (flood) tag gets
-        no 👀: neither is a person waiting for an answer, and a 👀 on a dropped
-        flood tag would be a progress marker that never resolves — the
-        stuck-forever bug the indicator exists to avoid.
-        """
+        """Classify the tag (admission), then run it now, queue it, or drop it."""
         message = request.message
         identity = await self._adapter_for(message.platform).resolve_identity()
         key = (message.platform, message.conversation_id)
@@ -423,28 +307,7 @@ class EngagementPipeline:
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
         queue_link: dict[str, Any] | None = None, slot_key: Key | None = None,
     ) -> str:
-        """The bridge-work path (docs/design/platform/README.md).
-
-        Differences from `run`, all at the durability seams and none in the
-        turn itself: the speaking slot is already held by the caller's DB
-        claim (so a QUEUED verdict runs now — the work row IS the queue), the
-        adapter may carry a fenced `ActionOwner`, and the admission verdict is
-        persisted via `admission_sink` so a reclaimed attempt reuses it — a
-        recovered accepted tag never debounces itself, and a persisted
-        rejection completes the work as an intentional skip. The sink is
-        AWAITED before any effect or spawn: a verdict that is not durable yet
-        must not be acted on by a turn a crash could force to re-run.
-
-        `queue_link` is the queue attempt's persisted telemetry record —
-        `{attempt, event_id, attempt_id, queue_wait_ms}` — carried as plain
-        call metadata rather than on `EngagementRequest` (the domain type
-        stays queue-agnostic). The generation root opens as a SEPARATE
-        empty-parent trace linked to that attempt
-        (docs/design/platform/README.md: not a child of a queue trace).
-
-        Returns the turn's disposition for the work claim ("rejected",
-        "queue_full", or the turn outcome), never None.
-        """
+        """The bridge-work path (docs/design/platform/README.md)."""
         message = request.message
         adapter = bound_adapter or self._adapter_for(message.platform)
         identity = await adapter.resolve_identity()
@@ -487,14 +350,7 @@ class EngagementPipeline:
 
     def _begin_indicator(self, request: EngagementRequest,
                          adapter: Any = None) -> Indicator | None:
-        """Spawn the 👀 on the tagging message, or None when reactions are off.
-
-        `engagement.reactions.enabled = false` leaves this None, which
-        `indicate.resolve` already treats as "nothing to replace" — so the flag
-        is one branch here and none in the pipeline's `finally`. A second branch
-        down there could drift out of step with this one and strand a 👀.
-        `begin` only spawns and cannot raise past its own guard, so the
-        `finally` that later reads this handle can never see it unbound."""
+        """Spawn the 👀 on the tagging message, or None when reactions are off."""
         if not self._reactions:
             return None
         return indicate.begin(
@@ -508,17 +364,10 @@ class EngagementPipeline:
         self, request: EngagementRequest, indicator: Indicator | None,
         carrier: TraceCarrier | None = None, *, slot_key: Key | None = None,
     ) -> None:
-        """Run a tag that waited in the FIFO queue. Its context is assembled
-        fresh inside `_run_admitted`, at THIS point — so it sees the replies of
-        every tag ahead of it in line, which is the correctness reason the queue
-        serialises a conversation (see `nora.engagement.queue`). Identity is
-        re-resolved here (memoized) rather than carried through the queue.
-
-        `carrier` is this tag's TRACE context, captured at its own admission and
-        re-attached here so its spans join the trace that admitted it. It is the
-        trace the queued turn retains alongside its slot key.
-
-        `attached(None)` starts a fresh trace.
+        """Run a tag that waited in the FIFO queue. Its context is assembled fresh inside
+        `_run_admitted`, at THIS point — so it sees the replies of every tag ahead of it
+        in line, which is the correctness reason the queue serialises a conversation (see
+        `nora.engagement.queue`).
         """
         with attached(carrier):
             identity = await self._adapter_for(
@@ -535,18 +384,7 @@ class EngagementPipeline:
         *, slot_key: Key | None = None,
     ) -> None:
         """The turn's own span, wrapping the body — the same `run`/`_run` split
-        `nora.ingest.pipeline` uses, and for a reason this path has and ingest
-        does not.
-
-        The root opened in `run` is already CLOSED by the time a queued tag gets
-        here, and an attribute set on an ended span is silently dropped by the
-        OTel SDK (it logs and records nothing). So the
-        outcome, the stop reason and the latency this turn only learns in its
-        `finally` need a span that is still open, and this is it. Opening it
-        here rather than widening the root also makes the two admission paths
-        render identically: a RUN_NOW turn and a QUEUED turn have the same span
-        shape, so the only difference between them in Langfuse is the gap before
-        `engagement.turn` starts — which is exactly the queue wait.
+        `nora.ingest.pipeline` uses, and for a reason this path has and ingest does not.
         """
         with span(
             "engagement.turn",
