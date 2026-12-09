@@ -53,7 +53,7 @@ A read searches what Nora can answer from, never the raw record row by row.
   scope. Forget, hide and retention remove a row's text and vector entries with
   the row.
 - A graph read's exact-term coverage is over the conversation's exchanges,
-  which hold every message that reached the room ([observation](observation.md#aggregates)),
+  which hold every message confirmed to have reached the room ([observation](observation.md#aggregates)),
   and over the understood rows. The words as written and who wrote them are the
   transcript tools' read ([surface](surface.md#tools)): a query-engine read of
   the message tables, not retrieval.
