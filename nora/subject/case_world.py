@@ -13,7 +13,7 @@ from aiohttp import web
 
 from nora.subject.bridge_stubs import ACTION_OPS, ACTION_OUTCOME_PLATFORMS
 from nora.subject.environment import IsolatedServices, UnavailableHit
-from nora.subject.url_world import UrlWorld, decode_base64_body, http_url
+from nora.subject.url_world import UrlWorld, decode_base64_body, http_path_key, http_url
 
 _ROW_RESULTS = {"response", "outage", "unavailable"}
 _RESPONSE_BODIES = {"json", "chunks", "text", "base64"}
@@ -90,8 +90,18 @@ def _validate(data: Any) -> None:
             raise ValueError("world.urls must map HTTP URLs to results")
         if len({http_url(url) for url in urls}) != len(urls):
             raise ValueError("duplicate world URL")
-        for item in urls.values():
-            _validate_result(_object(item, set(), _ROW_RESULTS))
+        path_keys = set()
+        for value, item in urls.items():
+            row = _object(item, set(), _ROW_RESULTS | {"ignore_query"})
+            _validate_result(row)
+            if "ignore_query" in row and type(row["ignore_query"]) is not bool:
+                raise ValueError("world URL ignore_query must be a boolean")
+            if row.get("ignore_query") is True:
+                url = http_url(value)
+                key = http_path_key(url)
+                if url.query_string or url.user is not None or key in path_keys:
+                    raise ValueError("world URL ignore_query needs a unique origin and path")
+                path_keys.add(key)
     bindings, endpoints = root.get("bindings", {}), root.get("endpoints", {})
     if not isinstance(bindings, dict) or not isinstance(endpoints, dict):
         raise ValueError("invalid world bindings")

@@ -75,7 +75,9 @@ windows), aggregates (routines, relationships, counts) and baselines.
   survives a rebuild.
 - An **exchange** is a room's consecutive messages read as one unit: one
   person's burst of fragments, or a back-and-forth. Code cuts it at a quiet gap
-  or a size bound and carries who spoke and when; it cites its messages, and
+  or a size bound and carries who spoke and when. Every recorded message
+  belongs to an exchange at once: the newest stays open until a quiet gap or
+  the bound closes it. It cites its messages, and
   edits and deletions fold in on rebuild. Its semantic key is its room and
   first message, so edges to and from it survive a rebuild. Search and the
   reflection loop read exchanges, so "hi" "?" "ap?" "en?" is one question, not

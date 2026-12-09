@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from types import MappingProxyType
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
@@ -279,7 +280,7 @@ def _boundary_item(
         if not isinstance(row.get(key), str) or not row[key]:
             raise EvidenceError("invalid world boundary evidence")
         fields.append((key, row[key]))
-    fields.extend((key, row[key]) for key in ("host", "component") if row.get(key))
+    fields.extend((key, row[key]) for key in ("host", "component", "matched_row") if row.get(key))
     if delivery_only:
         fields.append(("delivery_only", "true"))
     return EvidenceItem(citation, kind, tuple(fields))
@@ -402,7 +403,7 @@ def _json_values(text: str, start: int, closing: str) -> Iterator[tuple[str, int
             index = skip(index + 1)
 
 
-def _request_components(item: EvidenceItem) -> Iterator[tuple[int, int]]:
+def _request_components(item: EvidenceItem) -> Iterator[tuple[str, int, int]]:
     """Locate exact repeated JSON values without changing request bytes."""
     text = item.text
     if dict(item.fields).get("type") != "model_request" or not text.startswith("{"):
@@ -410,13 +411,39 @@ def _request_components(item: EvidenceItem) -> Iterator[tuple[int, int]]:
     try:
         for key, start, end, value in _json_values(text, 0, "}"):
             if key in {"tools", "system", "instructions"}:
-                yield start, end
+                yield key, start, end
             elif key == "messages" and isinstance(value, list):
                 for _, first, last, message in _json_values(text, start, "]"):
                     if isinstance(message, dict) and message.get("role") in {"system", "developer"}:
-                        yield first, last
+                        yield "message", first, last
     except (IndexError, ValueError) as exc:
         raise EvidenceError("invalid captured model request") from exc
+
+
+def _catalogue_sections(catalogues: set[str]) -> dict[str, list[tuple[int, int]]]:
+    """Group adjacent definitions that always appear together across distinct catalogues."""
+    if len(catalogues) < 2:
+        return {}
+    entries = {
+        text: [(start, end, text[start:end]) for _, start, end, _ in _json_values(text, 0, "]")]
+        for text in catalogues
+    }
+    counts = Counter(tool for rows in entries.values() for _, _, tool in rows)
+    pairs = Counter((left[2], right[2])
+                    for rows in entries.values() for left, right in pairwise(rows))
+    sections = {}
+    for text, rows in entries.items():
+        if not rows:
+            continue
+        start = rows[0][0]
+        ranges = []
+        for (_, end, left), (next_start, _, right) in pairwise(rows):
+            if pairs[left, right] != counts[left] or counts[left] != counts[right]:
+                ranges.append((start, end))
+                start = next_start
+        ranges.append((start, rows[-1][1]))
+        sections[text] = ranges
+    return sections
 
 
 def _string_tokens(text: str) -> Iterator[re.Match[str]]:
@@ -504,10 +531,23 @@ def _prefer_result_ranges(
 def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
     items = [item for part in PARTS for item in _part_items(projection, part)]
     texts = Counter(item.text for item in items if len(item.text) > 256)
-    components = {item.citation: tuple(_request_components(item)) for item in projection.shown
-                  if texts[item.text] < 2}
+    requests = {item.citation: tuple(_request_components(item)) for item in projection.shown
+                if texts[item.text] < 2}
+    catalogues = _catalogue_sections({
+        item.text[start:end]
+        for item in projection.shown for key, start, end in requests.get(item.citation, ())
+        if key == "tools" and item.text[start:start + 1] == "[" and end - start > 256
+    })
+    components: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for item in projection.shown:
+        for key, start, end in requests.get(item.citation, ()):
+            sections = catalogues.get(item.text[start:end]) if key == "tools" else None
+            if sections is None:
+                components[item.citation].append((start, end))
+            else:
+                components[item.citation].extend((start + a, start + b) for a, b in sections)
     repeated = Counter(item.text[start:end] for item in projection.shown
-                       for start, end in components.get(item.citation, ()) if end - start > 256)
+                       for start, end in components[item.citation] if end - start > 256)
     tokens = Counter(
         match[0] for item in items if texts[item.text] < 2
         for match in _string_tokens(item.text) if len(match[0]) > 256
@@ -533,7 +573,7 @@ def _factor(projection: Projection, sources: dict[str, Source]) -> Projection:
             return replace(item, text="", fields=(*item.fields, ("text_ref", ref)))
         segments: list[str | list[str]] = []
         start = 0
-        ranges = [(first, last) for first, last in components.get(item.citation, ())
+        ranges = [(first, last) for first, last in components[item.citation]
                   if repeated[item.text[first:last]] > 1]
         ranges.extend(match.span() for match in _string_tokens(item.text) if tokens[match[0]] > 1)
         for first, last, text, codec in _prefer_result_ranges(

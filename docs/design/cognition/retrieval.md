@@ -10,7 +10,7 @@ links:
 # Retrieval
 
 Retrieval is the [query engine](query-engine.md)'s read behind prefetch and
-every read tool: scope first, resolve what is asked once, find seeds, walk
+every graph read tool: scope first, resolve what is asked once, find seeds, walk
 edges, load current rows.
 A read starts at its anchors and grows outward; it never starts from
 everything it may see.
@@ -21,13 +21,83 @@ everything it may see.
 |---|---|---|
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons, exclusions and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
-| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the search index, and scans the scope for the terms the read names as exact; conversation is indexed as [exchanges](observation.md#aggregates), not lone messages; each hit is resolved along its revision chain to its current revision, inside the scope |
+| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the [search index](storage.md#access), and scans the scope for the terms the read names as exact; each hit is resolved along its revision chain to its current revision, inside the scope |
 | **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
 | **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
 Prefetch is retrieval with code-chosen anchors; a read tool is retrieval with
 model-chosen anchors. Both return the same shape.
+
+## What the index holds
+
+A read searches what Nora can answer from, never the raw record row by row.
+
+| indexed | by text | by vector |
+|---|---|---|
+| claims, entities, intentions | their content and names | their content |
+| conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
+| other computed episodes: stays, trips, co-locations, outings | who, where and when | that text |
+| visual media items: images, stickers, GIFs, video | the reading's title and description ([reading](../media/reading.md)) | the bytes, in the same space as text; a GIF or video by frames sampled from it |
+| other items that are not conversation: social posts, fetched pages, her outputs | their text | their text |
+
+- A single message is evidence, not a search row: a read reaches it through
+  the `cites` edge of the exchange or claim that answered, for a quote or its
+  author. A voice note's words reach search inside its exchange; audio has no
+  vector of its own.
+- A text query and a picture land in one vector space, so "the noodles photo"
+  can find an image nobody described.
+- An index entry belongs to one graph row and carries that row's scope. The
+  same bytes seen in two rooms are two media items with two entries; the vector
+  may be computed once, but each entry is admitted only under its own row's
+  scope. Forget, hide and retention remove a row's text and vector entries with
+  the row.
+- A graph read's exact-term coverage is over the conversation's exchanges,
+  which hold every recorded message ([observation](observation.md#aggregates)),
+  and over the understood rows. The words as written and who wrote them are the
+  transcript tools' read ([surface](surface.md#tools)): a query-engine read of
+  the message tables, not retrieval.
+
+## Worked example
+
+A room of two, made up for illustration. The raw input arrives as items:
+
+| item | content |
+|---|---|
+| m1 | Ana, Fri 19:02: 「聽日行山？」 |
+| m2 | Ana, Fri 19:02: 「獅子山」 |
+| m3 | Ben, Fri 19:20: 「ok 8點」 |
+
+On Friday, observe derives an exchange and a wake reads it:
+
+| row | basis | content | edges |
+|---|---|---|---|
+| x1 exchange | computed | m1–m3, Ana and Ben, Fri 19:02–19:20 | cites m1, m2, m3; about Ana, Ben |
+| e1 entity | inferred | place: Lion Rock (獅子山) | |
+| c1 claim | inferred, told, high | Ana and Ben plan to hike Lion Rock on Saturday at 08:00 | cites x1; about Ana, Ben, e1 |
+
+On Saturday nobody writes in the room. Each wake sees what was recorded by
+then and what earlier wakes wrote:
+
+| time | recorded | the wake writes |
+|---|---|---|
+| 08:02 | stays s1 (Ben, since 07:55) and s2 (Ana, since 08:02) at Lion Rock Park, computed from the collector's episodes; co-location k1 (Ana and Ben, since 08:02), computed from s1 and s2. Arriving is a [stimulus](observation.md#stimuli). | links s1, s2 and k1 to e1; c3, inferred, abduced, high: Ana and Ben are at Lion Rock together, as planned; cites k1; draws on c1 |
+| 09:10 | Ana's story i1, tagged Lion Rock, from the social collector: a new stimulus | prefetch from Ana reaches c1, k1 and c3; links i1 to e1; revises c3 to cite i1 too |
+| 10:40 | Ben's photo, media item p1, in the room | c2, inferred, abduced, high: p1 shows a summit trig point with the harbour behind; cites p1. Revises c3 to "they reached the summit", drawing on c2 as well |
+| 11:30 | s1, s2 and k1 close | revises c3: they hiked Lion Rock on Saturday, 07:55–11:30 |
+
+Presence carries the claim; the photo's reading is a premise c3 draws on, not
+evidence, since a claim never cites a claim. The wakes never talk to each
+other: the graph is where their work meets, and "search before creating" keeps
+one Lion Rock and one hike. Without presence, c3 would rest on the story and
+the photo's reading alone, at lower confidence.
+
+The index then holds x1, e1, c1, c2, c3, s1, s2, k1, i1 and p1 (by its bytes),
+never m1–m3 or a raw location fix. Asked 「上個月行咗邊座山？」 ("which hill did
+we hike last month?"), a read seeds c3, c1 and e1 by text and vector, and p1 by
+vector, then walks one hop. It returns, derived first: c3 citing k1 and i1, c1,
+e1, then p1 as the photo's handle. Without reflection, the same read could only
+return x1: a transcript, not an answer.
 
 ## Prefetch anchors
 

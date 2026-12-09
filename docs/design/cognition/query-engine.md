@@ -15,7 +15,8 @@ Every read of the Cognitive Graph goes through one **query engine**: Nora's
 passes and read tools, code's own operational and evidence reads, and services
 outside the loops such as the portal, the service API and the evals. No other
 code reads a graph table. [Retrieval](retrieval.md) is the engine's read for
-prefetch and read tools.
+prefetch and the graph read tools; the transcript tools read the message tables
+through the engine without retrieval.
 
 ## Requests
 
