@@ -1,12 +1,4 @@
-"""One message of the Record as `record_query` returns it.
-
-A Record read, not a derived one: what was said, in which room, with the
-edits, reactions and deletes recorded against it (DEC-233). The
-lineage of every hit is `message:<its room>`; which rooms a turn may read is
-decided before the query by `nora.agent.lineage`, never after it.
-
-Framework-free, per `nora/domain/`'s rule.
-"""
+"""Stored transcript windows and references. Callers resolve room scope first."""
 
 from __future__ import annotations
 

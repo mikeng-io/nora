@@ -41,6 +41,7 @@ from tests.architecture.graph_reader_sources import (
     is_ancestor,
     snapshot_launch_discoveries,
 )
+from tests.architecture.graph_reader_sql_owners import ENGINE_SQL_OWNERS, WRITE_SQL_OWNERS
 from tests.architecture.graph_revocation_capture import (
     CAPTURE_SITES,
     prove_revocation_capture,
@@ -154,84 +155,7 @@ def _read_pins(raw: str) -> Counter[Site]:
 
 
 def _engine_site(site: Site) -> bool:
-    return (site.module, site.symbol) in _ENGINE_SQL_OWNERS
-
-
-_ENGINE_SQL_OWNERS = (
-    {
-        ("nora.memory.adapters.query_engine_rows", name)
-        for name in (
-            "_as_of",
-            "read_routes",
-            "read_versions",
-            "_row_revoked",
-            "_live_rows",
-            "_entity_has_successor",
-            "_history_rows",
-            "_structure_at_route",
-            "read_live_structure",
-            "live_route_statement",
-            "read_known_live_rows",
-        )
-    }
-    | {
-        ("nora.memory.adapters.query_engine_session", name)
-        for name in (
-            "SqlGraphRead.entity_keys",
-            "SqlGraphRead.message_keys",
-            "SqlGraphRead.anchor_keys",
-            "SqlGraphRead._anchor_rows",
-        )
-    }
-    | {("nora.memory.adapters.query_engine_edges", name)
-       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
-    | {
-        ("nora.memory.adapters.query_engine_search", name)
-        for name in (
-            "lexical_candidates",
-            "lexical_ids",
-            "_lexical_key_count",
-            "_lexical_range",
-            "_newest_lexical_scope",
-            "_merge_room_keys",
-            "_window_candidates",
-            "vector_ids",
-            "_exact_vector_scope",
-            "_ordered_vector_keys",
-            "_approximate_vector_ids",
-            "rerank_vector_ids",
-        )
-    }
-    | {
-        ("nora.memory.adapters.query_engine_ranges", name)
-        for name in (
-            "_about_items",
-            "about_items",
-            "enrichment_keys",
-            "occurrence_counts",
-            "room_item_ids",
-            "standing_candidates",
-            "preceding_verdict_ids",
-        )
-    }
-    | {
-        ("nora.memory.adapters.query_engine_review", name)
-        for name in (
-            "due_guesses",
-            "_due_lessons",
-            "lesson_evidence_ids",
-            "audience_guess_ids",
-        )
-    }
-    | {
-        ("nora.memory.adapters.query_engine_replay", name)
-        for name in (
-            "ready_page",
-            "ready_page_statement",
-            "unavailable_inputs",
-        )
-    }
-)
+    return (site.module, site.symbol) in ENGINE_SQL_OWNERS | WRITE_SQL_OWNERS
 
 
 @cache
@@ -438,7 +362,8 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
             ),
         )
         history_split = _history_identity_split(raw, base)
-        _require_shrink(pinned - replacements - history_split,
+        moved = _relocated_transcript_readers(pinned, prior, raw, base)
+        _require_shrink(pinned - replacements - history_split - moved,
                         prior | _scanner_discoveries(raw, base, ref))
         _require_same_classifications(raw, base, _metadata_corrections(base))
 
@@ -534,6 +459,22 @@ def _by_site(raw: str) -> dict[Site, dict]:
     }
 
 
+def _relocated_transcript_readers(
+    current: Counter[Site], prior: Counter[Site], raw: str, base: str,
+) -> Counter[Site]:
+    before, after = _by_site(base), _by_site(raw)
+    moved: Counter[Site] = Counter()
+    for new in current - prior:
+        if new.module != "nora.infra.sql.transcript_history":
+            continue
+        old = new._replace(module="nora.infra.sql.record_query",
+                           symbol=new.symbol.replace("SqlTranscriptHistory", "SqlRecordQuery", 1))
+        assert old not in current and prior[old] == current[new], (old, new)
+        assert reader_classification(before[old]) == reader_classification(after[new]), (old, new)
+        moved[new] = current[new]
+    return moved
+
+
 def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) -> bool:
     if old == _HEALTH_TRANSITION:
         require_typed_health_projection(new, _current_module)
@@ -612,6 +553,15 @@ def _require_same_classifications(
     for site, entry in _by_site(current).items():
         previous = before.get(site)
         if previous is None or reader_classification(entry) == reader_classification(previous):
+            continue
+        if site in {
+            Site("nora.infra.sql.graph_search_embed", "pick", "b719e64832d4f9c3f477"),
+            Site("nora.subject.sandbox_index", "_source_visibility", "7cf8145d126419b5c6b3"),
+        }:
+            proof = previous["reclassification"]
+            unchanged = {**entry, "reclassification": {**entry["reclassification"],
+                                                       "owner": proof["owner"]}}
+            assert reader_classification(unchanged) == reader_classification(previous), site
             continue
         if change := entry.get("reclassification"):
             assert not previous.get("reclassification"), site

@@ -12,12 +12,12 @@ from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.documents import DocumentAuthority
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.media_join import MediaJoin
-from nora.domain.record_query import RecordQuery
+from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.language.context_render import (
     render_clock,
     render_members,
@@ -34,7 +34,7 @@ from nora.policy import Conversation, Policy
 class WakeRoomFloor:
     def __init__(
         self, policy: Policy, access: IdentityAccess, room_for: Callable[[str, str], Room],
-        records: SqlRecordQuery, audit: SqlRecordStore, presence: PresenceReader,
+        records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
         documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
         display_name: str, record_chars: int, media_join: MediaJoin | None = None,
     ) -> None:

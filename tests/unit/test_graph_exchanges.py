@@ -1,0 +1,30 @@
+from collections import Counter
+from itertools import accumulate, pairwise
+
+from nora.memory.domain.exchanges import exchanges
+
+
+def test_exchange_boundaries_on_a_measured_fixture():
+    # Five short messages, then a quiet gap and a 25-message burst.
+    gap_seconds = (1,) * 4 + (601, 600) + (1,) * 23
+    timestamps = list(accumulate(gap_seconds, initial=0))
+    measured = Counter(later - earlier for earlier, later in pairwise(timestamps))
+    assert measured == {1: 27, 600: 1, 601: 1}
+
+    episodes = list(exchanges((at * 1000, index) for index, at in enumerate(timestamps)))
+    assert episodes == [list(range(5)), list(range(5, 29)), [29]]
+
+
+def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
+    from nora.memory import ActAuthority
+    from nora.memory.adapters.tools.intentions import resolve_operation_handles
+    from nora.memory.app.act_scope import act_event, graph_handles
+
+    identity = "a" * 64
+    with act_event("fixture", ActAuthority("fixture"), shown=frozenset({identity})):
+        operation = {"about": ["a"], "citations": ["a"]}
+        assert resolve_operation_handles(operation) == operation
+        assert graph_handles({identity}) == {identity: "a"}
+        resolved = resolve_operation_handles(operation)
+        assert resolved == {"about": [identity], "citations": [identity]}
+        assert resolve_operation_handles({"about": ["aa"]}) == {"about": ["aa"]}

@@ -21,6 +21,7 @@ from nora.domain.presence import SavedPlace
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_STIMULUS, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.observations import SqlObservationStore
@@ -54,6 +55,7 @@ _SYSTEM_COLUMNS = {
     "claim_support": set(),
     "intention_verdict": set(),
     "lesson_tally": {"asserted_at"},
+    "graph_exchange": set(),
 }
 _REFERENCE_COLUMNS = {
     "presence_stays": {"place_id": PRESENCE_DERIVED_PLACES},
@@ -375,6 +377,15 @@ async def test_each_aggregate_rebuilds_the_same_live_rows_and_registry(family, a
         return
 
     engine, (first, second, rebuild) = aggregate_db
+    if family == "graph_exchange":
+        incremental = await _snapshot(engine, table)
+        async with engine.begin() as conn:
+            await conn.execute(table.update().where(table.c.state == "live").values(text="broken"))
+        assert await _snapshot(engine, table) != incremental
+        async with engine.begin() as conn:
+            assert await SqlExchanges().rebuild_exchanges(conn) == len(incremental[0])
+        assert await _snapshot(engine, table) == incremental
+        return
     reference = await _snapshot(engine, table, build=rebuild)
     for build in (first, second):
         assert await _snapshot(engine, table, build=build) == reference

@@ -57,14 +57,14 @@ AMBIENT = frozenset(
     }
 )
 CALLED = AMBIENT | {
-    "member_update", "rollup_read", "subagent_create", "subagent_list", "subagent_read",
+    "member_update", "subagent_create", "subagent_list", "subagent_read",
     "subagent_cancel", "video_create",
 }
 
 
 def _registry():
     return ToolRegistry(
-        engagement_graph_retrieval=object(), intention_admission=object(), rollup=object(),
+        engagement_graph_retrieval=object(), intention_admission=object(),
         subagent=object(), video=object(),
     )
 

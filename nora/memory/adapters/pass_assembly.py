@@ -68,14 +68,12 @@ class PassAssembler:
                 ):
                     raise RetrievalUnavailableError("reading_room_unavailable")
                 ids = tuple(a.graph_id for a in anchors.values() if a.graph_id)
-                result = await self._retrieval.retrieve(
-                    room, RetrievalAnchors(graph_ids=ids), bounds,
-                    concerns=concerns, as_of=as_of, now=clock or now,
+                result = await self._retrieval.read_claims(
+                    room, ids, bounds, concerns=concerns, as_of=as_of, now=clock or now,
                 )
                 for other in audience_rooms:
-                    check = await self._retrieval.retrieve(
-                        replace(other, require_live_for_exclusions=True),
-                        RetrievalAnchors(graph_ids=ids), bounds,
+                    check = await self._retrieval.read_claims(
+                        replace(other, require_live_for_exclusions=True), ids, bounds,
                         concerns=concerns, as_of=as_of, now=clock or now,
                     )
                     if check.status == "unavailable":
@@ -94,7 +92,10 @@ class PassAssembler:
             result = RetrievalResult("unavailable", bounds, cause=cause)
         if authority is None:
             result = replace(result, rows=tuple(r for r in result.rows if r.exposure != "internal"))
-        renderer = GraphPresentationBlocks(clock or as_of or now, facts, dm_rooms)
+        renderer = GraphPresentationBlocks(
+            clock or as_of or now, facts, dm_rooms,
+            {ref: name for (_, ref), name in subjects.items()},
+        )
         return {
             key: ProfileRead(anchor, profile(
                 result, anchor, {anchor.pointer_ref: subjects[key]} if anchor.pointer_ref else {},
@@ -117,10 +118,10 @@ class PassAssembler:
             since = min(stimulus.eligible_at for stimulus in data.stimuli)
             bounds = replace(bounds, since=min(bounds.since, since),
                              rows=max(bounds.rows, len(data.stimuli)))
-        seeds, result = await self._read_pass(choice, data, scope, bounds, now, clock)
+        seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
-        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
+        builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[str, ...] = ()
         review_due: tuple[tuple[str, datetime], ...] = ()
@@ -138,7 +139,8 @@ class PassAssembler:
             )
             floor = (docket, *floor)
         blocks, shown = _presentation_order(
-            choice, seeds, result, floor, now, open_room_and_unit=isinstance(data, DebriefInput),
+            choice, seeds, result, floor, now, claims=claims,
+            open_room_and_unit=isinstance(data, DebriefInput),
             floor_ids=due_ids,
             show_nora_profile=scope.show_nora_profile,
         )
@@ -158,7 +160,7 @@ class PassAssembler:
     async def _read_pass(
         self, choice: PassDeclaration, data: PassInput, scope: PassScope,
         bounds: RetrievalBounds, now: datetime, clock: datetime | None,
-    ) -> tuple[AnchorRead, RetrievalResult]:
+    ) -> tuple[AnchorRead, RetrievalResult, RetrievalResult]:
         started = asyncio.get_running_loop().time()
         deadline = started + RETRIEVAL_TIMEOUT_SECONDS
         if scope.read_deadline is not None:
@@ -174,17 +176,28 @@ class PassAssembler:
                 if seeds.required_since is not None:
                     bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
                 if seeds.cause is not None:
-                    return seeds, RetrievalResult("unavailable", bounds, cause=seeds.cause)
+                    failure = RetrievalResult("unavailable", bounds, cause=seeds.cause)
+                    return seeds, failure, failure
+                ids = tuple(dict.fromkeys(
+                    subject.graph_id for subject in (*seeds.collective, *seeds.people)
+                    if subject.graph_id
+                ))
                 result = await self._retrieval.retrieve(
                     scope.room, _render_anchors(choice, data, seeds), bounds,
                     concerns=scope.concerns if clock is not None else seeds.concerns,
                     as_of=scope.as_of, now=now, embedding_deadline=embedding_deadline,
+                    claim_subjects=(
+                        ids if set(choice.presentations) & {"profile", "lessons", "standing"}
+                        else ()
+                    ),
                 )
+                claims = result.claims or result
         except RetrievalUnavailableError as exc:
-            failure = replace(scope, anchor_failure=str(exc))
-            seeds = await self._anchors.build(choice, data, failure, now, ceiling=clock)
+            failed_scope = replace(scope, anchor_failure=str(exc))
+            seeds = await self._anchors.build(choice, data, failed_scope, now, ceiling=clock)
             result = RetrievalResult("unavailable", bounds, cause=str(exc))
-        return seeds, result
+            claims = result
+        return seeds, result, claims
 
 
 def _render_anchors(
@@ -204,10 +217,11 @@ def _render_anchors(
 
 def _presentation_order(
     choice: PassDeclaration, seeds: AnchorRead, result: RetrievalResult,
-    floor: Sequence[ContextBlock], now: datetime, *, open_room_and_unit: bool = False,
+    floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
+    open_room_and_unit: bool = False,
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
-    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
+    builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms, seeds.names)
     early: list[ContextBlock] = []
     late: list[ContextBlock] = []
     shown: set[str] = set(floor_ids)
@@ -216,7 +230,7 @@ def _presentation_order(
     lesson_slot = 0
     if "profile" in chosen:
         for subject in seeds.collective:
-            block, ids = builder.profile_block(result, subject, seeds.names)
+            block, ids = builder.profile_block(claims, subject, seeds.names)
             if subject.pointer_ref == "nora" and not show_nora_profile:
                 hidden.update(ids)
                 continue
@@ -227,16 +241,21 @@ def _presentation_order(
                 if choice.input_type is WakeInput and subject.graph_id:
                     shown.add(subject.graph_id)
         for subject in seeds.people:
-            block, ids = builder.profile_block(result, subject, seeds.names)
+            block, ids = builder.profile_block(claims, subject, seeds.names)
             late.append(block)
             shown.update(ids)
     if "lessons" in chosen:
-        rows = lessons(result)
-        early.insert(lesson_slot, builder.lessons_block(result, rows))
+        rows = lessons(claims)
+        early.insert(lesson_slot, builder.lessons_block(claims, rows))
         shown.update(row.graph_id for row in rows)
     if "standing" in chosen:
+        standing = replace(result, rows=(
+            *(row for row in result.rows if row.kind != "claim"), *claims.rows,
+        ))
+        if claims.status in ("partial", "unavailable") and result.status != "unavailable":
+            standing = replace(standing, status=claims.status, cause=claims.cause)
         block, ids = builder.standing_block(
-            result, seeds.room_ref, seeds.room_entity, open_room_and_unit=open_room_and_unit,
+            standing, seeds.room_ref, seeds.room_entity, open_room_and_unit=open_room_and_unit,
         )
         late.append(block)
         shown.update(ids)
@@ -244,4 +263,8 @@ def _presentation_order(
         rows = related(result, shown | hidden)
         late.append(builder.related_block(result, rows))
         shown.update(row.graph_id for row in rows)
+        shown.update(
+            cite.graph_id for row in rows if row.source == "graph_exchange"
+            for cite in row.evidence if not cite.deleted_source
+        )
     return (*early, *floor, *late), frozenset(shown if result.status != "unavailable" else ())

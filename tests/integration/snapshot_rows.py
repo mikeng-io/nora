@@ -54,6 +54,14 @@ def _ledger_row(kind: str, i: int) -> dict[str, Any]:
 
 #: A valid row per in-place table, for key `i`.
 ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
+    "graph_exchange": lambda i: {
+        "unit": "u", "graph_id": f"generated-exchange-{i}", "basis": "computed",
+        "platform": "signal", "conversation_id": "room", "first_ts": MS0 + i,
+        "first_id": i, "last_ts": MS0 + i, "last_id": i,
+        "text": f"Fixture: exchange {i}", "members": [f"generated-message-{i}"],
+        "asserted_at": T0, "occurred_at": T0, "valid_from": T0, "valid_to": T0,
+        "lineage": {}, "exposure": "internal", "state": "live",
+    },
     **managed_rows.ROWS,
     "graph_stimulus_claim": lambda n: {
         "unit": "u", "kind": "intention_due", "graph_id": f"generated-due-{n}",
@@ -420,6 +428,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "legacy_relation_evidence": ("span", lambda i: f"Revised generated span {i}"),
     "legacy_memory_work_item": ("attempts", lambda i: 1),
     "registry": ("content_hash", lambda i: f"hash-{i}"),
+    "graph_exchange": ("text", lambda i: f"Fixture: revised exchange {i}"),
     "entity": ("name", lambda i: f"Revised entity {i}"),
     "claim": ("content", lambda i: {"text": f"Revised claim {i}"}),
     "intention": ("review_time", lambda i: T0 + timedelta(hours=100 + i)),

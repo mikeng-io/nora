@@ -65,6 +65,7 @@ BACKFILL_AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingPro
 
 AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
     **BACKFILL_AGGREGATE_FAMILIES,
+    "graph_exchange": "interval",
     "claim_support": "head",
     "intention_verdict": "head",
     "lesson_tally": "head",
@@ -73,8 +74,20 @@ AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
 NonGraphReason = Literal[
     "graph kind", "operational", "transport", "blob storage", "legacy", "derived",
 ]
+ROLLUP_CONTENT_FIELDS = MappingProxyType({
+    "presence_stays": ("place_label",),
+    "presence_trips": ("distance_m", "avg_speed_kmh"),
+    "rollup_colocation": ("place_label", "open"),
+    "rollup_outing": ("place_label", "open"),
+    "rollup_daybook": ("local_date", "stay_ms", "home_ms", "colocation_ms",
+                      "outings", "messages", "reactions"),
+    "rollup_tie": ("iso_week", "replies_ab", "replies_ba", "mentions_ab", "mentions_ba",
+                   "reactions_ab", "reactions_ba", "colocation_ms"),
+})
+
 SEARCHABLE_SOURCES = MappingProxyType({
     "messages": ("body",),
+    "graph_exchange": ("text",),
     "fetched_pages": ("url",),
     "social_item": ("caption", "alt_text"),
     "nora_pass_output": ("content",),

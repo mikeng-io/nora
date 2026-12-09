@@ -15,7 +15,7 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.stages.graph_debrief import Assembler as DebriefAssembler
 from nora.engagement.stages.graph_debrief import Wiring as GraphDebriefWiring
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
 
 """Ingest and engagement pipeline wiring steps."""
@@ -39,7 +39,7 @@ def build_shared(
     unit_rooms: Any,
 ) -> SharedWiring:
     action_state = shared_reader(
-        record_query=SqlRecordQuery(engine), traces=tag_trace_store,
+        transcript_history=SqlTranscriptHistory(engine), traces=tag_trace_store,
         ai_peer=cfg.agent.name, rooms_of_unit=lambda unit: unit_rooms.get(unit, ()),
     )
     assembler = build_assembler(

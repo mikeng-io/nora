@@ -41,7 +41,9 @@ async def pick(
     )
     heads: list[sa.Row[Any]] = []
     for unit in units:
-        heads.extend(await conn.execute(statement.where(row.unit == unit)))
+        heads.extend(await conn.execute(statement.where(
+            row.unit == unit, row.table_name.is_distinct_from("graph_exchange"),
+        )))
     heads.sort(key=lambda r: (r.embed_attempts, -r.queue_time, r.graph_id, r.unit))
     keys: dict[str, list[str]] = {}
     for head in heads[:limit]:

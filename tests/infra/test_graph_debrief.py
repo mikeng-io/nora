@@ -133,7 +133,8 @@ async def test_debrief_full_store_statement_budget(scenario, record_property):
     record_property("debrief_statements_by_shape", [
         " ".join(sql.split())[:175] for sql, _ in statements
     ])
-    assert len(statements) <= 10, [" ".join(sql.split())[:175] for sql, _ in statements]
+    # Resolving the adjacent exchange and its citations adds a bounded graph read.
+    assert len(statements) <= 14, [" ".join(sql.split())[:175] for sql, _ in statements]
 
 
 async def test_debrief_revoked_endpoints_keep_the_original_visible_range(scenario):

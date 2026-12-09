@@ -323,7 +323,14 @@ def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
 
 
 def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedRow, ...]:
-    """Read reached items and claims outside this pass's other presentations."""
-    return order_rows(
-        row for row in result.rows if row.kind in ("item", "claim") and row.graph_id not in shown
-    )
+    """Read reached rows outside the other presentations, with exchanges before items."""
+    messages = {
+        cite.graph_id for row in result.rows if row.source == "graph_exchange"
+        for cite in row.evidence
+    }
+    derived = {"claim", "aggregate"}
+    return tuple(sorted(order_rows(
+        row for row in result.rows
+        if row.kind in {*derived, "item"} and row.graph_id not in shown
+        and row.graph_id not in messages
+    ), key=lambda row: row.kind not in derived))

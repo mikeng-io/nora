@@ -117,6 +117,16 @@ def _affected_target() -> str:
     return repr(target_context(_row(), deleted=False, author="A"))
 
 
+def _render_exchange() -> str:
+    from dataclasses import replace
+
+    from nora.memory.adapters.graph_row_render import render_graph_row
+    from tests.unit.test_graph_row_render import ITEM, RENDER
+
+    exchange = replace(ITEM, kind="aggregate", source="graph_exchange", content=f"Speaker: {URL}")
+    return render_graph_row(exchange, **RENDER)
+
+
 def _judge_lifecycle() -> str:
     """The canonical effects the judge model sees, via `Judge.bind_evidence`."""
     from evals.rebuilt.grading import Judge
@@ -143,6 +153,7 @@ RENDERERS = {
     "reaction.render_recent": _reaction,
     "tools._transcript_messages": _tool_result,
     "observations.target_context": _affected_target,
+    "graph.render_exchange": _render_exchange,
     "grading.bind_evidence": _judge_lifecycle,
 }
 
@@ -245,14 +256,13 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     # ADR 0037 moved the tool sinks: the store reads now live in
     # toolkit/transcript.py (the shared renderer; its callers enrich first)
     # and query.py below; the renderers themselves are in HAND_BUILT above.
-    "nora/conversation/adapters/tools/query.py":
-        "renders record hits through the shared _transcript_messages (HAND_BUILT)",
     "nora/app/fire.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/engagement/context.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
     "nora/memory/adapters/debrief_store.py": "graph_debrief._evidence_body (HAND_BUILT)",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/infra/sql/snapshot.py": "blocks: the snapshot's rows reach the eval subject's renderers",
+    "nora/infra/sql/graph_exchanges.py": "blocks: exchange rows go through render_graph_row",
 }
 
 

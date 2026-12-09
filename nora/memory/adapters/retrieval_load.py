@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from nora.memory.domain.registration import SEARCHABLE_SOURCES
+from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
 
 _ROLE = {
@@ -29,6 +29,18 @@ def _instant(value: str | None) -> datetime | None:
 
 
 def _content(source: str, image: Mapping[str, Any]) -> object:
+    if source in ROLLUP_CONTENT_FIELDS:
+        kind = {"presence_stays": "stay", "presence_trips": "trip"}.get(
+            source, source.removeprefix("rollup_"),
+        )
+        return {
+            "kind": kind,
+            **{name: image[name] for name in ROLLUP_CONTENT_FIELDS[source] if name in image},
+        }
+    if source == "messages":
+        return {"body": image.get("current_body", image.get("body"))}
+    if source == "graph_exchange":
+        return image.get("text")
     if source in ("claim", "nora_pass_output"):
         return image.get("content")
     if source == "edge":

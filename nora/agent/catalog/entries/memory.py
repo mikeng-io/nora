@@ -3,18 +3,6 @@ from __future__ import annotations
 from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
-    "rollup_read": NativeTool(
-        4,
-        time_shiftable=True,
-        source_tier="confirmed",
-        cacheable=False,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
     "graph_read": NativeTool(
         8,
         source_tier="remembered",

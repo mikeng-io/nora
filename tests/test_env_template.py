@@ -28,7 +28,7 @@ def test_config_example_exists_and_parses():
         "speech", "social",
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
         "engagement", "participation", "proactive", "reaction",
-        "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage", "record_query",
+        "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
         "documents", "external_files", "google",
         "identity_file", "policy_file",
         "obs", "evals",

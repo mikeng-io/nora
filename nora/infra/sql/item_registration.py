@@ -127,6 +127,7 @@ class ItemPointers:
     occurred_at: datetime | None
     asserted_at: datetime | None
     own: bool = False
+    source_key: str | None = None
 
 
 def _item_candidates(items: list[dict[str, Any]]) -> FromClause:
@@ -135,6 +136,7 @@ def _item_candidates(items: list[dict[str, Any]]) -> FromClause:
         sa.column("room", sa.Text), sa.column("people", ARRAY(sa.Text)),
         sa.column("occurred_at", sa.DateTime(timezone=True)),
         sa.column("asserted_at", sa.DateTime(timezone=True)), sa.column("own", sa.Boolean),
+        sa.column("source_key", sa.Text),
     ).render_derived(with_types=True)
     c = data.c
     common = (c.graph_id, c.unit, c.room, c.occurred_at, c.asserted_at)
@@ -143,6 +145,7 @@ def _item_candidates(items: list[dict[str, Any]]) -> FromClause:
                   sa.func.unnest(c.people).label("ref")),
         sa.select(*common, sa.literal("room"), c.room).where(c.room.is_not(None)),
         sa.select(*common, sa.literal("nora"), sa.literal("nora")).where(c.own),
+        sa.select(*common, sa.literal("source"), c.source_key).where(c.source_key.is_not(None)),
     ).cte("pointer_candidates")
 
 
@@ -223,10 +226,13 @@ class RegistrationScope:
             "occurred_at": item.occurred_at.isoformat() if item.occurred_at else None,
             "asserted_at": item.asserted_at.isoformat() if item.asserted_at else None,
             "own": item.own,
+            "source_key": item.source_key,
         } for item in items]
         keys = {(item.unit, "identity", person) for item in items for person in item.people}
         keys.update((item.unit, "room", item.room) for item in items if item.room is not None)
         keys.update((item.unit, "nora", "nora") for item in items if item.own)
+        keys.update((item.unit, "source", item.source_key)
+                    for item in items if item.source_key is not None)
         await self._write_resolved_about(conn, _item_candidates(records), keys, historical=False)
 
     async def write_stored_about_in(
@@ -480,6 +486,7 @@ class SqlItemRegistration:
         key: tuple[Any, ...] | None = None, asserted_at: datetime | None = None,
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
         mentioned_people: tuple[str, ...] = (),
+        source_key: tuple[str, str] | None = None,
     ) -> dict[str, Any]:
         if asserted_at is None:
             asserted_at = self.semantic_now()
@@ -507,6 +514,7 @@ class SqlItemRegistration:
         await self.scope.write_about_in(conn, (ItemPointers(
             graph_id, unit, (*people, *mentioned_people), room, occurred_at, asserted_at,
             own and table is MESSAGES,
+            json.dumps(source_key, ensure_ascii=False) if source_key else None,
         ),))
         if stimulates_graph_item(table.name, own=own, failed=failed):
             at = occurred_at or asserted_at

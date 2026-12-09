@@ -60,6 +60,10 @@ async def _stage(conn: AsyncConnection, *, online: bool = False) -> bool:
             "SELECT EXISTS (SELECT 1 FROM registry WHERE table_name IS NULL)"
         )):
             return False
+        present = set(await conn.scalars(sa.text("""
+            SELECT name FROM unnest(CAST(:routes AS text[])) AS names(name)
+            WHERE to_regclass(name) IS NOT NULL
+        """), {"routes": list(_ROUTES)}))
         await conn.execute(sa.text("""
             CREATE TEMP TABLE registry_route_candidates (
                 id text NOT NULL, unit text NOT NULL, table_name text NOT NULL,
@@ -67,6 +71,8 @@ async def _stage(conn: AsyncConnection, *, online: bool = False) -> bool:
             )
         """))
     for table, (kind, key) in _ROUTES.items():
+        if table not in present:
+            continue
         query = f"""
             WITH page AS MATERIALIZED (
                 SELECT DISTINCT unit, "{key}" AS id FROM "{table}"

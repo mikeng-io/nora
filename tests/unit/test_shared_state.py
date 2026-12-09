@@ -115,10 +115,9 @@ def test_an_unresolved_new_row_falls_back_to_the_legacy_room_rule():
 
 
 def _send(message_id: int, at_ms: int, text: str = "already said it"):
-    """The real `RecordHit` shape `own_sends` returns — the delivered fact
-    lives under `row`, exactly as `SqlRecordQuery` rows it."""
+    """Use the transcript history shape for delivery evidence."""
     from nora.domain.models import TranscriptRow
-    from nora.domain.record_query import RecordHit
+    from nora.domain.transcript_history import RecordHit
     return RecordHit(
         platform="signal", conversation_id="room-a",
         row=TranscriptRow(
@@ -177,7 +176,7 @@ async def test_a_unit_read_sees_every_room():
     )
     view = await read_shared(
         unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-        record_query=_Sends([_send(10, T0_MS - 30_000), room_b_send]),
+        transcript_history=_Sends([_send(10, T0_MS - 30_000), room_b_send]),
     )
     assert all(e.permitted for e in view.entries)
 
@@ -399,7 +398,7 @@ async def test_the_reader_keeps_an_unresolved_only_view():
 
 async def test_a_delivered_message_without_text_is_still_a_delivery_fact():
     view = await read_shared(unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-                             record_query=_Sends([_send(9, T0_MS - 1000, "")]))
+                             transcript_history=_Sends([_send(9, T0_MS - 1000, "")]))
     assert view.status == "ok"
     (entry,) = view.entries
     assert (entry.kind, entry.id, entry.subject) == ("send", "9", "message without text")

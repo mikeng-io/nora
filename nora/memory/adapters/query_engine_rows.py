@@ -17,7 +17,8 @@ from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
-from nora.infra.sql.schema import MESSAGES, METADATA, ROW_HISTORY
+from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_DERIVED_PLACES, ROW_HISTORY
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
@@ -182,12 +183,23 @@ def _row_revoked(
     return revoked
 
 
+def _stay_label(c: Any, unit: str) -> sa.ScalarSelect[str]:
+    place = PRESENCE_DERIVED_PLACES.c
+    return sa.select(place.label).where(
+        place.id == c.place_id, place.unit == unit,
+        ~sa.func.nora_graph_revoked(unit, place.graph_id),
+        place.excluded_identities.contained_by(c.excluded_identities),
+        place.lineage == c.lineage,
+    ).scalar_subquery()
+
+
 def _live_rows(
     source: str,
     unit: str,
     ids: tuple[str, ...] | sa.Select[Any] | sa.CompoundSelect[Any],
     *,
     content: bool,
+    event_ceiling: datetime | None = None,
 ) -> sa.Select[Any]:
     table = METADATA.tables[source]
     c = table.c
@@ -195,9 +207,32 @@ def _live_rows(
     image = _live_image(source, table, content=content)
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(unit, source, key, native, c.get("claim_id"), c.get("message_id"))
-    return sa.select(key.label("graph_id"), image.label("image"), revoked.label("revoked")).where(
+    source_table = table
+    if source == "presence_stays" and content:
+        label = _stay_label(c, unit)
+        image = image.op("||")(sa.func.jsonb_build_object(
+            "place_label", sa.func.coalesce(label, "unlabelled place"), type_=JSONB,
+        ))
+    if source == "messages" and content:
+        from nora.infra.sql.audit import _latest_edit
+
+        before = int(event_ceiling.timestamp() * 1000) if event_ceiling else None
+        latest = _latest_edit(edits_before=before)
+        source_table = table.outerjoin(latest, sa.true())
+        updated = sa.func.jsonb_build_object("current_body", latest.c.body, type_=JSONB)
+        safe = sa.and_(
+            latest.c.ts.is_not(None),
+            latest.c.exposure == c.exposure,
+            latest.c.excluded_identities.contained_by(c.excluded_identities),
+            latest.c.lineage == c.lineage,
+        )
+        image = sa.case((safe, image.op("||")(updated)), else_=image)
+    return sa.select(
+        key.label("graph_id"), image.label("image"), revoked.label("revoked"),
+    ).select_from(source_table).where(
         c.unit == unit,
         key.in_(ids),
+        *((c.build_id == current_build_id(),) if "build_id" in c else ()),
     )
 
 
@@ -210,8 +245,18 @@ def _live_image(source: str, table: sa.Table, *, content: bool) -> Any:
     ]
     if source == "entity":
         pairs.extend(("possible_successor", _entity_has_successor(table)))
+    if source == "graph_exchange":
+        pairs.extend(("aggregate_unavailable", sa.func.nora_exchange_revoked(
+            table.c.unit, sa.func.to_jsonb(table.c.members),
+        )))
     if source in AGGREGATE_FAMILIES and "build_id" in table.c:
-        pairs.extend(("aggregate_unavailable", aggregate_unavailable(table)))
+        pairs.extend((
+            "aggregate_unavailable", aggregate_unavailable(table),
+            "lineage", sa.case(
+                (table.c.lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
+                else_=table.c.lineage,
+            ),
+        ))
     return sa.func.jsonb_build_object(*pairs, type_=JSONB)
 
 
@@ -238,6 +283,7 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     revoked = _row_revoked(ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"))
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
         c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
+        *((c.build_id == current_build_id(),) if "build_id" in c else ()),
     ).correlate(REGISTRY).scalar_subquery()
 
 
@@ -331,6 +377,8 @@ def _history_rows(
     claim_key = image.op("->>")(sa.literal_column("'claim_id'"))
     message_id = image.op("->>")(sa.literal_column("'message_id'")).cast(sa.BigInteger)
     revoked = _row_revoked(unit, source, versions.c.graph_id, id_key, claim_key, message_id)
+    if source == "graph_exchange":
+        revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))
     if not content:
         fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
         pairs: list[Any] = [value for name in fields for value in (name, image[name])]
@@ -363,7 +411,9 @@ async def read_versions(
         if time.system_at is not None and source in HISTORY_TABLES:
             queries.append(_history_rows(source, unit, tuple(ids), time.system_at, content=content))
         else:
-            live = _live_rows(source, unit, tuple(ids), content=content)
+            live = _live_rows(
+                source, unit, tuple(ids), content=content, event_ceiling=time.event_ceiling,
+            )
             if time.system_at is not None:
                 recorded = APPEND_ONLY.get(source)
                 if recorded is None:

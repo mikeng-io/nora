@@ -137,3 +137,23 @@ def test_wake_pass_verbs_use_domain_then_verb():
 
     assert set(WAKE_VERB_NAMES) == {"graph_propose", "graph_commit"}
     assert all(_CHARSET.fullmatch(name) and _shape().fullmatch(name) for name in WAKE_VERB_NAMES)
+
+
+def test_graph_and_observation_reads_own_the_retired_tool_capabilities():
+    assert {"graph_search", "graph_read", "observation_query", "poll_read"} <= NATIVE_TOOLS.keys()
+    retired_room_tool = "_".join(("room", "read"))
+    assert {retired_room_tool, "rollup_read", "record_query", "room_state_read"}.isdisjoint(
+        NATIVE_TOOLS
+    )
+
+
+def test_retired_source_reads_have_no_runtime_tool_wiring():
+    from importlib.util import find_spec
+    from inspect import signature
+
+    from nora.agent.registry import ToolRegistry
+
+    assert {"rollup", "record"}.isdisjoint(signature(ToolRegistry).parameters)
+    for module in ("nora.agent.rollup_read", "nora.infra.sql.rollup_read",
+                   "nora.infra.sql.record_query"):
+        assert find_spec(module) is None

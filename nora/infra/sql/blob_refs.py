@@ -127,6 +127,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("video_readings", "sha256"): "a reading cached by the bytes it read; it needs no bytes",
     ("graph_search", "text"): "lexical text only; the source tables own blob custody",
     ("graph_search", "lineage"): _LINEAGE,
+    ("graph_exchange", "lineage"): _LINEAGE,
     ("memory_node", "sha256"): "the index, derived from the rows above and rebuilt from them",
     ("memory_node", "lineage"): _LINEAGE,
     ("blob_tombstone", "sha256"): "bytes already deleted",

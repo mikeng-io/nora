@@ -1,52 +1,23 @@
 from __future__ import annotations
 
-import itertools
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import replace
-from datetime import datetime
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any
 
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
-from nora.agent.toolkit.rooms import _name_rows, _readable_rooms, _speaker
+from nora.agent.toolkit.rooms import _name_rows, _speaker
 from nora.agent.toolkit.transcript import (
     _DISCOVERY_LIMIT,
     _HISTORY_LIMIT,
-    _OBSERVATION_KINDS,
-    _REACTIONS_NOTE,
-    _RECORD_QUERY_AS_OF_TARGET,
-    _RECORD_QUERY_DELETED,
-    _RECORD_QUERY_MORE,
-    _RECORD_QUERY_NEAR,
-    _RECORD_QUERY_NO_AUTHOR,
-    _RECORD_QUERY_NONE,
-    _RECORD_QUERY_OFF,
-    _RECORD_QUERY_TIME,
-    _RECORD_QUERY_WITHHELD,
-    _RECORD_SOURCE_MAX,
+    _OBSERVATION_AS_OF_TARGET,
     _TARGET_MAX,
-    _record_interval,
-    _source_event_item,
     _target_item,
-    _transcript_messages,
-)
-from nora.agent.turn_recording import record_requirement
-from nora.domain.lineage import (
-    LiveRoom,
-    RoomFacts,
-    room_key,
-)
-from nora.domain.lineage import message as message_lineage
-from nora.domain.models import (
-    REACTION_PAIRS_MAX,
-    TranscriptRow,
-    display_reactions,
 )
 from nora.domain.observations import (
     UNSUPPORTED_KINDS,
-    ObjectKind,
     SourceEvent,
     SourceScope,
     TargetContext,
@@ -56,13 +27,9 @@ from nora.domain.observations import (
     head_summary,
     object_handle,
     observation_summary,
-    parse_handle,
     revision_label,
     target_context,
 )
-from nora.domain.record_query import RECORD_QUERY_MAX, RecordHit, RecordQuery
-from nora.domain.self_presence import platform_name
-from nora.domain.turn_record import DisclosureRequirement
 
 log = logging.getLogger("nora.tools")
 
@@ -237,7 +204,7 @@ def _make__observation_query(deps):
         history: bool,
         at_id: int | None,
     ) -> dict:
-        """The typed `kind` branch of `record_query`: ONE bounded, scoped"""
+        """Read one bounded, room-scoped source object or its history."""
         c = SimpleNamespace(
             kind=kind,
             object=object,
@@ -245,6 +212,7 @@ def _make__observation_query(deps):
             at_id=at_id,
             metrics=deps.metrics,
             observations=deps.observations,
+            unavailable_note=deps._obs_off,
             room=deps.room,
             _head_target=_make__head_target(deps),
             _resolve_targets=_make__resolve_targets(deps),
@@ -252,6 +220,9 @@ def _make__observation_query(deps):
             bound_conversation_id=deps.bound_conversation_id,
             now_fn=deps.now_fn,
         )
+        if c.observations is None:
+            _record(c.metrics, "observation_query", "unavailable", kind=c.kind, reason="unwired")
+            return {"status": "unavailable", "note": c.unavailable_note}
         k_, _, v_ = await _observation_query__check_kind(c)
         if k_:
             return v_
@@ -271,130 +242,9 @@ def _make__observation_query(deps):
     return _observation_query
 
 
-def _make_record_query(deps):
-    async def record_query(
-        start: str = "",
-        end: str | None = None,
-        scope: Literal["this_room", "all_rooms"] = "this_room",
-        author: str | None = None,
-        text: str | None = None,
-        kind: ObjectKind | None = None,
-        object: str | None = None,
-        history: bool = False,
-        at_id: int | None = None,
-    ) -> dict:
-        """Search recorded messages and source objects when somebody asks what
-        was said.
-
-        SHOULD: give `text` as the words were written.
-        Message queries return `messages` oldest first with room, sender,
-        body and time. Object queries return objects, state or history.
-        Statuses: ok, nothing_found, ambiguous, unavailable.
-
-        Args:
-            start: From this Hong Kong time, "YYYY-MM-DD HH:MM", or a date
-                for the start of that day.
-            end: Up to this Hong Kong time, same form, a date meaning the end
-                of that day. Leave it out to read up to now.
-            scope: this_room, or all_rooms of this group.
-            author: Only messages by this person, a name used in this
-                conversation.
-            text: Only messages containing these words.
-            kind: One of poll, room, membership, pin, artifact, reaction,
-                message_metadata, switches the query to the room's recorded
-                source objects of that kind.
-            object: An object handle a `kind` call returned, for its detail.
-            history: With `object`, the object's retained source events.
-            at_id: With `object`, the object's folded state through that
-                observation id (partial when the bound cut the history).
-        """
-        c = SimpleNamespace(
-            start=start,
-            end=end,
-            scope=scope,
-            author=author,
-            text=text,
-            kind=kind,
-            object=object,
-            history=history,
-            at_id=at_id,
-            lineage=deps.lineage,
-            media_join=deps.media_join,
-            metrics=deps.metrics,
-            observations=deps.observations,
-            persons=deps.persons,
-            record=deps.record,
-            room=deps.room,
-            _observation_query=_make__observation_query(deps),
-            _record_messages=_make__record_messages(deps),
-            _room_source_events=_make__room_source_events(deps),
-            bound_conversation_id=deps.bound_conversation_id,
-            now_fn=deps.now_fn,
-        )
-        k_, _, v_ = await _record_query__guard_scope(c)
-        if k_:
-            return v_
-        k_, _, v_ = await _record_query__run(c)
-        if k_:
-            return v_
-        return None  # type: ignore[return-value]
-
-    return record_query
-
-
-def _make__record_messages(deps):
-    display_name = deps.display_name
-    on_rows = deps.on_rows
-
-    def _record_messages(
-        hits: Sequence[RecordHit],
-        rows: Sequence[TranscriptRow],
-        *,
-        rooms: Sequence[RoomFacts],
-        near: frozenset[int],
-        now: datetime,
-    ) -> list[dict]:
-        """The hits in `transcript_read`'s one shape (`_transcript_messages`),"""
-        names = {
-            (r.platform, cid): (r.label or platform_name(r.platform))
-            for r in rooms
-            for cid in r.ids
-        }
-        out: list[dict] = []
-        for hit, row in zip(hits, rows, strict=True):
-            origin = room_key(hit.platform, hit.conversation_id)
-            record_requirement(DisclosureRequirement(origin, (message_lineage(origin),)))
-            item = _transcript_messages(
-                [row],
-                now=now,
-                display_name=display_name,
-                on_rows=on_rows if not hit.deleted else None,
-            )[0][0]
-            item = {"room": names.get((hit.platform, hit.conversation_id), ""), **item}
-            if hit.reactions:
-                item["reactions"] = dict(
-                    itertools.islice(
-                        display_reactions(hit.reactions).items(),
-                        REACTION_PAIRS_MAX,
-                    )
-                )
-            if hit.deleted:
-                if on_rows is not None:
-                    on_rows((replace(row, body=None),))
-                item["body"] = None
-                item.pop("was", None)
-                item["deleted"] = True
-            if hit.row.id in near:
-                item["near"] = True
-            out.append(item)
-        return out
-
-    return _record_messages
-
-
 async def _observation_query__check_kind(c):
     if c.kind in UNSUPPORTED_KINDS.get(c.room.platform, frozenset()):
-        _record(c.metrics, "record_query", "unavailable", kind=c.kind, reason="unsupported")
+        _record(c.metrics, "observation_query", "unavailable", kind=c.kind, reason="unsupported")
         return (
             True,
             None,
@@ -434,7 +284,7 @@ async def _observation_query__discover_heads(c):
             for h in c.heads[:_DISCOVERY_LIMIT]
         ]
         if not c.out:
-            _record(c.metrics, "record_query", "nothing_found", kind=c.kind)
+            _record(c.metrics, "observation_query", "nothing_found", kind=c.kind)
             return (
                 True,
                 None,
@@ -443,7 +293,7 @@ async def _observation_query__discover_heads(c):
                     "note": (f"No {c.kind} objects are recorded for this room."),
                 },
             )
-        _record(c.metrics, "record_query", "ok", kind=c.kind, objects=len(c.out), more=c.more)
+        _record(c.metrics, "observation_query", "ok", kind=c.kind, objects=len(c.out), more=c.more)
         return (
             True,
             None,
@@ -460,7 +310,7 @@ async def _observation_query__discover_heads(c):
         )
     c.head = await c.observations.head_for_handle(scope=c.scope, handle=c.object)
     if c.head is None or c.head.kind != c.kind:
-        _record(c.metrics, "record_query", "nothing_found", kind=c.kind, handle=bool(c.object))
+        _record(c.metrics, "observation_query", "nothing_found", kind=c.kind, handle=bool(c.object))
         return (
             True,
             None,
@@ -482,8 +332,8 @@ async def _observation_query__discover_heads(c):
             for _w1 in await c.observations.by_ids(scope=c.scope, ids=(c.folded.head_id,)):
                 c.row = _w1
                 if c.row.target_message_id is not None:
-                    c.note = " ".join(n for n in (c.note, _RECORD_QUERY_AS_OF_TARGET) if n)
-        _record(c.metrics, "record_query", "ok", kind=c.kind, as_of=True)
+                    c.note = " ".join(n for n in (c.note, _OBSERVATION_AS_OF_TARGET) if n)
+        _record(c.metrics, "observation_query", "ok", kind=c.kind, as_of=True)
         return (
             True,
             None,
@@ -552,7 +402,7 @@ async def _observation_query__read_history(c):
             }
             for r in c.rows[:_HISTORY_LIMIT]
         ]
-        _record(c.metrics, "record_query", "ok", kind=c.kind, events=len(c.out))
+        _record(c.metrics, "observation_query", "ok", kind=c.kind, events=len(c.out))
         return (
             True,
             None,
@@ -570,7 +420,7 @@ async def _observation_query__read_history(c):
     c.target = await c._head_target(c.scope, c.head)
     if c.target is not None:
         c.detail["target"] = c.target
-    _record(c.metrics, "record_query", "ok", kind=c.kind, detail=True)
+    _record(c.metrics, "observation_query", "ok", kind=c.kind, detail=True)
     return (
         True,
         None,
@@ -580,211 +430,7 @@ async def _observation_query__read_history(c):
 
 
 async def _observation_query__fail(c):
-    log.exception("record_query observation branch failed")
-    _record(c.metrics, "record_query", "unavailable", kind=c.kind)
-    return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
-    return (False, None, None)
-
-
-async def _record_query__guard_scope(c):
-    if (c.kind is not None or c.object is not None) and c.scope != "this_room":
-        _record(c.metrics, "record_query", "unavailable", reason="object_scope")
-        return (
-            True,
-            None,
-            {
-                "status": "unavailable",
-                "note": (
-                    "Source object reads are bound to "
-                    "this room. Choose the authorized room before reading its objects."
-                ),
-            },
-        )
-    if c.kind is not None or c.object is not None:
-        if c.observations is None or (c.kind is not None and c.kind not in _OBSERVATION_KINDS):
-            _record(
-                c.metrics,
-                "record_query",
-                "unavailable",
-                reason="unwired" if c.observations is None else ("kind"),
-            )
-            return (
-                True,
-                None,
-                {
-                    "status": "unavailable",
-                    "note": _RECORD_QUERY_OFF
-                    if c.observations is None
-                    else (f"`kind` must be one of {', '.join(_OBSERVATION_KINDS)}."),
-                },
-            )
-        c.parsed = parse_handle(c.object) if c.object else ("", "")
-        if c.object is not None and c.kind is None and (not c.parsed[0]):
-            _record(c.metrics, "record_query", "nothing_found", reason="handle")
-            return (
-                True,
-                None,
-                {"status": "nothing_found", "note": ("No recorded object has that handle here.")},
-            )
-        return (
-            True,
-            None,
-            await c._observation_query(c.kind or c.parsed[0], c.object, c.history, c.at_id),
-        )
-    if c.record is None or c.lineage is None:
-        _record(c.metrics, "record_query", "unavailable", reason="unwired")
-        return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
-    c.target = c.lineage.render_room(
-        platform=c.room.platform, conversation_id=c.bound_conversation_id
-    )
-    c.here = c.target.room
-    if c.here is None:
-        _record(c.metrics, "record_query", "unavailable", reason="room")
-        return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
-    c.now = c.now_fn().astimezone(_HKT)
-    c.as_of_ms = int(c.now.timestamp() * 1000)
-    try:
-        c.start_ms, c.end_ms = _record_interval(c.start, c.end, c.now)
-    except (ValueError, OverflowError):
-        _record(c.metrics, "record_query", "unavailable", reason="time")
-        return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_TIME})
-    if c.scope == "all_rooms":
-        c.view = await c.room.scope()
-        c.target = c.target.with_live(
-            LiveRoom(
-                person_ids=frozenset(p.person_id for p in c.view.people),
-                unnamed=c.view.unnamed,
-                available=c.view.available,
-                degraded=c.view.degraded,
-            )
-        )
-    c.rooms, c.withheld = _readable_rooms(c.target, c.here, all_rooms=c.scope == "all_rooms")
-    c.person_id: str | None = None
-    if c.author is not None and c.author.strip():
-        c.view = await c.room.scope()
-        if not c.view.available:
-            _record(c.metrics, "record_query", "unavailable", reason="roster")
-            return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
-        c.matches = c.view.find(c.author)
-        if not c.matches:
-            _record(c.metrics, "record_query", "nothing_found", reason="author")
-            return (True, None, {"status": "nothing_found", "note": _RECORD_QUERY_NO_AUTHOR})
-        if len(c.matches) > 1:
-            _record(c.metrics, "record_query", "ambiguous")
-            return (
-                True,
-                None,
-                {
-                    "status": "ambiguous",
-                    "could_be": [p.name for p in c.matches],
-                    ("note"): "More than one person here goes by that. Ask which one.",
-                },
-            )
-        c.person_id = c.matches[0].person_id
-    return (False, None, None)
-
-
-async def _record_query__run(c):
-    try:
-        c.hits, c.more, c.near = await c.record.query(
-            RecordQuery(
-                rooms=tuple((r.platform, cid) for r in c.rooms for cid in sorted(r.ids)),
-                start_ms=c.start_ms,
-                end_ms=c.end_ms,
-                person_id=c.person_id,
-                text=c.text.strip() if c.text and c.text.strip() else None,
-                limit=RECORD_QUERY_MAX,
-            ),
-            as_of_ms=c.as_of_ms,
-        )
-        c.rows = [(await _name_rows(c.persons, c.room, [h.row], platform=h.platform,
-                                   conversation_id=h.conversation_id))[0] for h in c.hits]
-    except Exception:
-        log.exception("record_query failed")
-        _record(c.metrics, "record_query", "unavailable")
-        return (True, None, {"status": "unavailable", "note": _RECORD_QUERY_OFF})
-    if not c.hits:
-        _record(c.metrics, "record_query", "nothing_found", rooms=len(c.rooms), withheld=c.withheld)
-        return (
-            True,
-            None,
-            {
-                "status": "nothing_found",
-                "note": _RECORD_QUERY_NONE + (_RECORD_QUERY_WITHHELD if c.withheld else ("")),
-            },
-        )
-    if c.media_join is not None:
-        c.rows = list(await c.media_join.enrich(c.rows, path="transcript_read"))
-    c.out = c._record_messages(c.hits, c.rows, rooms=c.rooms, near=c.near, now=c.now)
-    c.notes = []
-    if c.more:
-        c.notes.append(_RECORD_QUERY_MORE)
-    if any(h.deleted for h in c.hits):
-        c.notes.append(_RECORD_QUERY_DELETED)
-    if any(h.row.reactions is not None and h.row.reactions.recorded for h in c.hits):
-        c.notes.append(_REACTIONS_NOTE)
-    if c.near:
-        c.notes.append(_RECORD_QUERY_NEAR)
-    if c.withheld:
-        c.notes.append(_RECORD_QUERY_WITHHELD.strip())
-    _record(
-        c.metrics,
-        "record_query",
-        "ok",
-        rows=len(c.out),
-        more=c.more,
-        rooms=len(c.rooms),
-        withheld=c.withheld,
-        near=len(c.near),
-    )
-    c.result: dict = {"status": "ok", "messages": c.out}
-    if c.observations is not None:
-        c.src_pairs: list[tuple[SourceEvent, str]] = []
-        c.src_failed = False
-        c.src_more = 0
-        for _w1 in c.rooms:
-            c.rf = _w1
-            c.label = c.rf.label or platform_name(c.rf.platform)
-            for _w2 in sorted(c.rf.ids):
-                c.cid = _w2
-                c.found = await c._room_source_events(
-                    SourceScope(platform=c.rf.platform, account_key=(""), conversation_id=c.cid),
-                    since_ms=c.start_ms,
-                    as_of_ms=c.as_of_ms,
-                )
-                if c.found is None:
-                    c.src_failed = True
-                    continue
-                c.ev, c.source_more = c.found
-                c.src_more += c.source_more
-                c.src_pairs += [(e, c.label) for e in c.ev if e.at_ms <= c.end_ms]
-        if c.src_failed:
-            c.notes.append(
-                "Some rooms' recorded source events could not be read; the messages are complete."
-            )
-        if c.src_pairs:
-            c.src_pairs.sort(key=lambda el: el[0].at_ms)
-            c.shown, c.dropped = (
-                c.src_pairs[:_RECORD_SOURCE_MAX],
-                c.src_pairs[_RECORD_SOURCE_MAX:],
-            )
-            c.index_of = {h.row.id: i for i, h in enumerate(c.hits, 1)}
-            c.result["source_events"] = [
-                {
-                    "room": label,
-                    **_source_event_item(
-                        e,
-                        now=c.now,
-                        on=c.index_of.get(e.target_message_id)
-                        if e.target_message_id is not None
-                        else None,
-                    )[("source_event")],
-                }
-                for e, label in c.shown
-            ]
-            if c.dropped or c.src_more:
-                c.result["source_events_more"] = len(c.dropped) + c.src_more
-    if c.notes:
-        c.result["note"] = " ".join(c.notes)
-    return (True, None, _memory_result(c.result))
+    log.exception("observation_query object read failed")
+    _record(c.metrics, "observation_query", "unavailable", kind=c.kind)
+    return (True, None, {"status": "unavailable", "note": c.unavailable_note})
     return (False, None, None)

@@ -84,7 +84,9 @@ async def test_search_anchors_the_person_pointer_without_registering_one(scenari
     await scenario.claim("claim:on-person")
     await write_edge(scenario, "claim:on-person", "person-here", "about")
     search = specs(scenario)["graph_search"]
-    found = await search("Unmatched phrase", person="Fixture reader")
+    unmatched = await search("Unmatched phrase", person="Fixture reader")
+    assert unmatched["status"] == "nothing_found"
+    found = await search(person="Fixture reader")
     assert found["status"] == "ok"
     assert ["entity", "person-here"] in found["keys"]
     assert ["claim", "claim:on-person"] in found["keys"]
@@ -112,19 +114,29 @@ async def test_person_search_holds_the_pointer_and_content_on_one_snapshot(scena
 
     monkeypatch.setattr(SqlGraphQueryEngine, "open_audience", forget_after_pointer)
     search = specs(scenario)["graph_search"]
-    held = await search("Unmatched phrase", person="Fixture reader")
+    held = await search(person="Fixture reader")
     assert committed and ["claim", "claim:on-person"] in held["keys"]
-    current = await search("Unmatched phrase", person="Fixture reader")
+    current = await search(person="Fixture reader")
     assert current["status"] == "ok"
     assert current["keys"] == [["entity", "person-here"]]
 
 
-async def test_resolved_person_without_pointer_searches_the_query_only(scenario):
+async def test_person_filter_applies_even_without_a_pointer(scenario):
     phrase = "Generated telescope alignment"
-    await scenario.claim("claim:here", content={"text": phrase})
+    await scenario.claim("claim:here", content={"text": phrase}, identities=[PERSON])
     found = await specs(scenario)["graph_search"](phrase, person="Fixture reader")
     assert found["keys"] == [["claim", "claim:here"]]
-    assert "Nothing is remembered about them as a subject" in found["note"]
+
+
+async def test_literal_candidate_cap_reports_a_lower_bound(scenario, monkeypatch):
+    from nora.memory.adapters import query_engine_matches
+
+    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    for index in range(3):
+        await scenario.claim(f"capped-{index}", content={"text": "generated repeated phrase"})
+    result = await specs(scenario)["graph_search"](exact_terms=["generated repeated phrase"])
+    assert result["status"] == "partial"
+    assert result["match_count_at_least"] == 2 and "match_count" not in result
 
 
 async def test_read_returns_neighbours_only_up_to_the_requested_depth(scenario):
@@ -165,13 +177,13 @@ async def test_reader_reports_failure_after_a_working_engine_is_disposed(scenari
 async def test_read_adds_every_returned_id_to_the_assembled_shown_set(scenario):
     called = await _called(scenario)
     assembled = await _assembler(scenario).assemble("called", called, _floor(), SCOPE, NOW)
-    assert assembled.shown == {"called-item"}
+    assert "called-item" in assembled.shown
     await scenario.item("item:later", body="A generated row added after assembly.")
     read = specs(scenario)["graph_read"]
     with act_event("called", ActAuthority(UNIT), shown=assembled.shown):
         result = await read("item:later")
         assert result["keys"] == [["item", "item:later"]]
-        assert pass_shown() == {"called-item", "item:later"}
+        assert pass_shown() == set(assembled.shown) | {"item:later"}
     assert pass_shown() is None
 
 
@@ -207,8 +219,9 @@ async def test_search_narrows_the_time_window(scenario):
     search = specs(scenario)["graph_search"]
     result = await search(phrase, since="2026-11-01", until="2026-11-01")
     assert result["keys"] == [["claim", "claim:current"]]
-    assert result["status"] == "partial"
-    assert "time_window" in result["note"]
+    assert result["status"] == "ok"
+    assert "2026-11-01 to 2026-11-01" in result["note"]
+    assert "coverage was not measured" in result["note"]
 
 
 @pytest.mark.parametrize("name", ["graph_search", "graph_read"])
@@ -339,7 +352,7 @@ def _managed_tools(scenario, access, roster):
 
 async def test_graph_search_admits_a_managed_member_the_stale_roster_omits(scenario):
     phrase = "Generated telescope alignment"
-    await scenario.claim("claim:managed", content={"text": phrase})
+    await scenario.claim("claim:managed", content={"text": phrase}, identities=[_PERSON_A])
     _, access = await _managed_access()
     tools = _managed_tools(scenario, access, (_ACCOUNT_A,))
     result = await tools["graph_search"](phrase, person=_PERSON_A)
@@ -349,7 +362,7 @@ async def test_graph_search_admits_a_managed_member_the_stale_roster_omits(scena
 
 async def test_graph_search_does_not_treat_the_roster_as_room_membership(scenario):
     phrase = "Generated telescope alignment"
-    await scenario.claim("claim:managed", content={"text": phrase})
+    await scenario.claim("claim:managed", content={"text": phrase}, identities=[_PERSON_A])
     _, access = await _managed_access()
     tools = _managed_tools(scenario, access, (_ACCOUNT_A, _ACCOUNT_B))
     refused = await tools["graph_search"](phrase, person=_PERSON_B)
@@ -361,7 +374,7 @@ async def test_graph_search_does_not_treat_the_roster_as_room_membership(scenari
 
 async def test_graph_search_is_unavailable_while_managed_authority_is_down(scenario):
     phrase = "Generated telescope alignment"
-    await scenario.claim("claim:managed", content={"text": phrase})
+    await scenario.claim("claim:managed", content={"text": phrase}, identities=[_PERSON_A])
     bindings, access = await _managed_access()
     search = _managed_tools(scenario, access, (_ACCOUNT_A,))["graph_search"]
     assert (await search(phrase, person=_PERSON_A))["status"] == "ok"
@@ -373,7 +386,7 @@ async def test_graph_search_is_unavailable_while_managed_authority_is_down(scena
 
 async def test_an_ambiguous_person_is_asked_about_not_searched(scenario):
     phrase = "Generated telescope alignment"
-    await scenario.claim("claim:managed", content={"text": phrase})
+    await scenario.claim("claim:managed", content={"text": phrase}, identities=[_PERSON_A])
     _, access = await _managed_access((_PERSON_A, _PERSON_B), display_name="Shared name")
     search = _managed_tools(scenario, access, (_ACCOUNT_A, _ACCOUNT_B))["graph_search"]
     assert (await search(phrase))["keys"] == [["claim", "claim:managed"]]
@@ -381,3 +394,115 @@ async def test_an_ambiguous_person_is_asked_about_not_searched(scenario):
     assert result["status"] == "nothing_found"
     assert "Ask which one" in result["note"]
     assert "claim:managed" not in str(result)
+
+
+@pytest.mark.parametrize(
+    ("term", "limit", "status", "count"),
+    [
+        ("absentword", 2, "nothing_found", 0),
+        ("literalword", 2, "partial", 3),
+        ("literalword", 3, "ok", 3),
+    ],
+)
+async def test_exact_coverage_counts_scoped_rows_at_the_requested_bound(
+    scenario, term, limit, status, count,
+):
+    from nora.memory.domain.retrieval import RetrievalAnchors
+    from tests.infra.test_retrieval_scope import BOUNDS, READ
+
+    for index in range(3):
+        await scenario.claim(f"claim:literal-{index}", content={"text": "literalword"})
+    await scenario.claim("claim:foreign", content={"text": term}, unit="foreign")
+    service = scenario.service()
+    result = await service.search(
+        READ, RetrievalAnchors(exact_terms=(term,)), replace(BOUNDS, rows=limit),
+        concerns=frozenset(), as_of=None, already_shown=frozenset(), now=NOW,
+    )
+    assert result.status == status
+    assert result.match_count == count
+    assert len(result.rows) == min(limit, count)
+    reply = await specs(scenario)["graph_search"](
+        exact_terms=[term], since="2026-11-01", until="2026-11-01",
+    )
+    assert "Complete exact-term coverage for 2026-11-01 to 2026-11-01" in reply["note"]
+    assert reply["match_count"] == count
+
+
+async def test_exact_item_search_reports_unmeasured_families(scenario):
+    term = "generated measured message"
+    await scenario.item("item:literal", body=term)
+    result = await specs(scenario)["graph_search"](kind="item", exact_terms=[term])
+    assert result["status"] == "partial" and result["match_count_at_least"] == 1, result
+    assert result["keys"] == [["item", "item:literal"]]
+    assert "match_count" not in result
+
+
+async def test_ranked_search_returns_derived_rows_and_keeps_literal_items(scenario):
+    term = "generated-radio"
+    await scenario.claim("claim:matching", content={"text": term})
+    await scenario.item("item:literal", body=term)
+    await scenario.claim("claim:unrelated", content={"text": "a telescope"})
+    found = await specs(scenario)["graph_search"](query=term, exact_terms=[term])
+    assert found["status"] == "ok"
+    assert found["keys"] == [["claim", "claim:matching"], ["item", "item:literal"]]
+    assert found["match_count"] == 2
+
+
+async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenario):
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.schema import MESSAGES
+    from tests.infra.test_item_registration import _Writer
+
+    graph_id = "claim:" + "a" * 64
+    await scenario.claim(graph_id, content={"text": "a derived deduction"})
+    store = SqlRecordStore(scenario.engine, registration=_registration())
+    message = replace(
+        _Writer(scenario.engine, _registration())._message(),
+        conversation_id=ROOM, admitted_unit=UNIT, body="another observed message",
+        timestamp=int(AT.timestamp() * 1000),
+    )
+    message_id = await store.append(message=message, person_id=PERSON)
+    async with scenario.engine.connect() as conn:
+        item = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == message_id))
+    tools = specs(scenario)
+    with act_event("short-handles", ActAuthority(UNIT)):
+        result = await tools["graph_read"](graph_id, depth=0)
+        mention = await tools["graph_read"](item, depth=0)
+        handle = result["keys"][0][1]
+        assert len(handle) == 1
+        assert (await tools["graph_read"](handle, depth=0))["keys"] == result["keys"]
+        assert "inferred (deduced, high confidence)" in result["rows"]
+        assert graph_id not in str(result) and item not in str(mention)
+        assert "edges=none" not in mention["rows"] and "source=messages" not in mention["rows"]
+        assert "another observed message" in mention["rows"]
+
+
+async def test_literal_message_search_applies_sender_date_edit_and_delete(scenario):
+    from nora.infra.sql.audit import SqlRecordStore
+    from tests.infra.test_item_registration import _Writer
+
+    store = SqlRecordStore(scenario.engine, registration=_registration())
+    message = replace(
+        _Writer(scenario.engine, _registration())._message(),
+        conversation_id=ROOM, admitted_unit=UNIT, body="before edit",
+        timestamp=int(AT.timestamp() * 1000),
+    )
+    anchor = await store.append(message=message, person_id=PERSON)
+    changed = replace(message, timestamp=message.timestamp + 1000, body="literalword")
+    await store.append_edit(message_id=anchor, message=changed)
+    await scenario.item("item:another-sender", "literalword", person=OTHER)
+    search = specs(scenario)["graph_search"]
+
+    async def find(text):
+        return await search(
+            text=text, sender="Fixture reader", since="2026-11-01", until="2026-11-01",
+        )
+
+    before = await find("before edit")
+    current = await find("literalword")
+    assert before["match_count"] == 0
+    assert current["status"] == "ok" and current["match_count"] == 1, current
+    assert "literalword" in current["rows"] and "before edit" not in current["rows"]
+    await store.append_delete(message_id=anchor, message=changed, person_id=PERSON)
+    after = await find("literalword")
+    assert after["status"] == "nothing_found" and after["match_count"] == 0

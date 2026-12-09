@@ -96,7 +96,12 @@ async def test_rows_explain_their_identity_scope_time_people_evidence_and_ending
         READ, references("recorded-claim", "held-intention"), BOUNDS,
     )
     assert result.status == "ok"
-    claim, intention, item = result.rows
+    by_id = {row.graph_id: row for row in result.rows}
+    claim = by_id["recorded-claim"]
+    intention = by_id["held-intention"]
+    item = by_id["cited-item"]
+    (exchange,) = [row for row in result.rows if row.source == "graph_exchange"]
+    assert exchange.evidence == (EvidenceHandle("cited-item"),)
     assert (item.graph_id, item.kind, item.source, item.state, item.basis) == (
         "cited-item", "item", "messages", "live", "observed",
     )

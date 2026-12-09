@@ -17,6 +17,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
     ENTITY,
+    GRAPH_EXCHANGE,
     GRAPH_STIMULUS,
     INTENTION,
     REGISTRY,
@@ -74,12 +75,19 @@ class SqlAdmissionRows:
         unit: str,
         ids: set[str],
     ) -> dict[str, RowFacts]:
+        exchange = GRAPH_EXCHANGE.c
+        revoked_exchange = sa.exists(sa.select(exchange.graph_id).where(
+            exchange.unit == unit, exchange.graph_id == REGISTRY.c.id,
+            sa.func.nora_exchange_revoked(unit, sa.func.to_jsonb(exchange.members)),
+        ))
         registry = dict(
             (
                 await conn.execute(
                     sa.select(REGISTRY.c.id, REGISTRY.c.kind).where(
                         REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids),
                         ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
+                        sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_exchange"),
+                               ~revoked_exchange),
                     )
                 )
             ).all()

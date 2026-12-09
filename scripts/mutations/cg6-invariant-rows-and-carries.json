@@ -51,8 +51,8 @@
   {
     "name": "A graph read with unavailable access stays unknown",
     "file": "nora/memory/app/retrieval.py",
-    "old": "return RetrievalResult(\"unavailable\", bounds, cause=str(exc))",
-    "new": "return RetrievalResult(\"nothing_found\", bounds)",
+    "old": "return RetrievalResult(\"unavailable\", bounds, cause=str(exc), claims=claims)",
+    "new": "return RetrievalResult(\"nothing_found\", bounds, claims=claims)",
     "target": "tests/infra/test_retrieval_scope.py::test_unavailable_access_view_cannot_substitute_an_empty_audience"
   },
   {
