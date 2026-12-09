@@ -12,6 +12,7 @@ from nora import config
 from nora.access import EmptyPersons
 from nora.app.composition_stores import managed_identity
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.memory.adapters.stored_row_registration import Progress, SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows, TableRegistration
@@ -70,7 +71,12 @@ async def register_rows(
     store = SqlStoredRows(
         engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
     )
-    return await RegisterStoredRows(store, batch_size=batch_size).run()
+    counts = await RegisterStoredRows(store, batch_size=batch_size).run()
+    async with engine.begin() as conn:
+        fold = SqlExchanges()
+        exchanges = await fold.rebuild_exchanges(conn, before_room=before_batch)
+        counts["graph_exchange"] = TableRegistration(exchanges, 0)
+    return counts
 
 
 async def register_with_policy(

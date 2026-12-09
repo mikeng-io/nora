@@ -10,10 +10,31 @@ from typing import Literal, Protocol
 
 from nora.domain.lineage import LiveRoom
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 RetrievalStatus = Literal["ok", "partial", "nothing_found", "unavailable"]
 RetrievalLimit = Literal["rows", "depth", "fan_out", "time_window"]
 RETRIEVAL_TIMEOUT_SECONDS = 12.0
+
+
+SearchKind = Literal[
+    "claim", "entity", "item", "message", "aggregate", "exchange", "stay", "trip",
+    "daybook", "colocation", "outing", "tie",
+]
+SEARCH_KINDS: Mapping[SearchKind, tuple[str, ...]] = {
+    "claim": ("claim",),
+    "entity": ("entity",),
+    "item": tuple(ITEM_SOURCES),
+    "message": ("messages",),
+    "aggregate": tuple(AGGREGATE_FAMILIES),
+    "exchange": ("graph_exchange",),
+    "stay": ("presence_stays",),
+    "trip": ("presence_trips",),
+    "daybook": ("rollup_daybook",),
+    "colocation": ("rollup_colocation",),
+    "outing": ("rollup_outing",),
+    "tie": ("rollup_tie",),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +83,10 @@ class RetrievalAnchors:
     graph_ids: tuple[str, ...] = ()
     handles: tuple[str, ...] = ()
     query: str = ""
+    exact_terms: tuple[str, ...] = ()
+    kind: SearchKind | None = None
+    person_ids: tuple[str, ...] = ()
+    sender_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +166,11 @@ class RetrievalResult:
     limits: tuple[RetrievalLimit, ...] = ()
     cause: str | None = None
     new_count: int = 0
+    match_count: int | None = None
+    match_count_at_least: int | None = None
+    coverage: Literal["complete", "partial"] | None = None
+    raw_fallback: bool = False
+    claims: RetrievalResult | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,11 +187,28 @@ class FreshCandidates:
     cause: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SearchMatches:
+    ids: tuple[str, ...]
+    exact_count: int | None
+    exact_complete: bool
+    count_complete: bool
+    raw_fallback: bool
+    filtered_overflow: bool = False
+    unavailable_inputs: bool = False
+
+
 class RetrievalUnavailableError(Exception):
     """The scope or a required graph read could not be obtained."""
 
 
 class ScopedGraph(Protocol):
+    async def search_matches(
+        self, request: RetrievalAnchors, embedding: list[float] | None,
+    ) -> SearchMatches: ...
+
+    async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates: ...
+
     async def resolve_exact_seeds(self, graph_ids: tuple[str, ...]) -> Candidates: ...
 
     async def lexical(self, query: str) -> Candidates: ...

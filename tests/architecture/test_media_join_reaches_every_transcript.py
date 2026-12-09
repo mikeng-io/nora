@@ -42,6 +42,9 @@ _TRANSCRIPT_READS = (
 #: Inverted, a new module reading the record store appears in the discovered
 #: set and has to be classified — joined, or exempted here with a sentence.
 _NOT_A_BUILDER = {
+    "nora/conversation/adapters/tools/query.py": (
+        "reads source events and individual affected message references"
+    ),
     # `room_sightings` (the ONLY caller of `media_rows`, shared by `media_fetch`,
     # room search and the documents. Image resolver, which needs no entry itself;
     # this test's mechanism is per module path, so the exemption cannot be
@@ -116,6 +119,9 @@ _NOT_A_BUILDER = {
 #: if the module stops reading `messages` (stale entry — delete it) and red if
 #: it starts joining (limitation closed — delete it).
 _UNJOINED_BY_OWN_SQL = {
+    "nora/infra/sql/graph_exchanges.py": (
+        "indexes aggregate text with bare media handles and scoped member citations"
+    ),
     "nora/memory/adapters/debrief_store.py": (
         "returns room message text and visible attachment handles. Cached image or video "
         "descriptions are absent unless the pass recorded them in a tool result."
@@ -257,10 +263,6 @@ PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",
     "nora/app/wake_floor.py": "wake",
-    # The conversation tools' record_query hit render (`query.py`); record.py/
-    # rooms.py share the label — the discovery sees only the toolkit's
-    # `_transcript_messages` store read (in `_NOT_A_BUILDER` above).
-    "nora/conversation/adapters/tools/query.py": "transcript_read",
     # The eval seam's JUDGE source: the seeded window, rendered as she
     # was shown it, for a model that grades her reply against it.
     "nora/subject/sandbox.py": "judge_source",

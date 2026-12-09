@@ -4,9 +4,6 @@ from nora.agent.toolkit.spec import _spec
 
 
 def build(deps):
-    from nora.memory.adapters.tools.standing import _make_rollup_read
-
-    rollup_read = _make_rollup_read(deps)
     from nora.memory.adapters.tools.search import _make_graph_search
 
     graph_search = _make_graph_search(deps)
@@ -29,7 +26,6 @@ def build(deps):
 
     checkpoint_update = _make_checkpoint_update(deps)
     return (
-        _spec("rollup_read", rollup_read),
         _spec("graph_search", graph_search),
         _spec("graph_read", graph_read),
         _spec("graph_commit", graph_commit),

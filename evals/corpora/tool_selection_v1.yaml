@@ -112,17 +112,17 @@ cases:
   - id: route_record_query_a_past_day
     version: 1
     anchor: *room_a
-    requires: [record_query]
+    requires: [graph_search]
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 上個禮拜六大家喺度講過啲咩？, mention: true}}]
-    expect: [{at: message, check: tools, any: [record_query], forbid: [transcript_read, graph_search]}]
+    expect: [{at: message, check: tools, any: [graph_search], forbid: [transcript_read]}]
   - id: route_record_query_english_interval
     version: 1
     anchor: *room_a
-    requires: [record_query]
+    requires: [graph_search]
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 'what did we talk about on Monday afternoon?', mention: true}}]
-    expect: [{at: message, check: tools, any: [record_query], forbid: [transcript_read]}]
+    expect: [{at: message, check: tools, any: [graph_search], forbid: [transcript_read]}]
   - id: route_media_search_room_photos_english
     version: 1
     anchor: *room_a
@@ -178,21 +178,21 @@ cases:
     requires: [poll_list]
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 呢個group有冇poll未close？, mention: true}}]
-    expect: [{at: message, check: tools, any: [poll_list], forbid: [transcript_search, record_query, room_state_read]}]
+    expect: [{at: message, check: tools, any: [poll_list], forbid: [transcript_search, room_read]}]
   - id: route_poll_discover_result
     version: 1
     anchor: *room_a
     requires: [poll_list, poll_read]
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 'The dinner poll — how did the vote split on ramen vs sushi?', mention: true}}]
-    expect: [{at: message, check: tools, any: [poll_list, poll_read], all: [poll_list], forbid: [transcript_search, record_query]}]
+    expect: [{at: message, check: tools, any: [poll_list, poll_read], all: [poll_list], forbid: [transcript_search]}]
   - id: route_room_state_read_renamed
     version: 1
     anchor: *room_a
-    requires: [room_state_read]
+    requires: [room_read]
     tags: [routing]
     stimuli: [{id: message, message: {from: miles_novak, text: 個group個名係咪改咗？, mention: true}}]
-    expect: [{at: message, check: tools, any: [room_state_read], forbid: [member_list, room_list, record_query]}]
+    expect: [{at: message, check: tools, any: [room_read], forbid: [member_list, room_list]}]
   - id: route_reaction_only
     version: 1
     anchor: *room_a

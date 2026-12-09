@@ -38,7 +38,7 @@ Confidence = Literal["low", "medium", "high"]
 
 ClaimPart = Literal["fact", "trait", "guess", "lesson", "situation", "grade"]
 Grade = Literal["confirmed", "refuted", "expired", "holds", "weakened"]
-PointerKind = Literal["identity", "room", "unit", "nora"]
+PointerKind = Literal["identity", "room", "unit", "nora", "source"]
 
 ConditionForm = Literal[
     "act_event", "identity_event", "predicate", "deadline", "untyped",

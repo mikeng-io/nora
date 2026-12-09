@@ -47,6 +47,7 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import graph_visible, visible_media, visible_message_parent
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
@@ -79,6 +80,7 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     stmt = sa.select(
         MESSAGE_EDIT.c.ts, MESSAGE_EDIT.c.body, MESSAGE_EDIT.c.raw_json,
         MESSAGE_EDIT.c.mentions_json, MESSAGE_EDIT.c.mention_persons_json,
+        MESSAGE_EDIT.c.lineage, MESSAGE_EDIT.c.exposure, MESSAGE_EDIT.c.excluded_identities,
     ).where(
         MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
         graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
@@ -440,6 +442,7 @@ class SqlRecordStore:
         self._metrics = metrics
         self._mention_persons = mention_persons
         self._registration = registration
+        self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
 
@@ -465,6 +468,8 @@ class SqlRecordStore:
             message, is_nora, delivery_status, person_id, mentions,
         )).returning(MESSAGES.c.id)
         async with self._engine.begin() as conn:
+            if unit is not None and self._exchanges is not None:
+                await self._exchanges.lock(conn, (unit, message.platform, message.conversation_id))
             if registration is not None:
                 stmt = stmt.values(**await registration.planes(
                     conn, MESSAGES,
@@ -475,6 +480,8 @@ class SqlRecordStore:
                         conn, message, self._self_ids(message.platform)),
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
+            if unit is not None and self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, row_id)
             # Commit the source mapping and projection with the message.
             if tx_hook is not None:
                 await tx_hook(conn, row_id)
@@ -855,7 +862,11 @@ class SqlRecordStore:
                     cues=() if original.is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
                 ))
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)
             await conn.execute(stmt)
+            if self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, message_id)
             await relink_arriving_targets(
                 conn, scope=SourceScope(
                     platform=original.platform, account_key="",
@@ -912,22 +923,30 @@ class SqlRecordStore:
             raw_json=json.dumps(message.raw),
         ).returning(MESSAGE_DELETE.c.id)
         async with self._engine.begin() as conn:
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)
             stmt = stmt.values(**await touch_planes(
                 self._registration, conn, MESSAGE_DELETE, message_id, message, person_id,
                 own=message.sender_id in self._self_ids(message.platform),
             ))
             result = await conn.execute(stmt)
+            if self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, message_id)
         return int(result.scalar_one())
 
     async def hide_message(self, *, message_id: int, now_ms: int) -> bool:
         """See `nora.domain.ports.RecordStore.hide_message`: one conditional UPDATE, so a
         second delete of the same message keeps the first hide's timestamp."""
         async with self._engine.begin() as conn:
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)
             result = await conn.execute(
                 sa.update(MESSAGES)
                 .where(MESSAGES.c.id == message_id, MESSAGES.c.hidden_at.is_(None))
                 .values(hidden_at=now_ms)
             )
+            if result.rowcount and self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, message_id)
         return bool(result.rowcount)
 
     async def aclose(self) -> None:
@@ -938,36 +957,7 @@ class SqlRecordStore:
         platform_message_id: str | None = None,
         platform_message_ids: tuple[str, ...] | None = None,
     ) -> None:
-        """Close out one recorded send: its status, and the PLATFORM's own
-        timestamp for it.
-
-        `ts` is here — rather than on a write of its own — because there is no
-        second write to be had. `Deliverer` records the row before it sends
-        (A9), stamping `int(time.time() * 1000)` from the local clock; Signal
-        then assigns its OWN sent-timestamp, and that is what a later reply's
-        `dataMessage.quote.id` points at. They differ by a few ms:
-        close enough to look right, never equal, so a join by `ts` silently
-        resolved every sender in the room except Nora herself — and a reply to
-        Nora is the most common reply in a group where Nora is tagged. Riding
-        the post-send update that already existed keeps the reply path a single
-        statement — one write for the outcome and the corrected timestamp
-        together, not two.
-
-        `platform_message_id` rides that same write: the platform's own handle
-        (`mid.$…`, a wamid, a snowflake) exists only after the send answers,
-        and it is what `find_edited` matches an inbound reaction's, edit's or
-        quote's `target.message_id` against. An absent one leaves the column
-        untouched — `None` never blanks a known handle.
-
-        `ts=None` leaves the timestamp alone. A platform that answered without
-        one is a thinner transcript; a row stamped 0 or NULL is a corrupt one,
-        and `recent` orders on that column.
-
-        An unknown `row_id` is a deliberate silent no-op, matching the legacy
-        `nora/store/db.py::set_delivery_status`: `Deliverer` calls this after a
-        send it cannot un-send, and raising here would convert a harmless race
-        into a failure under R-5.
-        """
+        """Record delivery and the platform's actual timestamp for later target resolution."""
         values: dict[str, Any] = {"delivery_status": status.value}
         if ts is not None:
             values["ts"] = ts
@@ -980,7 +970,12 @@ class SqlRecordStore:
                 str(i) for i in platform_message_ids if i))
         stmt = sa.update(MESSAGES).where(MESSAGES.c.id == row_id).values(**values)
         async with self._engine.begin() as conn:
+            old_ts = None
+            if self._exchanges is not None:
+                old_ts = await self._exchanges.lock_message(conn, row_id)
             await conn.execute(stmt)
+            if old_ts is not None and self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, row_id, old_ts=old_ts)
 
     async def unattributed(self, *, limit: int) -> list[UnattributedRow]:
         """Audited rows still attributed to nobody, OLDEST FIRST.

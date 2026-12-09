@@ -1,13 +1,4 @@
-"""The Cognitive Graph's tables (design/cognition): registry, entity, claim,
-intention and edge.
-
-Registered on the shared `schema.METADATA`; kept in their own module because
-`schema.py` is at its file-size baseline. The same plane columns are declared
-once and shared across the four row tables so a plane cannot drift per kind.
-The CHECK value sets here are declared again as `Literal`s in
-`nora/memory/domain/` — the unit tests compare them without a database, so a
-vocabulary change lands in both places or fails.
-"""
+"""Cognitive Graph tables, shared row planes and registration constraints."""
 
 from __future__ import annotations
 
@@ -19,6 +10,7 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
+from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.graph_revocation_schema import (
     GRAPH_AGGREGATE_REVOCATION as GRAPH_AGGREGATE_REVOCATION,
@@ -185,7 +177,7 @@ ENTITY = sa.Table(
         "state = 'tombstoned' OR name IS NOT NULL", name="ck_entity_name"
     ),
     sa.CheckConstraint(
-        "pointer_kind IS NULL OR pointer_kind IN ('identity', 'room', 'unit', 'nora')",
+        "pointer_kind IS NULL OR pointer_kind IN ('identity', 'room', 'unit', 'nora', 'source')",
         name="ck_entity_pointer_kind",
     ),
     sa.CheckConstraint(
@@ -566,7 +558,10 @@ _ITEM_WRITERS = {
     "dispute": ("SqlMemoryIntake", "internal"),
 }
 
+GRAPH_EXCHANGE = graph_exchange_table(METADATA)
+
 _AGGREGATE_WRITERS = {
+    "graph_exchange": ("SqlExchanges", "external"),
     "presence_stays": ("SqlMobilityStore", "internal"),
     "presence_trips": ("SqlMobilityStore", "internal"),
     "presence_derived_places": ("SqlMobilityStore", "internal"),
@@ -587,6 +582,7 @@ _AGGREGATE_WRITERS = {
 
 _SCOPED_ONLY = frozenset({
     "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
+    "graph_exchange",
 })
 
 
@@ -646,6 +642,8 @@ for _log in ("computer_events", "tool_call_log"):
     METADATA.tables[_log].append_column(sa.Column("act_id", sa.Text))
 
 _attach_registration_planes()
+
+attach_exchange_keys(GRAPH_EXCHANGE)
 
 for _source_name, *_definition in _observed_tables():
     _source = METADATA.tables[_source_name]

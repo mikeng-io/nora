@@ -6,7 +6,12 @@ from typing import Annotated, Any
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
-from nora.memory.app.act_scope import active_act_authority, pass_created_intentions, pass_shown
+from nora.memory.app.act_scope import (
+    active_act_authority,
+    pass_created_intentions,
+    pass_shown,
+    resolve_graph_handle,
+)
 from nora.memory.app.admission import AdmissionService, Unavailable
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
@@ -127,6 +132,22 @@ def _limit_passive_commit(entry: IntentionProposal, created: Collection[str]) ->
     return None
 
 
+def resolve_operation_handles(raw: object) -> object:
+    if not isinstance(raw, dict):
+        return raw
+    refs = {"base", "source", "target", "witness", "graph_id"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about"}
+    return {
+        key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
+        else [resolve_graph_handle(item) if isinstance(item, str)
+              else resolve_operation_handles(item) for item in value]
+        if key in lists and isinstance(value, list)
+        else resolve_operation_handles(value) if isinstance(value, dict)
+        else value
+        for key, value in raw.items()
+    }
+
+
 async def submit_operations(
     operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
     parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
@@ -152,7 +173,7 @@ async def submit_operations(
                          else "No active pass can commit intentions."),
         }
 
-    parsed = parse(operations, context)
+    parsed = parse([resolve_operation_handles(raw) for raw in operations], context)
     proposals = tuple(entry for entry in parsed if not isinstance(entry, Refusal))
     admitted = await admission.admit(proposals, context, shown) if proposals else None
     admission_outcomes = admitted.outcomes if admitted is not None else ()

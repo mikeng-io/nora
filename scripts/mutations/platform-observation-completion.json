@@ -35,13 +35,6 @@
     "target": "tests/unit/test_platform_observation_wired.py::test_head_target_budget_preserves_store_recency_order"
   },
   {
-    "name": "typed query does not mislabel current-room data as all rooms",
-    "file": "nora/conversation/adapters/tools/query.py",
-    "old": "if (c.kind is not None or c.object is not None) and c.scope != \"this_room\":",
-    "new": "        if False:",
-    "target": "tests/unit/test_platform_observation_wired.py::test_typed_tools_refuse_wrong_handle_kind_and_unsupported_room_scope"
-  },
-  {
     "name": "Discord roster result does not claim channel audience",
     "file": "nora/people/adapters/tools/__init__.py",
     "old": "if room.platform == \"discord\"\n                else \"this conversation\"",

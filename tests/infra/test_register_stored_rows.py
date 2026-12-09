@@ -10,6 +10,7 @@ from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
+    GRAPH_EXCHANGE,
     GRAPH_RESTORE_REVOCATION,
     GRAPH_STIMULUS,
     REGISTRY,
@@ -104,6 +105,7 @@ async def _legacy_fixture(engine):
             ))
         await conn.execute(sa.delete(GRAPH_STIMULUS))
         await conn.execute(sa.delete(EDGE))
+        await conn.execute(sa.delete(GRAPH_EXCHANGE))
         await conn.execute(sa.delete(ENTITY))
         await conn.execute(sa.delete(REGISTRY))
     assert all(expected[name] for name in TABLES)
@@ -647,5 +649,40 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     ))
     result = await graph_search("", person="Generated reader")
     assert "Nothing is remembered about them as a subject" not in result["note"]
-    assert ["item", key] in result["keys"], result
+    assert any(kind == "item" for kind, _ in result["keys"]), result
     assert reached == ((pointer, key),)
+
+
+async def test_exchange_incremental_and_rebuild_agree_with_five_citations(engine):
+    from dataclasses import replace
+
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    first = _Writer(engine, registration)._message()
+    ids = []
+    for position, text in enumerate(("hi", "?", "ap?", "en?", "Yes")):
+        ids.append(await store.append(message=replace(
+            first, timestamp=first.timestamp + position * 1000, sender_name="Fixture sender",
+            body=text,
+        )))
+    async with engine.begin() as conn:
+        row = (await conn.execute(sa.select(GRAPH_EXCHANGE))).mappings().one()
+        member_ids = set(await conn.scalars(sa.select(MESSAGES.c.graph_id).where(
+            MESSAGES.c.id.in_(ids),
+        )))
+        citations = set(await conn.scalars(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.type == "cites", EDGE.c.src_id == row["graph_id"],
+        )))
+        assert citations == member_ids and len(citations) == 5
+        assert row["text"] == "\n".join(
+            f"Fixture sender: {text}" for text in ("hi", "?", "ap?", "en?", "Yes")
+        )
+        assert await conn.scalar(sa.select(GRAPH_SEARCH.c.text).where(
+            GRAPH_SEARCH.c.graph_id == row["graph_id"],
+        )) == row["text"]
+        assert await SqlExchanges().rebuild_exchanges(conn) == 1
+        assert (await conn.execute(sa.select(GRAPH_EXCHANGE))).mappings().one() == row

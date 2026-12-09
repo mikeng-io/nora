@@ -35,27 +35,6 @@
     "target": "tests/integration/test_rollup_read.py::test_the_interval_overlaps_and_the_page_says_when_there_is_more"
   },
   {
-    "name": "rollup_read: a row's lineage is not applied (every row shown)",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "\n    c.shown, c.withheld = visible_rows(c.got.rows, c.target)\n    ",
-    "new": "        c.shown, c.withheld = list(c.got.rows), 0\n",
-    "target": "tests/integration/test_rollup_read.py::test_a_room_that_may_not_be_shown_a_row_is_told_rows_were_left_out_and_nothing_else"
-  },
-  {
-    "name": "rollup_read: unknown or failing lineage passes (the row filter always true)",
-    "file": "nora/agent/rollup_read.py",
-    "old": "        if section_permits(r.lineage.section(ROW), target, origin=None)\n",
-    "new": "        if True\n",
-    "target": "tests/integration/test_rollup_read.py::test_a_room_that_may_not_be_shown_a_row_is_told_rows_were_left_out_and_nothing_else"
-  },
-  {
-    "name": "rollup_read: a build that does not exist reads as an empty interval",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "\n    if c.got.build_id is None or c.got.through_ms is None:\n        ",
-    "new": "        if c.got.build_id is None and c.got.rows:\n",
-    "target": "tests/integration/test_rollup_read.py::test_no_current_build_is_unavailable_not_nothing_found"
-  },
-  {
     "name": "rollup_read: an end date no longer includes its whole day",
     "file": "nora/agent/rollup_read.py",
     "old": "            end += _MS_DAY if end_bare else 0\n",
@@ -92,32 +71,11 @@
     "comment": "The target fixture seeds native messages with no graph identity, so graph_visible cannot see their hidden_at; this direct predicate is their only guard."
   },
   {
-    "name": "surface: a tag turn is offered the Dreamer loop's reads",
-    "file": "nora/agent/surface.py",
-    "old": "DREAMER_LOOP_TOOLS: frozenset[str] = frozenset({\"rollup_read\", \"social_read\"})",
-    "new": "DREAMER_LOOP_TOOLS: frozenset[str] = frozenset()",
-    "target": "tests/unit/test_tool_surface.py::test_the_dreamer_loop_reads_are_never_a_tag_turns_tools"
-  },
-  {
-    "name": "registry: rollup_read is offered with no read wired",
-    "file": "nora/agent/registry.py",
-    "old": "            | (frozenset() if rollup is not None else frozenset({\"rollup_read\"}))\n",
-    "new": "",
-    "target": "tests/unit/test_tool_surface.py::test_each_read_is_withheld_from_every_surface_until_its_read_is_wired"
-  },
-  {
     "name": "composition: the registry is not handed the Rollup read",
     "file": "nora/app/composition_agent.py",
     "old": "        \"rollup\": SqlRollupRead(engine),",
     "new": "",
     "target": "tests/test_composition.py::test_the_composed_registry_holds_the_rollup_reader"
-  },
-  {
-    "name": "rollup_read tool: everyone in a room with nobody resolved reads every row (M2, tool layer)",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "if not c.people:",
-    "new": "            if False:\n                # A room with nobody resolved",
-    "target": "tests/integration/test_rollup_read.py::test_everyone_in_a_room_with_no_resolved_people_is_nothing_found_not_every_row"
   },
   {
     "name": "rollup_read store: an empty subject set is read as all (M2, store layer)",
@@ -141,39 +99,11 @@
     "target": "tests/unit/test_lineage.py::test_a_room_with_nobody_resolved_verifies_nothing_so_no_cross_room_entry_shows"
   },
   {
-    "name": "rollup_read: everyone beside a name is accepted (minor 4)",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "\n    if c.everyone and len(c.names) > 1:\n        ",
-    "new": "        if False:\n",
-    "target": "tests/integration/test_rollup_read.py::test_everyone_beside_a_name_is_refused_not_guessed_at"
-  },
-  {
-    "name": "rollup_read: a bad kind gets the subject note (minor 4)",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "return (True, None, {\"status\": \"unavailable\", \"note\": _ROLLUP_KIND}",
-    "new": "            return {\"status\": \"unavailable\", \"note\": _ROLLUP_SUBJECT}",
-    "target": "tests/integration/test_rollup_read.py::test_a_kind_that_is_not_one_says_which_kinds_there_are"
-  },
-  {
     "name": "rollup_read: two rooms under one label overwrite each other (minor 4)",
     "file": "nora/agent/rollup_read.py",
     "old": "        if label in out:\n            i = 2",
     "new": "        if False:\n            i = 2",
     "target": "tests/unit/test_rollup_read_interval.py::test_two_rooms_with_one_label_are_both_counted_never_one_overwriting_the_other"
-  },
-  {
-    "name": "surface: a fire turn or a worker is offered rollup_read",
-    "file": "nora/agent/surface.py",
-    "old": "            return self.dreamer or (self.tag_turn and not self.worker)\n",
-    "new": "            return True\n",
-    "target": "tests/unit/test_tool_surface.py::test_rollup_read_is_a_tag_turns_tool_and_no_other_occasions"
-  },
-  {
-    "name": "rollup_read: a name resolves among everyone, not this room's people (R-21)",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "        c.matches = c.view.find(c.name)\n",
-    "new": "        c.matches = tuple(p for p in c.persons.by_person.values() if p.name == c.name)\n",
-    "target": "tests/integration/test_rollup_read.py::test_a_name_resolves_only_among_this_rooms_people"
   },
   {
     "name": "A divergent legacy Standing head is given the latest revision id",

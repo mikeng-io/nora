@@ -4,7 +4,7 @@ import asyncio
 import logging
 from datetime import timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.egress import mask_coordinates
@@ -227,23 +227,34 @@ def _make_poll_read(deps):
     metrics = deps.metrics
     observations = deps.observations
     room = deps.room
-    from nora.conversation.adapters.tools.query import _make__head_target
+    from nora.conversation.adapters.tools.query import (
+        _make__head_target,
+        _make__observation_query,
+    )
 
     _head_target = _make__head_target(deps)
+    object_query = _make__observation_query(deps)
     _obs_off = deps._obs_off
     from nora.conversation.adapters.tools.query import _make__source_name_of
 
     _source_name_of = _make__source_name_of(deps)
     bound_conversation_id = deps.bound_conversation_id
 
-    async def poll_read(object: str) -> dict:
+    async def poll_read(
+        object: str, history: bool = False, at_id: int | None = None,
+    ) -> dict:
         """Read a poll by its handle when you have one.
 
         Returns poll state, supported voters, times and coverage.
         Statuses: ok, nothing_found, unavailable.
 
         Args:
-            object: A poll handle returned by poll_list or the transcript."""
+            object: A poll handle returned by poll_list or the transcript.
+            history: Return the recorded changes to this poll.
+            at_id: Fold the state through this observation ID.
+        """
+        if history or at_id is not None:
+            return await object_query("poll", object, history, at_id, "poll_read")
         if observations is None:
             _record(metrics, "poll_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _obs_off}
@@ -282,43 +293,71 @@ def _make_poll_read(deps):
     return poll_read
 
 
-def _make_room_state_read(deps):
+def _make_room_read(deps):
     metrics = deps.metrics
     observations = deps.observations
     room = deps.room
-    from nora.conversation.adapters.tools.query import _make__head_target
+    from nora.conversation.adapters.tools.query import (
+        _make__head_target,
+        _make__observation_query,
+    )
 
     _head_target = _make__head_target(deps)
+    object_query = _make__observation_query(deps)
     _obs_off = deps._obs_off
     from nora.conversation.adapters.tools.query import _make__source_name_of
 
     _source_name_of = _make__source_name_of(deps)
     bound_conversation_id = deps.bound_conversation_id
 
-    async def room_state_read() -> dict:
+    async def room_read(
+        kind: Literal["room", "membership", "pin", "artifact", "reaction", "message_metadata"]
+        | None = None,
+        object: str | None = None, history: bool = False, at_id: int | None = None,
+    ) -> dict:
         """Read the recorded group name, members and pins when somebody asks.
 
         Returns scoped source state with times and coverage.
-        Statuses: ok, nothing_found, unavailable."""
+        Statuses: ok, nothing_found, unavailable.
+
+        Args:
+            kind: The recorded object family to list or inspect.
+            object: The opaque handle returned by this tool or the transcript.
+            history: Return the recorded changes to this object.
+            at_id: Fold the state through this observation ID.
+        """
+        if object is not None:
+            from nora.domain.observations import parse_handle
+
+            object_kind, _ = parse_handle(object)
+            if object_kind and object_kind != "poll" and (kind is None or kind == object_kind):
+                return await object_query(object_kind, object, history, at_id, "room_read")
+            _record(metrics, "room_read", "nothing_found", reason="handle")
+            return {"status": "nothing_found", "note": "No room object has that handle here."}
+        if history or at_id is not None:
+            _record(metrics, "room_read", "unavailable", reason="handle")
+            return {"status": "unavailable", "note": "Give an object handle for its history."}
+        if kind is not None:
+            return await object_query(kind, None, False, None, "room_read")
         if observations is None:
-            _record(metrics, "room_state_read", "unavailable", reason="unwired")
+            _record(metrics, "room_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": _obs_off}
         scope = SourceScope(
             platform=room.platform, account_key="", conversation_id=bound_conversation_id
         )
         try:
             out: dict[str, Any] = {}
-            for kind in ("room", "membership", "pin"):
+            for family in ("room", "membership", "pin"):
                 # One head past what is shown: the `{kind}s_more` marker
                 # keeps a fuller room state from reading as complete.
-                heads = await observations.heads(scope=scope, kind=kind, limit=5)
+                heads = await observations.heads(scope=scope, kind=family, limit=5)
                 shown = 0
                 for h in heads:
                     if h.applied <= 0:
                         continue
                     shown += 1
                     if shown > 4:
-                        out[f"{kind}s_more"] = True
+                        out[f"{family}s_more"] = True
                         break
                     detail = head_detail(h, name_of=lambda ref: _source_name_of(room.platform, ref))
                     target = await _head_target(scope, h)
@@ -330,18 +369,18 @@ def _make_room_state_read(deps):
                     cov = coverage_label(h.coverage)
                     if cov:
                         entry["coverage"] = cov
-                    out.setdefault(kind + "s", []).append(entry)
+                    out.setdefault(family + "s", []).append(entry)
         except Exception:
-            log.exception("room_state_read failed")
-            _record(metrics, "room_state_read", "unavailable")
+            log.exception("room_read failed")
+            _record(metrics, "room_read", "unavailable")
             return {"status": "unavailable", "note": _obs_off}
         if not out:
-            _record(metrics, "room_state_read", "nothing_found")
+            _record(metrics, "room_read", "nothing_found")
             return {"status": "nothing_found", "note": "Nothing about the room itself is recorded."}
-        _record(metrics, "room_state_read", "ok")
+        _record(metrics, "room_read", "ok")
         return _memory_result({"status": "ok", **out})
 
-    return room_state_read
+    return room_read
 
 
 async def _room_list__unit(c):

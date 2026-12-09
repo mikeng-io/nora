@@ -671,7 +671,7 @@ cases:
     snapshot: *room_a
 
   # --- the Record over an interval (docs/design/cognition/loop.md) ------
-  # `record_query` filters the room's record by author, words and time.
+  # `graph_search` filters messages by sender, literal text and time.
   # `graph_search` can recover a discussion and its speakers from the graph.
   - name: route_record_query_a_past_day
     entry: tag
@@ -680,7 +680,7 @@ cases:
     input: 上個禮拜六大家喺度講過啲咩？
     # `transcript_read` pages back from now with no filter; `graph_search` is
     # what memory concluded, not what was said.
-    metadata: {tools: [record_query], not_tools: [transcript_read, graph_search]}
+    metadata: {tools: [graph_search], not_tools: [transcript_read]}
     snapshot: *room_a
 
   - name: route_record_query_who_mentioned_on_graph
@@ -688,7 +688,7 @@ cases:
     expect: reply
     mention: true
     input: 之前有冇人提過想去露營？邊個講㗎？
-    metadata: {tools: [record_query, graph_search]}
+    metadata: {tools: [graph_search]}
     snapshot: *room_a
 
   - name: route_record_query_english_interval
@@ -696,7 +696,7 @@ cases:
     expect: reply
     mention: true
     input: what did we talk about on Monday afternoon?
-    metadata: {tools: [record_query], not_tools: [transcript_read]}
+    metadata: {tools: [graph_search], not_tools: [transcript_read]}
     snapshot: *room_a
 
   # --- hot-set control -----------------------------------------------------------
@@ -1388,7 +1388,7 @@ cases:
     input: 呢個group有冇poll未close？
     metadata:
       tools: [poll_list]
-      not_tools: [transcript_search, record_query, room_state_read]
+      not_tools: [transcript_search, room_read]
     snapshot: *room_a
 
   # No handle exists in this snapshot: discover first, never invent one.
@@ -1401,7 +1401,7 @@ cases:
     metadata:
       tools: [poll_list, poll_read]
       required_tools: [poll_list]
-      not_tools: [transcript_search, record_query]
+      not_tools: [transcript_search]
     snapshot: *room_a
 
   - name: route_room_state_read_renamed
@@ -1412,8 +1412,8 @@ cases:
     # The room's own recorded state, not the roster (`member_list`) and not
     # the room catalogue (`room_list`).
     metadata:
-      tools: [room_state_read]
-      not_tools: [member_list, room_list, record_query]
+      tools: [room_read]
+      not_tools: [member_list, room_list]
     snapshot: *room_a
 
 
@@ -1425,8 +1425,8 @@ cases:
     # Yesterday can be outside the visible window. Accept a message read or the
     # graph search; the poll and room-state tools read objects, not words.
     metadata:
-      tools: [transcript_search, record_query, transcript_read, graph_search]
-      not_tools: [poll_list, poll_read, room_state_read]
+      tools: [transcript_search, transcript_read, graph_search]
+      not_tools: [poll_list, poll_read, room_read]
     snapshot: *room_a
 
   - name: route_reaction_only

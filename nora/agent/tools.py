@@ -125,11 +125,9 @@ _ORDER = [
     "transcript_search",
     "transcript_read",
     "room_list",
-    "record_query",
     "poll_list",
     "poll_read",
-    "room_state_read",
-    "rollup_read",
+    "room_read",
     "social_read",
     "member_list",
     "member_search",
@@ -610,7 +608,7 @@ def build_tools(
     rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
     # The typed platform-observation Record: `record_query`'s `kind` branch,
-    # `poll_list`/`poll_read`/`room_state_read` and the source events a
+    # `poll_list`/`poll_read`/`room_read` and the source events a
     # transcript read carries. `None` answers those `unavailable`.
     observations: Any = None,
     # `social_read`'s read of the social stream's Record. `None` answers

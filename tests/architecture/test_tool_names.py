@@ -137,3 +137,8 @@ def test_wake_pass_verbs_use_domain_then_verb():
 
     assert set(WAKE_VERB_NAMES) == {"graph_propose", "graph_commit"}
     assert all(_CHARSET.fullmatch(name) and _shape().fullmatch(name) for name in WAKE_VERB_NAMES)
+
+
+def test_graph_and_room_reads_own_the_retired_tool_capabilities():
+    assert {"graph_search", "graph_read", "room_read", "poll_read"} <= NATIVE_TOOLS.keys()
+    assert {"rollup_read", "record_query", "room_state_read"}.isdisjoint(NATIVE_TOOLS)

@@ -70,29 +70,11 @@ def _room() -> Room:
     )
 
 
-#: A Record read that is never called: `record_query` is offered only when one
-#: is wired (`[record_query] enabled`), and the declared-surface tests below
-#: ask about every tool.
 _RECORD = object()
-#: The same for the Dreamer-only `rollup_read`.
 _ROLLUP = object()
-#: `room_list`'s profile reader, never called.
 _GRAPH_PROFILES = object()
-#: `social_read`'s social stream read, never called.
 _SOCIAL_ITEMS = object()
-#: The document service, never called: both document tools are offered only when one
-#: is wired (`[documents] enabled`).
 _DOCUMENTS = object()
-
-
-def test_record_query_is_offered_only_when_its_record_read_is_wired():
-    """`[record_query] enabled = false` (the shipped default) builds the
-    registry with no Record read, and then no turn carries
-    the tool; wired, both do."""
-    off = ToolRegistry()
-    assert "record_query" not in {t.tool_name for t in _built_tools(off)}
-    on = ToolRegistry(record=_RECORD)
-    assert "record_query" in {t.tool_name for t in _built_tools(on)}
 
 
 def test_the_document_tools_are_offered_only_when_documents_are_wired():
@@ -186,9 +168,7 @@ def test_the_registry_exposes_every_declared_tool():
         "room_list",
         # the Record over an interval,
         # under lineage.
-        "record_query",
         # the Dreamer-only reads.
-        "rollup_read",
         "social_read",
         "member_list",
         "member_search",
@@ -326,8 +306,7 @@ def test_budgets_match_todays_table():
         "room_list": 2,
         # an interval, then a narrower
         # one, then one person.
-        "record_query": 3,
-        "poll_list": 1, "poll_read": 2, "room_state_read": 1,
+        "poll_list": 1, "poll_read": 2, "room_read": 1,
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
         "member_list": 1, "member_search": 4, "member_update": 4,
@@ -466,9 +445,6 @@ def test_budgets_match_todays_table():
         # 1: one write answers the ask; a second call is the model looping on
         # a tool it should have trusted to have worked (35 §2).
         "graph_dispute": 1,
-        # `rollup_read` is 4 like `location_query` (cheap local SELECTs, so the round
-        # trip is the cost).
-        "rollup_read": 4,
         # `social_read` is 3: one person, a narrower window, then another
         # person.
         "social_read": 3,
@@ -546,12 +522,12 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
         # no index wired: the Honcho memory surface (DEC-316)
         - {*GRAPH_TOOLS, "graph_commit"}
-        - {"poll_list", "poll_read", "room_state_read"}  # observation store unwired
+        - {"poll_list", "poll_read", "room_read"}  # observation store unwired
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS,
         *GRAPH_TOOLS, "graph_commit",
-        "poll_list", "poll_read", "room_state_read", "member_update",
+        "poll_list", "poll_read", "room_read", "member_update",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
 
@@ -942,7 +918,7 @@ READ_ONLY = frozenset({"document_list",
     # and stored messages, and write nothing.
     "room_list", "transcript_read",
     # a Record read under lineage.
-    "record_query", "poll_list", "poll_read", "room_state_read",
+    "poll_list", "poll_read", "room_read",
     "place_list", "transcript_search", "member_list", "member_search",
     "media_fetch",
     # DEC-316: the graph surface's memory search, an index read
@@ -955,7 +931,7 @@ READ_ONLY = frozenset({"document_list",
     # vacancy lookups and nearby discovery, no writes anywhere.
     "parking_read", "parking_search",
 
-    "rollup_read", "social_read",
+    "social_read",
     "music_read",
     # DEC-151, DEC-201: the X tools are pure reads at all three layers, the
     # tools' closed vocabulary, the bridge's host-side allowlist, this

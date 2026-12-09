@@ -13,6 +13,7 @@ from nora.memory.adapters.graph_row_render import (
     render_open_intention,
     render_related_rows,
 )
+from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
 
@@ -36,14 +37,19 @@ def _graph_block(
 
 
 class GraphPresentationBlocks:
-    def __init__(self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str]) -> None:
+    def __init__(
+        self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str],
+        names: Mapping[str, str] | None = None,
+    ) -> None:
         self._now = now
         self._room = room
         self._dm_rooms = dm_rooms
+        self._names = names
 
     def graph_rows(self, rows: Sequence[RetrievedRow]) -> str:
         return render_graph_rows(
             rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+            names=self._names,
         )
 
     def origin_marker(self, row: RetrievedRow) -> str:
@@ -71,7 +77,10 @@ class GraphPresentationBlocks:
     def render_profile(
         self, subject: EntityAnchor, selected: Profile,
     ) -> tuple[ContextBlock, tuple[str, ...]]:
-        subject_id = subject.graph_id or subject.pointer_ref or ""
+        subject_id = (
+            graph_handles({subject.graph_id})[subject.graph_id] if subject.graph_id
+            else subject.pointer_ref or ""
+        )
         attrs: tuple[tuple[str, str], ...] = (("of", subject_id),)
         if selected.name is not None:
             attrs += (("name", selected.name),)

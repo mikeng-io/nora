@@ -539,3 +539,28 @@ async def test_a_person_item_raises_a_stimulus_and_nora_s_own_item_raises_none(
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(GRAPH_STIMULUS))).mappings().all()
     assert [(row["kind"], row["source"]) for row in rows] == [("new_item", "social_item")]
+
+
+async def test_observe_resolves_repeated_stable_source_keys_to_one_entity(engine):
+    import json
+
+    from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY
+    from nora.infra.sql.schema import FETCHED_PAGES
+
+    registration = _registration()
+    key = ("generated-catalogue", "catalogue-object")
+    async with engine.begin() as conn:
+        items = [
+            await registration.planes(
+                conn, FETCHED_PAGES, unit=_UNIT, occurred_at=_AT, source_key=key,
+            )
+            for _ in range(2)
+        ]
+        entity = (await conn.execute(sa.select(ENTITY.c.id).where(
+            ENTITY.c.unit == _UNIT, ENTITY.c.pointer_kind == "source",
+            ENTITY.c.pointer_ref == json.dumps(key),
+        ))).scalar_one()
+        targets = set((await conn.execute(sa.select(EDGE.c.src_id, EDGE.c.dst_id).where(
+            EDGE.c.unit == _UNIT, EDGE.c.type == "about", EDGE.c.dst_id == entity,
+        ))).tuples())
+        assert targets == {(item["graph_id"], entity) for item in items}

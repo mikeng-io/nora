@@ -1,6 +1,6 @@
 """Selected managed names reach actual transcript read tools."""
 
-from datetime import timedelta
+
 
 import pytest
 
@@ -81,34 +81,10 @@ async def _tools(policy, *, on_rows=None, services=None, record=None):
     return services, {t.tool_name: t for t in tools}, room
 
 
-async def test_record_query_renders_the_selected_room_name_and_refreshes_after_rename(policy):
-    services, tools, _ = await _tools(policy)
-    answer = await _stream(
-        tools['record_query'], start=(NOW - timedelta(days=1)).date().isoformat())
-    assert answer['status'] == 'ok'
-    assert answer['messages'][0]['sender'] == NICK
-    await services.bindings.set_scoped_name(person_id=PERSON, scope=SCOPE,
-        nickname='Generated Renamed Author', operation_id='generated-rename')
-    renamed = await _stream(tools['record_query'], start='2026-09-28')
-    assert renamed['messages'][0]['sender'] == 'Generated Renamed Author'
 
 
-async def test_record_query_does_not_emit_a_stale_author_during_identity_outage(policy):
-    services, tools, _ = await _tools(policy)
-    positive = await _stream(tools['record_query'], start='2026-09-28')
-    assert positive['status'] == 'ok'
-    services.bindings.down = True
-    refused = await _stream(tools['record_query'], start='2026-09-28')
-    assert refused['status'] == 'unavailable'
-    assert 'messages' not in refused or not refused['messages']
-
-
-
-
-
-
-@pytest.mark.parametrize('tool_name,arguments', [
-    ('transcript_read', {}), ('transcript_read', {'room': 'A room'}),
+@pytest.mark.parametrize("tool_name,arguments", [
+    ("transcript_read", {}), ("transcript_read", {"room": "A room"}),
 ])
 async def test_transcript_tools_use_current_selected_names_and_refuse_outages(
     policy, tool_name, arguments,
@@ -121,20 +97,5 @@ async def test_transcript_tools_use_current_selected_names_and_refuse_outages(
     refused = await _stream(tools[tool_name], **arguments)
     assert refused['status'] == 'unavailable'
     assert 'messages' not in refused or not refused['messages']
-
-
-async def test_room_author_lookup_uses_the_current_scoped_name_on_each_read(policy):
-    services, tools, _ = await _tools(policy)
-    positive = await _stream(tools['record_query'], start='2026-09-28', author=NICK)
-    assert positive['status'] == 'ok', positive
-    await services.bindings.set_scoped_name(person_id=PERSON, scope=SCOPE,
-        nickname='Generated Current Alias', operation_id='generated-author-rename')
-    renamed = await _stream(
-        tools['record_query'], start='2026-09-28', author='Generated Current Alias')
-    assert renamed['status'] == 'ok', renamed
-
-
-
-
 
 

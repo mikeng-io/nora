@@ -22,6 +22,7 @@ class ActPass:
     ordinals: Counter[str] = field(default_factory=Counter)
     requests: dict[tuple[str, str], int] = field(default_factory=dict)
     shown: set[str] = field(default_factory=set)
+    handles: dict[str, str] = field(default_factory=dict)
     created_intentions: set[str] = field(default_factory=set)
     internal: set[str] = field(default_factory=set)
     running_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -71,6 +72,50 @@ def pass_shown() -> set[str] | None:
     """Return the graph IDs the active pass has seen."""
     active = _active_pass.get()
     return active.shown if active is not None else None
+
+
+def graph_handles(ids: set[str]) -> dict[str, str]:
+    """Allocate the shortest available prefixes and retain earlier handles."""
+    active = _active_pass.get()
+    handles = active.handles if active is not None else {}
+    known = ids | (active.shown if active is not None else set())
+    used = set(handles.values())
+    for key in sorted(ids - handles.keys()):
+        handle = key
+        token = _handle_token(key)
+        if token != key or len(token) == 64:
+            handle = next((
+                prefix for size in range(1, len(token))
+                if (prefix := token[:size]) not in used
+                and not any(
+                    other != key and _handle_token(other).startswith(prefix) for other in known
+                )
+            ), f"{token[:12]}-{len(handles)}")
+        handles[key] = handle
+        used.add(handle)
+    return {key: handles[key] for key in ids}
+
+
+def _handle_token(key: str) -> str:
+    suffix = key.rsplit(":", 1)[-1]
+    hashed = len(suffix) in (32, 64) and all(c in "0123456789abcdef" for c in suffix)
+    segments = key.split(":", 2)
+    pointer = len(segments) == 3 and segments[1] in ("identity", "room", "unit", "nora", "source")
+    return segments[2] if pointer else suffix if hashed else key
+
+
+def resolve_graph_handle(value: str) -> str:
+    active = _active_pass.get()
+    key = value.removeprefix("graph:")
+    if active is not None:
+        for graph_id, handle in active.handles.items():
+            if handle == key:
+                return graph_id
+        # A presentation can be assembled just before the act pass is entered.
+        matches = [graph_id for graph_id in active.shown if _handle_token(graph_id).startswith(key)]
+        if key and len(matches) == 1:
+            return matches[0]
+    return key
 
 
 def pass_created_intentions() -> set[str] | None:

@@ -1,6 +1,7 @@
 """Render scoped Cognitive Graph rows consistently across presentations."""
 
 import json
+import re
 from collections.abc import Mapping, Sequence, Set
 from datetime import datetime
 
@@ -9,7 +10,7 @@ from nora.agent.toolkit.clock import _HKT
 from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.lineage import RoomFacts
 from nora.domain.prompt import age, stamp
-from nora.memory.app.act_scope import remember_internal
+from nora.memory.app.act_scope import graph_handles, remember_internal
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.retrieval import RetrievedRow
 
@@ -49,7 +50,7 @@ def render_graph_content(value: object) -> str:
 
 
 def _item(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    return (f"source={row.source}", render_graph_content(row.content))
+    return (render_graph_content(row.content),)
 
 
 def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
@@ -83,11 +84,16 @@ def _intention(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
 
 def _entity(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
     if row.pointer_kind is not None:
-        return (f"pointer={row.pointer_kind}",)
+        return (render_graph_content(row.content),)
     return (render_graph_content(row.content),)
 
 
 def _aggregate(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
+    if row.valid_from is not None and row.valid_to is not None:
+        return (
+            f"{_when(row.valid_from, _now)} to {_when(row.valid_to, _now)}",
+            render_graph_content(row.content),
+        )
     return (render_graph_content(row.content),)
 
 
@@ -114,51 +120,74 @@ def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str
 
 def _line(
     row: RetrievedRow, now: datetime, room: RoomFacts, dm_rooms: Set[str],
-    show_distance: bool, due: Set[str],
+    show_distance: bool, due: Set[str], handles: Mapping[str, str],
+    names: Mapping[str, str],
 ) -> str:
-    basis = row.basis
-    if basis == "inferred":
-        basis = f"{basis} ({row.reasoning}, {row.confidence} confidence)"
-    people = ", ".join(f"{identity.role}={identity.id or 'unknown'}" for identity in row.identities)
+    basis = (
+        f"inferred ({row.reasoning}, {row.confidence} confidence)"
+        if row.basis == "inferred" else ""
+    )
+    people = ", ".join(
+        f"{identity.role}={names.get(identity.id, identity.id) if identity.id else 'unknown'}"
+        for identity in row.identities
+    )
     edges = ", ".join(
-        f"{edge.type} to {edge.target}" if edge.source == row.graph_id
-        else f"{edge.type} from {edge.source}"
+        f"{edge.type} to {handles[edge.target]}" if edge.source == row.graph_id
+        else f"{edge.type} from {handles[edge.source]}"
         for edge in row.edges
     )
     citations = ", ".join(
-        f"{handle.graph_id} (deleted-source)" if handle.deleted_source else handle.graph_id
+        f"{handles[handle.graph_id]} (deleted-source)" if handle.deleted_source
+        else handles[handle.graph_id]
         for handle in row.evidence
     )
     details = _DETAILS[row.kind](row, now)
+    event = _when(row.occurred_at or row.asserted_at, now)
+    assertion = _when(row.asserted_at, now)
     if row.exposure == "internal":
         for text in (*text_fragments(row.content), render_graph_content(row.content), *details):
             remember_internal(mask_coordinates(text))
-    return mask_coordinates(" | ".join(field for field in (
-        row.graph_id,
-        f"basis={basis}",
-        f"occurred={_when(row.occurred_at, now)}",
-        f"asserted={_age(row.asserted_at, now)}",
-        f"state={row.state}",
+    line = " | ".join(field for field in (
+        handles[row.graph_id],
+        f"basis={basis}" if basis else "",
+        event if row.kind != "aggregate" or row.valid_from is None or row.valid_to is None else "",
+        f"asserted={assertion}" if assertion != event else "",
+        f"state={row.state}" if row.state != "live" else "",
         "exposure=internal" if row.exposure == "internal" else "",
         "due" if row.graph_id in due else "",
         f"distance={row.distance}" if show_distance else "",
-        f"people={people or 'none'}",
-        f"edges={edges or 'none'}",
+        people,
+        f"edges={edges}" if edges else "",
         f"citations={citations}" if citations else "",
         origin_marker(row, room, dm_rooms),
         f"unavailable={row.unavailable}" if row.unavailable else "",
         *details,
-    ) if field))
+    ) if field)
+    return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
+
+
+_GRAPH_ID = re.compile(r"(?<![\w:])(?:[a-zA-Z0-9_-]+:)*(?:[0-9a-f]{64}|[0-9a-f]{32})(?![0-9a-f])")
+
+
+def row_handles(rows: Sequence[RetrievedRow]) -> dict[str, str]:
+    ids = {row.graph_id for row in rows}
+    ids.update(cite.graph_id for row in rows for cite in row.evidence)
+    ids.update(key for row in rows for edge in row.edges for key in (edge.source, edge.target))
+    return graph_handles(ids)
 
 
 def render_graph_rows(
     rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
     show_distance: bool = False, due: Set[str] = frozenset(),
+    names: Mapping[str, str] | None = None,
 ) -> str:
     """Render the rows selected for the reading room, with ages against the pass clock."""
+    handles = row_handles(rows)
     return render_rows(
         rows, style=RowStyle(), speaker=lambda row: row.kind,
-        body=lambda row: _line(row, now, reading_room, dm_rooms, show_distance, due),
+        body=lambda row: _line(
+            row, now, reading_room, dm_rooms, show_distance, due, handles, names or {},
+        ),
     )
 
 

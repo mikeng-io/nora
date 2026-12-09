@@ -13,7 +13,7 @@ from nora.agent.ports import adapt
 from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
-from nora.memory.adapters.tools.intentions import submit_operations
+from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
 from nora.memory.adapters.tools.search import GraphReadTools, _make_graph_read, _make_graph_search
 from nora.memory.app.act_scope import active_act_authority, pass_shown
 from nora.memory.app.admission import AdmissionService
@@ -161,7 +161,8 @@ class WakeToolSurface:
             if stage is None or context is None or shown is None:
                 _record(self._metrics, "graph_propose", "unavailable")
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
-            if not stage(self._parse_graph(operations, context), shown):
+            resolved = [resolve_operation_handles(raw) for raw in operations]
+            if not stage(self._parse_graph(resolved, context), shown):
                 _record(self._metrics, "graph_propose", "refused")
                 return {
                     "status": "refused", "note": "Use due targets and evidence shown in this pass.",

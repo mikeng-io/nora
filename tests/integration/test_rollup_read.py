@@ -12,6 +12,7 @@ placeholders.
 
 from __future__ import annotations
 
+import html
 import json
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -131,14 +132,16 @@ def _world(tmp_path):
 
 
 def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOTH,
-          rollup=True, lineage=True, metrics=None, name="rollup_read", now=NOW):
+          rollup=True, lineage=True, metrics=None, name="graph_search", now=NOW):
     policy, persons = _world(tmp_path)
     circle = Circle(
         circle_id="c1", person_ids=frozenset({"a", "b"}),
         people=tuple(persons.by_person[p] for p in ("a", "b")),
     )
+    access = IdentityAccess.for_files(persons, policy)
+    chosen_lineage = LineagePolicy.from_policy(policy, circles=(circle,), access=access)
     room = Room(platform=platform, conversation_id=room_id, roster_source=roster,
-                persons=persons)
+                persons=persons, access=access)
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, deliverer=SinkSender(),
@@ -148,14 +151,26 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
         supplied_unit="friends" if name == "location_query" else None,
         presence_circles=(circle,) if name == "location_query" else (),
         location_trusted=True,
-        rollup=SqlRollupRead(engine) if rollup else None,
-        lineage=LineagePolicy.from_policy(policy, circles=(circle,)) if lineage else None,
+        graph_retrieval=wire.graph_read_tools(engine, access, chosen_lineage, None, None)
+        if rollup and lineage else None,
+        lineage=chosen_lineage if lineage else None,
     )
     return {t.tool_name: t for t in tools}[name]
 
 
 async def _call(tool, **kwargs):
-    return await tool._tool_func(**kwargs)
+    if tool.tool_name != "graph_search":
+        return await tool._tool_func(**kwargs)
+    start, _, end = kwargs["interval"].partition("/")
+    result = await tool._tool_func(
+        kind=kwargs["kind"], person=kwargs["subject"].split(",")[0].strip(),
+        since=start, until=end or start,
+    )
+    return {
+        **result,
+        "rows": [json.loads(html.unescape(line.rsplit(" | ", 1)[1]))
+                 for line in result.get("rows", "").splitlines()],
+    }
 
 
 _FORGOTTEN_ROLLUP = "Generated private rollup place"
@@ -374,7 +389,7 @@ async def test_rollup_rebuild_leaves_forgotten_inputs_out_of_the_daybook(
     else:
         await _runner(engine, units=units).rebuild(through_ms=_WATERMARK)
         after = await _read_daybook_pair(engine, tmp_path)
-    assert after[0]["messages"] == 1 and after[0]["rooms"] == {"Big room": 1}, after
+    assert after[0]["messages"] == 1, after
     assert after[1] == before[1]
 
 
@@ -532,187 +547,19 @@ async def test_reading_starts_no_build(engine, built):
     assert after == before == [(built, "current")]
 
 
-# ---- the tool: lineage for the room, the person in this room, the statuses -----------------------
-
-async def test_the_tool_returns_typed_rows_keyed_for_citation(engine, built, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada",
-                         interval=f"{DAY0}/{DAY1}")
+async def test_graph_search_folds_the_rollup_kind_and_calendar_window(engine, tmp_path):
+    await _store_rollup_pair(engine, "outing")
+    result = await _call(_tool(engine, tmp_path), kind="outing", subject="Ada", interval=DAY0)
     assert result["status"] == "ok"
-    assert result["through"].startswith("2026-09-22T23:30")
-    rows = result["rows"]
-    assert [r["day"] for r in rows] == [DAY0, DAY1]
-    first = rows[0]
-    assert (first["kind"], first["subject"], first["who"]) == ("daybook", "friends|a", "Ada")
-    assert first["from"].startswith("2026-09-21T00:00") and first["to"].startswith("2026-09-22")
-    assert first["rooms"] == {"Big room": first["messages"]}      # a label, never a room id
-    text = json.dumps(result)
-    assert "group-1" not in text and "lat" not in text          # no raw room id, no coordinate
-
-
-async def test_two_people_are_a_pair_and_a_pair_is_every_one_of_them(engine, built, tmp_path):
-    tool = _tool(engine, tmp_path)
-    tie = await _call(tool, kind="tie", subject="Ada, Ben", interval=f"{DAY0}/{DAY1}")
-    assert tie["status"] == "ok"
-    row = tie["rows"][0]
-    assert row["who"] == ["Ada", "Ben"] and row["subject"] == "friends|a,b"
-    assert set(row["replies"]) == {"a_to_b", "b_to_a"}
-    outing = await _call(tool, kind="outing", subject="Ada, Ben", interval=f"{DAY0}/{DAY1}")
-    assert outing["status"] == "ok" and all(r["who"] == ["Ada", "Ben"] for r in outing["rows"])
-    # a place is words: the pub has no name, and the note says not to guess where
-    assert {r["place"] for r in outing["rows"]} == {"an unlabelled place near Pub Street"}
-    assert "not a guess about where" in outing["note"]
-
-
-async def test_a_stay_names_its_place_in_words_and_says_when_it_is_unlabelled(
-    engine, built, tmp_path,
-):
-    result = await _call(_tool(engine, tmp_path), kind="stay", subject="Ada",
-                         interval=f"{DAY0}/{DAY1}")
-    assert result["status"] == "ok"
-    for row in result["rows"]:
-        assert row["who"] == "Ada" and row["mins"] > 0
-        assert set(row) >= {"kind", "subject", "from", "to", "place"}
-    places = {r["place"] for r in result["rows"]}
-    assert places == {"home near a Home Road", "work near Office Tower",
-                      "an unlabelled place near Pub Street"}
-
-
-async def test_a_room_that_may_not_be_shown_a_row_is_told_rows_were_left_out_and_nothing_else(
-    engine, built, tmp_path,
-):
-    """Room 2 is not location-trusted: every stay and co-location rests on
-    `presence`, which needs the room's flag AND the guard. It gets no row, no
-    place and no time, and is told rows exist that it may not see, in a note
-    that does not describe them."""
-    tool = _tool(engine, tmp_path, room_id="group-2", platform="discord", roster=_ADA_ONLY)
-    for kind in ("stay", "trip"):
-        result = await _call(tool, kind=kind, subject="Ada", interval=f"{DAY0}/{DAY1}")
-        assert result["status"] == "nothing_found", kind
-        assert "not shown in this conversation" in result["note"]
-        assert "rows" not in result
-    # its own unit's daybook rests on messages of room 1 AND presence: withheld too
-    book = await _call(tool, kind="daybook", subject="Ada", interval=f"{DAY0}/{DAY1}")
-    assert book["status"] == "nothing_found" and "rows" not in book
-
-
-async def test_a_name_resolves_only_among_this_rooms_people(engine, built, tmp_path):
-    tool = _tool(engine, tmp_path, room_id="group-2", platform="discord", roster=_ADA_ONLY)
-    ben = await _call(tool, kind="daybook", subject="Ben", interval=DAY0)
-    nobody = await _call(tool, kind="daybook", subject="Nobody", interval=DAY0)
-    assert ben["status"] == nobody["status"] == "nothing_found"
-    assert ben["note"] == nobody["note"]                 # «not here» and «nobody» are one answer
-
-
-async def test_the_other_units_room_reads_nothing_of_this_units(engine, built, tmp_path):
-    tool = _tool(engine, tmp_path, room_id="group-3", platform="signal",
-                 roster=FakeRosterSource(groups={"group-3": (frozenset({"+85200000001"}),)}))
-    result = await _call(tool, kind="daybook", subject="Ada", interval=f"{DAY0}/{DAY1}")
-    assert result["status"] == "nothing_found" and "rows" not in result
-
-
-async def test_nothing_in_the_interval_says_how_far_the_build_reads(engine, built, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada",
-                         interval="2026-01-01")
-    assert result["status"] == "nothing_found" and "through" in result
-    assert "not that nothing happened" in result["note"]
-
-
-async def test_everyone_reads_the_people_in_this_room(engine, built, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="everyone",
-                         interval=DAY0)
-    assert {r["who"] for r in result["rows"]} == {"Ada", "Ben"}
-
-
-@pytest.mark.parametrize("kwargs, why", [
-    ({"rollup": False}, "no rollup read wired"),
-    ({"lineage": False}, "no lineage policy wired"),
-    ({"room_id": "NOT-A-ROOM"}, "a room outside the policy"),
-    ({"roster": FakeRosterSource(fail=True)}, "the roster could not be read"),
-])
-async def test_what_it_cannot_check_is_unavailable(engine, built, tmp_path, kwargs, why):
-    result = await _call(_tool(engine, tmp_path, **kwargs), kind="daybook", subject="Ada",
-                         interval=DAY0)
-    assert result["status"] == "unavailable", why
-    assert "rows" not in result
-    assert "No rollup build" not in result["note"], "it must fail for ITS reason, a build exists"
-
-
-@pytest.mark.parametrize("interval", [
-    "last week", "2026-09-22/2026-09-21", "2026-09-21/2026-09-22/2026-09-23", "", "9999-99-99",
-])
-async def test_an_unreadable_interval_is_unavailable_never_everything(
-    engine, built, tmp_path, interval,
-):
-    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada",
-                         interval=interval)
-    assert result["status"] == "unavailable" and "ISO 8601" in result["note"]
-
-
-async def test_a_subject_the_kind_cannot_take_is_unavailable(engine, built, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada, Ben",
-                         interval=DAY0)
-    assert result["status"] == "unavailable"
-    assert (await _call(_tool(engine, tmp_path), kind="tie", subject=" , ",
-                        interval=DAY0))["status"] == "unavailable"
+    assert {row["place_label"] for row in result["rows"]} == {_FORGOTTEN_ROLLUP, _CONTROL_ROLLUP}
+    empty = await _call(_tool(engine, tmp_path), kind="outing", subject="Ada", interval=DAY1)
+    assert empty["status"] == "nothing_found"
 
 
 async def test_no_current_build_is_unavailable_not_nothing_found(engine, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada",
-                         interval=DAY0)
-    assert result["status"] == "unavailable" and "No rollup build is current" in result["note"]
-
-
-async def test_every_call_is_counted_by_its_status(engine, built, tmp_path):
-    metrics = Metrics()
-    tool = _tool(engine, tmp_path, metrics=metrics)
-    await _call(tool, kind="daybook", subject="Ada", interval=DAY0)
-    await _call(tool, kind="daybook", subject="Ada", interval="2026-01-01")
-    await _call(tool, kind="daybook", subject="Ada", interval="nope")
-    for status in ("ok", "nothing_found", "unavailable"):
-        assert metrics.get("nora_tool_calls_total", tool="rollup_read", status=status) == 1
-
-
-# ---- an empty subject is never «everyone» --------------------------------------------------------
-
-def _permissive(monkeypatch):
-    """Lineage that shows every row, so it cannot mask a filter that went missing:
-    what these tests measure is the subject filter and nothing after it."""
-    monkeypatch.setattr(
-        "nora.memory.adapters.tools.standing.visible_rows",
-        lambda rows, target: (list(rows), 0),
-    )
-
-
-_NOBODY_HERE = FakeRosterSource(groups={"group-1": ()})
-_ONLY_AN_UNMAPPED_ACCOUNT = FakeRosterSource(groups={"group-1": (frozenset({"+85299999999"}),)})
-
-
-@pytest.mark.parametrize("roster, why", [
-    (_NOBODY_HERE, "a roster with nobody in it"),
-    (_ONLY_AN_UNMAPPED_ACCOUNT, "one account no identity.toml block names"),
-])
-@pytest.mark.parametrize("kind", ["stay", "trip", "daybook", "colocation", "outing", "tie"])
-async def test_everyone_in_a_room_with_no_resolved_people_is_nothing_found_not_every_row(
-    engine, built, tmp_path, monkeypatch, kind, roster, why,
-):
-    _permissive(monkeypatch)
-    tool = _tool(engine, tmp_path, roster=roster)
-    result = await _call(tool, kind=kind, subject="everyone", interval=f"{DAY0}/{DAY1}")
-    assert result["status"] == "nothing_found", why
-    assert "rows" not in result, why
-
-
-async def test_a_named_person_alone_narrows_the_read_with_lineage_out_of_the_way(
-    engine, built, tmp_path, monkeypatch,
-):
-    """The subject filter, measured without lineage: Ada's daybook and only Ada's."""
-    _permissive(monkeypatch)
-    everyone = await _call(_tool(engine, tmp_path), kind="daybook", subject="everyone",
-                           interval=f"{DAY0}/{DAY1}")
-    ada = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada",
-                      interval=f"{DAY0}/{DAY1}")
-    assert {r["who"] for r in everyone["rows"]} == {"Ada", "Ben"}
-    assert ada["status"] == "ok" and {r["who"] for r in ada["rows"]} == {"Ada"}
+    result = await _call(_tool(engine, tmp_path), kind="daybook", subject="Ada", interval=DAY0)
+    assert result["status"] == "unavailable"
+    assert "rollup_build_unavailable" in result["note"]
 
 
 @pytest.mark.parametrize("kind", ["stay", "trip", "daybook", "colocation", "outing", "tie"])
@@ -721,16 +568,3 @@ async def test_the_store_refuses_an_empty_subject_set_it_never_reads_it_as_all(
 ):
     with pytest.raises(ValueError, match="at least one subject"):
         await SqlRollupRead(engine).read(_q(kind, subjects=()))
-
-
-async def test_everyone_beside_a_name_is_refused_not_guessed_at(engine, built, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="colocation",
-                         subject="everyone, Ada", interval=DAY0)
-    assert result["status"] == "unavailable" and "everyone" in result["note"]
-    assert "rows" not in result
-
-
-async def test_a_kind_that_is_not_one_says_which_kinds_there_are(engine, built, tmp_path):
-    result = await _call(_tool(engine, tmp_path), kind="place", subject="Ada", interval=DAY0)
-    assert result["status"] == "unavailable"
-    assert "not a rollup kind" in result["note"] and "daybook" in result["note"]

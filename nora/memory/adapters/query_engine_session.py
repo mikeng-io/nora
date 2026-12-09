@@ -627,6 +627,8 @@ class SqlGraphRead:
             time = (
                 _datetime(image.get("occurred_at") or image.get("asserted_at")) or route.occurred_at
             )
+            if route.source == "graph_exchange":
+                time = _datetime(image.get("asserted_at")) or time
             if (
                 self._time.event_ceiling is not None
                 and time is not None

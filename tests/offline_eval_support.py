@@ -343,11 +343,7 @@ def build_eval_tool_registry(
         transit=cast(Any, CannedTransitSource()),
         presence=CannedPresenceReader(),
         circles=(Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),),
-        # The observation Record's reads (`poll_list`, `poll_read`,
-        # `room_state_read`, `record_query`'s kind branch): wired whenever the
-        # caller holds a store — production always does — so a live run's
-        # routing is measured against the same wired surface, `nothing_found`
-        # over an empty room rather than `unavailable` for a missing seam.
+        # Production-shaped object reads distinguish an empty room from a missing store.
         observations=observations,
         **extra,
     )

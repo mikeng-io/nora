@@ -180,9 +180,9 @@
  },
  "nora/agent/registry.py": {
   "comment_blocks": 24,
-  "file_lines": 1156,
+  "file_lines": 1154,
   "functions": {
-   "ToolRegistry.__init__": 342
+   "ToolRegistry.__init__": 340
   },
   "internal_docstrings": 5
  },
@@ -227,7 +227,7 @@
   "internal_docstrings": 2
  },
  "nora/agent/surface.py": {
-  "comment_blocks": 3
+  "comment_blocks": 1
  },
  "nora/agent/tag_trace_sanitize.py": {
   "comment_blocks": 1
@@ -878,7 +878,7 @@
  },
  "nora/infra/sql/audit.py": {
   "comment_blocks": 6,
-  "file_lines": 1119,
+  "file_lines": 1114,
   "functions": {
    "reaction_states": 183
   },
@@ -2113,9 +2113,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 2
  },
- "tests/integration/test_rollup_read.py": {
-  "internal_docstrings": 1
- },
  "tests/integration/test_rollup_social.py": {
   "internal_docstrings": 1
  },
@@ -2410,7 +2407,7 @@
  },
  "tests/test_tools.py": {
   "comment_blocks": 10,
-  "file_lines": 1818,
+  "file_lines": 1815,
   "internal_docstrings": 1
  },
  "tests/test_tracing.py": {
@@ -2809,9 +2806,9 @@
  },
  "tests/unit/test_tool_registry.py": {
   "comment_blocks": 16,
-  "file_lines": 1048,
+  "file_lines": 1024,
   "functions": {
-   "test_budgets_match_todays_table": 170
+   "test_budgets_match_todays_table": 166
   },
   "internal_docstrings": 1
  },

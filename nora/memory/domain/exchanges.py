@@ -1,0 +1,27 @@
+"""Deterministic boundaries for the messages that form an exchange."""
+
+from collections.abc import Iterable, Iterator
+from typing import TypeVar
+
+EXCHANGE_GAP_MS = 10 * 60 * 1000
+MAX_EXCHANGE_MESSAGES = 24
+
+_Message = TypeVar("_Message")
+
+
+def exchanges(
+    ordered: Iterable[tuple[int, _Message]],
+) -> Iterator[list[_Message]]:
+    """Fold one room's messages in event order at the caller's watermark."""
+    episode: list[_Message] = []
+    previous = 0
+    for at, message in ordered:
+        if episode and (
+            at - previous > EXCHANGE_GAP_MS or len(episode) == MAX_EXCHANGE_MESSAGES
+        ):
+            yield episode
+            episode = []
+        episode.append(message)
+        previous = at
+    if episode:
+        yield episode

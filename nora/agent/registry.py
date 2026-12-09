@@ -368,11 +368,9 @@ class ToolRegistry:
         # Tools with missing dependencies are omitted from every surface
         # and from the gate's digest, so a turn cannot route to them.
         self._withheld: frozenset[str] = (
-            (frozenset() if record is not None else frozenset({"record_query"}))
-            | (frozenset() if rollup is not None else frozenset({"rollup_read"}))
-            | (frozenset() if social_items is not None else frozenset({"social_read"}))
+            (frozenset() if social_items is not None else frozenset({"social_read"}))
             | (frozenset() if observations is not None
-               else frozenset({"poll_list", "poll_read", "room_state_read"}))
+               else frozenset({"poll_list", "poll_read", "room_read"}))
             | (frozenset() if computer is not None else COMPUTER_TOOLS)
             | (frozenset() if browser is not None and computer_admission is not None
                and browser_manager is not None else frozenset({"web_browse"}))

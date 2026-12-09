@@ -620,7 +620,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "fbf3a7053daf7a41e23f"
+      "owner": "908cc21894694b915e2c"
     },
     "excuse": "operational-metadata"
   },
@@ -831,15 +831,6 @@
     "replaces": "2aaf53e09cd83c7cb140",
     "replacement_reason": "The guarded adoption input carries its unit for the same scoped media decision.",
     "proof": "The guarded adoption input carries its unit for the same scoped media decision."
-  },
-  {
-    "module": "nora.infra.sql.audit",
-    "symbol": "_latest_edit",
-    "fingerprint": "657b8912fdc29effab2a",
-    "count": 1,
-    "tables": "message_edit, messages",
-    "purpose": "A4 guards latest-edit candidates against current revocations before selecting or projecting text; engine migration remains deferred.",
-    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.audit",
@@ -3253,39 +3244,6 @@
   },
   {
     "module": "nora.infra.sql.registry_routes",
-    "symbol": "_stage_page",
-    "fingerprint": "c016134cae411f7a4ad4",
-    "count": 1,
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Closed registration catalog and a page projection of unit and id only.",
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.registry_routes",
-    "symbol": "_stage_page",
-    "fingerprint": "d67155252dbc3484f931",
-    "count": 1,
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Closed registration catalog and a page projection of unit and id only.",
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.registry_routes",
-    "symbol": "_stage_page",
-    "fingerprint": "e0baeffa7dd680fa4e83",
-    "count": 1,
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Closed registration catalog and a page projection of unit and id only.",
-    "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.registry_routes",
     "symbol": "backfill_search_planes",
     "fingerprint": "afe953b2777ec08b8263",
     "count": 1,
@@ -4346,35 +4304,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the named act or proactive claim in the same write transaction and reads the last verdict as an idempotency guard."
-  },
-  {
-    "module": "nora.memory.adapters.admission_rows",
-    "symbol": "SqlAdmissionRows._batch",
-    "fingerprint": "9dcd88b2563888559ab6",
-    "count": 1,
-    "tables": "R and dynamic G via _select",
-    "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
-    "reclassification": {
-      "from": "open",
-      "to": "guarded",
-      "reason": "Admission and shown-citation refresh use the shared native, parent and held-source visibility predicates.",
-      "proof_kind": "shared-visibility"
-    }
-  },
-  {
-    "module": "nora.memory.adapters.admission_rows",
-    "symbol": "SqlAdmissionRows._batch",
-    "fingerprint": "f485fa17eac43e96ed1e",
-    "count": 1,
-    "tables": "R and dynamic G via _select",
-    "purpose": "Requested exact IDs grouped by source; validate superseded/hidden facts",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "E6 port dispatch could not be ruled out by the source audit.",
-    "replaces": "8d1148b657040dc4f7c3"
   },
   {
     "module": "nora.memory.adapters.admission_rows",

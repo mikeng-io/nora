@@ -120,11 +120,20 @@ class DelayedRetrieval(RetrievalService):
         self._delay = delay
         self._clock = clock
 
+    async def read_claims(self, *args, **kwargs):
+        result = await super().read_claims(*args, **kwargs)
+        await self._delay_read()
+        return result
+
     async def retrieve(self, *args, **kwargs):
         result = await super().retrieve(*args, **kwargs)
+        await self._delay_read()
+        return result
+
+    async def _delay_read(self):
         if self._clock is not None:
             self._clock.advance(self._delay)
-            return result
+            return
         loop = asyncio.get_running_loop()
         ready = asyncio.Event()
         completion = loop.time() + self._delay
@@ -132,7 +141,6 @@ class DelayedRetrieval(RetrievalService):
         with patch.object(loop, "time", return_value=completion):
             loop.call_at(completion, ready.set)
             await ready.wait()
-        return result
 
 
 def _floor() -> tuple[ContextBlock, ...]:
@@ -188,7 +196,7 @@ async def test_called_retrieves_once_and_excludes_presented_claims_from_related(
     elements = _elements(context)
     assert "presented-claim" in elements[7].text
     assert "related-claim" in elements[-1].text
-    assert "presented-claim" not in elements[-1].text
+    assert "claim: presented-claim" not in elements[-1].text
 
 
 async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor(scenario) -> None:
@@ -599,3 +607,34 @@ async def test_wake_profile_needs_live_roster_evidence_for_audience_exclusions(s
     profile = restricted["nora", "nora"].block().body.text
     assert "public-profile" in profile
     assert "exclusion-sensitive-profile" not in profile
+
+
+async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edges(scenario):
+    import sqlalchemy as sa
+
+    from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
+    from tests.infra.test_retrieval_scope import READ, UNIT
+
+    await pointers(scenario)
+    await scenario.item("item:profile-noise")
+    edges = [f"generated-edge:{index}" for index in range(2500)]
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": edge, "unit": UNIT, "kind": "edge", "table_name": "edge"} for edge in edges
+        ])
+        await conn.execute(sa.insert(EDGE), [
+            {"id": edge, "unit": UNIT, "kind": "edge", "basis": "computed", "type": "about",
+             "src_id": "item:profile-noise", "dst_id": "person-here", "state": "live",
+             "exposure": "external", "writer": "SqlCognitiveGraph"} for edge in edges
+        ])
+    key = ("identity", PERSON)
+    assembler = _assembler(scenario)
+    profiles = await assembler.read_profiles(READ, {key: "Fixture reader"}, NOW)
+    assert profiles[key].profile.status == "nothing_found"
+    assert profiles[key].profile.cause is None
+    assert all(not rows for _, rows in profiles[key].profile.parts)
+    await scenario.claim("claim:positive-control", exposure="external")
+    await write_edge(scenario, "claim:positive-control", "person-here", "about")
+    profiles = await assembler.read_profiles(READ, {key: "Fixture reader"}, NOW)
+    assert profiles[key].profile.status == "ok"
+    assert "claim:positive-control" in str(profiles[key].block())

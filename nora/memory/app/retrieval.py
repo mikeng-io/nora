@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Literal
 
 from nora.domain.memory_index import QueryEmbedder
 from nora.memory.domain.retrieval import (
@@ -78,18 +79,22 @@ class RetrievalService:
         *, concerns: frozenset[str] = frozenset(), as_of: datetime | None = None,
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
         embedding_deadline: float | None = None,
+        claim_subjects: tuple[str, ...] = (),
     ) -> RetrievalResult:
         """Return the bounded subgraph that the reading room may see."""
         walk = _Walk(bounds)
+        claims = None
         try:
             async with self._reader.open_retrieval(
                 room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
             ) as graph:
+                if claim_subjects:
+                    claims = await _load_claims(graph, claim_subjects, bounds)
                 degraded = await self._seed(graph, anchors, walk, embedding_deadline)
                 if not walk.distances:
                     return RetrievalResult(
                         "partial" if walk.limits or walk.cause else "nothing_found", bounds,
-                        limits=tuple(walk.limits), cause=walk.cause,
+                        limits=tuple(walk.limits), cause=walk.cause, claims=claims,
                     )
                 await walk.expand(graph, tuple(walk.distances))
                 fresh = await graph.fresh_items(walk.distances)
@@ -105,11 +110,11 @@ class RetrievalService:
                     walk.limits["time_window"] = None
                 rows = await graph.load(walk.distances, already_shown)
         except RetrievalUnavailableError as exc:
-            return RetrievalResult("unavailable", bounds, cause=str(exc))
+            return RetrievalResult("unavailable", bounds, cause=str(exc), claims=claims)
         if any(row.unavailable for row in rows):
             return RetrievalResult(
                 "unavailable", bounds, rows=rows, cause="tombstoned_since",
-                new_count=sum(not row.already_shown for row in rows),
+                new_count=sum(not row.already_shown for row in rows), claims=claims,
             )
         if any(row.items_since_cause == "items_since_unavailable" for row in rows):
             degraded = "items_since_unavailable"
@@ -120,8 +125,71 @@ class RetrievalService:
         return RetrievalResult(
             "partial" if degraded or walk.limits else "ok",
             bounds, rows, tuple(walk.limits), degraded,
-            sum(not row.already_shown for row in rows),
+            sum(not row.already_shown for row in rows), claims=claims,
         )
+
+    async def search(
+        self, room: ReadingRoom, request: RetrievalAnchors, bounds: RetrievalBounds,
+        *, concerns: frozenset[str], as_of: datetime | None, already_shown: frozenset[str],
+        now: datetime,
+    ) -> RetrievalResult:
+        if not (request.query or request.exact_terms or request.kind or request.sender_ids):
+            return await self.retrieve(
+                room, request, bounds, concerns=concerns, as_of=as_of,
+                already_shown=already_shown, now=now,
+            )
+        try:
+            async with self._reader.open_retrieval(room, concerns, as_of, bounds, now) as graph:
+                matches = await graph.search_matches(request, None)
+                if not matches.ids and matches.exact_complete and request.query and self._embedder:
+                    try:
+                        async with asyncio.timeout(3):
+                            vector = await self._embedder.embed_query(request.query)
+                    except Exception as exc:
+                        raise RetrievalUnavailableError("query_embedding_failed") from exc
+                    matches = await graph.search_matches(request, vector)
+                walk = _Walk(bounds)
+                walk.collect(Candidates(matches.ids), 0)
+                fresh = (
+                    await graph.fresh_items(walk.distances)
+                    if walk.distances and request.kind in (None, "claim") and not request.sender_ids
+                    else None
+                )
+                if fresh is not None:
+                    walk.collect(Candidates(tuple(key for key, _ in fresh.links)), 1)
+                rows = await graph.load(walk.distances, already_shown)
+        except RetrievalUnavailableError as exc:
+            return RetrievalResult("unavailable", bounds, cause=str(exc))
+        if matches.unavailable_inputs and not rows:
+            return RetrievalResult("unavailable", bounds, cause="aggregate_input_revoked")
+        coverage: Literal["complete", "partial"] | None = None
+        if matches.exact_count is not None:
+            coverage = "complete" if matches.exact_complete else "partial"
+        partial = (
+            coverage == "partial" or matches.filtered_overflow or matches.unavailable_inputs
+            or bool(walk.limits) or bool(fresh and (fresh.cause or fresh.outside_window))
+        )
+        return RetrievalResult(
+            "partial" if partial else "ok" if rows else "nothing_found",
+            bounds, rows, tuple(walk.limits),
+            ("aggregate_input_revoked" if matches.unavailable_inputs
+             else fresh.cause if fresh else None),
+            new_count=sum(not row.already_shown for row in rows),
+            match_count=matches.exact_count if matches.count_complete else None,
+            match_count_at_least=matches.exact_count if not matches.count_complete else None,
+            coverage=coverage,
+            raw_fallback=matches.raw_fallback,
+        )
+
+    async def read_claims(
+        self, room: ReadingRoom, subjects: tuple[str, ...], bounds: RetrievalBounds,
+        *, concerns: frozenset[str], as_of: datetime | None, now: datetime,
+    ) -> RetrievalResult:
+        try:
+            async with self._reader.open_retrieval(room, concerns, as_of, bounds, now) as graph:
+                return await _load_claims(graph, subjects, bounds)
+        except RetrievalUnavailableError as exc:
+            return RetrievalResult("unavailable", bounds, cause=str(exc))
 
     async def _seed(
         self, graph: ScopedGraph, anchors: RetrievalAnchors, walk: _Walk,
@@ -155,3 +223,17 @@ class RetrievalService:
             return "query_embedding_failed"
         walk.collect(await graph.vector(vector), 0)
         return None
+
+
+async def _load_claims(
+    graph: ScopedGraph, subjects: tuple[str, ...], bounds: RetrievalBounds,
+) -> RetrievalResult:
+    try:
+        claims = await graph.claim_seeds(subjects)
+        rows = await graph.load(dict.fromkeys(claims.ids, 1), frozenset())
+    except RetrievalUnavailableError as exc:
+        return RetrievalResult("unavailable", bounds, cause=str(exc))
+    return RetrievalResult(
+        "partial" if claims.cause else "ok" if rows else "nothing_found",
+        bounds, rows, cause=claims.cause, new_count=len(rows),
+    )

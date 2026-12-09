@@ -72,14 +72,14 @@
  {
   "name": "unlinked scoped hits remain readable",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "anchors=RetrievalAnchors(query=query), depth=depth,",
-  "new": "anchors=RetrievalAnchors(), depth=depth,",
+  "old": "anchors=RetrievalAnchors(query=query.strip(), exact_terms=terms, kind=kind),",
+  "new": "anchors=RetrievalAnchors(),",
   "target": "tests/infra/test_graph_read_tools.py::test_search_reads_claim_text_and_never_returns_another_units_row"
  },
  {
   "name": "graph read results carry structured row keys",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "\"keys\": [[row.kind, row.graph_id] for row in result.rows],",
+  "old": "\"keys\": [[row.kind, handles[row.graph_id]] for row in result.rows],",
   "new": "\"keys\": [],",
   "target": "tests/infra/test_graph_read_tools.py::test_read_returns_neighbours_only_up_to_the_requested_depth"
  },
@@ -103,13 +103,6 @@
   "old": "        if image.get(\"exposure\") == \"operator\" and self._authority != \"operator\":\n            return False\n",
   "new": "",
   "target": "tests/infra/test_graph_read_tools.py::test_read_rechecks_visibility_when_a_previous_search_showed_the_row"
- },
- {
-  "name": "a narrowed search applies the lower time bound",
-  "file": "nora/memory/adapters/tools/search.py",
-  "old": "start = max(bounds.since, since) if since is not None else bounds.since",
-  "new": "start = bounds.since",
-  "target": "tests/infra/test_graph_read_tools.py::test_search_narrows_the_time_window"
  },
  {
   "name": "person hubs do not bridge the scoped walk",
