@@ -59,7 +59,7 @@ def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=Non
         store=None, conversation_id=room_id, conversation_type="group", room=room,
         persons=people, deliverer=SinkSender(),
         metrics=metrics or Metrics(), transit_source=_UNREACHABLE_TRANSIT, clock=clock,
-        graph_retrieval=graph_retrieval, pass_scope=scope,
+        display_name="Nora", graph_retrieval=graph_retrieval, pass_scope=scope,
         content_checks=content_checks,
     )
     return {spec.name: spec.call for spec in built}
@@ -432,24 +432,137 @@ async def test_exact_coverage_counts_scoped_rows_at_the_requested_bound(
     assert reply["match_count"] == count
 
 
-async def test_exact_item_search_reports_unmeasured_families(scenario):
+async def test_exact_item_search_does_not_pretend_raw_message_coverage(scenario):
     term = "generated measured message"
     await scenario.item("item:literal", body=term)
     result = await specs(scenario)["graph_search"](kind="item", exact_terms=[term])
-    assert result["status"] == "partial" and result["match_count_at_least"] == 1, result
-    assert result["keys"] == [["item", "item:literal"]]
+    assert result["status"] == "partial" and result["match_count_at_least"] == 0, result
+    assert result["keys"] == [] and result["coverage"] == "partial"
     assert "match_count" not in result
 
 
-async def test_ranked_search_returns_derived_rows_and_keeps_literal_items(scenario):
+async def test_ranked_search_returns_derived_rows_and_reaches_items_through_exchanges(scenario):
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
     term = "generated-radio"
     await scenario.claim("claim:matching", content={"text": term})
     await scenario.item("item:literal", body=term)
     await scenario.claim("claim:unrelated", content={"text": "a telescope"})
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
     found = await specs(scenario)["graph_search"](query=term, exact_terms=[term])
     assert found["status"] == "ok"
-    assert found["keys"] == [["claim", "claim:matching"], ["item", "item:literal"]]
+    assert found["keys"][0] == ["claim", "claim:matching"]
+    assert len(found["keys"]) == 2 and found["keys"][1][0] == "aggregate"
+    assert ["item", "item:literal"] not in found["keys"]
     assert found["match_count"] == 2
+
+
+async def test_an_exact_message_term_is_found_through_its_exchange_with_complete_coverage(scenario):
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    term = "generated-only-in-one-message"
+    await scenario.item("item:evidence", body=f"before {term} after")
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+    result = await specs(scenario)["graph_search"](exact_terms=[term])
+    assert result["status"] == "ok" and result["coverage"] == "complete", result
+    assert result["match_count"] == 1 and len(result["keys"]) == 1
+    assert result["keys"][0][0] == "aggregate"
+    assert term in result["rows"] and "item:evidence" not in str(result["keys"])
+
+
+async def test_exact_terms_reach_message_text_past_the_exchange_clip(scenario):
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    term = "generated-term-past-the-exchange-clip"
+    body = "x" * 5000 + term
+    await scenario.item("item:long-evidence", body=body)
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+    async with scenario.engine.connect() as conn:
+        indexed = await conn.scalar(sa.select(GRAPH_SEARCH.c.text).where(
+            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.table_name == "graph_exchange",
+        ))
+    assert indexed is not None and term not in indexed
+    result = await specs(scenario)["graph_search"](exact_terms=[term])
+    assert result["status"] == "ok" and result["coverage"] == "complete", result
+    assert result["match_count"] == 1 and len(result["keys"]) == 1
+    assert result["keys"][0][0] == "aggregate"
+    assert "item:long-evidence" not in str(result["keys"])
+
+
+async def test_exact_message_scan_returns_the_exchange_not_another_citing_row(scenario):
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    term = "generated-only-exchange-match"
+    await scenario.item("item:cited-evidence", body=term)
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+    await scenario.claim("claim:cites-the-same-message", content={"text": "unrelated claim"})
+    await write_edge(scenario, "claim:cites-the-same-message", "item:cited-evidence", "cites")
+    result = await specs(scenario)["graph_search"](exact_terms=[term])
+    assert result["status"] == "ok" and result["coverage"] == "complete", result
+    assert result["match_count"] == 1 and len(result["keys"]) == 1
+    assert result["keys"][0][0] == "aggregate"
+
+
+async def test_transcript_history_exact_scan_failure_is_unavailable_never_nothing_found(
+    scenario, monkeypatch,
+):
+    from nora.memory.adapters.tools import search as search_adapter
+    from nora.memory.domain.retrieval import RetrievalUnavailableError
+
+    async def fail_exact(*args, **kwargs):
+        raise RetrievalUnavailableError("generated_exact_scan_unavailable")
+
+    monkeypatch.setattr(search_adapter, "exact_matches", fail_exact)
+    result = await specs(scenario)["transcript_search"](words="generated unchecked words")
+    assert result["status"] == "unavailable", result
+    assert "couldn't check" in result["note"]
+
+
+async def test_transcript_search_reads_whole_history_and_honours_hide_and_forget(scenario):
+    visible = "generated-transcript-visible-outside-the-window"
+    hidden = "generated-transcript-hidden"
+    forgotten = "generated-transcript-forgotten"
+    old = AT - timedelta(days=30)
+    await scenario.item("transcript-visible", visible, at=old)
+    await scenario.item("transcript-hidden", hidden, at=old, hidden_at=1)
+    await scenario.item("transcript-forgotten", forgotten, at=old)
+    shared = "generated-transcript-shared-quote"
+    await scenario.item("transcript-shared-first", shared, at=old)
+    await scenario.item(
+        "transcript-shared-second", shared, at=old + timedelta(seconds=1), person=OTHER,
+    )
+    own = "generated-transcript-nora-line"
+    await scenario.item(
+        "transcript-nora", own, at=old + timedelta(seconds=2), is_nora=1,
+        delivery_status="sent",
+    )
+    unmapped = "generated-transcript-unmapped-line"
+    await scenario.item(
+        "transcript-unmapped", unmapped, at=old + timedelta(seconds=3),
+        person="generated-unmapped-person", sender_name="Chi Ming",
+    )
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=("transcript-forgotten",), at=AT)
+    search = specs(scenario)["transcript_search"]
+
+    found = await search(words=visible)
+    assert found["status"] == "ok" and found["coverage"] == "complete", found
+    assert found["match_count"] == 1
+    assert found["said_by"] == [{"who": "Fixture reader", "line": visible}]
+    empty = await search(words="")
+    assert empty["status"] == "nothing_found" and empty["match_count"] == 0
+    assert (await search(words=hidden))["status"] == "nothing_found"
+    assert (await search(words=forgotten))["status"] == "nothing_found"
+    both = await search(words=shared)
+    assert "said_by" in both, both
+    assert [hit["who"] for hit in both["said_by"]] == ["Fixture reader", "Fixture other reader"]
+    assert (await search(words=own))["said_by"] == [{"who": "Nora", "line": own}]
+    assert (await search(words=unmapped))["said_by"] == [{"who": "Chi Ming", "line": unmapped}]
 
 
 async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenario):

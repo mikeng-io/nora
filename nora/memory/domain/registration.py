@@ -86,8 +86,11 @@ ROLLUP_CONTENT_FIELDS = MappingProxyType({
 })
 
 SEARCHABLE_SOURCES = MappingProxyType({
-    "messages": ("body",),
     "graph_exchange": ("text",),
+    "presence_stays": ("subject_id", "place_label", "valid_from", "valid_to"),
+    "presence_trips": ("subject_id", "sequence", "valid_from", "valid_to"),
+    "rollup_colocation": ("persons", "place_label", "valid_from", "valid_to"),
+    "rollup_outing": ("persons", "place_label", "district", "city", "valid_from", "valid_to"),
     "fetched_pages": ("url",),
     "social_item": ("caption", "alt_text"),
     "nora_pass_output": ("content",),

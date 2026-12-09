@@ -36,8 +36,8 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
             await _compatible_insert(conn, 1)
             await _compatible_insert(conn, 2)
             await conn.exec_driver_sql("""
-                UPDATE messages SET lineage = '[["message", null, "signal:prior"]]'::jsonb
-                WHERE graph_id LIKE '%:concurrent:1'
+                UPDATE claim SET lineage = '[["message", null, "signal:prior"]]'::jsonb
+                WHERE id LIKE '%:concurrent:1'
             """)
             await conn.exec_driver_sql("""
                 UPDATE graph_search SET embedding = array_fill(1::real, ARRAY[2048])::halfvec(2048),
@@ -117,8 +117,8 @@ async def test_search_room_key_converges_across_upgrade_paths(pg_url, revision, 
                 SELECT lineage_room FROM graph_search WHERE graph_id LIKE '%:concurrent:3'
             """)) == ""
             await conn.exec_driver_sql("""
-                UPDATE messages SET lineage = '[["message", null, "signal:new"]]'::jsonb
-                WHERE graph_id LIKE '%:concurrent:3'
+                UPDATE claim SET lineage = '[["message", null, "signal:new"]]'::jsonb
+                WHERE id LIKE '%:concurrent:3'
             """)
             assert await conn.scalar(sa.text("""
                 SELECT lineage_room FROM graph_search WHERE graph_id LIKE '%:concurrent:3'

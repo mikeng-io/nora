@@ -1044,10 +1044,8 @@ class FirePath:
                 question=render_file_links(ctx.message.body),
                 context_window=self._context_window,
                 metrics=self._metrics,
-                # DEC-146: the same window the engagement floor renders. A fire
-                # turn reads a real room's real transcript, so `transcript_search` works
-                # here exactly as it does on a tag — and an occasion nobody asked
-                # for is precisely where an unchecked attribution would be worst.
+                # The shown window; verbatim attribution reads recorded history
+                # through the graph.
                 transcript=ctx.transcript,
                 # The one thing that tells a tool this turn was not a tag.
                 fire_turn=True,

@@ -122,6 +122,16 @@ class FakeClock:
         self.t += seconds
 
 
+class StaticTranscriptGraph:
+    """A graph-retrieval double returning one hit under the canonical self-name."""
+
+    async def transcript_history(self, room, conversation_id, scope, now, words, *, self_name):
+        return {
+            "status": "ok", "coverage": "complete", "match_count": 1,
+            "said_by": [{"who": self_name, "line": "I checked the venue"}],
+        }
+
+
 class FixedModelSource:
     """A `nora.agent.factory.ModelSource` stand-in that hands out ONE given model.
 

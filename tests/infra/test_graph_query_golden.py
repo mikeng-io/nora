@@ -14,7 +14,14 @@ from sqlalchemy.dialects import postgresql
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.lineage import ROW, Lineage, message
-from nora.infra.sql.cognitive_graph_schema import CLAIM, FORGET_REQUEST, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    FORGET_REQUEST,
+    GRAPH_SEARCH,
+    REGISTRY,
+)
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.memory import wire
 from nora.memory.adapters.query_engine_rows import _KIND_TABLES, ROUTE_UNIT, live_route_statement
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -215,13 +222,23 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
     eligible = [1.0, 0.003, *([0.0] * 2046)]
     total = EXACT_VECTOR_SCOPE_ROWS + 20
     async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+        exchanges = dict((await conn.execute(sa.select(
+            EDGE.c.dst_id, EDGE.c.src_id,
+        ).where(
+            EDGE.c.writer == "SqlExchanges", EDGE.c.type == "cites",
+            EDGE.c.dst_id.in_(("generated-dm", "generated-message")), EDGE.c.state == "live",
+        ))).all())
+        search_keys = {}
         for key, embedding in (("generated-dm", vector), ("generated-message", eligible)):
+            search_key = exchanges[key]
+            search_keys[key] = search_key
             written = await conn.scalar(sa.update(GRAPH_SEARCH).where(
-                GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == key,
+                GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == search_key,
             ).values(embedding=embedding, embedding_model="fixture-model").returning(
                 GRAPH_SEARCH.c.graph_id,
             ))
-            assert written == key
+            assert written == search_key
         await seed_ann_probe(conn, UNIT, PERSON, nearer=0, total=total, embeddings=False)
         await cluster_foreground_vectors(conn, UNIT, total=total)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
@@ -239,33 +256,49 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
         record_property("golden_vector_confirmation", json.dumps(plan | {"confirmed_ids": opened}))
         assert "idx_graph_search_embedding_256" in plan["indexes"], plan
         assert result.status == "ok"
-        assert tuple(row.graph_id for row in result.values) == ("generated-message",)
+        assert tuple(row.graph_id for row in result.values) == (search_keys["generated-message"],)
         # The closest row passes SQL's shortlist filter but fails full audience
         # admission. Its denial consumes no slot and no lower row is opened.
-        assert opened == ("generated-dm", "generated-message")
+        assert opened == (search_keys["generated-dm"], search_keys["generated-message"])
         await assert_vector_confirmation_equal(read, result, vector, "fixture-model")
 
 
 async def test_graph_lexical_audience_golden_agrees_with_pre_engine_search(scenario):
     query = "zebra quartz harmonica needle"
     for index in range(144):
-        await scenario.item(f"golden-lexical-filler:{index}", "ordinary synthetic filler note",
-                            at=AT - timedelta(days=2))
+        filler = "zebr quart harmonic needl ordinary filler" if index == 0 else (
+            "ordinary synthetic filler note"
+        )
+        await scenario.item(
+            f"golden-lexical-filler:{index}", filler,
+            at=AT - timedelta(days=2) + timedelta(minutes=11 * index),
+        )
     await scenario.item("golden-late-lexical", query)
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+        late = await conn.scalar(sa.select(EDGE.c.src_id).where(
+            EDGE.c.writer == "SqlExchanges", EDGE.c.type == "cites",
+            EDGE.c.dst_id == "golden-late-lexical", EDGE.c.state == "live",
+        ))
+        assert late is not None
     # All rows here are public in the same unit. The pre-engine text seed
     # selects across that scope by pg_trgm similarity, before limiting.
     async with scenario.engine.connect() as conn:
         golden = tuple(await conn.scalars(sa.text("""
-            SELECT graph_id FROM graph_search WHERE unit=:unit AND text % :query
+            SELECT graph_id FROM graph_search
+            WHERE unit=:unit AND occurred_at < :at AND text % :query
             ORDER BY similarity(text, :query) DESC, graph_id LIMIT 1
-        """), {"unit": UNIT, "query": query}))
+        """), {"unit": UNIT, "query": query, "at": AT}))
         later = await conn.scalar(sa.text("""
             SELECT count(*) FROM graph_search WHERE unit=:unit AND occurred_at < :at
         """), {"unit": UNIT, "at": AT})
-    assert golden == ("golden-late-lexical",) and later > 128
+    assert len(golden) == 1 and golden[0] != late and later > 128
     service = scenario.service()
     result = await service.retrieve(READ, RetrievalAnchors(query=query), BOUNDS, now=AT)
-    assert result.status == "ok" and tuple(row.graph_id for row in result.rows) == golden
+    assert result.status == "ok"
+    assert tuple(row.graph_id for row in result.rows) == (
+        late, *golden, "golden-late-lexical", "golden-lexical-filler:0",
+    )
 
 
 async def test_retention_tombstones_project_only_deleted_source_identity(scenario):

@@ -7,7 +7,13 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.infra.sql.audit import _latest_edit
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    GRAPH_EXCHANGE,
+    GRAPH_SEARCH,
+    REGISTRY,
+)
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
@@ -76,6 +82,8 @@ def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     scope = read._audience.scope if read._audience is not None else None
     if scope is not None and scope.search_rooms is not None:
         statement = statement.where(m.origin_room.in_(scope.search_rooms))
+    if read._audience is not None:
+        statement = statement.where(m.origin_room.in_(sorted(read._audience.aliases)))
     if request.person_ids:
         statement = statement.where(m.identities.overlap(list(request.person_ids)))
     if request.sender_ids:
@@ -83,6 +91,24 @@ def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     if request.exact_terms:
         statement = statement.where(_literal(body, request.exact_terms))
     return statement
+
+
+def _exchange_citations(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
+    """Exchanges whose in-scope member messages hold an exact term."""
+    e, x = EDGE.c, GRAPH_EXCHANGE.c
+    matched = _messages(read, request).subquery("exchange_exact_messages")
+    statement = sa.select(e.src_id).select_from(
+        EDGE.join(matched, e.dst_id == matched.c.graph_id).join(
+            GRAPH_EXCHANGE, sa.and_(x.graph_id == e.src_id, x.unit == e.unit),
+        ),
+    ).where(
+        e.unit == read.unit, e.type == "cites", e.state == "live", graph_visible(EDGE),
+        x.state == "live",
+    )
+    ceiling = read._time.event_ceiling
+    if ceiling is not None:
+        statement = statement.where(sa.func.coalesce(e.occurred_at, e.asserted_at) <= ceiling)
+    return statement.distinct()
 
 
 async def _admitted(
@@ -124,27 +150,40 @@ async def exact_matches(
     kinds = SEARCH_KINDS[request.kind] if request.kind is not None else DEFAULT_EXACT_SEARCH_SOURCES
     rollups = tuple(kind for kind in kinds if kind in ROLLUP_CONTENT_FIELDS)
     indexed_kinds = set(kinds).intersection(SEARCHABLE_SOURCES).difference(rollups)
-    unmeasured = bool(request.exact_terms and set(kinds).difference(rollups, indexed_kinds))
+    unmeasured = bool(
+        request.exact_terms and not messages_only
+        and set(kinds).difference(rollups, indexed_kinds)
+    )
     if unmeasured and not (rollups or indexed_kinds):
         raise RetrievalUnavailableError("exact_term_scope_unavailable")
+    full_text_exchanges = bool(
+        request.exact_terms and not messages_only and "graph_exchange" in indexed_kinds
+    )
+    indexed_exact_kinds = (
+        indexed_kinds - {"graph_exchange"} if full_text_exchanges else indexed_kinds
+    )
     indexed = _indexed(read, request)
-    if request.exact_terms:
+    if request.exact_terms and indexed_exact_kinds:
         indexed = indexed.where(
-            _literal(s.text, request.exact_terms), s.table_name.in_(sorted(indexed_kinds)),
+            _literal(s.text, request.exact_terms), s.table_name.in_(sorted(indexed_exact_kinds)),
         )
-    if request.kind in ("message", None) or (request.kind == "item" and request.exact_terms):
-        messages = _messages(read, request)
-        statement = messages if messages_only else indexed.union_all(messages)
+    statement: sa.Select[Any] | sa.CompoundSelect[Any]
+    if messages_only:
+        statement = _messages(read, request)
     else:
         needs_build = rollups and (
             request.exact_terms or all("build_id" in METADATA.tables[kind].c for kind in kinds)
         )
-        if needs_build and await read._conn.scalar(sa.select(current_build_id())) is None:
+        if needs_build and not indexed_kinds and not (
+            set(kinds) - set(rollups)
+        ) and await read._conn.scalar(sa.select(current_build_id())) is None:
             raise RetrievalUnavailableError("rollup_build_unavailable")
         if request.exact_terms:
             selects = [_kind_statement(read, kind, request) for kind in rollups]
-            if indexed_kinds:
+            if indexed_exact_kinds:
                 selects.append(indexed)
+            if full_text_exchanges:
+                selects.append(_exchange_citations(read, request))
         else:
             selects = [_kind_statement(read, kind, request) for kind in kinds]
         statement = selects[0] if len(selects) == 1 else sa.union_all(*selects)
@@ -228,7 +267,7 @@ async def ranked_matches(
         query = query.where(
             s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
             # A vector neighbour alone is insufficient support for a derived row.
-            s.table_name.not_in(("claim", "entity", "intention", "graph_exchange")),
+            s.table_name.not_in(("claim", "entity", "intention")),
         ).order_by(distance, s.graph_id)
     else:
         similarity = sa.func.word_similarity(request.query, s.text)

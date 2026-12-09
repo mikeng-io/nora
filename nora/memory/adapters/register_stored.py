@@ -6,14 +6,17 @@ import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora import config
 from nora.access import EmptyPersons
 from nora.app.composition_stores import managed_identity
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import RegistrationScope
+from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.stored_row_registration import Progress, SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows, TableRegistration
 from nora.persons import Persons, load_persons
@@ -64,6 +67,22 @@ def _registration_policy(policy_path: Path, channel_directory: Path | None) -> P
         raise SystemExit(str(exc)) from None
 
 
+async def _rebuild_graph_projection(
+    engine: AsyncEngine, counts: dict[str, TableRegistration],
+    before_batch: Callable[[], Awaitable[None]] | None,
+) -> dict[str, TableRegistration]:
+    async with engine.begin() as conn:
+        fold = SqlExchanges()
+        exchanges = await fold.rebuild_exchanges(
+            conn, before_room=before_batch, historical=True,
+        )
+        counts["graph_exchange"] = TableRegistration(exchanges, 0)
+        units = sorted(await conn.scalars(sa.select(REGISTRY.c.unit).distinct()))
+        for unit in units:
+            await rebuild_graph_search(conn, unit)
+    return counts
+
+
 async def register_rows(
     engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
     batch_size: int = 2000, before_batch: Callable[[], Awaitable[None]] | None = None,
@@ -72,11 +91,7 @@ async def register_rows(
         engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
     )
     counts = await RegisterStoredRows(store, batch_size=batch_size).run()
-    async with engine.begin() as conn:
-        fold = SqlExchanges()
-        exchanges = await fold.rebuild_exchanges(conn, before_room=before_batch, historical=True)
-        counts["graph_exchange"] = TableRegistration(exchanges, 0)
-    return counts
+    return await _rebuild_graph_projection(engine, counts, before_batch)
 
 
 async def register_with_policy(
@@ -99,7 +114,9 @@ async def _register(path: Path, channel_directory: Path | None) -> None:
             managed = await managed_identity(cfg, EmptyPersons(), policy, engine)
             try:
                 scope = RegistrationScope(policy, None, access=managed.services.access)
-                counts = await RegisterStoredRows(SqlStoredRows(engine, scope)).run()
+                counts = await _rebuild_graph_projection(
+                    engine, await RegisterStoredRows(SqlStoredRows(engine, scope)).run(), None,
+                )
             finally:
                 if managed.session is not None:
                     await managed.session.close()

@@ -152,7 +152,7 @@ def test_the_registry_exposes_every_declared_tool():
         computer_admission=object(), browser_manager=object(),
     ))
     assert {t.tool_name for t in tools} == {
-        # DEC-146: the window-scoped rung below `transcript_read`.
+        # Verbatim attribution over recorded history.
         "transcript_search",
         "clock_read",
         "transcript_read",

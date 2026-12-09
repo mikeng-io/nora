@@ -473,13 +473,9 @@ class StoreConfig(BaseModel):
     # A quoted parent can pull the transcript back by a bounded read depth.
     quote_margin: int = 10
     quote_window_multiplier: int = 3
-    # How many of those rows the TAG prompt's `<group_transcript>` renders.
-    # `context_window` stays the READ depth: `transcript_search` (DEC-146) keeps searching
-    # all of it, and the quote resolver above sizes from it, so a lookup never
-    # shrinks with the prompt. A quoted parent inside the read window is never cut
-    # off: the render reaches back to it. The default (20, clamped to
-    # `context_window`) lives in code, so a config.toml that omits the key gets it;
-    # an explicit value above `context_window` is refused.
+    # How many read rows the TAG prompt renders. `context_window` remains the
+    # quote-read depth; verbatim attribution is a separate whole-history search.
+    # An explicit value above `context_window` is refused.
     prompt_window: int | None = Field(default=None, ge=1)
 
     @property

@@ -7,16 +7,28 @@ from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH_PLANES
 from nora.infra.sql.schema import METADATA
 from nora.memory.domain.registration import SEARCHABLE_SOURCES
 
+EPISODE_SOURCES = frozenset({
+    "presence_stays", "presence_trips", "rollup_colocation", "rollup_outing",
+})
+
 
 def _projection(name: str, fields: tuple[str, ...]) -> str:
     table = METADATA.tables[name]
     identity = "graph_id" if "graph_id" in table.c else "id"
     columns = ", ".join(f"'{field}'" for field in fields)
+    current = (
+        " AND source.build_id = (SELECT id FROM rollup_build WHERE status = 'current')"
+        if "build_id" in table.c else ""
+    )
+    image = (
+        f"nora_graph_episode_image('{name}', source.unit, source.graph_id)"
+        if name in EPISODE_SOURCES else "to_jsonb(source)"
+    )
     return (
         f"SELECT p.graph_id, p.unit, p.text, {', '.join(f'p.{k}' for k in GRAPH_SEARCH_PLANES)} "  # noqa: S608
         f"FROM {name} AS source CROSS JOIN LATERAL nora_graph_search_project("
-        f"source.unit, source.{identity}, '{name}', to_jsonb(source), ARRAY[{columns}]) p "
-        f"WHERE source.unit = :unit AND source.{identity} IS NOT NULL"
+        f"source.unit, source.{identity}, '{name}', {image}, ARRAY[{columns}]) p "
+        f"WHERE source.unit = :unit AND source.{identity} IS NOT NULL{current}"
     )
 
 

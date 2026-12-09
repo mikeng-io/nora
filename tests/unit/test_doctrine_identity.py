@@ -8,6 +8,7 @@ import pytest
 from nora.config import load
 from nora.doctrine.loader import DoctrineError, DoctrineStore, identity_name, parse_section
 from nora.obs.metrics import Metrics
+from tests.fakes import StaticTranscriptGraph
 
 
 @pytest.mark.parametrize("name", ["AgentAlpha", "AgentBeta"])
@@ -183,6 +184,7 @@ async def test_canonical_name_reaches_transcript_tools(
         registry = ToolRegistry(
             display_name=cfg.doctrine.display_name,
             clock=lambda: now,
+            graph_retrieval=StaticTranscriptGraph(),
         )
         tools = {t.name: t.call for t in registry.specs(**common)}
     else:
@@ -193,6 +195,7 @@ async def test_canonical_name_reaches_transcript_tools(
                 display_name=cfg.doctrine.display_name,
                 transit_source=None,
                 clock=lambda: now,
+                graph_retrieval=StaticTranscriptGraph(),
             )
         }
     said = await tools["transcript_search"](words="checked the venue")

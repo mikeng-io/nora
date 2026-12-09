@@ -255,6 +255,8 @@ _REGISTRATION_WRITES = {
          "b3b367ffc058ca8e8393"): "unregistered-intake",
     Site("nora.memory.adapters.stored_item_planes", "ItemPlanes.register",
          "c0b089d0cf5eb0210d2d"): "write-base",
+    Site("nora.memory.adapters.register_stored", "_rebuild_graph_projection",
+         "e8e5c29ef6fc51498750"): "write-base",
     Site("nora.memory.adapters.stored_row_registration", "_register_keys",
          "be333752c932522e7543"): "write-base",
     Site("nora.memory.adapters.stored_row_registration", "_insert_copies",

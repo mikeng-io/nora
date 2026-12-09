@@ -242,7 +242,7 @@
  "nora/agent/tools.py": {
   "comment_blocks": 12,
   "functions": {
-   "build_tool_specs": 327,
+   "build_tool_specs": 312,
    "build_tools": 121
   }
  },
@@ -345,12 +345,12 @@
   "internal_docstrings": 6
  },
  "nora/app/fire.py": {
-  "comment_blocks": 47,
-  "file_lines": 1684,
+  "comment_blocks": 46,
+  "file_lines": 1682,
   "functions": {
    "FirePath.__init__": 178,
    "FirePath._invoke": 231,
-   "FirePath._turn": 348
+   "FirePath._turn": 346
   },
   "internal_docstrings": 11
  },
@@ -408,8 +408,8 @@
   "comment_blocks": 5
  },
  "nora/config.py": {
-  "comment_blocks": 69,
-  "file_lines": 3572,
+  "comment_blocks": 68,
+  "file_lines": 3568,
   "internal_docstrings": 13
  },
  "nora/doctrine/loader.py": {
@@ -544,8 +544,8 @@
   "internal_docstrings": 5
  },
  "nora/domain/models.py": {
-  "comment_blocks": 32,
-  "file_lines": 812
+  "comment_blocks": 31,
+  "file_lines": 810
  },
  "nora/domain/music.py": {
   "comment_blocks": 2
@@ -2063,6 +2063,9 @@
  "tests/integration/test_composition_bridge.py": {
   "internal_docstrings": 1
  },
+ "tests/integration/test_composition_runtime.py": {
+  "comment_blocks": 1
+ },
  "tests/integration/test_discord_bridge_control.py": {
   "comment_blocks": 3,
   "file_lines": 1147,
@@ -2192,7 +2195,7 @@
   }
  },
  "tests/test_acceptance_rules.py": {
-  "comment_blocks": 31,
+  "comment_blocks": 30,
   "internal_docstrings": 1
  },
  "tests/test_affected_tests.py": {
@@ -2209,8 +2212,7 @@
   "internal_docstrings": 3
  },
  "tests/test_composition.py": {
-  "comment_blocks": 5,
-  "file_lines": 1351,
+  "comment_blocks": 4,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {
@@ -2412,13 +2414,10 @@
  },
  "tests/test_tools.py": {
   "comment_blocks": 10,
-  "file_lines": 1815,
+  "file_lines": 1814,
   "internal_docstrings": 1
  },
  "tests/test_tracing.py": {
-  "comment_blocks": 2
- },
- "tests/test_transcript_search.py": {
   "comment_blocks": 2
  },
  "tests/test_transit.py": {

@@ -13,7 +13,14 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, message
 from nora.domain.models import PersonRef
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, FORGET_REQUEST, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    FORGET_REQUEST,
+    GRAPH_EXCHANGE,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
@@ -70,6 +77,37 @@ class Scenario:
                 asserted_at=at, valid_from=at, person_id=person, identities=[person], body=body,
                 **fields,
             ))
+
+    async def exchange(
+        self, graph_id: str, body: str = "Generated observation", *,
+        unit: str = UNIT, room: str = ROOM, dm: bool = False,
+        person: str = PERSON, at: datetime = AT, **fields,
+    ) -> str:
+        """Seed one live exchange and the delivered message it cites."""
+        message_id = f"{graph_id}-message"
+        await self.item(
+            message_id, body, unit=unit, room=room, dm=dm, person=person, at=at, **fields,
+        )
+        async with self.engine.begin() as conn:
+            native, ts = (await conn.execute(sa.select(MESSAGES.c.id, MESSAGES.c.ts).where(
+                MESSAGES.c.unit == unit, MESSAGES.c.graph_id == message_id,
+            ))).one()
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=graph_id, unit=unit, kind="aggregate", table_name="graph_exchange",
+            ))
+            await conn.execute(sa.insert(GRAPH_EXCHANGE).values(
+                graph_id=graph_id, unit=unit, platform="signal", conversation_id=room,
+                first_ts=ts, first_id=native, last_ts=ts, last_id=native,
+                text=f"{fields.get('sender_name') or 'Unknown'}: {body}", members=[message_id],
+                kind="aggregate", basis="computed", writer="fixture", origin_room=room,
+                identities=[person], excluded_identities=fields.get("excluded_identities", []),
+                lineage=fields.get(
+                    "lineage", Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json(),
+                ), exposure=fields.get("exposure", "external"),
+                occurred_at=at, asserted_at=at, valid_from=at,
+            ))
+        await write_edge(self, graph_id, message_id, "cites")
+        return message_id
 
     async def social(self, graph_id: str, person: str) -> None:
         async with self.engine.begin() as conn:
@@ -261,14 +299,58 @@ async def test_unavailable_access_view_cannot_substitute_an_empty_audience(scena
 async def test_scope_precedes_the_lexical_candidate_bound(scenario) -> None:
     term = "Lantern celebration"
     for i in range(50):
-        await scenario.item(f"out-of-scope-{i}", term, excluded_identities=[PERSON])
+        await scenario.claim(f"out-of-scope-{i}", content={"text": term},
+                             excluded_identities=[PERSON])
     keep = [f"inside-{i}" for i in range(5)]
     for i, key in enumerate(keep):
-        await scenario.item(key, f"{term} fixture extra context {i}")
+        await scenario.claim(key, content={"text": f"{term} fixture extra context {i}"})
     bounds = RetrievalBounds(1, 3, 5, BOUNDS.since, BOUNDS.until)
     result = await scenario.service().retrieve(READ, RetrievalAnchors(query=term), bounds)
     assert result.status == "ok"
     assert {row.graph_id for row in result.rows} == set(keep)
+
+
+async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_coverage(
+    scenario,
+) -> None:
+    from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_STAYS, ROLLUP_BUILD
+
+    label = "generated-stay-only-label"
+    stay_id = "generated-exact-stay"
+    place_graph_id = "generated-exact-stay-place"
+    async with scenario.engine.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="generated", status="current",
+            through_ms=int(AT.timestamp() * 1000), detail={},
+        ).returning(ROLLUP_BUILD.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=place_graph_id, unit=UNIT, kind="aggregate", table_name="presence_derived_places",
+        ))
+        place = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+            subject_id=PERSON, circle_id="generated-circle", lat=1.0, lng=2.0, radius_m=5.0,
+            source_kind="unlabeled", label=label, place_confidence=0.8,
+            first_seen_ts=int(AT.timestamp() * 1000) - 1000,
+            last_seen_ts=int(AT.timestamp() * 1000), build_id=build, build_lineage={},
+            graph_id=place_graph_id, unit=UNIT, identities=[PERSON], occurred_at=AT,
+            asserted_at=AT, valid_from=AT, valid_to=AT,
+        ).returning(PRESENCE_DERIVED_PLACES.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=stay_id, unit=UNIT, kind="aggregate", table_name="presence_stays",
+        ))
+        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
+            started_ts=int(AT.timestamp() * 1000) - 1000, ended_ts=int(AT.timestamp() * 1000),
+            lat=1.0, lng=2.0, radius_m=5.0, fix_count=2, place_id=place,
+            build_id=build, build_lineage={}, graph_id=stay_id, unit=UNIT,
+            identities=[PERSON], occurred_at=AT, asserted_at=AT, valid_from=AT, valid_to=AT,
+        ))
+
+    result = await scenario.service().search(
+        READ, RetrievalAnchors(exact_terms=(label,)), BOUNDS,
+        concerns=frozenset(), as_of=None, already_shown=frozenset(), now=AT,
+    )
+    assert result.status == "ok" and result.coverage == "complete"
+    assert result.match_count == 1 and [row.graph_id for row in result.rows] == [stay_id]
 
 
 async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonmember(scenario):

@@ -131,8 +131,7 @@ async def test_wiring_reuses_the_module_database(wiring, pg_module_url):
 
 def test_every_declared_tool_is_built(wiring):
     assert set(wiring["tools"]) == {
-        # DEC-146: the window-scoped rung of the recall ladder, below
-        # `transcript_read`. Exercised in tests/test_transcript_search.py.
+        # Verbatim attribution over recorded history.
         "transcript_search",
         "clock_read",
         "transcript_read",

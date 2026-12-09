@@ -268,16 +268,9 @@ RULE_TESTS = {
     # `generation` root and requires it exported anyway; the two drop tests and
     # the two engagement ones are named in the index row.
     "R-76": "test_a_generation_root_keeps_the_plumbing_underneath_it",
-    # R-81 is retired; the number is not reused.
-    # R-82 names the fail-closed branch rather than the happy path, because it
-    # is the clause a future change is most likely to "simplify": an empty
-    # window LOOKS like an empty room, and `nothing_found` reads as the more
-    # informative answer. It is not — `EngagementContext._recent` returns `()`
-    # for a FAILED store read too, so that simplification turns an outage into
-    # a confident denial in the middle of a group argument, which is the exact
-    # failure `transcript_search` was built to stop. The window-not-the-store test, the
-    # DEC-24 schema test and the span tests are named in the index row.
-    "R-82": "test_an_unread_window_is_unavailable_never_nothing_found",
+    # The fail-closed branch is the behaviour most easily simplified away.
+    "R-82": "test_an_unreadable_history_is_unavailable_never_nothing_found",
+    "DEC-331": "test_transcript_search_reads_whole_history_and_honours_hide_and_forget",
     # R-83 names the CARVE-OUT test rather than the tagging one. Only one of the
     # two halves is the rule: the tagging clause is a mechanism joined to a
     # position that already existed, while the carve-out is the branch that did

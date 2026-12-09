@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 
@@ -20,16 +20,20 @@ from nora.agent.toolkit.results import (
 from nora.domain.lineage import LiveRoom
 from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_load import load_selected
+from nora.memory.adapters.query_engine_matches import exact_matches
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
 from nora.memory.domain.retrieval import (
+    RETRIEVAL_TIMEOUT_SECONDS,
     SEARCH_KINDS,
     ReadingRoom,
     RetrievalAnchors,
+    RetrievalBounds,
     RetrievalResult,
     RetrievalUnavailableError,
     SearchKind,
@@ -82,7 +86,9 @@ class GraphReadTools:
         subject_note = ""
         identity_id = None
         try:
-            target, resolved, dm_rooms = await self._access.authority(reading, concerns, historical)
+            target, resolved, dm_rooms = await self._access.authority(
+                reading, concerns, historical,
+            )
             if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
                 context is not None and (
                     resolved.unit != context.unit
@@ -150,6 +156,101 @@ class GraphReadTools:
             result, rows, start, end, search, subject_note, shown is not None, kind=anchors.kind,
         )
 
+    async def transcript_history(
+        self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime,
+        words: str, *, self_name: str,
+    ) -> dict:
+        """Search this room's recorded messages through the scoped query engine."""
+        authority = active_act_authority()
+        context = authority.pass_context if authority is not None else None
+        clock = context.clock if context is not None else None
+        historical = scope.as_of if scope is not None and clock is None else None
+        now = clock or now
+        view = await room.scope()
+        reading = scope.room if scope is not None else ReadingRoom(
+            room.platform, conversation_id,
+            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
+                     view.available, view.degraded),
+        )
+        concerns = scope.concerns if scope is not None else frozenset()
+        if not words.strip():
+            return {
+                "status": "nothing_found", "coverage": "complete", "match_count": 0,
+                "note": "I did not find those words in the recorded history I can read.",
+            }
+        try:
+            target, resolved, _dm_rooms = await self._access.authority(
+                reading, concerns, historical,
+            )
+            if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
+                context is not None and (
+                    resolved.unit != context.unit
+                    or (context.room is not None and not target.room.is_room(context.room))
+                )
+            ):
+                raise RetrievalUnavailableError("reading_room_unavailable")
+            if target.room.persons is None and not self._access.access.is_file_backend:
+                raise RetrievalUnavailableError("access_view_unavailable")
+            start = datetime.fromtimestamp(0, tz=UTC)
+            bounds = RetrievalBounds(0, 1, 20, start, now)
+            anchors = RetrievalAnchors(exact_terms=(words,), kind="message")
+            time = GraphReadTime(now, clock, historical, SeedWindow(start, now))
+            budget = GraphReadBudget(
+                anchors=32, candidates=128, revision_hops=8, edges=256, rows=128,
+                seconds=RETRIEVAL_TIMEOUT_SECONDS,
+            )
+            async with self._engine.open_audience(
+                reading, concerns, time, budget, consume_request_snapshot=True,
+            ) as read:
+                exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
+                selected = exact[: bounds.rows]
+                rows = await load_selected(
+                    read, {row.graph_id: 0 for row in selected}, frozenset(),
+                )
+            output_complete = scan_complete and count is not None and count <= bounds.rows
+            coverage = "complete" if output_complete else "partial"
+            result = RetrievalResult(
+                "unavailable" if missing and not rows else
+                "partial" if not output_complete else
+                "ok" if rows else "nothing_found",
+                bounds, rows,
+                cause="aggregate_input_revoked" if missing else None,
+                match_count=count if output_complete else None,
+                match_count_at_least=None if output_complete else count,
+                coverage=coverage,
+            )
+        except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
+            cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
+            if cause == "snapshot_unavailable":
+                cause = "statement_failed"
+            return {
+                "status": "unavailable", "cause": cause,
+                "note": "I couldn't check the recorded conversation.",
+            }
+        names = {p.person_id: p.name for p in view.people}
+        hits = []
+        for row in sorted(result.rows, key=lambda item: item.occurred_at or item.asserted_at):
+            if not isinstance(row.content, dict):
+                continue
+            author = next(
+                (identity.id for identity in row.identities if identity.role == "author"), None,
+            )
+            who = self_name if row.content.get("is_nora") else (
+                names.get(author) or row.content.get("sender_name") or "Unknown"
+            )
+            body = row.content.get("body")
+            if isinstance(body, str):
+                hits.append({"who": who, "line": body})
+        payload: dict[str, object] = {
+            "status": result.status,
+            "coverage": result.coverage,
+            "match_count": result.match_count,
+            "match_count_at_least": result.match_count_at_least,
+        }
+        if hits:
+            payload["said_by"] = hits
+        return payload
+
     async def _pointer(
         self, reading: ReadingRoom, concerns: frozenset[str], time: GraphReadTime, identity: str,
     ) -> str | None:
@@ -186,9 +287,9 @@ def _read_payload(
         )
         if kind is None:
             note += (
-                " This covers messages and indexed exchanges, claims, entities, pages, "
-                "social posts, her own outputs, and intentions."
-                " Places, stays, and other rollups require an explicit kind."
+                " This covers exchanges, claims, entities, intentions, episodes, "
+                "social posts, pages, and her own outputs. Places and other rollups "
+                "require an explicit kind."
             )
         if result.coverage == "partial":
             note += " The result reached a bound."
@@ -251,7 +352,8 @@ def _make_graph_search(deps):
         conversation, or computed episodes beyond the current context.
 
         Returns ok, partial, nothing_found or unavailable, with a note.
-        Exact terms cover messages and indexed sources by default. Rollups require a kind.
+        Exact terms cover exchanges, claims, entities, intentions, episodes,
+        social posts, pages, and her own outputs by default.
 
         Args:
             query: Topic or phrase to find.

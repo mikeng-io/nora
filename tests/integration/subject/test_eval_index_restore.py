@@ -30,6 +30,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.schema import (
@@ -68,6 +69,7 @@ from tests.integration.subject.eval_runner_support import (
     case,
     check,
     evidence_run,
+    exchange_id,
     judged,
     runner,
     say,
@@ -78,6 +80,8 @@ MODEL = "generated.gguf@123456789abc"
 UNIT = "generated-unit"
 MESSAGE_ID = 1
 GRAPH_ID = item_graph_id("messages", (MESSAGE_ID,), UNIT)
+
+
 BODY = "The generated telescope has a copper lens."
 VECTOR = [1.0, *([0.0] * (DIMENSIONS - 1))]
 
@@ -86,6 +90,12 @@ def _request_template(templates, source_url, pg_template):
     at = datetime.fromtimestamp(CUT_MS / 1000, UTC)
     return templates.get(
         source_url, at, blank=pg_template, policy=POLICY, identity=IDENTITY, channels=None,
+    )
+
+
+def _sandbox(pg_url, cut, pg_template):
+    return sandbox_as_of(
+        pg_url, cut, revocation_authority_url=pg_url, template=pg_template,
     )
 
 
@@ -176,19 +186,14 @@ async def test_restored_room_rechecks_authority_before_transcript_read(pg_url, p
     async def stale_transcript(**kwargs):
         pytest.fail("read the restored transcript after its source revocations moved")
 
-    async with sandbox_as_of(
-        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
-    ) as (url, _):
+    async with _sandbox(pg_url, cut, pg_template) as (url, _):
         await _deferred_forget(pg_url)
         deps = SimpleNamespace(clock=lambda: cut, audit=SimpleNamespace(recent=stale_transcript),
                                media_join=SimpleNamespace(enrich=None))
         subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url, deps=deps)
         with pytest.raises(ValueError, match="revocations changed"):
             await restored_room(
-                subject,
-                revocation_authority_url=pg_url,
-                source_url=pg_url,
-                before_ms=CUT_MS,
+                subject, revocation_authority_url=pg_url, source_url=pg_url, before_ms=CUT_MS,
             )
 
 
@@ -254,9 +259,7 @@ async def test_restored_visible_message_does_not_expose_its_revoked_edit(pg_url,
             ).values(recorded_at=cut - timedelta(milliseconds=1)))
     finally:
         await engine.dispose()
-    async with sandbox_as_of(
-        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
-    ) as (url, _):
+    async with _sandbox(pg_url, cut, pg_template) as (url, _):
         engine = create_sql_engine(url)
         try:
             async with engine.connect() as conn:
@@ -264,9 +267,7 @@ async def test_restored_visible_message_does_not_expose_its_revoked_edit(pg_url,
         finally:
             await engine.dispose()
     await _deferred_forget(pg_url, edit_id)
-    async with sandbox_as_of(
-        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
-    ) as (url, _):
+    async with _sandbox(pg_url, cut, pg_template) as (url, _):
         engine = create_sql_engine(url)
         try:
             async with engine.connect() as conn:
@@ -349,15 +350,11 @@ async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url,
             await conn.execute(outing.update().where(outing.c.id == held["id"])
                                .values(valid_to_ms=CUT_MS + 1))
         await engine.dispose()
-        async with sandbox_as_of(
-            pg_url, cut, revocation_authority_url=pg_url, template=pg_template
-        ) as (url, _):
+        async with _sandbox(pg_url, cut, pg_template) as (url, _):
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
             assert len((await evidence_at(subject, at=cut, outings=(held["id"],))).outings) == 1
         await _deferred_forget(pg_url, graph_id)
-        async with sandbox_as_of(
-            pg_url, cut, revocation_authority_url=pg_url, template=pg_template
-        ) as (url, _):
+        async with _sandbox(pg_url, cut, pg_template) as (url, _):
             subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url)
             with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row"):
                 await evidence_at(subject, at=cut, outings=(held["id"],))
@@ -502,9 +499,8 @@ async def test_legacy_withdrawal_after_cut_stays_absent(pg_url, pg_template, tmp
                     await conn.execute(GRAPH_SEARCH.insert().values(
                         unit=UNIT, graph_id=GRAPH_ID, text=BODY,
                     ))
-                    assert all(item.id != GRAPH_ID for item in await graph_search_embed.pick(
-                    conn, limit=16, now_ms=CUT_MS,
-                ))
+                    picks = await graph_search_embed.pick(conn, limit=16, now_ms=CUT_MS)
+                    assert all(item.id != GRAPH_ID for item in picks)
             finally:
                 await restored.dispose()
     finally:
@@ -579,8 +575,11 @@ async def _source_message(url: str, *, later_edit: bool = False) -> None:
             if later_edit:
                 await conn.execute(MESSAGES.update().where(MESSAGES.c.graph_id == GRAPH_ID)
                                    .values(body="The generated telescope has a silver lens."))
+            await SqlExchanges().rebuild_exchanges(conn)
+            exchange = await exchange_id(conn, GRAPH_ID)
+            assert exchange is not None
             picks = await graph_search_embed.pick(conn, limit=16, now_ms=CUT_MS)
-            item, = [candidate for candidate in picks if candidate.id == GRAPH_ID]
+            item, = [candidate for candidate in picks if candidate.id == exchange]
             assert await graph_search_embed.store(
                 conn, item, vector=VECTOR, model=fingerprint(MODEL), now_ms=CUT_MS)
     finally:
@@ -613,9 +612,10 @@ async def _cut_before_registration(url, tmp_path, *, embed_pointers=False):
             ))
             assert registered_at > datetime.fromtimestamp(CUT_MS / 1000, UTC)
             picks = await graph_search_embed.pick(conn, limit=16, now_ms=CUT_MS)
-            assert GRAPH_ID in {item.id for item in picks}
+            exchange = await exchange_id(conn, GRAPH_ID)
+            assert exchange in {item.id for item in picks}
             for item in picks:
-                if embed_pointers or item.id == GRAPH_ID:
+                if embed_pointers or item.id == exchange:
                     assert await graph_search_embed.store(
                         conn, item, vector=VECTOR, model=fingerprint(MODEL), now_ms=CUT_MS)
     finally:

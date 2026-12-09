@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from aiohttp import web
 from opentelemetry import trace
 
@@ -19,6 +20,7 @@ from evals.case import Anchor, Case, Counterfactual, Expectation, Message, Seed,
 from evals.runner import Runner
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
+from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import SubjectSpec, default_policy
 from nora.subject.sandbox import eval_host_lock
@@ -43,6 +45,13 @@ POLICY = (default_policy(ROOM, unit="generated-unit")
           .replace('persons = "*"', 'persons = ["miles_novak"]') + "home_room = true\n")
 WORLD = World({}, {}, {"signal": "up"}, {"signal": "generated-self"})
 REPLY = "Generated reply for the case."
+
+
+async def exchange_id(conn, message_graph_id):
+    return await conn.scalar(sa.select(EDGE.c.src_id).where(
+        EDGE.c.writer == "SqlExchanges", EDGE.c.type == "cites",
+        EDGE.c.dst_id == message_graph_id, EDGE.c.state == "live",
+    ))
 
 
 def case(

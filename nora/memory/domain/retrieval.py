@@ -35,7 +35,7 @@ SEARCH_KINDS: Mapping[SearchKind, tuple[str, ...]] = {
     "outing": ("rollup_outing",),
     "tie": ("rollup_tie",),
 }
-DEFAULT_EXACT_SEARCH_SOURCES = frozenset(SEARCHABLE_SOURCES) | {"messages"}
+DEFAULT_EXACT_SEARCH_SOURCES = frozenset(SEARCHABLE_SOURCES)
 
 
 @dataclass(frozen=True, slots=True)

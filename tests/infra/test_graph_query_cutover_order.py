@@ -414,7 +414,8 @@ async def test_search_forget_eviction_activates_only_at_cutover(pg_url):
                        embedding_model = 'fixture'
             """))
             [forgotten, retained] = (await conn.execute(sa.text("""
-                SELECT graph_id, unit FROM graph_search ORDER BY graph_id
+                SELECT graph_id, unit FROM graph_search WHERE graph_id LIKE 'claim:%'
+                ORDER BY graph_id
             """))).all()
             await conn.execute(sa.text("""
                 INSERT INTO registry (id, unit, kind) VALUES ('handoff-forget', :unit, 'item')
