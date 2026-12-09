@@ -207,8 +207,8 @@ def test_a_full_restore_preserves_the_configured_geocoder(tmp_path, monkeypatch)
 def test_both_composed_geocoders_screen_the_areas_they_keep(tmp_path, monkeypatch, enabled) -> None:
     """Both backends get the real area screen, bound to the reversible flag.
     Clean areas survive in both modes; credentials are always withheld."""
+    from nora.app.area_screen import screened_area
     from nora.app.composition_readers import reverse_geocoder
-    from nora.app.gatherings import screened_area
     from nora.domain.ports import PlaceArea
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")

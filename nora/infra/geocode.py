@@ -83,7 +83,7 @@ def joined(zh: Geocoded | None, en: Geocoded | None) -> tuple[str, PlaceArea] | 
 
 
 #: What may be kept of a geocoder's areas: the composition root passes
-#: `nora.app.gatherings.screened_area` (R-28: a name carrying an identifier or a
+#: `nora.app.area_screen.screened_area` (R-28: a name carrying an identifier or a
 #: coordinate is dropped). This layer cannot import that screen, so it is
 #: handed in; a geocoder built without one keeps no areas at all.
 AreaScreen = Callable[[PlaceArea], PlaceArea | None]

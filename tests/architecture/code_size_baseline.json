@@ -313,9 +313,9 @@
  },
  "nora/app/composition.py": {
   "comment_blocks": 11,
-  "file_lines": 1174,
+  "file_lines": 1173,
   "functions": {
-   "_compose_dependencies": 757
+   "_compose_dependencies": 756
   },
   "internal_docstrings": 1
  },
@@ -1830,7 +1830,7 @@
  },
  "tests/architecture/test_store_methods_have_production_callers.py": {
   "comment_blocks": 5,
-  "file_lines": 820,
+  "file_lines": 827,
   "internal_docstrings": 3
  },
  "tests/architecture/test_tests_root_takes_no_new_files.py": {

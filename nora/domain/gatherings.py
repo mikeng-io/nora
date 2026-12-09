@@ -8,7 +8,7 @@ cleared and nothing writes it.
 
 Venue fields are resolved ONCE, at write time, through the same
 `route_source`/`PlaceResolver` `nora.agent.tools`'s `place_info` tool
-already uses (see `nora.app.gatherings.GatheringService`) — `venue_text` is what
+already uses — `venue_text` is what
 was actually SAID; `venue_place_id`/`venue_name`/`venue_address`/
 `venue_rating`/`venue_price_level`/`venue_maps_url` are the cached,
 stable result of that one resolution. Raw `lat`/`lng` are deliberately

@@ -363,7 +363,6 @@
  "nora/obs/metric_specs.py": 39,
  "nora/obs/metrics.py": 1,
  "nora/obs/tracing.py": 9,
- "nora/people/wire.py": 1,
  "nora/persons.py": 1,
  "nora/persons_file.py": 2,
  "nora/platform/bridge/inspection.py": 2,

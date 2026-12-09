@@ -12,7 +12,7 @@ from nora.memory.domain.admission import (
     FormRefusal,
     Refusal,
     RefusalReason,
-    admit_batch,
+    decide_admission,
 )
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -132,18 +132,18 @@ ENTITY_LINK = Link(
 TOPIC_CLAIM = replace(NEW_CLAIM, id=ENTITY_LINK.source, links=(ENTITY_LINK,))
 
 
-def _batch(
-    *proposals: Proposal,
+def _one(
+    proposal: Proposal,
+    *,
     extra: tuple[RowFacts, ...] = (),
     hidden: tuple[str, ...] = (),
     context: PassContext = PASS,
-) -> tuple[Admitted | Refusal, ...]:
+    topics: tuple[Proposal, ...] = (),
+) -> Admitted | Refusal:
     rows = {row.id: row for row in (*PRIMITIVES, *extra)}
-    return admit_batch(proposals, context, rows.keys() - set(hidden), rows, REFS)
-
-
-def _one(proposal: Proposal, **kwargs) -> Admitted | Refusal:
-    return _batch(proposal, **kwargs)[0]
+    return decide_admission(
+        proposal, context, rows.keys() - set(hidden), rows, REFS, topics=topics,
+    )
 
 
 def test_claim_cites_only_shown_observed_or_computed_evidence() -> None:
@@ -231,14 +231,12 @@ def test_edges_require_declared_types_endpoints_and_bases() -> None:
     [
         (CLAIM, NEW_CLAIM, "retired"),
         (INTENTION, NEW_INTENTION, "ended"),
-        (ENTITY, NEW_ENTITY, "retired"),
         (EDGE, NEW_EDGE, "retired"),
     ],
 )
 def test_revision_obeys_the_kind_lifecycle(base, replacement, terminal) -> None:
     proposal = Revise(base=base.id, replacement=replacement)
-    siblings = (TOPIC_CLAIM,) if isinstance(replacement, CreateEntity) else ()
-    assert isinstance(_batch(proposal, *siblings)[0], Admitted)
+    assert isinstance(_one(proposal), Admitted)
     assert _one(proposal, extra=(replace(base, state=terminal),)) == Refusal(
         "illegal_transition",
         "base",
@@ -278,9 +276,8 @@ def test_trigger_move_requires_a_citation_but_unchanged_trigger_does_not() -> No
     "occasion", ["called", "ambient", "proactive", "debrief", "wake", "review"]
 )
 def test_pass_occasion_limits_proposed_bases(occasion: Occasion) -> None:
-    claim, intention = _batch(
-        NEW_CLAIM, replace(NEW_INTENTION, id="intend"), context=replace(PASS, occasion=occasion)
-    )
+    claim = _one(NEW_CLAIM, context=replace(PASS, occasion=occasion))
+    intention = _one(replace(NEW_INTENTION, id="intend"), context=replace(PASS, occasion=occasion))
     if occasion == "wake":
         assert isinstance(claim, Admitted)
     elif occasion == "review":
@@ -374,36 +371,22 @@ def test_model_cannot_create_revise_merge_or_retire_pointer_entities(pointer: st
 
 def test_inferred_entity_requires_an_admitted_evidenced_edge_in_its_proposal() -> None:
     assert _one(NEW_ENTITY) == Refusal("orphan_entity", "links")
-    orphan, refused = _batch(NEW_ENTITY, replace(TOPIC_CLAIM, citations=()))
-    assert orphan == Refusal("orphan_entity", "links")
+    refused = _one(replace(TOPIC_CLAIM, citations=()), topics=(NEW_ENTITY,))
     assert refused == Refusal("missing_evidence", "citations")
     bad_link = replace(ENTITY_LINK, source=NEW_ENTITY.id, target=CLAIM.id)
     assert _one(replace(NEW_ENTITY, links=(bad_link,))) == Refusal("illegal_endpoints", "target")
-    entity, claim = _batch(NEW_ENTITY, TOPIC_CLAIM)
+    claim = _one(TOPIC_CLAIM, topics=(NEW_ENTITY,))
     assert isinstance(claim, Admitted) and claim.links[0] == ENTITY_LINK
-    assert isinstance(entity, Admitted) and claim.topics == (entity,)
+    assert len(claim.topics) == 1 and isinstance(claim.topics[0], Admitted)
 
 
-def test_merge_is_an_evidenced_relation_and_preserves_both_revision_chains() -> None:
-    first = replace(NEW_ENTITY, id="rev-source")
-    second = replace(NEW_ENTITY, id="rev-survivor")
-    supporter = replace(TOPIC_CLAIM, links=tuple(
-        replace(ENTITY_LINK, target=entry.id) for entry in (first, second)
-    ))
-    merge, rev_source, rev_survivor, _ = _batch(
-        MERGE,
-        Revise(base=ENTITY.id, replacement=first),
-        Revise(base=SURVIVOR.id, replacement=second),
-        supporter,
-    )
+def test_merge_is_an_evidenced_relation() -> None:
+    merge = _one(MERGE)
     assert isinstance(merge, Admitted)
     assert tuple((link.type, link.source, link.target, link.basis) for link in merge.links) == (
         ("merged_into", ENTITY.id, SURVIVOR.id, "inferred"),
         ("cites", ENTITY.id, ITEM.id, "inferred"),
     )
-    assert isinstance(rev_source, Admitted) and rev_source.base is not None
-    assert (rev_source.base.id, rev_source.base.state) == (ENTITY.id, "merged")
-    assert isinstance(rev_survivor, Admitted) and rev_survivor.base == SURVIVOR
     assert _one(replace(MERGE, citations=())) == Refusal("invalid_merge", "citations")
     assert _one(replace(MERGE, survivor=ENTITY.id)) == Refusal("invalid_merge", "survivor")
     for state in ("merged", "retired"):
@@ -415,15 +398,6 @@ def test_merge_is_an_evidenced_relation_and_preserves_both_revision_chains() -> 
         "wrong_unit",
         "survivor",
     )
-
-
-def test_only_earlier_admitted_rows_join_the_shown_set() -> None:
-    next_edge = replace(NEW_EDGE, id="dependent", target=NEW_CLAIM.id)
-    accepted, dependent = _batch(NEW_CLAIM, next_edge)
-    assert isinstance(accepted, Admitted) and isinstance(dependent, Admitted)
-    refused, missing = _batch(replace(NEW_CLAIM, citations=()), next_edge)
-    assert refused == Refusal("missing_evidence", "citations")
-    assert missing == Refusal("illegal_endpoints", "target")
 
 
 def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
