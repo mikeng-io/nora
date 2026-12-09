@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from nora.subject.bridge_stubs import SIGNAL_OPS
+from nora.subject.bridge_stubs import ACTION_OPS, ACTION_OUTCOME_PLATFORMS
 from nora.subject.environment import IsolatedServices, UnavailableHit
 from nora.subject.url_world import UrlWorld, decode_base64_body, http_url
 
@@ -72,13 +72,14 @@ def _validate_result(row: dict[str, Any]) -> None:
 
 def action_outcomes(value: Any) -> dict[str, dict[str, str]]:
     """Validate declared bridge action outcomes in a tag case's world."""
-    actions = _object(value, set(), {"signal"})
-    if "signal" not in actions:
-        return {}
-    outcomes = _object(actions["signal"], set(), set(SIGNAL_OPS))
-    if any(state not in ("rejected", "uncertain") for state in outcomes.values()):
-        raise ValueError("invalid world action outcome")
-    return {"signal": dict(outcomes)}
+    actions = _object(value, set(), set(ACTION_OUTCOME_PLATFORMS))
+    validated = {}
+    for platform, declaration in actions.items():
+        outcomes = _object(declaration, set(), set(ACTION_OPS))
+        if any(state not in ("rejected", "uncertain") for state in outcomes.values()):
+            raise ValueError("invalid world action outcome")
+        validated[platform] = dict(outcomes)
+    return validated
 
 
 def _validate(data: Any) -> None:
