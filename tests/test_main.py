@@ -94,13 +94,11 @@ async def embedder_env(env, scenario):
     cfg = tomllib.loads(env.read_text())
     cfg["memory"]["index"]["embed"] = True
     cfg["participation"]["enabled"] = True
-    cfg["relevance_gate"]["enabled"] = True
-    cfg["relevance_gate"]["shadow"] = False
     env.write_text(tomli_w.dumps(cfg))
     await anyio.Path(cfg["policy_file"]).write_text(
         'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
         f'id = "{ROOM}"\nunit = "{UNIT}"\nlabel = "Fixture room"\npersons = "*"\n'
-        'relevance_gate = true\n'
+        'ambient = true\n'
     )
     await anyio.Path(cfg["identity_file"]).write_text(
         f'[persons.{PERSON}]\nname = "Fixture reader"\n'
