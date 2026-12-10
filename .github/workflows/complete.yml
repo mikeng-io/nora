@@ -65,14 +65,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Configure baseline apt indexes
+        run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.22.1'
       - name: Install backend test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-server
+          bash scripts/install-redis.sh
           npm ci --prefix app
           npm exec --prefix app -- playwright install --with-deps chromium
       - name: Start disposable pinned Ory services

@@ -396,8 +396,9 @@ def test_named_dispatch_is_a_single_ten_minute_job():
     for name, job in jobs.items():
         if name != "named":
             assert "inputs.level != 'named'" in job["if"], name
-    checkout, validate = named["steps"][:2]
+    checkout, baseline, validate = named["steps"][:3]
     assert checkout["with"]["persist-credentials"] is False
+    assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
     assert validate["run"] == "python3 -m scripts.ci_plan named plan named-plan.json named-results"
 
 
@@ -409,7 +410,7 @@ def test_named_workflow_passes_both_stress_modes_to_validation(stress):
     assert stress in inputs["stress"]["options"]
     assert inputs["stress"]["default"] == "off"
     steps = workflow["jobs"]["named"]["steps"]
-    validate = steps[1]
+    validate = steps[2]
     assert validate["env"]["NAMED_STRESS"] == "${{ inputs.stress }}"
     run = next(step for step in steps if step.get("name") == "Run named tests")
     assert run["run"].endswith(
