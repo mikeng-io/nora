@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from nora.domain.mobility import Stay, Trip
+from nora.domain.mobility import DWELL_CAP_MS, Stay, Trip
 from nora.domain.rollup import HealthRow, polls_healthy
 
 PresenceEventKind = Literal["stay_began", "stay_ended", "trip_began", "trip_ended"]
@@ -53,14 +53,40 @@ def _event(episode: Stay | Trip, kind: PresenceEventKind, at_ts: int) -> Presenc
     )
 
 
-def source_healthy(
-    rows: Sequence[HealthRow], *, circle: str, at_ts: int, observed_ms: int, gap_ms: int,
+#: Member states the collector can locate a person in; every other state proves nothing.
+LOCATABLE = frozenset({"live", "stale"})
+
+
+@dataclass(frozen=True, slots=True)
+class MemberState:
+    state: str
+    at_ms: int
+
+
+def proof_interval(
+    kind: PresenceEventKind, at_ts: int, *, previous_fix: int | None, next_fix: int | None,
+) -> tuple[int, int]:
+    """What must have been observed for the boundary to be true: from the last fix
+    before an arrival, or from a departure until the fix or clock that closed it."""
+    if kind.endswith("_began"):
+        return max(previous_fix or at_ts - DWELL_CAP_MS, at_ts - DWELL_CAP_MS), at_ts
+    return at_ts, min(next_fix or at_ts + DWELL_CAP_MS, at_ts + DWELL_CAP_MS)
+
+
+def coverage_healthy(
+    polls: Sequence[HealthRow], states: Sequence[MemberState], *, circle: str,
+    interval: tuple[int, int], observed_ms: int, gap_ms: int,
 ) -> bool:
-    """The circle's collector polled successfully, with no gap over `gap_ms`,
-    from the event until `gap_ms` after it (or until the fold's clock, if
-    sooner). A stale or failing source proves no arrival or departure."""
-    end = min(at_ts + gap_ms, observed_ms)
-    return end > at_ts and polls_healthy(
-        rows, scope=circle, start_ms=at_ts, end_ms=end, max_gap_ms=gap_ms,
+    """The circle polled successfully with no gap over `gap_ms` across the whole
+    interval, and the person was locatable at its start and throughout it."""
+    low, high = interval
+    if high > observed_ms or high <= low or not polls_healthy(
+        polls, scope=circle, start_ms=low, end_ms=high, max_gap_ms=gap_ms,
         require_preceding=True,
+    ):
+        return False
+    ordered = sorted(states, key=lambda s: s.at_ms)
+    before = [s for s in ordered if s.at_ms <= low]
+    return bool(before) and before[-1].state in LOCATABLE and all(
+        s.state in LOCATABLE for s in ordered if low < s.at_ms <= high
     )

@@ -103,7 +103,7 @@ WRITE_SQL_OWNERS = {
     # presence polls, and cites events from the visible episodes it wrote; never a read surface.
     ("nora.infra.sql.presence_events", name)
     for name in (
-        "_health", "record_presence_events", "cite_episode_events", "cite_colocation_events",
+        "_proof", "record_presence_events", "cite_episode_events", "cite_colocation_events",
     )
 } | {
     ("nora.infra.sql.graph_exchanges", name)

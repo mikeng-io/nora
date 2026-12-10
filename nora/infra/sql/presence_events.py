@@ -18,13 +18,19 @@ from nora.domain.graph_registration import (
 )
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import Lineage
-from nora.domain.presence_events import PresenceEvent, source_healthy
+from nora.domain.presence_events import (
+    MemberState,
+    PresenceEvent,
+    coverage_healthy,
+    proof_interval,
+)
 from nora.domain.rollup import HealthRow, lineage_json, presence_lineage
 from nora.infra.sql.cognitive_graph_schema import EDGE, PRESENCE_EVENT, REGISTRY
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli, queue_replay_input
 from nora.infra.sql.item_registration import SqlItemRegistration
-from nora.infra.sql.schema import ROLLUP_COLOCATION, SOURCE_HEALTH
+from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
+from nora.infra.sql.schema import PRESENCE_FIXES, ROLLUP_COLOCATION, SOURCE_HEALTH
 
 E = PRESENCE_EVENT.c
 _EPISODE_EVENTS = {
@@ -50,18 +56,38 @@ def presence_scope(subject: str) -> dict[str, Any]:
     }
 
 
-async def _health(
-    conn: AsyncConnection, circles: Iterable[str], low: int, high: int,
-) -> list[HealthRow]:
-    h = SOURCE_HEALTH.c
-    window = sa.select(h.scope, h.outcome, h.at_ms).where(
-        h.source == "presence", h.event == "poll", h.scope.in_(sorted(set(circles))),
-        h.at_ms.between(low, high), graph_visible(SOURCE_HEALTH),
-    ).distinct()
-    return [
+async def _proof(
+    conn: AsyncConnection, event: PresenceEvent, *, observed_ms: int, gap_ms: int,
+) -> tuple[tuple[int, int], bool]:
+    f, h, m = PRESENCE_FIXES.c, SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
+    person = (f.circle_id == event.circle_id, f.person_id == event.person_id)
+    previous = await conn.scalar(sa.select(sa.func.max(f.ts)).where(*person, f.ts < event.at_ts))
+    following = await conn.scalar(sa.select(sa.func.min(f.ts)).where(*person, f.ts > event.at_ts))
+    low, high = proof_interval(
+        event.kind, event.at_ts, previous_fix=previous, next_fix=following,
+    )
+    polls = [
         HealthRow("presence", row.scope, "poll", row.outcome, row.at_ms)
-        for row in await conn.execute(window)
+        for row in await conn.execute(sa.select(h.scope, h.outcome, h.at_ms).where(
+            h.source == "presence", h.event == "poll", h.scope == event.circle_id,
+            h.at_ms.between(low - gap_ms, min(high + gap_ms, observed_ms)),
+            graph_visible(SOURCE_HEALTH),
+        ).distinct())
     ]
+    member = sa.select(m.state, m.at_ms).where(
+        m.circle_id == event.circle_id, m.person_id == event.person_id,
+    )
+    entering = member.where(m.at_ms <= low).order_by(m.at_ms.desc(), m.id.desc()).limit(1)
+    states = [
+        MemberState(row.state, row.at_ms)
+        for query in (entering, member.where(m.at_ms > low, m.at_ms <= high))
+        for row in await conn.execute(query)
+    ]
+    healthy = coverage_healthy(
+        polls, states, circle=event.circle_id, interval=(low, high),
+        observed_ms=observed_ms, gap_ms=gap_ms,
+    )
+    return (low, high), healthy
 
 
 async def record_presence_events(
@@ -71,19 +97,11 @@ async def record_presence_events(
     """Record each event once per observing unit of its person. A healthy event raises a
     presence change when `stimulate` (live) and is a replay input either way; an
     unproved one raises nothing."""
-    if not events:
-        return
     units = {s: await registration.scope.person_units(s) for s in {e.subject_id for e in events}}
-    rows = await _health(
-        conn, (e.circle_id for e in events),
-        min(e.at_ts for e in events) - gap_ms, max(e.at_ts for e in events) + gap_ms,
-    )
-    rows = [row for row in rows if row.at_ms <= observed_ms]
     for event in events:
-        healthy = source_healthy(
-            rows, circle=event.circle_id, at_ts=event.at_ts, observed_ms=observed_ms,
-            gap_ms=gap_ms,
-        )
+        if not units[event.subject_id]:
+            continue
+        (low, high), healthy = await _proof(conn, event, observed_ms=observed_ms, gap_ms=gap_ms)
         at = datetime.fromtimestamp(event.at_ts / 1000, UTC)
         for unit in units[event.subject_id]:
             exists = await conn.scalar(sa.select(E.graph_id).where(
@@ -101,7 +119,7 @@ async def record_presence_events(
             await conn.execute(sa.insert(PRESENCE_EVENT).values(
                 **planes, subject_id=event.subject_id, person_id=event.person_id,
                 circle_id=event.circle_id, event=event.kind, episode_ts=event.episode_ts,
-                at_ts=event.at_ts, source_healthy=healthy,
+                at_ts=event.at_ts, source_healthy=healthy, proof_from_ts=low, proof_to_ts=high,
             ))
             graph_id = planes["graph_id"]
             if not healthy:

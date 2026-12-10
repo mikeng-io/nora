@@ -1,6 +1,7 @@
 """Claim and settle reflection input in Postgres."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,6 +31,8 @@ _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 
 
 _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
+#: The pass id a presence stimulus closes under when no reading room may show it.
+NO_READING_ROOM = "no_reading_room"
 
 
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
@@ -169,6 +172,25 @@ class SqlWakeClaims:
                               decision.reason)
             await _insert_claim(conn, claim)
             return claim
+
+    async def narrow(
+        self, claim: WakeClaim, unread: tuple[GraphStimulus, ...], now: datetime,
+    ) -> WakeClaim | None:
+        """Close `unread` as no reading room may show them, before any pass runs, and
+        keep the rest claimed under the narrower claim's pass id."""
+        keep = tuple(s for s in claim.stimuli if s not in unread)
+        narrowed = replace(claim, stimuli=keep) if keep else None
+        async with self._engine.begin() as conn:
+            for stimuli, values in (
+                (unread, {"state": "closed", "settled": now, "pass_id": NO_READING_ROOM}),
+                (keep, {"pass_id": narrowed.pass_id if narrowed else ""}),
+            ):
+                for s in stimuli:
+                    await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                        *(C[key] == getattr(s, key) for key in KEY), C.claimant == "wake",
+                        C.pass_id == claim.pass_id, C.state == "claimed",
+                    ).values(values))
+        return narrowed
 
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
         attempts: sa.ColumnElement[int] = C.attempts

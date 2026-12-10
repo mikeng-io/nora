@@ -211,6 +211,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "otp_challenge": "operational",
     "presence_corridor_speed": "legacy",
     "presence_fixes": "operational",
+    "presence_member_state": "operational",
     "profile": "legacy",
     "profile_dispute": "legacy",
     "profile_line": "legacy",

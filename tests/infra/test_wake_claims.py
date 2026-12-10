@@ -11,7 +11,7 @@ from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
-from nora.memory.adapters.wake_claims import SqlWakeClaims
+from nora.memory.adapters.wake_claims import NO_READING_ROOM, SqlWakeClaims
 from nora.memory.domain.wake import WakeClosed, WakeGroup, WakePolicy
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_proactive_claims import DUE, claim_rows, seed_due
@@ -170,3 +170,20 @@ async def test_roomless_input_waits_and_counts_when_its_unit_has_no_home(scenari
     await tick(poller)
     [claimed] = runner.seen
     assert claimed.group.room is None and claimed.reading_room == ORIGIN
+
+
+async def test_narrowing_closes_unread_presence_and_keeps_the_rest_under_one_pass(scenario):
+    await stimulus(scenario, "message", room=None)
+    await stimulus(scenario, "arrival", kind="presence_change", room=None)
+    store = SqlWakeClaims(scenario.engine)
+    claim = await store.claim(WakeGroup(UNIT, None), ORIGIN, AT, POLICY)
+    assert claim is not None
+    [arrival] = [s for s in claim.stimuli if s.kind == "presence_change"]
+    narrowed = await store.narrow(claim, (arrival,), AT)
+    assert narrowed is not None
+    assert [s.graph_id for s in narrowed.stimuli] == ["message"]
+    await store.settle(narrowed, WakeClosed(), AT)
+    rows = await claim_rows(scenario)
+    assert {(row["graph_id"], row["state"], row["pass_id"]) for row in rows} == {
+        ("message", "closed", narrowed.pass_id), ("arrival", "closed", NO_READING_ROOM),
+    }

@@ -122,6 +122,9 @@ class SqlReplayReceipts:
             if row.exposure == "operator":
                 excluded[item.graph_id] = "operator_exposure"
                 continue
+            if item.source == "presence_event":
+                excluded[item.graph_id] = "audience_unreconstructable"
+                continue
             room = self._room(operator.unit, row.origin_room)
             if room is None:
                 excluded[item.graph_id] = (

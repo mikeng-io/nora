@@ -80,7 +80,7 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     "presence_event": lambda n: {
         "id": 94000 + n, "subject_id": "generated-person", "person_id": "generated-person",
         "circle_id": "generated-circle", "event": "stay_began", "episode_ts": MS0 + n,
-        "at_ts": MS0 + n, "source_healthy": True,
+        "at_ts": MS0 + n, "source_healthy": True, "proof_from_ts": MS0, "proof_to_ts": MS0 + n,
     },
     "tool_call_log": lambda n: {
         "id": _uuid("tc", n), "conversation_id": "g1", "conversation_type": "group",
@@ -670,6 +670,10 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "revision_blob": lambda n: {"sha256": f"{n:064x}", "content": f"text {n}"},
     "doctrine_revision": lambda n: {
         "corpus": "doctrine", "content_sha256": f"{n:064x}", "files": {}, "loaded_at": T0,
+    },
+    "presence_member_state": lambda n: {
+        "circle_id": "generated-circle", "person_id": "generated-person", "state": "live",
+        "at_ms": MS0 + n,
     },
     "config_revision": lambda n: {
         "file": "policy.toml", "path": "/p", "content_sha256": f"{n:064x}", "loaded_at": T0,

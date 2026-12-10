@@ -7,19 +7,35 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.room import Room
 from nora.agent.whereis import Circle
+from nora.app.wake_floor import WakePresenceReading, WakeRoomFloor
+from nora.app.wake_poller import WakePoller
+from nora.config import CognitionConfig
 from nora.domain.lineage import LiveRoom, room_key
+from nora.domain.mobility import DWELL_CAP_MS
+from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import EDGE, PRESENCE_EVENT, REGISTRY
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    GRAPH_STIMULUS_CLAIM,
+    PRESENCE_EVENT,
+    REGISTRY,
+)
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_COLOCATION
-from nora.memory import wire
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.memory import WakeClosed, wire
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.domain.wake import WakeGroup, WakePolicy
+from nora.obs.metrics import Metrics
+from nora.testing.fakes import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.rollup_fixtures import RollupFixture
 
@@ -44,11 +60,20 @@ async def engine(clean_pg_url):
 
 
 async def _polls(record, *, until_min=180, failed_at=None, silent=False):
+    """A healthy collector: a poll a minute, every member locatable from the first."""
     if silent:
         return
-    for minute in range(-2, until_min):
+    for person in record.people:
+        await _located(record, person, -40)
+    for minute in range(-40, until_min):
         outcome = "error" if minute == failed_at else "ok"
         await record.health("presence", record.circle, "poll", outcome, _T0 + minute * _MIN)
+
+
+async def _located(record, person, minute, state="live"):
+    await PresenceStore(record.engine).record_member_state(
+        circle_id=record.circle, person_id=person, state=state, at_ms=_T0 + minute * _MIN,
+    )
 
 
 async def _stay(record, person, start_min, end_min, place=_HERE):
@@ -125,7 +150,7 @@ async def test_a_stay_raises_one_change_at_each_end_scoped_like_it_and_a_recompu
 async def test_a_stale_presence_source_records_the_event_and_raises_no_change(engine, source):
     record = RollupFixture(engine)
     person = record.people[0]
-    await _polls(record, failed_at=5 if source == "failed_poll" else None,
+    await _polls(record, failed_at=-10 if source == "failed_poll" else None,
                  silent=source == "silent")
     await _run(record, -5)
     await _stay(record, person, 0, 30)
@@ -136,6 +161,28 @@ async def test_a_stale_presence_source_records_the_event_and_raises_no_change(en
     # The unproved event is known not to stimulate: neither a replay input nor unavailable.
     assert await bootstrap_ready(engine) == {record.unit: {}}
     assert await _ready(record) == []
+
+
+@pytest.mark.parametrize("silence", ["sharing_off", "failed_poll_after_fifteen_minutes"])
+async def test_a_departure_the_collector_did_not_see_raises_no_change(engine, silence):
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _polls(record, failed_at=50 if silence != "sharing_off" else None)
+    if silence == "sharing_off":
+        await _located(record, person, 32, "sharing_off")
+    await _run(record, -5)
+    await _stay(record, person, 0, 30)
+    await _run(record, 20)
+    await _run(record, 70)
+    events = await _events(record)
+    ended = events[person, "stay_ended", _T0 + 30 * _MIN]
+    # The stay closed on the clock: the proof runs from the last fix to that close.
+    assert (ended["source_healthy"], ended["proof_from_ts"], ended["proof_to_ts"]) == (
+        False, _T0 + 30 * _MIN, _T0 + 30 * _MIN + DWELL_CAP_MS,
+    )
+    assert [s.graph_id for s in await _changes(record)] == [
+        events[person, "stay_began", _T0]["graph_id"],
+    ]
 
 
 async def _together(engine, *, location=False):
@@ -213,6 +260,82 @@ async def test_a_rebuild_makes_each_arrival_a_replay_input_in_source_order_with_
     assert await bootstrap_ready(engine) == {record.unit: {}}
     ready = await _ready(record)
     assert [row for row in ready if row[0] == "presence_event"] == queued
+    access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
+    coverage = await wire.replay_receipts(
+        engine, access, LineagePolicy.from_policy(record.policy, access=access), record.policy,
+    ).coverage(record.unit, arrival + timedelta(hours=2))
+    # No past roster, circle or room setting is recorded: reported, never silently dropped.
+    assert sorted(coverage.not_observable.values()) == ["audience_unreconstructable"] * len(queued)
+    assert [item.source for item, _ in coverage.pending] == ["messages", "messages"]
     assert ready[0][0] == ready[-1][0] == "messages"
     assert ready[1] == ("presence_event", arrival)
     assert {source for source, _ in ready[1:-1]} == {"presence_event"}
+
+
+class _NoDebrief:
+    async def poll(self) -> None:
+        return None
+
+
+def _wake_poller(record, *, roster_lists_room):
+    platform, room = record.rooms[0]
+    access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
+    roster = FakeRosterSource(
+        groups={room: (*(frozenset({p}) for p in record.people),)} if roster_lists_room else {},
+    )
+
+    def room_for(platform_, id_):
+        return Room(platform=platform_, conversation_id=id_, roster_source=roster, access=access)
+
+    floor = WakeRoomFloor(
+        record.policy, access, room_for, SqlTranscriptHistory(record.engine),
+        SqlRecordStore(record.engine),
+        PresenceReader(policy=record.policy, adapters={}, rosters={platform: roster}), None,
+        lambda _: None, display_name="Nora", record_chars=4000,
+    )
+    lineage = LineagePolicy.from_policy(
+        record.policy, circles=(Circle(record.circle, frozenset(record.people)),), access=access,
+    )
+    runner = _Closes()
+    metrics = Metrics()
+    now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
+    poller = WakePoller(
+        SqlWakeClaims(record.engine), runner, _NoDebrief(), record.policy, metrics,
+        lambda: now, config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0),
+        presence=WakePresenceReading(floor, lineage),
+    )
+    return poller, runner, metrics
+
+
+class _Closes:
+    def __init__(self) -> None:
+        self.seen = []
+
+    async def run(self, claimed):
+        self.seen.append(claimed)
+        return WakeClosed()
+
+
+@pytest.mark.parametrize(("location", "roster"), [(True, True), (False, True), (True, False)])
+async def test_a_presence_change_wakes_the_home_room_only_where_its_lineage_admits_it(
+    engine, location, roster,
+):
+    record = await _together(engine, location=location)
+    changes = {s.graph_id for s in await _changes(record)}
+    poller, runner, metrics = _wake_poller(record, roster_lists_room=roster)
+    await poller.poll()
+    await poller.drain()
+    async with engine.connect() as conn:
+        claims = (await conn.execute(sa.select(
+            GRAPH_STIMULUS_CLAIM.c.graph_id, GRAPH_STIMULUS_CLAIM.c.state,
+            GRAPH_STIMULUS_CLAIM.c.pass_id,
+        ))).all()
+    if location and roster:
+        [claim] = runner.seen
+        assert {s.graph_id for s in claim.stimuli} == changes
+        assert {(g, s) for g, s, _ in claims} == {(g, "closed") for g in changes}
+        return
+    # Closed before any pass runs, counted, and never a failed pass.
+    assert runner.seen == []
+    assert set(claims) == {(g, "closed", "no_reading_room") for g in changes}
+    assert metrics.get("nora_errors_total", stage="wake_no_reading_room") == len(changes)

@@ -1,6 +1,23 @@
-"""The presence event item table: one stay or trip boundary per row."""
+"""Presence events (graph items) and the collector's per-member coverage beside them."""
 
 import sqlalchemy as sa
+
+from nora.infra.sql.metadata import METADATA
+
+#: The collector's own record of each member's sharing state, one row per change seen
+#: on a successful poll: `live`/`stale` is locatable; `sharing_off`, `disconnected`,
+#: `no_fix` and `unavailable` are not. Never a graph row.
+PRESENCE_MEMBER_STATE = sa.Table(
+    "presence_member_state", METADATA,
+    sa.Column("id", sa.BigInteger, sa.Identity(always=False), primary_key=True),
+    sa.Column("circle_id", sa.Text, nullable=False),
+    sa.Column("person_id", sa.Text, nullable=False),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("at_ms", sa.BigInteger, nullable=False),
+    sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.text("clock_timestamp()")),
+    sa.Index("idx_presence_member_state_at", "circle_id", "person_id", "at_ms"),
+)
 
 
 def presence_event_table(metadata: sa.MetaData) -> sa.Table:
@@ -18,6 +35,9 @@ def presence_event_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("episode_ts", sa.BigInteger, nullable=False),
         sa.Column("at_ts", sa.BigInteger, nullable=False),
         sa.Column("source_healthy", sa.Boolean, nullable=False),
+        # The interval the health proof covered: before an arrival, after a departure.
+        sa.Column("proof_from_ts", sa.BigInteger, nullable=False),
+        sa.Column("proof_to_ts", sa.BigInteger, nullable=False),
         sa.CheckConstraint(
             "event IN ('stay_began', 'stay_ended', 'trip_began', 'trip_ended')",
             name="ck_presence_event_kind",

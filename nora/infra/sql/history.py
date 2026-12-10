@@ -192,6 +192,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
 
 #: Append-only tables a restore copies, and each one's system-time column.
 APPEND_ONLY: dict[str, str] = {
+    "presence_member_state": "recorded_at",
     "nora_act": "asserted_at",
     "nora_act_outcome": "asserted_at",
     "nora_pass_output": "asserted_at",

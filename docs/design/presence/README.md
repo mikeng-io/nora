@@ -32,8 +32,10 @@ else, so either can be down without the other.
   everyone is still, and backs off exponentially after a failure with a ceiling, so a
   rejected credential is never hammered.
 - **Known states are not gaps.** Sharing off, no fix and a failed read are distinct
-  records. A failed read is never summed with a person having stopped sharing; it is
-  the source being unhealthy, and an absence read through it proves nothing.
+  records: each change in a member's sharing state, and a member a read stops
+  listing, is kept beside the fixes. A failed read is never summed with a person
+  having stopped sharing; it is the source being unhealthy, and an absence read
+  through it proves nothing.
 - **Health is recorded per poll** as source health, and a collector that never
   succeeded shows a climbing age rather than no signal, so "not running" and "up but
   never collecting" look different.
@@ -64,20 +66,27 @@ computed episodes: [aggregates](../cognition/observation.md#aggregates), recompu
 by a rebuild, never items.
 
 A presence event's arrival is its [presence-change stimulus](../cognition/observation.md#stimuli),
-as any item's arrival is; it carries no room, so it wakes the unit's reflection pass
-read through its home room. Only presence events stimulate: a computed episode never
-does, so a co-location rides as context in what that pass reads and never wakes one.
-History is the same items: a rebuild emits the events of every stay and trip it
-recomputes at their source times, once each, so a history replay wakes on an arrival
-in order with the messages around it.
+as any item's arrival is. It carries no room, so it wakes the unit's reflection pass
+read through its home room, and only where that room may show the person's presence
+([lineage](../cognition/boundaries.md)): a room without location sharing, or whose
+roster cannot be read, closes the stimulus unread and counted, never as a failed pass.
+Only presence events stimulate: a computed episode never does, so a co-location rides
+as context in what that pass reads and never wakes one. History is the same items: a
+rebuild emits the events of every stay and trip it recomputes at their source times,
+once each. A history replay may read one only through the audience as it stood at its
+source time; where that audience is not recorded, the event is reported as
+unreconstructable, never admitted and never dropped unseen.
 
 - A fix is never a graph row, an edge or a stimulus. The interval of fixes behind an
   episode is provenance in the collector's store, not an edge.
 - A computed episode cites the presence events it rests on, so a read that reaches
   either reaches the other.
-- A presence event emitted while the source was not proved healthy around it is
-  recorded but stimulates nothing, live or in replay: a stretch with no fix because
-  the source was unhealthy is not evidence that anyone arrived or left
+- Each presence event carries its **proof interval**: from the last fix before an
+  arrival, or from a departure until the fix or the clock that closed it. It is
+  healthy only if the collector polled without failure or gap and the person stayed
+  locatable across that whole interval; otherwise it is recorded but stimulates
+  nothing, live or in replay. A stretch with no fix because the source was unhealthy,
+  or the person stopped sharing, is not evidence that anyone arrived or left
   ([observation](../cognition/observation.md#stimuli)).
 - Routines, co-locations and baselines are aggregates computed over episodes
   ([observation](../cognition/observation.md#aggregates)); where a person is going is

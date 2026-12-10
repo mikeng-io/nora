@@ -181,7 +181,12 @@ def next_wake(
     return None
 
 
-NotObservable = Literal["operator_exposure", "outside_reading_scope", "no_home_room"]
+#: `audience_unreconstructable`: a presence input whose reading audience at its source
+#: time is not recorded (past rosters, circles and room settings are not kept), so it is
+#: neither admitted nor read as out of scope.
+NotObservable = Literal[
+    "operator_exposure", "outside_reading_scope", "no_home_room", "audience_unreconstructable",
+]
 
 
 @dataclass(frozen=True, slots=True)

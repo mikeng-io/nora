@@ -1,4 +1,4 @@
-"""Record each boundary of a stay or trip as an observed presence event item."""
+"""Presence event items, and the collector's per-member sharing coverage they are proved on."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -21,6 +21,8 @@ def upgrade() -> None:
         sa.Column("episode_ts", sa.BigInteger(), nullable=False),
         sa.Column("at_ts", sa.BigInteger(), nullable=False),
         sa.Column("source_healthy", sa.Boolean(), nullable=False),
+        sa.Column("proof_from_ts", sa.BigInteger(), nullable=False),
+        sa.Column("proof_to_ts", sa.BigInteger(), nullable=False),
         sa.Column("graph_id", sa.Text()),
         sa.Column("unit", sa.Text()),
         sa.Column("kind", sa.Text(), nullable=False, server_default="item"),
@@ -92,5 +94,22 @@ def upgrade() -> None:
     """)
 
 
+    op.create_table(
+        "presence_member_state",
+        sa.Column("id", sa.BigInteger(), sa.Identity(always=False), primary_key=True),
+        sa.Column("circle_id", sa.Text(), nullable=False),
+        sa.Column("person_id", sa.Text(), nullable=False),
+        sa.Column("state", sa.Text(), nullable=False),
+        sa.Column("at_ms", sa.BigInteger(), nullable=False),
+        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False,
+                  server_default=sa.text("clock_timestamp()")),
+    )
+    op.create_index(
+        "idx_presence_member_state_at", "presence_member_state",
+        ["circle_id", "person_id", "at_ms"],
+    )
+
+
 def downgrade() -> None:
+    op.drop_table("presence_member_state")
     op.drop_table("presence_event")

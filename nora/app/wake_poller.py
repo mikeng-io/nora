@@ -8,6 +8,7 @@ from typing import Protocol
 
 from nora.app.wake_pass import wake_lane
 from nora.config import CognitionConfig
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import room_key
 from nora.memory import WakeClaim, WakeFailed, WakeGroup, WakeOutcome, WakePass, WakePolicy
 from nora.obs.logging import bind_tag_id, clear_tag_id
@@ -32,7 +33,16 @@ class WakeClaimStore(Protocol):
     async def claim(
         self, group: WakeGroup, reading_room: str, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None: ...
+    async def narrow(
+        self, claim: WakeClaim, unread: tuple[GraphStimulus, ...], now: datetime,
+    ) -> WakeClaim | None: ...
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int: ...
+
+
+class PresenceReading(Protocol):
+    async def admitted(
+        self, unit: str, reading_room: str, subjects: frozenset[str],
+    ) -> frozenset[str]: ...
 
 
 class DebriefRetry(Protocol):
@@ -49,7 +59,7 @@ class WakePoller:
     def __init__(
         self, store: WakeClaimStore, runner: WakePass, debrief: DebriefRetry, policy: Policy,
         metrics: Metrics, clock: Callable[[], datetime], *, config: CognitionConfig,
-        review: ScheduledReview | None = None,
+        review: ScheduledReview | None = None, presence: PresenceReading | None = None,
     ) -> None:
         self._store = store
         self._runner = runner
@@ -58,6 +68,7 @@ class WakePoller:
         self._metrics = metrics
         self._clock = clock
         self._review = review
+        self._presence = presence
         self._tick_seconds = config.tick_seconds
         self._timeout = config.session_timeout_seconds
         self._admission = wake_policy(config)
@@ -111,9 +122,26 @@ class WakePoller:
                     or len(self._running) >= self._admission.max_concurrent_sessions):
                 continue
             claim = await self._store.claim(group, room, now, self._admission)
+            if claim is not None and group.room is None:
+                claim = await self._screen_presence(claim, now)
             if claim is not None:
                 self._running[lane] = asyncio.create_task(self._pass(claim))
         await self._debrief.poll()
+
+    async def _screen_presence(self, claim: WakeClaim, now: datetime) -> WakeClaim | None:
+        """Close the presence changes the reading room may not show, before the pass runs."""
+        presence = tuple(s for s in claim.stimuli if s.kind == "presence_change")
+        if not presence:
+            return claim
+        admitted: frozenset[str] = frozenset()
+        if self._presence is not None:
+            subjects = frozenset(s.identity for s in presence if s.identity is not None)
+            admitted = await self._presence.admitted(claim.group.unit, claim.reading_room, subjects)
+        unread = tuple(s for s in presence if s.identity not in admitted)
+        if not unread:
+            return claim
+        self._metrics.inc("nora_errors_total", value=len(unread), stage="wake_no_reading_room")
+        return await self._store.narrow(claim, unread, now)
 
     async def _pass(self, claim: WakeClaim) -> None:
         pass_id = claim.pass_id

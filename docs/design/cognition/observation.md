@@ -121,8 +121,9 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 
 - Absence is a stimulus only when every source needed to prove it was healthy
   over the interval.
-- A presence change is a stimulus only when its source was healthy around it;
-  a co-location or other computed episode is context, never a stimulus.
+- A presence change is a stimulus only when the collector kept its person
+  locatable across the event's proof interval; a co-location or other computed
+  episode is context, never a stimulus.
 - Nora's own acts never stimulate by themselves; what people do next does. A
   revision's dependency stimulus is the exception: it names work the revision
   made due.
