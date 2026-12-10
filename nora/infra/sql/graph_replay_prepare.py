@@ -90,6 +90,9 @@ def _recorded_role(source: str, row: sa.RowMapping, *, observed: bool) -> bool |
         return stimulates_graph_item(source, own=row["own"])
     if source == "nora_act_outcome":
         return stimulates_graph_item(source, failed=row["verdict"] == "failed")
+    if source == "presence_event":
+        # An event the source was not proved healthy around never stimulated live.
+        return bool(row["source_healthy"])
     if source == "social_item":
         # Live registration raises `new_item` or `strong_cue` for every registered post.
         return stimulates_graph_item(source)
@@ -134,6 +137,8 @@ async def _source_rows(
             query = query.add_columns(parent.is_nora)
     elif source == "nora_act_outcome":
         query = query.add_columns(c.verdict)
+    elif source == "presence_event":
+        query = query.add_columns(c.source_healthy)
     result = await conn.execute(query.where(c.unit == unit, c.graph_id.in_(ids)))
     return list(result.mappings())
 

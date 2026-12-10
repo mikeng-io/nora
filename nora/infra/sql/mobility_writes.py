@@ -9,10 +9,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.mobility import Stay, Trip
+from nora.domain.presence_events import episode_events
 from nora.domain.rollup import FoldState, lineage_json, presence_lineage, stay_to_json
 from nora.infra.sql.aggregate_revocations import require_build_current
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import RowData
+from nora.infra.sql.presence_events import cite_episode_events, record_presence_events
 from nora.infra.sql.schema import (
     PRESENCE_CORRIDORS,
     PRESENCE_DERIVED_PLACES,
@@ -35,6 +37,8 @@ class MobilityWrites:
     _metrics: Any
     _build_id: int | None
     _aggregates: AggregateWrites
+    _presence_gap_ms: int
+    _raise_stimuli: bool
 
     def _bound(self) -> int:
         if self._build_id is None:
@@ -96,8 +100,30 @@ class MobilityWrites:
                         "build_lineage": lineage,
                     },
                 )
+            await self._emit_presence_events(
+                conn, build=build, subject_id=subject_id, stays=stays, trips=trips, state=state,
+            )
             await self._save_state(conn, build=build, subject_id=subject_id, state=state)
             await require_build_current(conn, build)
+
+    async def _emit_presence_events(
+        self, conn: AsyncConnection, *, build: int, subject_id: str, stays: list[Stay],
+        trips: list[Trip], state: FoldState,
+    ) -> None:
+        """The boundaries this commit observed, as items its episodes cite."""
+        registration = self._aggregates.registration
+        if registration is None:
+            return
+        await record_presence_events(
+            conn, registration, episode_events(stays, trips, state.open_stay),
+            observed_ms=state.logical_now_ms, gap_ms=self._presence_gap_ms,
+            stimulate=self._raise_stimuli,
+        )
+        for table, episodes in ((PRESENCE_STAYS, stays), (PRESENCE_TRIPS, trips)):
+            await cite_episode_events(
+                conn, table, build=build, subject=subject_id,
+                starts=(episode.started_ts for episode in episodes),
+            )
 
     async def _save_state(
         self, conn: AsyncConnection, *, build: int, subject_id: str, state: FoldState,

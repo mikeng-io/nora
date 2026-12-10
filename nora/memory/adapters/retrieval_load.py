@@ -13,6 +13,7 @@ _ROLE = {
     "actor_id": "author",
     "target_author_id": "target",
     "person": "subject",
+    "subject_id": "subject",
     "authority_identity": "author",
     "nora_act.authority_identity": "author",
     "requester_person_id": "author",
@@ -63,6 +64,9 @@ def _content(source: str, image: Mapping[str, Any]) -> object:
         return {field: image[field] for field in (
             "intention_id", "ending", "ended_at", "witness_id", "form", "condition_form",
         )}
+    if source == "presence_event":
+        # Who and when ride on the row's planes; a place is never on the event.
+        return {"event": image.get("event")}
     if source == "source_health":
         return {field: image[field] for field in ("source", "scope", "event", "outcome")}
     if source == "lesson_tally":

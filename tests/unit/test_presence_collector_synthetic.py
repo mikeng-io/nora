@@ -99,6 +99,21 @@ class FakeStore:
         self.places: dict[str, list[SavedPlace]] = {}
         self.place_writes = 0
         self._last_ts: dict[str, int] = {}
+        self.states: list[tuple[str, str, int]] = []
+
+    async def locatable_members(self, *, circle_id: str) -> frozenset[str]:
+        latest: dict[str, str] = {}
+        for person, state, _ in self.states:
+            latest[person] = state
+        return frozenset(p for p, state in latest.items() if state != "unavailable")
+
+    async def record_member_state(
+        self, *, circle_id: str, person_id: str, state: str, at_ms: int,
+    ) -> bool:
+        if [s for p, s, _ in self.states if p == person_id][-1:] == [state]:
+            return False
+        self.states.append((person_id, state, at_ms))
+        return True
 
     async def record_fix(self, *, fix: PresenceFix) -> bool:
         if fix.ts <= self._last_ts.get(fix.person_id, -1):
@@ -174,6 +189,22 @@ async def test_a_member_with_no_person_mapping_or_no_position_writes_no_row():
     assert store.fixes == []
     # ...but «sharing off» is a KNOWN state, counted, not a gap.
     assert metrics.total("nora_presence_member_states_total", wire_state="sharing_off") == 1
+
+
+async def test_each_member_state_change_is_recorded_once_and_a_dropped_member_is_unlocatable():
+    located, other = member("m_alpha", T0), member("m_beta", T0)
+    sharing_off = Member(life360_id="m_alpha", wire_state=WireState.SHARING_OFF)
+    client = FakeLife360(
+        [ok(located, other), ok(located, other), ok(sharing_off, other), ok(other)],
+        [PlacesRead(ReadStatus.OK)],
+    )
+    collector, store = build(client)
+    for poll in range(4):
+        await collector.collect_once(SPEC, now_ms=T0 + 1_000 + poll * 90_000)
+    assert [s for s in store.states if s[0] == "p_alpha"] == [
+        ("p_alpha", "live", T0 + 1_000), ("p_alpha", "sharing_off", T0 + 181_000),
+        ("p_alpha", "unavailable", T0 + 271_000),
+    ]
 
 
 # ── DEC-55 (2): the 403 path is bounded, the waiting is the collector's ─────────

@@ -102,6 +102,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("edge", "lineage"): _LINEAGE,
     ("entity", "lineage"): _LINEAGE,
     ("watch_result", "lineage"): _LINEAGE,
+    ("presence_event", "lineage"): _LINEAGE,
     ("claim_support", "lineage"): _LINEAGE,
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,

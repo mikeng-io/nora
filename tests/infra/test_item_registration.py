@@ -13,6 +13,7 @@ from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage, PersonRef, Quote
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
+from nora.domain.presence_events import PresenceEvent
 from nora.domain.social_stream import ItemCounts, SocialItem
 from nora.domain.tool_call_log import ToolCallLogEntry
 from nora.infra.sql.audit import SqlRecordStore
@@ -25,6 +26,7 @@ from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistrat
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.presence_events import record_presence_events
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -89,6 +91,7 @@ _ROOM_SOURCES = frozenset({
 _FANOUT_SOURCES = tuple(source for source in BACKFILL_ITEM_SOURCES if source not in _ROOM_SOURCES)
 _NON_PASS_SOURCES = (
     *BACKFILL_ITEM_SOURCES, "media_item", "watch_result", "forget_request", "dispute",
+    "presence_event",
 )
 _FORWARD_SOURCES = tuple(source for source in ITEM_SOURCES if source not in _NON_PASS_SOURCES)
 _PASS = PassContext(
@@ -264,6 +267,12 @@ class _Writer:
             )
         elif table == "watch_result":
             await self._watch_result()
+        elif table == "presence_event":
+            event = PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", _MS, _MS)
+            async with self.engine.begin() as conn:
+                await record_presence_events(
+                    conn, self.registration, (event,), observed_ms=_MS, gap_ms=1, stimulate=True,
+                )
         elif table in {"forget_request", "dispute"}:
             intake = memory_intake(self.engine, self.registration)
             if table == "forget_request":
@@ -330,10 +339,11 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     assert row["identities"] == ([_PERSON] if source.identity_columns else [])
     assert before <= row["asserted_at"] <= datetime.now(UTC)
     assert row["excluded_identities"] == []
-    # Only a media item names its room; every other item keeps the default.
-    assert row["lineage"] == (
-        [["message", None, "signal:test-room"]] if name == "media_item" else {}
-    )
+    # A media item names its room and a presence event its person; the rest keep the default.
+    assert row["lineage"] == {
+        "media_item": [["message", None, "signal:test-room"]],
+        "presence_event": [["presence", _PERSON, None]],
+    }.get(name, {})
     assert {key: row[key] for key in _REVISIONS} == _REVISIONS
     for null in (
         "valid_to", "replaces", "occasion", "pass", "trace", "model",

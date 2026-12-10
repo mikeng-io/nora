@@ -178,10 +178,10 @@ class ProjectingSocialStreamStore(SqlSocialStreamStore):
 
 
 class ProjectingMobilityStore(SqlMobilityStore):
-    def scoped(self, build_id: int) -> ProjectingMobilityStore:
+    def scoped(self, build_id: int, *, raise_stimuli: bool = True) -> ProjectingMobilityStore:
         return type(self)(
             self._engine, metrics=self._metrics, build_id=build_id,
-            registration=self._aggregates.registration,
+            registration=self._aggregates.registration, raise_stimuli=raise_stimuli,
         )
 
     def unbound(self) -> ProjectingMobilityStore:
