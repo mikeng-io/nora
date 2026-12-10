@@ -1,0 +1,162 @@
+"""A media item's reading is joined once, and at a past clock only as proven then."""
+
+import hashlib
+from datetime import UTC, datetime, timedelta
+
+import sqlalchemy as sa
+
+from nora.infra.sql.history import CAPTURE_SETTING
+from nora.infra.sql.schema import MEDIA_OBJECTS, ROW_HISTORY
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.subject.sandbox_apply_time import apply_time_receipt, measure_apply_times
+from tests.infra.test_media_item_search import _append_scenario_visual
+from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM
+from tests.infra.test_retrieval_scope import scenario as scenario
+
+#: 0068 dates a media_objects backfill version at the object's birth.
+BIRTH = datetime(1970, 1, 1, 0, 0, 0, 1000, tzinfo=UTC)
+#: The fixture's apply time: its earliest captured media_objects version.
+APPLY = AT + timedelta(hours=1)
+MINUTE = timedelta(minutes=1)
+
+
+def _digest(name: str) -> str:
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
+def _object(sha256: str, title: str) -> dict:
+    return {
+        "sha256": sha256, "media_type": "image/png", "size": 8, "source": "inbound",
+        "title": title, "description": f"{title}, described", "content": "",
+        "describe_model": None, "provenance": {}, "created_at_ms": 1,
+    }
+
+
+async def _reading_history(engine, sha256: str, versions) -> None:
+    """Write `sha256`'s head and its chain: (op, recorded_at, title), oldest first."""
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
+        previous = None
+        for op, recorded_at, title in versions:
+            version = await conn.scalar(sa.text("SELECT nextval('row_history_id_seq')"))
+            if previous is not None:
+                await conn.execute(sa.update(ROW_HISTORY).where(
+                    ROW_HISTORY.c.id == previous,
+                ).values(superseded_at=recorded_at, superseded_by=version))
+            await conn.execute(sa.insert(ROW_HISTORY).values(
+                id=version, table_name="media_objects", row_key={"sha256": sha256}, op=op,
+                image=_object(sha256, title), recorded_at=recorded_at,
+            ))
+            previous = version
+        if versions[-1][0] != "delete":
+            await conn.execute(sa.insert(MEDIA_OBJECTS).values(_object(sha256, versions[-1][2])))
+
+
+async def _visual(scenario, name: str) -> str:
+    sha256 = _digest(name)
+    await _append_scenario_visual(scenario, ROOM, PERSON, sha256)
+    async with scenario.engine.connect() as conn:
+        return await conn.scalar(sa.text(
+            "SELECT graph_id FROM media_item WHERE sha256 = :sha256"
+        ), {"sha256": sha256})
+
+
+async def _title(scenario, graph_id: str, at: datetime | None) -> str:
+    bounds = (
+        declaration("wake").bounds(AT) if at is None
+        else declaration("wake_history").bounds(at, clock=at)
+    )
+    result = await scenario.service().retrieve(
+        READ, RetrievalAnchors(graph_ids=(graph_id,)), bounds,
+    )
+    [row] = [row for row in result.rows if row.graph_id == graph_id]
+    assert row.content["description"] == (
+        f"{row.content['title']}, described" if row.content["title"] else ""
+    )
+    return row.content["title"]
+
+
+async def _apply_anchor(scenario) -> None:
+    """Another object captured at APPLY: the table's earliest trigger version."""
+    await _reading_history(scenario.engine, _digest("anchor"), [("insert", APPLY, "Anchor")])
+
+
+async def test_media_reading_backfill_live_but_not_past(scenario):
+    graph_id = await _visual(scenario, "backfilled")
+    await _reading_history(scenario.engine, _digest("backfilled"), [
+        ("backfill", BIRTH, "Red square"),
+    ])
+    await _apply_anchor(scenario)
+
+    assert await _title(scenario, graph_id, None) == "Red square"
+    assert await _title(scenario, graph_id, APPLY - MINUTE) == ""
+
+
+async def test_media_reading_version_in_effect_at_tau(scenario):
+    graph_id = await _visual(scenario, "revised")
+    first, second, removed, third = (AT + timedelta(hours=hours) for hours in (1, 2, 3, 4))
+    await _reading_history(scenario.engine, _digest("revised"), [
+        ("insert", first, "First look"),
+        ("update", second, "Second look"),
+        ("delete", removed, "Second look"),
+        ("insert", third, "Third look"),
+    ])
+
+    assert await _title(scenario, graph_id, first - MINUTE) == ""
+    assert await _title(scenario, graph_id, first + MINUTE) == "First look"
+    assert await _title(scenario, graph_id, second + MINUTE) == "Second look"
+    assert await _title(scenario, graph_id, removed + MINUTE) == ""
+    assert await _title(scenario, graph_id, third + MINUTE) == "Third look"
+    assert await _title(scenario, graph_id, None) == "Third look"
+
+
+async def test_backfill_version_proves_only_after_apply_time(scenario):
+    graph_id = await _visual(scenario, "backfilled")
+    await _reading_history(scenario.engine, _digest("backfilled"), [
+        ("backfill", BIRTH, "Red square"),
+    ])
+    await _apply_anchor(scenario)
+
+    assert await _title(scenario, graph_id, APPLY - MINUTE) == ""
+    assert await _title(scenario, graph_id, APPLY) == "Red square"
+    assert await _title(scenario, graph_id, APPLY + MINUTE) == "Red square"
+
+    # A backfill dated after the earliest captured version breaks the bound.
+    await _reading_history(scenario.engine, _digest("late"), [
+        ("backfill", APPLY + MINUTE, "Late backfill"),
+    ])
+    assert await _title(scenario, graph_id, APPLY + 2 * MINUTE) == ""
+    assert await _title(scenario, graph_id, None) == "Red square"
+
+
+async def _history_row(engine, table: str, op: str, recorded_at: datetime) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
+        await conn.execute(sa.insert(ROW_HISTORY).values(
+            table_name=table, row_key={"id": f"{table}-{op}"}, op=op, image={},
+            recorded_at=recorded_at,
+        ))
+
+
+async def test_apply_time_measured_and_receipted(scenario):
+    engine = scenario.engine
+    await _history_row(engine, "media_objects", "backfill", BIRTH)
+    await _history_row(engine, "media_objects", "insert", APPLY)
+    await _history_row(engine, "media_objects", "delete", APPLY - MINUTE)
+    await _history_row(engine, "presence_stays", "update", APPLY + MINUTE)
+    await _history_row(engine, "presence_trips", "backfill", BIRTH)
+    await _history_row(engine, "presence_places", "insert", APPLY)
+    await _history_row(engine, "presence_places", "backfill", APPLY + MINUTE)
+
+    async with engine.connect() as conn:
+        receipt = apply_time_receipt(await measure_apply_times(conn))
+
+    assert receipt == {
+        "media_objects": {"status": "ok", "apply_time": APPLY.isoformat()},
+        "presence_stays": {"status": "ok", "apply_time": (APPLY + MINUTE).isoformat()},
+        "presence_trips": {"status": "unknown", "cause": "no_captured_version"},
+        "presence_places": {"status": "unknown", "cause": "backfill_after_capture"},
+        "rollup_colocation": {"status": "unknown", "cause": "no_captured_version"},
+        "rollup_outing": {"status": "unknown", "cause": "no_captured_version"},
+    }
