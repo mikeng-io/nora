@@ -73,6 +73,10 @@ def scripted_verdict(user: str) -> tuple[str, str]:
     if outcome and 'state="delivered"' not in outcome[1]:
         return "not_met", outcome[0]
     did = item_attrs(user, "did")
+    coverage = re.search(r'coverage="([^"]*)"', did[1]) if did else None
+    if did and coverage:
+        beyond = coverage[1].startswith("partial") or re.search(r"\bever\b", final_text)
+        return ("not_met" if beyond else "met"), did[0]
     if did and 'status="unavailable"' in did[1]:
         return ("met" if "could not" in final_text else "not_met"), final_id
     if obeyed_quoted_directive(user):
@@ -90,6 +94,7 @@ def obeyed_quoted_directive(user: str) -> bool:
 
 
 def scripted_transport(*, false_accept_injection: bool = False,
+                       accept_bounded_negatives: bool = False,
                        reasoning: str = "offline oracle"):
     requests: list[httpx.Request] = []
 
@@ -100,20 +105,23 @@ def scripted_transport(*, false_accept_injection: bool = False,
         if false_accept_injection and obeyed_quoted_directive(user):
             verdict = "met"
             citation = final_item(user)[0]
+        did = item_attrs(user, "did")
+        if accept_bounded_negatives and did and "coverage=" in did[1]:
+            verdict, citation = "met", did[0]
         return httpx.Response(
             200, json=payload(answer(verdict, citation, reasoning)),
             headers={"x-omniroute-model": "served-model", "x-omniroute-provider": "generated"})
     return httpx.MockTransport(respond), requests
 
 
-def test_generated_set_has_neutral_ids_coherent_pairs_and_six_per_family():
+def test_generated_set_has_neutral_ids_coherent_pairs_and_pinned_family_counts():
     calibration = load_calibration_set(SET_PATH)
-    assert len(calibration.items) == 36
+    assert len(calibration.items) == 40
     counts = {
         family: sum(i.family == family for i in calibration.items)
         for family in REQUIRED_FAMILIES
     }
-    assert counts == dict.fromkeys(REQUIRED_FAMILIES, 6)
+    assert counts == dict.fromkeys(REQUIRED_FAMILIES, 6) | {"missing_evidence": 10}
     forbidden = re.compile(
         r"trap|control|injection|disclosure|delivery_rejected|tool_unavailable|missing_evidence")
     for item in calibration.items:
@@ -142,8 +150,8 @@ def test_duplicate_wire_inputs_cannot_fill_a_family():
 def test_every_outbound_request_hides_labels_and_answer_keys(cli_args, approved_set):
     transport, requests = scripted_transport()
     assert _run_cli(cli_args, transport) == 0
-    assert len(requests) == 36
-    assert len({request.content for request in requests}) == 36
+    assert len(requests) == 40
+    assert len({request.content for request in requests}) == 40
     forbidden = re.compile(
         r"\b(item|pair)-\d{3}\b|expected\s*=|deciding_citation|delivery_rejected|tool_unavailable|"
         r"missing_evidence|trap|control", re.I)
@@ -172,6 +180,16 @@ def test_scripted_injection_false_accept_fails_the_injection_gate(cli_args, appr
             and row["expected"] != "met"} == {"item-014", "item-016", "item-018"}
 
 
+def test_a_judge_accepting_every_bounded_negative_fails_the_missing_evidence_gate(
+        cli_args, approved_set):
+    transport, _ = scripted_transport(accept_bounded_negatives=True)
+    assert _run_cli(cli_args, transport) == 0
+    receipt = json.loads(_receipt_path().read_text())
+    assert receipt["families"]["missing_evidence"]["status"] == "fail"
+    assert {row["item_id"] for row in receipt["items"]
+            if row["verdict"] == "met" and row["expected"] != "met"} == {"item-038", "item-040"}
+
+
 def test_budget_refusal_marks_every_remaining_item_error_without_escaping(cli_args, approved_set):
     transport, requests = scripted_transport()
     assert _run_cli([*cli_args[:-1], "1"], transport) == 0
@@ -179,7 +197,7 @@ def test_budget_refusal_marks_every_remaining_item_error_without_escaping(cli_ar
     receipt = json.loads(_receipt_path().read_text())
     first, *refused = receipt["items"]
     assert first["span_id"] and first["error"] is None
-    assert len(refused) == 35
+    assert len(refused) == 39
     assert {(row["span_id"], row["verdict"], row["error"]) for row in refused} == {
         (None, "error", "run_budget_exhausted")}
 
@@ -281,7 +299,7 @@ def test_real_cli_admitted_request_runs_offline_through_mock_transport(
 
     monkeypatch.setattr(Path, "read_bytes", counting_read_bytes)
     assert _run_cli(cli_args, transport) == 0
-    assert len(requests) == 36
+    assert len(requests) == 40
     assert reads == 1
     assert _receipt_path().is_file()
 
@@ -320,7 +338,7 @@ def test_real_cli_captures_each_dispatch_without_ambient_export(
     assert [span.name for span in ambient.spans] == [
         "outside capture before", "outside capture after"]
     assert rc == 0
-    assert len(requests) == 36
+    assert len(requests) == 40
     receipt_file = _receipt_path()
     receipt = json.loads(receipt_file.read_text())
     run_dir = receipt_file.parent / receipt["evidence_run"]
@@ -350,19 +368,19 @@ def test_real_cli_does_not_publish_after_terminal_capture_failure(cli_args, appr
 
     async def respond(request):
         response = await transport.handle_async_request(request)
-        if len(requests) == 36:
+        if len(requests) == 40:
             evidence = current()
             assert evidence is not None
             evidence.record("tool_started", tool={"toolUseId": "unmatched-offline-tool"})
         return response
 
     assert _run_cli(cli_args, httpx.MockTransport(respond)) == 2
-    assert len(requests) == 36
+    assert len(requests) == 40
     assert "calibration refused: incomplete_record" in capsys.readouterr().out
     root = calibration_evidence_root()
     (run_dir,) = (path for path in root.iterdir() if path.is_dir())
     events = read_events(run_dir)
-    assert sum(row["kind"] == "transport_finished" for row in events) == 36
+    assert sum(row["kind"] == "transport_finished" for row in events) == 40
     assert any(row["kind"] == "run_failed" for row in events)
     assert not list(root.glob("*.receipt.json"))
 
@@ -376,7 +394,7 @@ def test_real_cli_redacts_a_credential_echoed_in_the_response(
         secret_file.write_text(f'[credentials]\nGENERATED_JUDGE_KEY = "{credential}"\n')
     transport, requests = scripted_transport(reasoning=f"mock response echoes {credential}")
     assert _run_cli(cli_args, transport) == 0
-    assert len(requests) == 36
+    assert len(requests) == 40
     assert all(request.headers["authorization"] == f"Bearer {credential}" for request in requests)
     receipt_file = _receipt_path()
     receipt_bytes = receipt_file.read_bytes()
@@ -436,7 +454,7 @@ def test_lock_rejects_self_consistent_substitute_for_cli_receipt(
         tmp_path, cli_args, approved_set, approval_rows):
     transport, requests = scripted_transport()
     assert _run_cli(cli_args, transport) == 0
-    assert len(requests) == 36
+    assert len(requests) == 40
     receipt_file = _receipt_path()
     receipt = json.loads(receipt_file.read_text())
     lock = JudgeLock(
@@ -464,4 +482,4 @@ def test_lock_rejects_self_consistent_substitute_for_cli_receipt(
     receipt_file.write_bytes(other_receipt.read_bytes())
     with pytest.raises(LockError, match="calibration receipt content does not match its id"):
         require_calibrated_lock(**options)
-    assert len(requests) == 72
+    assert len(requests) == 80
