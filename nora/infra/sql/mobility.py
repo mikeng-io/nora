@@ -50,6 +50,7 @@ from nora.domain.rollup import (
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_overlap
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.mobility_writes import MobilityWrites
@@ -655,9 +656,7 @@ class SqlMobilityStore(MobilityWrites):
                 fix_recorded.label("recorded_ms"),
             )
             .where(
-                PRESENCE_FIXES.c.person_id.in_(list(person_ids)),
-                PRESENCE_FIXES.c.accuracy_m <= 100.0,
-                PRESENCE_FIXES.c.wire_state == "live",
+                PRESENCE_FIXES.c.person_id.in_(list(person_ids)), admitted_fix(),
                 fix_recorded <= through_ms, ~copied_fix,
                 graph_visible(PRESENCE_FIXES),
                 _after(fix_recorded, FIX_RANK, PRESENCE_FIXES.c.id, after),

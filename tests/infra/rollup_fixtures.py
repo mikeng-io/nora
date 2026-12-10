@@ -148,7 +148,9 @@ class RollupFixture:
                 silent_scope={},
             )
 
-    async def fix(self, person, at_ms, *, lat=22.4, lng=114.1, driving=False, address=None):
+    async def fix(
+        self, person, at_ms, *, lat=22.4, lng=114.1, driving=False, address=None, accuracy=10.0,
+    ):
         async with self.engine.begin() as conn:
             await conn.execute(
                 sa.insert(PRESENCE_FIXES).values(
@@ -159,7 +161,7 @@ class RollupFixture:
                     lat=lat,
                     lng=lng,
                     recorded_at=at_ms,
-                    accuracy_m=10.0,
+                    accuracy_m=accuracy,
                     is_driving=int(driving),
                     wire_state="live",
                     address=address,

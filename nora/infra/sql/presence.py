@@ -131,6 +131,18 @@ class PresenceStore:
                 written = True
         return written
 
+    async def locatable_members(self, *, circle_id: str) -> frozenset[str]:
+        """The circle's persons whose last recorded state is not `unavailable`."""
+        m = PRESENCE_MEMBER_STATE.c
+        latest = sa.select(m.person_id, m.state).where(m.circle_id == circle_id).ext(
+            distinct_on(m.person_id),
+        ).order_by(m.person_id, m.at_ms.desc(), m.id.desc()).subquery()
+        async with self._engine.connect() as conn:
+            rows = await conn.scalars(sa.select(latest.c.person_id).where(
+                latest.c.state != "unavailable",
+            ))
+            return frozenset(rows)
+
     async def record_member_state(
         self, *, circle_id: str, person_id: str, state: str, at_ms: int,
     ) -> bool:

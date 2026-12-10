@@ -16,6 +16,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.engagement.self_presence import PresenceReader
+from nora.infra.life360 import PlacesRead, ReadStatus
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
@@ -36,9 +37,11 @@ from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.domain.wake import WakeGroup, WakePolicy
 from nora.obs.metrics import Metrics
+from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.testing.fakes import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.rollup_fixtures import RollupFixture
+from tests.unit.test_presence_collector_synthetic import FakeLife360, member, ok
 
 _T0 = 1_767_312_000_000
 _MIN = 60_000
@@ -184,6 +187,44 @@ async def test_a_departure_the_collector_did_not_see_raises_no_change(engine, si
     assert [s.graph_id for s in await _changes(record)] == [
         events[person, "stay_began", _T0]["graph_id"],
     ]
+
+
+@pytest.mark.parametrize("mode", ["managed", "file"])
+async def test_a_member_a_restarted_collector_no_longer_sees_is_never_a_healthy_departure(
+    engine, mode,
+):
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _polls(record)
+    await _run(record, -5)
+    await _stay(record, person, 0, 30)
+    await _run(record, 20)
+    # A new collector process: it remembers nobody, and its first read omits the person.
+    spec = CircleSpec(record.circle, {} if mode == "managed" else {"m_person": person})
+    collector = PresenceCollector(
+        client=FakeLife360([ok(member("m_stranger", _T0))], [PlacesRead(ReadStatus.OK)]),
+        store=PresenceStore(engine), circles=[spec], cadence_seconds=60,
+    )
+    await collector.collect_once(spec, now_ms=_T0 + 35 * _MIN)
+    await _run(record, 70)
+    ended = (await _events(record))[person, "stay_ended", _T0 + 30 * _MIN]
+    assert ended["source_healthy"] is False
+    assert [s.cues for s in await _changes(record)] == [("stay_began",)]
+
+
+async def test_an_inadmissible_fix_never_shortens_a_departure_proof(engine):
+    record = RollupFixture(engine)
+    person = record.people[0]
+    await _polls(record, failed_at=45)
+    await _run(record, -5)
+    await _stay(record, person, 0, 30)
+    # The fold ignores a fix this inaccurate, so it cannot be what closed the stay.
+    await record.fix(person, _T0 + 34 * _MIN, lat=_THERE[0], lng=_THERE[1], accuracy=500.0)
+    await _run(record, 70)
+    ended = (await _events(record))[person, "stay_ended", _T0 + 30 * _MIN]
+    assert (ended["source_healthy"], ended["proof_to_ts"]) == (
+        False, _T0 + 30 * _MIN + DWELL_CAP_MS,
+    )
 
 
 async def _together(engine, *, location=False):

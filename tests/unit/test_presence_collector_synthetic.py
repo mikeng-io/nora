@@ -101,6 +101,12 @@ class FakeStore:
         self._last_ts: dict[str, int] = {}
         self.states: list[tuple[str, str, int]] = []
 
+    async def locatable_members(self, *, circle_id: str) -> frozenset[str]:
+        latest: dict[str, str] = {}
+        for person, state, _ in self.states:
+            latest[person] = state
+        return frozenset(p for p, state in latest.items() if state != "unavailable")
+
     async def record_member_state(
         self, *, circle_id: str, person_id: str, state: str, at_ms: int,
     ) -> bool:

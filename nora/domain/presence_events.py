@@ -15,6 +15,9 @@ from nora.domain.rollup import HealthRow, polls_healthy
 
 PresenceEventKind = Literal["stay_began", "stay_ended", "trip_began", "trip_ended"]
 PRESENCE_EVENT_KINDS: tuple[str, ...] = get_args(PresenceEventKind)
+#: The fixes the fold admits, and so the only fixes that can open or close an episode.
+ADMITTED_FIX_ACCURACY_M = 100.0
+ADMITTED_FIX_WIRE_STATE = "live"
 
 
 @dataclass(frozen=True, slots=True)

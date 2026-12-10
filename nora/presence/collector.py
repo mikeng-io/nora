@@ -119,6 +119,7 @@ class PresenceCollector:
         self._still_cycles: dict[str, int] = {}
         #: Persons each circle's last read listed, so one it drops is recorded unlocatable.
         self._seen: dict[str, set[str]] = {}
+        self._seeded: set[str] = set()
 
     def _fresh_members(self, now_ms: int) -> dict[str, tuple[str, ...]]:
         ttl_ms = int(max(self._cadence_seconds, self._cadence_still_seconds) * 2000)
@@ -189,6 +190,13 @@ class PresenceCollector:
 
         moving = False
         owners: set[str] | None = set() if self._managed_accounts is not None else None
+        if circle.circle_id not in self._seeded:
+            # A restart must not forget who was locatable: the first read after it
+            # records anyone it no longer lists as unavailable.
+            self._seen.setdefault(circle.circle_id, set()).update(
+                await self._store.locatable_members(circle_id=circle.circle_id),
+            )
+            self._seeded.add(circle.circle_id)
         expected = self._seen.get(circle.circle_id, set()) | set(circle.members.values())
         self._seen[circle.circle_id] = set()
         for member in read.members:

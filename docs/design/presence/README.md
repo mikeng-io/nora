@@ -33,7 +33,8 @@ else, so either can be down without the other.
   rejected credential is never hammered.
 - **Known states are not gaps.** Sharing off, no fix and a failed read are distinct
   records: each change in a member's sharing state, and a member a read stops
-  listing, is kept beside the fixes. A failed read is never summed with a person
+  listing, is kept beside the fixes; after a restart the first read is compared
+  with the states last recorded, never with an empty memory. A failed read is never summed with a person
   having stopped sharing; it is the source being unhealthy, and an absence read
   through it proves nothing.
 - **Health is recorded per poll** as source health, and a collector that never
@@ -81,8 +82,9 @@ unreconstructable, never admitted and never dropped unseen.
   episode is provenance in the collector's store, not an edge.
 - A computed episode cites the presence events it rests on, so a read that reaches
   either reaches the other.
-- Each presence event carries its **proof interval**: from the last fix before an
-  arrival, or from a departure until the fix or the clock that closed it. It is
+- Each presence event carries its **proof interval**: from the last admitted fix
+  before an arrival, or from a departure until the admitted fix or the clock that
+  closed it; a fix the fold does not admit never bounds it. It is
   healthy only if the collector polled without failure or gap and the person stayed
   locatable across that whole interval; otherwise it is recorded but stimulates
   nothing, live or in replay. A stretch with no fix because the source was unhealthy,

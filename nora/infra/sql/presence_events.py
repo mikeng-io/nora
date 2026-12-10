@@ -26,6 +26,7 @@ from nora.domain.presence_events import (
 )
 from nora.domain.rollup import HealthRow, lineage_json, presence_lineage
 from nora.infra.sql.cognitive_graph_schema import EDGE, PRESENCE_EVENT, REGISTRY
+from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli, queue_replay_input
 from nora.infra.sql.item_registration import SqlItemRegistration
@@ -60,7 +61,8 @@ async def _proof(
     conn: AsyncConnection, event: PresenceEvent, *, observed_ms: int, gap_ms: int,
 ) -> tuple[tuple[int, int], bool]:
     f, h, m = PRESENCE_FIXES.c, SOURCE_HEALTH.c, PRESENCE_MEMBER_STATE.c
-    person = (f.circle_id == event.circle_id, f.person_id == event.person_id)
+    # The fold's own admission and read: fixes of this person, from every circle.
+    person = (f.person_id == event.person_id, admitted_fix(), graph_visible(PRESENCE_FIXES))
     previous = await conn.scalar(sa.select(sa.func.max(f.ts)).where(*person, f.ts < event.at_ts))
     following = await conn.scalar(sa.select(sa.func.min(f.ts)).where(*person, f.ts > event.at_ts))
     low, high = proof_interval(
