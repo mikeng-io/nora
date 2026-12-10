@@ -1140,12 +1140,12 @@ async def _compose_dependencies(
             room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(
             MemoryEmbedWorker(
-                engine,
-                LlamaEmbedder(cfg.memory.index.embedder_url),
+                engine, LlamaEmbedder(cfg.memory.index.embedder_url),
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
-                metrics=metrics, units=allowlist.unit_workspaces,
+                metrics=metrics, units=allowlist.unit_workspaces, blobs=blobs,
+                media_inputs=_memory_wire.read_media_inputs,
             )
             if cfg.memory.index.embed
             else None

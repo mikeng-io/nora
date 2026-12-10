@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.media_items import derive_media_items
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.adapters.stored_row_registration import Progress, SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows, TableRegistration
@@ -72,6 +73,7 @@ async def _rebuild_graph_projection(
     before_batch: Callable[[], Awaitable[None]] | None,
 ) -> dict[str, TableRegistration]:
     async with engine.begin() as conn:
+        counts["media_item"] = TableRegistration(await derive_media_items(conn), 0)
         fold = SqlExchanges()
         exchanges = await fold.rebuild_exchanges(
             conn, before_room=before_batch, historical=True,

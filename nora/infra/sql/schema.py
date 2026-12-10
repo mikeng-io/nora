@@ -280,7 +280,7 @@ MESSAGE_EDIT = sa.Table(
     sa.Column("raw_json", sa.Text),
     sa.Column("mentions_json", sa.Text),
     # The edit's mentions resolved to person ids, as on `messages`; NULL when
-    # this edit could not carry mentions (`_edit_mentions_json`'s rule), and
+    # this edit could not carry mentions (`record_insert.edit_mentions_json`'s rule), and
     # the projector keeps the row's own edges then.
     sa.Column("mention_persons_json", sa.Text),
     sa.Column(

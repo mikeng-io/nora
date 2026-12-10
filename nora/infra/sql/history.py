@@ -147,6 +147,10 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `message_edit`'s case exactly (0069).
     "message_reaction": ("id",),
     "message_delete": ("id",),
+    # 0215: a visual attachment's item, derived from its message and deleted
+    # by the same cascade. A restore copies the versions held at T and
+    # `snapshot_at.seed` derives the rest from the messages it restored.
+    "media_item": ("message_id", "sha256"),
     # 0071: the Rollup as versioned builds. A build's rows are
     # written by its fold and changed in place by later runs of the same
     # build (a relink, a place's label, an occupancy bin, a unit rollup

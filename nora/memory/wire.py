@@ -42,6 +42,7 @@ from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_ME
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_rows import read_media_inputs as read_media_inputs
 from nora.memory.adapters.register_stored import (
     MissingRegistrationGuildError as MissingRegistrationGuildError,
 )

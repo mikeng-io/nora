@@ -308,7 +308,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  # Derived state is replaced by the declared replay bootstrap and private restore jobs.
  'infra/sql/graph_replay_prepare.py': {'_ready_unit sa.delete GRAPH_REPLAY_READY_INPUT': 1},
  'infra/sql/graph_revocations.py': {'install_revocations_in sa.delete GRAPH_RESTORE_REVOCATION': 1,
-                                   'install_revocations_in sa.delete GRAPH_SEARCH': 1},
+                                   'install_revocations_in sa.delete GRAPH_SEARCH': 2},
  'infra/sql/history.py': {'append_only_as_of conn.stream': 1, 'as_of conn.stream': 1},
  'infra/sql/memory_index.py': {'_delete sa.delete MEMORY_NODE': 1,
                                '_delete_edges sa.delete MEMORY_EDGE': 1,

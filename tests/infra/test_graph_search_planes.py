@@ -145,7 +145,7 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
         assert {item.id for item in picks} == set(_POINTER_ROWS)
     async with engine.connect() as conn:
         assert not await _adoptable_state(
-            conn, "generated-model", unit=_UNIT, eligible_text={sentinel},
+            conn, "generated-model", unit=_UNIT, eligible_inputs={f"text:{sentinel}"},
         )
     good = await _exchange(engine, await _message(engine, "synthetic permitted control"))
     assert await worker(engine, url).run_once() == 3

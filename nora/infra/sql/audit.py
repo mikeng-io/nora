@@ -37,7 +37,6 @@ from nora.domain.models import (
     RowReactions,
     TranscriptRow,
     UnattributedRow,
-    mentions_json,
     parse_mentions_json,
 )
 from nora.domain.observations import (
@@ -56,8 +55,13 @@ from nora.infra.sql.item_registration import (
     touch_planes,
 )
 from nora.infra.sql.item_retention import prune_sources
+from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
-from nora.infra.sql.record_insert import record_insert_values, resolve_mention_people
+from nora.infra.sql.record_insert import (
+    edit_mentions_json,
+    record_insert_values,
+    resolve_mention_people,
+)
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
@@ -165,14 +169,6 @@ def transcript_select(
         mime = sa.func.lower(sa.func.btrim(essence))
         held = held.where(mime.op("~")(f"^{kind}/[^/]+$"))
     return stmt.where(held.exists())
-
-
-def _edit_mentions_json(message: NormalizedMessage) -> str | None:
-    """NULL — «unknown» — when the platform's edit could not carry mentions
-    and none were carried forward (`EditTarget.mentions_known`)."""
-    if message.edit_of is not None and not message.edit_of.mentions_known:
-        return None
-    return mentions_json(message.mentions)
 
 
 #: The most (target, actor, emoji) STANDING tuples one batched read hands
@@ -481,6 +477,7 @@ class SqlRecordStore:
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
             if unit is not None and self._exchanges is not None:
+                await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)
             # Commit the source mapping and projection with the message.
             if tx_hook is not None:
@@ -841,7 +838,7 @@ class SqlRecordStore:
             ts=message.timestamp,
             body=message.body,
             raw_json=json.dumps(message.raw),
-            mentions_json=_edit_mentions_json(message),
+            mentions_json=edit_mentions_json(message),
             mention_persons_json=mentions,
         )
         async with self._engine.begin() as conn:

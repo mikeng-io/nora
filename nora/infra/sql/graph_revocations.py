@@ -12,7 +12,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import NamedFromClause
 
-from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_RESTORE_REVOCATION,
+    GRAPH_SEARCH,
+    MEDIA_ITEM,
+)
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_MEDIA_REVOCATION
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
@@ -346,6 +350,17 @@ async def install_revocations_in(
     await conn.execute(sa.delete(GRAPH_SEARCH).where(sa.func.nora_graph_revoked(
         GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.graph_id,
     )))
+    # A media row is revoked by its bytes or its carrying message, not by its own graph id.
+    media = MEDIA_ITEM.c
+    await conn.execute(sa.delete(GRAPH_SEARCH).where(
+        GRAPH_SEARCH.c.unit == media.unit, GRAPH_SEARCH.c.graph_id == media.graph_id,
+        sa.or_(
+            sa.func.nora_media_revoked(media.unit, media.sha256),
+            sa.func.nora_graph_revoked(
+                media.unit, media.graph_id, "messages", sa.cast(media.message_id, sa.Text),
+            ),
+        ),
+    ))
     if held_rows_loaded:
         await install_rollup_revocations_in(conn, overlay)
 

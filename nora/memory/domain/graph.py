@@ -64,7 +64,7 @@ EdgeState = Literal["live", "superseded", "retired", "tombstoned"]
 EdgeFamily = Literal["cites", "about", "draws_on", "relation"]
 EdgeType = Literal[
     "cites", "about", "draws_on", "rests_on", "serves", "watches", "closed_by",
-    "merged_into", "grades",
+    "merged_into", "grades", "carries",
 ]
 
 
@@ -138,6 +138,12 @@ EDGES: dict[str, EdgeDeclaration] = {
         source_kinds=frozenset({"claim"}),
         target_kinds=frozenset({"claim"}),
         bases=frozenset({"inferred"}),
+    ),
+    "carries": EdgeDeclaration(
+        family="relation",
+        source_kinds=frozenset({"item"}),
+        target_kinds=frozenset({"item"}),
+        bases=frozenset({"observed"}),
     ),
 }
 

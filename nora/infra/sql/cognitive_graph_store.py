@@ -80,6 +80,7 @@ _IN_PLACE_CONTENT: dict[str, tuple[str, ...]] = {
     "presence_places": ("name", "lat", "lng", "radius_m", "address"),
     "platform_object_state": ("source_state", "source_position", "coverage", "head_observation_id"),
     "messages": ("body", "raw_json", "media_json", "external_files_json"),
+    "media_item": ("sha256", "media_type", "filename", "role"),
     "message_edit": ("body", "raw_json", "mentions_json", "mention_persons_json"),
     "message_delete": ("raw_json",),
     "message_reaction": ("raw_json",),

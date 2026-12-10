@@ -16,6 +16,7 @@ ENGINE_SQL_OWNERS = (
             "read_live_structure",
             "live_route_statement",
             "read_known_live_rows",
+            "read_media_inputs",
         )
     }
     | {
@@ -92,6 +93,9 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
     ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
+    # Derives media items from their registered messages; returns only a row count.
+    ("nora.infra.sql.media_items", "derivation"),
+    ("nora.infra.sql.media_items", "derive_media_items"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
 } | {

@@ -481,7 +481,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "fetched_pages.py",
         "gatherings.py", "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memo.py", "memory_embed.py",
-        "graph_read.py", "mobility.py",
+        "graph_read.py", "graph_search_embed.py", "mobility.py",
         "memory_graph.py",
         "music_queue.py", "music_session.py", "notes.py", "observations.py",
         "otp.py",

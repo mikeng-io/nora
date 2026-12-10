@@ -1,13 +1,14 @@
 """An eval sandbox's `graph_search` index adopts the source's worker state
-where, and only where, the indexed text is identical.
+where, and only where, the embedded input is identical.
 
-`graph_search` embeds text only (`embed_input = 'text'`), so exact text is the
-whole input identity. Two real databases stand for the deployment's clone and
-one sandbox; every row is synthetic.
+A text row's input is its exact text (`embed_input = 'text'`); a media row's is
+its item's held bytes (`'bytes'`). Two real databases stand for the
+deployment's clone and one sandbox; every row is synthetic.
 """
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,7 +18,7 @@ from alembic import command
 
 from nora.infra.embedder import fingerprint
 from nora.infra.sql import graph_search_embed
-from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
@@ -33,6 +34,8 @@ from nora.subject.sandbox_index import (
     refuse_low_coverage,
     source_coverage,
 )
+from tests.infra.test_item_registration import _registration, _Writer
+from tests.infra.test_media_item_search import _append_visual
 
 MODEL_ID = "synthetic-embedder.gguf@0000feedbeef"
 MODEL = fingerprint(MODEL_ID)
@@ -297,3 +300,60 @@ def test_the_floor_is_relative_to_the_source():
     with pytest.raises(GraphIndexRefusedError, match="under its floor"):
         refuse_low_coverage(failing, source_cov)
     assert COVERAGE_FLOOR == 0.95
+
+
+async def test_a_media_row_adopts_only_the_vector_of_identical_bytes_in_its_unit(
+    clean_pg_url, pg_template,
+):
+    image, other = (hashlib.sha256(name.encode()).hexdigest() for name in ("image", "other"))
+    reading = "a generated reading shared with a text row"
+    source = create_sql_engine(clean_pg_url)
+    try:
+        registration = _registration(multiple=True)
+        await _append_visual(source, registration, sha256=image)
+        claim = {**_claim("c-reading", reading), "unit": "test-unit"}
+        await SqlCognitiveGraph(source).create(CLAIM, claim)
+        async with source.begin() as conn:
+            for table_name, index in (("media_item", 5), ("claim", 6)):
+                await conn.execute(sa.update(GRAPH_SEARCH).where(
+                    GRAPH_SEARCH.c.table_name == table_name,
+                ).values(embedding=_vector(index), embedding_model=MODEL, embedded_at=1,
+                         embed_input="bytes" if table_name == "media_item" else "text"))
+        async with sandbox_database(clean_pg_url, template=pg_template) as url:
+            target = create_sql_engine(url)
+            try:
+                registration = _registration(multiple=True)
+                await _Writer(target, registration).write("messages")  # shifts the message ids
+                same = await _append_visual(target, registration, sha256=image)
+                other_unit = await _append_visual(
+                    target, registration, room="test-room-2", sha256=image,
+                )
+                text_twin = await _append_visual(target, registration, sha256=other)
+                async with target.begin() as conn:
+                    await conn.execute(sa.text(
+                        "INSERT INTO media_objects (sha256, media_type, size, source, title, "
+                        "description, content, created_at_ms) VALUES (:sha, 'image/png', 8, "
+                        "'inbound', :title, '', '', 1)"
+                    ), {"sha": other, "title": reading})
+                async with source.connect() as src, target.begin() as dst:
+                    await _adopt_worker_state(src, dst, model=MODEL)
+                async with target.connect() as conn:
+                    rows = {message: (first, model, embed_input, origin) for (
+                        message, first, model, embed_input, origin,
+                    ) in (await conn.execute(sa.select(
+                        MEDIA_ITEM.c.message_id, sa.cast(GRAPH_SEARCH.c.embedding, sa.Text),
+                        GRAPH_SEARCH.c.embedding_model, GRAPH_SEARCH.c.embed_input,
+                        GRAPH_SEARCH.c.origin_room,
+                    ).join(GRAPH_SEARCH, (GRAPH_SEARCH.c.graph_id == MEDIA_ITEM.c.graph_id)
+                           & (GRAPH_SEARCH.c.unit == MEDIA_ITEM.c.unit)))).all()}
+            finally:
+                await target.dispose()
+    finally:
+        await source.dispose()
+
+    adopted = rows[same]
+    assert adopted[1:] == (MODEL, "bytes", "test-room")
+    assert [float(x) for x in adopted[0].strip("[]").split(",")].index(1.0) == 5
+    # Nothing crosses a unit, and a reading's text never brings a text row's vector.
+    assert rows[other_unit][:3] == (None, None, None) and rows[other_unit][3] == "test-room-2"
+    assert rows[text_twin][:3] == (None, None, None)

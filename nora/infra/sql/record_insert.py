@@ -44,3 +44,10 @@ def resolve_mention_people(
         if (person := resolve(message.platform, account)) is not None
     }
     return json.dumps(sorted(resolved))
+
+
+def edit_mentions_json(message: NormalizedMessage) -> str | None:
+    """NULL («unknown») when an edit carried no mentions (`EditTarget.mentions_known`)."""
+    if message.edit_of is not None and not message.edit_of.mentions_known:
+        return None
+    return mentions_json(message.mentions)

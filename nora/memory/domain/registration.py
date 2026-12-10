@@ -31,6 +31,8 @@ BACKFILL_ITEM_SOURCES = MappingProxyType({
 
 ITEM_SOURCES = MappingProxyType({
     **BACKFILL_ITEM_SOURCES,
+    # Derived from its registered message (nora.infra.sql.media_items), never registered alone.
+    "media_item": ItemSource(("messages.person_id",), "external", "SqlRecordStore"),
     "nora_act": ItemSource(("authority_identity",), "internal", "SqlActStore"),
     "nora_act_outcome": ItemSource(("nora_act.authority_identity",), "internal", "SqlActStore"),
     "nora_pass_output": ItemSource((), "internal", "SqlActStore"),
@@ -87,6 +89,7 @@ ROLLUP_CONTENT_FIELDS = MappingProxyType({
 
 SEARCHABLE_SOURCES = MappingProxyType({
     "graph_exchange": ("text",),
+    "media_item": ("title", "description"),
     "presence_stays": ("subject_id", "place_label", "valid_from", "valid_to"),
     "presence_trips": ("subject_id", "sequence", "valid_from", "valid_to"),
     "rollup_colocation": ("persons", "place_label", "valid_from", "valid_to"),

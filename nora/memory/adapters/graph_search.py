@@ -12,7 +12,31 @@ EPISODE_SOURCES = frozenset({
 })
 
 
+def _media_projection() -> str:
+    planes = ", ".join(f"p.{key}" for key in GRAPH_SEARCH_PLANES)
+    return (
+        "SELECT p.graph_id, p.unit, coalesce(p.text, '') AS text, " + planes +  # noqa: S608
+        " FROM media_item AS item "
+        "LEFT JOIN media_objects reading ON reading.sha256 = item.sha256 "
+        "CROSS JOIN LATERAL nora_graph_search_project("
+        "item.unit, item.graph_id, 'media_item', "
+        "to_jsonb(item) || jsonb_build_object("
+        "'title', coalesce(reading.title, ''), "
+        "'description', coalesce(reading.description, '')), "
+        "ARRAY['title', 'description']) p "
+        "WHERE item.unit = :unit AND item.graph_id IS NOT NULL "
+        "AND item.state = 'live' "
+        "AND EXISTS (SELECT FROM registry WHERE registry.unit = item.unit "
+        "AND registry.id = item.graph_id AND registry.state = 'live') "
+        "AND NOT nora_media_revoked(item.unit, item.sha256) "
+        "AND NOT nora_graph_revoked(item.unit, item.graph_id, 'messages', "
+        "item.message_id::text)"
+    )
+
+
 def _projection(name: str, fields: tuple[str, ...]) -> str:
+    if name == "media_item":
+        return _media_projection()
     table = METADATA.tables[name]
     identity = "graph_id" if "graph_id" in table.c else "id"
     columns = ", ".join(f"'{field}'" for field in fields)

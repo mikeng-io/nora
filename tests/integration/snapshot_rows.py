@@ -190,6 +190,10 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     "message_delete": lambda i: {
         "id": 5000 + i, "message_id": 1000, "sender_id": "", "ts": MS0 + i,
     },
+    # A visual attachment's item, keyed by its message and digest.
+    "media_item": lambda i: {
+        "message_id": 1000, "sha256": f"{i:064x}", "media_type": "image/png",
+    },
     "note_candidate": lambda i: {
         "id": _uuid("nc", i), "unit": "u", "kind": "miss", "probe": f"p{i}",
         "first_seen_at": MS0, "last_seen_at": MS0, "occurrence_count": 1,
@@ -447,6 +451,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "message_edit": ("body", lambda i: f"re-edited {i}"),
     "message_reaction": ("removed", lambda i: 1),
     "message_delete": ("ts", lambda i: MS0 + 100 + i),
+    "media_item": ("filename", lambda i: f"revised-{i}.png"),
     "note_candidate": ("occurrence_count", lambda i: 10 + i),
     "note": ("strikes", lambda i: 1 + i),
     "culture": ("updated_at", lambda i: MS0 + 1000 + i),

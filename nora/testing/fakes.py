@@ -339,7 +339,7 @@ class FakeRecordStore:
             "ts": message.timestamp,
             "body": message.body,
             "raw_json": json.dumps(message.raw),
-            # Mirrors `audit._edit_mentions_json`.
+            # Mirrors `record_insert.edit_mentions_json`.
             "mentions_json": (
                 None if message.edit_of is not None and not message.edit_of.mentions_known
                 else mentions_json(message.mentions)

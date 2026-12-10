@@ -93,8 +93,8 @@
   {
     "name": "a recovered graph embedding clears its retry bookkeeping",
     "file": "nora/infra/sql/graph_search_embed.py",
-    "old": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_attempts=0, embed_error=None, embed_input=\"text\",",
-    "new": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_error=None, embed_input=\"text\",",
+    "old": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_attempts=0, embed_error=None, embed_input=item.embed_input,",
+    "new": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_error=None, embed_input=item.embed_input,",
     "target": "tests/infra/test_graph_search.py::test_an_unavailable_embedder_never_gives_a_node_up"
   }
 ]

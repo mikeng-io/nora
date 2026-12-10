@@ -620,7 +620,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "908cc21894694b915e2c"
+      "owner": "2430a03ff50efab5209e"
     },
     "excuse": "operational-metadata"
   },
@@ -1737,7 +1737,9 @@
   {
     "module": "nora.infra.sql.graph_search_embed",
     "symbol": "pick",
-    "fingerprint": "49704e0624858fa12870",
+    "fingerprint": "6473df4ee7ed75525b57",
+    "replaces": "49704e0624858fa12870",
+    "replacement_reason": "Return each queued row's table so a media item embeds its held bytes, never its reading's text.",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
     "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
@@ -1768,7 +1770,7 @@
       "to": "excused",
       "reason": "The embedding scheduler discovers unit identities only. Its eligible text selection guards the source.",
       "proof_kind": "structural-statement",
-      "owner": "b3bc6db7c3c9c24b4a36"
+      "owner": "9a3e69f139ca8b8e916a"
     }
   },
   {
@@ -6728,9 +6730,9 @@
   {
     "module": "nora.subject.sandbox_index",
     "symbol": "_adopt_worker_state",
-    "fingerprint": "43c5ccdfb2e9e4f8b20f",
-    "replaces": "4200e8aeb8596fa901e3",
-    "replacement_reason": "Filter out zero-attempt rows with inherited worker state before adoption.",
+    "fingerprint": "7c07fbf0e9fc37b39966",
+    "replaces": "43c5ccdfb2e9e4f8b20f",
+    "replacement_reason": "Mark media rows so they adopt only by their item's held bytes, read through the query engine.",
     "count": 1,
     "tables": "S (source and target)",
     "purpose": "Unembedded target joined to exact-text source cache; revoked text never flows into target/adoption input",
@@ -6739,9 +6741,9 @@
   {
     "module": "nora.subject.sandbox_index",
     "symbol": "_adoptable_state",
-    "fingerprint": "a52211800d27d64119ad",
-    "replaces": "193c8f61343f3634e0a6",
-    "replacement_reason": "Recheck source visibility and exact-text eligibility while holding the current batch's locks.",
+    "fingerprint": "b570268cbd6d2fca8504",
+    "replaces": "a52211800d27d64119ad",
+    "replacement_reason": "Return each locked row's graph ID and media flag so a media row is keyed by its engine-read bytes.",
     "count": 1,
     "tables": "S",
     "purpose": "Entire eligible source index ordered by exact text and model",
@@ -6758,9 +6760,9 @@
   {
     "module": "nora.subject.sandbox_index",
     "symbol": "_adoptable_state",
-    "fingerprint": "f35a27af866c20c5e3f2",
-    "replaces": "5deefe449f852ad8b10e",
-    "replacement_reason": "Select the exact-text visible graph IDs once, before locking in bounded batches.",
+    "fingerprint": "9c80e760abac53da05f0",
+    "replaces": "f35a27af866c20c5e3f2",
+    "replacement_reason": "Select exact-text rows and media rows, whose bytes key is read through the query engine.",
     "count": 1,
     "tables": "S",
     "purpose": "Entire eligible source index ordered by exact text and model",
