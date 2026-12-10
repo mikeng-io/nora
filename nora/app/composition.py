@@ -374,6 +374,7 @@ async def build_dependencies(
     clock: Callable[[], datetime] = wall_clock,
     operational_clock: Callable[[], datetime] | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
+    record_rosters: bool = True,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
 
@@ -392,13 +393,14 @@ async def build_dependencies(
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
+        record_rosters=record_rosters,
     )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
-    graph_read_timeout_seconds: float | None, owner: StartupOwner,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner, record_rosters: bool = True,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -566,11 +568,9 @@ async def _compose_dependencies(
     debounce = _runtime_tasks.debounce
     llm_state = _runtime_tasks.llm_state
     _platforms_policies = policies(
-        allowlist=allowlist,
-        cfg=cfg,
-        discord_control=discord_control,
-        discord_token=discord_token,
-        registry=registry,
+        allowlist=allowlist, cfg=cfg, discord_control=discord_control,
+        discord_token=discord_token, registry=registry, metrics=metrics,
+        engine=engine if record_rosters else None,  # a subject's platforms are stubs
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader

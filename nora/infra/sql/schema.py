@@ -3962,9 +3962,8 @@ IDX_DOCTRINE_REVISION_CORPUS_LOADED = sa.Index(
     DOCTRINE_REVISION.c.corpus, DOCTRINE_REVISION.c.loaded_at,
 )
 
-#: One row per config file per process start: `config.toml`, `policy.toml`,
-#: `identity.toml`. All three live only on the deploy host. This records their
-#: startup content; identity/policy may subsequently hot-reload. Keyed to
+#: One row per config file per load: each at start, and each accepted reload
+#: of `policy.toml`/`identity.toml` that changed it. Host-only files, keyed to
 #: `revision_blob` by content hash.
 CONFIG_REVISION = sa.Table(
     "config_revision",

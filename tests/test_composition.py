@@ -375,16 +375,33 @@ async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg)
         "platforms.instagram.base_url": "http://127.0.0.1:1",
         "platforms.whatsapp.enabled": True, "platforms.whatsapp.base_url": "http://127.0.0.1:1",
     }))
-    assert isinstance(deps.engagement._rosters.get("whatsapp"), BridgeRoster)
+    assert isinstance(deps.engagement._rosters["whatsapp"].source, BridgeRoster)
 
     assert "instagram" in deps.registry
     assert deps.registry.get("instagram").degraded, "the fixture cannot reach a bridge"
     roster = deps.engagement._rosters.get("instagram")
-    assert isinstance(roster, InstagramRoster)
+    assert isinstance(roster.source, InstagramRoster)
     assert roster.platform == "instagram"
     # Not Signal's, which has never heard of an Instagram thread id and would
     # answer `available=False` forever — fail-closed, and therefore invisible.
     assert deps.engagement._rosters["signal"] is not roster
+
+
+async def test_every_composed_roster_records_what_it_sees(cfg):
+    """Each platform's roster read is recorded on change (`nora.app.audience`),
+    so presence can be read through a past time's roster; a subject, whose
+    platforms are stubs, records none."""
+    from nora.app.audience import RecordingRoster
+
+    on = override_config(cfg, {
+        "platforms.whatsapp.enabled": True, "platforms.whatsapp.base_url": "http://127.0.0.1:1",
+    })
+    deps = await build_dependencies(on)
+    assert set(deps.engagement._rosters) >= {"signal", "whatsapp"}
+    assert all(isinstance(r, RecordingRoster) for r in deps.engagement._rosters.values())
+    stubbed = await build_dependencies(on, record_rosters=False)
+    assert set(stubbed.engagement._rosters) >= {"signal", "whatsapp"}
+    assert not any(isinstance(r, RecordingRoster) for r in stubbed.engagement._rosters.values())
 
 
 async def test_a_disabled_instagram_gets_no_roster(cfg):

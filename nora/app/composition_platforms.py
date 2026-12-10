@@ -307,7 +307,7 @@ class PoliciesWiring:
 
 def policies(
     allowlist: Any, cfg: Any, discord_control: Any, discord_token: Any,
-    registry: Any,
+    registry: Any, engine: Any = None, metrics: Any = None,
 ) -> PoliciesWiring:
 
 
@@ -368,6 +368,13 @@ def policies(
         from nora.platform.instagram.roster import InstagramRoster
 
         rosters["instagram"] = InstagramRoster(cfg.platforms.instagram.base_url)
+    if engine is not None and metrics is not None:
+        # Each membership a read sees is recorded on change, so presence can
+        # be read through the roster of a past time (`nora.app.audience`).
+        from nora.app.audience import record_rosters
+        from nora.infra.sql.room_roster import SqlRoomRosterStore
+
+        rosters = record_rosters(rosters, store=SqlRoomRosterStore(engine), metrics=metrics)
     # `<presence>`: ONE reader, handed to the tag path's assembler and the fire path, so
     # none of the two holds its own idea of which rooms exist or which networks are up. Over
     # the SAME allowlist ingest admits against and the SAME adapter map the tag path sends…

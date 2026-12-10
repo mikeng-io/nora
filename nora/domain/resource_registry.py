@@ -259,6 +259,12 @@ class PolicyRegistry:
     def rooms(self) -> tuple[Conversation, ...]:
         return (*self._declared, *(room for held, room in self._read_rooms() if not held.retired))
 
+    def in_space(self, platform: str, cid: str) -> bool:
+        """Whether `cid` names a channel of a whole-server entry: a room that
+        exists only through the channel directory, never by its own entry."""
+        guild_id, separator, channel_id = cid.partition("/")
+        return bool(separator and channel_id) and (platform, guild_id) in self._spaces
+
     def refresh(self) -> None:
         self._read_rooms()
 

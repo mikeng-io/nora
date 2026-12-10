@@ -61,24 +61,36 @@ class RestartRequiredError(ValueError):
     """A field's consumer is built at boot; refuse this entire candidate."""
 
 
+#: Told `(file, path, text)` each time a reload makes a different text live.
+Applied = Callable[[str, Path, str], None]
+
+
 class FileReload(Generic[T]):
     def __init__(
         self, path: Path, holder: _Live[T], loader: Callable[[Path], T],
-        validate: Callable[[T], None], metrics: Metrics,
+        validate: Callable[[T], None], metrics: Metrics, *, name: str | None = None,
     ) -> None:
         self.path, self.holder, self.loader = path, holder, loader
         self.validate, self.metrics = validate, metrics
+        self.name = name or path.name
+        self.listeners: list[Applied] = []
         self._seen = self._fingerprint()
         self._applied = self._seen
 
     def _fingerprint(self) -> tuple[int, bytes]:
-        return (self.path.stat().st_mtime_ns, hashlib.sha256(self.path.read_bytes()).digest())
+        return self._read()[0]
+
+    def _read(self) -> tuple[tuple[int, bytes], bytes]:
+        mtime = self.path.stat().st_mtime_ns
+        data = self.path.read_bytes()
+        return (mtime, hashlib.sha256(data).digest()), data
 
     def poll(self) -> None:
         from nora.domain.config_reload import record_reload
 
+        data = b""
         try:
-            signature = self._fingerprint()
+            signature, data = self._read()
         except OSError as exc:
             signature = (-1, type(exc).__name__.encode())
         if signature == self._seen:
@@ -102,8 +114,20 @@ class FileReload(Generic[T]):
             record_reload(self.metrics, self.path.name, "refused")
         else:
             self.holder.swap(candidate)
+            changed = signature[1] != self._applied[1]
             self._applied = signature
             record_reload(self.metrics, self.path.name, "applied")
+            if changed:
+                self._tell(data)
+
+    def _tell(self, data: bytes) -> None:
+        # A listener never vetoes or undoes a swap that already happened.
+        text = data.decode("utf-8", errors="replace")
+        for listener in self.listeners:
+            try:
+                listener(self.name, self.path, text)
+            except Exception:  # the swap stands; the listener's loss is logged
+                log.exception("%s reload listener failed", self.name)
 
     def status(self) -> dict[str, object]:
         try:
@@ -153,9 +177,16 @@ class ReloadFiles:
             validate_persons(candidate)
 
         self.files = (
-            FileReload(policy_path, self.policy, policy_loader, check_policy, metrics),
-            FileReload(identity_path, self.persons, load_persons, check_persons, metrics),
+            FileReload(policy_path, self.policy, policy_loader, check_policy, metrics,
+                       name="policy.toml"),
+            FileReload(identity_path, self.persons, load_persons, check_persons, metrics,
+                       name="identity.toml"),
         )
+
+    def subscribe(self, listener: Applied) -> None:
+        """Tell `listener` of every accepted reload that changed either file."""
+        for file in self.files:
+            file.listeners.append(listener)
 
     def poll(self) -> None:
         for file in self.files:

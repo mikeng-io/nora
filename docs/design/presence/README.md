@@ -99,3 +99,16 @@ related to where they are without being asked to look. A claim about someone's s
 is checked against live presence before it is spoken: a note saying someone is
 unwell is not repeated aloud while they are mid-game. Presence is context for
 judgement; it never forces speech.
+
+A presence row is shown only through its audience: the room's location setting, its
+roster and the location-sharing circles ([boundaries](../cognition/boundaries.md)).
+That audience is recorded as it changes, so a past time can be read through it
+([past time](../cognition/query-engine.md#past-time)).
+
+- The setting and the circles are recorded with every accepted load of the
+  deployment's policy and identity; a load that is refused never became live and
+  records nothing.
+- A room's roster is recorded whenever a read sees a different membership. A roster
+  that could not be read is recorded as unreadable, never as empty.
+- The record holds membership and settings only: never message content, and never a
+  position.

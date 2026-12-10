@@ -9,6 +9,7 @@ fingerprint sees.
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -21,7 +22,7 @@ import sqlalchemy as sa
 from nora.app.revisions import RevisionRecorder
 from nora.doctrine.loader import DoctrineStore
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.revisions import SqlRevisionStore
+from nora.infra.sql.revisions import SqlRevisionStore, content_sha256
 from nora.infra.sql.snapshot_at import in_force, materialise
 from nora.instructions import DreamerInstructions
 from nora.obs.metrics import Metrics
@@ -145,3 +146,100 @@ async def test_a_deploy_that_names_no_code_is_unavailable(engine: Any, tmp_path:
         forced = await in_force(conn, await _clock(engine))
     assert forced.deploy is not None
     assert "deploy" in forced.missing()
+
+
+_IDENTITY = """
+[persons.miles]
+name = "Miles"
+[[persons.miles.signal]]
+phone = "+85200000001"
+[[persons.miles.life360]]
+member_id = "member-miles"
+circle_id = "circle-1"
+
+[persons.ada]
+name = "Ada"
+[[persons.ada.signal]]
+phone = "+85200000002"
+"""
+
+
+def _policy(*, location: bool) -> str:
+    return (
+        '[[conversations]]\nplatform = "signal"\nid = "room-1"\nlabel = "Room one"\n'
+        f'persons = ["miles", "ada"]\nlocation = {"true" if location else "false"}\n'
+    )
+
+
+async def _reloading(engine: Any, tmp_path: Path) -> tuple[Any, RevisionRecorder, Path, Metrics]:
+    # The production holder and recorder, subscribed as `nora.__main__` does.
+    from nora.config_reload import ReloadFiles
+
+    policy = tmp_path / "policy.toml"
+    policy.write_text(_policy(location=False), encoding="utf-8")
+    identity = tmp_path / "identity.toml"
+    identity.write_text(_IDENTITY, encoding="utf-8")
+    metrics = Metrics()
+    files = ReloadFiles(policy_path=policy, identity_path=identity, ai_peer="nora",
+                        metrics=metrics)
+    doctrine_dir = tmp_path / "doctrine"
+    dreamer_dir = tmp_path / "dreamer"
+    shutil.copytree(REPO / "nora" / "doctrine", doctrine_dir)
+    shutil.copytree(REPO / "nora" / "dreamer", dreamer_dir)
+    recorder = RevisionRecorder(
+        store=SqlRevisionStore(engine),
+        doctrine=DoctrineStore(doctrine_dir, metrics=metrics),
+        dreamer=DreamerInstructions(dreamer_dir, metrics=metrics),
+        config_files=(("policy.toml", policy), ("identity.toml", identity)),
+        metrics=metrics, manifest_path=tmp_path / "absent-version.json", hostname="h",
+    )
+    files.subscribe(recorder.config_reloaded)
+    await recorder.record_start(started_at=await _clock(engine))
+    return files, recorder, policy, metrics
+
+
+async def _policy_rows(engine: Any) -> list[str]:
+    async with engine.connect() as conn:
+        return list((await conn.execute(sa.text(
+            "SELECT b.content FROM config_revision r JOIN revision_blob b "
+            "ON b.sha256 = r.content_sha256 WHERE r.file = 'policy.toml' ORDER BY r.id"
+        ))).scalars())
+
+
+async def test_a_hot_reload_that_changes_a_room_records_one_policy_revision(
+    engine: Any, tmp_path: Path,
+) -> None:
+    files, recorder, policy, _ = await _reloading(engine, tmp_path)
+    policy.write_text(_policy(location=True), encoding="utf-8")
+    files.poll()
+    await recorder.poll()
+    assert await _policy_rows(engine) == [_policy(location=False), _policy(location=True)]
+    async with engine.connect() as conn:
+        forced = await in_force(conn, await _clock(engine))
+    assert forced.config["policy.toml"] is not None
+    assert forced.config["policy.toml"].content_sha256 == content_sha256(_policy(location=True))
+
+
+async def test_reloading_an_unchanged_policy_records_nothing(engine: Any, tmp_path: Path) -> None:
+    files, recorder, policy, metrics = await _reloading(engine, tmp_path)
+    text = policy.read_text(encoding="utf-8")
+    policy.write_text(text, encoding="utf-8")
+    os.utime(policy, ns=(policy.stat().st_atime_ns, policy.stat().st_mtime_ns + 10**9))
+    files.poll()
+    await recorder.poll()
+    assert await _policy_rows(engine) == [text]
+    # A file that does change is still seen by the same holder.
+    policy.write_text(_policy(location=True), encoding="utf-8")
+    files.poll()
+    await recorder.poll()
+    assert len(await _policy_rows(engine)) == 2
+    assert metrics.get("nora_config_reloads_total", file="policy.toml", outcome="applied") == 1
+
+
+async def test_a_reload_that_fails_validation_records_nothing(engine: Any, tmp_path: Path) -> None:
+    files, recorder, policy, metrics = await _reloading(engine, tmp_path)
+    policy.write_text(_policy(location=True) + "persons = [\n", encoding="utf-8")
+    files.poll()
+    await recorder.poll()
+    assert metrics.get("nora_config_reloads_total", file="policy.toml", outcome="refused") == 1
+    assert await _policy_rows(engine) == [_policy(location=False)]
