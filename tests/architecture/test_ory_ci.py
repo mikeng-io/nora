@@ -170,7 +170,12 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert full["if"] == "github.event_name == 'workflow_dispatch'"
     assert redis["if"] == full["if"]
     assert names.index(redis["name"]) < names.index(full["name"])
-    assert "apt-get install -y redis-server" in redis["run"]
+    assert redis["run"].strip() == "bash scripts/install-redis.sh"
+    installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()
+    assert "apt-cache policy redis-server" in installer
+    assert "add-apt-repository -y universe" in installer
+    assert "for attempt in 1 2 3" in installer
+    assert "apt-get install -y redis-server" in installer
     assert portal["if"] == full["if"]
     assert names.index(portal["name"]) < names.index(full["name"])
     assert "npm ci --prefix app" in portal["run"]

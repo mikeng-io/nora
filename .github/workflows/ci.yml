@@ -459,8 +459,7 @@ jobs:
       - name: Install Redis for isolated eval subjects
         if: github.event_name == 'workflow_dispatch'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-server
+          bash scripts/install-redis.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -694,8 +693,7 @@ jobs:
           node-version: '24.22.1'
       - name: Install backend test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-server
+          bash scripts/install-redis.sh
           npm ci --prefix app
           npm exec --prefix app -- playwright install --with-deps chromium
       - name: Start disposable pinned Ory services

@@ -63,8 +63,7 @@ jobs:
           node-version: '24.22.1'
       - name: Install backend test dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-server
+          bash scripts/install-redis.sh
           npm ci --prefix app
           npm exec --prefix app -- playwright install --with-deps chromium
       - name: Start disposable pinned Ory services
