@@ -1,21 +1,7 @@
-"""The Cognitive Graph search embedding worker.
+"""The Cognitive Graph search embedding worker: text as a document, media by their bytes.
 
-The service embeds Cognitive Graph search rows while `[memory.index] embed`.
-Its node is the text-only queue: `graph_search_embed.pick` finds rows with no
-vector whose retry backoff has elapsed, each text is embedded as a document,
-and the vector is stored with the model's fingerprint only while the text is
-unchanged.
-
-Before the first batch, once per process: the server must be serving the
-configured model file, or nothing is stamped with a fingerprint it did not
-make; then every vector of another fingerprint is cleared, so a model change
-is that one statement and the backfill through the ordinary pick.
-
-Every failure of one row, an unexpected exception included, is recorded on
-it: its `embed_attempts` rises and the pick backs it off exponentially. An
-unavailable embedder ends the tick at the first failure and backs the row off
-without bringing it to the give-up cap. `embed_error` records a short class,
-never the row's text.
+A vector is stored with the served model's fingerprint only while its input is unchanged.
+A failed row backs off; an unavailable embedder or custody never gives it up.
 """
 
 from __future__ import annotations
@@ -52,7 +38,7 @@ class MemoryEmbedWorker:
         model: str, model_file: str, batch: int,
         metrics: Any = None, clock: Callable[[], float] = time.time,
         units: Callable[[], Iterable[str]] | None = None,
-        blobs: Any = None,
+        blobs: Any = None, media_inputs: Any = None,
     ) -> None:
         self._engine = engine
         self._embedder = embedder
@@ -64,6 +50,8 @@ class MemoryEmbedWorker:
         self._units = units
         self._ready = False
         self._blobs = blobs
+        # The query engine's read of a live, visible media item's bytes key and type.
+        self._media_inputs = media_inputs
 
     async def _prepare(self) -> bool:
         """Confirm the served model once, then clear vectors of every other one."""
@@ -122,13 +110,10 @@ class MemoryEmbedWorker:
                     )
                     return "empty"
             if item.embed_input == "bytes":
-                if self._blobs is None or item.sha256 is None:
-                    raise EmbedderUnavailableError("media custody unavailable")
-                data = await self._blobs.get(key=item.sha256)
-                if data is None:
-                    raise EmbedderUnavailableError("media bytes unavailable")
-                embedded_vector = await embed_media_bytes(self._embedder, data, item.media_type)
-                embedded = TextVector(embedded_vector, False)
+                data, media_type = await self._media_bytes(item)
+                embedded = TextVector(
+                    await embed_media_bytes(self._embedder, data, media_type), False,
+                )
             else:
                 embedded = await self._embedder.embed_document(item.text)
             async with self._engine.begin() as conn:
@@ -152,6 +137,20 @@ class MemoryEmbedWorker:
             log.warning("memory embed: error (%s)", type(exc).__name__)
             await self._failed(item, f"error:{type(exc).__name__}")
             return "error"
+
+    async def _media_bytes(self, item: GraphEmbeddable) -> tuple[bytes, str]:
+        """A missing reader, item or blob is unavailable: retried, never an empty vector."""
+        if self._blobs is None or self._media_inputs is None:
+            raise EmbedderUnavailableError("media custody unavailable")
+        async with self._engine.connect() as conn:
+            found = (await self._media_inputs(conn, item.unit, (item.id,))).get(item.id)
+        if found is None:
+            raise EmbedderUnavailableError("media item unavailable")
+        sha256, media_type = found
+        data = await self._blobs.get(key=sha256)
+        if data is None:
+            raise EmbedderUnavailableError("media bytes unavailable")
+        return data, media_type
 
     async def _failed(
         self, item: GraphEmbeddable, error: str, *, counts: bool = True,

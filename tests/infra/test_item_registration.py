@@ -87,7 +87,9 @@ _ROOM_SOURCES = frozenset({
     "fetched_pages", "platform_observation",
 })
 _FANOUT_SOURCES = tuple(source for source in BACKFILL_ITEM_SOURCES if source not in _ROOM_SOURCES)
-_NON_PASS_SOURCES = (*BACKFILL_ITEM_SOURCES, "watch_result", "forget_request", "dispute")
+_NON_PASS_SOURCES = (
+    *BACKFILL_ITEM_SOURCES, "media_item", "watch_result", "forget_request", "dispute",
+)
 _FORWARD_SOURCES = tuple(source for source in ITEM_SOURCES if source not in _NON_PASS_SOURCES)
 _PASS = PassContext(
     _UNIT, _ROOM, False, "called", "engagement", "test-pass", "test-trace", "test-model",
@@ -328,9 +330,9 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     assert row["identities"] == ([_PERSON] if source.identity_columns else [])
     assert before <= row["asserted_at"] <= datetime.now(UTC)
     assert row["excluded_identities"] == []
+    # Only a media item names its room; every other item keeps the default.
     assert row["lineage"] == (
-        [["message", None, "signal:test-room"]]
-        if name in {"messages", "media_item"} else {}
+        [["message", None, "signal:test-room"]] if name == "media_item" else {}
     )
     assert {key: row[key] for key in _REVISIONS} == _REVISIONS
     for null in (
@@ -429,7 +431,7 @@ async def test_item_insert_with_unit_and_no_registry_is_refused(
                 await conn.execute(sa.insert(table).values(row))
 
 
-@pytest.mark.parametrize("name", sorted(_ROOM_SOURCES))
+@pytest.mark.parametrize("name", sorted(_ROOM_SOURCES - {"media_item"}))
 async def test_item_from_room_outside_a_unit_keeps_its_record(
     engine: AsyncEngine, name: str,
 ) -> None:

@@ -121,8 +121,7 @@ async def _validated(conn):
 
 def _stored_assertion(name, row):
     column = {
-        "messages": "created_at", "media_item": "asserted_at",
-        "message_reaction": "created_at",
+        "messages": "created_at", "message_reaction": "created_at",
         "message_delete": "created_at", "fetched_pages": "fetched_at",
         "presence_places": "updated_ms", "platform_object_state": "updated_at",
     }.get(name, "recorded_at")

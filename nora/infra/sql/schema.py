@@ -247,32 +247,6 @@ MESSAGES = sa.Table(
         name="ck_messages_delivery_status"),
 )
 
-# ── media_item ────────────────────────────────────────────────────────────────
-# One scoped graph item per visual attachment sighting; bytes stay in custody,
-# so identical bytes in two rooms are independent items owned by the message cascade.
-MEDIA_ITEM = sa.Table(
-    "media_item",
-    METADATA,
-    sa.Column(
-        "message_id", sa.Integer,
-        sa.ForeignKey("messages.id", name="media_item_message_id_fkey", ondelete="CASCADE"),
-        nullable=False,
-    ),
-    sa.Column("sha256", sa.Text, nullable=False),
-    sa.Column("media_type", sa.Text, nullable=False, server_default=""),
-    sa.Column("size", sa.BigInteger, nullable=False, server_default="0"),
-    sa.Column("filename", sa.Text),
-    sa.Column("role", sa.Text, nullable=False, server_default=""),
-    sa.PrimaryKeyConstraint("message_id", "sha256", name="pk_media_item"),
-    sa.CheckConstraint(
-        "split_part(media_type, '/', 1) IN ('image', 'video')",
-        name="ck_media_item_visual",
-    ),
-)
-
-sa.Index("idx_media_item_digest", MEDIA_ITEM.c.sha256)
-sa.Index("idx_media_item_message", MEDIA_ITEM.c.message_id)
-
 #: An edit names its target by the platform's handle, within one room.
 IDX_MESSAGES_CONV_PLATFORM_ID = sa.Index(
     "idx_messages_conv_platform_message_id",
@@ -306,7 +280,7 @@ MESSAGE_EDIT = sa.Table(
     sa.Column("raw_json", sa.Text),
     sa.Column("mentions_json", sa.Text),
     # The edit's mentions resolved to person ids, as on `messages`; NULL when
-    # this edit could not carry mentions (`_edit_mentions_json`'s rule), and
+    # this edit could not carry mentions (`record_insert.edit_mentions_json`'s rule), and
     # the projector keeps the row's own edges then.
     sa.Column("mention_persons_json", sa.Text),
     sa.Column(

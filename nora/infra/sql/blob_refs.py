@@ -107,6 +107,11 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("intention_verdict", "lineage"): _LINEAGE,
     ("dispute", "lineage"): _LINEAGE,
     ("forget_request", "lineage"): _LINEAGE,
+    ("media_item", "lineage"): _LINEAGE,
+    ("media_item", "sha256"): (
+        "derived from its message's media_json, which is read; deleted with that message, "
+        "it never holds bytes the message's own reference has let go"
+    ),
     ("forget_request", "blocked"): "graph ids and names of referencing tables",
     ("intention", "done_when"): "condition form and operands, never blob custody",
     ("intention", "drop_when"): "condition form and operands, never blob custody",

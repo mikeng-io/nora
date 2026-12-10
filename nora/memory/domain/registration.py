@@ -16,7 +16,6 @@ class ItemSource:
 
 BACKFILL_ITEM_SOURCES = MappingProxyType({
     "messages": ItemSource(("person_id",), "external", "SqlRecordStore"),
-    "media_item": ItemSource(("messages.person_id",), "external", "SqlRecordStore"),
     "message_edit": ItemSource(("messages.person_id",), "external", "SqlRecordStore"),
     "message_reaction": ItemSource(("person_id",), "external", "SqlRecordStore"),
     "message_delete": ItemSource(("person_id",), "external", "SqlRecordStore"),
@@ -32,6 +31,8 @@ BACKFILL_ITEM_SOURCES = MappingProxyType({
 
 ITEM_SOURCES = MappingProxyType({
     **BACKFILL_ITEM_SOURCES,
+    # Derived from its registered message (nora.infra.sql.media_items), never registered alone.
+    "media_item": ItemSource(("messages.person_id",), "external", "SqlRecordStore"),
     "nora_act": ItemSource(("authority_identity",), "internal", "SqlActStore"),
     "nora_act_outcome": ItemSource(("nora_act.authority_identity",), "internal", "SqlActStore"),
     "nora_pass_output": ItemSource((), "internal", "SqlActStore"),

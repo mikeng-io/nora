@@ -10,6 +10,7 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
+from nora.infra.sql.debrief_obligation_schema import debrief_obligation_table
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.graph_revocation_schema import (
@@ -27,6 +28,7 @@ from nora.infra.sql.intention_verdict_schema import (
     intention_verdict_table,
 )
 from nora.infra.sql.lesson_tally_schema import attach_lesson_tally_constraints, lesson_tally_table
+from nora.infra.sql.media_item_schema import media_item_table
 from nora.infra.sql.schema import (
     EMBEDDING_DIMENSIONS,
     EMBEDDING_INDEXED_DIMENSIONS,
@@ -38,6 +40,7 @@ INTENTION_VERDICT = intention_verdict_table(METADATA)
 LESSON_TALLY = lesson_tally_table(METADATA)
 GRAPH_STIMULUS = graph_stimulus_table(METADATA)
 GRAPH_STIMULUS_CLAIM = graph_stimulus_claim_table(METADATA)
+MEDIA_ITEM = media_item_table(METADATA)
 
 def _planes(
     basis_check: str, state_check: str, kind: str, *,
@@ -513,30 +516,7 @@ NORA_PASS_OUTPUT = sa.Table(
     ),
 )
 
-DEBRIEF_OBLIGATION = sa.Table(
-    "debrief_obligation", METADATA,
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("pass_id", sa.Text, primary_key=True),
-    sa.Column("room", sa.Text, nullable=False),
-    sa.Column("occasion", sa.Text, nullable=False),
-    sa.Column("intention", sa.Text),
-    sa.Column("state", sa.Text, nullable=False, server_default="pending"),
-    sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
-    sa.Column("created", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("settled", sa.DateTime(timezone=True)),
-    sa.Column("first_message_id", sa.BigInteger),
-    sa.Column("last_message_id", sa.BigInteger),
-    sa.Column("proposal_ids", pg.JSONB(none_as_null=True)),
-    sa.CheckConstraint("state IN ('pending', 'settled', 'parked')",
-                       name="ck_debrief_obligation_state"),
-    sa.CheckConstraint("(state = 'settled') = (settled IS NOT NULL)",
-                       name="ck_debrief_obligation_settled"),
-    sa.CheckConstraint("attempts >= 0", name="ck_debrief_obligation_attempts"),
-    sa.CheckConstraint("(first_message_id IS NULL) = (last_message_id IS NULL)",
-                       name="ck_debrief_obligation_window"),
-)
-sa.Index("idx_debrief_obligation_room", DEBRIEF_OBLIGATION.c.unit,
-         DEBRIEF_OBLIGATION.c.room, DEBRIEF_OBLIGATION.c.created)
+DEBRIEF_OBLIGATION = debrief_obligation_table(METADATA)
 
 
 _ITEM_WRITERS = {

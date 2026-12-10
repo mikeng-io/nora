@@ -28,6 +28,7 @@ _VALUES: dict[str, dict[str, object]] = {
     "standing_thread": {"status": "open"},
     "standing_thread_revision": {"status": "open"},
     "messages": {"platform": "signal", "conversation_type": "group"},
+    "media_item": {"media_type": "image/png"},
     "reminders": {"platform": "signal", "conversation_type": "group", "state": "pending"},
     "registry": {"kind": "item", "table_name": "messages"},
     "graph_exchange": {"kind": "aggregate", "basis": "computed"},

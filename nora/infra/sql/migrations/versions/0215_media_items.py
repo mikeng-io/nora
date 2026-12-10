@@ -4,6 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
+from nora.infra.sql.media_items import derivation
+
 revision = "0215_media_items"
 down_revision = "0214_index_understanding"
 branch_labels = None
@@ -12,16 +14,6 @@ depends_on = None
 _PLANES = (
     "state", "exposure", "origin_room", "identities", "excluded_identities",
     "lineage", "occurred_at", "asserted_at", "valid_from", "valid_to",
-)
-_EDGE_COPY = (
-    "origin_room", "identities", "excluded_identities", "lineage", "exposure",
-    "occurred_at", "asserted_at", "valid_from", "valid_to", "rev_code",
-    "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy",
-)
-_ITEM_COPY = (
-    "origin_room", "identities", "excluded_identities", "lineage", "exposure",
-    "occurred_at", "asserted_at", "valid_from", "valid_to", "rev_code",
-    "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy",
 )
 
 
@@ -96,7 +88,7 @@ def _table() -> None:
     op.create_index("idx_q_media_item_graph", "media_item", ["unit", "graph_id"])
     op.execute("""
         CREATE TRIGGER nora_row_history AFTER INSERT OR UPDATE OR DELETE
-        ON media_item FOR EACH ROW EXECUTE FUNCTION nora_row_history('unit', 'graph_id')
+        ON media_item FOR EACH ROW EXECUTE FUNCTION nora_row_history('message_id', 'sha256')
     """)
     op.execute("""
         CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON media_item
@@ -119,74 +111,9 @@ def _edge_vocabulary() -> None:
 
 
 def _backfill() -> None:
-    item_cols = ", ".join(_ITEM_COPY)
-    item_values = ", ".join(f"m.{name}" for name in _ITEM_COPY)
-    edge_cols = ", ".join(_EDGE_COPY)
-    edge_values = ", ".join(f"m.{name}" for name in _EDGE_COPY)
-    op.execute(f"""
-        WITH sightings AS MATERIALIZED (
-            SELECT m.id AS message_id, m.unit, m.graph_id AS message_graph,
-                   m.origin_room, m.identities, m.excluded_identities,
-                   CASE WHEN m.lineage IN ('{{}}'::jsonb, '[]'::jsonb)
-                        THEN jsonb_build_array(jsonb_build_array(
-                            'message', NULL, m.platform || ':' || m.conversation_id))
-                        ELSE m.lineage END AS lineage,
-                   m.exposure, m.occurred_at, m.asserted_at, m.valid_from, m.valid_to,
-                   m.rev_code, m.rev_instruction, m.rev_skill, m.rev_config,
-                   m.rev_identity, m.rev_policy,
-                   blob.value->>'sha256' AS sha256,
-                   coalesce(blob.value->>'media_type', '') AS media_type,
-                   coalesce((blob.value->>'size')::bigint, 0) AS size,
-                   blob.value->>'filename' AS filename,
-                   coalesce(blob.value->>'role', '') AS role,
-                   'item:' || encode(sha256(convert_to(
-                       json_build_array('media_item',
-                           json_build_array(m.id, blob.value->>'sha256'))::text,
-                       'UTF8')), 'hex') AS item_graph
-            FROM messages m
-            CROSS JOIN LATERAL nora_attachment_digests(m.media_json) digest
-            JOIN LATERAL jsonb_array_elements(m.media_json::jsonb) blob
-              ON blob.value->>'sha256' = digest
-            WHERE m.unit IS NOT NULL AND m.graph_id IS NOT NULL
-              AND split_part(coalesce(blob.value->>'media_type', ''), '/', 1) IN ('image', 'video')
-        ), registry_rows AS (
-            INSERT INTO registry (id, unit, kind, table_name)
-            SELECT DISTINCT item_graph, unit, 'item', 'media_item' FROM sightings
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        )
-        INSERT INTO media_item (
-            message_id, sha256, media_type, size, filename, role, graph_id, unit,
-            kind, basis, state, writer, {item_cols}
-        )
-        SELECT message_id, sha256, media_type, size, filename, role, item_graph, unit,
-               'item', 'observed', 'live', 'SqlRecordStore', {item_values}
-        FROM sightings m
-        ON CONFLICT DO NOTHING
-    """)  # noqa: S608 -- fixed migration column names
-    op.execute(f"""
-        WITH edges AS MATERIALIZED (
-            SELECT mi.unit, m.graph_id AS source_graph, mi.graph_id AS target_graph,
-                   {item_values},
-                   'item-edge:' || encode(sha256(convert_to(
-                       json_build_array('carries', m.graph_id, mi.graph_id)::text,
-                       'UTF8')), 'hex') AS edge_id
-            FROM media_item mi JOIN messages m ON m.id = mi.message_id
-            WHERE mi.unit IS NOT NULL
-        ), registry_rows AS (
-            INSERT INTO registry (id, unit, kind, table_name)
-            SELECT edge_id, unit, 'edge', 'edge' FROM edges
-            ON CONFLICT DO NOTHING
-            RETURNING id
-        )
-        INSERT INTO edge (
-            id, unit, kind, basis, state, writer, type, src_id, dst_id, {edge_cols}
-        )
-        SELECT edge_id, unit, 'edge', 'observed', 'live', 'SqlRecordStore',
-               'carries', source_graph, target_graph, {edge_values}
-        FROM edges m
-        ON CONFLICT DO NOTHING
-    """)  # noqa: S608 -- fixed migration column names
+    # The one derivation a restore and registration also run (`nora.infra.sql.media_items`).
+    for statement in derivation():
+        op.execute(statement)
 
 
 def _projection() -> None:

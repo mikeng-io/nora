@@ -30,7 +30,7 @@ class RegisterStoredRows:
     async def run(self) -> dict[str, TableRegistration]:
         # Parents are registered before dependent evidence or buckets.
         items = (
-            "messages", "media_item", "message_edit", "message_reaction", "message_delete",
+            "messages", "message_edit", "message_reaction", "message_delete",
             "fetched_pages", "social_poll", "social_item",
             "social_item_count", "social_item_state", "platform_observation", "source_health",
         )

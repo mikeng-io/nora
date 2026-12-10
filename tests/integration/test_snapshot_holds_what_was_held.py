@@ -29,7 +29,9 @@ t1, gone at t2, and kept in history as hidden.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -37,15 +39,22 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 
-from nora.infra.sql import create_sql_engine
-from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
+from nora.domain.media import MediaBlob
+from nora.infra.sql import create_sql_engine, graph_search_embed
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH, MEDIA_ITEM, REGISTRY
+from nora.infra.sql.history import APPEND_ONLY, CAPTURE_SETTING, HISTORY_TABLES
+from nora.infra.sql.media_items import derive_media_items
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     prepare_graph_query_schema,
     run_migrations,
 )
+from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES
 from nora.infra.sql.snapshot_at import copied_tables
+from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.subject import sandbox_as_of
+from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.integration.snapshot_rows import APPEND, DERIVED, MS0, REVISE, ROWS
 
 #: The edit of message 2 that the prune cascades away.
@@ -403,3 +412,108 @@ async def test_snapshot_restores_scoped_rollup_written_before_graph_planes(
                 await target.dispose()
     finally:
         await engine.dispose()
+
+
+async def _strip_items(engine: Any, message_id: int) -> None:
+    """As before migration 0215: the message is held and its items are not."""
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
+        items = list(await conn.scalars(sa.select(MEDIA_ITEM.c.graph_id).where(
+            MEDIA_ITEM.c.message_id == message_id,
+        )))
+        edges = list(await conn.scalars(sa.select(EDGE.c.id).where(EDGE.c.dst_id.in_(items))))
+        assert items and edges  # positive control: the live append wrote them
+        await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.graph_id.in_(items)))
+        await conn.execute(sa.delete(EDGE).where(EDGE.c.id.in_(edges)))
+        await conn.execute(sa.delete(MEDIA_ITEM).where(MEDIA_ITEM.c.message_id == message_id))
+        await conn.execute(sa.delete(REGISTRY).where(REGISTRY.c.id.in_(items + edges)))
+        await conn.execute(sa.text(
+            "DELETE FROM row_history WHERE (table_name = 'media_item' "
+            "AND row_key->>'message_id' = :message) "
+            "OR (table_name IN ('registry', 'edge') AND row_key->>'id' = ANY(:ids))"
+        ), {"message": str(message_id), "ids": items + edges})
+
+
+async def test_a_restore_holds_one_item_per_visual_attachment_visible_at_the_cut(
+    clean_pg_url: str, pg_template: str,
+) -> None:
+    def digest(name: str) -> str:
+        return hashlib.sha256(name.encode()).hexdigest()
+
+    registration = _registration()
+    engine = create_sql_engine(clean_pg_url)
+    store = SqlRecordStore(engine, registration=registration)
+    base = _Writer(engine, registration)._message()
+
+    async def append(*names: str) -> int:
+        blobs = tuple(MediaBlob(digest(name), "audio/ogg" if name == "voice" else "image/png",
+                                8, f"{name}.bin") for name in names)
+        return await store.append(message=replace(base, media_blobs=blobs), person_id=_PERSON)
+
+    try:
+        held = await append("held")  # its item's versions predate the cut
+        backfilled = await append("backfilled", "voice")
+        hidden = await append("hidden")
+        await _strip_items(engine, backfilled)
+        await _strip_items(engine, hidden)
+        assert await store.hide_message(message_id=hidden, now_ms=base.timestamp + 1)
+        at = await _clock(engine)
+        async with engine.begin() as conn:  # migration 0215's backfill, after the cut
+            assert await derive_media_items(conn) == 1
+        later = await append("later")
+    finally:
+        await engine.dispose()
+
+    async with sandbox_as_of(
+        clean_pg_url, at, revocation_authority_url=clean_pg_url, template=pg_template,
+    ) as (url, report):
+        restored = create_sql_engine(url)
+        try:
+            async with restored.begin() as conn:
+                items = (await conn.execute(
+                    sa.select(MEDIA_ITEM).order_by(MEDIA_ITEM.c.message_id),
+                )).mappings().all()
+                messages = {row["id"]: row for row in (await conn.execute(
+                    sa.select(MESSAGES),
+                )).mappings()}
+                edges = set((await conn.execute(sa.select(EDGE.c.src_id, EDGE.c.dst_id).where(
+                    EDGE.c.type == "carries", EDGE.c.state == "live",
+                ))).all())
+                registered = set(await conn.scalars(sa.select(REGISTRY.c.id).where(
+                    REGISTRY.c.table_name == "media_item", REGISTRY.c.state == "live",
+                )))
+                assert await derive_media_items(conn) == 0  # a second run adds nothing
+                again = await conn.scalar(sa.select(sa.func.count()).select_from(MEDIA_ITEM))
+                await rebuild_graph_search(conn, _UNIT)
+                queued = [item for item in await graph_search_embed.pick(
+                    conn, limit=10, now_ms=0, units=(_UNIT,),
+                ) if item.table_name == "media_item"]
+                for item in queued:
+                    assert await graph_search_embed.store(
+                        conn, item, vector=[1.0] + [0.0] * (EMBEDDING_DIMENSIONS - 1),
+                        model="generated-model", now_ms=1,
+                    )
+                inputs = dict((await conn.execute(sa.select(
+                    GRAPH_SEARCH.c.graph_id, GRAPH_SEARCH.c.embed_input,
+                ).where(GRAPH_SEARCH.c.table_name == "media_item"))).all())
+        finally:
+            await restored.dispose()
+    assert report.orphaned == {}
+
+    assert {held, backfilled, hidden} <= messages.keys() and later not in messages
+    assert [(item["message_id"], item["sha256"]) for item in items] == [
+        (held, digest("held")), (backfilled, digest("backfilled")),
+    ]
+    for item in items:
+        message = messages[item["message_id"]]
+        for plane in ("unit", "origin_room", "identities", "excluded_identities", "exposure",
+                      "occurred_at", "asserted_at"):
+            assert item[plane] == message[plane], plane
+        assert item["lineage"] == [["message", None, f"signal:{_ROOM}"]]
+    assert edges == {(messages[i["message_id"]]["graph_id"], i["graph_id"]) for i in items}
+    assert registered == {item["graph_id"] for item in items}
+    assert again == len(items)
+    assert {item.id: item.embed_input for item in queued} == {
+        item["graph_id"]: "bytes" for item in items
+    }
+    assert inputs == {item["graph_id"]: "bytes" for item in items}

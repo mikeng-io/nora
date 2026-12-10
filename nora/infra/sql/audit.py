@@ -26,9 +26,7 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.bounds import cut, over_fetch
-from nora.domain.lineage import ROW, Lineage, room_key
-from nora.domain.lineage import message as lineage_message
-from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind, parse_media_type
+from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind
 from nora.domain.models import (
     DeliveryStatus,
     EditedMessage,
@@ -39,7 +37,6 @@ from nora.domain.models import (
     RowReactions,
     TranscriptRow,
     UnattributedRow,
-    mentions_json,
     parse_mentions_json,
 )
 from nora.domain.observations import (
@@ -56,13 +53,16 @@ from nora.infra.sql.item_registration import (
     epoch_ms,
     message_graph_cues,
     touch_planes,
-    write_item_edge_in,
 )
 from nora.infra.sql.item_retention import prune_sources
+from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
-from nora.infra.sql.record_insert import record_insert_values, resolve_mention_people
+from nora.infra.sql.record_insert import (
+    edit_mentions_json,
+    record_insert_values,
+    resolve_mention_people,
+)
 from nora.infra.sql.schema import (
-    MEDIA_ITEM,
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGE_REACTION,
@@ -169,14 +169,6 @@ def transcript_select(
         mime = sa.func.lower(sa.func.btrim(essence))
         held = held.where(mime.op("~")(f"^{kind}/[^/]+$"))
     return stmt.where(held.exists())
-
-
-def _edit_mentions_json(message: NormalizedMessage) -> str | None:
-    """NULL — «unknown» — when the platform's edit could not carry mentions
-    and none were carried forward (`EditTarget.mentions_known`)."""
-    if message.edit_of is not None and not message.edit_of.mentions_known:
-        return None
-    return mentions_json(message.mentions)
 
 
 #: The most (target, actor, emoji) STANDING tuples one batched read hands
@@ -425,36 +417,6 @@ def transcript_row(r: Any) -> TranscriptRow:
     )
 
 
-async def _write_media_items(
-    conn: Any, registration: SqlItemRegistration, message_id: int, message: NormalizedMessage,
-) -> None:
-    """Register each visual attachment sighting in the message's own transaction."""
-    visual = tuple(
-        blob for blob in message.media_blobs
-        if parse_media_type(blob.media_type)[0] in ("image", "video")
-    )
-    if not visual:
-        return
-    if not await conn.scalar(sa.text("SELECT to_regclass('media_item') IS NOT NULL")):
-        return
-    source = (await conn.execute(sa.select(MESSAGES).where(
-        MESSAGES.c.id == message_id,
-    ))).mappings().one()
-    for blob in visual:
-        planes = await registration.inherited_item_planes(
-            conn, MEDIA_ITEM, source, key=(message_id, blob.sha256),
-        )
-        await conn.execute(sa.insert(MEDIA_ITEM).values(
-            message_id=message_id, sha256=blob.sha256, media_type=blob.media_type,
-            size=blob.size, filename=blob.filename, role=blob.role, **planes,
-        ))
-        if planes["graph_id"] is not None:
-            await write_item_edge_in(
-                conn, source, edge_type="carries",
-                src_id=source["graph_id"], dst_id=planes["graph_id"],
-            )
-
-
 class SqlRecordStore:
     """Satisfies `nora.domain.ports.RecordStore`."""
 
@@ -505,23 +467,17 @@ class SqlRecordStore:
             if unit is not None and self._exchanges is not None:
                 await self._exchanges.lock(conn, (unit, message.platform, message.conversation_id))
             if registration is not None:
-                planes = await registration.planes(
+                stmt = stmt.values(**await registration.planes(
                     conn, MESSAGES,
                     unit=unit, room=message.conversation_id,
                     occurred_at=epoch_ms(message.timestamp), identities=(author,), own=is_nora,
                     mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
-                )
-                if planes.get("lineage") in ({}, [], None):
-                    planes["lineage"] = Lineage.of({ROW: (lineage_message(
-                        room_key(message.platform, message.conversation_id),
-                    ),)}).to_json()
-                stmt = stmt.values(**planes)
+                ))
             row_id = int((await conn.execute(stmt)).scalar_one())
-            if registration is not None:
-                await _write_media_items(conn, registration, row_id, message)
             if unit is not None and self._exchanges is not None:
+                await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)
             # Commit the source mapping and projection with the message.
             if tx_hook is not None:
@@ -882,7 +838,7 @@ class SqlRecordStore:
             ts=message.timestamp,
             body=message.body,
             raw_json=json.dumps(message.raw),
-            mentions_json=_edit_mentions_json(message),
+            mentions_json=edit_mentions_json(message),
             mention_persons_json=mentions,
         )
         async with self._engine.begin() as conn:

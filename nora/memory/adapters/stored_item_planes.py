@@ -23,7 +23,6 @@ _SOCIAL_CHILD = frozenset({"social_item_state", "social_item_count"})
 def _signature(name: str, page: FromClause) -> FromClause:
     c = page.c
     source = page
-    extra = ()
     if name == "messages":
         account = sa.case((c.person_id.is_(None) & (c.is_nora == 0), c.sender_id))
         fields = (c.platform, c.conversation_id, c.person_id, account)
@@ -32,14 +31,6 @@ def _signature(name: str, page: FromClause) -> FromClause:
         source = page.join(MESSAGES, c.message_id == m.id)
         person = m.person_id if name == "message_edit" else c.person_id
         fields = (m.platform, m.conversation_id, person)
-    elif name == "media_item":
-        m = MESSAGES.c
-        source = page.join(MESSAGES, c.message_id == m.id)
-        fields = (m.platform, m.conversation_id, m.person_id)
-        extra = (
-            m.ts.label("_parent_ts"), m.created_at.label("_parent_created_at"),
-            m.lineage.label("_parent_lineage"),
-        )
     elif name == "platform_observation":
         fields = (c.platform, c.conversation_id, c.actor_id, c.target_author_id)
     elif name == "fetched_pages":
@@ -57,15 +48,11 @@ def _signature(name: str, page: FromClause) -> FromClause:
     else:
         fields = (c.person,)
     return sa.select(
-        *c, *extra, sa.func.jsonb_build_array(*fields).label("scope_key"),
+        *c, sa.func.jsonb_build_array(*fields).label("scope_key"),
     ).select_from(source).cte("item_context")
 
 
 def _clocks(name: str, c: Any) -> tuple[sa.ColumnElement, sa.ColumnElement]:
-    if name == "media_item":
-        return sa.func.to_timestamp(sa.cast(c["_parent_ts"], sa.Numeric) / 1000), sa.cast(
-            c["_parent_created_at"], _CLOCK,
-        )
     field = {
         "source_health": "at_ms", "social_item": "taken_at", "social_item_count": "recorded_at",
         "social_item_state": "recorded_at", "social_poll": "recorded_at",
@@ -121,7 +108,7 @@ class ItemPlanes:
             return self._placements[key]
         room = None
         people: Sequence[str | None] = ()
-        if name in {"messages", "media_item", "platform_observation", *_TOUCH}:
+        if name in {"messages", "platform_observation", *_TOUCH}:
             platform, room, *sender = fields
             unit = self.scope.room_unit(platform, room)
             units = (unit,) if unit else ()
@@ -182,8 +169,7 @@ def _placed(
     c = context.c
     occurred, asserted = _clocks(table.name, c)
     names = set(keys) | {"unit", "identities", "origin_room", "occurred_at",
-                         "valid_from", "asserted_at", "writer", "exposure", "graph_id",
-                         "lineage"}
+                         "valid_from", "asserted_at", "writer", "exposure", "graph_id"}
     pointer_columns = {"is_nora", "mention_persons_json"} & set(c.keys())
     preserve = set(table.c.keys()) if fanout else pointer_columns
     columns = {col.name: c[col.name] for col in table.columns
@@ -198,19 +184,10 @@ def _placed(
     else:
         columns.update({name: c[name] for name in keys})
     source = BACKFILL_ITEM_SOURCES[table.name]
-    if table.name == "messages":
-        lineage = sa.func.jsonb_build_array(sa.func.jsonb_build_array(
-            "message", None, c.platform + ":" + c.conversation_id,
-        ))
-    elif table.name == "media_item":
-        lineage = c["_parent_lineage"]
-    else:
-        lineage = sa.cast(sa.literal({}, type_=JSONB), JSONB)
     row = sa.select(
         *(value.label(name) for name, value in columns.items()),
         *(c[name].label(f"source_{name}") for name in keys),
         p.c.ordinal, p.c.unit, p.c.people.label("identities"), p.c.origins.label("origin_room"),
-        lineage.label("lineage"),
         occurred.label("occurred_at"), occurred.label("valid_from"), asserted.label("asserted_at"),
         sa.literal(source.writer).label("writer"), sa.literal(source.exposure).label("exposure"),
     ).select_from(context.join(p, c.scope_key == p.c.scope_key)).cte("placed_items")
@@ -234,7 +211,7 @@ def _write_page(
         registered, (registered.c.id == c.graph_id) & (registered.c.unit == c.unit),
     )).cte("item_ready")
     c = ready.c
-    planes = ("unit", "graph_id", "identities", "origin_room", "lineage", "occurred_at",
+    planes = ("unit", "graph_id", "identities", "origin_room", "occurred_at",
               "valid_from", "asserted_at", "writer", "exposure")
     updated = sa.update(table).where(
         c.ordinal == 0, *(table.c[name] == c[f"source_{name}"] for name in keys),

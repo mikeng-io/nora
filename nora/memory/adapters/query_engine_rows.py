@@ -167,12 +167,14 @@ async def read_routes(
 
 def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
-    claim: Any, message_id: Any,
+    claim: Any, message_id: Any, digest: Any = None,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
-    if source in {"message_edit", "message_reaction", "message_delete"}:
+    if source == "media_item":
+        revoked |= sa.func.nora_media_revoked(unit, digest)
+    if source in {"message_edit", "message_reaction", "message_delete", "media_item"}:
         message = MESSAGES.c
         revoked |= ~sa.exists(
             sa.select(1).where(
@@ -207,7 +209,9 @@ def _live_rows(
     key = c["graph_id"] if "graph_id" in c else c["id"]
     image = _live_image(source, table, content=content)
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
-    revoked = _row_revoked(unit, source, key, native, c.get("claim_id"), c.get("message_id"))
+    revoked = _row_revoked(
+        unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
+    )
     source_table = table
     if source == "presence_stays" and content:
         label = _stay_label(c, unit)
@@ -281,7 +285,9 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     key = c["graph_id"] if "graph_id" in c else c["id"]
     image = _live_image(source, table, content=False)
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
-    revoked = _row_revoked(ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"))
+    revoked = _row_revoked(
+        ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
+    )
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
         c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
         *((c.build_id == current_build_id(),) if "build_id" in c else ()),
@@ -364,6 +370,21 @@ async def read_known_live_rows(
     return tuple(sorted(ids)), routes, versions
 
 
+async def read_media_inputs(
+    conn: AsyncConnection, unit: str, ids: Iterable[str],
+) -> dict[str, tuple[str, str]]:
+    """Each live, visible media item's held-bytes key and media type."""
+    keys = tuple(sorted(set(ids)))
+    if not keys:
+        return {}
+    rows = _live_rows("media_item", unit, keys, content=False).subquery()
+    found = await conn.execute(sa.select(rows.c.graph_id, rows.c.image).where(~rows.c.revoked))
+    return {
+        graph_id: (image["sha256"], image["media_type"])
+        for graph_id, image in found if image["state"] == "live"
+    }
+
+
 def _history_rows(
     source: str,
     unit: str,
@@ -377,7 +398,10 @@ def _history_rows(
     id_key = image.op("->>")(sa.literal_column("'id'"))
     claim_key = image.op("->>")(sa.literal_column("'claim_id'"))
     message_id = image.op("->>")(sa.literal_column("'message_id'")).cast(sa.BigInteger)
-    revoked = _row_revoked(unit, source, versions.c.graph_id, id_key, claim_key, message_id)
+    digest = image.op("->>")(sa.literal_column("'sha256'"))
+    revoked = _row_revoked(
+        unit, source, versions.c.graph_id, id_key, claim_key, message_id, digest,
+    )
     if source == "graph_exchange":
         revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))
     if not content:

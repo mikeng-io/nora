@@ -1,8 +1,8 @@
 """Build, adopt and reuse an eval sandbox's scoped graph-search index.
 
-The index is rebuilt with production projection, worker state is copied only
-for identical text or byte input, and coverage below the floor refuses the
-draw. Cached reuse must read back exactly the build's image and source keys.
+Rebuilt with production's projection; worker state is copied only for an identical input
+(a text row's exact text, a media row's held bytes); coverage under the floor refuses the
+draw. A cached reuse must read back exactly the build's image and source keys.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from nora.infra.sql.graph_revocations import (
     restore_mark_in,
 )
 from nora.infra.sql.graph_search_embed import not_revoked
-from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MEDIA_ITEM
+from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.eval_evidence import current
 from nora.subject.sandbox_restore import require_revocation_authority
 
@@ -289,28 +289,44 @@ async def _source_visibility(conn: AsyncConnection) -> sa.ColumnElement[bool] | 
     )
 
 
-def _input_key(embed_input: object, text: object, sha256: object) -> str:
-    return (
-        f"bytes:{sha256}" if sha256 or embed_input == "bytes" else f"text:{text}"
+def _input_key(text: object, sha256: str | None) -> str:
+    return f"text:{text}" if sha256 is None else f"bytes:{sha256}"
+
+
+async def _media_keys(conn: AsyncConnection, unit: str, ids: Iterable[str]) -> dict[str, str]:
+    """Each visible media item's bytes key, read through the query engine."""
+    found = await memory_area.wire.read_media_inputs(conn, unit, ids)
+    return {graph_id: sha256 for graph_id, (sha256, _) in found.items()}
+
+
+async def _adoption_inputs(
+    conn: AsyncConnection, rows: Iterable[tuple[object, ...]],
+) -> tuple[tuple[object, ...], ...]:
+    """Projected rows with the input their vector embeds: a media item's bytes or the text."""
+    rows = tuple(rows)
+    media: dict[tuple[str, str], str] = {}
+    for unit in {str(row[1]) for row in rows}:
+        ids = [str(row[0]) for row in rows if str(row[1]) == unit]
+        media.update({(unit, k): v for k, v in (await _media_keys(conn, unit, ids)).items()})
+    return tuple(
+        (row[0], row[1], row[2], _input_key(row[2], media.get((str(row[1]), str(row[0])))))
+        for row in rows
     )
 
 
 async def _adoptable_state(
-    conn: AsyncConnection, model: str, *, unit: str, eligible_inputs: set[str] | None = None,
-    eligible_text: set[str] | None = None, batch: int = _ADOPTION_BATCH,
+    conn: AsyncConnection, model: str, *, unit: str, eligible_inputs: set[str],
+    batch: int = _ADOPTION_BATCH,
 ) -> dict[str, tuple[Any, ...]]:
-    """Read worker state per exact embedded input, holding at most one batch of locks."""
-    if eligible_inputs is None:
-        eligible_inputs = {f"text:{text}" for text in (eligible_text or set())}
+    """Read worker state per exact embedded input, holding at most one batch of source locks."""
     row = GRAPH_SEARCH.c
-    media = MEDIA_ITEM.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
     pending = sa.and_(row.embedding.is_(None), row.embed_input.isnot(None))
-    input_key = sa.case(
-        (media.sha256.is_not(None), sa.func.concat("bytes:", media.sha256)),
-        else_=sa.func.concat("text:", row.text),
-    )
-    matches = input_key == sa.any_(sa.bindparam("eligible_inputs", type_=sa.ARRAY(sa.Text)))
+    media = sa.func.coalesce(row.table_name == "media_item", sa.false())
+    eligible_text = sorted(key[5:] for key in eligible_inputs if key.startswith("text:"))
+    text_matches = sa.and_(~media, row.text == sa.any_(
+        sa.bindparam("eligible_text", type_=sa.ARRAY(sa.Text)),
+    ))
     async with conn.begin():
         if not await _has_vectors(conn):
             return {}
@@ -320,18 +336,15 @@ async def _adoptable_state(
             "SELECT to_regprocedure('nora_graph_visibility_lock(text,text)') IS NOT NULL"
         ))
         keys = (await conn.scalars(
-            sa.select(row.graph_id).select_from(GRAPH_SEARCH.outerjoin(
-                MEDIA_ITEM, (row.graph_id == media.graph_id) & (row.unit == media.unit),
-            )).where(*eligible, matches).order_by(row.graph_id),
-            {"eligible_inputs": sorted(eligible_inputs)},
+            sa.select(row.graph_id).where(*eligible, sa.or_(text_matches, media))
+            .order_by(row.graph_id),
+            {"eligible_text": eligible_text},
         )).all()
     read = sa.select(
-        row.text, row.embed_input, media.sha256,
-        sa.cast(row.embedding, sa.Text).label("vector"), row.embedding_model,
-        row.embedded_at, row.embed_attempts, row.embed_error,
-    ).select_from(GRAPH_SEARCH.outerjoin(
-        MEDIA_ITEM, (row.graph_id == media.graph_id) & (row.unit == media.unit),
-    )).where(*eligible).order_by(row.graph_id)
+        row.text, sa.cast(row.embedding, sa.Text).label("vector"), row.embedding_model,
+        row.embedded_at, row.embed_attempts, row.embed_error, row.embed_input,
+        row.graph_id, media.label("media"),
+    ).where(*eligible).order_by(row.graph_id)
     state: dict[str, tuple[Any, ...]] = {}
     for start in range(0, len(keys), batch):
         ids = keys[start:start + batch]
@@ -342,44 +355,23 @@ async def _adoptable_state(
                     "FROM unnest(CAST(:ids AS text[])) AS batch(graph_id) ORDER BY graph_id"
                 ), {"unit": unit, "ids": ids})
             # Recheck visibility after a concurrent forget could have won the lock.
-            for r in await conn.execute(read.where(row.graph_id.in_(ids))):
-                key = _input_key(r.embed_input, r.text, r.sha256)
+            found = (await conn.execute(read.where(row.graph_id.in_(ids)))).all()
+            bytes_of = await _media_keys(conn, unit, (r.graph_id for r in found if r.media))
+            for r in found:
+                if r.media and r.graph_id not in bytes_of:
+                    continue
+                key = _input_key(r.text, bytes_of.get(r.graph_id) if r.media else None)
                 if key not in eligible_inputs:
                     continue
                 prior = state.get(key)
-                worker = (r.vector, r.embedding_model, r.embedded_at, r.embed_attempts,
-                          r.embed_error, "bytes" if r.sha256 else "text")
-                if prior is None or (prior[0] is None and worker[0] is not None):
-                    state[key] = worker
+                if prior is None or (prior[0] is None and r.vector is not None):
+                    state[key] = tuple(r)[1:7]
     return state
 
 
 def _state_digest(state: dict[tuple[str, str], tuple[Any, ...]]) -> str:
     blob = json.dumps(sorted(state.items()), default=str, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()
-
-
-
-async def _adoption_inputs(
-    conn: AsyncConnection, rows: Iterable[tuple[object, ...]],
-) -> tuple[tuple[object, ...], ...]:
-    """Projected rows keyed by the input their worker vector embeds."""
-    rows = tuple(rows)
-    media_keys = tuple((str(row[1]), str(row[0])) for row in rows)
-    media: dict[tuple[str, str], str] = {}
-    if media_keys:
-        item = MEDIA_ITEM.c
-        found = await conn.execute(sa.select(item.unit, item.graph_id, item.sha256).where(
-            sa.tuple_(item.unit, item.graph_id).in_(media_keys),
-        ))
-        media = {(str(unit), str(graph_id)): str(sha256) for unit, graph_id, sha256 in found}
-    return tuple(
-        (row[0], row[1], row[2], (
-            f"bytes:{media[str(row[1]), str(row[0])]}"
-            if (str(row[1]), str(row[0])) in media else f"text:{row[2]}"
-        ))
-        for row in rows
-    )
 
 
 async def _source_adoption(
@@ -400,27 +392,23 @@ async def _source_adoption(
 async def _adopt_worker_state(
     source: AsyncConnection, target: AsyncConnection, *, model: str, batch: int = _ADOPTION_BATCH,
 ) -> None:
-    """Copy worker state for exactly equal embedded input."""
+    """Copy worker state for exactly equal embedded input: indexed text, or held bytes."""
     row = GRAPH_SEARCH.c
-    media = MEDIA_ITEM.c
     updates = []
-    target_rows = (await target.execute(sa.select(
-        row.graph_id, row.unit, row.text,
-        sa.case(
-            (media.sha256.is_not(None), sa.func.concat("bytes:", media.sha256)),
-            else_=sa.func.concat("text:", row.text),
-        ).label("input_key"),
-    ).select_from(GRAPH_SEARCH.outerjoin(
-        MEDIA_ITEM, (row.graph_id == media.graph_id) & (row.unit == media.unit),
-    )).where(row.embedding.is_(None), row.embed_attempts == 0, row.embed_input.is_(None),
+    pending = (await target.execute(sa.select(
+        row.graph_id, row.unit, row.text, row.table_name == "media_item",
+    ).where(row.embedding.is_(None), row.embed_attempts == 0, row.embed_input.is_(None),
             not_revoked()))).all()
-    source_rows = await _source_adoption(source, (tuple(r) for r in target_rows), model,
-                                         batch=batch)
+    # A media row adopts only by its item's bytes; one not visible adopts nothing.
+    media = {r[:2] for r in pending if r[3]}
+    keyed = await _adoption_inputs(target, (r[:3] for r in pending))
+    target_rows = [r for r in keyed if r[:2] not in media or str(r[3]).startswith("bytes:")]
+    source_rows = await _source_adoption(source, target_rows, model, batch=batch)
     for t in target_rows:
-        adopted = source_rows.get((str(t.unit), str(t.input_key)))
+        adopted = source_rows.get((str(t[1]), str(t[3])))
         if adopted is not None:
             updates.append({
-                "b_graph_id": t.graph_id, "b_unit": t.unit, "b_vector": adopted[0],
+                "b_graph_id": t[0], "b_unit": t[1], "b_vector": adopted[0],
                 "b_embedding_model": adopted[1], "b_embedded_at": adopted[2],
                 "b_embed_attempts": adopted[3], "b_embed_error": adopted[4],
                 "b_embed_input": adopted[5],

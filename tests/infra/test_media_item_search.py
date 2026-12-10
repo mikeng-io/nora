@@ -14,7 +14,7 @@ from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -23,10 +23,10 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
-from nora.infra.sql.schema import MEDIA_ITEM, MEDIA_OBJECTS, MESSAGES
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory.adapters.graph_search import rebuild_graph_search
-from nora.memory.domain.retrieval import RetrievalAnchors
-from nora.memory.wire import memory_intake, retrieval
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
+from nora.memory.wire import memory_intake, read_media_inputs, retrieval
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.test_graph_search import MODEL_ID, Clock
 from tests.infra.test_graph_search import llama as graph_llama
@@ -41,6 +41,7 @@ from tests.infra.test_item_registration import engine as graph_test_engine
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
+    DM,
     OTHER,
     OTHER_ROOM,
     PERSON,
@@ -113,10 +114,13 @@ async def test_each_visual_sighting_inherits_the_carrying_messages_scope(engine)
         assert row["message_id"] == message["id"]
         assert row["sha256"] == sha256
         for plane in (
-            "unit", "origin_room", "identities", "excluded_identities", "lineage",
+            "unit", "origin_room", "identities", "excluded_identities",
             "exposure", "occurred_at", "asserted_at",
         ):
             assert row[plane] == message[plane]
+        # The message keeps its own lineage; the item names the room it was seen in.
+        assert message["lineage"] == {}
+        assert row["lineage"] == [["message", None, f"signal:{message['conversation_id']}"]]
     assert {(edge["src_id"], edge["dst_id"], edge["basis"]) for edge in edges} == {
         (message["graph_id"], row["graph_id"], "observed")
         for message, row in zip(messages, rows, strict=True)
@@ -162,7 +166,7 @@ async def test_media_rows_embed_bytes_and_keep_their_vectors_when_the_reading_la
     worker = MemoryEmbedWorker(
         engine, LlamaEmbedder(url), model=fingerprint(MODEL_ID),
         model_file=model_file(MODEL_ID), batch=16, clock=Clock(),
-        blobs=_Blobs({sha256: data}),
+        blobs=_Blobs({sha256: data}), media_inputs=read_media_inputs,
     )
 
     assert await worker.run_once() >= 1
@@ -194,6 +198,7 @@ def _worker(engine, url, blobs, clock=None):
     return MemoryEmbedWorker(
         engine, LlamaEmbedder(url), model=fingerprint(MODEL_ID),
         model_file=model_file(MODEL_ID), batch=16, clock=clock or Clock(), blobs=blobs,
+        media_inputs=read_media_inputs,
     )
 
 
@@ -387,3 +392,64 @@ async def test_non_visual_attachments_do_not_become_media_items(engine, media_ty
     async with engine.connect() as conn:
         assert await conn.scalar(sa.select(sa.func.count()).select_from(MEDIA_ITEM)) == 0
         assert await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)) == 1
+
+
+async def test_the_same_image_twice_in_one_message_keeps_the_message_and_one_item(engine):
+    registration = _registration()
+    sha256 = hashlib.sha256(png_bytes()).hexdigest()
+    from tests.infra.test_item_registration import _Writer
+
+    blob = MediaBlob(sha256, "image/png", 8, "generated.png")
+    message = replace(_Writer(engine, registration)._message(), media_blobs=(blob, blob))
+    row_id = await SqlRecordStore(engine, registration=registration).append(
+        message=message, person_id=_PERSON,
+    )
+
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)) == 1
+        items = (await conn.execute(sa.select(MEDIA_ITEM.c.message_id, MEDIA_ITEM.c.sha256))).all()
+        edges = await conn.scalar(sa.select(sa.func.count()).where(EDGE.c.type == "carries"))
+    assert items == [(row_id, sha256)]
+    assert edges == 1
+    assert len(await _media_index_rows(engine)) == 1
+
+
+async def test_a_dm_images_item_keeps_dm_lineage_and_stays_out_of_a_group_room(scenario):
+    data = png_bytes()
+    sha256 = hashlib.sha256(data).hexdigest()
+    registration = SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons), _Revisions(),
+    )
+    message = NormalizedMessage(
+        "signal", DM, "dm", DM, None, int(AT.timestamp() * 1000), "", {},
+        media_blobs=(MediaBlob(sha256, "image/png", 8, "generated.png"),),
+    )
+    await SqlRecordStore(scenario.engine, registration=registration).append(
+        message=message, person_id=OTHER,
+    )
+    async with scenario.engine.connect() as conn:
+        item = (await conn.execute(sa.select(MEDIA_ITEM))).mappings().one()
+    assert item["lineage"] == [["message", None, f"signal:{DM}"]]
+
+    query = "an undescribed direct-message photo"
+    vector = [1.0, *([0.0] * 2047)]
+    model = "fixture-media-model"
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == item["graph_id"],
+        ).values(embedding=vector, embedding_model=model, embed_input="bytes", embedded_at=1))
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    service = retrieval(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        FakeQueryEmbedder({query: vector}), model,
+    )
+
+    async def found(room: str) -> set[str]:
+        result = await service.retrieve(
+            ReadingRoom("signal", room), RetrievalAnchors(query=query), BOUNDS, now=AT,
+        )
+        assert result.status in ("ok", "partial", "nothing_found"), result
+        return {row.graph_id for row in result.rows}
+
+    assert item["graph_id"] in await found(DM)  # positive control: the vector path reaches it
+    assert item["graph_id"] not in await found(OTHER_ROOM)

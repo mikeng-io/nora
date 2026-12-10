@@ -96,6 +96,7 @@ from nora.infra.sql.history import (
     append_only_as_of,
     as_of,
 )
+from nora.infra.sql.media_items import derive_media_items
 from nora.infra.sql.registry_routes import RegistryRoutesUnavailableError, restore_routes
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
@@ -713,6 +714,8 @@ async def _rebuild_derived(dst: AsyncConnection) -> None:
     lazily seed it: a mode sentinel plus every live stimulus not CONSUMED in
     that `(unit, mode)` — claimed by a `closed` wake, or by an untracked one
     (already the watermark, never releasable), in either case not failed."""
+    # Media items too: one whose versions postdate the cut (a backfill) is not copied.
+    await derive_media_items(dst)
     await dst.execute(sa.text(
         "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
         " SELECT s.unit, m.mode, s.id FROM stimulus s"
