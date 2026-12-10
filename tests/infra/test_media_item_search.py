@@ -14,7 +14,12 @@ from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH, MEDIA_ITEM
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    GRAPH_SEARCH,
+    GRAPH_SEARCH_PLANES,
+    MEDIA_ITEM,
+)
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -24,7 +29,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
-from nora.memory.adapters.graph_search import rebuild_graph_search
+from nora.memory.adapters.graph_search import projected_graph_search_rows, rebuild_graph_search
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.memory.wire import memory_intake, read_media_inputs, retrieval
 from nora.testing.memory_index import FakeQueryEmbedder
@@ -453,3 +458,25 @@ async def test_a_dm_images_item_keeps_dm_lineage_and_stays_out_of_a_group_room(s
 
     assert item["graph_id"] in await found(DM)  # positive control: the vector path reaches it
     assert item["graph_id"] not in await found(OTHER_ROOM)
+
+
+async def test_the_sandbox_projection_of_a_media_row_matches_the_live_index_row(engine):
+    registration = _registration()
+    sha256 = hashlib.sha256(png_bytes()).hexdigest()
+    await _append_visual(engine, registration, sha256=sha256)
+
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+            sha256=sha256, media_type="image/png", size=8, source="inbound",
+            title="Red square", description="A small red square", content="",
+            created_at_ms=1,
+        ))
+    live = (await _media_index_rows(engine))[0]
+
+    async with engine.connect() as conn:
+        projected = [
+            row for row in await projected_graph_search_rows(conn, _UNIT)
+            if row[0] == live["graph_id"]
+        ]
+    columns = ("graph_id", "unit", "text", *GRAPH_SEARCH_PLANES)
+    assert projected == [tuple(live[name] for name in columns)]

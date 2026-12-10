@@ -16,21 +16,21 @@ def _media_projection() -> str:
     planes = ", ".join(f"p.{key}" for key in GRAPH_SEARCH_PLANES)
     return (
         "SELECT p.graph_id, p.unit, coalesce(p.text, '') AS text, " + planes +  # noqa: S608
-        " FROM media_item AS source "
-        "LEFT JOIN media_objects reading ON reading.sha256 = source.sha256 "
+        " FROM media_item AS item "
+        "LEFT JOIN media_objects reading ON reading.sha256 = item.sha256 "
         "CROSS JOIN LATERAL nora_graph_search_project("
-        "source.unit, source.graph_id, 'media_item', "
-        "to_jsonb(source) || jsonb_build_object("
+        "item.unit, item.graph_id, 'media_item', "
+        "to_jsonb(item) || jsonb_build_object("
         "'title', coalesce(reading.title, ''), "
         "'description', coalesce(reading.description, '')), "
         "ARRAY['title', 'description']) p "
-        "WHERE source.unit = :unit AND source.graph_id IS NOT NULL "
-        "AND source.state = 'live' "
-        "AND EXISTS (SELECT FROM registry WHERE registry.unit = source.unit "
-        "AND registry.id = source.graph_id AND registry.state = 'live') "
-        "AND NOT nora_media_revoked(source.unit, source.sha256) "
-        "AND NOT nora_graph_revoked(source.unit, source.graph_id, 'messages', "
-        "source.message_id::text)"
+        "WHERE item.unit = :unit AND item.graph_id IS NOT NULL "
+        "AND item.state = 'live' "
+        "AND EXISTS (SELECT FROM registry WHERE registry.unit = item.unit "
+        "AND registry.id = item.graph_id AND registry.state = 'live') "
+        "AND NOT nora_media_revoked(item.unit, item.sha256) "
+        "AND NOT nora_graph_revoked(item.unit, item.graph_id, 'messages', "
+        "item.message_id::text)"
     )
 
 
