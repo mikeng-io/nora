@@ -9,9 +9,10 @@ from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
     GRAPH_REPLAY_READY_STATE,
     GRAPH_REPLAY_RECEIPT_INPUT,
+    GRAPH_REPLAY_UNKNOWN_INPUT,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError
-from nora.memory.domain.query_engine import ReadyGraphInput, ReplayReadyPage
+from nora.memory.domain.query_engine import ReadyGraphInput, ReplayReadyPage, UnknownReplayInputs
 
 
 def ready_page_statement(
@@ -19,12 +20,15 @@ def ready_page_statement(
     until: datetime,
     after: tuple[datetime, str] | None,
     limit: int,
+    since: datetime | None = None,
 ) -> sa.Select:
     candidate, member = GRAPH_REPLAY_READY_INPUT.c, GRAPH_REPLAY_RECEIPT_INPUT.c
     page = sa.select(candidate.event_time, candidate.graph_id, candidate.source).where(
         candidate.unit == unit,
         candidate.event_time <= until,
     )
+    if since is not None:
+        page = page.where(candidate.event_time >= since)
     if after is not None:
         page = page.where(sa.tuple_(candidate.event_time, candidate.graph_id) > after)
     seek = page.order_by(candidate.event_time, candidate.graph_id).limit(limit + 1).subquery()
@@ -51,8 +55,9 @@ async def ready_page(
     until: datetime,
     after: tuple[datetime, str] | None,
     limit: int,
+    since: datetime | None = None,
 ) -> ReplayReadyPage:
-    result = await conn.execute(ready_page_statement(unit, until, after, limit))
+    result = await conn.execute(ready_page_statement(unit, until, after, limit, since))
     examined = result.all()
     admitted = tuple(
         ReadyGraphInput(row.event_time, row.graph_id, row.source)
@@ -68,14 +73,28 @@ async def ready_page(
     return ReplayReadyPage(admitted, next_cursor, stale)
 
 
-async def unavailable_inputs(conn: AsyncConnection, unit: str) -> dict[str, int]:
+async def unavailable_inputs(
+    conn: AsyncConnection, unit: str, until: datetime, since: datetime | None = None,
+) -> tuple[UnknownReplayInputs, ...]:
     ready = GRAPH_REPLAY_READY_STATE.c
-    state = await conn.scalar(sa.select(ready.unavailable_inputs).where(ready.unit == unit))
-    if not isinstance(state, dict):
+    if await conn.scalar(sa.select(ready.as_of).where(ready.unit == unit)) is None:
         raise GraphReadError("replay_ready_unavailable")
-    if any(
-        not isinstance(key, str) or type(count) is not int or count < 0
-        for key, count in state.items()
-    ):
-        raise GraphReadError("replay_ready_incomplete")
-    return {key: count for key, count in state.items() if count}
+    unknown = GRAPH_REPLAY_UNKNOWN_INPUT.c
+    window = unknown.event_time <= until
+    if since is not None:
+        window &= unknown.event_time >= since
+    located = unknown.event_time.is_not(None)
+    in_window = sa.func.coalesce(window, False)
+    rows = await conn.execute(
+        sa.select(
+            unknown.source, unknown.origin_room, located.label("located"),
+            in_window.label("in_window"), sa.func.count().label("inputs"),
+        )
+        .where(unknown.unit == unit)
+        .group_by(unknown.source, unknown.origin_room, located, in_window)
+        .order_by(unknown.source, unknown.origin_room),
+    )
+    return tuple(
+        UnknownReplayInputs(row.source, row.origin_room, row.located, row.in_window, row.inputs)
+        for row in rows
+    )

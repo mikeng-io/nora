@@ -338,6 +338,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num);
 ADD CONSTRAINT analytics_watermark_pkey PRIMARY KEY (deriver_name, subject_id);
 ADD CONSTRAINT artifacts_pkey PRIMARY KEY (id);
@@ -623,6 +624,7 @@ ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
 ADD CONSTRAINT pk_graph_replay_receipt_input PRIMARY KEY (unit, graph_id, pass_id);
+ADD CONSTRAINT pk_graph_replay_unknown_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_search PRIMARY KEY (graph_id, unit);
 ADD CONSTRAINT pk_graph_stimulus PRIMARY KEY (unit, kind, graph_id, occurrence);
 ADD CONSTRAINT pk_graph_stimulus_claim PRIMARY KEY (unit, kind, graph_id, occurrence, claimant);
@@ -886,6 +888,7 @@ ALTER TABLE ONLY public.graph_replay_ready_state
 ALTER TABLE ONLY public.graph_replay_receipt
 ALTER TABLE ONLY public.graph_replay_receipt_input
 ALTER TABLE ONLY public.graph_replay_receipt_input
+ALTER TABLE ONLY public.graph_replay_unknown_input
 ALTER TABLE ONLY public.graph_restore_revocation
 ALTER TABLE ONLY public.graph_search
 ALTER TABLE ONLY public.graph_search
@@ -2430,6 +2433,7 @@ CREATE TABLE public.graph_replay_ready_input (
 CREATE TABLE public.graph_replay_ready_state (
 CREATE TABLE public.graph_replay_receipt (
 CREATE TABLE public.graph_replay_receipt_input (
+CREATE TABLE public.graph_replay_unknown_input (
 CREATE TABLE public.graph_restore_revocation (
 CREATE TABLE public.graph_search (
 CREATE TABLE public.graph_stimulus (
@@ -4278,6 +4282,7 @@ event_id uuid NOT NULL,
 event_id uuid,
 event_ref text NOT NULL
 event_time timestamp with time zone NOT NULL,
+event_time timestamp with time zone,
 evidence jsonb NOT NULL,
 examples jsonb DEFAULT '[]'::jsonb NOT NULL,
 examples jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -4441,6 +4446,7 @@ generation integer DEFAULT 0 NOT NULL,
 git_sha text,
 grade text,
 graph_id text NOT NULL
+graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
@@ -5199,6 +5205,7 @@ ordinal integer NOT NULL,
 origin jsonb DEFAULT '{}'::jsonb NOT NULL,
 origin text NOT NULL,
 origin text NOT NULL,
+origin_room text
 origin_room text NOT NULL,
 origin_room text NOT NULL,
 origin_room text NOT NULL,
@@ -6118,6 +6125,7 @@ source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
+source text NOT NULL,
 source text;
 source text;
 source)
@@ -6449,6 +6457,7 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
+unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,

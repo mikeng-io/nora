@@ -58,7 +58,12 @@ class SqlReplayReceipts:
             return None
         return ReadingRoom(room.platform, room.primary_id), room_key(room.platform, room.primary_id)
 
-    async def coverage(self, unit: str, until: datetime) -> ReplayCoverage:
+    async def coverage(
+        self, unit: str, until: datetime, *, since: datetime | None = None,
+        room: str | None = None,
+    ) -> ReplayCoverage:
+        """Pending inputs in `since <= t <= until` read in `room` (a room key), with
+        the unprovable ones split by those bounds. Reads stay bounded by `until` only."""
         time = GraphReadTime(until, event_ceiling=until)
         budget = GraphReadBudget(256, 256, 1, 1, 256, 120)
         pending: list[tuple[ReplayItem, str]] = []
@@ -72,13 +77,19 @@ class SqlReplayReceipts:
                 transaction=conn,
             ) as operator,
         ):
-            unavailable = Counter(await operator.replay_readiness())
+            unavailable: Counter[str] = Counter()
+            outside: Counter[str] = Counter()
+            for unknown in await operator.replay_readiness(since):
+                bounded = not unknown.located or (
+                    unknown.in_window and self._in_room(unit, unknown.origin_room, room)
+                )
+                (unavailable if bounded else outside)[unknown.source] += unknown.count
             after = None
             while True:
-                batch = await operator.replay_page(after)
+                batch = await operator.replay_page(after, since)
                 unavailable.update(batch.stale_membership)
                 pending.extend(
-                    await self._screen_page(
+                    item for item in await self._screen_page(
                         conn,
                         operator,
                         batch.items,
@@ -87,11 +98,18 @@ class SqlReplayReceipts:
                         excluded,
                         unavailable,
                     )
+                    if room is None or item[1] == room
                 )
                 if batch.after is None:
                     break
                 after = batch.after
-        return ReplayCoverage(tuple(pending), excluded, dict(unavailable))
+        return ReplayCoverage(tuple(pending), excluded, dict(unavailable), dict(outside))
+
+    def _in_room(self, unit: str, origin: str | None, room: str | None) -> bool:
+        if room is None:
+            return True
+        resolved = self._room(unit, origin)
+        return resolved is not None and resolved[1] == room
 
     async def _screen_page(
         self,

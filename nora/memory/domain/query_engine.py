@@ -152,6 +152,17 @@ class ReadyGraphInput:
 
 
 @dataclass(frozen=True, slots=True)
+class UnknownReplayInputs:
+    """Registered inputs readiness could not prove, grouped by what bounds them."""
+
+    source: str
+    origin_room: str | None
+    located: bool  # False: the row could not be read, so no slice bound excludes it.
+    in_window: bool
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
 class ReplayReadyPage:
     items: tuple[ReadyGraphInput, ...]
     after: tuple[datetime, str] | None

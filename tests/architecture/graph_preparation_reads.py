@@ -94,9 +94,11 @@ def _source_columns(body: list[ast.AST]) -> None:
     # carried into Python, including when eligibility is unavailable.
     columns = {ast.unparse(node) for node in body if isinstance(node, ast.Attribute)
                and isinstance(node.value, ast.Name) and node.value.id in {"c", "parent"}}
+    # A touch's sender is compared with Nora's recorded ids in SQL; only `own` returns.
     assert columns == {
-        "c.graph_id", "c.occurred_at", "c.asserted_at", "c.state", "c.exposure", "c.is_nora",
-        "c.message_id", "c.unit", "c.verdict", "parent.id", "parent.unit", "parent.is_nora",
+        "c.graph_id", "c.occurred_at", "c.asserted_at", "c.origin_room", "c.state", "c.exposure",
+        "c.is_nora", "c.message_id", "c.sender_id", "c.unit", "c.verdict", "parent.id",
+        "parent.unit", "parent.platform", "parent.is_nora",
     }, columns
     assert _selections(body, "select") == {
         "sa.select(c.graph_id, event_time.label('event_time'), "
@@ -104,8 +106,9 @@ def _source_columns(body: list[ast.AST]) -> None:
         "sa.func.nora_graph_revoked(unit, c.graph_id).label('revoked'))",
     }
     assert _selections(body, "add_columns") == {
-        "query.add_columns(c.is_nora)", "query.add_columns(c.verdict)",
-        "query.add_columns(visible_message_parent().label('parent_live'))",
+        "query.add_columns(c.origin_room)", "query.add_columns(c.is_nora)",
+        "query.add_columns(c.verdict)",
+        "query.add_columns(sa.case((parent.id.is_not(None), own)).label('own'))",
         "query.add_columns(parent.is_nora)",
     }
 
