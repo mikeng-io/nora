@@ -313,7 +313,7 @@
  },
  "nora/app/composition.py": {
   "comment_blocks": 11,
-  "file_lines": 1173,
+  "file_lines": 1174,
   "functions": {
    "_compose_dependencies": 756
   },

@@ -421,7 +421,8 @@ async def _compose_dependencies(
     discord_box = _platforms_channels.discord_box
     discord_control = _platforms_channels.discord_control
     owner.own_discord_control(discord_control)
-    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics)
+    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics,
+                                strict_boot=boot_config is not None)
     allowlist = _stores_identity.allowlist
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
