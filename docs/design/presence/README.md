@@ -53,23 +53,38 @@ else, so either can be down without the other.
 
 ## Episodes: what the graph records
 
-Fixes run to thousands a day and stay with the collector. **The graph records only
-the episodes the collector emits**: a stay began or ended, a trip, an outing. It is
-episodes, never fixes, that enter through intake with their registry rows
-([observation](../cognition/observation.md)), and only episodes stimulate: arriving
-at or leaving a place, starting or ending travel.
+Fixes run to thousands a day and stay with the collector. **Episode emission** folds
+one person's fixes, in source-time order, into stays and the trips between them, and
+emits each boundary it observes as a **presence event**: a stay began, a stay ended, a
+trip began, a trip ended. A presence event is an observed
+[item](../cognition/graph.md#five-kinds) of one presence source, recorded once when it
+is emitted, with its person, its source time and the stay or trip it bounds. The stays
+and trips themselves, and the co-locations and outings computed over them, are
+computed episodes: [aggregates](../cognition/observation.md#aggregates), recomputed
+by a rebuild, never items.
+
+A presence event's arrival is its [presence-change stimulus](../cognition/observation.md#stimuli),
+as any item's arrival is; it carries no room, so it wakes the unit's reflection pass
+read through its home room. Only presence events stimulate: a computed episode never
+does, so a co-location rides as context in what that pass reads and never wakes one.
+History is the same items: a rebuild emits the events of every stay and trip it
+recomputes at their source times, once each, so a history replay wakes on an arrival
+in order with the messages around it.
 
 - A fix is never a graph row, an edge or a stimulus. The interval of fixes behind an
   episode is provenance in the collector's store, not an edge.
-- A stretch with no fix because the source was unhealthy is not evidence that a stay
-  ended: absence stimulates only when the source was healthy over the interval
+- A computed episode cites the presence events it rests on, so a read that reaches
+  either reaches the other.
+- A presence event emitted while the source was not proved healthy around it is
+  recorded but stimulates nothing, live or in replay: a stretch with no fix because
+  the source was unhealthy is not evidence that anyone arrived or left
   ([observation](../cognition/observation.md#stimuli)).
 - Routines, co-locations and baselines are aggregates computed over episodes
   ([observation](../cognition/observation.md#aggregates)); where a person is going is
   a guess she writes from their routines, never presence.
-- Raw fixes are never indexed, rendered or disclosed. Only computed episodes are a
-  read surface, and a coordinate never reaches model prose or an outside query
-  ([boundaries](../cognition/boundaries.md#egress)).
+- Raw fixes are never indexed, rendered or disclosed. Presence events and computed
+  episodes are the read surface; neither carries a coordinate into model prose or an
+  outside query ([boundaries](../cognition/boundaries.md#egress)).
 
 ## Digital activity
 

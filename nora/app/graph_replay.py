@@ -12,7 +12,7 @@ from datetime import datetime
 from itertools import batched, groupby
 from typing import Protocol
 
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import ITEM_STIMULUS, GraphStimulus
 from nora.memory import ReplayCoverage, ReplayItem, WakeClaim, WakeGroup, WakeOutcome
 
 
@@ -44,7 +44,8 @@ def _batches(
     for (origin, room), group in groupby(pending, key=lambda pair: (pair[0].origin, pair[1])):
         for items in batched((item for item, _ in group), batch_max):
             stimuli = tuple(GraphStimulus(
-                unit, "new_item", item.graph_id, item.clock, item.source,
+                unit, ITEM_STIMULUS.get(item.source, "new_item"), item.graph_id, item.clock,
+                item.source,
                 room=item.origin, occurrence="history",
             ) for item in items)
             yield WakeClaim(WakeGroup(unit, origin), room, stimuli, items[-1].clock, "batch")

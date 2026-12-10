@@ -77,6 +77,11 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "watch_edge": f"generated-watch-edge-{n}", "content_hash": f"generated-watch-hash-{n}",
         "occurred_at": T0 + timedelta(seconds=n), "valid_from": T0 + timedelta(seconds=n),
     },
+    "presence_event": lambda n: {
+        "id": 94000 + n, "subject_id": "generated-person", "person_id": "generated-person",
+        "circle_id": "generated-circle", "event": "stay_began", "episode_ts": MS0 + n,
+        "at_ts": MS0 + n, "source_healthy": True,
+    },
     "tool_call_log": lambda n: {
         "id": _uuid("tc", n), "conversation_id": "g1", "conversation_type": "group",
         "tag_id": f"t{n}", "tool_name": "clock_read", "tool_input": {}, "tool_result": {"n": n},
@@ -419,6 +424,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "graph_stimulus_claim": ("settled", lambda n: T0 + timedelta(seconds=n)),
     "tool_call_log": ("tool_result", lambda i: {"revised": i}),
     "watch_result": ("content_hash", lambda i: f"generated-watch-hash-revised-{i}"),
+    "presence_event": ("state", lambda i: "tombstoned"),
     "claim_support": ("support_count", lambda i: i + 2),
     "lesson_tally": ("contradiction", lambda i: i + 2),
     "intention_verdict": ("state", lambda i: "tombstoned"),

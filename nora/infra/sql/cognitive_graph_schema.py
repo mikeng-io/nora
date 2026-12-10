@@ -29,6 +29,7 @@ from nora.infra.sql.intention_verdict_schema import (
 )
 from nora.infra.sql.lesson_tally_schema import attach_lesson_tally_constraints, lesson_tally_table
 from nora.infra.sql.media_item_schema import media_item_table
+from nora.infra.sql.presence_event_schema import attach_presence_event_key, presence_event_table
 from nora.infra.sql.schema import (
     EMBEDDING_DIMENSIONS,
     EMBEDDING_INDEXED_DIMENSIONS,
@@ -434,6 +435,8 @@ WATCH_RESULT = sa.Table(
     sa.Column("content_hash", sa.Text, nullable=False),
 )
 
+PRESENCE_EVENT = presence_event_table(METADATA)
+
 FORGET_REQUEST = sa.Table(
     "forget_request", METADATA,
     sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
@@ -532,6 +535,7 @@ _ITEM_WRITERS = {
     "social_poll": ("SqlSocialStreamStore", "external"),
     "platform_observation": ("SqlObservationStore", "external"),
     "source_health": ("SqlSourceHealthLog", "internal"),
+    "presence_event": ("SqlMobilityStore", "internal"),
     "watch_result": ("SqlWatchResults", "internal"),
     "nora_act": ("SqlActStore", "internal"),
     "nora_act_outcome": ("SqlActStore", "internal"),
@@ -628,6 +632,7 @@ for _log in ("computer_events", "tool_call_log"):
 _attach_registration_planes()
 
 attach_exchange_keys(GRAPH_EXCHANGE)
+attach_presence_event_key(PRESENCE_EVENT)
 
 for _source_name, *_definition in _observed_tables():
     _source = METADATA.tables[_source_name]

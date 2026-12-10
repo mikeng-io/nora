@@ -229,7 +229,8 @@ def build_rollup(
         RegistrationScope(policy, persons, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, persons),
     )
-    mobility = SqlMobilityStore(engine, metrics=metrics, registration=registration)
+    mobility = SqlMobilityStore(engine, metrics=metrics, registration=registration,
+                                presence_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000))
     # Labelling reads the shared geocode cache and uses the existing pool.
     geocode_cache = SqlGeocodeCacheStore(engine)
     rollup_config = RollupConfig(

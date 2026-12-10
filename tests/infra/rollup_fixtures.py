@@ -41,21 +41,25 @@ class RollupFixture:
     rooms = (("signal", "generated-signal"), ("discord", "generated-discord"))
     circle = "generated-circle"
 
-    def __init__(self, engine, *, people=("generated-person",), config=None):
+    def __init__(
+        self, engine, *, people=("generated-person",), config=None, home=False, location=False,
+    ):
         self.engine = engine
         self.people = people
         self.metrics = Metrics()
         conversations = tuple(
             Conversation(
-                platform, frozenset({room}), frozenset(people), primary_id=room, unit=self.unit
+                platform, frozenset({room}), frozenset(people), primary_id=room, unit=self.unit,
+                home_room=home and index == 0, location=location and index == 0,
             )
-            for platform, room in self.rooms
+            for index, (platform, room) in enumerate(self.rooms)
         )
         policy = Policy(
             conversations, _by_id={(room.platform, room.primary_id): room for room in conversations}
         )
         accounts = {(platform, p): p for platform, _ in self.rooms for p in people}
         persons = Persons({p: PersonRef(p, p) for p in people}, accounts)
+        self.policy, self.persons = policy, persons
         self.registration = SqlItemRegistration(
             RegistrationScope(policy, persons), RuntimeRevisions({}, policy, persons)
         )

@@ -80,6 +80,9 @@ def _recorded_role(source: str, row: sa.RowMapping) -> bool | None:
         return stimulates_graph_item(source, own=bool(row["is_nora"]))
     if source == "nora_act_outcome":
         return stimulates_graph_item(source, failed=row["verdict"] == "failed")
+    if source == "presence_event":
+        # An event the source was not proved healthy around never stimulated live.
+        return bool(row["source_healthy"])
     if not stimulates_graph_item(source):
         return False
     return None
@@ -107,6 +110,8 @@ async def _source_rows(
             query = query.add_columns(parent.is_nora)
     elif source == "nora_act_outcome":
         query = query.add_columns(c.verdict)
+    elif source == "presence_event":
+        query = query.add_columns(c.source_healthy)
     result = await conn.execute(query.where(c.unit == unit, c.graph_id.in_(ids)))
     return list(result.mappings())
 

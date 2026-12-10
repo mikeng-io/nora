@@ -159,6 +159,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `rollup_build` says was current at T, with its rows as they were at T.
     "presence_places": ("circle_id", "place_id", "unit"),
     "presence_stays": ("id",),
+    "presence_event": ("id",),
     "presence_trips": ("id",),
     "presence_derived_places": ("id",),
     "presence_occupancy": ("id",),

@@ -96,7 +96,8 @@ def _source_columns(body: list[ast.AST]) -> None:
                and isinstance(node.value, ast.Name) and node.value.id in {"c", "parent"}}
     assert columns == {
         "c.graph_id", "c.occurred_at", "c.asserted_at", "c.state", "c.exposure", "c.is_nora",
-        "c.message_id", "c.unit", "c.verdict", "parent.id", "parent.unit", "parent.is_nora",
+        "c.message_id", "c.unit", "c.verdict", "c.source_healthy", "parent.id", "parent.unit",
+        "parent.is_nora",
     }, columns
     assert _selections(body, "select") == {
         "sa.select(c.graph_id, event_time.label('event_time'), "
@@ -105,6 +106,7 @@ def _source_columns(body: list[ast.AST]) -> None:
     }
     assert _selections(body, "add_columns") == {
         "query.add_columns(c.is_nora)", "query.add_columns(c.verdict)",
+        "query.add_columns(c.source_healthy)",
         "query.add_columns(visible_message_parent().label('parent_live'))",
         "query.add_columns(parent.is_nora)",
     }

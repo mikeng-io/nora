@@ -66,3 +66,7 @@ async def _queue_replay_input(conn: AsyncConnection, stimulus: GraphStimulus) ->
     await conn.execute(insert(GRAPH_REPLAY_READY_INPUT).from_select(
         ("unit", "graph_id", "event_time", "source"), candidate,
     ).on_conflict_do_nothing())
+
+
+#: History queues an item no live stimulus announced through the same statement.
+queue_replay_input = _queue_replay_input
