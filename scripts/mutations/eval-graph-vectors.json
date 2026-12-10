@@ -58,7 +58,7 @@
   {
     "name": "embedding: a build embeds the rows adoption left owed",
     "file": "nora/subject/sandbox_index.py",
-    "old": "                await _embed_owed(target, embedder_url, model_id)\n",
+    "old": "                await _embed_owed(target, embedder_url, model_id, custody, decoders)\n",
     "new": "                pass\n",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_rows_the_source_cannot_supply_are_embedded_and_pass_the_gate"
   },
@@ -79,8 +79,8 @@
   {
     "name": "embedding: a custody miss is unreachable, never owed or covered",
     "file": "nora/subject/sandbox_index.py",
-    "old": "        sa.func.count().filter(sa.and_(retrying, ~unreachable)),\n",
-    "new": "        sa.func.count().filter(retrying),\n",
+    "old": "        sa.func.count().filter(sa.and_(retrying, ~unreachable, ~unusable)),\n",
+    "new": "        sa.func.count().filter(sa.and_(retrying, ~unusable)),\n",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_a_media_item_without_custody_stays_unembedded_and_is_named"
   },
   {
@@ -93,7 +93,7 @@
   {
     "name": "embedding: adoption runs before embedding, so an identical input is never re-embedded",
     "file": "nora/subject/sandbox_index.py",
-    "old": "        await _adopt_worker_state(src, dst, model=model)\n\n\nasync def index_sandbox(",
+    "old": "        await _adopt_worker_state(src, dst, model=model, media_failures=not custody)\n\n\nasync def index_sandbox(",
     "new": "        pass\n\n\nasync def index_sandbox(",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_adoption_wins_over_embedding_for_an_identical_input"
   },
@@ -145,5 +145,12 @@
     "old": "        except (EmbedderUnavailableError, EmbedderRejectedError):\n            # The worker reads either as \"not ready\" and embeds nothing.\n            self.outages += 1\n",
     "new": "        except (EmbedderUnavailableError, EmbedderRejectedError):\n            # The worker reads either as \"not ready\" and embeds nothing.\n            pass\n",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_an_outage_before_the_worker_prepares_refuses_the_draw"
+  },
+  {
+    "name": "embedding: undecodable media bytes are unusable, never owed or covered",
+    "file": "nora/subject/sandbox_index.py",
+    "old": "        sa.func.count().filter(sa.and_(retrying, ~unreachable, ~unusable)),\n",
+    "new": "        sa.func.count().filter(sa.and_(retrying, ~unreachable)),\n",
+    "target": "tests/integration/test_eval_sandbox_media_custody.py::test_a_truncated_image_is_input_unusable_not_owed_or_covered"
   }
 ]

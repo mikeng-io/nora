@@ -45,6 +45,7 @@ from nora.infra.embedder import (
     TOKEN_BUDGET,
     EmbedderRejectedError,
     EmbedderUnavailableError,
+    EmbedInputRejectedError,
     LlamaEmbedder,
     fingerprint,
     model_file,
@@ -477,3 +478,73 @@ async def test_the_graph_surface_run_checks_the_served_file_before_any_draw(llam
         await check_served_model(url, "model-a.gguf@abc")
     with pytest.raises(GraphIndexRefusedError, match="did not answer"):
         await check_served_model("http://127.0.0.1:9", "model-a.gguf@abc")
+
+
+@pytest.mark.parametrize(("data", "input_fault"), [
+    (png_bytes(size=(64, 64))[:92], True),
+    # Unidentified bytes may be a format this host cannot read: never the input's alone.
+    (b"not an image", False),
+    (b"\xff\x0a" + bytes(64), False),
+], ids=["truncated-png", "unidentified", "unidentified-jxl-signature"])
+async def test_only_a_fault_pillow_names_in_the_input_is_the_inputs(llama, data, input_fault):
+    fake, url = llama
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await LlamaEmbedder(url).embed_image(data)
+    assert isinstance(raised.value, EmbedInputRejectedError) is input_fault
+    assert fake.calls == 0
+
+
+async def test_a_pillow_failure_naming_no_fault_stays_a_counted_rejection(llama, monkeypatch):
+    from PIL import Image as PILImage
+
+    fake, url = llama
+
+    def _open(*_a: Any, **_k: Any) -> Any:
+        raise OSError("decoder generated not available")
+
+    monkeypatch.setattr(PILImage, "open", _open)
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await LlamaEmbedder(url).embed_image(png_bytes())
+    assert not isinstance(raised.value, EmbedInputRejectedError)
+    assert fake.calls == 0
+
+
+@pytest.mark.parametrize(("faults", "input_fault"), [
+    ((True, True, True), True), ((True, False, True), False), ((False, False, False), False),
+], ids=["every-refusal-names-the-input", "one-host-gap", "unknown-decoder"])
+async def test_a_clip_is_unusable_only_when_every_frame_refusal_names_the_input(
+    llama, monkeypatch, faults, input_fault,
+):
+    """ffmpeg is the process boundary: its outcome per sampled position is generated."""
+    from nora.infra import media_embedding
+    from nora.infra.vision.preprocess import FrameExtractionError
+
+    fake, url = llama
+    outcomes = iter(faults)
+
+    async def duration(_data: bytes) -> float:
+        return 10.0
+
+    async def frame(_data: bytes, _at: float) -> bytes:
+        raise FrameExtractionError("generated", input_fault=next(outcomes))
+
+    monkeypatch.setattr(media_embedding, "probe_duration", duration)
+    monkeypatch.setattr(media_embedding, "extract_frame", frame)
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await media_embedding.embed_media_bytes(LlamaEmbedder(url), b"clip", "video/quicktime")
+    assert isinstance(raised.value, EmbedInputRejectedError) is input_fault
+    assert next(outcomes, None) is None  # positive control: every position was tried
+    assert fake.calls == 0
+
+
+async def test_unidentified_bytes_of_a_declared_png_stay_a_counted_rejection(llama):
+    """At the production boundary, where a media type is declared: a decoder this host
+    lacks reads exactly like this, so the declared type is no evidence against the bytes."""
+    from nora.infra.media_embedding import embed_media_bytes
+
+    fake, url = llama
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await embed_media_bytes(LlamaEmbedder(url), b"\xff\x0a" + bytes(64), "image/png")
+    assert not isinstance(raised.value, EmbedInputRejectedError)
+    assert "undecodable image (UnidentifiedImageError)" in str(raised.value)  # control
+    assert fake.calls == 0

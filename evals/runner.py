@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, aclosing, nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from functools import cached_property, partial
@@ -52,12 +53,14 @@ from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.decoder_admission import PinnedDecoders
 from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.evidence import evidence_at
 from nora.subject.journey import JourneyDriver
+from nora.subject.media_custody import PASSWORD_ENV, USER_ENV, SandboxMediaCustody
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import (
     SemanticClock,
@@ -314,6 +317,8 @@ class Runner:
         self._judge_scope = ""
         self.model_gateway = model_gateway
         self.embedder = embedder
+        # Pinned from the harness's PATH before any trial guard opens (`decoder_admission`).
+        self._decoders = PinnedDecoders.resolve()
         self.computer_scope = computer_scope
         self.budget = budget
         self.rubrics = rubrics
@@ -474,7 +479,9 @@ class Runner:
             )
             return await self._compose(case, spec, bridge, rubrics, cut, startup)
 
-    async def _index_restored(self, subject: Subject) -> None:
+    async def _index_restored(
+        self, subject: Subject, custody: SandboxMediaCustody | None,
+    ) -> None:
         index = subject.cfg.memory.index
         # Only a declared upstream passes the trial's egress guard; a recorded one embeds nothing.
         upstream = self.embedder.upstream if self.embedder is not None else None
@@ -483,6 +490,7 @@ class Runner:
             projection="inherit",
             revocation_authority_url=self._revocation_authority_url,
             require_vectors=index.embed, cache=self._index_cache, embedder_url=upstream,
+            media_custody=custody, decoders=self._decoders,
         )
         evidence = current()
         assert evidence is not None
@@ -502,6 +510,11 @@ class Runner:
         gateway = self.model_gateway
         if self.embedder is not None:
             self.embedder.verify(cfg.memory.index)
+        # Media bytes are read only to embed them; absent custody leaves media unreachable.
+        custody = (SandboxMediaCustody.configured(cfg.media, cfg.credentials)
+                   if self.embedder is not None and self.embedder.upstream else None)
+        if custody is not None and (evidence := current()) is not None:
+            evidence.protect_credentials((os.environ[USER_ENV], os.environ[PASSWORD_ENV]))
         if spec.room[0] in {"signal", "discord"}:
             bridge.wire_roster(spec.room[1], RecordedRoster(
                 platform=spec.room[0], database_url=spec.database_url, now=cut))
@@ -513,16 +526,17 @@ class Runner:
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
             revocation_authority_url=self._revocation_authority_url,
             model_gateway=gateway, embedder=self.embedder, computer=computer,
-            url_world=playback.url_world)
+            url_world=playback.url_world,
+            media_custody_url=custody.url if custody is not None else None)
         playback.bind(environment)
         bridge.environment = environment
-        async with environment:
+        async with aclosing(custody) if custody is not None else nullcontext(), environment:
             clock = moving_semantic_clock(cut)
             subject = await obtain(replace(
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
             seed_cursor = await _write_seed(case, subject, cut)
-            await self._index_restored(subject)
+            await self._index_restored(subject, custody)
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)

@@ -12,6 +12,7 @@ import json
 import time
 from collections import OrderedDict
 from collections.abc import Hashable, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -39,9 +40,11 @@ from nora.infra.sql.graph_revocations import (
     restore_mark_in,
 )
 from nora.infra.sql.graph_search_embed import not_revoked
-from nora.infra.sql.memory_embed import MemoryEmbedWorker
+from nora.infra.sql.memory_embed import INPUT_UNUSABLE, MemoryEmbedWorker
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
+from nora.subject.decoder_admission import PinnedDecoders, decoders_admitted
 from nora.subject.eval_evidence import current
+from nora.subject.media_custody import SandboxMediaCustody
 from nora.subject.sandbox_apply_time import record_apply_times
 from nora.subject.sandbox_restore import require_revocation_authority
 
@@ -65,9 +68,11 @@ EMBEDDER_FROM_HOST = "http://127.0.0.1:8092"
 COVERAGE_FLOOR = 0.95
 _ADOPTION_BATCH = 500
 _EMBED_BATCH = 64
-#: The worker's error when no custody is wired (`MemoryEmbedWorker._media_bytes`): the
-#: sandbox structurally cannot supply the input, so the row is not owed.
-_INPUT_UNREACHABLE = "unavailable:media custody unavailable"
+#: The worker's errors when no custody is wired or custody holds no such object
+#: (`MemoryEmbedWorker._media_bytes`): the sandbox cannot supply the input, so not owed.
+_INPUT_UNREACHABLE = (
+    "unavailable:media custody unavailable", "unavailable:media bytes unavailable",
+)
 
 
 class GraphIndexRefusedError(RuntimeError):
@@ -83,6 +88,8 @@ class Coverage:
     given_up: int
     #: Rows whose input custody could not supply; never owed, never covered.
     unreachable: int = 0
+    #: Rows whose supplied bytes cannot be decoded for embedding; never owed, never covered.
+    unusable: int = 0
 
     @property
     def ratio(self) -> float:
@@ -92,13 +99,14 @@ class Coverage:
 
     def counts(self) -> dict[str, int]:
         return {"embedded": self.embedded, "owed": self.owed, "given_up": self.given_up,
-                "input_unreachable": self.unreachable}
+                "input_unreachable": self.unreachable, "input_unusable": self.unusable}
 
     def line(self) -> str:
         unreachable = f", {self.unreachable} input unreachable" if self.unreachable else ""
+        unusable = f", {self.unusable} input unusable" if self.unusable else ""
         return (
             f"{self.embedded} with a vector, {self.owed} owed "
-            f"({self.given_up} given up{unreachable}): coverage {self.ratio:.3f}"
+            f"({self.given_up} given up{unreachable}{unusable}): coverage {self.ratio:.3f}"
         )
 
 
@@ -245,12 +253,16 @@ def _counts(model: str) -> tuple[sa.ColumnElement[Any], ...]:
     row = GRAPH_SEARCH.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
     retrying = sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)
-    unreachable = sa.func.coalesce(row.embed_error, "") == _INPUT_UNREACHABLE
+    error = sa.func.coalesce(row.embed_error, "")
+    unreachable = error.in_(_INPUT_UNREACHABLE)
+    unusable = sa.and_(~current, error.startswith(f"{INPUT_UNUSABLE}:"))
     return (
         sa.func.count().filter(current),
-        sa.func.count().filter(sa.and_(retrying, ~unreachable)),
-        sa.func.count().filter(sa.and_(~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS)),
+        sa.func.count().filter(sa.and_(retrying, ~unreachable, ~unusable)),
+        sa.func.count().filter(sa.and_(
+            ~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS, ~unusable)),
         sa.func.count().filter(sa.and_(retrying, unreachable)),
+        sa.func.count().filter(unusable),
     )
 
 
@@ -267,7 +279,7 @@ async def _coverage(conn: AsyncConnection, model: str) -> tuple[tuple[str, Cover
 def _total(kinds: Iterable[tuple[str, Coverage]]) -> Coverage:
     counts = [c for _, c in kinds]
     return Coverage(*(sum(getattr(c, f) for c in counts)
-                      for f in ("embedded", "owed", "given_up", "unreachable")))
+                      for f in ("embedded", "owed", "given_up", "unreachable", "unusable")))
 
 
 async def _has_vectors(conn: AsyncConnection) -> bool:
@@ -438,6 +450,7 @@ async def _source_adoption(
 
 async def _adopt_worker_state(
     source: AsyncConnection, target: AsyncConnection, *, model: str, batch: int = _ADOPTION_BATCH,
+    media_failures: bool = True,
 ) -> None:
     """Copy worker state for exactly equal embedded input: indexed text, or held bytes."""
     row = GRAPH_SEARCH.c
@@ -453,7 +466,9 @@ async def _adopt_worker_state(
     source_rows = await _source_adoption(source, target_rows, model, batch=batch)
     for t in target_rows:
         adopted = source_rows.get((str(t[1]), str(t[3])))
-        if adopted is not None:
+        # A source's media miss was its own custody's; a sandbox with custody reads again.
+        if adopted is not None and (media_failures or adopted[0] is not None
+                                    or t[:2] not in media):
             updates.append({
                 "b_graph_id": t[0], "b_unit": t[1], "b_vector": adopted[0],
                 "b_embedding_model": adopted[1], "b_embedded_at": adopted[2],
@@ -516,7 +531,10 @@ class _WatchedEmbedder(LlamaEmbedder):
             raise
 
 
-async def _embed_owed(engine: AsyncEngine, embedder_url: str, model_id: str) -> None:
+async def _embed_owed(
+    engine: AsyncEngine, embedder_url: str, model_id: str,
+    custody: SandboxMediaCustody | None = None, decoders: PinnedDecoders | None = None,
+) -> None:
     """Embed each row the worker's queue holds, once, with the worker itself."""
     now = time.time()
     async with engine.connect() as conn:
@@ -528,20 +546,29 @@ async def _embed_owed(engine: AsyncEngine, embedder_url: str, model_id: str) -> 
     worker = MemoryEmbedWorker(
         engine, embedder, model=fingerprint(model_id),
         model_file=model_file(model_id), batch=_EMBED_BATCH, clock=lambda: now,
+        blobs=custody, media_inputs=memory_area.wire.read_media_inputs if custody else None,
     )
     # The worker reads its outage before preparation as nothing tried: check after the loop.
-    while await worker.run_once() and not embedder.outages:
-        pass
+    # A trial's guard admits the pinned media decoders for this pass alone.
+    with decoders_admitted(decoders) if decoders is not None else nullcontext():
+        while (await worker.run_once() and not embedder.outages
+               and not (custody is not None and custody.outages)):
+            pass
     if embedder.outages:
         raise GraphIndexRefusedError(
             f"the embedder at {embedder_url} went unavailable while indexing; "
             "nothing is graded on a partial index"
         )
+    if custody is not None and custody.outages:
+        raise GraphIndexRefusedError(
+            f"the media custody at {custody.url} failed other than a missing object "
+            "while indexing; nothing is graded on a partial index"
+        )
 
 
 async def _cache_key(
     source: AsyncEngine, target: AsyncEngine, *, source_url: str, model: str, key: Hashable,
-    overlay: RestoreRevocations, projection: str, embeds: bool,
+    overlay: RestoreRevocations, projection: str, embeds: bool, custody: bool,
 ) -> tuple[Hashable, tuple[tuple[object, ...], ...]]:
     """The seeded rows, their embedded inputs, the adoptable state and whether it embeds."""
     async with source.connect() as src, target.connect() as conn:
@@ -549,7 +576,7 @@ async def _cache_key(
         inputs = await _adoption_inputs(conn, seeded)
         state_digest = _state_digest(await _source_adoption(src, inputs, model))
     return (
-        source_url, model, key, overlay.digest, projection, embeds,
+        source_url, model, key, overlay.digest, projection, embeds, custody,
         _keys_digest(seeded), _keys_digest(inputs), state_digest,
     ), seeded
 
@@ -571,6 +598,7 @@ async def _reuse(target: AsyncEngine, built: _Built, projection: str) -> None:
 
 async def _build(
     source: AsyncEngine, target: AsyncEngine, *, model: str, projection: str,
+    custody: bool = False,
 ) -> None:
     async with source.connect() as src, target.begin() as dst:
         if projection == "initialize":
@@ -582,7 +610,7 @@ async def _build(
             )))
         elif projection == "rebuild":
             await _rebuild(dst)
-        await _adopt_worker_state(src, dst, model=model)
+        await _adopt_worker_state(src, dst, model=model, media_failures=not custody)
 
 
 async def index_sandbox(
@@ -590,16 +618,18 @@ async def index_sandbox(
     revocation_authority_url: str | None = None,
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
     projection: Literal["rebuild", "initialize", "inherit"] = "rebuild",
-    embedder_url: str | None = None, draw: bool = True,
+    embedder_url: str | None = None, media_custody: SandboxMediaCustody | None = None,
+    decoders: PinnedDecoders | None = None, draw: bool = True,
 ) -> SandboxIndex:
     """Build or reuse the sandbox's Cognitive Graph search index; a `draw` records its apply times.
 
-    With `embedder_url`, a build embeds every row adoption left owed through the
-    production worker; a reuse calls no embedder. The gate is the sandbox's own rows.
+    With `embedder_url`, a build embeds what adoption left owed, media by `media_custody`'s
+    bytes; a reuse calls no embedder and reads no custody. The gate is the sandbox's rows.
     """
     started = time.monotonic()
     authority = require_revocation_authority(revocation_authority_url)
     model = fingerprint(model_id)
+    custody = media_custody if embedder_url is not None else None
     try:
         overlay = (await cache.acquire_revocations(authority) if cache is not None
                    else await capture_restore_revocations(authority))
@@ -628,16 +658,18 @@ async def index_sandbox(
             cache_key, seeded = await _cache_key(
                 source, target, source_url=source_url, model=model, key=key, overlay=overlay,
                 projection=projection, embeds=embedder_url is not None,
+                custody=custody is not None,
             )
             built = cache.get(cache_key)
         if built is not None:
             await _reuse(target, built, projection)
         else:
-            await _build(source, target, model=model, projection=projection)
+            await _build(source, target, model=model, projection=projection,
+                         custody=custody is not None)
             if embedder_url is not None:
                 async with target.connect() as conn:
                     adopted = _total(await _coverage(conn, model)).embedded
-                await _embed_owed(target, embedder_url, model_id)
+                await _embed_owed(target, embedder_url, model_id, custody, decoders)
         async with target.connect() as conn:
             if draw:
                 await record_apply_times(conn)

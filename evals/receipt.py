@@ -17,6 +17,7 @@ from evals.outcome import ERROR, PASS, UNKNOWN
 from evals.plan import Plan, canonical_bytes, case_version
 from evals.receipt_integrity import receipt_content_id
 from evals.rollup import execution_error, unresolved_world_response
+from nora.subject.sandbox_index import COVERAGE_FLOOR
 
 if TYPE_CHECKING:
     from evals.runner import Trial
@@ -66,9 +67,14 @@ def uses_media_search(case: Case) -> bool:
 
 
 def media_gap(case: Case, coverage: IndexCoverage | None) -> bool:
-    """A media-search case on an index whose media inputs the sandbox could not supply."""
+    """A media-search case on an index short of media input or of usable media vectors.
+
+    Unusable rows are neither searchable nor in the usable denominator.
+    """
     media = (coverage or {}).get("media_item") or {}
-    return uses_media_search(case) and media.get("input_unreachable", 0) > 0
+    usable = sum(media.get(key, 0) for key in ("embedded", "owed", "given_up"))
+    short = usable > 0 and media.get("embedded", 0) / usable < COVERAGE_FLOOR
+    return uses_media_search(case) and (media.get("input_unreachable", 0) > 0 or short)
 
 
 def _measured(raw: object) -> int | None:

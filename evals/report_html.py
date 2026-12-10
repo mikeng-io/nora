@@ -422,7 +422,7 @@ def _diagnostics(events: list[Row]) -> str:
     )
 
 
-_COVERAGE = ("embedded", "owed", "given_up", "input_unreachable")
+_COVERAGE = ("embedded", "owed", "given_up", "input_unreachable", "input_unusable")
 
 
 def _short_of_input(trial: Row) -> str:
