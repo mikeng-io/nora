@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import groupby
 from pathlib import Path
 
 import yaml
@@ -254,6 +255,7 @@ class OfflineRun:
         print(f"receipt: {directory.path / 'receipt.json'}")
         return int(stopped is not None
                    or any(row.result.verdict == ERROR for row in records)
+                   or any(row["stopped"] for row in receipt["cases"])
                    or not all(row["bound"] for row in receipt["corpora"]))
 
     async def _run_trials(
@@ -310,14 +312,20 @@ async def _execute(
     runner: Runner, smoke: list[tuple[str, Case, int]], rest: list[tuple[str, Case, int]],
 ) -> tuple[list[RecordedTrial], dict[str, str] | None]:
     async def record(batch: list[tuple[str, Case, int]]) -> list[RecordedTrial]:
-        if not batch:
-            return []
-        _, results = await run_experiment(runner, [(case, n) for _, case, n in batch])
-        return [RecordedTrial(trial_name(case, n), corpus, case, result)
-                for (corpus, case, n), result in zip(batch, results, strict=True)]
+        recorded: list[RecordedTrial] = []
+        # A case's trials are consecutive; each case is one judge scope.
+        for (corpus, version), group in groupby(
+                batch, key=lambda trial: (trial[0], case_version(trial[1]))):
+            trials = list(group)
+            runner.judge_scope(f"{corpus}/{version}")
+            _, results = await run_experiment(runner, [(case, n) for _, case, n in trials])
+            recorded += [RecordedTrial(trial_name(case, n), corpus, case, result)
+                         for (_, case, n), result in zip(trials, results, strict=True)]
+        return recorded
 
     # Smoke cases run first so their results arrive first; none stops the run. The
     # plan's request and token caps bound spend, and every ERROR keeps its reason.
+    # An unavailable judge stops only its own case; the receipt records it.
     return await record(smoke) + await record(rest), None
 
 
