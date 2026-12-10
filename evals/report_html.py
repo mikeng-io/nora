@@ -223,24 +223,6 @@ def _summary(runs: Sequence[Run]) -> str:
     )
 
 
-def _tools(events: list[Row]) -> str:
-    def key(row: Row) -> tuple[Any, ...]:
-        return (row.get("invocation_id"), row.get("attempt_id"),
-                _object(row.get("tool")).get("toolUseId"))
-
-    calls: list[tuple[Row, Row]] = []
-    pending: dict[tuple[Any, ...], int] = {}
-    for row in events:
-        if row.get("kind") == "tool_started":
-            pending[key(row)] = len(calls)
-            calls.append((row, {}))
-        elif row.get("kind") == "tool_finished":
-            index = pending.pop(key(row), None)
-            if index is None:
-                calls.append((row, row))
-            else:
-                calls[index] = (calls[index][0], row)
-
 def _argument_value(value: Any) -> str:
     rendered = json.dumps(value, ensure_ascii=False, default=str)
     if len(rendered) > 300:
