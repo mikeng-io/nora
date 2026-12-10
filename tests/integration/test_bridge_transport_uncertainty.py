@@ -224,13 +224,14 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
             await control.close()
 
 
-async def test_attachment_custody_413_is_a_failed_send_not_transport_failure():
+@pytest.mark.parametrize("status", [413, 500])
+async def test_attachment_custody_413_is_a_failed_send_not_transport_failure(status):
     puts: list[str] = []
     actions: list[dict] = []
 
     async def put(request: web.Request) -> web.Response:
         puts.append(request.match_info["key"])
-        return web.json_response({"error": "too large"}, status=413)
+        return web.json_response({"error": "refused"}, status=status)
 
     async def post(request: web.Request) -> web.Response:
         actions.append(await request.json())
@@ -242,13 +243,18 @@ async def test_attachment_custody_413_is_a_failed_send_not_transport_failure():
     async with TestServer(app) as server:
         adapter = BridgeAdapter("discord", BridgeEndpoint(
             str(server.make_url("")).rstrip("/"), "synthetic"))
+        send = adapter.send(
+            target=ConversationTarget("discord", "synthetic-room", "group"),
+            text="reply",
+            attachments=(OutboundAttachment(
+                content=b"x", media_type="image/png", filename="a.png"),))
         try:
-            result = await adapter.send(
-                target=ConversationTarget("discord", "synthetic-room", "group"),
-                text="reply",
-                attachments=(OutboundAttachment(
-                    content=b"x", media_type="image/png", filename="a.png"),))
-            assert not result.ok and not result.uncertain
+            if status == 413:
+                result = await send
+                assert not result.ok and not result.uncertain
+            else:
+                with pytest.raises(BridgeUnavailableError):
+                    await send
             assert len(puts) == 1 and not actions
         finally:
             await adapter.close()
