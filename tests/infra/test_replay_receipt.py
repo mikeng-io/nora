@@ -306,7 +306,7 @@ async def test_unknown_inputs_are_bounded_to_the_slice(scenario, monkeypatch, ca
     code, report = await _inspect(scenario, monkeypatch, capsys, *bounds)
     assert (code, report["unavailable_inputs"]) == (1, {"fetched_pages": 2})
     assert report["unavailable_outside"] == {"fetched_pages": 2}
-    model = ScriptedReplay(scenario, [])
+    model = ScriptedReplay(scenario, [([], 4)])
     replay = GraphReplay(receipts(scenario), 80, since=AT, room=room_key("signal", ROOM))
     refused = await replay.run(UNIT, AT, model)
     assert (refused.failed, refused.closed, model.calls) == ("unavailable_inputs", 0, [])
@@ -353,12 +353,13 @@ async def test_bounded_replay_batches_only_the_slice(scenario):
     await scenario.item("other-room", room=OTHER_ROOM)
     await bootstrap_ready(scenario.engine)
     read = ScriptedTurn(tool_calls=[("graph_read", {"id": "before-slice"})])
-    model = ScriptedReplay(scenario, [([read], 4)])
+    model = ScriptedReplay(scenario, [([read], 4), ([], 4), ([], 4)])
     replay = GraphReplay(receipts(scenario), 80, since=AT, room=room_key("signal", ROOM))
     report = await replay.run(UNIT, AT, model)
+    assert [[stimulus.graph_id for stimulus in wake.stimuli] for wake in model.calls] == [
+        ["in-slice"],
+    ]
     assert (report.closed, report.failed, report.coverage.pending) == (1, None, ())
-    [wake] = model.calls
-    assert [stimulus.graph_id for stimulus in wake.stimuli] == ["in-slice"]
     results = [
         part["toolResult"] for message in model.models[0].seen[-1]
         for part in message["content"] if "toolResult" in part
