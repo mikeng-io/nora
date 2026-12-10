@@ -241,7 +241,8 @@ async def test_a_sandbox_is_indexed_and_read_back(source, pg_template):
         finally:
             await engine.dispose()
     assert built.coverage == Coverage(embedded=3, owed=0, given_up=0)
-    assert built.source.ratio == 1.0
+    # The source's given-up row stays in its denominator: reported, never gating.
+    assert built.source == Coverage(embedded=3, owed=0, given_up=1)
     assert "coverage 1.000" in built.line()
 
 

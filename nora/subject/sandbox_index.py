@@ -20,7 +20,13 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora import memory as memory_area
-from nora.infra.embedder import EmbedderUnavailableError, LlamaEmbedder, fingerprint, model_file
+from nora.infra.embedder import (
+    EmbedderUnavailableError,
+    LlamaEmbedder,
+    TextVector,
+    fingerprint,
+    model_file,
+)
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, graph_search_embed
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, GRAPH_SEARCH_PLANES, REGISTRY
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
@@ -57,9 +63,9 @@ EMBEDDER_FROM_HOST = "http://127.0.0.1:8092"
 COVERAGE_FLOOR = 0.95
 _ADOPTION_BATCH = 500
 _EMBED_BATCH = 64
-#: The worker's error for a media input whose bytes custody could not supply
-#: (`MemoryEmbedWorker._media_bytes`): the sandbox cannot embed it, so it is not owed.
-_INPUT_UNREACHABLE = "unavailable:media %"
+#: The worker's error when no custody is wired (`MemoryEmbedWorker._media_bytes`): the
+#: sandbox structurally cannot supply the input, so the row is not owed.
+_INPUT_UNREACHABLE = "unavailable:media custody unavailable"
 
 
 class GraphIndexRefusedError(RuntimeError):
@@ -78,9 +84,13 @@ class Coverage:
 
     @property
     def ratio(self) -> float:
-        """Of the rows the worker owes a vector, the share holding one."""
-        total = self.embedded + self.owed
+        """Of the rows the sandbox can supply an input for, the share holding a vector."""
+        total = self.embedded + self.owed + self.given_up
         return 1.0 if total == 0 else self.embedded / total
+
+    def counts(self) -> dict[str, int]:
+        return {"embedded": self.embedded, "owed": self.owed, "given_up": self.given_up,
+                "input_unreachable": self.unreachable}
 
     def line(self) -> str:
         unreachable = f", {self.unreachable} input unreachable" if self.unreachable else ""
@@ -233,7 +243,7 @@ def _counts(model: str) -> tuple[sa.ColumnElement[Any], ...]:
     row = GRAPH_SEARCH.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
     retrying = sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)
-    unreachable = sa.func.coalesce(row.embed_error, "").like(_INPUT_UNREACHABLE)
+    unreachable = sa.func.coalesce(row.embed_error, "") == _INPUT_UNREACHABLE
     return (
         sa.func.count().filter(current),
         sa.func.count().filter(sa.and_(retrying, ~unreachable)),
@@ -476,15 +486,24 @@ async def _seeded_rows(
     return tuple((*r[:3], *r[9:]) for r in (await index_image(conn)).rows)
 
 
-class _Outcomes:
-    """The worker's outcome counter, read back by the indexing pass."""
+class _WatchedEmbedder(LlamaEmbedder):
+    """Counts this pass's outages: a custody miss never reaches the embedder."""
 
-    def __init__(self) -> None:
-        self.unavailable = 0
+    outages = 0
 
-    def inc(self, name: str, **labels: str) -> None:
-        if name == "nora_memory_embed_total" and labels.get("outcome") == "unavailable":
-            self.unavailable += 1
+    async def embed_document(self, text: str) -> TextVector:
+        try:
+            return await super().embed_document(text)
+        except EmbedderUnavailableError:
+            self.outages += 1
+            raise
+
+    async def embed_image(self, data: bytes) -> list[float]:
+        try:
+            return await super().embed_image(data)
+        except EmbedderUnavailableError:
+            self.outages += 1
+            raise
 
 
 async def _embed_owed(engine: AsyncEngine, embedder_url: str, model_id: str) -> None:
@@ -494,19 +513,14 @@ async def _embed_owed(engine: AsyncEngine, embedder_url: str, model_id: str) -> 
         if not await graph_search_embed.pick(conn, limit=1, now_ms=int(now * 1000)):
             return
     await check_served_model(embedder_url, model_id)
-    outcomes = _Outcomes()
+    embedder = _WatchedEmbedder(embedder_url)
     # A frozen clock backs off every failed row past this pass: each is tried once.
     worker = MemoryEmbedWorker(
-        engine, LlamaEmbedder(embedder_url), model=fingerprint(model_id),
+        engine, embedder, model=fingerprint(model_id),
         model_file=model_file(model_id), batch=_EMBED_BATCH, clock=lambda: now,
-        metrics=outcomes,
     )
     while await worker.run_once():
-        if not outcomes.unavailable:
-            continue
-        async with engine.connect() as conn:
-            missed = _total(await _coverage(conn, fingerprint(model_id))).unreachable
-        if outcomes.unavailable > missed:
+        if embedder.outages:
             raise GraphIndexRefusedError(
                 f"the embedder at {embedder_url} went unavailable while indexing; "
                 "nothing is graded on a partial index"

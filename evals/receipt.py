@@ -6,7 +6,7 @@ import hashlib
 import os
 import stat
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
@@ -27,6 +27,11 @@ USAGE = (
 )
 
 
+#: The validity reason of a trial whose case searches media the sandbox could not embed.
+MEDIA_INPUT_UNREACHABLE = "media_input_unreachable"
+IndexCoverage = Mapping[str, Mapping[str, int]]
+
+
 class RecordedTrial(NamedTuple):
     id: str
     corpus: str
@@ -44,6 +49,26 @@ def replay_sources(events: Sequence[dict[str, Any]]) -> tuple[ReplaySource, ...]
     return tuple({"replay": data["replay"], "sha256": data["sha256"]}
                  for row in events if row["kind"] == "stimulus.started"
                  and "replay" in (data := row["input"]))
+
+
+def index_coverage(events: Sequence[dict[str, Any]]) -> IndexCoverage | None:
+    """The trial's graph-search index coverage per `table_name`, from `index.restored`."""
+    found = [row["kinds"] for row in events
+             if row["kind"] == "index.restored" and isinstance(row.get("kinds"), dict)]
+    return found[-1] if found else None
+
+
+def uses_media_search(case: Case) -> bool:
+    """Whether `requires` or a `tools` check's `all`/`any` route names `media_search`."""
+    routes = (row.spec.get(key) or () for row in case.expect if row.check == "tools"
+              for key in ("all", "any"))
+    return "media_search" in case.requires or any("media_search" in route for route in routes)
+
+
+def media_gap(case: Case, coverage: IndexCoverage | None) -> bool:
+    """A media-search case on an index whose media inputs the sandbox could not supply."""
+    media = (coverage or {}).get("media_item") or {}
+    return uses_media_search(case) and media.get("input_unreachable", 0) > 0
 
 
 def _measured(raw: object) -> int | None:
@@ -105,8 +130,9 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
         execution, validity = ERROR, UNKNOWN
     elif trial.verdict == ERROR:
         validity = ERROR
-    elif any(unresolved_world_response(item)
-             for projection in trial.projections for item in projection.happened):
+    elif trial.validity_reason is not None or any(
+            unresolved_world_response(item)
+            for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
     return execution, ERROR if trial.subject_identity_error is not None else validity
 
@@ -120,8 +146,12 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
-    if trial.subject_identity_error is not None:
-        row["validity_reason"] = trial.subject_identity_error
+    if reason := trial.subject_identity_error or trial.validity_reason:
+        row["validity_reason"] = reason
+    if trial.index_coverage is not None:
+        row["index_coverage"] = {
+            kind: dict(counts) for kind, counts in trial.index_coverage.items()
+        }
     if trial.replays:
         row["replays"] = list(trial.replays)
     return row
@@ -145,7 +175,9 @@ def _case_rows(
     for corpus in plan.corpora:
         case_bounds: list[bool | None] = []
         for identifier in corpus.cases:
-            trials = grouped[corpus.corpus, identifier]
+            # An ungradeable trial is neither a pass nor a fail of its case.
+            trials = [row for row in grouped[corpus.corpus, identifier]
+                      if row.result.validity_reason != MEDIA_INPUT_UNREACHABLE]
             if not trials:
                 case_bounds.append(None)
                 continue

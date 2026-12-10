@@ -13,8 +13,10 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from aiohttp.test_utils import TestServer
 from sqlalchemy.engine import make_url
 
+from nora.infra.embedder import model_file
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.engine import create_sql_engine
 from nora.subject.sandbox import sandbox_database
@@ -31,6 +33,7 @@ from tests.infra.test_graph_search import llama as graph_llama
 from tests.infra.test_item_registration import _registration, _Writer
 from tests.infra.test_media_item_search import _append_visual
 from tests.integration.test_eval_sandbox_vectors import _embed, _write
+from tests.unit.test_embedder import FakeLlamaServer
 
 llama = graph_llama
 
@@ -223,10 +226,70 @@ async def test_a_media_item_without_custody_stays_unembedded_and_is_named(
 
 
 def test_each_kind_is_gated_on_its_own_rows():
-    passing = Coverage(embedded=19, owed=1, given_up=3)
+    passing = Coverage(embedded=19, owed=1, given_up=0)
+    given_up = Coverage(embedded=19, owed=0, given_up=3)
     failing = Coverage(embedded=18, owed=2, given_up=0)
     unreachable = Coverage(embedded=0, owed=0, given_up=0, unreachable=327)
     refuse_low_coverage({"graph_exchange": passing, "media_item": unreachable})
     with pytest.raises(GraphIndexRefusedError, match="entity: 18 with a vector, 2 owed"):
         refuse_low_coverage({"graph_exchange": passing, "entity": failing})
+    # A row the worker gave up on is still a row the sandbox could supply.
+    with pytest.raises(GraphIndexRefusedError, match=r"claim: 19 with a vector, 0 owed \(3 given"):
+        refuse_low_coverage({"graph_exchange": passing, "claim": given_up})
     assert COVERAGE_FLOOR == 0.95
+
+
+class _FailsAfterFirst(FakeLlamaServer):
+    """Answers the first `/embedding`, then is down: a partial outage mid-pass."""
+
+    async def _embedding(self, request):
+        if self.calls >= 1:
+            self.status, self.healthy = 503, False
+        return await super()._embedding(request)
+
+
+@pytest.fixture
+async def flaky():
+    fake = _FailsAfterFirst()
+    fake.model_path = f"/models/{model_file(MODEL_ID)}"
+    server = TestServer(fake.app())
+    await server.start_server()
+    try:
+        yield fake, str(server.make_url("")).rstrip("/")
+    finally:
+        await server.close()
+
+
+async def test_a_partial_outage_refuses_though_adopted_media_rows_are_unreachable(
+    clean_pg_url, pg_template, flaky,
+):
+    """Adopted custody misses, not retried this pass, never offset a text-row outage."""
+    fake, url = flaky
+    shas = [hashlib.sha256(f"generated-{n}".encode()).hexdigest() for n in range(6)]
+    source = create_sql_engine(clean_pg_url)
+    try:
+        for sha in shas:
+            await _append_visual(source, _registration(), sha256=sha)
+        async with source.begin() as conn:
+            await conn.execute(sa.update(GRAPH_SEARCH).where(
+                GRAPH_SEARCH.c.table_name == "media_item",
+            ).values(embedded_at=sa.func.cast(9_000_000_000_000, sa.BigInteger),
+                     embed_attempts=2, embed_input="bytes",
+                     embed_error="unavailable:media custody unavailable"))
+    finally:
+        await source.dispose()
+    async with AsyncExitStack() as stack:
+        url_, engine = await _seeded(stack, clean_pg_url, pg_template)
+        for sha in shas:
+            await _append_visual(engine, _registration(), sha256=sha)
+        with pytest.raises(GraphIndexRefusedError, match="went unavailable while indexing"):
+            await index_sandbox(
+                url_, source_url=clean_pg_url, revocation_authority_url=clean_pg_url,
+                model_id=MODEL_ID, embedder_url=url,
+            )
+        row = GRAPH_SEARCH.c
+        async with engine.connect() as conn:
+            adopted = await conn.scalar(sa.select(sa.func.count()).where(
+                row.table_name == "media_item", row.embed_attempts == 2))
+    assert adopted == len(shas)  # positive control: the misses were adopted, not retried
+    assert fake.calls >= 2  # one embedding answered, then the outage

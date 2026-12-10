@@ -65,15 +65,15 @@
   {
     "name": "embedding: an outage during the pass refuses the draw",
     "file": "nora/subject/sandbox_index.py",
-    "old": "        if outcomes.unavailable > missed:\n",
+    "old": "        if embedder.outages:\n",
     "new": "        if False:\n",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_an_embedder_failing_mid_index_refuses_the_draw"
   },
   {
     "name": "embedding: a down embedder refuses before any row is tried",
     "file": "nora/subject/sandbox_index.py",
-    "old": "    await check_served_model(embedder_url, model_id)\n    outcomes = _Outcomes()",
-    "new": "    outcomes = _Outcomes()",
+    "old": "    await check_served_model(embedder_url, model_id)\n    embedder = _WatchedEmbedder(embedder_url)",
+    "new": "    embedder = _WatchedEmbedder(embedder_url)",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_a_down_embedder_refuses_the_draw_and_keeps_nothing"
   },
   {
@@ -96,5 +96,47 @@
     "old": "        await _adopt_worker_state(src, dst, model=model)\n\n\nasync def index_sandbox(",
     "new": "        pass\n\n\nasync def index_sandbox(",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_adoption_wins_over_embedding_for_an_identical_input"
+  },
+  {
+    "name": "embedding: a partial outage is counted by input class, never offset by adopted misses",
+    "file": "nora/subject/sandbox_index.py",
+    "old": "        except EmbedderUnavailableError:\n            self.outages += 1\n            raise\n\n    async def embed_image",
+    "new": "        except EmbedderUnavailableError:\n            raise\n\n    async def embed_image",
+    "target": "tests/integration/test_eval_sandbox_embeds.py::test_a_partial_outage_refuses_though_adopted_media_rows_are_unreachable"
+  },
+  {
+    "name": "coverage: a given-up row stays in the floor's denominator",
+    "file": "nora/subject/sandbox_index.py",
+    "old": "        total = self.embedded + self.owed + self.given_up\n",
+    "new": "        total = self.embedded + self.owed\n",
+    "target": "tests/integration/test_eval_sandbox_embeds.py::test_each_kind_is_gated_on_its_own_rows"
+  },
+  {
+    "name": "media gap: a media-search trial on unreachable media is UNKNOWN, never graded",
+    "file": "evals/runner.py",
+    "old": "                if trial.verdict in (PASS, FAIL) and media_gap(case, coverage):\n",
+    "new": "                if False:\n",
+    "target": "tests/unit/test_eval_receipt_media_gap.py::test_a_media_search_trial_on_unreachable_media_is_never_graded"
+  },
+  {
+    "name": "media gap: the expected tool route counts as using media search",
+    "file": "evals/receipt.py",
+    "old": "    return \"media_search\" in case.requires or any(\"media_search\" in route for route in routes)\n",
+    "new": "    return \"media_search\" in case.requires\n",
+    "target": "tests/unit/test_eval_receipt_media_gap.py::test_a_media_search_trial_on_unreachable_media_is_never_graded"
+  },
+  {
+    "name": "media gap: an ungradeable trial leaves its case unbound",
+    "file": "evals/receipt.py",
+    "old": "                      if row.result.validity_reason != MEDIA_INPUT_UNREACHABLE]\n",
+    "new": "                      if True]\n",
+    "target": "tests/unit/test_eval_receipt_media_gap.py::test_a_media_search_trial_on_unreachable_media_is_never_graded"
+  },
+  {
+    "name": "report: per-kind index coverage is rendered with each trial",
+    "file": "evals/report_html.py",
+    "old": "        + _index_coverage(trial)\n",
+    "new": "",
+    "target": "tests/unit/test_eval_report_html.py::test_report_shows_index_coverage_beside_an_ungradeable_media_verdict"
   }
 ]

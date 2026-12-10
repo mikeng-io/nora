@@ -408,6 +408,26 @@ def _diagnostics(events: list[Row]) -> str:
     )
 
 
+_COVERAGE = ("embedded", "owed", "given_up", "input_unreachable")
+
+
+def _short_of_input(trial: Row) -> str:
+    short = [kind for kind, counts in sorted(_object(trial.get("index_coverage")).items())
+             if _object(counts).get("input_unreachable")]
+    return f" · index short of input: {esc(', '.join(short))}" if short else ""
+
+
+def _index_coverage(trial: Row) -> str:
+    """The trial's graph-search index per kind; a short-of-input kind is named."""
+    kinds = _object(trial.get("index_coverage"))
+    rows = [(esc(kind), *(esc(_object(counts).get(key)) for key in _COVERAGE),
+             "short of input" if _object(counts).get("input_unreachable") else "")
+            for kind, counts in sorted(kinds.items())]
+    return "<h4>Index coverage</h4>" + (
+        _table(("kind", *(key.replace("_", " ") for key in _COVERAGE), ""), rows)
+        if rows else NOT_RECORDED)
+
+
 def _try(trial: Row, events: list[Row]) -> str:
     usage = _object(trial.get("usage"))
     result = next((_object(row.get("result")) for row in events
@@ -426,7 +446,7 @@ def _try(trial: Row, events: list[Row]) -> str:
     return (
         f'<details class="wake"><summary>{esc(trial["id"])} — {badge(behavior)}'
         f' · execution {badge(trial.get("execution"))}'
-        f' · validity {badge(trial.get("validity"))}</summary>'
+        f' · validity {badge(trial.get("validity"))}{_short_of_input(trial)}</summary>'
         + key_values([
             ("roll-up explanation", explanation),
             ("validity reason", trial.get("validity_reason")),
@@ -437,6 +457,7 @@ def _try(trial: Row, events: list[Row]) -> str:
             ("model latency (ms)", usage.get("latency_ms")),
             ("trial elapsed (ms)", elapsed_ms),
         ])
+        + _index_coverage(trial)
         + _stimuli(events) + _tools(events) + _models(events) + _diagnostics(events)
         + "</details>"
     )

@@ -32,11 +32,19 @@ from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
 from evals.judge import CanonicalJudge, JudgeResult
-from evals.outcome import ERROR
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
-from evals.receipt import ReplaySource, replay_sources, wire_usage
+from evals.receipt import (
+    MEDIA_INPUT_UNREACHABLE,
+    IndexCoverage,
+    ReplaySource,
+    index_coverage,
+    media_gap,
+    replay_sources,
+    wire_usage,
+)
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
@@ -106,6 +114,10 @@ class Trial:
     replays: tuple[ReplaySource, ...] = ()
     subject_served_models: tuple[str, ...] = ()
     subject_identity_error: SubjectIdentityError | None = None
+    #: Why the measurement is not valid though it ran (`MEDIA_INPUT_UNREACHABLE`).
+    validity_reason: str | None = None
+    #: The trial's graph-search index coverage per `table_name` (`index.restored`).
+    index_coverage: IndexCoverage | None = None
 
 
 def _subject_identities(events: list[dict[str, Any]]) -> set[str | None]:
@@ -373,6 +385,11 @@ class Runner:
                         identity_error = "subject_served_model_missing"
                 if identity_error is not None:
                     trial = replace(trial, verdict=ERROR, subject_identity_error=identity_error)
+                coverage = index_coverage(events)
+                if trial.verdict in (PASS, FAIL) and media_gap(case, coverage):
+                    trial = replace(trial, verdict=UNKNOWN,
+                                    validity_reason=MEDIA_INPUT_UNREACHABLE)
+                trial = replace(trial, index_coverage=coverage)
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
                 return replace(trial, usage=wire_usage(events), replays=replay_sources(events),
                                subject_served_models=tuple(sorted(m for m in served if m)))
@@ -447,7 +464,8 @@ class Runner:
         )
         evidence = current()
         assert evidence is not None
-        evidence.record("index.restored", summary=built.line())
+        evidence.record("index.restored", summary=built.line(),
+                        kinds={kind: c.counts() for kind, c in built.kinds})
 
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
