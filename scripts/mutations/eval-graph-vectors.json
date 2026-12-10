@@ -114,8 +114,8 @@
   {
     "name": "media gap: a media-search trial on unreachable media is UNKNOWN, never graded",
     "file": "evals/runner.py",
-    "old": "                if trial.verdict != ERROR and media_gap(case, coverage):\n",
-    "new": "                if trial.verdict in (\"PASS\", \"FAIL\") and media_gap(case, coverage):\n",
+    "old": "                if (trial.verdict != ERROR and trial.unmeasured is None\n",
+    "new": "                if (trial.verdict in (\"PASS\", \"FAIL\") and trial.unmeasured is None\n",
     "target": "tests/unit/test_eval_receipt_media_gap.py::test_a_media_search_trial_on_unreachable_media_is_never_graded"
   },
   {

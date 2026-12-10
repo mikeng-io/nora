@@ -408,7 +408,9 @@ class Runner:
                 if identity_error is not None:
                     trial = replace(trial, verdict=ERROR, subject_identity_error=identity_error)
                 coverage = index_coverage(events)
-                if trial.verdict != ERROR and media_gap(case, coverage):
+                # A judge stop is the more specific fact about why this trial is unmeasured.
+                if (trial.verdict != ERROR and trial.unmeasured is None
+                        and media_gap(case, coverage)):
                     trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
                 trial = replace(trial, index_coverage=coverage)
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
