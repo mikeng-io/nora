@@ -223,6 +223,23 @@ def _summary(runs: Sequence[Run]) -> str:
     )
 
 
+def _argument_value(value: Any) -> str:
+    rendered = json.dumps(value, ensure_ascii=False, default=str)
+    if len(rendered) > 300:
+        return (f"<details><summary>{esc(len(rendered))} characters</summary>"
+                f"<pre>{esc(rendered)}</pre></details>")
+    return esc(rendered)
+
+
+def _arguments(arguments: Any) -> str:
+    if not isinstance(arguments, dict):
+        return block("input", arguments)
+    rows = "".join(
+        f"<tr><th>{esc(name)}</th><td>{_argument_value(value)}</td></tr>"
+        for name, value in arguments.items())
+    return f"<table>{rows}</table>" if rows else '<p class="not-recorded">no arguments</p>'
+
+
 def _tools(events: list[Row]) -> str:
     def key(row: Row) -> tuple[Any, ...]:
         return (row.get("invocation_id"), row.get("attempt_id"),
@@ -244,15 +261,15 @@ def _tools(events: list[Row]) -> str:
     entries = []
     for index, (start, finish) in enumerate(calls, 1):
         tool = _object(start.get("tool")) or _object(finish.get("tool"))
-        arguments = tool.get("input")
-        keys = (", ".join(arguments) or "none") if isinstance(arguments, dict) else None
         result = _object(finish.get("result"))
         outcome = tool_outcome(result)
         status = outcome.get("status") or result.get("status")
         entries.append(
-            f"<p>{index}. {esc(tool.get('name'))} — {badge(status, prefix='tool')}"
-            f" · input keys: {esc(keys)}</p>"
-            + key_values([("reason", outcome.get("reason") or finish.get("error_type"))])
+            f"<p>{index}. {esc(tool.get('name'))} — {badge(status, prefix='tool')}</p>"
+            + "<h5>Arguments</h5>" + _arguments(tool.get("input"))
+            + key_values([("result status", result.get("status")),
+                          ("reason", outcome.get("reason") or finish.get("error_type")),
+                          ("note", outcome.get("note") or result.get("note"))])
             + block("result body", result.get("content"))
         )
     return "<h4>Tool calls</h4>" + ("".join(entries) or NOT_RECORDED)
@@ -266,6 +283,21 @@ def _judge_answer(response: Row) -> tuple[str | None, str | None, str | None]:
     except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         return None, None, "unreadable judge response"
     return verdict, reasoning, None
+
+
+def _request_messages(request: Row) -> str:
+    messages = request.get("messages")
+    if not isinstance(messages, list) or not messages:
+        return '<p class="not-recorded">not recorded</p>'
+    parts = []
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        body = content if isinstance(content, str) else json.dumps(
+            content, indent=2, ensure_ascii=False, default=str)
+        parts.append(f"<h6>{esc(message.get('role'))}</h6><pre>{esc(body)}</pre>")
+    return "".join(parts) or '<p class="not-recorded">not recorded</p>'
 
 
 def _rubric(request: Row) -> str | None:
@@ -308,7 +340,10 @@ def _models(events: list[Row]) -> str:
                           ("served model", response.get("served_model")),
                           ("error", finishes.get(attempt, {}).get("error_type") or error)])
             + f"<h5>Rubric</h5><pre>{esc(_rubric(request))}</pre>"
-            + f"<h5>Reasoning</h5><pre>{esc(reasoning)}</pre></details>"
+            + f"<h5>Reasoning</h5><pre>{esc(reasoning)}</pre>"
+            + ("<details><summary>Request messages</summary>"
+               f"{_request_messages(request)}</details>")
+            + "</details>"
         )
     return (block("transmitted subject instructions", instructions.get("messages") or None)
             + "<h4>Judges</h4>" + ("".join(entries) or NOT_RECORDED))
