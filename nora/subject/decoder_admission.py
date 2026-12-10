@@ -1,24 +1,27 @@
 """The index build's media decoders, the only processes a trial's guard lets start.
 
 Pinned absolute `ffmpeg`/`ffprobe` run in the embed path's own shape and controls. The
-guard closes the subject's own code starting a process by accident; hostile in-process
-code (ctypes, native code) is beyond any Python-level patch and out of its scope.
+guard refuses `subprocess.Popen` plus the `os` families `system`, `posix_spawn*`, `spawn*`,
+`exec*`, `fork` and `forkpty`, admitting only these pinned calls; ctypes and native code
+are beyond any Python-level patch and out of scope.
 """
 
 from __future__ import annotations
 
+import functools
 import inspect
 import os
 import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Never
+from unittest.mock import patch
 
 from nora.infra.vision.preprocess import frame_args, pinned_decoders, probe_args
 
@@ -121,3 +124,34 @@ def admits(call: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
     if args[0] == decoders.ffprobe:
         return _fits(args, probe_args())
     return False
+
+
+#: The `os` entries that start or become a process without `subprocess.Popen`.
+OS_PROCESS_ENTRIES = (
+    "system", "posix_spawn", "posix_spawnp", "fork", "forkpty",
+    *(f"spawn{kind}" for kind in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")),
+    *(f"exec{kind}" for kind in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")),
+)
+
+
+def refuse_os_process_entries(
+    patches: ExitStack, released: Callable[[], bool], refuse: Callable[[str], Never],
+) -> None:
+    """Wrap every `os` process entry so it records a denial and raises, until released.
+
+    A child inherits none of the Python-level socket and evidence patches. No admission
+    window reaches these: only the pinned `Popen` calls above are admitted.
+    """
+    for name in OS_PROCESS_ENTRIES:
+        original = getattr(os, name, None)
+        if original is None:
+            continue
+
+        @functools.wraps(original)
+        def refused(*args: Any, _name: str = name, _original: Any = original,
+                    **kwargs: Any) -> Any:
+            if released():
+                return _original(*args, **kwargs)
+            refuse(f"os.{_name}")
+
+        patches.enter_context(patch.object(os, name, refused))

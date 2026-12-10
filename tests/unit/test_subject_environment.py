@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import socket
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 import nora.subject.environment as environment_module
+from nora.subject.decoder_admission import OS_PROCESS_ENTRIES
 from nora.subject.environment import IsolatedServices
 
 
@@ -165,3 +168,57 @@ def test_a_dead_owner_finalized_under_a_live_successor_cannot_strip_it() -> None
     finally:
         _dead._unwind_guard()
     assert socket.socket.connect is connect
+
+
+def _entries() -> list[str]:
+    return [name for name in OS_PROCESS_ENTRIES if hasattr(os, name)]
+
+
+async def test_every_os_process_entry_is_denied_recorded_and_never_runs(monkeypatch) -> None:
+    """The families are exercised through recording stand-ins installed before the
+    guard, so a guard that misses one fails the assertion instead of forking or
+    replacing the test process."""
+    ran: list[str] = []
+    entries = _entries()
+    assert {"system", "posix_spawn", "posix_spawnp", "fork", "forkpty",
+            "spawnl", "spawnvpe", "execl", "execvpe"} <= set(entries)
+    for name in entries:
+        monkeypatch.setattr(os, name, lambda *a, _name=name, **k: ran.append(_name))
+    async with IsolatedServices(database_url="sqlite://", applications={}) as environment:
+        for name in entries:
+            with pytest.raises(PermissionError):
+                getattr(os, name)("/bin/true", ["/bin/true"], {})
+        denied = [row["operation"] for row in environment.denied]
+    assert ran == []
+    assert denied == [f"os.{name}" for name in entries]
+    # Positive control: the guard restored the originals, which run again.
+    for name in entries:
+        getattr(os, name)("/bin/true")
+    assert ran == entries
+
+
+def _start_real_processes(markers: tuple[Path, Path, Path]) -> None:
+    system_marker, spawn_marker, vector_marker = markers
+    with pytest.raises(PermissionError):
+        os.system(f"touch {system_marker}")  # noqa: S605
+    with pytest.raises(PermissionError):
+        os.posix_spawn("/usr/bin/touch", ["touch", str(spawn_marker)], dict(os.environ))
+    with pytest.raises(PermissionError):
+        os.spawnv(os.P_WAIT, "/usr/bin/touch", ["touch", str(vector_marker)])  # noqa: S606
+
+
+async def test_a_real_os_level_process_start_is_denied_and_never_creates_its_marker(
+        tmp_path) -> None:
+    markers = (tmp_path / "system", tmp_path / "spawn", tmp_path / "vector")
+    async with IsolatedServices(database_url="sqlite://", applications={}) as environment:
+        _start_real_processes(markers)
+        denied = [row["operation"] for row in environment.denied]
+    assert denied == ["os.system", "os.posix_spawn", "os.spawnv"]
+    assert not any(marker.exists() for marker in markers)
+    # Positive control: released, the real entries run again.
+    assert _run_system(f"touch {markers[0]}") == 0
+    assert markers[0].exists()
+
+
+def _run_system(command: str) -> int:
+    return os.system(command)  # noqa: S605

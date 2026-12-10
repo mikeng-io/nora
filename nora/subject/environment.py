@@ -32,7 +32,7 @@ from yarl import URL
 
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.subject.computer_dependency import EvalComputer
-from nora.subject.decoder_admission import admits
+from nora.subject.decoder_admission import admits, refuse_os_process_entries
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
@@ -557,6 +557,7 @@ class IsolatedServices:
 
         # SSH/browser/codec helpers otherwise escape the Python socket boundary.
         self._patches.enter_context(patch.object(subprocess.Popen, "__init__", subprocess_refused))
+        refuse_os_process_entries(self._patches, self._released, self._refuse)
 
     def _guard_sockets(self) -> None:
         for name in ("connect", "connect_ex"):
