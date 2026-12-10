@@ -445,15 +445,14 @@ def _subject_alias_map(parsed: _PersonsFile) -> dict[str, str]:
     return subject_aliases
 
 
-def load_persons(path: Path) -> Persons:
+def load_persons(path: Path, *, source: bytes | None = None) -> Persons:
     path = Path(path).expanduser()
-    if not path.exists():
+    if source is None and not path.exists():
         raise PersonsError(f"persons file not found: {path}")
-    with path.open("rb") as f:
-        try:
-            data = tomllib.load(f)
-        except tomllib.TOMLDecodeError as exc:
-            raise PersonsError(f"invalid TOML in {path}: {exc}") from exc
+    try:  # `source`: the bytes already read, so what is parsed is what is recorded
+        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
+    except tomllib.TOMLDecodeError as exc:
+        raise PersonsError(f"invalid TOML in {path}: {exc}") from exc
     try:
         parsed = _PersonsFile.model_validate(data)
     except ValidationError as exc:

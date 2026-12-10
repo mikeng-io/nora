@@ -416,20 +416,19 @@ class _PolicyFile(BaseModel):
 
 def load_policy(
     path: Path, *, channels: ChannelDirectory | None = None,
-    discovery: DiscoveredRooms | None = None,
+    discovery: DiscoveredRooms | None = None, source: bytes | None = None,
 ) -> Policy:
     path = Path(path).expanduser()
-    if not path.exists():
+    if source is None and not path.exists():
         raise PolicyError(
             f"policy file not found: {path}. Nora refuses to start without one "
             "rather than running mute — see policy.example.toml, and "
             "`nora groups` for the conversation ids to put in it."
         )
-    with path.open("rb") as f:
-        try:
-            data = tomllib.load(f)
-        except tomllib.TOMLDecodeError as exc:
-            raise PolicyError(f"invalid TOML in {path}: {exc}") from exc
+    try:  # `source`: the bytes already read, so what is parsed is what is recorded
+        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
+    except tomllib.TOMLDecodeError as exc:
+        raise PolicyError(f"invalid TOML in {path}: {exc}") from exc
     try:
         parsed = _PolicyFile.model_validate(data)
     except ValidationError as exc:

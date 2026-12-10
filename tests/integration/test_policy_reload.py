@@ -89,12 +89,13 @@ async def test_the_composed_reload_is_recorded_before_it_is_live(running, cfg):
     assert content_sha256(text) in shas
 
 
+@pytest.mark.fresh_database  # renames config_revision mid-test
 async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
     cfg, monkeypatch, tmp_path, caplog,
 ):
-    """The agent's composition writes the boot policy, identity and config
-    revisions before it builds anything that serves; a failed write is retried
-    and the agent stays unbuilt until it lands."""
+    """The agent records its boot config, policy and identity before it builds
+    anything that serves, retrying a failed write; what lands is the bytes it
+    parsed, even when the files are replaced after."""
     import logging
 
     import sqlalchemy as sa
@@ -105,17 +106,24 @@ async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
     monkeypatch.setattr("nora.config_reload.BOOT_RETRY_SECONDS", 0.01)
     boot = tmp_path / "config.toml"
     boot.write_text("# booted\n")
+    booted_config, booted_policy = boot.read_bytes(), cfg.policy_file.read_text()
+    # Repointed after the agent parsed it and before anything is recorded.
+    (tmp_path / "other.toml").write_text("# not what booted\n")
+    boot.unlink()
+    boot.symlink_to(tmp_path / "other.toml")
     engine = create_sql_engine(os.environ["DATABASE_URL"])
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "ALTER TABLE config_revision RENAME TO config_revision_away"))
         caplog.set_level(logging.ERROR, logger="nora.config_reload")
-        starting = asyncio.ensure_future(build_dependencies(cfg, boot_config=boot))
+        starting = asyncio.ensure_future(build_dependencies(
+            cfg, boot_config=(boot, booted_config)))
         async with asyncio.timeout(10):
             while sum("boot revision" in r.getMessage() for r in caplog.records) < 3:  # noqa: ASYNC110
                 await asyncio.sleep(0.005)
         assert not starting.done()  # nothing composed: nothing can admit a message
+        cfg.policy_file.write_text(booted_policy + room("g3", "Third"))  # rewritten while waiting
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "ALTER TABLE config_revision_away RENAME TO config_revision"))
@@ -124,6 +132,13 @@ async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
             got = await audience_at(engine, platform="signal", conversation_id="g1",
                                     at=datetime.now(UTC))
             assert not {"policy.toml", "identity.toml", "config.toml"} & set(got.missing)
+            async with engine.connect() as conn:
+                first = dict((await conn.execute(sa.text(
+                    "SELECT DISTINCT ON (r.file) r.file, b.content FROM config_revision r "
+                    "JOIN revision_blob b ON b.sha256 = r.content_sha256 ORDER BY r.file, r.id"
+                ))).all())
+            assert first["config.toml"] == booted_config.decode()
+            assert first["policy.toml"] == booted_policy
             assert await admitted(deps, "g1")
         finally:
             await deps.background.cancel_all()

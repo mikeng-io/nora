@@ -238,6 +238,7 @@ async def test_a_reload_is_readable_as_of_now_once_it_is_live(engine: Any, tmp_p
     assert got.location is True
 
 
+@pytest.mark.fresh_database  # renames config_revision mid-test
 async def test_a_reload_whose_revision_write_fails_leaves_the_old_policy_live(
     engine: Any, tmp_path: Path,
 ) -> None:

@@ -65,6 +65,10 @@ class RestartRequiredError(ValueError):
     """A field's consumer is built at boot; refuse this entire candidate."""
 
 
+#: The agent's config.toml: its path and the bytes it was parsed from.
+BootConfig = tuple[Path, bytes]
+
+
 class Recorder(Protocol):
     """Awaited before a reload that changes the text goes live; raising
     refuses the reload, so live state never runs ahead of its record."""
@@ -76,12 +80,15 @@ class FileReload(Generic[T]):
     def __init__(
         self, path: Path, holder: _Live[T], loader: Callable[[Path], T],
         validate: Callable[[T], None], metrics: Metrics, *, name: str | None = None,
+        boot: bytes | None = None,
     ) -> None:
         self.path, self.holder, self.loader = path, holder, loader
         self.validate, self.metrics = validate, metrics
         self.name = name or path.name
         self.recorder: Recorder | None = None
-        self._seen, data = self._read()
+        # `boot`: the bytes the holder was parsed from, never a second read
+        self._seen, data = (self._read() if boot is None else (
+            (self.path.stat().st_mtime_ns, hashlib.sha256(boot).digest()), boot))
         self._applied = self._seen
         #: the text this holder booted with: what its boot revision records
         self.boot_text = data.decode("utf-8", "replace")
@@ -167,6 +174,14 @@ class FileReload(Generic[T]):
             await self.apoll()
 
 
+def _read_once(path: Path) -> bytes | None:
+    # None leaves the loader to name the missing or unreadable file.
+    try:
+        return Path(path).expanduser().read_bytes()
+    except OSError:
+        return None
+
+
 def validate_pair(persons: Persons, ai_peer: str) -> None:
     if ai_peer in persons.by_person:
         raise ValueError("identity.toml uses the id reserved for Nora's own aiPeer")
@@ -178,13 +193,16 @@ class ReloadFiles:
         validate_persons: Callable[[Persons], object] = lambda _: None,
         policy_channels: ChannelDirectory | None = None,
     ) -> None:
-        self.persons = LivePersons(load_persons(identity_path))
+        # Each file read once: the bytes parsed are the bytes the boot records.
+        identity_bytes, policy_bytes = _read_once(identity_path), _read_once(policy_path)
+        self.persons = LivePersons(load_persons(identity_path, source=identity_bytes))
         self.discovered_rooms = DiscoveredRooms() if policy_channels is not None else None
 
-        def policy_loader(path: Path) -> Policy:
-            return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms)
+        def policy_loader(path: Path, source: bytes | None = None) -> Policy:
+            return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms,
+                               source=source)
 
-        self.policy = LivePolicy(policy_loader(policy_path))
+        self.policy = LivePolicy(policy_loader(policy_path, policy_bytes))
         validate_pair(self.persons, ai_peer)
         validate_persons(self.persons)
         boot_policy = self.policy.current
@@ -203,21 +221,21 @@ class ReloadFiles:
 
         self.files = (
             FileReload(policy_path, self.policy, policy_loader, check_policy, metrics,
-                       name="policy.toml"),
+                       name="policy.toml", boot=policy_bytes),
             FileReload(identity_path, self.persons, load_persons, check_persons, metrics,
-                       name="identity.toml"),
+                       name="identity.toml", boot=identity_bytes),
         )
 
     async def record_with(
-        self, recorder: Recorder, *, boot_config: Path | None = None,
+        self, recorder: Recorder, *, boot_config: BootConfig | None = None,
         sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
     ) -> None:
         """Record every reload that changes either file before it goes live.
-        With `boot_config` (the agent), first record what it booted with,
-        retrying with backoff until durable: nothing is served before that."""
+        With `boot_config` (the agent's path and the bytes it parsed), first
+        record what it booted with, retrying until durable; nothing serves before."""
         if boot_config is not None:
-            config = await asyncio.to_thread(boot_config.read_text, encoding="utf-8")
-            boot = [("config.toml", boot_config, config),
+            path, data = boot_config
+            boot = [("config.toml", path, data.decode("utf-8", "replace")),
                     *((f.name, f.path, f.boot_text) for f in self.files)]
             delay = BOOT_RETRY_SECONDS
             while boot:

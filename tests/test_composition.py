@@ -397,7 +397,7 @@ async def test_the_agents_composed_rosters_record_what_they_see(cfg, tmp_path):
     })
     boot = tmp_path / "config.toml"
     boot.write_text("# booted\n")
-    deps = await build_dependencies(on, boot_config=boot)
+    deps = await build_dependencies(on, boot_config=(boot, boot.read_bytes()))
     assert set(deps.engagement._rosters) >= {"signal", "whatsapp"}
     assert all(isinstance(r, RecordingRoster) for r in deps.engagement._rosters.values())
     stubbed = await build_dependencies(on)

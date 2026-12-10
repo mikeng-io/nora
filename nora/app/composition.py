@@ -105,7 +105,7 @@ from nora.app.voice_events import VoiceEventConsumer
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
-from nora.config_reload import ReloadFiles
+from nora.config_reload import BootConfig, ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_vms import ScopedEndpoint
@@ -372,7 +372,7 @@ async def build_dependencies(
     cfg: Config,
     *,
     clock: Callable[[], datetime] = wall_clock,
-    operational_clock: Callable[[], datetime] | None = None, boot_config: Path | None = None,
+    operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
@@ -399,7 +399,7 @@ async def build_dependencies(
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
-    graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: Path | None = None,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: BootConfig | None,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled

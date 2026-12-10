@@ -110,6 +110,7 @@ async def test_an_unreadable_roster_is_recorded_unreadable_not_empty(engine: Any
     assert held == Roster(available=False)
 
 
+@pytest.mark.fresh_database  # renames room_roster mid-test
 async def test_a_failed_roster_write_serves_an_unavailable_roster_and_retries(
     engine: Any,
 ) -> None:

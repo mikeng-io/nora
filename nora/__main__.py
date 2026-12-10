@@ -62,9 +62,16 @@ __all__ = ["App", "StartupError", "build_app", "build_parser", "main", "run_unti
 STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
 
 
+def _read_config(path: Path) -> bytes:
+    return Path(path).expanduser().resolve().read_bytes()
+
+
 async def build_app(config_path: Path) -> App:
-    try:
-        cfg = config.load(config_path)
+    try:  # one read: the bytes parsed are the bytes the boot revision records
+        source = await asyncio.to_thread(_read_config, config_path)
+        cfg = config.load(config_path, source=source)
+    except OSError as exc:
+        raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:
         raise StartupError(str(exc)) from exc
 
@@ -106,7 +113,7 @@ async def build_app(config_path: Path) -> App:
             # guard lives here because nora.obs may not import nora.agent.
             log.warning("tracing setup failed; continuing without tracing", exc_info=True)
 
-    deps = await build_dependencies(cfg, boot_config=config_path)
+    deps = await build_dependencies(cfg, boot_config=(config_path, source))
     return App(cfg=cfg, deps=deps, config_path=config_path)
 
 
