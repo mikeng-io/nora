@@ -256,10 +256,8 @@ def test_a_case_its_judge_could_not_judge_is_unmeasured_never_a_regression(
     assert (row["pass_at_k"], row["pass_hat_k"]) == (None, None)
     assert {row["corpus"]: row["bound"] for row in receipt["corpora"]}["alpha"] is None
     if legacy_receipt:
-        # An older receipt stored booleans and kept only the started trial.
+        # An older receipt kept every planned trial row but counted the unjudged ones.
         row["pass_at_k"] = row["pass_hat_k"] = False
-        receipt["trials"] = [trial for trial in receipt["trials"] if trial["id"] != "sample@1/2"
-                             or trial["corpus"] != "alpha"]
         receipt["receipt_id"] = receipt_content_id(receipt)
         path.write_bytes(canonical_bytes(receipt))
 
@@ -269,6 +267,24 @@ def test_a_case_its_judge_could_not_judge_is_unmeasured_never_a_regression(
     assert alpha["left"]["pass@k"] is alpha["left"]["pass^k"] is True
     assert alpha["right"]["pass@k"] is alpha["right"]["pass^k"] is None
     assert report["disagreements"] == []
+
+
+def test_an_unjudged_trial_in_one_corpus_leaves_the_same_case_elsewhere_measured(arm, capsys):
+    left = arm()
+    right = arm(sha=RIGHT_SHA, unjudged=(ALPHA,), partial=(BETA,))
+    path = right / "receipt.json"
+    receipt = json.loads(path.read_bytes())
+    # An older receipt stored booleans for the inconclusive one-trial prefix in beta.
+    [beta] = [row for row in receipt["cases"] if (row["corpus"], row["id"]) == BETA]
+    beta["pass_at_k"] = beta["pass_hat_k"] = True
+    receipt["receipt_id"] = receipt_content_id(receipt)
+    path.write_bytes(canonical_bytes(receipt))
+
+    assert compare_main([str(left), str(right)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    rows = {row["corpus"]: row["right"] for row in report["anchored"]}
+    assert (rows["alpha"]["pass@k"], rows["alpha"]["pass^k"]) == (None, None)
+    assert (rows["beta"]["pass@k"], rows["beta"]["pass^k"]) == (True, None)
 
 
 @pytest.mark.parametrize(("bind", "failed", "missing", "statistics", "bound"), [
