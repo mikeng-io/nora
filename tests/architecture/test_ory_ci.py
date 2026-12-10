@@ -182,6 +182,8 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     ).read_text()
     assert 'APT::Architecture-Variants "";' in baseline_script
     assert "/etc/apt/apt.conf.d/" in baseline_script
+    assert "#clear APT::Architecture-Variants;" in baseline_script
+    assert "/etc/apt/apt.conf" in baseline_script
     assert "run_logged sudo apt-get update" in baseline_script
     assert "apt_variants_configured" in baseline_script
     assert "apt-cache policy redis-server" in installer
