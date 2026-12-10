@@ -40,7 +40,7 @@ from nora.ingest.relevance_gate import (
 from nora.obs.metrics import Metrics
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.standing_store import InMemoryStandingStore
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 
 
 class _Client:
@@ -234,7 +234,7 @@ def test_the_registered_blocks_are_exactly_the_two_the_gate_is_allowed_to_see():
         f"the gate's registered blocks are {names}, not exactly "
         "{'standing', 'transcript'}. Widening what the gate sees "
         "measured WORSE (#144/#147) and produced false-speaking 4/5 on "
-        "silence twins (#216) — see design/context-assembly/"
+        "silence twins (#216) — see docs/design/agent/assembly.md"
         "02-the-gate-stays-closed.md before adding a row here."
     )
 

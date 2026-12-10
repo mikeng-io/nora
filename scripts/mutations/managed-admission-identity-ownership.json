@@ -37,7 +37,7 @@
   {
     "name": "the read-back binds the concrete Kratos id to the SQL correlation",
     "file": "nora/people/app/managed_admission.py",
-    "old": "            if (view.external_id != person_id\n                    or view.identity_id != person.kratos_identity_id\n                    or view.state != \"active\"",
+    "old": "            if (view.external_id != person_id\n                    or view.kratos_identity_id != person.kratos_identity_id\n                    or view.state != \"active\"",
     "new": "            if (view.external_id != person_id\n                    or view.state != \"active\"",
     "target": "tests/unit/test_managed_admission_identity.py::test_readback_fails_closed_when_the_owned_record_drifted"
   },

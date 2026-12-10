@@ -125,7 +125,7 @@ version reintroduces the bug it avoids:
 
 - `BlobStore` is `put`, `get` and `delete`. `delete` is the mechanism; the
   one policy that calls it is a story frame's bound
-  (design/cognition-loop/observation.md, `nora.app.social_expiry`),
+  (docs/design/cognition/loop.md, `nora.app.social_expiry`),
   which deletes only bytes no other row names
   (`nora.infra.sql.blob_refs.held_elsewhere`) and leaves a tombstone. Room
   media has no retention (DEC-43): nothing deletes it.
@@ -188,6 +188,7 @@ from nora.domain.media import MediaBlob as MediaBlob
 from nora.domain.media import MediaBytes as MediaBytes
 from nora.domain.media import MediaObject as MediaObject
 from nora.domain.media import MediaRef as MediaRef
+from nora.domain.media import TranscriptKind as TranscriptKind
 from nora.domain.media import VideoReadingKey as VideoReadingKey
 from nora.domain.models import (
     ConversationTarget,
@@ -782,7 +783,8 @@ class RecordStore(Protocol):
     ) -> int: ...
 
     async def recent(
-        self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
+        self, *, conversation_id: str, limit: int,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]: ...
 
     async def media_rows(
@@ -817,7 +819,7 @@ class RecordStore(Protocol):
 
     async def recent_before(
         self, *, conversation_id: str, before_ts: int, limit: int,
-        as_of_ms: int | None = None,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         """`recent`, ending before a moment: the newest `limit` rows with
         `ts < before_ts`, returned oldest-first, with the same over-fetch, edit
@@ -826,10 +828,7 @@ class RecordStore(Protocol):
         `SqlRecordQuery.by_refs` carries): an earlier `before_ts` stays the
         window's own end.
 
-        One caller family: the transcript tools' `before`, which reads
-        «yesterday» in a room that has said more than a window's worth since.
-        Same `idx_messages_conv_ts`
-        seek as `recent`, with one more predicate.
+        The transcript tools page this window with the same index as `recent`.
         """
         ...
 
@@ -1174,7 +1173,7 @@ class NewCognitionSession:
 
 @runtime_checkable
 class ObservationStore(Protocol):
-    """The typed platform-observation Record (design/platform-observations
+    """The typed platform-observation Record (docs/design/platform/observations.md
     02): `platform_observation` history plus the `platform_object_state`
     fold head. One fold — `nora.domain.observations.fold_observation` —
     backs the incremental head update, the as-of replay and the fake, so
@@ -2051,7 +2050,7 @@ class PlaceArea:
     neighbourhood (旺角 / Mong Kok), `city` the locality or first-level area
     that holds it (九龍 / Kowloon). Either may be None. Never a street, an
     address or a coordinate: these are public names, and they become the
-    memory index's place hubs (design/unified-memory/graph.md)."""
+    memory index's place hubs (docs/design/cognition/graph.md)."""
 
     district: str | None = None
     city: str | None = None
@@ -2087,7 +2086,7 @@ class GeocodeCacheStore(Protocol):
 
     `area` is the same geocode's district and city (`PlaceArea`), stored
     beside the address; `area_within` is `nearest_within` for it, read by
-    `nora.analytics` to place an outing (design/unified-memory 00 step 3a)."""
+    `nora.analytics` to place an outing (docs/design/cognition/graph.md 00 step 3a)."""
 
     async def get(self, *, lat_rounded: float, lng_rounded: float) -> str | None: ...
     async def put(
@@ -2360,7 +2359,7 @@ class SocialSubjectIndex(Protocol):
     async def members(self) -> frozenset[str] | None:
         """Every person `is_tier_zero` answers True for, less anyone whose
         `identity.toml` block sets `social = false`: the social stream's
-        membership (design/cognition-loop/observation.md), or `None` when
+        membership (docs/design/cognition/loop.md), or `None` when
         the index could not be read."""
         ...
 
@@ -3144,13 +3143,11 @@ class ImageGenerator(Protocol):
     """Provider boundary for generating images from text prompts.
 
     Provider-agnostic by construction: the port's vocabulary (prompt,
-    reference images, size, quality) is deliberately NOT any vendor's —
-    the first implementation is xAI's subscription lane, later providers
-    plug in behind the same seam and the model-facing tool does not change
-    (DEC-137). NEVER raises — matching `TrackSource`
-    / `WeatherProvider`'s discipline in this file: every failure is a
-    three-state `ImageResult`, and a wiring gap is `unavailable`, never a
-    raise and never `nothing_found`.
+    reference images, size, quality) is deliberately NOT any vendor's, so
+    providers plug in behind one seam and the model-facing tool does not
+    change (DEC-137). NEVER raises, like `TrackSource` / `WeatherProvider`:
+    every failure is a three-state `ImageResult`, and a wiring gap is
+    `unavailable`, never a raise and never `nothing_found`.
 
     Reference images are custody handles only (`ImageReference.marker_code`
     resolved inside the caller's own conversation) — the adapter refuses an
@@ -3158,12 +3155,14 @@ class ImageGenerator(Protocol):
 
     `max_reference_images` is how many references this provider takes in one
     call: its vendor's limit, or a lower operator override from its config
-    section. The tool states it and refuses a call above it; the provider is
-    the only thing that knows it (DEC-307).
+    section. The tool states it and refuses a call above it (DEC-307).
+    `max_gif_frames` is the most frames of a looping GIF; 0 makes stills only.
     """
 
     @property
     def max_reference_images(self) -> int: ...
+    @property
+    def max_gif_frames(self) -> int: ...
 
     async def generate(
         self,
@@ -3172,7 +3171,7 @@ class ImageGenerator(Protocol):
         reference_images: Sequence[ImageReference] | None = None,
         size: ImageSize | None = None,
         quality: Literal["standard", "quality"] | None = None,
-        reference_resolver: ReferenceResolver | None = None,
+        reference_resolver: ReferenceResolver | None = None, gif_frames: int | None = None,
     ) -> ImageResult: ...
 
     async def health(self) -> bool: ...

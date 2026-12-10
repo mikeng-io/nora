@@ -1,17 +1,21 @@
 ---
 name: nora-review
-description: Review a Nora work brief and plan before dispatch, review an agreed change and mark its Done-when items, re-check a repair delta, or audit scope at the assigned tier. Return coverage, grounded findings and limits; no implementation or unrequested repository audit.
+description: Review a Nora work brief and plan before dispatch, code-review or security-review an agreed change and mark its Done-when items, re-check a repair delta, or audit scope at the assigned tier. Return coverage, grounded findings and limits; no implementation or unrequested repository audit.
 ---
 
 # Nora review
 
-Read [REVIEW.md](../../../REVIEW.md) for the review contract and
-[ORCHESTRATION.md](../../../ORCHESTRATION.md#bounded-independent-review) for tier,
+Read [docs/engineering/review.md](../../../docs/engineering/review.md) for the review contract and
+[docs/engineering/orchestration.md](../../../docs/engineering/orchestration.md#bounded-independent-review) for tier,
 independence, dispositions and convergence. This skill is the procedure.
 A brief review follows [references/brief-review.md](references/brief-review.md)
 instead of steps 2–3; item marking, severity and follow-through are there too.
+A security review follows [references/security.md](references/security.md)
+for its question and surfaces, and these steps for the rest.
+A panel of reviewers (tiers, standing roles, re-check checks, brainstorm
+packets, synthesis) follows [references/council.md](references/council.md).
 
-1. **Identify the review.** Use REVIEW.md's brief: confirm the question, basis,
+1. **Identify the review.** Use docs/engineering/review.md's brief: confirm the question, basis,
    surface, relevant lenses, evidence and exclusions. Read its source requirements;
    record the review type, tier and base/head. Recover the original outcome and
    approved amendments before reading prior findings; retain this basis on
@@ -20,13 +24,16 @@ instead of steps 2–3; item marking, severity and follow-through are there too.
    the candidate. On the standard and full routes, the brief and plan passed
    brief review with no BLOCKER and the candidate arrives with its execution
    receipt. Return a candidate with missing gate evidence unreviewed. On light,
-   the PR body carries a brief. On every route, confirm the recorded route against the
-   triggers in `nora-work/references/lifecycle.md`; a lower route is a finding.
+   the PR body carries a brief. On every route, confirm the recorded route against the ordered triage rule in
+   `nora-work/references/lifecycle.md`; a lower route is a finding.
    Missing material requirements return to scoping.
 2. **Inspect the candidate.** Verify checkout/head/status; read
    `git diff <base>...<head>`. A repair re-check uses
    `git diff <previously-reviewed-head>..<head>` plus unresolved findings and
    previously unavailable required evidence, including an unchanged candidate.
+   Read back `## Produced by` and every commit's
+   provenance trailers against the actual builder and reviewer runs; a missing
+   or wrong producer is unmet.
    Check: the actual candidate matches the assignment; preserve unrelated work.
 3. **Test the claims.** Trace affected callers and failure paths to the tier's
    depth. Read actual checks/results and model inputs or runtime evidence only
@@ -47,7 +54,7 @@ instead of steps 2–3; item marking, severity and follow-through are there too.
    relevant siblings before first reporting a class; a reported class's remedy
    is named once, and new input shapes of it are not new findings. Label
    uncertain premises.
-4. **Return and stop.** Use REVIEW.md's coverage/findings/limits format. Complete
+4. **Return and stop.** Use docs/engineering/review.md's coverage/findings/limits format. Complete
    the assigned coverage rather than stopping at the first finding. For a
    re-check, distinguish unresolved classes from genuinely new repair defects.
    Mark each Done-when item the candidate addresses as met, unmet or unavailable.
@@ -58,19 +65,35 @@ instead of steps 2–3; item marking, severity and follow-through are there too.
 
 ## Lenses and affected scope
 
-Select lenses from what changed and what it can break, not a fixed panel:
+A code review covers these lenses in one session, selected from what changed
+and what it can break, not a fixed panel:
 
 | lens | question and trigger |
 |---|---|
 | application | does the agreed behavior work for actual callers and failure paths? baseline for a code change |
-| security/privacy | can a real input cross an auth, identity, disclosure or network boundary? when that boundary is touched |
 | data/concurrency | can state be lost, duplicated or raced across retries, commits or cancellation? when state/lifetime changes |
 | measurement/operations | does the check measure its claim, and does config/release reach the real consumer? when evidence or wiring changes |
+| over-build | does it add a guard, policy, permission or abstraction the brief did not ask for? always |
+| conformance | does each changed line follow the rules, conventions and contracts it reaches? always; see below |
 
+**Conformance** checks the diff against
+[code-standards.md](../../../docs/engineering/code-standards.md): the
+cross-cutting rows and each per-stack section the diff reaches, including the
+[comment standard](../../../docs/engineering/comments.md) and the Tests rows
+(`nora-test`: needed, right level, positive control, not decorative). It also
+checks `docs/engineering/conventions.md`, `CONTRIBUTING.md`, and the contracts the
+change touches: ADRs and `docs/design/decisions.md` rows, design-bundle
+invariants and terms, and port, tool and wire contracts. A row held by a test or
+gate is read from that check's result, never re-audited by hand. A row held by
+*review* is this lens's work. A finding names the rule or contract it breaks.
+
+Security is its own review ([references/security.md](references/security.md)),
+run as a separate member when triage records a security trigger; a code
+reviewer still reports a security regression it meets, without auditing for one.
 For architecture/docs, use changed responsibilities and invariants as the basis.
-One reviewer can cover several lenses; select separate specialists only when
-capability or scope warrants it. A title such as "security reviewer" alone is
-not a brief. Keep required risk floors from ORCHESTRATION.md.
+Split a lens into its own member only when capability or scope warrants it
+(council tier 1). A title such as "security reviewer" alone is not a brief.
+Keep required risk floors from docs/engineering/orchestration.md.
 
 Read surrounding code/docs as needed to trace the affected behavior. The focus
 does not suppress a material regression caused by the candidate outside a named
@@ -130,5 +153,6 @@ findings to fill the report. With no BLOCKER, summarize non-blocking harvest
 once and stop; required evidence gaps remain unresolved under the policy.
 The orchestrator owns triage and any next round.
 Devin Review is supplemental; Fusion's internal review alone is not independent
-review. Pure non-runtime docs and ordinary MCP client config need no automatic
-code review; explicit review requests and mixed/runtime changes follow the tier.
+review. Only app code earns a code review (docs/engineering/orchestration.md); a
+security trigger earns a security review on any change; explicit review
+requests follow the tier.

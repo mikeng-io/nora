@@ -63,7 +63,7 @@ from nora.web.management_auth import (
 )
 from nora.web.management_sessions import register_session_routes
 from nora.web.otp import register_otp_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 from tests.integration.managed_ory import ory as ory
 from tests.web.test_api import NO_SKILLS_DIR, _fake_events
 

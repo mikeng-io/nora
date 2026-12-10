@@ -40,7 +40,7 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
         if created.status is not OutcomeStatus.COMPLETE or identity is None:
             raise AssertionError("create identity")
         try:
-            by_id, found = await kratos.get_identity(identity.identity_id)
+            by_id, found = await kratos.get_identity(identity.kratos_identity_id)
             require(
                 by_id.status is OutcomeStatus.COMPLETE and found == identity,
                 "read identity",
@@ -50,8 +50,12 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
                 "read identity state",
             )
             require(
-                (await kratos.set_state(identity_id=identity.identity_id, active=False)).status
-                is OutcomeStatus.COMPLETE,
+                (
+                    await kratos.set_state(
+                        kratos_identity_id=identity.kratos_identity_id,
+                        active=False,
+                    )
+                ).status is OutcomeStatus.COMPLETE,
                 "set identity state",
             )
             require(
@@ -59,12 +63,16 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
                 "read identity state",
             )
             require(
-                (await kratos.set_state(identity_id=identity.identity_id, active=True)).status
-                is OutcomeStatus.COMPLETE,
+                (
+                    await kratos.set_state(
+                        kratos_identity_id=identity.kratos_identity_id,
+                        active=True,
+                    )
+                ).status is OutcomeStatus.COMPLETE,
                 "set identity state",
             )
             require(
-                (await kratos.drop_sessions(identity_id=identity.identity_id)).status
+                (await kratos.drop_sessions(kratos_identity_id=identity.kratos_identity_id)).status
                 is OutcomeStatus.COMPLETE,
                 "revoke sessions",
             )
@@ -105,7 +113,7 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
             deleted = await request(
                 session,
                 "DELETE",
-                f"{kratos_url}/admin/identities/{identity.identity_id}",
+                f"{kratos_url}/admin/identities/{identity.kratos_identity_id}",
                 expected={204: HttpStatus.OK},
             )
             require(

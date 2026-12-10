@@ -3,6 +3,13 @@
 The plan is the plan phase's output on the standard and full routes. It is
 attached to the brief. The reviewer by rule validates it during brief review.
 
+## Surface inventory
+
+Before units, list every surface the work touches (module, table, config key,
+tool, prompt, test file) and mark each `reuse`, `patch`, `defer` or
+`out of scope`. A new guard, policy, permission or abstraction is a surface:
+it is in the plan with the Done-when item that needs it, or it is not built.
+
 ## Units
 
 The plan lists units. Each unit states:
@@ -14,7 +21,7 @@ The plan lists units. Each unit states:
 | base | the integration head, or the branch of the unit it stacks on, plus the native stack number it joins |
 | side effects | anything outside the repository it touches: hosts, accounts, paid calls; "none" is valid |
 | rollback | how its effect is undone: reverting the PR, a config flip or a backup |
-| worker | the builder or the orchestrator, by the policy in `ORCHESTRATION.md` |
+| worker | the builder or the orchestrator, by the policy in `docs/engineering/orchestration.md` |
 
 Every Done-when item maps to at least one unit. An item that no unit
 addresses is a plan defect.

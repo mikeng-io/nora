@@ -1,32 +1,38 @@
-# nora-land: tool notes
+# nora-land: reference
 
-**Claude Code with the rtk hook, in a worktree-isolated subagent.** Every `git`
-call is refused: the hook rewrites it to `rtk git ...`, and the isolation guard
-refuses a launcher with git among its operands (`git -C`, `rtk proxy`, `PATH=`
-too, 2026-09-24). Measured fix: write `<scratchpad>/vcs` (no "git" in the
-name) with the file-writing tool, `chmod +x` it, then `V=<scratchpad>/vcs; $V status -sb`.
-
-```bash
-#!/bin/bash
-cd <worktree> || exit 1
-exec "$(command -v git)" "$@"
-```
-
-`command -v` takes whichever git PATH gives (`/usr/bin/git` or Homebrew's
-`/opt/homebrew/bin/git`). Verify the prepared branch and assigned base before editing; create a new
-branch only if the assignment calls for it. Install dependencies only for
-selected checks. Claude Code commits end with a `Claude-Session:` footer.
+Runtime quirks (sandboxed git, output-compressing hooks, commit footers) are in
+[.agents/runtimes/](../../runtimes/README.md). Verify the prepared branch and
+assigned base before editing; create a new branch only if the assignment calls
+for it. Install dependencies only for selected checks.
 
 ## Choosing a worker
 
-[ORCHESTRATION.md](../../../ORCHESTRATION.md) owns current capability tiers,
+[docs/engineering/orchestration.md](../../../docs/engineering/orchestration.md) owns current capability tiers,
 adaptive routing, independence and review selection. Resolve the available
 worker and its advertised options at launch.
 
-**T3 `delegate_task` (`isolation: worktree`).** The worktree starts from the
-orchestrator's local commit. Verify it against the assigned base and preserve
-required unpublished commits; do not restart dependent work on master or create
-a second worktree. A reviewer selects the exact head under review.
+**A delegated worktree** starts from wherever the session host prepared it
+(`.agents/runtimes/`). Verify it against the assigned base and preserve required
+unpublished commits; do not restart dependent work on master or create a second
+worktree. A reviewer selects the exact head under review.
+
+## Hosted-only test failure
+
+Start with the exact failed node ID from the hosted CI report. Dispatch on the
+branch under investigation and read the per-ID outcomes from the
+`named-acceptance-*` artifact after each rung.
+
+```bash
+gh workflow run ci.yml --ref "$BRANCH" -f level=named -f tests="$NODE" \
+  -f context=node -f repeat=20 -f stress=off
+```
+
+If the node passes all twenty repeats, rerun with `context=file` and
+`repeat=1`. If the file passes, change to `context=worker` to replay the
+recorded predecessors and the failed node in order. If that passes, repeat
+under load with `stress=on`. Record the first rung that reproduces the
+failure and its run ID. If worker order is unavailable, record the gap.
+Never dispatch a complete run to chase this failure.
 
 ## Pre-merge scanner findings
 
@@ -66,7 +72,7 @@ orchestrator does it after merge, or when an outcome will not merge:
    moves to Done or Canceled with its reason.
 4. **Record a lesson.** When the work fixed something an earlier merge got
    wrong, or the process (a brief, a route, a gate, a skill) stalled it, the
-   PR adds or extends one lesson in `docs/maintainers/lessons.md`
+   PR adds or extends one lesson in `docs/engineering/lessons.md`
    (`nora-work/references/lifecycle.md` «Resolve and lessons»). A process
    lesson also names the skill edit that fixes the process, made in the same
    PR or filed as a follow-up.
@@ -82,7 +88,7 @@ stack extension, configure checks or prove repository readiness.
    PR. Independently releasable layers may use master as trunk. Record the trunk,
    PR order and project link in the existing PR/brief. Verify actual trunk
    protections/checks first; master-only workflows may not run on integration.
-2. **Prepare and link.** Each worker keeps its assigned T3 worktree/base. Build
+2. **Prepare and link.** Each worker keeps its assigned worktree/base. Build
    the next layer from the required lower head without waiting for its merge;
    review each layer's own delta. Create or extend the GitHub-native stack
    yourself with `gh api`; `gh stack` is optional and never installed implicitly.
@@ -99,7 +105,7 @@ stack extension, configure checks or prove repository readiness.
    if the PR cannot follow); `unstack` removes every unmerged layer.
 3. **Repair and restack.** Fix the owning layer; have the stack owner coordinate
    with affected writers before rebasing/restacking upper layers. Preserve dirty
-   work and active T3 bindings; workers fetch and reconcile rewritten remote heads
+   work and active session bindings; workers fetch and reconcile rewritten remote heads
    before resuming. Assess changed interactions and renew only affected review/
    checks, while honoring required hosted checks. Restack is not acceptance.
 4. **Link work and evidence.** Relate each PR to its actual Linear work; use

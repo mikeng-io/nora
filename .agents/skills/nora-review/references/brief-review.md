@@ -1,7 +1,7 @@
 # Brief review and item marking
 
 Two review jobs that fall to the reviewer chosen by rule, beside code review
-(`REVIEW.md`). The reviewer's independence rule is in `ORCHESTRATION.md`
+(`docs/engineering/review.md`). The reviewer's independence rule is in `docs/engineering/orchestration.md`
 «Reviewer independence».
 
 ## Brief review (propose → plan)
@@ -25,6 +25,16 @@ Check, and cite file:line or the source for each finding:
 4. **Operator authority.** The authority, side effects and blast radius are
    stated, and none exceeds what Mike has granted.
 5. **Route.** The route matches the triggers in `nora-work/references/lifecycle.md`.
+6. **Scoped.** For a split's child, each item advances a named parent item,
+   and nothing adds a capability, tool, store or read path to a removal
+   outcome (`nora-dispatch/references/brief.md` «Small»). Either one is a
+   BLOCKER that goes to Mike.
+
+**Devil's advocate.** On standard and full routes a devil's advocate reviews
+the same packet beside the reviewer by rule ([council.md](council.md) «Standing
+roles»). Its challenges are advisory: they go to the orchestrator, never become
+a BLOCKER on their own, and do not hold the round open. A reviewer by rule that
+grounds one in a check above reports it as its own finding.
 
 **Return:** for each item, APPROVE or BLOCKER with a one-line reason. Label a
 BLOCKER that the author's pre-flight should have caught as `pre-flight miss`.
@@ -42,13 +52,15 @@ mark the reviewer could not verify is unavailable, not met.
 ## Severity and follow-through
 
 A finding's severity is the reviewer's. The orchestrator chooses the
-disposition (`ORCHESTRATION.md` «Bounded independent review») but never
+disposition (`docs/engineering/orchestration.md` «Bounded independent review») but never
 lowers or raises the severity.
 
 After a repair, a re-check covers the repair delta, the open findings and
-any evidence that was unavailable. Rounds continue without asking while each
-one closes blocker classes. Mike decides how to proceed when a re-check leaves
-blockers open and closes no class, or a repair introduces a new blocker class.
+any evidence that was unavailable. One focused re-check follows a repair,
+without asking. A BLOCKER it leaves open gets one more repair (a round with no
+BLOCKER ends review, `docs/engineering/orchestration.md`); a new blocker
+class, or a finding open after its second repair, is an architecture verdict
+for Mike (`nora-work/references/lifecycle.md` «Escalation»), never another round.
 
 When fixing a reported defect class, the author searches for every sibling
 instance, as the reviewer does when reporting one. A re-check that finds an

@@ -1,16 +1,18 @@
 # Mutation tables
 
-One table per change, named after the branch or the issue. A table names exact
-source text, so it **rots as soon as that code moves** — that is expected. It is
-the record of what a branch proved, not a gate that runs forever.
+A mutation table belongs to the change that wrote it. Name it after the
+branch or issue. Its entries anchor to exact source text. When those anchors
+move, re-anchor the table or remove it.
 
     python scripts/mutate.py scripts/mutations/<name>.json
     make mutate TABLE=scripts/mutations/<name>.json
 
 Every Python phase runs ONE command — this interpreter's
 `python -m scripts.pytest_gate`, the same shared host lease `make test` and
-`make gate` use; never `uv`, never raw `pytest`. A held lease is waited out,
-and one that never frees makes the entry `UNAVAILABLE` — not red, not caught.
+`make gate` use; never `uv`, never raw `pytest`. The gate owns the lease: the
+sweep never touches the lock, a generation token, or the gate's environment.
+Only the gate's own busy or stale-lease signal, never the bare exit code, means
+the lease is held. A held lease is waited out, and one that never frees makes the entry `UNAVAILABLE` — not red, not caught.
 
 A mutant counts as caught only when pytest exits 1 with a real failure count,
 no error count, and the restored source is verified green — a failed test
@@ -21,7 +23,11 @@ stale-lease message is an error run, not contention — a nonzero exit by
 itself never proves anything. `ALL MUTATIONS RED AND RESTORED` prints only
 when every selected entry reached that state; each RED is an observed test
 failure, and confirming it is the intended assertion is a manual step the
-runner never claims for you.
+runner never claims for you. The exit status is 0 only then.
+
+**A mutant must die from the reverted BEHAVIOUR.** The mutant run must
+actually execute tests, and the restore is re-verified green afterwards, with
+the source's sha256 and git diff read back for byte-exact restoration.
 
 Each phase's full stdout/stderr, command, exit code and counts land in a
 private proof directory outside git (`~/.local/share/nora/mutation-proofs/`,
@@ -43,9 +49,19 @@ and run it before reporting. `make gate` green says the suite passes; the sweep
 says the suite would have NOTICED the bug you just fixed. Reporting the second
 alongside the first is the point.
 
+A fix no test guards can be reverted, even together with others, and the full
+suite stays byte-identical to baseline; requiring a mutation result per fix
+catches those weak tests before a reviewer does.
+
+This is hand-picked mutation testing, deliberately NOT `mutmut`/`cosmic-ray`
+over the whole tree: an automated sweep across ~6000 tests is slow, and
+equivalent mutants (edits that do not change behaviour) drown the signal. A
+table of the lines you claim to have fixed answers the only question being
+asked, in minutes.
+
 `media-comprehension.json` is the worked example: 26 entries from issues
-#116/#117, the branch the practice came out of. See `scripts/mutate.py`'s
-docstring for why, and `design/19-media-comprehension.md` for the war-story.
+#116/#117, the branch the practice came out of. See
+`docs/design/media/comprehension.md` for the design.
 
 An entry is five fields:
 
@@ -56,6 +72,32 @@ An entry is five fields:
 | `old` | the text **as committed** — must appear exactly once |
 | `new` | that text **as it was before the fix** |
 | `target` | the pytest selector that is supposed to guard it |
+
+A table is a JSON list of those objects:
+
+    [
+      {
+        "name":   "the join's query is bounded",
+        "file":   "nora/domain/media_join.py",
+        "old":    "<exact text as committed, appearing EXACTLY once>",
+        "new":    "<that text as it was before the fix>",
+        "target": "tests/unit/test_media_join.py -k hanging_store"
+      }
+    ]
+
+A `target` starting with `go:` is a Go test run instead of a pytest selector,
+for the Go services under `deploy/` (the instagram-bridge):
+
+        "target": "go:deploy/instagram-bridge ./cmd/instagram-bridge -run TestX|TestY"
+
+The first word after `go:` is the Go module's directory; the rest are
+`go test` arguments (no shell, so a `-run` regex needs no quoting). The same
+two rules hold: "ran" counts the `=== RUN` lines, and a run in which ANY
+package reports `[build failed]` or `[setup failed]` ran nothing, so a
+mutant that does not compile is a BROKEN ENTRY, never a caught one. Counting
+`=== RUN` lines alone is not enough for that: with `./...`, the packages that
+still compile run their tests, and the one that does not only turns the exit
+code red.
 
 A good entry reverts behaviour and nothing else. Three ways to write a bad one,
 all of which the runner reports as `BROKEN ENTRY` rather than as a pass:

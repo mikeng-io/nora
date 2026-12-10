@@ -596,7 +596,7 @@ async def test_lost_ack_keeps_pending_and_dedupes_reclaim(
 
 
 async def test_collector_outage_leaves_work_and_ack_identical(
-        bridge, redis_client, harness, monkeypatch):
+        bridge, redis_client, harness, monkeypatch, request):
     """An exporter that cannot reach its collector changes nothing: the same
     claim→execute→commit→ack sequence completes untraced."""
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
@@ -611,6 +611,7 @@ async def test_collector_outage_leaves_work_and_ack_identical(
     provider = TracerProvider(
         sampler=_tracing.build_sampler(),
         resource=Resource.create({"service.name": "outage"}))
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:1/v1/traces")))
     monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
@@ -623,7 +624,6 @@ async def test_collector_outage_leaves_work_and_ack_identical(
     await runner._execute(work)
     assert (await _work_row(store, work.id))["state"] == "done"
     assert await _pending(redis_client, stream) == 0
-    provider.shutdown()
 
 
 # ---------------------------------------------------------------------------

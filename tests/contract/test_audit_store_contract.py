@@ -1,10 +1,4 @@
-"""One suite, both implementations. This is what stops `FakeRecordStore`
-drifting from `SqlRecordStore` and integration tests going green against
-behaviour production does not have (DEC-12).
-
-Every test here is parametrized over both stores. Adding a behaviour to one
-without the other fails here, which is the point.
-"""
+"""Shared SQL and fake RecordStore behavior (DEC-12)."""
 
 from __future__ import annotations
 
@@ -38,11 +32,7 @@ def _msg(conv="g1", body="hello", ts=1, sender="+852111", platform="signal",
 
 @pytest.fixture(scope="module")
 def _audit_db(pg_admin: Any, pg_template: str) -> Iterator[str]:
-    """One migrated test database per module/worker; isolate rows below.
-
-    The module-db/truncate pattern is shared with the memo/standing contracts;
-    cloning the session template also avoids replaying migrations here.
-    """
+    """One migrated database per module and worker."""
     dbname = "t_audit_" + uuid4().hex
     with psycopg.connect(pg_admin.dsn(pg_admin.maintenance_db), autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{dbname}" TEMPLATE "{pg_template}"')
@@ -115,8 +105,7 @@ async def test_recent_limit_takes_the_newest(store):
 
 
 async def test_recent_before_takes_the_newest_strictly_before_the_bound(store):
-    """The transcript tools' `before`: exclusive at the bound, newest `limit` below it,
-    oldest-first, one conversation."""
+    """Page strictly before the bound within one conversation."""
     for i in range(6):
         await store.append(message=_msg(body=f"m{i}", ts=i * 10))
     await store.append(message=_msg(conv="g2", body="other", ts=5))
@@ -134,9 +123,7 @@ def _with_media(conv="g1", ts=1, sha="ab" * 32, sender="+852111") -> NormalizedM
 
 
 async def test_media_rows_reach_past_the_recent_window_newest_first(store):
-    """The reason `media_rows` exists: a photo that has scrolled out of
-    `recent` is still a row. Scoped to the conversation, human rows with media
-    only, bounded below by `since_ts` (inclusive), newest first."""
+    """Find held attachments beyond the ordinary transcript window."""
     await store.append(message=_with_media(ts=10, sha="01" * 32))
     await store.append(message=_with_media(ts=20, sha="02" * 32))
     await store.append(message=_with_media(ts=30, sha="03" * 32))
@@ -168,8 +155,6 @@ def _with_link(conv="g1", ts=1, file_id=_FILE_ID) -> NormalizedMessage:
 
 
 async def test_file_links_are_stored_beside_the_row_and_read_back(store):
-    """Both stores write the same `external_files_json` text (one domain function), every
-    transcript read carries it, and `external_file_rows` is `media_rows`' shape over it."""
     from nora.domain.external_files import external_files_json
 
     expected = external_files_json(_with_link().external_files)
@@ -205,21 +190,13 @@ async def test_recent_with_a_zero_limit_is_empty(store):
 
 
 async def test_recent_with_a_negative_limit_is_empty(store):
-    """`SqlRecordStore.recent(limit=-1)` returns none, like `FakeRecordStore`.
-
-    SQLAlchemy renders `.limit(-1)` as `LIMIT -1`, which an unbounded-on-negative backend
-    treats as unbounded rather than zero (Postgres errors on it), so a naive
-    implementation would dump or crash. `SqlRecordStore` must short-circuit rather than
-    issue that query."""
+    """A negative limit never becomes an unbounded read."""
     await store.append(message=_msg())
     assert await store.recent(conversation_id="g1", limit=-1) == []
 
 
 async def test_depth_to_counts_the_recent_size_that_reaches_that_ts(store):
-    """`depth_to` answers the same question `recent`'s own ordering does: how
-    large a `recent(limit=...)` call must be to include the row carrying this
-    `ts`. Five rows, asking about the third-newest (`ts=2`) must report 3 —
-    `recent(limit=3)` is exactly the smallest window that reaches it."""
+    """Count rows from the requested timestamp to the newest row."""
     for i in range(5):
         await store.append(message=_msg(body=f"m{i}", ts=i))
     assert await store.depth_to(conversation_id="g1", ts=2) == 3
@@ -231,21 +208,14 @@ async def test_depth_to_is_none_for_a_ts_no_row_carries(store):
 
 
 async def test_depth_to_is_scoped_to_the_conversation(store):
-    """A `ts` that exists, but only in a DIFFERENT conversation, must answer
-    `None` here too — the same conversation-scoping every other verb on this
-    port holds, and the one this exists to serve (a reply's quote must never
-    resolve across a conversation boundary)."""
+    """A timestamp in another room is outside this read."""
     await store.append(message=_msg(conv="g1", ts=1))
     await store.append(message=_msg(conv="g2", ts=5))
     assert await store.depth_to(conversation_id="g1", ts=5) is None
 
 
 async def test_depth_to_on_a_duplicated_ts_matches_recents_own_tie_break(store):
-    """Two rows can legitimately share a `ts`. `depth_to` must count through to the LAST of
-    them in `recent`'s own `ts DESC, id DESC` order (the older row by insertion, since a
-    smaller `id` sorts after a larger one for a tied `ts`), because that is the row
-    `nora.agent.prefill._by_ts` resolves a quote to (`setdefault` over an oldest-first
-    list keeps the first-seen, i.e. lowest-id, row)."""
+    """Depth includes the full timestamp tie."""
     await store.append(message=_msg(body="older", ts=5))
     await store.append(message=_msg(body="newer-same-ts", ts=5))
     await store.append(message=_msg(body="after", ts=6))
@@ -448,9 +418,7 @@ async def test_a_row_appended_with_a_person_id_is_never_unattributed(store):
 
 
 async def test_unattributed_returns_rows_oldest_first(store):
-    """Load-bearing ordering, not cosmetic: `nora.app.adoption` replays these
-    into a person's Honcho peer, and a peer's memory must read chronologically.
-    Appended newest-first here so insertion order and `ts` order disagree."""
+    """Read attributed and unattributed rows in adoption order."""
     for i in (3, 1, 2):
         await store.append(message=_msg(body=f"m{i}", ts=i))
     assert [r.body for r in await store.unattributed(limit=10)] == ["m1", "m2", "m3"]
@@ -472,9 +440,7 @@ async def test_unattributed_honours_its_limit(store):
 
 
 async def test_unattributed_with_a_non_positive_limit_is_empty(store):
-    """Same trap `recent` documents: `.limit(-1)` is unbounded on some backends (Postgres
-    errors on it), so a naive implementation dumps or crashes; the store must
-    short-circuit."""
+    """A negative limit cannot cause an unbounded read."""
     await store.append(message=_msg())
     assert await store.unattributed(limit=0) == []
     assert await store.unattributed(limit=-1) == []
@@ -1160,3 +1126,37 @@ async def test_by_ids_folds_the_newest_edit_as_recent_does(store):
     assert found[target].body == "edited words"
     assert found[target].edit is not None
     assert found[target].edit.was == "first words"
+
+
+async def test_filtered_room_transcript_record_store_contract(store):
+    for ts in (100, 200, 300, 400, 500):
+        row_id = await store.append(message=dataclasses.replace(
+            _with_media(ts=ts), body="Original caption [image ababab]" if ts == 100 else "[image]",
+        ))
+        if ts == 100:
+            await store.append_edit(message_id=row_id, message=_msg(body="[image ababab]", ts=150))
+        if ts == 400:
+            await store.hide_message(message_id=row_id, now_ms=700)
+    await store.append(message=_with_media(conv="g2", ts=350))
+    for ts in range(310, 355):
+        await store.append(message=_msg(body="newer text", ts=ts))
+    page = await store.recent(conversation_id="g1", as_of_ms=450, kind="image", limit=2)
+    assert [row.ts for row in page] == [200, 300]
+    older = await store.recent_before(
+        conversation_id="g1", before_ts=page[0].ts, as_of_ms=450, kind="image", limit=2,
+    )
+    assert [row.ts for row in older] == [100]
+    assert await store.recent(conversation_id="g1", kind="video", limit=2) == []
+    audio = MediaBlob(sha256="cd" * 32, media_type=" AUDIO/OGG; codecs=opus", size=4)
+    await store.append(message=dataclasses.replace(_msg(body="[audio cdcdcd]", ts=110),
+                                                   media_blobs=(audio,)))
+
+    async def reads(kind, at):
+        return await store.recent(conversation_id="g1", kind=kind, as_of_ms=at, limit=9)
+
+    assert [(r.ts, r.body) for r in await reads("text", 140)] == [
+        (100, "Original caption [image ababab]"),
+    ]
+    assert await reads("text", 250) == []
+    assert [r.ts for r in await reads("media", 310)] == [100, 110, 200, 300]
+    assert [r.ts for r in await reads("audio", 310)] == [110]

@@ -162,7 +162,7 @@ def _culture_adaptor(
             notes=note_store if cfg.notes.enabled else None,
             # The THREE policy resolutions, every one of them the same `.get` over the al…
             # keyed on `conv.primary_id` — which is this adaptor's own key, because a Dre…
-            # adaptor is handed `scopes()` (GLOSSARY.md). Built here, in one place, so th…
+            # adaptor is handed `scopes()` (docs/glossary.md). Built here, in one place, so th…
             unit_for=LiveMapping(
                 lambda: {
                     conv.primary_id: conv.unit
@@ -654,7 +654,7 @@ def _lessons_evidence(
             clock_ms=_now_ms,
             correction_quiet_seconds=(cfg.lessons.correction_quiet_seconds or None),
             stale_seconds=cfg.lessons.stale_seconds,
-            self_ids=frozenset(registry.self_aliases()),
+            self_ids=registry.self_aliases(),
         ),
         book=lesson_book,
         keys=lessons_keys,

@@ -1,5 +1,5 @@
 """The file backend over the loaded `Persons`/`Policy` snapshots — the
-`file` side of `nora.domain.managed_ports` (`design/managed-identity-access/`).
+`file` side of `nora.domain.managed_ports` (`docs/design/people/README.md`).
 
 Reads answer exactly what the TOML pair already knows: flat sender
 resolution, exact account lookup, alias folding, room admission and the
@@ -17,6 +17,7 @@ from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from typing import Any
 
+from nora._file_access import check_file_scope
 from nora.domain.account_linking import (
     ConsentProof,
     LinkStateError,
@@ -33,8 +34,6 @@ from nora.domain.managed import (
     Outcome,
     PersonLifecycle,
     SourceObservation,
-    allowed,
-    check_denied,
     denied,
     room_scope_id,
     split_room_scope_id,
@@ -113,13 +112,14 @@ class FileBindingStore(BindingStore):
                 display_name=ref.name,
             )
             for pid, ref in sorted(self._persons.by_person.items())
+            if not self._persons.is_suspended(pid)
         )
 
     async def person_lifecycle(self, person_id: str) -> PersonLifecycle | None:
-        # The file has no lifecycle: a mapped person is ACTIVE, an unmapped
-        # one is absent — never SUSPENDED out of nowhere.
-        canonical = await self.canonical_person(person_id)
-        return PersonLifecycle.ACTIVE if canonical is not None else None
+        return (
+            PersonLifecycle.SUSPENDED if self._persons.is_suspended(person_id)
+            else PersonLifecycle.ACTIVE
+        )
 
     async def person(self, person_id: str) -> ManagedPerson | None:
         ref = self._persons.by_person.get(
@@ -128,7 +128,10 @@ class FileBindingStore(BindingStore):
             return None
         return ManagedPerson(
             person_id=ref.person_id,
-            lifecycle=PersonLifecycle.ACTIVE,
+            lifecycle=(
+                PersonLifecycle.SUSPENDED if self._persons.is_suspended(ref.person_id)
+                else PersonLifecycle.ACTIVE
+            ),
             display_name=ref.name,
         )
 
@@ -314,8 +317,7 @@ class FileTopologySource(TopologySource):
 
 
 class FileAuthorityBackend(AuthorityBackend):
-    """Room admission off `Policy.is_allowed`; management verbs and every
-    mutator refuse — file mode delegates no scoped authority."""
+    """File-policy access verdicts with operator-maintained writes."""
 
     def __init__(self, policy: Policy) -> None:
         self._policy = policy
@@ -323,24 +325,7 @@ class FileAuthorityBackend(AuthorityBackend):
     async def check(
         self, *, scope: Scope, person_id: str, permit: str
     ) -> CheckResult:
-        if scope.kind is not ScopeKind.ROOM:
-            # policy.toml has no workspace/unit admission — the scoped
-            # management layer is the managed backend's alone.
-            return check_denied("file mode has no scoped management")
-        platform, conversation_id = split_room_scope_id(scope.id)
-        if self._policy.conversation(platform, conversation_id) is None:
-            return unknown_scope("no such room in policy.toml")
-        if permit in ("speak", "view"):
-            return (
-                allowed()
-                if self._policy.is_allowed(
-                    platform=platform,
-                    conversation_id=conversation_id,
-                    person_id=person_id,
-                )
-                else check_denied()
-            )
-        return check_denied("file mode delegates no management")
+        return check_file_scope(self._policy, scope, person_id, permit)
 
     async def put_relation(
         self, *, scope: Scope, relation: str, person_id: str

@@ -199,13 +199,42 @@ def pr_problems(
     elif names != sorted(names, key=PR_HEADINGS.index):
         errors.append("Keep PR sections in the order shown in the template.")
     mapping = dict(found)
-    for name in ("What", "Gate on the merged tree", "Authored by"):
+    for name in ("What", "Gate on the merged tree", "Produced by"):
         if not substantive(mapping.get(name, "")):
             errors.append(f"Fill in `## {name}` with actual information/results.")
+    if "Produced by" in mapping:
+        errors.extend(producer_problems(mapping["Produced by"]))
     if has_placeholders(title + "\n" + body) or PLACEHOLDER.fullmatch(
         title.partition(":")[2].strip()
     ):
         errors.append("Replace unfilled TODO/TBD/PENDING or angle-bracket prompts.")
+    return errors
+
+
+PRODUCER_COLUMNS = ["role", "Environment", "Agent", "Model"]
+PRODUCER_ROLES = {"builder", "reviewer"}
+
+
+def producer_problems(text: str) -> list[str]:
+    """`## Produced by` is a table: one complete row per builder and reviewer."""
+    rows = [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in prose(text)
+        if line.strip().startswith("|")
+    ]
+    if not rows or rows[0] != PRODUCER_COLUMNS:
+        return ["`## Produced by` must be the table `| role | Environment | Agent | Model |`."]
+    errors = []
+    body = [row for row in rows[1:] if not all(set(cell) <= set("-: ") for cell in row)]
+    if not any(row and row[0] == "builder" for row in body):
+        errors.append("`## Produced by` must name at least one builder.")
+    for row in body:
+        if len(row) != len(PRODUCER_COLUMNS) or row[0] not in PRODUCER_ROLES:
+            errors.append(f"`## Produced by` row {row!r} needs a role of builder or reviewer and four cells.")
+            continue
+        for column, cell in zip(PRODUCER_COLUMNS[1:], row[1:]):
+            if not cell.strip(" -—"):
+                errors.append(f"`## Produced by` {row[0]} row is missing its {column}.")
     return errors
 
 
@@ -308,11 +337,23 @@ def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
             )
         raise
     save_text(item)
-    run = github(
-        "POST",
-        f"/repos/{repository}/check-runs",
-        {"name": "PR content", "head_sha": item["head"]["sha"], "status": "in_progress"},
-    )
+
+    def publish(conclusion: str, title: str, summary: str) -> None:
+        # One POST with the final result: PATCHing a just-created run can 404
+        # before GitHub makes it readable.
+        github(
+            "POST",
+            f"/repos/{repository}/check-runs",
+            {
+                "name": "PR content",
+                "head_sha": item["head"]["sha"],
+                "status": "completed",
+                "conclusion": conclusion,
+                "completed_at": datetime.now(UTC).isoformat(),
+                "output": {"title": title, "summary": summary},
+            },
+        )
+
     try:
         # Private Apps cannot be looked up with this repository's GITHUB_TOKEN.
         # Pin GitHub's immutable bot user ID in trusted repository settings instead.
@@ -336,37 +377,20 @@ def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
         advice = style_advice(item.get("body") or "")
         if advice:
             summary += "\n\nAdvisory style suggestions:\n" + "\n".join(f"- {x}" for x in advice)
-        github(
-            "PATCH",
-            f"/repos/{repository}/check-runs/{run['id']}",
-            {
-                "status": "completed",
-                "conclusion": "failure" if errors else "success",
-                "completed_at": datetime.now(UTC).isoformat(),
-                "output": {
-                    "title": "PR content needs changes"
-                    if errors
-                    else "PR content follows the rules",
-                    "summary": summary,
-                },
-            },
-        )
-        print(summary)
-        return int(bool(errors))
     except Exception:
-        github(
-            "PATCH",
-            f"/repos/{repository}/check-runs/{run['id']}",
-            {
-                "status": "completed",
-                "conclusion": "failure",
-                "output": {
-                    "title": "Metadata validation unavailable",
-                    "summary": "Validation failed to complete. Resolve the API error and rerun.",
-                },
-            },
+        publish(
+            "failure",
+            "Metadata validation unavailable",
+            "Validation failed to complete. Resolve the API error and rerun.",
         )
         raise
+    publish(
+        "failure" if errors else "success",
+        "PR content needs changes" if errors else "PR content follows the rules",
+        summary,
+    )
+    print(summary)
+    return int(bool(errors))
 
 
 def check_issue(github, repository: str, number: int) -> int:

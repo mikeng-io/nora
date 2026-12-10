@@ -22,6 +22,10 @@ NATIVE_CREDENTIALS = {
     "NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
     "NORA_COMPUTER_REDIS_URL",
     "XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN", "GIPHY_API_KEY",
+    "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD",
+    "ORY_KRATOS_SECRET_DEFAULT", "ORY_KRATOS_SECRET_COOKIE",
+    "ORY_KRATOS_SECRET_PAGINATION", "ORY_KRATOS_SECRET_CIPHER",
+    "ORY_KRATOS_DSN", "ORY_KETO_DSN",
 }
 
 
@@ -154,17 +158,12 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
             *, output_directory: Path | None = None) -> list[str]:
     config_path = runtime / "config.toml"
     config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
-    from urllib.parse import urlsplit
-
-    tracing = config.get("obs", {}).get("tracing", {})
-    signoz = tracing.get("enabled", False) and urlsplit(
-        tracing.get("endpoint", "")).hostname == "signoz-ingester"
-    signoz_overlay = runtime / "deploy/signoz/docker-compose.signoz.yaml"
-    if signoz and not signoz_overlay.is_file():
-        raise FileNotFoundError("install the SigNoz Compose overlay before enabling its endpoint")
+    # Operator drop-ins: every `compose.d/*.yaml` is layered on after the projection.
+    # Nora does not know what they are for; whoever owns that concern installs its file.
+    dropins = sorted(f for f in (runtime / "compose.d").glob("*.yaml") if f.is_file())
     resolved = set().union(*service_references(config).values())
     managed = config.get("identity", {}).get("backend") == "managed"
-    if not (runtime / "secret.toml").exists() and not resolved and not signoz and not managed:
+    if not (runtime / "secret.toml").exists() and not resolved and not dropins and not managed:
         return []
     values = source(runtime, environ)
     file_keys = set(dotenv(runtime / ".env"))
@@ -188,8 +187,8 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     # Compose performs interpolation in YAML/JSON values as well.
     private_write(overlay, json.dumps(projected).replace("$", "$$"))
     arguments = ["--env-file", str(envfile), "-f", str(overlay)]
-    if signoz:
-        arguments.extend(["-f", str(signoz_overlay)])
+    for dropin in dropins:
+        arguments.extend(["-f", str(dropin)])
     return arguments
 
 

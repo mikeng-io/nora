@@ -13,6 +13,9 @@
 [persons.miles]
 name = "Miles"
 
+# Hold access while retaining account resolution and identity records.
+# suspended = true
+
 [[persons.miles.signal]]
 phone = "+85212345678"
 

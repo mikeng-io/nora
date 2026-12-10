@@ -1,5 +1,5 @@
 """The managed-backend use cases: registration, scoped authority and
-reconciliation (`design/managed-identity-access/management.md`,
+reconciliation (`docs/design/people/authority.md`,
 `authorization.md`).
 
 Every mutation flows one path: journal the intended effect → revalidate the
@@ -410,17 +410,17 @@ class RegistrationService:
                 ),
             )
         if outcome.status is OutcomeStatus.COMPLETE and "kratos" in record.steps:
-            outcome, identity_id = await self._registry.ensure_identity(
+            outcome, kratos_identity_id = await self._registry.ensure_identity(
                 # Ownership is external_id, never a descriptive trait.
                 # Persist the file social default; conflict read-back preserves preferences.
                 external_id=person.person_id,
                 traits={"display_name": person.display_name, "social": True},
             )
-            if outcome.status is OutcomeStatus.COMPLETE and identity_id:
+            if outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id:
                 await self._mark(record, "kratos")
                 outcome = await self._run_binding(
                     record, "correlation", lambda: self._bindings.correlate_kratos(
-                        person_id=person.person_id, kratos_identity_id=identity_id,
+                        person_id=person.person_id, kratos_identity_id=kratos_identity_id,
                     )
                 )
         if outcome.status is not OutcomeStatus.COMPLETE:

@@ -1,6 +1,6 @@
 """The `SqlBindingStore.register` transaction's named steps — person,
 identifier ownership, re-binding and the account row, all run inside the
-caller's one `engine.begin()` (`design/managed-identity-access/`).
+caller's one `engine.begin()` (`docs/design/people/README.md`).
 """
 
 from __future__ import annotations
@@ -38,6 +38,11 @@ _OwnerRow = Row[Any, Any, Any]
 # rule `nora.infra.sql.reminders` applies: a CHECK violation is also an
 # IntegrityError and must not be misread as a duplicate.
 _PG_UNIQUE_VIOLATION = "23505"
+
+
+def is_unique_violation(exc: IntegrityError) -> bool:
+    """Whether the driver reports SQLSTATE 23505; asyncpg's message omits the code."""
+    return getattr(exc.orig, "sqlstate", None) == _PG_UNIQUE_VIOLATION
 
 
 async def _insert_person(conn: AsyncConnection, person: ManagedPerson) -> None:
@@ -187,7 +192,7 @@ async def _bind_account(
     try:
         await _insert_account(conn, account, owners)
     except IntegrityError as exc:
-        if _PG_UNIQUE_VIOLATION in str(getattr(exc, "orig", exc)):
+        if is_unique_violation(exc):
             raise IdentifierConflictError(
                 "an identifier is owned by another account"
             ) from exc
@@ -248,7 +253,7 @@ async def bind_identifiers(
                 )
                 added = True
         except IntegrityError as exc:
-            if "23505" in str(getattr(exc, "orig", exc)):
+            if is_unique_violation(exc):
                 raise IdentifierConflictError(
                     "an identifier is owned by another account"
                 ) from exc

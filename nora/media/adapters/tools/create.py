@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -18,6 +17,9 @@ from nora.domain.media import (
     HANDLE_CHARS,
     MediaBlob,
     MediaObject,
+    blobs_from_media_json,
+    code_matches,
+    room_sightings,
 )
 from nora.domain.ports import (
     ImageReference,
@@ -26,6 +28,10 @@ from nora.domain.ports import (
 )
 
 log = logging.getLogger("nora.tools")
+
+
+class _IncompleteReferenceReadError(Exception):
+    pass
 
 
 def _make__serve_media(deps):
@@ -116,32 +122,29 @@ def _make__held_media(deps):
     store = deps.store
     _canonical_self = _make__canonical_self(deps)
     _media_window = deps._media_window
+    now_ms = deps._now_ms
 
     async def _held_media(marker: str, tool: str) -> tuple[str, bytes, bool, str] | None:
         """`_held_image`'s custody check, with the blob's media type as the"""
+        truncated = False
         try:
-            rows = await store.recent(
-                conversation_id=conversation_id,
-                limit=_media_window,
-            )
+            if tool == "generate_image":
+                reach = await room_sightings(
+                    store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
+                )
+                truncated = reach.truncated
+                matches = {sha: sighting.media_type
+                           for sha, sighting in code_matches(reach.sightings, marker).items()}
+            else:
+                rows = await store.recent(conversation_id=conversation_id, limit=_media_window)
+                matches = {
+                    blob.sha256: blob.media_type
+                    for row in rows for blob in blobs_from_media_json(row.media_json)
+                    if blob.sha256.startswith(marker)
+                }
         except Exception:
             log.exception("%s could not read the transcript", tool)
             return None
-        hex_handle = marker
-        matches: dict[str, str] = {}
-        for row in rows:
-            if not row.media_json:
-                continue
-            try:
-                blobs = json.loads(row.media_json)
-            except (ValueError, TypeError):
-                continue
-            for blob in blobs if isinstance(blobs, list) else ():
-                if not isinstance(blob, dict):
-                    continue
-                sha = str(blob.get("sha256", ""))
-                if sha.startswith(hex_handle):
-                    matches.setdefault(sha, str(blob.get("media_type", "")))
         if len(matches) > 1:
             # Ambiguous — "not a resolvable reference for this edit"
             # (never pick the first, and never fall through to the
@@ -151,8 +154,10 @@ def _make__held_media(deps):
         if matches:
             sha256, media_type = next(iter(matches.items()))
         else:
-            canonical = await _canonical_self(hex_handle, tool)
+            canonical = await _canonical_self(marker, tool)
             if canonical is None:
+                if truncated:
+                    raise _IncompleteReferenceReadError
                 return None
             sha256, media_type = canonical, "image/*"
         if blob_store is None:
@@ -176,6 +181,7 @@ def _make_generate_image(deps):
         size: Literal["small", "medium", "large"] | None = None,
         aspect: Literal["1:1", "16:9", "9:16", "3:2", "2:3"] | None = None,
         quality: Literal["standard", "quality"] | None = None,
+        gif_frames: int | None = None,
     ) -> dict:
         """Make an image from a prompt, optionally from photos in this
         conversation, and post it to this chat. Call this when somebody asks
@@ -208,6 +214,7 @@ def _make_generate_image(deps):
             size: Optional size tier.
             aspect: Optional aspect ratio.
             quality: Optional model tier; "quality" is the costlier one.
+            gif_frames: Optional; makes a looping GIF with this many frames (2 to 16).
         """
         c = SimpleNamespace(
             prompt=prompt,
@@ -215,6 +222,7 @@ def _make_generate_image(deps):
             size=size,
             aspect=aspect,
             quality=quality,
+            gif_frames=gif_frames,
             blob_store=deps.blob_store,
             conversation_id=deps.conversation_id,
             deliverer=deps.deliverer,
@@ -225,6 +233,9 @@ def _make_generate_image(deps):
             _held_image=_make__held_image(deps),
         )
         k_, _, v_ = await _generate_image__prepare(c)
+        if k_:
+            return v_
+        k_, _, v_ = await _generate_image__gif(c)
         if k_:
             return v_
         k_, _, v_ = await _generate_image__generate(c)
@@ -354,27 +365,53 @@ async def _generate_image__prepare(c):
 
     c._made_note = _made_note
 
-    async def resolve(marker: str) -> bytes | None:
-        held = await c._held_image(marker, "generate_image")
-        if held is None:
-            return None
-        sha256, data, from_room = held
-        if from_room:
-            c.room_photos.append(sha256)
-        return data
+    return (False, None, None)
 
-    c.resolve = resolve
+
+async def _generate_image__gif(c):
+    if c.gif_frames is None:
+        return (False, None, None)
+    if c.gif_frames < 2:
+        note = "A GIF needs 2 to 16 frames. Leave gif_frames out for a still picture."
+        return (True, None, {"status": "unavailable", "note": note})
+    if not c.image_generator.max_gif_frames:
+        note = "I can only make still images right now, not GIFs. Say so, and offer a still."
+        return (True, None, {"status": "unavailable", "note": note})
     return (False, None, None)
 
 
 async def _generate_image__generate(c):
+    resolved: dict[str, bytes] = {}
+    for ref in c.refs:
+        marker = ref.marker_code
+        try:
+            held = await c._held_image(marker, "generate_image")
+        except _IncompleteReferenceReadError:
+            return True, None, {
+                "status": "unavailable",
+                "note": "The chat has older photos outside the lookup. No image was made.",
+            }
+        if held is None:
+            return True, None, {
+                "status": "nothing_found",
+                "note": "I couldn't open that reference photo here. No image was made.",
+            }
+        sha256, data, from_room = held
+        resolved[marker] = data
+        if from_room:
+            c.room_photos.append(sha256)
+
+    async def resolve(marker: str) -> bytes | None:
+        return resolved.get(marker)
+
     try:
         c.result = await c.image_generator.generate(
             prompt=c.prompt,
             reference_images=c.refs if c.refs else None,
             size=c.image_size,
             quality=c.quality_kind,
-            reference_resolver=c.resolve if c.refs else None,
+            reference_resolver=resolve if c.refs else None,
+            gif_frames=c.gif_frames,
         )
     except Exception:
         log.exception("generate_image raised")
@@ -432,7 +469,9 @@ async def _generate_image__store_blob(c):
         log.exception("generate_image: media_store save failed")
     c.caption = ""
     c.media_type = c.result.media_type or "image/png"
-    c.filename = f"nora-generated-{int(datetime.now(UTC).timestamp())}.png"
+    c.filename = f"nora-generated-{int(datetime.now(UTC).timestamp())}." + (
+        "gif" if c.media_type == "image/gif" else "png"
+    )
     c.media_blobs: tuple[MediaBlob, ...] = ()
     if c.sha256:
         c.media_blobs = (
@@ -545,10 +584,13 @@ async def _generate_image__empty(c):
         )
     c.reason = c.result.reason or "unavailable"
     c.note = {
-        "quota": "I've used up today's image quota. Say so plainly.",
+        "quota": (
+            "I've hit my image quota or spending limit. Say so plainly, without guessing when "
+            "it resets."
+        ),
         "auth": (
-            "My image generation login has expired. Miles needs to re-authorise before I can make "
-            "more."
+            "My image generation login or key isn't working. Miles needs to re-authorise it "
+            "before I can make more."
         ),
         "rate_limited": "I'm making too many right now; try again in a bit.",
         "down": "The image service is having trouble right now; try again in a bit.",

@@ -259,7 +259,7 @@ async def test_request_write_failure_prevents_model_dispatch(evidence_root, monk
 
 @pytest.mark.parametrize("authorized", [False, True])
 def test_two_round_private_record_sdk_and_each_public_sink(
-        evidence_root, monkeypatch, capsys, authorized):
+        evidence_root, monkeypatch, capsys, authorized, local_eval_tracer_provider):
     from io import StringIO
 
     from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
@@ -270,8 +270,8 @@ def test_two_round_private_record_sdk_and_each_public_sink(
     sentinel = "GENERATED_PRIVATE_REPLAY_SENTINEL"
     requests = []
     external = StringIO()
-    provider = backbone._prefill_capture()
-    provider = trace.get_tracer_provider()
+    backbone._prefill_capture()
+    provider = local_eval_tracer_provider
     provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter(out=external)))
     log_output = StringIO()
     handler = logging.StreamHandler(log_output)
@@ -319,11 +319,14 @@ def test_two_round_private_record_sdk_and_each_public_sink(
 
         import yaml
         repo = Path(__file__).resolve().parents[2]
-        workflow = yaml.safe_load((repo / ".github/workflows/ci.yml").read_text())
-        uploads = [step["with"]["path"] for job in workflow["jobs"].values()
-                   for step in job.get("steps", [])
-                   if "actions/upload-artifact@" in step.get("uses", "")]
-        assert uploads
+        uploads = []
+        for file in ("ci.yml", "complete.yml"):
+            workflow = yaml.safe_load((repo / ".github/workflows" / file).read_text())
+            paths = [step["with"]["path"] for job in workflow["jobs"].values()
+                     for step in job.get("steps", [])
+                     if "actions/upload-artifact@" in step.get("uses", "")]
+            assert paths, file
+            uploads.extend(paths)
         for patterns in uploads:
             for pattern in patterns.splitlines():
                 root = repo / pattern.split("*")[0]
