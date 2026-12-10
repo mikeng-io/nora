@@ -39,6 +39,7 @@ ITEM_SOURCES = MappingProxyType({
     "computer_events": ItemSource(("requester_person_id",), "internal", "SqlComputerEventStore"),
     "tool_call_log": ItemSource((), "internal", "SqlToolCallLogStore"),
     "watch_result": ItemSource((), "internal", "SqlWatchResults"),
+    "presence_event": ItemSource(("subject_id",), "internal", "SqlMobilityStore"),
     "forget_request": ItemSource(("author",), "internal", "SqlMemoryIntake"),
     "dispute": ItemSource(("author",), "internal", "SqlMemoryIntake"),
 })
@@ -158,6 +159,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "graph_replay_receipt": "operational",
     "graph_replay_receipt_input": "derived",
     "graph_replay_ready_input": "derived",
+    "graph_replay_unknown_input": "derived",
     "graph_replay_ready_state": "derived",
     "graph_stimulus_claim": "operational",
     "instagram_summons": "transport",
@@ -210,6 +212,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "otp_challenge": "operational",
     "presence_corridor_speed": "legacy",
     "presence_fixes": "operational",
+    "presence_member_state": "operational",
     "profile": "legacy",
     "profile_dispute": "legacy",
     "profile_line": "legacy",

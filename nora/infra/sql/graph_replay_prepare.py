@@ -8,15 +8,15 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI
+from nora.domain.graph_stimuli import REPLAY_INPUT_SOURCES, REPLAY_ITEM_STIMULI
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY, REPLAY_REGISTRY_RANGE
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
     GRAPH_REPLAY_READY_STATE,
     GRAPH_REPLAY_RECEIPT,
     GRAPH_REPLAY_RECEIPT_INPUT,
+    GRAPH_REPLAY_UNKNOWN_INPUT,
 )
-from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.item_registration import stimulates_graph_item
 from nora.infra.sql.migrations_runner import (
     OnlinePreparationBatch,
@@ -75,14 +75,38 @@ async def backfill_receipt_inputs(engine: AsyncEngine) -> int:
         batches += 1
 
 
-def _recorded_role(source: str, row: sa.RowMapping) -> bool | None:
-    if source in {"messages", "message_edit"} and row["is_nora"] is not None:
+_TOUCHES = frozenset({"message_reaction", "message_delete"})
+
+
+def _recorded_role(source: str, row: sa.RowMapping, *, observed: bool) -> bool | None:
+    if source not in REPLAY_INPUT_SOURCES:
+        # A stimulus does not give a source a role: one that stimulates live is unknown.
+        return None if stimulates_graph_item(source) else False
+    if observed:
+        return True
+    if source in {"messages", "message_edit", "media_item"} and row["is_nora"] is not None:
         return stimulates_graph_item(source, own=bool(row["is_nora"]))
+    if source in _TOUCHES and row["own"] is not None:
+        return stimulates_graph_item(source, own=row["own"])
     if source == "nora_act_outcome":
         return stimulates_graph_item(source, failed=row["verdict"] == "failed")
+    if source == "presence_event":
+        # An event the source was not proved healthy around never stimulated live.
+        return bool(row["source_healthy"])
+    if source == "social_item":
+        # Live registration raises `new_item` or `strong_cue` for every registered post.
+        return stimulates_graph_item(source)
     if not stimulates_graph_item(source):
         return False
     return None
+
+
+def _own_sender(platform: Any, sender: Any) -> sa.Exists:
+    # Nora's platform ids are the ones her recorded messages carry; only the boolean leaves SQL.
+    nora = METADATA.tables["messages"].alias("nora").c
+    return sa.exists().where(
+        nora.is_nora == 1, nora.platform == platform, nora.sender_id == sender,
+    )
 
 
 async def _source_rows(
@@ -96,29 +120,45 @@ async def _source_rows(
         (c.state == "live").label("live"), (c.exposure != "operator").label("allowed"),
         sa.func.nora_graph_revoked(unit, c.graph_id).label("revoked"),
     )
+    # The room bounds an unprovable input to a replay slice.
+    query = query.add_columns(c.origin_room)
     if source == "messages":
         query = query.add_columns(c.is_nora)
-    elif source in {"message_edit", "message_reaction", "message_delete"}:
+    elif source in {"message_edit", "media_item", *_TOUCHES}:
+        # Live registration judges a touch without its parent's visibility, so replay does too.
         parent = METADATA.tables["messages"].c
-        query = query.add_columns(visible_message_parent().label("parent_live")).outerjoin(
+        query = query.outerjoin(
             METADATA.tables["messages"], (parent.id == c.message_id) & (parent.unit == c.unit),
         )
-        if source == "message_edit":
+        if source in _TOUCHES:
+            own = _own_sender(parent.platform, c.sender_id)
+            query = query.add_columns(sa.case((parent.id.is_not(None), own)).label("own"))
+        else:
             query = query.add_columns(parent.is_nora)
     elif source == "nora_act_outcome":
         query = query.add_columns(c.verdict)
+    elif source == "presence_event":
+        query = query.add_columns(c.source_healthy)
     result = await conn.execute(query.where(c.unit == unit, c.graph_id.in_(ids)))
     return list(result.mappings())
 
 
+def _unknown(unit: str, graph_id: str, source: str, row: Any = None) -> dict[str, Any]:
+    return {
+        "unit": unit, "graph_id": graph_id, "source": source,
+        "event_time": None if row is None else row["event_time"],
+        "origin_room": None if row is None else row["origin_room"],
+    }
+
+
 async def _ready_page(
     conn: AsyncConnection, unit: str, candidates: Sequence[sa.Row[Any, Any]],
-) -> tuple[list[dict[str, Any]], Counter[str]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     by_source: dict[str, list[str]] = defaultdict(list)
-    unknown: Counter[str] = Counter()
+    unknown: list[dict[str, Any]] = []
     for graph_id, source in candidates:
         if source not in ITEM_SOURCES:
-            unknown[source or "unrouted"] += 1
+            unknown.append(_unknown(unit, graph_id, source or "unrouted"))
         elif source != "source_health":
             by_source[source].append(graph_id)
     ids = [gid for group in by_source.values() for gid in group]
@@ -129,16 +169,14 @@ async def _ready_page(
     rows = []
     for source, group in by_source.items():
         source_rows = await _source_rows(conn, unit, source, group)
-        absent = set(group) - {row["graph_id"] for row in source_rows}
-        if absent:
-            unknown[source] += len(absent)
+        found = {row["graph_id"] for row in source_rows}
+        unknown.extend(_unknown(unit, gid, source) for gid in group if gid not in found)
         for row in source_rows:
-            permitted = row["live"] and row.get("parent_live", True)
-            if not permitted or row["revoked"]:
+            if not row["live"] or row["revoked"]:
                 continue
-            eligible = True if row["graph_id"] in observed else _recorded_role(source, row)
+            eligible = _recorded_role(source, row, observed=row["graph_id"] in observed)
             if eligible is None or (eligible and row["event_time"] is None):
-                unknown[source] += 1
+                unknown.append(_unknown(unit, row["graph_id"], source, row))
             elif eligible:
                 rows.append({
                     "unit": unit, "graph_id": row["graph_id"], "event_time": row["event_time"],
@@ -151,6 +189,15 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
     await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
         GRAPH_REPLAY_READY_INPUT.c.unit == unit,
     ))
+    # Online preparation builds readiness at 0191, before this table exists; 0217
+    # then drops that state, so replay refuses until readiness is built again.
+    keeps_unknowns = await conn.scalar(sa.text(
+        "SELECT to_regclass('graph_replay_unknown_input') IS NOT NULL",
+    ))
+    if keeps_unknowns:
+        await conn.execute(sa.delete(GRAPH_REPLAY_UNKNOWN_INPUT).where(
+            GRAPH_REPLAY_UNKNOWN_INPUT.c.unit == unit,
+        ))
     r = REGISTRY.c
     m = GRAPH_REPLAY_RECEIPT_INPUT.c
     statement = sa.select(r.id, r.table_name).where(
@@ -167,9 +214,11 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
             break
         cursor = page[-1].id
         rows, unknown = await _ready_page(conn, unit, page)
-        unavailable.update(unknown)
+        unavailable.update(row["source"] for row in unknown)
         if rows:
             await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), rows)
+        if unknown and keeps_unknowns:
+            await conn.execute(sa.insert(GRAPH_REPLAY_UNKNOWN_INPUT), unknown)
     state = insert(GRAPH_REPLAY_READY_STATE).values(
         unit=unit, as_of=sa.func.transaction_timestamp(), unavailable_inputs=unavailable,
     )

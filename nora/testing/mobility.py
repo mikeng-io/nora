@@ -23,6 +23,7 @@ from nora.domain.mobility import (
     TaggedPlace,
     Trip,
 )
+from nora.domain.presence_events import ADMITTED_FIX_ACCURACY_M, ADMITTED_FIX_WIRE_STATE
 from nora.domain.rollup import (
     FIX_RANK,
     POLL_RANK,
@@ -183,8 +184,8 @@ class FakeMobilityStore:
                 ),
             )
             for f in self._t.fixes
-            if f.person_id in person_ids and f.accuracy_m <= 100.0
-            and f.wire_state == "live" and f.recorded_at <= through_ms
+            if f.person_id in person_ids and f.accuracy_m <= ADMITTED_FIX_ACCURACY_M
+            and f.wire_state == ADMITTED_FIX_WIRE_STATE and f.recorded_at <= through_ms
             and _after(EventPosition(f.recorded_at, FIX_RANK, f.id), after)
         ]
         events.extend(

@@ -5,12 +5,13 @@ from collections.abc import Callable
 from datetime import datetime
 
 from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.room import Room
 from nora.domain.blocks import ContextBlock
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.documents import DocumentAuthority
-from nora.domain.lineage import LiveRoom, room_key
+from nora.domain.lineage import PRESENCE, LineageEntry, LiveRoom, room_key
 from nora.domain.media_join import MediaJoin
 from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
@@ -172,3 +173,27 @@ def _unavailable(name: str) -> ContextBlock:
     return ContextBlock(
         name, compose_body(""), attrs=(("status", "unavailable"),), when_empty="self_close",
     )
+
+
+class WakePresenceReading:
+    """Whose presence a wake's reading room may show, judged as its pass would read it."""
+
+    def __init__(self, floor: WakeRoomFloor, lineage: LineagePolicy) -> None:
+        self._floor = floor
+        self._lineage = lineage
+
+    async def admitted(
+        self, unit: str, reading_room: str, subjects: frozenset[str],
+    ) -> frozenset[str]:
+        try:
+            scope, _ = await self._floor.scope_for(unit, reading_room)
+        except LookupError:
+            return frozenset()
+        room = scope.room
+        target = await self._lineage.read_room(
+            platform=room.platform, conversation_id=room.conversation_id, live=room.live,
+        )
+        return frozenset(
+            subject for subject in subjects
+            if section_permits((LineageEntry(PRESENCE, subject),), target, origin=None)
+        )

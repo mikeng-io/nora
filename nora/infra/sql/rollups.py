@@ -74,6 +74,7 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import expired_between
 from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.presence_events import cite_colocation_events
 from nora.infra.sql.projection_time import ProjectionInputs, projection_time
 from nora.infra.sql.rollup_writes import (
     colocation_values,
@@ -674,6 +675,8 @@ class SqlRollupStore:
                     key=key,
                     rows=rows,
                 )
+            if self._computed.registration is not None:
+                await cite_colocation_events(conn, build=build_id, unit=unit)
             await require_build_current(conn, build_id)
         return changes
 

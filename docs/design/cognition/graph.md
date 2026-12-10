@@ -6,7 +6,7 @@ owns:
   - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, excluded persons, lineage and exposure"
   - entity: "an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged"
   - item: "an observed row of something that happened, appended once and never edited"
-  - aggregate: "a computed row derived over items, such as an episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
+  - aggregate: "a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
   - claim: "an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites"
   - intention: "a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped"
   - reasoning: "how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence"
@@ -136,8 +136,8 @@ row inspectable.
 | kind | basis | is | lifecycle |
 |---|---|---|---|
 | **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit, Nora, a game, a place, a topic | admitted, merged, retired |
-| **item** | observed | something that happened: a message, link, reaction, online-status change, presence episode, fetched page, watch result, tool outcome, Nora's own send | append-only |
-| **aggregate** | computed | a derivation over items: episodes, rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
+| **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
+| **aggregate** | computed | a derivation over items: computed episodes (exchanges, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
@@ -246,7 +246,7 @@ presentation.
 | name | is |
 |---|---|
 | Record | items |
-| Rollup, episode | aggregates |
+| Rollup, computed episode | aggregates |
 | memory-graph entity and relation | entity; claim, or an observed or computed edge |
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |

@@ -58,6 +58,7 @@ from nora.memory.domain.query_engine import (
     ReadOperation,
     ReadProjection,
     ReplayReadyPage,
+    UnknownReplayInputs,
 )
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
@@ -126,26 +127,27 @@ class SqlGraphRead:
             ):
                 yield page
 
-    async def replay_readiness(self) -> dict[str, int]:
+    async def replay_readiness(
+        self, since: datetime | None = None,
+    ) -> tuple[UnknownReplayInputs, ...]:
         if self._closed or self._authority != "operator":
             raise RetrievalUnavailableError("replay_authority_unavailable")
+        until = self._time.event_ceiling or self._time.clock
         try:
             async with asyncio.timeout_at(self._deadline):
-                return await unavailable_inputs(self._conn, self._unit)
+                return await unavailable_inputs(self._conn, self._unit, until, since)
         except GraphReadError as exc:
             raise RetrievalUnavailableError(str(exc)) from exc
 
-    async def replay_page(self, after: tuple[datetime, str] | None = None) -> ReplayReadyPage:
+    async def replay_page(
+        self, after: tuple[datetime, str] | None = None, since: datetime | None = None,
+    ) -> ReplayReadyPage:
         if self._closed or self._authority != "operator":
             raise RetrievalUnavailableError("replay_authority_unavailable")
+        until = self._time.event_ceiling or self._time.clock
+        limit = min(self._budget.rows, self._budget.candidates)
         async with asyncio.timeout_at(self._deadline):
-            return await ready_page(
-                self._conn,
-                self._unit,
-                self._time.event_ceiling or self._time.clock,
-                after,
-                min(self._budget.rows, self._budget.candidates),
-            )
+            return await ready_page(self._conn, self._unit, until, after, limit, since)
 
     async def later_items(
         self, claim: str, until: datetime, *, require_subject: bool = False,

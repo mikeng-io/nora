@@ -50,6 +50,7 @@ from nora.domain.rollup import (
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_overlap
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.mobility_writes import MobilityWrites
@@ -148,28 +149,30 @@ class SqlMobilityStore(MobilityWrites):
         build_id: int | None = None,
         registration: SqlItemRegistration | None = None,
         audience_unit: str | None = None,
+        presence_gap_ms: int = 900_000,
+        raise_stimuli: bool = True,
     ) -> None:
         self._engine = engine
         self._metrics = metrics
         self._build_id = build_id
         self._audience_unit = audience_unit
         self._aggregates = AggregateWrites(SqlCognitiveGraph(engine), registration)
+        self._presence_gap_ms = presence_gap_ms
+        self._raise_stimuli = raise_stimuli
 
-    def scoped(self, build_id: int) -> SqlMobilityStore:
-        """Bind a writer to one build."""
+    def scoped(self, build_id: int, *, raise_stimuli: bool = True) -> SqlMobilityStore:
+        """Bind a writer to one build; a rebuild's writer raises no stimulus."""
         return SqlMobilityStore(
-            self._engine,
-            metrics=self._metrics,
-            build_id=build_id,
+            self._engine, metrics=self._metrics, build_id=build_id,
             registration=self._aggregates.registration,
+            presence_gap_ms=self._presence_gap_ms, raise_stimuli=raise_stimuli,
         )
 
     def unbound(self) -> SqlMobilityStore:
         """Resolve the current build on each read."""
         return SqlMobilityStore(
-            self._engine,
-            metrics=self._metrics,
-            registration=self._aggregates.registration,
+            self._engine, metrics=self._metrics, registration=self._aggregates.registration,
+            presence_gap_ms=self._presence_gap_ms,
         )
 
     def for_audience(self, unit: str) -> SqlMobilityStore:
@@ -653,9 +656,7 @@ class SqlMobilityStore(MobilityWrites):
                 fix_recorded.label("recorded_ms"),
             )
             .where(
-                PRESENCE_FIXES.c.person_id.in_(list(person_ids)),
-                PRESENCE_FIXES.c.accuracy_m <= 100.0,
-                PRESENCE_FIXES.c.wire_state == "live",
+                PRESENCE_FIXES.c.person_id.in_(list(person_ids)), admitted_fix(),
                 fix_recorded <= through_ms, ~copied_fix,
                 graph_visible(PRESENCE_FIXES),
                 _after(fix_recorded, FIX_RANK, PRESENCE_FIXES.c.id, after),

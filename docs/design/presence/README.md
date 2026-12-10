@@ -32,8 +32,11 @@ else, so either can be down without the other.
   everyone is still, and backs off exponentially after a failure with a ceiling, so a
   rejected credential is never hammered.
 - **Known states are not gaps.** Sharing off, no fix and a failed read are distinct
-  records. A failed read is never summed with a person having stopped sharing; it is
-  the source being unhealthy, and an absence read through it proves nothing.
+  records: each change in a member's sharing state, and a member a read stops
+  listing, is kept beside the fixes; after a restart the first read is compared
+  with the states last recorded, never with an empty memory. A failed read is never summed with a person
+  having stopped sharing; it is the source being unhealthy, and an absence read
+  through it proves nothing.
 - **Health is recorded per poll** as source health, and a collector that never
   succeeded shows a climbing age rather than no signal, so "not running" and "up but
   never collecting" look different.
@@ -53,23 +56,46 @@ else, so either can be down without the other.
 
 ## Episodes: what the graph records
 
-Fixes run to thousands a day and stay with the collector. **The graph records only
-the episodes the collector emits**: a stay began or ended, a trip, an outing. It is
-episodes, never fixes, that enter through intake with their registry rows
-([observation](../cognition/observation.md)), and only episodes stimulate: arriving
-at or leaving a place, starting or ending travel.
+Fixes run to thousands a day and stay with the collector. **Episode emission** folds
+one person's fixes, in source-time order, into stays and the trips between them, and
+emits each boundary it observes as a **presence event**: a stay began, a stay ended, a
+trip began, a trip ended. A presence event is an observed
+[item](../cognition/graph.md#five-kinds) of one presence source, recorded once when it
+is emitted, with its person, its source time and the stay or trip it bounds. The stays
+and trips themselves, and the co-locations and outings computed over them, are
+computed episodes: [aggregates](../cognition/observation.md#aggregates), recomputed
+by a rebuild, never items.
+
+A presence event's arrival is its [presence-change stimulus](../cognition/observation.md#stimuli),
+as any item's arrival is. It carries no room, so it wakes the unit's reflection pass
+read through its home room, and only where that room may show the person's presence
+([lineage](../cognition/boundaries.md)): a room without location sharing, or whose
+roster cannot be read, closes the stimulus unread and counted, never as a failed pass.
+Only presence events stimulate: a computed episode never does, so a co-location rides
+as context in what that pass reads and never wakes one. History is the same items: a
+rebuild emits the events of every stay and trip it recomputes at their source times,
+once each. A history replay may read one only through the audience as it stood at its
+source time; where that audience is not recorded, the event is reported as
+unreconstructable, never admitted and never dropped unseen.
 
 - A fix is never a graph row, an edge or a stimulus. The interval of fixes behind an
   episode is provenance in the collector's store, not an edge.
-- A stretch with no fix because the source was unhealthy is not evidence that a stay
-  ended: absence stimulates only when the source was healthy over the interval
+- A computed episode cites the presence events it rests on, so a read that reaches
+  either reaches the other.
+- Each presence event carries its **proof interval**: from the last admitted fix
+  before an arrival, or from a departure until the admitted fix or the clock that
+  closed it; a fix the fold does not admit never bounds it. It is
+  healthy only if the collector polled without failure or gap and the person stayed
+  locatable across that whole interval; otherwise it is recorded but stimulates
+  nothing, live or in replay. A stretch with no fix because the source was unhealthy,
+  or the person stopped sharing, is not evidence that anyone arrived or left
   ([observation](../cognition/observation.md#stimuli)).
 - Routines, co-locations and baselines are aggregates computed over episodes
   ([observation](../cognition/observation.md#aggregates)); where a person is going is
   a guess she writes from their routines, never presence.
-- Raw fixes are never indexed, rendered or disclosed. Only computed episodes are a
-  read surface, and a coordinate never reaches model prose or an outside query
-  ([boundaries](../cognition/boundaries.md#egress)).
+- Raw fixes are never indexed, rendered or disclosed. Presence events and computed
+  episodes are the read surface; neither carries a coordinate into model prose or an
+  outside query ([boundaries](../cognition/boundaries.md#egress)).
 
 ## Digital activity
 

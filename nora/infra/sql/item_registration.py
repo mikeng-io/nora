@@ -44,6 +44,7 @@ _OWN_ITEMS = frozenset({
 _CONTEXT_ITEMS = frozenset({"source_health"})
 _PER_UNIT_SOURCES = frozenset({
     "social_item", "social_item_count", "social_item_state", "social_poll", "source_health",
+    "presence_event",
 })
 
 
@@ -486,7 +487,7 @@ class SqlItemRegistration:
         key: tuple[Any, ...] | None = None, asserted_at: datetime | None = None,
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
         mentioned_people: tuple[str, ...] = (),
-        source_key: tuple[str, str] | None = None,
+        source_key: tuple[str, str] | None = None, stimulate: bool = True,
     ) -> dict[str, Any]:
         if asserted_at is None:
             asserted_at = self.semantic_now()
@@ -516,7 +517,7 @@ class SqlItemRegistration:
             own and table is MESSAGES,
             json.dumps(source_key, ensure_ascii=False) if source_key else None,
         ),))
-        if stimulates_graph_item(table.name, own=own, failed=failed):
+        if stimulate and stimulates_graph_item(table.name, own=own, failed=failed):
             at = occurred_at or asserted_at
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
