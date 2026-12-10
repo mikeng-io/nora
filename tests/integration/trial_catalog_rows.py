@@ -32,6 +32,7 @@ _VALUES: dict[str, dict[str, object]] = {
     "reminders": {"platform": "signal", "conversation_type": "group", "state": "pending"},
     "registry": {"kind": "item", "table_name": "messages"},
     "graph_exchange": {"kind": "aggregate", "basis": "computed"},
+    "room_roster": {"status": "ok", "members": [["probe"]]},
 }
 
 # Tables with domain contracts the generic fixture cannot construct.

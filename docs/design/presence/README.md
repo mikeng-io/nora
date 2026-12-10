@@ -125,3 +125,23 @@ related to where they are without being asked to look. A claim about someone's s
 is checked against live presence before it is spoken: a note saying someone is
 unwell is not repeated aloud while they are mid-game. Presence is context for
 judgement; it never forces speech.
+
+A presence row is shown only through its audience: the room's location setting, its
+roster and the location-sharing circles ([boundaries](../cognition/boundaries.md)).
+That audience is recorded as it changes, so a past time can be read through it
+([past time](../cognition/query-engine.md#past-time)).
+
+- **The audience is the agent's, recorded before it is served.** The agent records
+  each policy and identity it serves, at boot and on every reload, before serving
+  it: the room settings and the identity file's circles. A load refused, or whose
+  record fails, is not served and is retried; a roster read whose record fails is
+  served as unavailable.
+- The collector, analytics and the platform bridges load the same files but decide
+  no audience, so their loads are not this record.
+- A room's roster is recorded whenever a read sees a different membership. A roster
+  that could not be read is recorded as unreadable, never as empty.
+- A past-time read takes circles only from a recorded source: where the identity
+  backend in force at τ keeps its circles outside this record, they are
+  unavailable.
+- The record holds membership and settings only: never message content, and never a
+  position.

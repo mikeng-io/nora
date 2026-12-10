@@ -105,7 +105,7 @@ from nora.app.voice_events import VoiceEventConsumer
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
-from nora.config_reload import ReloadFiles
+from nora.config_reload import BootConfig, ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_vms import ScopedEndpoint
@@ -372,7 +372,7 @@ async def build_dependencies(
     cfg: Config,
     *,
     clock: Callable[[], datetime] = wall_clock,
-    operational_clock: Callable[[], datetime] | None = None,
+    operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
@@ -392,13 +392,14 @@ async def build_dependencies(
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
+        boot_config=boot_config,
     )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
-    graph_read_timeout_seconds: float | None, owner: StartupOwner,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: BootConfig | None,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -420,7 +421,8 @@ async def _compose_dependencies(
     discord_box = _platforms_channels.discord_box
     discord_control = _platforms_channels.discord_control
     owner.own_discord_control(discord_control)
-    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics)
+    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics,
+                                strict_boot=boot_config is not None)
     allowlist = _stores_identity.allowlist
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
@@ -428,6 +430,7 @@ async def _compose_dependencies(
         allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
         semantic_clock=None if clock is wall_clock else clock)
     engine = _stores_backend.database.engine
+    await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view
@@ -566,11 +569,9 @@ async def _compose_dependencies(
     debounce = _runtime_tasks.debounce
     llm_state = _runtime_tasks.llm_state
     _platforms_policies = policies(
-        allowlist=allowlist,
-        cfg=cfg,
-        discord_control=discord_control,
-        discord_token=discord_token,
-        registry=registry,
+        allowlist=allowlist, cfg=cfg, discord_control=discord_control,
+        discord_token=discord_token, registry=registry, metrics=metrics,
+        engine=engine if boot_config else None,  # only the agent's audience is recorded
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader

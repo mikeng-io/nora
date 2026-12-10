@@ -269,8 +269,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # else (the process runs on); this is how the gap shows.
     _CounterSpec(
         "nora_revision_record_failures_total",
-        "Revision writes that failed (kind: deploy, config, doctrine, dreamer, "
-        "history_size); each is retried on the next 30s tick.",
+        "Revision writes that failed (kind: deploy, config, doctrine, dreamer, roster, "
+        "history_size); each is retried on the next 30s tick, a roster on its next read.",
         ("kind",),
     ),
     # The Dreamer's own instruction corpus (nora/dreamer/), counted separately

@@ -48,7 +48,9 @@ class IdentityWiring:
     reload_files: Any
 
 
-def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
+def identity(
+    cfg: Any, channel_directory: Any, metrics: Any, *, strict_boot: bool = False,
+) -> IdentityWiring:
 
     try:
         reload_files = ReloadFiles(
@@ -57,6 +59,7 @@ def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
             ai_peer=cfg.agent.name,
             metrics=metrics,
             policy_channels=channel_directory,
+            strict_boot=strict_boot,  # the agent: a boot file that fails to read refuses start
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise StartupError(f"identity/policy error: {exc}") from exc
