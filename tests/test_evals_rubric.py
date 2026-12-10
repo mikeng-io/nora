@@ -389,3 +389,31 @@ def test_public_provenance_requires_the_project_path_without_requiring_a_scheme(
     assert "github.com/mikeng-io/nora repository path" in text
     assert "with or without an https:// prefix" in text
     assert "organization-only reference is insufficient" in text
+
+
+def test_the_rebuilt_judge_request_carries_no_temperature(monkeypatch):
+    """A judge model may accept only its default temperature (gpt-6.1-terra rejects 0)."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from evals.rebuilt.grading import Judge
+
+    seen: list[dict] = []
+
+    async def complete(self, client, request):
+        seen.append(request)
+        message = SimpleNamespace(content="not json")
+        return SimpleNamespace(choices=[SimpleNamespace(finish_reason="stop", message=message)])
+
+    monkeypatch.setattr(Judge, "_complete", complete)
+    class _Client:
+        async def close(self):
+            return None
+
+    monkeypatch.setattr(Judge, "_client", lambda self: _Client())
+    url = "http://judge.invalid/v1"
+    monkeypatch.setattr(Judge, "_endpoint", lambda self: (url, "", "nora-judge"))
+    asyncio.run(Judge(base_url=url, samples=1).grade(
+        said="a reply", asked="a question", doctrine="a doctrine"))
+    assert seen and all("temperature" not in request for request in seen)
+    assert seen[0]["max_tokens"] > 0
