@@ -15,7 +15,7 @@ from datetime import UTC, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
-from nora.agent.toolkit.clock import _HKT as RENDER_ZONE
+from nora.domain.prompt import HKT as RENDER_ZONE
 from nora.subject.eval_evidence import EvidenceError, read_events
 
 _MARKER = re.compile(

@@ -6,9 +6,9 @@ from collections.abc import Mapping, Sequence, Set
 from datetime import datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
-from nora.agent.toolkit.clock import _HKT
 from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.lineage import RoomFacts
+from nora.domain.prompt import HKT as _HKT
 from nora.domain.prompt import age, stamp
 from nora.memory.app.act_scope import graph_handles, remember_internal
 from nora.memory.domain.exchanges import clip_exchange_text

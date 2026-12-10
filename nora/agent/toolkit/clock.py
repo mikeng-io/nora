@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time
 
-_HKT = timezone(timedelta(hours=8), "HKT")
+from nora.domain.prompt import HKT as _HKT
 
 
 def utc_now() -> datetime:
