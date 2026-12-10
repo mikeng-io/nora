@@ -42,7 +42,14 @@ from alembic import command
 from nora.domain.media import MediaBlob
 from nora.infra.sql import create_sql_engine, graph_search_embed
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH, MEDIA_ITEM, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    GRAPH_SEARCH,
+    GRAPH_STIMULUS,
+    MEDIA_ITEM,
+    REGISTRY,
+)
+from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.history import APPEND_ONLY, CAPTURE_SETTING, HISTORY_TABLES
 from nora.infra.sql.media_items import derive_media_items
 from nora.infra.sql.migrations_runner import (
@@ -426,6 +433,11 @@ async def _strip_items(engine: Any, message_id: int) -> None:
         await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.graph_id.in_(items)))
         await conn.execute(sa.delete(EDGE).where(EDGE.c.id.in_(edges)))
         await conn.execute(sa.delete(MEDIA_ITEM).where(MEDIA_ITEM.c.message_id == message_id))
+        # The live append raised each item's stimulus and queued it for replay.
+        await conn.execute(sa.delete(GRAPH_STIMULUS).where(GRAPH_STIMULUS.c.graph_id.in_(items)))
+        await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
+            GRAPH_REPLAY_READY_INPUT.c.graph_id.in_(items),
+        ))
         await conn.execute(sa.delete(REGISTRY).where(REGISTRY.c.id.in_(items + edges)))
         await conn.execute(sa.text(
             "DELETE FROM row_history WHERE (table_name = 'media_item' "

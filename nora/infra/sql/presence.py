@@ -39,6 +39,7 @@ from nora.domain.presence import PresenceFix, SavedPlace, WireState
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
+from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
 from nora.infra.sql.schema import PRESENCE_FIXES, PRESENCE_PLACES
 
 log = logging.getLogger("nora.presence.store")
@@ -129,6 +130,34 @@ class PresenceStore:
                 await conn.execute(insert.values(unit=unit))
                 written = True
         return written
+
+    async def locatable_members(self, *, circle_id: str) -> frozenset[str]:
+        """The circle's persons whose last recorded state is not `unavailable`."""
+        m = PRESENCE_MEMBER_STATE.c
+        latest = sa.select(m.person_id, m.state).where(m.circle_id == circle_id).ext(
+            distinct_on(m.person_id),
+        ).order_by(m.person_id, m.at_ms.desc(), m.id.desc()).subquery()
+        async with self._engine.connect() as conn:
+            rows = await conn.scalars(sa.select(latest.c.person_id).where(
+                latest.c.state != "unavailable",
+            ))
+            return frozenset(rows)
+
+    async def record_member_state(
+        self, *, circle_id: str, person_id: str, state: str, at_ms: int,
+    ) -> bool:
+        """Record a member's sharing state when it differs from the last one recorded."""
+        m = PRESENCE_MEMBER_STATE.c
+        async with self._engine.begin() as conn:
+            last = await conn.scalar(sa.select(m.state).where(
+                m.circle_id == circle_id, m.person_id == person_id,
+            ).order_by(m.at_ms.desc(), m.id.desc()).limit(1).with_for_update())
+            if last == state:
+                return False
+            await conn.execute(sa.insert(PRESENCE_MEMBER_STATE).values(
+                circle_id=circle_id, person_id=person_id, state=state, at_ms=at_ms,
+            ))
+        return True
 
     async def latest_fix(
         self, *, circle_id: str, person_id: str

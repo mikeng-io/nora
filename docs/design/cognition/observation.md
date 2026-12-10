@@ -22,6 +22,7 @@ recorded.
 | platform events: messages and their edits, reactions, deletions; online status; social items; play and listening | the platform pushes | items |
 | platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
 | sources that cannot push | a collector polls | items |
+| presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | probes | items |
@@ -65,8 +66,10 @@ written in orient and cited to the item.
 ## Aggregates
 
 An aggregate is a pure function of observed and computed rows at a logical
-watermark: episodes (exchanges, stays, co-locations, outings, response
-windows), aggregates (routines, relationships, counts) and baselines.
+watermark: computed episodes (exchanges, stays, trips, co-locations, outings,
+response windows), aggregates (routines, relationships, counts) and baselines.
+The presence events that bound a stay or a trip are items, not aggregates; the
+stay or trip cites them.
 
 - An incremental build and a full rebuild at the same watermark agree.
 - Projection time advances by observed events and healthy probes, never by an
@@ -108,7 +111,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | a new item | record |
 | a watched source changed | a watch result item |
 | an aggregate crossed its baseline | compute |
-| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | compute |
+| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record, by an addressing or self-reference cue; a **strong cue**, so a wake follows quickly |
@@ -118,6 +121,9 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 
 - Absence is a stimulus only when every source needed to prove it was healthy
   over the interval.
+- A presence change is a stimulus only when the collector kept its person
+  locatable across the event's proof interval; a co-location or other computed
+  episode is context, never a stimulus.
 - Nora's own acts never stimulate by themselves; what people do next does. A
   revision's dependency stimulus is the exception: it names work the revision
   made due.

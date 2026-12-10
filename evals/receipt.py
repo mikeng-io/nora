@@ -6,7 +6,7 @@ import hashlib
 import os
 import stat
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
@@ -27,6 +27,11 @@ USAGE = (
 )
 
 
+#: The validity reason of a trial whose case searches media the sandbox could not embed.
+MEDIA_INPUT_UNREACHABLE = "media_input_unreachable"
+IndexCoverage = Mapping[str, Mapping[str, int]]
+
+
 class RecordedTrial(NamedTuple):
     id: str
     corpus: str
@@ -44,6 +49,26 @@ def replay_sources(events: Sequence[dict[str, Any]]) -> tuple[ReplaySource, ...]
     return tuple({"replay": data["replay"], "sha256": data["sha256"]}
                  for row in events if row["kind"] == "stimulus.started"
                  and "replay" in (data := row["input"]))
+
+
+def index_coverage(events: Sequence[dict[str, Any]]) -> IndexCoverage | None:
+    """The trial's graph-search index coverage per `table_name`, from `index.restored`."""
+    found = [row["kinds"] for row in events
+             if row["kind"] == "index.restored" and isinstance(row.get("kinds"), dict)]
+    return found[-1] if found else None
+
+
+def uses_media_search(case: Case) -> bool:
+    """Whether `requires` or a `tools` check's `all`/`any` route names `media_search`."""
+    routes = (row.spec.get(key) or () for row in case.expect if row.check == "tools"
+              for key in ("all", "any"))
+    return "media_search" in case.requires or any("media_search" in route for route in routes)
+
+
+def media_gap(case: Case, coverage: IndexCoverage | None) -> bool:
+    """A media-search case on an index whose media inputs the sandbox could not supply."""
+    media = (coverage or {}).get("media_item") or {}
+    return uses_media_search(case) and media.get("input_unreachable", 0) > 0
 
 
 def _measured(raw: object) -> int | None:
@@ -96,8 +121,18 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
     return out
 
 
+def unmeasured(reason: str | None) -> bool:
+    """Whether a trial's `validity_reason` says it measured nothing: its judge could not
+    answer, or it searched media the sandbox could not embed. Such a trial is never a
+    pass or a fail of its case (`case_statistics` here and in `evals.compare`)."""
+    return reason is not None and (
+        reason.startswith("judge_unavailable:") or reason == MEDIA_INPUT_UNREACHABLE)
+
+
 def trial_axes(trial: Trial) -> tuple[str, str]:
     """Execution and validity shared by receipt reporting and smoke control."""
+    if trial.unmeasured is not None and not trial.projections and not trial.error:
+        return UNKNOWN, UNKNOWN  # never started: its case had stopped
     execution = PASS
     validity = PASS
     if trial.error or not trial.projections or any(
@@ -108,7 +143,11 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
     elif any(unresolved_world_response(item)
              for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
-    return execution, ERROR if trial.subject_identity_error is not None else validity
+    if trial.subject_identity_error is not None:
+        return execution, ERROR
+    if trial.unmeasured is not None and validity == PASS:
+        validity = UNKNOWN
+    return execution, validity
 
 
 def _trial_row(record: RecordedTrial) -> dict[str, Any]:
@@ -120,8 +159,12 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
-    if trial.subject_identity_error is not None:
-        row["validity_reason"] = trial.subject_identity_error
+    if (reason := trial.subject_identity_error or trial.unmeasured) is not None:
+        row["validity_reason"] = reason
+    if trial.index_coverage is not None:
+        row["index_coverage"] = {
+            kind: dict(counts) for kind, counts in trial.index_coverage.items()
+        }
     if trial.replays:
         row["replays"] = list(trial.replays)
     return row
@@ -150,8 +193,10 @@ def _case_rows(
                 case_bounds.append(None)
                 continue
             case = trials[0].case
-            passed = sum(row.result.verdict == PASS for row in trials)
-            pass_at_k, pass_hat_k = case_statistics(passed, len(trials), corpus.k)
+            # A trial that measured nothing is never a pass or a failure of its case.
+            measured = [row for row in trials if not unmeasured(row.result.unmeasured)]
+            passed = sum(row.result.verdict == PASS for row in measured)
+            pass_at_k, pass_hat_k = case_statistics(passed, len(measured), corpus.k)
             silence = any(row.check == "outcome" and (
                 row.spec.get("is") == "declined_at_admission"
                 or str(row.spec.get("is")).startswith("silent:")
@@ -162,13 +207,13 @@ def _case_rows(
                 accepted = pass_at_k
             else:
                 majority = 2 * passed > corpus.k
-                possible_majority = 2 * (passed + corpus.k - len(trials)) > corpus.k
+                possible_majority = 2 * (passed + corpus.k - len(measured)) > corpus.k
                 accepted = majority if majority == possible_majority else None
             case_bounds.append(accepted)
             cases.append({
                 "id": identifier, "corpus": corpus.corpus,
                 "group": "counterfactual" if case.counterfactual else "anchored",
-                "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k,
+                "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k, **_judge_cohort(trials),
             })
         bound = None if None in case_bounds else True
         if False in case_bounds:
@@ -177,6 +222,20 @@ def _case_rows(
             "corpus": corpus.corpus, "k": corpus.k, "bind": corpus.bind, "bound": bound,
         })
     return cases, corpora
+
+
+def _judge_cohort(records: Sequence[RecordedTrial]) -> dict[str, Any]:
+    """The served models behind a case's verdicts, and where its judge stopped it."""
+    served = sorted({result.served_model for row in records for result in row.result.judgments
+                     if result.error is None and result.served_model})
+    stop = next((row for row in records
+                 if (row.result.unmeasured or "").startswith("judge_unavailable:")), None)
+    stopped = None
+    if stop is not None:
+        judged = stop.result.judgments
+        stopped = {"reason": stop.result.unmeasured, "trial": stop.id,
+                   "served_model": judged[-1].served_model if judged else None}
+    return {"judge_served_models": served, "stopped": stopped}
 
 
 class ReceiptDirectory:

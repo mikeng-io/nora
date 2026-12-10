@@ -43,6 +43,7 @@ _EXTRA_SCOPE = {
     "messages": ("conversation_type", "hidden_at", "id"),
     "media_item": ("message_id", "sha256", "media_type", "filename", "role"),
     "social_item": ("person",),
+    "presence_event": ("subject_id", "event"),
     "edge": ("src_id", "dst_id", "type"),
     "entity": ("pointer_kind", "pointer_ref"),
 }

@@ -13,6 +13,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_EXCHANGE,
     GRAPH_RESTORE_REVOCATION,
     GRAPH_STIMULUS,
+    PRESENCE_EVENT,
     REGISTRY,
 )
 from nora.infra.sql.engine import create_sql_engine
@@ -104,6 +105,8 @@ async def _legacy_fixture(engine):
                 "CHECK ((unit IS NULL) = (graph_id IS NULL)) NOT VALID",
             ))
         await conn.execute(sa.delete(GRAPH_STIMULUS))
+        # Presence events are born registered by the fold; no stored legacy copy exists.
+        await conn.execute(sa.delete(PRESENCE_EVENT))
         await conn.execute(sa.delete(EDGE))
         await conn.execute(sa.delete(GRAPH_EXCHANGE))
         await conn.execute(sa.delete(ENTITY))

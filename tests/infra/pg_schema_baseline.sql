@@ -338,6 +338,11 @@ $_$;
 );
 );
 );
+);
+);
+);
+);
+);
 ADD CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num);
 ADD CONSTRAINT analytics_watermark_pkey PRIMARY KEY (deriver_name, subject_id);
 ADD CONSTRAINT artifacts_pkey PRIMARY KEY (id);
@@ -363,6 +368,7 @@ ADD CONSTRAINT ck_platform_object_state_graph_pair CHECK (((unit IS NULL) = (gra
 ADD CONSTRAINT ck_platform_observation_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_presence_corridors_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_presence_derived_places_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
+ADD CONSTRAINT ck_presence_event_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_presence_occupancy_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_presence_place_rhythm_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
 ADD CONSTRAINT ck_presence_places_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))) NOT VALID;
@@ -503,6 +509,8 @@ ADD CONSTRAINT fk_presence_corridors_graph_registry FOREIGN KEY (graph_id, unit,
 ADD CONSTRAINT fk_presence_corridors_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_presence_derived_places_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_presence_derived_places_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_presence_event_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_presence_event_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_presence_occupancy_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_presence_occupancy_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_presence_place_rhythm_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
@@ -623,6 +631,7 @@ ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
 ADD CONSTRAINT pk_graph_replay_receipt_input PRIMARY KEY (unit, graph_id, pass_id);
+ADD CONSTRAINT pk_graph_replay_unknown_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_search PRIMARY KEY (graph_id, unit);
 ADD CONSTRAINT pk_graph_stimulus PRIMARY KEY (unit, kind, graph_id, occurrence);
 ADD CONSTRAINT pk_graph_stimulus_claim PRIMARY KEY (unit, kind, graph_id, occurrence, claimant);
@@ -643,7 +652,9 @@ ADD CONSTRAINT platform_observation_target_fkey FOREIGN KEY (target_message_id) 
 ADD CONSTRAINT presence_corridor_speed_pkey PRIMARY KEY (subject_id, corridor_id, hour_of_week);
 ADD CONSTRAINT presence_corridors_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_derived_places_pkey PRIMARY KEY (id);
+ADD CONSTRAINT presence_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_fixes_pkey PRIMARY KEY (id);
+ADD CONSTRAINT presence_member_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_occupancy_pkey PRIMARY KEY (id);
 ADD CONSTRAINT presence_place_rhythm_pkey PRIMARY KEY (subject_id, place_id);
 ADD CONSTRAINT presence_stays_pkey PRIMARY KEY (id);
@@ -734,6 +745,7 @@ ADD CONSTRAINT uq_platform_observation_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_platform_observation_source UNIQUE (platform, account_key, source_digest);
 ADD CONSTRAINT uq_presence_corridors_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_presence_derived_places_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_presence_event_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_presence_occupancy_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_presence_place_rhythm_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_presence_places_graph_replaces UNIQUE (replaces);
@@ -886,6 +898,7 @@ ALTER TABLE ONLY public.graph_replay_ready_state
 ALTER TABLE ONLY public.graph_replay_receipt
 ALTER TABLE ONLY public.graph_replay_receipt_input
 ALTER TABLE ONLY public.graph_replay_receipt_input
+ALTER TABLE ONLY public.graph_replay_unknown_input
 ALTER TABLE ONLY public.graph_restore_revocation
 ALTER TABLE ONLY public.graph_search
 ALTER TABLE ONLY public.graph_search
@@ -1043,7 +1056,12 @@ ALTER TABLE ONLY public.presence_derived_places
 ALTER TABLE ONLY public.presence_derived_places
 ALTER TABLE ONLY public.presence_derived_places
 ALTER TABLE ONLY public.presence_derived_places
+ALTER TABLE ONLY public.presence_event
+ALTER TABLE ONLY public.presence_event
+ALTER TABLE ONLY public.presence_event
+ALTER TABLE ONLY public.presence_event
 ALTER TABLE ONLY public.presence_fixes
+ALTER TABLE ONLY public.presence_member_state
 ALTER TABLE ONLY public.presence_occupancy
 ALTER TABLE ONLY public.presence_occupancy
 ALTER TABLE ONLY public.presence_occupancy
@@ -1198,7 +1216,10 @@ ALTER TABLE public.presence_corridors
 ALTER TABLE public.presence_corridors ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.presence_derived_places
 ALTER TABLE public.presence_derived_places ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+ALTER TABLE public.presence_event
+ALTER TABLE public.presence_event ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.presence_fixes ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+ALTER TABLE public.presence_member_state ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.presence_occupancy
 ALTER TABLE public.presence_occupancy ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.presence_place_rhythm
@@ -1351,6 +1372,8 @@ BEGIN
 BEGIN
 BEGIN
 BEGIN
+CACHE 1
+CACHE 1
 CACHE 1
 CACHE 1
 CACHE 1
@@ -1756,6 +1779,14 @@ CONSTRAINT ck_presence_derived_places_graph_kind CHECK ((kind = 'aggregate'::tex
 CONSTRAINT ck_presence_derived_places_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_presence_derived_places_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_presence_derived_places_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((lat IS NOT NULL) AND (lng IS NOT NULL) AND (radius_m IS NOT NULL) AND (place_confidence IS NOT NULL))))
+CONSTRAINT ck_presence_event_graph_basis CHECK ((basis = 'observed'::text)),
+CONSTRAINT ck_presence_event_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
+CONSTRAINT ck_presence_event_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'internal'::text, 'operator'::text]))),
+CONSTRAINT ck_presence_event_graph_inferred_detail CHECK (((basis = 'inferred'::text) = ((reasoning IS NOT NULL) AND (confidence IS NOT NULL)))),
+CONSTRAINT ck_presence_event_graph_kind CHECK ((kind = 'item'::text)),
+CONSTRAINT ck_presence_event_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
+CONSTRAINT ck_presence_event_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_presence_event_kind CHECK ((event = ANY (ARRAY['stay_began'::text, 'stay_ended'::text, 'trip_began'::text, 'trip_ended'::text])))
 CONSTRAINT ck_presence_occupancy_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_presence_occupancy_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_presence_occupancy_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'internal'::text, 'operator'::text]))),
@@ -2262,6 +2293,7 @@ CREATE INDEX idx_presence_corridors_build_subject ON public.presence_corridors U
 CREATE INDEX idx_presence_corridors_subject ON public.presence_corridors USING btree (subject_id);
 CREATE INDEX idx_presence_derived_places_build_subject ON public.presence_derived_places USING btree (build_id, subject_id);
 CREATE INDEX idx_presence_derived_places_subject_kind ON public.presence_derived_places USING btree (subject_id, source_kind);
+CREATE INDEX idx_presence_member_state_at ON public.presence_member_state USING btree (circle_id, person_id, at_ms);
 CREATE INDEX idx_presence_member_ts ON public.presence_fixes USING btree (circle_id, person_id, ts DESC);
 CREATE INDEX idx_presence_stays_build_subject ON public.presence_stays USING btree (build_id, subject_id, started_ts);
 CREATE INDEX idx_presence_stays_subject_ts ON public.presence_stays USING btree (subject_id, started_ts DESC);
@@ -2301,6 +2333,7 @@ CREATE INDEX idx_q_platform_object_state_graph ON public.platform_object_state U
 CREATE INDEX idx_q_platform_observation_graph ON public.platform_observation USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_corridors_graph ON public.presence_corridors USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_derived_places_graph ON public.presence_derived_places USING btree (unit, graph_id);
+CREATE INDEX idx_q_presence_event_graph ON public.presence_event USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_occupancy_graph ON public.presence_occupancy USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_place_rhythm_graph ON public.presence_place_rhythm USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_places_graph ON public.presence_places USING btree (unit, graph_id);
@@ -2430,6 +2463,7 @@ CREATE TABLE public.graph_replay_ready_input (
 CREATE TABLE public.graph_replay_ready_state (
 CREATE TABLE public.graph_replay_receipt (
 CREATE TABLE public.graph_replay_receipt_input (
+CREATE TABLE public.graph_replay_unknown_input (
 CREATE TABLE public.graph_restore_revocation (
 CREATE TABLE public.graph_search (
 CREATE TABLE public.graph_stimulus (
@@ -2492,7 +2526,9 @@ CREATE TABLE public.platform_observation (
 CREATE TABLE public.presence_corridor_speed (
 CREATE TABLE public.presence_corridors (
 CREATE TABLE public.presence_derived_places (
+CREATE TABLE public.presence_event (
 CREATE TABLE public.presence_fixes (
+CREATE TABLE public.presence_member_state (
 CREATE TABLE public.presence_occupancy (
 CREATE TABLE public.presence_place_rhythm (
 CREATE TABLE public.presence_places (
@@ -2640,6 +2676,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platf
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platform_observation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_corridors FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_derived_places FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_event FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_fixes FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_occupancy FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_place_rhythm FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('subject_id', 'place_id');
@@ -2731,6 +2768,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_obje
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_observation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_corridors FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_derived_places FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_event FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_fixes FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_occupancy FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_place_rhythm FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -2778,6 +2816,7 @@ CREATE UNIQUE INDEX uq_lesson_revision_seq ON public.lesson_revision USING btree
 CREATE UNIQUE INDEX uq_memo_revision_seq ON public.memo_revision USING btree (memo_id, seq);
 CREATE UNIQUE INDEX uq_nora_act_executor_key ON public.nora_act USING btree (executor, idempotency_key);
 CREATE UNIQUE INDEX uq_otp_attempt_ok ON public.otp_attempt USING btree (challenge_id) WHERE ok;
+CREATE UNIQUE INDEX uq_presence_event_key ON public.presence_event USING btree (unit, subject_id, event, episode_ts) NULLS NOT DISTINCT;
 CREATE UNIQUE INDEX uq_profile_line_supersedes ON public.profile_line USING btree (supersedes) WHERE (supersedes IS NOT NULL);
 CREATE UNIQUE INDEX uq_reminders_proactive_open_note ON public.reminders USING btree (((payload ->> 'note_id'::text))) WHERE ((kind = 'proactive'::text) AND (state = ANY (ARRAY['pending'::text, 'firing'::text])));
 CREATE UNIQUE INDEX uq_reminders_proactive_open_subject ON public.reminders USING btree (((payload ->> 'subject_kind'::text)), ((payload ->> 'subject_id'::text)), COALESCE((payload ->> 'action'::text), ''::text), platform, conversation_id) WHERE ((kind = 'proactive'::text) AND (state = ANY (ARRAY['pending'::text, 'firing'::text])));
@@ -3097,6 +3136,8 @@ INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
+INCREMENT BY 1
+INCREMENT BY 1
 INSERT INTO graph_aggregate_revocation
 INSERT INTO graph_aggregate_revocation
 INSERT INTO graph_aggregate_revocation
@@ -3224,6 +3265,10 @@ NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
+NO MAXVALUE
+NO MAXVALUE
+NO MINVALUE
+NO MINVALUE
 NO MINVALUE
 NO MINVALUE
 NO MINVALUE
@@ -3469,7 +3514,9 @@ SEQUENCE NAME public.platform_object_state_id_seq
 SEQUENCE NAME public.platform_observation_id_seq
 SEQUENCE NAME public.presence_corridors_id_seq
 SEQUENCE NAME public.presence_derived_places_id_seq
+SEQUENCE NAME public.presence_event_id_seq
 SEQUENCE NAME public.presence_fixes_id_seq
+SEQUENCE NAME public.presence_member_state_id_seq
 SEQUENCE NAME public.presence_occupancy_id_seq
 SEQUENCE NAME public.presence_stays_id_seq
 SEQUENCE NAME public.presence_trips_id_seq
@@ -3487,6 +3534,8 @@ SEQUENCE NAME public.stimulus_pending_id_seq
 SEQUENCE NAME public.stimulus_retraction_id_seq
 SEQUENCE NAME public.tag_trace_turn_id_seq
 SEQUENCE NAME public.watch_result_id_seq
+START WITH 1
+START WITH 1
 START WITH 1
 START WITH 1
 START WITH 1
@@ -3779,6 +3828,7 @@ asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone DEFAULT now() NOT NULL,
+asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone,
 asserted_by text,
 asserted_by text,
@@ -3789,8 +3839,10 @@ at_ms bigint CONSTRAINT signal_at_ms_not_null NOT NULL,
 at_ms bigint NOT NULL,
 at_ms bigint NOT NULL,
 at_ms bigint NOT NULL,
+at_ms bigint NOT NULL,
 at_ms bigint,
 at_ms bigint,
+at_ts bigint NOT NULL,
 attempt integer NOT NULL,
 attempted_at timestamp with time zone NOT NULL,
 attempts integer DEFAULT 0 CONSTRAINT memory_work_item_attempts_not_null NOT NULL,
@@ -3829,6 +3881,7 @@ basis text DEFAULT 'computed'::text NOT NULL,
 basis text DEFAULT 'computed'::text NOT NULL,
 basis text DEFAULT 'computed'::text NOT NULL,
 basis text DEFAULT 'computed'::text NOT NULL,
+basis text DEFAULT 'observed'::text NOT NULL,
 basis text DEFAULT 'observed'::text NOT NULL,
 basis text DEFAULT 'observed'::text NOT NULL,
 basis text DEFAULT 'observed'::text NOT NULL,
@@ -3926,6 +3979,8 @@ circle_id text NOT NULL,
 circle_id text NOT NULL,
 circle_id text NOT NULL,
 circle_id text NOT NULL,
+circle_id text NOT NULL,
+circle_id text NOT NULL,
 citations jsonb,
 citations text[] DEFAULT '{}'::text[] NOT NULL,
 citations text[] NOT NULL,
@@ -3965,6 +4020,7 @@ completed_at timestamp with time zone,
 completed_at timestamp with time zone,
 completed_at timestamp with time zone,
 condition_form text,
+confidence text,
 confidence text,
 confidence text,
 confidence text,
@@ -4258,6 +4314,7 @@ entity_id text,
 entity_id uuid NOT NULL
 entity_kind text NOT NULL,
 entry_id text NOT NULL,
+episode_ts bigint NOT NULL,
 error jsonb,
 error text,
 established_by text NOT NULL,
@@ -4270,6 +4327,7 @@ established_by text NOT NULL,
 established_by text NOT NULL,
 established_in text NOT NULL,
 event text NOT NULL,
+event text NOT NULL,
 event_id text NOT NULL,
 event_id text NOT NULL,
 event_id text,
@@ -4278,6 +4336,7 @@ event_id uuid NOT NULL,
 event_id uuid,
 event_ref text NOT NULL
 event_time timestamp with time zone NOT NULL,
+event_time timestamp with time zone,
 evidence jsonb NOT NULL,
 examples jsonb DEFAULT '[]'::jsonb NOT NULL,
 examples jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -4297,6 +4356,7 @@ exclude_persons text[] DEFAULT '{}'::text[] NOT NULL,
 exclude_persons text[] DEFAULT '{}'::text[] NOT NULL,
 exclude_persons text[] DEFAULT '{}'::text[] NOT NULL,
 excluded.revoked_at);
+excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
 excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
 excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
 excluded_identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -4360,6 +4420,7 @@ exposure text DEFAULT 'external'::text NOT NULL,
 exposure text DEFAULT 'external'::text NOT NULL,
 exposure text DEFAULT 'external'::text NOT NULL,
 exposure text DEFAULT 'external'::text NOT NULL,
+exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'internal'::text NOT NULL,
 exposure text DEFAULT 'internal'::text NOT NULL,
@@ -4453,6 +4514,8 @@ graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
 graph_id text NOT NULL,
+graph_id text NOT NULL,
+graph_id text,
 graph_id text,
 graph_id text,
 graph_id text,
@@ -4514,6 +4577,8 @@ i_owe text,
 id bigint CONSTRAINT graph_refusal_id_not_null NOT NULL,
 id bigint CONSTRAINT relation_evidence_id_not_null NOT NULL,
 id bigint CONSTRAINT signal_id_not_null NOT NULL,
+id bigint NOT NULL,
+id bigint NOT NULL,
 id bigint NOT NULL,
 id bigint NOT NULL,
 id bigint NOT NULL,
@@ -4664,6 +4729,7 @@ identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
+identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[],
 identity text,
 identity text,
@@ -4736,6 +4802,7 @@ kind text DEFAULT 'aggregate'::text NOT NULL,
 kind text DEFAULT 'aggregate'::text NOT NULL,
 kind text DEFAULT 'item'::text CONSTRAINT platform_observation_kind_not_null1 NOT NULL,
 kind text DEFAULT 'item'::text CONSTRAINT social_item_kind_not_null1 NOT NULL,
+kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
@@ -4859,6 +4926,7 @@ lineage jsonb DEFAULT '{}'::jsonb CONSTRAINT rollup_daybook_lineage_not_null1 NO
 lineage jsonb DEFAULT '{}'::jsonb CONSTRAINT rollup_outing_lineage_not_null1 NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb CONSTRAINT rollup_response_lineage_not_null1 NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb CONSTRAINT rollup_tie_lineage_not_null1 NOT NULL,
+lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -5019,6 +5087,7 @@ model text,
 model text,
 model text,
 model text,
+model text,
 model_calls integer NOT NULL,
 model_id text,
 model_route text,
@@ -5115,6 +5184,8 @@ occasion text,
 occasion text,
 occasion text,
 occasion text,
+occasion text,
+occurred_at timestamp with time zone,
 occurred_at timestamp with time zone,
 occurred_at timestamp with time zone,
 occurred_at timestamp with time zone,
@@ -5199,9 +5270,11 @@ ordinal integer NOT NULL,
 origin jsonb DEFAULT '{}'::jsonb NOT NULL,
 origin text NOT NULL,
 origin text NOT NULL,
+origin_room text
 origin_room text NOT NULL,
 origin_room text NOT NULL,
 origin_room text NOT NULL,
+origin_room text,
 origin_room text,
 origin_room text,
 origin_room text,
@@ -5357,6 +5430,7 @@ pass text,
 pass text,
 pass text,
 pass text,
+pass text,
 pass_id text NOT NULL
 pass_id text NOT NULL,
 pass_id text NOT NULL,
@@ -5380,6 +5454,8 @@ person text NOT NULL,
 person text NOT NULL,
 person_a text NOT NULL,
 person_b text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
@@ -5474,6 +5550,8 @@ profile_key text NOT NULL,
 profile_key text NOT NULL,
 projected_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 projection_rev integer DEFAULT 1 NOT NULL,
+proof_from_ts bigint NOT NULL,
+proof_to_ts bigint NOT NULL,
 proposal_ids jsonb,
 provenance jsonb DEFAULT '{}'::jsonb NOT NULL,
 provenance jsonb DEFAULT '{}'::jsonb,
@@ -5565,6 +5643,7 @@ reasoning text,
 reasoning text,
 reasoning text,
 reasoning text,
+reasoning text,
 reasoning_effort text NOT NULL,
 received_ms bigint NOT NULL,
 received_ms bigint NOT NULL,
@@ -5573,6 +5652,7 @@ recognition_score double precision DEFAULT 0 NOT NULL,
 recognition_score double precision DEFAULT 0 NOT NULL,
 recorded_at bigint NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() CONSTRAINT signal_recorded_at_not_null NOT NULL,
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
@@ -5697,6 +5777,7 @@ replaces text,
 replaces text,
 replaces text,
 replaces text,
+replaces text,
 replies integer,
 replies_ab integer,
 replies_ba integer,
@@ -5777,6 +5858,8 @@ rev_code text,
 rev_code text,
 rev_code text,
 rev_code text,
+rev_code text,
+rev_config text,
 rev_config text,
 rev_config text,
 rev_config text,
@@ -5859,6 +5942,8 @@ rev_identity text,
 rev_identity text,
 rev_identity text,
 rev_identity text,
+rev_identity text,
+rev_instruction text,
 rev_instruction text,
 rev_instruction text,
 rev_instruction text,
@@ -5941,6 +6026,8 @@ rev_policy text,
 rev_policy text,
 rev_policy text,
 rev_policy text,
+rev_policy text,
+rev_skill text,
 rev_skill text,
 rev_skill text,
 rev_skill text,
@@ -6118,6 +6205,7 @@ source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
+source text NOT NULL,
 source text;
 source text;
 source)
@@ -6126,6 +6214,7 @@ source, source, p_build
 source_digest text NOT NULL,
 source_digest text NOT NULL,
 source_excerpt text,
+source_healthy boolean NOT NULL,
 source_id text CONSTRAINT memory_work_item_source_id_not_null NOT NULL,
 source_id text CONSTRAINT relation_evidence_source_id_not_null NOT NULL,
 source_id text NOT NULL,
@@ -6217,6 +6306,7 @@ state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
+state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'open'::text NOT NULL,
 state text DEFAULT 'pending'::text CONSTRAINT memory_work_item_state_not_null NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
@@ -6224,6 +6314,7 @@ state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'prepared'::text NOT NULL,
+state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
@@ -6280,6 +6371,7 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
@@ -6421,6 +6513,7 @@ trace text,
 trace text,
 trace text,
 trace text,
+trace text,
 trace_id text NOT NULL,
 trace_id text,
 trace_id text,
@@ -6509,6 +6602,8 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text NOT NULL,
+unit text,
 unit text,
 unit text,
 unit text,
@@ -6615,12 +6710,14 @@ valid_from timestamp with time zone,
 valid_from timestamp with time zone,
 valid_from timestamp with time zone,
 valid_from timestamp with time zone,
+valid_from timestamp with time zone,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_from_ms bigint NOT NULL,
 valid_to bigint,
+valid_to timestamp with time zone,
 valid_to timestamp with time zone,
 valid_to timestamp with time zone,
 valid_to timestamp with time zone,
@@ -6740,6 +6837,7 @@ writer text DEFAULT 'SqlIntentionVerification'::text NOT NULL,
 writer text DEFAULT 'SqlLessonTally'::text NOT NULL,
 writer text DEFAULT 'SqlMemoryIntake'::text NOT NULL,
 writer text DEFAULT 'SqlMemoryIntake'::text NOT NULL,
+writer text DEFAULT 'SqlMobilityStore'::text NOT NULL,
 writer text DEFAULT 'SqlMobilityStore'::text NOT NULL,
 writer text DEFAULT 'SqlMobilityStore'::text NOT NULL,
 writer text DEFAULT 'SqlMobilityStore'::text NOT NULL,

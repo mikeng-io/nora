@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from evals.judge import parse_judge_answer
-from evals.outcome import FAIL, PASS
+from evals.outcome import FAIL, PASS, UNKNOWN
 from nora.subject.effects import tool_outcome
 from nora.subject.request_evidence import subject_instructions
 from scripts.eval_report_html import CSS, badge, block, esc, key_values, when
@@ -174,6 +174,17 @@ def _run_header(run: Run) -> str:
     )
 
 
+def _case_judge(statistics: Row) -> str:
+    """The case's judge model and, when its judge was unavailable, where it stopped."""
+    stopped = _object(statistics.get("stopped"))
+    return key_values([
+        ("judge served model", ", ".join(statistics.get("judge_served_models") or []) or None),
+        ("stopped because", stopped.get("reason") if stopped else "not stopped"),
+        *((("stopped at trial", stopped.get("trial")),
+           ("served model at the stop", stopped.get("served_model"))) if stopped else ()),
+    ])
+
+
 def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
     heading = "".join(f"<th>{esc(title)}</th>" for title in headers)
     body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>"
@@ -182,6 +193,8 @@ def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
 
 
 def _category(trial: Row) -> str:
+    if str(trial.get("validity_reason")).startswith("judge_unavailable:"):
+        return "unclear"  # never judged: its case stopped, started or not
     if trial.get("execution") not in (None, PASS):
         return "setup error"
     if trial.get("execution") == PASS and trial.get("validity") == PASS:
@@ -205,7 +218,8 @@ def _summary(runs: Sequence[Run]) -> str:
         counts.setdefault(corpus, Counter()).update(_category(trial) for trial in case.trials)
         cases.append((
             esc(corpus), esc(identifier), f'<a href="#run-{number}-case-{index}">{esc(run.id)}</a>',
-            esc(case.statistics.get("pass_at_k")), esc(case.statistics.get("pass_hat_k")),
+            *(esc(UNKNOWN if (value := case.statistics.get(name)) is None else value)
+              for name in ("pass_at_k", "pass_hat_k")),
         ))
 
     columns = ("passed", "failed", "unclear", "setup error")
@@ -408,6 +422,26 @@ def _diagnostics(events: list[Row]) -> str:
     )
 
 
+_COVERAGE = ("embedded", "owed", "given_up", "input_unreachable")
+
+
+def _short_of_input(trial: Row) -> str:
+    short = [kind for kind, counts in sorted(_object(trial.get("index_coverage")).items())
+             if _object(counts).get("input_unreachable")]
+    return f" · index short of input: {esc(', '.join(short))}" if short else ""
+
+
+def _index_coverage(trial: Row) -> str:
+    """The trial's graph-search index per kind; a short-of-input kind is named."""
+    kinds = _object(trial.get("index_coverage"))
+    rows = [(esc(kind), *(esc(_object(counts).get(key)) for key in _COVERAGE),
+             "short of input" if _object(counts).get("input_unreachable") else "")
+            for kind, counts in sorted(kinds.items())]
+    return "<h4>Index coverage</h4>" + (
+        _table(("kind", *(key.replace("_", " ") for key in _COVERAGE), ""), rows)
+        if rows else NOT_RECORDED)
+
+
 def _try(trial: Row, events: list[Row]) -> str:
     usage = _object(trial.get("usage"))
     result = next((_object(row.get("result")) for row in events
@@ -426,7 +460,7 @@ def _try(trial: Row, events: list[Row]) -> str:
     return (
         f'<details class="wake"><summary>{esc(trial["id"])} — {badge(behavior)}'
         f' · execution {badge(trial.get("execution"))}'
-        f' · validity {badge(trial.get("validity"))}</summary>'
+        f' · validity {badge(trial.get("validity"))}{_short_of_input(trial)}</summary>'
         + key_values([
             ("roll-up explanation", explanation),
             ("validity reason", trial.get("validity_reason")),
@@ -437,6 +471,7 @@ def _try(trial: Row, events: list[Row]) -> str:
             ("model latency (ms)", usage.get("latency_ms")),
             ("trial elapsed (ms)", elapsed_ms),
         ])
+        + _index_coverage(trial)
         + _stimuli(events) + _tools(events) + _models(events) + _diagnostics(events)
         + "</details>"
     )
@@ -452,7 +487,7 @@ def _history(runs: Sequence[Run]) -> str:
             sections.append(
                 f'<details class="case" id="run-{number}-case-{index}">'
                 f"<summary>{esc(corpus)} / {esc(identifier)}</summary>"
-                + (tries or NOT_RECORDED) + "</details>"
+                + _case_judge(case.statistics) + (tries or NOT_RECORDED) + "</details>"
             )
         if not run.cases:
             sections.append(NOT_RECORDED)

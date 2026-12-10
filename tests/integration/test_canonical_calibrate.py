@@ -206,7 +206,21 @@ def test_error_response_without_served_identity_means_no_receipt(cli_args, appro
     def respond(_request):
         return httpx.Response(500, json={"error": "generated"})
     assert _run_cli(cli_args, httpx.MockTransport(respond)) == 2
-    assert "calibration refused: cohort served-model identity" in capsys.readouterr().out
+    assert "calibration refused: judge_unavailable:500" in capsys.readouterr().out
+    assert not list(calibration_evidence_root().glob("*.receipt.json"))
+
+
+@pytest.mark.parametrize("served", [None, "served-model"])
+def test_calibration_stops_at_the_first_429_and_names_it(served, cli_args, approved_set, capsys):
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        headers = {"x-omniroute-model": served} if served else {}
+        return httpx.Response(429, json={"error": "generated"}, headers=headers)
+    assert _run_cli(cli_args, httpx.MockTransport(respond)) == 2
+    assert len(requests) == 1
+    assert "calibration refused: judge_unavailable:429" in capsys.readouterr().out
     assert not list(calibration_evidence_root().glob("*.receipt.json"))
 
 
@@ -420,7 +434,7 @@ def test_real_cli_refuses_a_routed_key_too_short_to_redact(
 
 
 @pytest.mark.parametrize("served", [None, "other-model", "served-model"])
-def test_real_cli_checks_500_identity_even_when_budget_reconciliation_fails(
+def test_real_cli_stops_at_a_500_whatever_its_served_header(
         served, cli_args, approved_set, capsys):
     requests = []
 
@@ -434,20 +448,10 @@ def test_real_cli_checks_500_identity_even_when_budget_reconciliation_fails(
         return httpx.Response(500, json={"error": "generated"}, headers=headers)
 
     rc = _run_cli(cli_args, httpx.MockTransport(respond))
-    receipts = list(calibration_evidence_root().glob("*.receipt.json"))
     assert len(requests) == 2
-    if served == "served-model":
-        assert rc == 0
-        assert len(receipts) == 1
-        receipt = json.loads(receipts[0].read_text())
-        assert receipt["served_model"] == served
-        assert all(row["status"] == "fail" for row in receipt["families"].values())
-        failed_dispatch = receipt["items"][1]
-        assert failed_dispatch["error"] == "run_budget_exhausted" and failed_dispatch["span_id"]
-    else:
-        assert rc == 2
-        assert "cohort served-model identity is unstable or missing" in capsys.readouterr().out
-        assert receipts == []
+    assert rc == 2
+    assert "calibration refused: judge_unavailable:500" in capsys.readouterr().out
+    assert not list(calibration_evidence_root().glob("*.receipt.json"))
 
 
 def test_lock_rejects_self_consistent_substitute_for_cli_receipt(

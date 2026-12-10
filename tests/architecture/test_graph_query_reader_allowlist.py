@@ -119,6 +119,9 @@ _NARROWED_PROJECTIONS = {
     Site("nora.memory.adapters.stored_aggregate_planes", "AggregatePlanes._platform_head",
          "2fbfbfa13d8482a32061"):
         _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage", "excluded_identities"},
+    # The wake lifecycle maxima, now leaving out presence closes no reading room may show.
+    Site("nora.memory.adapters.wake_claims", "_history", "5d7855dac9388a64f989"):
+        _STRUCTURAL_READ_COLUMNS,
 }
 _HEALTH_TRANSITION = Site(
     "nora.infra.sql.source_health", "SqlSourceHealthLog.transitions", "5e57d49137b24ef1ea0b",
@@ -557,6 +560,14 @@ def _require_same_classifications(
         if site in {
             Site("nora.infra.sql.graph_search_embed", "pick", "b719e64832d4f9c3f477"),
             Site("nora.subject.sandbox_index", "_source_visibility", "7cf8145d126419b5c6b3"),
+            # Its owner gained the no_reading_room exclusion on the sibling statement.
+            Site("nora.memory.adapters.wake_claims", "_history", "08be5c9fd2cb6563929c"),
+            # Its owner's fix read now calls the one admitted-fix predicate; this poll read
+            # is unchanged.
+            Site(
+                "nora.infra.sql.mobility", "SqlMobilityStore.events_since",
+                "4e70ea999bf9d785dc2c",
+            ),
         }:
             proof = previous["reclassification"]
             unchanged = {**entry, "reclassification": {**entry["reclassification"],

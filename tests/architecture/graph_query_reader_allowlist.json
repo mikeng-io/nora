@@ -2299,7 +2299,7 @@
       "to": "excused",
       "reason": "The duplicate poll witness compares source identity, state transition and timestamps only.",
       "proof_kind": "structural-statement",
-      "owner": "4b765579407f1095e1c3"
+      "owner": "58e0c0a4f71c53e8678f"
     }
   },
   {
@@ -6421,13 +6421,13 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "5987d4ce8588b3a94877"
+      "owner": "6dfdcc1cf7d4e5883a55"
     }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_history",
-    "fingerprint": "5d7855dac9388a64f989",
+    "fingerprint": "1ffec6753bfb75645ab4",
     "count": 1,
     "tables": "graph_stimulus_claim",
     "purpose": "In-flight distinct pass count and per-unit state maxima; historical growth. **Cross-unit workflow.** Count active claims per authorized unit under the global wake lock. Combine scheduler counts outside the engine and keep claimed/closed/settled maxima in the target unit.",
@@ -6440,8 +6440,10 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "5987d4ce8588b3a94877"
-    }
+      "owner": "6dfdcc1cf7d4e5883a55"
+    },
+    "replaces": "5d7855dac9388a64f989",
+    "replacement_reason": "The same per-unit lifecycle maxima, leaving out presence changes closed unread under no_reading_room so an input no room may show never starts the cooldown."
   },
   {
     "module": "nora.memory.adapters.watch_results",
@@ -6779,10 +6781,12 @@
   {
     "module": "nora.subject.sandbox_index",
     "symbol": "_coverage",
-    "fingerprint": "ccfc0745f5da94d8acfe",
+    "fingerprint": "e8a5a4c6ca373f68d349",
+    "replaces": "ccfc0745f5da94d8acfe",
+    "replacement_reason": "Count per table_name, and count rows whose input custody could not supply apart from owed rows.",
     "count": 1,
     "tables": "S",
-    "purpose": "Three filtered totals over derived index",
+    "purpose": "Four filtered totals per table_name over derived index",
     "guard": "guarded",
     "proof": "Coverage counts only rows passing the current source visibility predicate.",
     "reachable_from": null,

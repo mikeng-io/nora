@@ -96,8 +96,19 @@ WRITE_SQL_OWNERS = {
     # Derives media items from their registered messages; returns only a row count.
     ("nora.infra.sql.media_items", "derivation"),
     ("nora.infra.sql.media_items", "derive_media_items"),
+    # Copies a message's stimulus keys and instant to its new media items.
+    ("nora.infra.sql.media_items", "_raise_stimuli"),
+    # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
+    ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+} | {
+    # The presence fold's own commit: appends each event once, proves source health from
+    # presence polls, and cites events from the visible episodes it wrote; never a read surface.
+    ("nora.infra.sql.presence_events", name)
+    for name in (
+        "_proof", "record_presence_events", "cite_episode_events", "cite_colocation_events",
+    )
 } | {
     ("nora.infra.sql.graph_exchanges", name)
     for name in (

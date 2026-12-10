@@ -81,10 +81,10 @@ then and what earlier wakes wrote:
 
 | time | recorded | the wake writes |
 |---|---|---|
-| 08:02 | stays s1 (Ben, since 07:55) and s2 (Ana, since 08:02) at Lion Rock Park, computed from the collector's episodes; co-location k1 (Ana and Ben, since 08:02), computed from s1 and s2. Arriving is a [stimulus](observation.md#stimuli). | links s1, s2 and k1 to e1; c3, inferred, abduced, high: Ana and Ben are at Lion Rock together, as planned; cites k1; draws on c1 |
+| 08:02 | presence events a1 (Ben's stay began, 07:55) and a2 (Ana's stay began, 08:02) at Lion Rock Park, emitted from the collector's fixes; Ana's arrival a2 is a [stimulus](observation.md#stimuli). Computed from them: stays s1 and s2, and co-location k1 (Ana and Ben, since 08:02), which cites a1 and a2 and rides as context. | links s1, s2 and k1 to e1; c3, inferred, abduced, high: Ana and Ben are at Lion Rock together, as planned; cites k1; draws on c1 |
 | 09:10 | Ana's story i1, tagged Lion Rock, from the social collector: a new stimulus | prefetch from Ana reaches c1, k1 and c3; links i1 to e1; revises c3 to cite i1 too |
 | 10:40 | Ben's photo, media item p1, in the room | c2, inferred, abduced, high: p1 shows a summit trig point with the harbour behind; cites p1. Revises c3 to "they reached the summit", drawing on c2 as well |
-| 11:30 | s1, s2 and k1 close | revises c3: they hiked Lion Rock on Saturday, 07:55–11:30 |
+| 11:30 | presence events for both stays ending wake a pass; s1, s2 and k1 close | revises c3: they hiked Lion Rock on Saturday, 07:55–11:30 |
 
 Presence carries the claim; the photo's reading is a premise c3 draws on, not
 evidence, since a claim never cites a claim. The wakes never talk to each
@@ -133,8 +133,8 @@ the read partial.
   the read, so a fresh direct statement beats stale understanding before
   reflection has revised it. Newer items left unexamined mark the read
   partial.
-- Raw location fixes are never indexed; only computed episodes such as stays
-  and trips are a read surface.
+- Raw location fixes are never indexed; presence events and computed episodes
+  such as stays and trips are the read surface.
 - Structural edges support evidence lookup; a person is never a fan-out to
   everything they wrote.
 - Current content comes from the row's table, so stale index text cannot

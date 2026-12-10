@@ -48,3 +48,15 @@ GRAPH_REPLAY_READY_STATE = sa.Table(
     sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
     sa.Column("unavailable_inputs", JSONB, nullable=False),
 )
+
+# Each registered input the readiness scan could not prove, with what bounds it to a slice.
+# A NULL event time means the row could not be read, so no bound can exclude it.
+GRAPH_REPLAY_UNKNOWN_INPUT = sa.Table(
+    "graph_replay_unknown_input", METADATA,
+    sa.Column("unit", sa.Text, nullable=False),
+    sa.Column("graph_id", sa.Text, nullable=False),
+    sa.Column("source", sa.Text, nullable=False),
+    sa.Column("event_time", sa.DateTime(timezone=True)),
+    sa.Column("origin_room", sa.Text),
+    sa.PrimaryKeyConstraint("unit", "graph_id", name="pk_graph_replay_unknown_input"),
+)

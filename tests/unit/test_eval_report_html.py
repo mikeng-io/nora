@@ -23,7 +23,7 @@ def _trial(behavior: str = "PASS", *, execution: str = "PASS",
 
 def _run(
     directory: Path, *, cases: dict[str, list[dict[str, Any]]],
-    events: list[dict[str, Any]] | None = None,
+    events: list[dict[str, Any]] | None = None, judge: dict[str, Any] | None = None,
 ) -> Path:
     directory.mkdir()
     (directory / "receipt.json").write_text(json.dumps({
@@ -33,7 +33,7 @@ def _run(
         "cases": [
             {"id": case, "corpus": "journey",
              "pass_at_k": any(row["behavior"] == "PASS" for row in rows),
-             "pass_hat_k": all(row["behavior"] == "PASS" for row in rows)}
+             "pass_hat_k": all(row["behavior"] == "PASS" for row in rows), **(judge or {})}
             for case, rows in cases.items()
         ],
         "trials": [
@@ -197,3 +197,51 @@ def test_later_run_supersedes_same_case_in_summary_and_keeps_earlier_tries(tmp_p
             "<td>True</td><td>True</td>") in summary
     assert "run-old" in history and "run-new" in history
     assert history.count(f"{CASE}/2 —") == 2
+
+
+def test_each_case_names_its_judge_model_and_where_it_stopped(tmp_path: Path):
+    reason = "judge_unavailable:served_model_mismatch"
+    run = _run(tmp_path / "run-stopped", judge={
+        "pass_at_k": None, "pass_hat_k": None, "judge_served_models": ["<locked>"],
+        "stopped": {"reason": reason, "trial": f"{CASE}/2", "served_model": "<fallback>"},
+    }, cases={CASE: [
+        _trial(),
+        {**_trial("UNKNOWN", validity="UNKNOWN"), "validity_reason": reason},
+        {**_trial("UNKNOWN", execution="UNKNOWN", validity="UNKNOWN"), "validity_reason": reason},
+    ]})
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    assert ("<tr><th>judge served model</th><td>&lt;locked&gt;</td></tr>"
+            f"<tr><th>stopped because</th><td>{reason}</td></tr>"
+            f"<tr><th>stopped at trial</th><td>{CASE}/2</td></tr>"
+            "<tr><th>served model at the stop</th><td>&lt;fallback&gt;</td></tr>") in page
+    assert "<td>journey</td><td>1</td><td>0</td><td>2</td><td>0</td>" in page
+    assert (f'<td>{CASE}</td><td><a href="#run-0-case-0">run-stopped</a></td>'
+            "<td>UNKNOWN</td><td>UNKNOWN</td>") in page
+
+
+def test_report_shows_index_coverage_beside_an_ungradeable_media_verdict(tmp_path: Path):
+    short = {**_trial("UNKNOWN", validity="UNKNOWN"),
+             "validity_reason": "media_input_unreachable",
+             "index_coverage": {
+                 "graph_exchange": {"embedded": 3, "owed": 0, "given_up": 1,
+                                    "input_unreachable": 0},
+                 "media_item": {"embedded": 0, "owed": 0, "given_up": 0,
+                                "input_unreachable": 2}}}
+    run = _run(tmp_path / "run-media", cases={CASE: [short], "other@1": [_trial()]})
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    assert " · index short of input: media_item</summary>" in page
+    assert "<th>validity reason</th><td>media_input_unreachable</td>" in page
+    assert ("<tr><td>media_item</td><td>0</td><td>0</td><td>0</td><td>2</td>"
+            "<td>short of input</td></tr>") in page
+    assert ("<tr><td>graph_exchange</td><td>3</td><td>0</td><td>1</td><td>0</td>"
+            "<td></td></tr>") in page
+    # The other trial carries no coverage and says so, never an empty table.
+    assert page.count('<h4>Index coverage</h4><p class="not-recorded">not recorded</p>') == 1

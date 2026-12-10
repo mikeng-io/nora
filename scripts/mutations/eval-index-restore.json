@@ -16,8 +16,8 @@
   {
     "name": "Allow missing vectors with embedding enabled",
     "file": "evals/runner.py",
-    "old": "            require_vectors=index.embed,\n",
-    "new": "            require_vectors=False,\n",
+    "old": "            require_vectors=index.embed, cache=self._index_cache, embedder_url=upstream,\n",
+    "new": "            require_vectors=False, cache=self._index_cache, embedder_url=upstream,\n",
     "target": "tests/integration/subject/test_eval_index_restore.py::test_a_refusing_index_errors_before_the_first_stimulus"
   },
   {

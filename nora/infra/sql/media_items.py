@@ -1,17 +1,23 @@
 """Derive media items from their messages: one per distinct visual attachment.
 
 The live append, migration 0215, an as-of restore and stored-row registration
-all run `derivation`, so each gives a message the same items and edges.
+all run `derivation`, so each gives a message the same items and edges. A
+newly derived item is a new item: `derive_media_items` raises its stimulus.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 import sqlalchemy as sa
 
+from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI, GraphStimulus
 from nora.domain.media import MediaBlob, parse_media_type
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema import MESSAGES
 
 _PLANES = (
     "origin_room", "identities", "excluded_identities", "lineage", "exposure",
@@ -110,24 +116,55 @@ _EDGES = _CARRIED + f"""
 """  # noqa: S608 -- fixed column names
 
 
-def derivation(*, one_message: bool = False) -> tuple[sa.TextClause, ...]:
-    """The four statements in order; `one_message` binds `:message_id`."""
+def derivation(
+    *, one_message: bool = False, returning: bool = False,
+) -> tuple[sa.TextClause, ...]:
+    """The four statements in order; `one_message` binds `:message_id`, and
+    `returning` makes the item statement return each item it added."""
     items = "AND m.id = :message_id" if one_message else ""
     edges = "AND mi.message_id = :message_id" if one_message else ""
+    added = _ITEMS + " RETURNING message_id, unit, graph_id" if returning else _ITEMS
     return tuple(sa.text(statement.format(where=where)) for statement, where in (
-        (_ITEM_REGISTRY, items), (_ITEMS, items), (_EDGE_REGISTRY, edges), (_EDGES, edges),
+        (_ITEM_REGISTRY, items), (added, items), (_EDGE_REGISTRY, edges), (_EDGES, edges),
     ))
 
 
 async def derive_media_items(conn: Any, *, message_id: int | None = None) -> int:
     """Derive the missing items and edges; returns the items added."""
     params = {} if message_id is None else {"message_id": message_id}
-    registry, items, edge_registry, edges = derivation(one_message=message_id is not None)
+    registry, items, edge_registry, edges = derivation(
+        one_message=message_id is not None, returning=True,
+    )
     await conn.execute(registry, params)
-    added = (await conn.execute(items, params)).rowcount or 0
+    added = (await conn.execute(items, params)).all()
     await conn.execute(edge_registry, params)
     await conn.execute(edges, params)
-    return int(added)
+    await _raise_stimuli(conn, added)
+    return len(added)
+
+
+async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> None:
+    # Each added item takes its message's stimulus, of the same kind and instant;
+    # a message that raised none (Nora's own) gives its items none.
+    by_message: dict[int, list[Any]] = defaultdict(list)
+    for item in added:
+        by_message[item.message_id].append(item)
+    if not by_message:
+        return
+    m, s = MESSAGES.c, GRAPH_STIMULUS.c
+    raised = await conn.execute(
+        sa.select(m.id, s.kind, s.eligible_at, s.room, s.identity, s.cues, s.occurrence)
+        .select_from(GRAPH_STIMULUS.join(MESSAGES, (m.unit == s.unit) & (m.graph_id == s.graph_id)))
+        .where(m.id.in_(tuple(by_message)), s.kind.in_(REPLAY_ITEM_STIMULI))
+        .order_by(m.id, s.kind, s.occurrence),
+    )
+    for message in raised:
+        for item in by_message[message.id]:
+            await SqlGraphStimuli.append_in(conn, GraphStimulus(
+                item.unit, message.kind, item.graph_id, message.eligible_at, "media_item",
+                message.room, message.identity, tuple(message.cues),
+                occurrence=message.occurrence,
+            ))
 
 
 def carries_visual(blobs: Iterable[MediaBlob]) -> bool:
