@@ -387,6 +387,24 @@ async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg)
     assert deps.engagement._rosters["signal"] is not roster
 
 
+async def test_the_agents_composed_rosters_record_what_they_see(cfg, tmp_path):
+    """The agent (`boot_config`) records each platform's roster read on change
+    (`nora.app.audience`); any other composition, a subject, records none."""
+    from nora.app.audience import RecordingRoster
+
+    on = override_config(cfg, {
+        "platforms.whatsapp.enabled": True, "platforms.whatsapp.base_url": "http://127.0.0.1:1",
+    })
+    boot = tmp_path / "config.toml"
+    boot.write_text("# booted\n")
+    deps = await build_dependencies(on, boot_config=(boot, boot.read_bytes()))
+    assert set(deps.engagement._rosters) >= {"signal", "whatsapp"}
+    assert all(isinstance(r, RecordingRoster) for r in deps.engagement._rosters.values())
+    stubbed = await build_dependencies(on)
+    assert set(stubbed.engagement._rosters) >= {"signal", "whatsapp"}
+    assert not any(isinstance(r, RecordingRoster) for r in stubbed.engagement._rosters.values())
+
+
 async def test_a_disabled_instagram_gets_no_roster(cfg):
     """A roster for a platform with no adapter would be a client nothing can
     use — and `Room` reads `rosters.get(platform)`, so a stray entry would be

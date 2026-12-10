@@ -249,6 +249,9 @@ APPEND_ONLY: dict[str, str] = {
     "doctrine_revision": "recorded_at",
     "config_revision": "recorded_at",
     "deploy_revision": "recorded_at",
+    # 0220_room_roster: a room's membership as seen, one row per change; the
+    # roster at T is the room's newest row observed at or before T.
+    "room_roster": "recorded_at",
     # 0069 (DEC-234): the cognition loop's stimuli,
     # its wake log (a unit's watermark is its newest row).
     "stimulus": "recorded_at",

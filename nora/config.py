@@ -3529,20 +3529,19 @@ class Config(BaseModel):
 
 
 
-def load(path: Path, *, require_secrets: bool = True) -> Config:
+def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
     Schema-only callers pass require_secrets=False. Credential-source and restart
     semantics are documented in docs/operations/configuration.md.
     """
     path = Path(path).expanduser().resolve()
-    if not path.exists():
+    if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
-    with path.open("rb") as f:
-        try:
-            data = tomllib.load(f)
-        except tomllib.TOMLDecodeError as exc:
-            raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
+    try:  # `source`: the bytes already read, so what is parsed is what is recorded
+        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
     data.pop("record_query", None)  # Accept older configuration files after tool retirement.
     try:
         cfg = Config.model_validate(data, context={"base": path.parent})

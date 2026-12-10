@@ -132,6 +132,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "computer_sessions": "operational",
     "computer_tasks": "operational",
     "config_revision": "operational",
+    "room_roster": "operational",
     "consolidation_watermark": "operational",
     "culture": "legacy",
     "culture_revision": "legacy",

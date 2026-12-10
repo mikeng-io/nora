@@ -517,6 +517,10 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
         "unit": "u", "pass_id": f"generated-replay-{n}", "clock": T0,
         "inputs": {f"generated-item-{n}": "generated-digest"},
     },
+    "room_roster": lambda n: {
+        "platform": "signal", "conversation_id": f"generated-room-{n}", "status": "ok",
+        "members": [[f"generated-member-{n}"]], "observed_at": T0,
+    },
     "graph_stimulus": lambda n: {
         "unit": "u", "kind": "new_item", "graph_id": f"generated-stimulus-item-{n}",
         "eligible_at": T0, "source": "message",

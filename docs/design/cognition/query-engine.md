@@ -113,8 +113,15 @@ revisions or sources unrelated to the request.
   makes it unavailable.
 - A read **as of a system time** opens the versions held then through recorded
   history, and is unavailable where a version or its index is missing.
+- **The audience is recorded state.** What disclosure is decided through, a
+  room's settings, its roster as seen and the location-sharing circles, is
+  recorded with system time like any other row. A past-time read decides
+  disclosure through the audience in effect at τ; where no audience is
+  recorded at or before τ that input is unavailable, never approximated by the
+  current one.
 
-Every past-time read applies the forget requests and hides in force today.
+Every past-time read applies the forget requests and hides in force today;
+they only narrow what the audience at τ admits.
 
 ## Boundaries
 
