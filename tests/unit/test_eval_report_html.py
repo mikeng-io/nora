@@ -76,17 +76,20 @@ def _captured_try() -> list[dict[str, Any]]:
          "seconds": 30, "at_ms": 1_760_000_000_000},
         _wire("subject", [{"role": "system", "content": "<instructions>"}]),
         {**CASE_EVENT, "kind": "tool_started",
-         "tool": {"toolUseId": "a", "name": "<lookup>", "input": {"<key>": "hidden argument"}}},
+         "tool": {"toolUseId": "a", "name": "<lookup>",
+                  "input": {"<key>": "<hidden argument>", "long": "x" * 400}}},
         {**CASE_EVENT, "kind": "tool_started", "tool": {"toolUseId": "b", "name": "second"}},
         {**CASE_EVENT, "kind": "tool_finished", "tool": {"toolUseId": "b", "name": "second"},
          "result": {"status": "success", "content": [{"text": "plain result"}]}},
         {**CASE_EVENT, "kind": "tool_finished", "tool": {"toolUseId": "a", "name": "<lookup>"},
          "result": {"status": "success", "content": [{"json": {
              "status": "unavailable", "reason": "<tool reason>", "body": "<tool result>",
+             "note": "<tool note>",
          }}]}},
         {**CASE_EVENT, "kind": "stimulus.settled", "stimulus_id": "first",
          "state": "delivered", "text": "<delivered reply>", "receipt": {"actions": ["fake"]}},
-        _wire("judge", [{"role": "user", "content":
+        _wire("judge", [{"role": "system", "content": "<judge system>"},
+                        {"role": "user", "content":
                          '<expectation description="criterion">\nRubric &lt;rule&gt;\n'
                          '</expectation>\n<given>judge-only evidence</given>\n'}]),
         {**CASE_EVENT, "kind": "transport_response", "transport_attempt_id": "judge",
@@ -116,7 +119,8 @@ def test_report_escapes_captured_trajectory_and_restricts_world_items_to_host(tm
     page = output.read_text(encoding="utf-8")
 
     for value in ("subject", "leaks", "sender", "script", "rule", "lookup", "key",
-                  "instructions", "tool reason", "tool result", "delivered reply",
+                  "instructions", "tool reason", "tool result", "tool note",
+                  "hidden argument", "judge system", "delivered reply",
                   "judgement", "served", "cut", "evidence budget", "error"):
         assert f"&lt;{value}&gt;" in page
         assert f"<{value}>" not in page
@@ -127,12 +131,35 @@ def test_report_escapes_captured_trajectory_and_restricts_world_items_to_host(tm
     assert "2025-10-09 08:53:20 UTC" in page
     assert "example.test" in page
     assert "private-path" not in page and "private-query" not in page
-    assert "judge-only evidence" not in page and "hidden argument" not in page
+    assert "judge-only evidence" in page
     assert "tool-unavailable" in page
+    assert "<th>result status</th><td>success</td>" in page
+    assert "402 characters" in page
     assert page.index("&lt;lookup&gt;") < page.index("2. second")
     assert "<th>model latency (ms)</th><td>34</td>" in page
     assert "<th>trial elapsed (ms)</th><td>23.0</td>" in page
     assert output.stat().st_mode & 0o777 == 0o600
+
+
+def test_report_shows_tool_inputs_and_what_the_judge_was_handed(tmp_path: Path):
+    run = _run(tmp_path / "run-audit", cases={CASE: [_trial()]}, events=_captured_try())
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    # The trial section carries each argument's value, the result's status and note.
+    assert "<th>&lt;key&gt;</th><td>&quot;&lt;hidden argument&gt;&quot;</td>" in page
+    assert "<th>result status</th><td>success</td>" in page
+    assert "<th>note</th><td>&lt;tool note&gt;</td>" in page
+    # The judge section carries the request messages exactly as sent.
+    assert "Request messages" in page
+    assert "<h6>system</h6><pre>&lt;judge system&gt;</pre>" in page
+    assert "judge-only evidence" in page
+    # HTML inside a rendered value stays escaped, long values collapse.
+    assert "<hidden argument>" not in page
+    assert "<judge system>" not in page
+    assert "402 characters" in page
 
 
 def test_report_shows_missing_evidence_and_usage_without_turning_zero_into_a_gap(tmp_path: Path):
