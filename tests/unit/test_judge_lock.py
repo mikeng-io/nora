@@ -8,7 +8,7 @@ import pytest
 from evals import judge_lock
 from evals.approvals import append_approval
 from evals.calibrate import write_receipt
-from evals.judge import SYSTEM_PROMPT
+from evals.judge import REQUEST_PARAMS, SYSTEM_PROMPT
 from evals.judge_lock import (
     CALIBRATION_PATH,
     JudgeLock,
@@ -80,6 +80,8 @@ def test_version_hashes_every_input_and_input_changes_change_it():
     assert base != judge_version(projection_schema_version=PROJECTION_SCHEMA_VERSION + 1)
     assert base != judge_version(rubric_bytes=b"changed rubric")
     assert base != judge_version(parser_source="def parse_judge_answer(): pass")
+    assert base != judge_version(request_params={**REQUEST_PARAMS, "temperature": 0})
+    assert base != judge_version(request_params={"max_tokens": REQUEST_PARAMS["max_tokens"] + 1})
 
 
 def test_version_reads_the_canonical_rubric_from_disk(tmp_path, monkeypatch):

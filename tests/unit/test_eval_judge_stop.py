@@ -12,6 +12,7 @@ from evals.projection_schema import EvidenceItem, Projection
 from evals.rollup import roll_up
 from evals.rubrics import load_rubrics
 from evals.runner import Runner, Trial
+from nora.subject.eval_evidence import current
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.url_world import UrlWorld
 from tests.integration.subject.eval_runner_support import CUT_MS, declared_case
@@ -33,7 +34,10 @@ def judge_reply(status=200, served=LOCKED_JUDGE, content=None):
                           headers={"x-omniroute-model": served} if served else {})
 
 
-def run_judged(inputs, monkeypatch, replies):
+_MEDIA_SHORT = {"media_item": {"embedded": 0, "owed": 0, "given_up": 0, "input_unreachable": 2}}
+
+
+def run_judged(inputs, monkeypatch, replies, *, media_short=False):
     """A full offline run whose trials each call the real dispatch and judge once."""
     projection = Projection((), None, (), (), (), (), None, EvidenceItem("sp:final", "final"), ())
     subject_calls, judge_calls = [], []
@@ -48,6 +52,8 @@ def run_judged(inputs, monkeypatch, replies):
 
         async def _restore(self, scenario):
             subject_calls.append(scenario.id)
+            if media_short:
+                current().record("index.restored", summary="generated", kinds=_MEDIA_SHORT)
             judge = CanonicalJudge(
                 base_url="https://generated.invalid/v1", api_key="generated-key",
                 model=self.judge_model, served_model=self.served_judge_model,
@@ -123,3 +129,23 @@ def test_a_judge_parse_failure_is_one_trial_error_and_the_case_goes_on(inputs_fo
     assert [trial["behavior"] for trial in receipt["trials"]] == [ERROR, PASS]
     assert "validity_reason" not in receipt["trials"][0]
     assert len(subject_calls) == 2
+
+
+def test_a_judge_stop_is_not_overwritten_by_the_media_gap(inputs_for, monkeypatch):
+    """The judge outage and the unreachable media input overlap: the stop record stays true."""
+    row = declared_case("a", judge=True)
+    row["requires"] = ["media_search"]
+    inputs = inputs_for(row, k=3)
+    code, receipt, subject_calls, _ = run_judged(
+        inputs, monkeypatch, [judge_reply(served="generated-fallback")], media_short=True)
+    stop = "judge_unavailable:served_model_mismatch"
+    assert code != 0
+    assert [axes(trial) for trial in receipt["trials"]] == [
+        ((PASS, UNKNOWN, UNKNOWN), stop), ((UNKNOWN, UNKNOWN, UNKNOWN), stop),
+        ((UNKNOWN, UNKNOWN, UNKNOWN), stop)]
+    [case] = receipt["cases"]
+    assert case["stopped"] == {"reason": stop, "trial": "a@1/1",
+                               "served_model": "generated-fallback"}
+    # The trial that ran still records the media gap it saw; only its reason is the judge's.
+    assert receipt["trials"][0]["index_coverage"] == _MEDIA_SHORT
+    assert len(subject_calls) == 1

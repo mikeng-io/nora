@@ -24,7 +24,7 @@ from evals.plan import (
     case_version,
 )
 from evals.projection_schema import EvidenceItem, Projection
-from evals.receipt import ReceiptDirectory, RecordedTrial
+from evals.receipt import MEDIA_INPUT_UNREACHABLE, ReceiptDirectory, RecordedTrial
 from evals.receipt_integrity import receipt_content_id
 from evals.runner import Trial
 from evals.runner_sdk import trial_name
@@ -43,7 +43,7 @@ QUIET = ("alpha", "quiet@1")
 @pytest.fixture
 def arm(tmp_path):
     def write(*, sha=LEFT_SHA, fault=None, mixed=(), failed=(), bind="pass@k", missing=(),
-              partial=(), unjudged=(), gateway=None, embedder=None):
+              partial=(), unjudged=(), media=(), gateway=None, embedder=None):
         sample = case((say("input"),), (check("input", "outcome", **{"is": "delivered"}),),
                       name="sample")
         quiet = replace(
@@ -85,7 +85,9 @@ def arm(tmp_path):
                     result = errored if key in failed or (key in mixed and index == 2) else passed
                     if key in unjudged:
                         result = Trial(UNKNOWN, (projection,) if index == 1 else (),
-                                       judge_unavailable="judge_unavailable:429")
+                                       unmeasured="judge_unavailable:429")
+                    if key in media:
+                        result = Trial(UNKNOWN, (projection,), unmeasured=MEDIA_INPUT_UNREACHABLE)
                     records.append(
                         RecordedTrial(trial_name(item, index), planned.corpus, item, result))
         directory = ReceiptDirectory(tmp_path / "evidence")
@@ -266,6 +268,40 @@ def test_a_case_its_judge_could_not_judge_is_unmeasured_never_a_regression(
     alpha = next(row for row in report["anchored"] if row["corpus"] == "alpha")
     assert alpha["left"]["pass@k"] is alpha["left"]["pass^k"] is True
     assert alpha["right"]["pass@k"] is alpha["right"]["pass^k"] is None
+    assert report["disagreements"] == []
+
+
+@pytest.mark.parametrize("legacy_receipt", [False, True], ids=["nullable", "legacy"])
+def test_a_judge_stop_and_a_media_gap_in_one_receipt_are_both_unmeasured(
+    arm, capsys, legacy_receipt,
+):
+    left = arm()
+    right = arm(sha=RIGHT_SHA, unjudged=(ALPHA,), media=(BETA,))
+    path = right / "receipt.json"
+    receipt = json.loads(path.read_bytes())
+    reasons = {(row["corpus"], row["id"].rpartition("/")[0]): row.get("validity_reason")
+               for row in receipt["trials"]}
+    assert reasons[ALPHA] == "judge_unavailable:429"
+    assert reasons[BETA] == MEDIA_INPUT_UNREACHABLE
+    rows = {(row["corpus"], row["id"]): row for row in receipt["cases"]}
+    assert (rows[QUIET]["pass_at_k"], rows[QUIET]["pass_hat_k"]) == (True, True)  # control
+    for key in (ALPHA, BETA):
+        assert (rows[key]["pass_at_k"], rows[key]["pass_hat_k"]) == (None, None), key
+        if legacy_receipt:
+            # An older receipt counted the unmeasured trials as failures.
+            rows[key]["pass_at_k"] = rows[key]["pass_hat_k"] = False
+    if legacy_receipt:
+        receipt["receipt_id"] = receipt_content_id(receipt)
+        path.write_bytes(canonical_bytes(receipt))
+
+    # Every trial of the media case is unmeasured, and its case row still exists.
+    assert compare_main([str(right)]) == 0
+    assert capsys.readouterr().out.strip() == "single_arm_no_improvement"
+    assert compare_main([str(left), str(right)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    statistics = {row["corpus"]: (row["right"]["pass@k"], row["right"]["pass^k"])
+                  for row in report["anchored"]}
+    assert statistics == {"alpha": (None, None), "beta": (None, None)}
     assert report["disagreements"] == []
 
 
