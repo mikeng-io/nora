@@ -3,22 +3,24 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, cast
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
-from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
     MESSAGES,
     METADATA,
     PRESENCE_DERIVED_PLACES,
@@ -26,12 +28,19 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
-from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+from nora.memory.domain.registration import (
+    AGGREGATE_FAMILIES,
+    EPISODE_SOURCES,
+    ITEM_SOURCES,
+    SEARCHABLE_SOURCES,
+)
 
 _KIND_TABLES = ("entity", "claim", "intention", "edge")
 ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
 #: True under a replay ceiling, where a touch is judged without its parent's hide.
 ROUTE_REPLAY = sa.bindparam("graph_route_replay", False, type_=sa.Boolean())
+#: The replay clock, NULL live: what changed after it is withheld (`clock_*` below).
+ROUTE_CLOCK = sa.bindparam("graph_route_clock", None, type_=sa.DateTime(timezone=True))
 _PLANES = (
     "unit",
     "kind",
@@ -48,6 +57,7 @@ _PLANES = (
 )
 _EXTRA_SCOPE = {
     "messages": ("conversation_type", "hidden_at", "id"),
+    "graph_exchange": ("valid_from",),
     "media_item": ("message_id", "sha256", "media_type", "filename", "role"),
     "social_item": ("person",),
     "presence_event": ("subject_id", "event"),
@@ -202,7 +212,7 @@ def _row_revoked(
     return revoked
 
 
-def _stay_label(c: Any, unit: str) -> sa.ScalarSelect[str]:
+def _stay_label(c: Any, unit: Any) -> sa.ScalarSelect[str]:
     place = PRESENCE_DERIVED_PLACES.c
     return sa.select(place.label).where(
         place.id == c.place_id, place.unit == unit,
@@ -250,11 +260,11 @@ async def read_apply_time(
     return at, first
 
 
-def held_at(table: str, at: datetime) -> sa.ColumnElement[bool]:
+def held_at(table: str, at: datetime, history_table: Any = ROW_HISTORY) -> sa.ColumnElement[bool]:
     """A version of `table` not superseded by `at` and proven by then; later writes never count.
 
     Proven: a trigger version by its own `recorded_at`, a backfill one by `apply_time`."""
-    history = ROW_HISTORY.c
+    history = history_table.c
     return sa.and_(
         history.table_name == table,
         sa.or_(history.superseded_at.is_(None), history.superseded_at > at),
@@ -279,6 +289,158 @@ def media_reading(sha256: Any, at: datetime | None) -> sa.ColumnElement[Any]:
     return sa.func.nora_media_reading_of(held, type_=JSONB)
 
 
+#: What an episode's end determines: gone while the episode is still open at the clock.
+_END_FIELDS = {
+    "presence_stays": ("valid_to", "ended_ts", "fix_count"),
+    "presence_trips": ("valid_to", "ended_ts", "fix_count", "distance_m", "avg_speed_kmh"),
+    "rollup_colocation": ("valid_to", "valid_to_ms", "as_of_ms", "stay_count"),
+    "rollup_outing": ("valid_to", "valid_to_ms", "as_of_ms"),
+}
+#: What a writer revises in place after an episode opens (a place's label, a relink): at a
+#: clock it shows only as the version held then. A stay's label is its place's.
+_REVISED = {
+    "rollup_colocation": ("place_label",),
+    "rollup_outing": ("place_label", "district", "city"),
+}
+#: Rollups whose value accrues inputs until their span ends: unavailable while it is open.
+SPAN_ROLLUPS = frozenset({
+    "presence_derived_places", "presence_corridors", "rollup_response", "rollup_tie",
+    "rollup_daybook",
+})
+
+
+def _held_version(
+    table: str, key: Any, at: datetime, value: Callable[[Any], Any],
+) -> sa.ScalarSelect[Any]:
+    """`value` of `table`'s version `held_at` `at` for the row `key`, or NULL."""
+    history = ROW_HISTORY.alias(f"held_{table}")
+    h = history.c
+    return sa.select(value(h.image)).where(
+        held_at(table, at, history), h.op != "delete", h.row_key == key,
+    ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1).correlate_except(
+        history,
+    ).scalar_subquery()
+
+
+def _stay_label_at(c: Any, unit: Any, at: datetime) -> sa.ColumnElement[Any]:
+    """The stay's label at `at`: its place as held then, through the stay's link held then."""
+    place_id = _held_version(
+        "presence_stays", sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
+        lambda image: image["place_id"],
+    )
+
+    def visible_label(place: Any) -> Any:
+        return sa.case((sa.and_(
+            ~sa.func.nora_graph_revoked(unit, place.op("->>")("graph_id")),
+            place["excluded_identities"].op("<@")(sa.func.to_jsonb(c.excluded_identities)),
+            place["lineage"] == c.lineage,
+        ), sa.func.coalesce(place.op("->>")("label"), "unlabelled place")),
+            else_="unlabelled place")
+
+    return _held_version(
+        "presence_derived_places", sa.func.jsonb_build_object("id", place_id, type_=JSONB), at,
+        visible_label,
+    )
+
+
+def _without(image: Any, fields: Iterable[str]) -> Any:
+    for field in fields:
+        image = image.op("-")(sa.literal(field, sa.Text))
+    return image
+
+
+def content_image(source: str, table: Any, unit: Any, at: datetime | None) -> Any:
+    """A row's image as a read at `at` shows it, for render and search text alike: live, with
+    its reading and place label; at a replay clock, the reading and in-place fields as held
+    then (else absent), and an episode still open then without its end."""
+    c = table.c
+    image: Any = sa.func.to_jsonb(table.table_valued(), type_=JSONB)
+    if source == "media_item":
+        image = image.op("||")(media_reading(c.sha256, at))
+    if source == "presence_stays":
+        label = (
+            sa.func.coalesce(_stay_label(c, unit), "unlabelled place") if at is None
+            else _stay_label_at(c, unit, at)
+        )
+        image = image.op("||")(sa.func.jsonb_strip_nulls(
+            sa.func.jsonb_build_object("place_label", label, type_=JSONB),
+        ))
+    if at is None or source not in EPISODE_SOURCES:
+        return image
+    if fields := _REVISED.get(source):
+        held = _held_version(
+            source, sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
+            lambda version: sa.func.jsonb_build_object(
+                *(part for field in fields for part in (field, version[field])), type_=JSONB,
+            ),
+        )
+        image = _without(image, fields).op("||")(sa.func.coalesce(
+            sa.func.jsonb_strip_nulls(held), sa.cast(sa.literal("{}"), JSONB),
+        ))
+    still_open = _without(image, _END_FIELDS[source]).op("||")(
+        sa.func.jsonb_build_object("open", sa.true(), type_=JSONB),
+    )
+    return sa.case((sa.func.coalesce(c.valid_to > at, sa.true()), still_open), else_=image)
+
+
+def search_text(at: datetime | None) -> Any:
+    """A `graph_search` row's text at `at`: its stored text, or, where a clock changes
+    the text (an episode, a media reading), the text of its `content_image` then."""
+    s = GRAPH_SEARCH.c
+    if at is None:
+        return s.text
+    texts = {}
+    for source in sorted((*EPISODE_SOURCES, "media_item")):
+        table = METADATA.tables[source].alias(f"clock_{source}")
+        c = table.c
+        fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
+                         ARRAY(sa.Text))
+        text = sa.func.nora_graph_search_text(content_image(source, table, s.unit, at), fields)
+        if source == "media_item":
+            text = sa.func.coalesce(text, "")
+        texts[source] = sa.select(text).where(
+            c.unit == s.unit, c.graph_id == s.graph_id,
+            *((c.build_id == current_build_id(),) if "build_id" in c else ()),
+        ).limit(1).correlate(GRAPH_SEARCH).scalar_subquery()
+    return sa.case(texts, value=s.table_name, else_=s.text)
+
+
+def open_at(at: datetime) -> sa.ColumnElement[bool]:
+    """A `graph_search` row is an episode still open at `at`."""
+    s = GRAPH_SEARCH.c
+    return sa.and_(
+        s.table_name.in_(sorted(EPISODE_SOURCES)), sa.func.coalesce(s.valid_to > at, sa.true()),
+    )
+
+
+def vector_stands(at: datetime) -> sa.ColumnElement[bool]:
+    """A stored vector stands for its row at `at`: embedded from bytes, which never change
+    in place, or from text equal byte for byte to the row's text then, of a row not still
+    open then. Every other row is searched by its text at `at` only."""
+    s = GRAPH_SEARCH.c
+    return sa.or_(
+        s.embed_input.is_not_distinct_from("bytes"),
+        sa.and_(~open_at(at), search_text(at).is_not_distinct_from(s.text)),
+    )
+
+
+def _changed_after(table: Any, at: Any) -> sa.ColumnElement[bool]:
+    """An exchange one of whose cited messages was edited or deleted after `at`."""
+    e, m = EDGE.alias("clock_cites"), MESSAGES.alias("clock_cited")
+    at_ms = sa.cast(sa.func.extract("epoch", at) * 1000, sa.BigInteger)
+    touched = sa.or_(*(
+        sa.exists(sa.select(1).where(t.c.message_id == m.c.id, t.c.ts > at_ms))
+        for t in (MESSAGE_DELETE.alias("clock_delete"), MESSAGE_EDIT.alias("clock_edit"))
+    ))
+    changed = sa.exists(sa.select(1).select_from(
+        e.join(m, sa.and_(m.c.unit == e.c.unit, m.c.graph_id == e.c.dst_id)),
+    ).where(
+        e.c.unit == table.c.unit, e.c.src_id == table.c.graph_id, e.c.type == "cites", touched,
+    ))
+    # A CASE, so a live read (no clock) never runs the scan.
+    return sa.case((sa.cast(at, sa.DateTime(timezone=True)).is_not(None), changed))
+
+
 def _live_rows(
     source: str,
     unit: str,
@@ -290,20 +452,16 @@ def _live_rows(
     table = METADATA.tables[source]
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
-    image = _live_image(source, table, content=content)
+    image = (
+        content_image(source, table, unit, event_ceiling) if content
+        else _live_image(source, table, content=False, clock=event_ceiling)
+    )
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=event_ceiling is not None,
     )
     source_table = table
-    if source == "media_item" and content:
-        image = image.op("||")(media_reading(c.sha256, event_ceiling))
-    if source == "presence_stays" and content:
-        label = _stay_label(c, unit)
-        image = image.op("||")(sa.func.jsonb_build_object(
-            "place_label", sa.func.coalesce(label, "unlabelled place"), type_=JSONB,
-        ))
     if source == "messages" and content:
         from nora.infra.sql.audit import _latest_edit
 
@@ -327,7 +485,8 @@ def _live_rows(
     )
 
 
-def _live_image(source: str, table: sa.Table, *, content: bool) -> Any:
+def _live_image(source: str, table: sa.Table, *, content: bool, clock: Any = None) -> Any:
+    """`clock` (or NULL live) marks a touched exchange and a span still accruing then."""
     if content:
         return sa.func.to_jsonb(table.table_valued(), type_=JSONB)
     fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
@@ -340,6 +499,10 @@ def _live_image(source: str, table: sa.Table, *, content: bool) -> Any:
         pairs.extend(("aggregate_unavailable", sa.func.nora_exchange_revoked(
             table.c.unit, sa.func.to_jsonb(table.c.members),
         )))
+        if clock is not None:
+            pairs.extend(("changed_after_clock", _changed_after(table, clock)))
+    if source in SPAN_ROLLUPS and clock is not None:
+        pairs.extend(("open_at_clock", table.c.valid_to > clock))
     if source in AGGREGATE_FAMILIES and "build_id" in table.c:
         pairs.extend((
             "aggregate_unavailable", aggregate_unavailable(table),
@@ -369,7 +532,7 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     table = METADATA.tables[source]
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
-    image = _live_image(source, table, content=False)
+    image = _live_image(source, table, content=False, clock=ROUTE_CLOCK)
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
@@ -382,9 +545,10 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
 
 
 def route_params(unit: str, time: GraphReadTime | None) -> dict[str, object]:
-    """The values `live_route_statement` binds for one read: its unit and whether it replays."""
-    return {ROUTE_UNIT.key: unit,
-            ROUTE_REPLAY.key: time is not None and time.event_ceiling is not None}
+    """The values `live_route_statement` binds for one read: its unit and replay clock."""
+    ceiling = None if time is None else time.event_ceiling
+    return {ROUTE_UNIT.key: unit, ROUTE_REPLAY.key: ceiling is not None,
+            ROUTE_CLOCK.key: ceiling}
 
 
 async def read_live_structure(

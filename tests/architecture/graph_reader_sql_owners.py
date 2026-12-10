@@ -20,6 +20,10 @@ ENGINE_SQL_OWNERS = (
             "media_reading",
             "apply_time_bounds",
             "read_apply_time",
+            # The clock projection: a row's versions, text and later touches at a replay clock.
+            "_held_version",
+            "search_text",
+            "_changed_after",
         )
     }
     | {
@@ -48,6 +52,7 @@ ENGINE_SQL_OWNERS = (
             "_ordered_vector_keys",
             "_approximate_vector_ids",
             "rerank_vector_ids",
+            "_note_lexical_only",
         )
     }
     | {

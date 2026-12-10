@@ -16,6 +16,7 @@ from nora.access import IdentityAccess
 from nora.domain.lineage import RenderRoom
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters.query_engine_clock import at_clock, shown_assertion
 from nora.memory.adapters.query_engine_edges import read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
@@ -631,14 +632,11 @@ class SqlGraphRead:
             )
             if route.source == "graph_exchange":
                 time = _datetime(image.get("asserted_at")) or time
-            if (
-                self._time.event_ceiling is not None
-                and time is not None
-                and time > self._time.event_ceiling
-            ):
+            if not self._permits(route, image, removed):
                 continue
-            if self._permits(route, image, removed):
-                admitted[key] = (route, image, removed)
+            if (shown := at_clock(key, route, image, time, self._time.event_ceiling)) is None:
+                continue
+            admitted[key] = (route, shown, removed)
         return admitted
 
     async def _finish(
@@ -668,7 +666,8 @@ class SqlGraphRead:
                 raise GraphReadError("revocation_snapshot_changed")
             if projection == "content" and image.get("aggregate_unavailable"):
                 rows.append((self._project(route, image, None, removed=removed),
-                             "aggregate_input_revoked"))
+                             "aggregate_after_clock" if image.get("open_at_clock")
+                             else "aggregate_input_revoked"))
                 continue
             if key in content_ids and payload is None and not (route.tombstoned or removed):
                 raise GraphReadError("row_version_unavailable")
@@ -773,6 +772,7 @@ class SqlGraphRead:
             and valid_to <= at
         ):
             state = "ended"
+        asserted = shown_assertion(_datetime(image.get("asserted_at")), self._time.event_ceiling)
         pointer = None
         kind, ref = image.get("pointer_kind"), image.get("pointer_ref")
         if route.kind == "entity" and kind is not None and isinstance(ref, str):
@@ -789,7 +789,7 @@ class SqlGraphRead:
             edge,
             payload,
             pointer,
-            _datetime(image.get("asserted_at")),
+            asserted,
             image.get("origin_room"),
             image.get("exposure"),
             image.get("possible_successor"),

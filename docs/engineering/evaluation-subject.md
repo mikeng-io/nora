@@ -119,8 +119,10 @@ clock column and foreign key, drops each temporary link after use, and
 exits nonzero without publishing moment templates.
 
 `python -m evals.leak_scan EVIDENCE_DIR` counts future timestamps in captured
-model requests against each case's moving clock. It prints counts and exits
-nonzero for any leak, unavailable measurement, or zero captured requests.
+model requests against each case's moving clock, by the marker grammar in its
+module docstring. It prints counts by marker and exits nonzero for any metadata
+leak, unavailable measurement, or zero captured requests; a date someone wrote
+is counted as content and never fails it.
 
 Under the eval host lock, startup removes disconnected E6 databases owned by
 earlier runs and records their names in `registration-sweep.json` before the

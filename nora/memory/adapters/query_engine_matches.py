@@ -17,11 +17,20 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
-from nora.memory.adapters.query_engine_rows import _stay_label
+from nora.memory.adapters.query_engine_rows import (
+    _stay_label,
+    content_image,
+    search_text,
+    vector_stands,
+)
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
-from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
+from nora.memory.domain.registration import (
+    EPISODE_SOURCES,
+    ROLLUP_CONTENT_FIELDS,
+    SEARCHABLE_SOURCES,
+)
 from nora.memory.domain.retrieval import (
     DEFAULT_EXACT_SEARCH_SOURCES,
     SEARCH_KINDS,
@@ -165,7 +174,8 @@ async def exact_matches(
     indexed = _indexed(read, request)
     if request.exact_terms and indexed_exact_kinds:
         indexed = indexed.where(
-            _literal(s.text, request.exact_terms), s.table_name.in_(sorted(indexed_exact_kinds)),
+            _literal(search_text(read._time.event_ceiling), request.exact_terms),
+            s.table_name.in_(sorted(indexed_exact_kinds)),
         )
     statement: sa.Select[Any] | sa.CompoundSelect[Any]
     if messages_only:
@@ -227,8 +237,10 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
         sa.func.coalesce(c.valid_from, lower) <= end,
         sa.func.coalesce(c.valid_to, upper) >= start,
     )
-    if read._time.event_ceiling is not None:
-        statement = statement.where(upper <= read._time.event_ceiling)
+    ceiling = read._time.event_ceiling
+    if ceiling is not None:
+        # An episode open at the clock is shown as it stood then, so it is listed by its start.
+        statement = statement.where((lower if kind in EPISODE_SOURCES else upper) <= ceiling)
     if "build_id" in c:
         statement = statement.where(c.build_id == current_build_id())
     if request.person_ids:
@@ -242,10 +254,14 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
             explicit = sa.or_(explicit, c.person_a.in_(request.person_ids),
                               c.person_b.in_(request.person_ids))
         statement = statement.where(explicit)
-    if request.exact_terms:
+    if request.exact_terms and ceiling is not None and kind in EPISODE_SOURCES:
+        image = content_image(kind, METADATA.tables[kind], read.unit, ceiling)
+        fields = tuple(image.op("->>")(field) for field in ROLLUP_CONTENT_FIELDS[kind])
+    elif request.exact_terms:
         fields = (_stay_label(c, read.unit),) if kind == "presence_stays" else (
             tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind])
         )
+    if request.exact_terms:
         statement = statement.where(sa.or_(*(
             _literal(sa.cast(field, sa.Text), request.exact_terms) for field in fields
         )))
@@ -262,15 +278,17 @@ async def ranked_matches(
         return ()
     s = GRAPH_SEARCH.c
     query = _indexed(read, request)
+    ceiling = read._time.event_ceiling
     if model is not None and embedding is not None:
         distance = s.embedding.cosine_distance(embedding)
         query = query.where(
             s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
             # A vector neighbour alone is insufficient support for a derived row.
             s.table_name.not_in(("claim", "entity", "intention")),
+            *(() if ceiling is None else (vector_stands(ceiling),)),
         ).order_by(distance, s.graph_id)
     else:
-        similarity = sa.func.word_similarity(request.query, s.text)
+        similarity = sa.func.word_similarity(request.query, search_text(ceiling))
         query = query.where(similarity >= 0.45).order_by(
             sa.case((s.table_name == "claim", 0), (s.table_name == "entity", 1),
                     (s.table_name == "graph_exchange", 2), else_=3),

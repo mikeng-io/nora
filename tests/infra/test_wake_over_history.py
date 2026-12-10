@@ -107,22 +107,33 @@ async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenari
 
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.retrieval import RetrievalAnchors
+    from tests.infra.test_clock_projection import _build, _stay
     from tests.infra.test_retrieval_scope import AT, READ
 
     await scenario.item("before", at=AT - timedelta(seconds=1))
     await scenario.item("at")
     await scenario.item("after", at=AT + timedelta(seconds=1))
+    # Open at AT, labelled with no version held then: only a clock changes how it reads.
+    end = AT + timedelta(hours=1)
+    await _stay(scenario, await _build(scenario), "stay", AT - timedelta(minutes=5), end, "Pier")
     service = scenario.service()
     anchors = RetrievalAnchors(graph_ids=("before", "at", "after"))
     live = await service.retrieve(READ, anchors, declaration("wake").bounds(AT))
     replay = await service.retrieve(
         READ, anchors, declaration("wake_history").bounds(AT, clock=AT),
     )
+    stays = [
+        [(row.valid_to, row.content) for row in result.rows]
+        for result in [await service.retrieve(READ, RetrievalAnchors(graph_ids=("stay",)), bounds)
+                       for bounds in (declaration("wake").bounds(AT),
+                                      declaration("wake_history").bounds(AT, clock=AT))]
+    ]
 
     assert tuple(row.graph_id for row in live.rows) == ("before", "at")
     assert (live.status, live.limits) == ("partial", ("time_window",))
     assert tuple(row.graph_id for row in replay.rows) == ("before", "at")
     assert (replay.status, replay.limits) == ("ok", ())
+    assert stays == [[(end, {"kind": "stay", "place_label": "Pier"})], [(None, {"kind": "stay"})]]
 
 
 async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(scenario):
