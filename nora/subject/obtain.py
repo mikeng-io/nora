@@ -633,7 +633,7 @@ async def obtain(spec: SubjectSpec) -> Subject:
     # Semantic time is controlled; operational leases and deadlines advance.
     deps = await build_dependencies(
         cfg, clock=clock, operational_clock=wall_clock, eval_computer=environment.computer_endpoint,
-        graph_read_timeout_seconds=spec.graph_read_timeout_seconds, record_rosters=False,
+        graph_read_timeout_seconds=spec.graph_read_timeout_seconds,
     )
     subject = None
     try:

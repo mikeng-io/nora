@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from datetime import UTC, datetime
 
 import pytest
 
@@ -86,6 +87,49 @@ async def test_the_composed_reload_is_recorded_before_it_is_live(running, cfg):
             "SELECT content_sha256 FROM config_revision WHERE file = 'policy.toml'"
         ))).scalars())
     assert content_sha256(text) in shas
+
+
+async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
+    cfg, monkeypatch, tmp_path, caplog,
+):
+    """The agent's composition writes the boot policy, identity and config
+    revisions before it builds anything that serves; a failed write is retried
+    and the agent stays unbuilt until it lands."""
+    import logging
+
+    import sqlalchemy as sa
+
+    from nora.app.audience import audience_at
+    from nora.infra.sql import create_sql_engine
+
+    monkeypatch.setattr("nora.config_reload.BOOT_RETRY_SECONDS", 0.01)
+    boot = tmp_path / "config.toml"
+    boot.write_text("# booted\n")
+    engine = create_sql_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "ALTER TABLE config_revision RENAME TO config_revision_away"))
+        caplog.set_level(logging.ERROR, logger="nora.config_reload")
+        starting = asyncio.ensure_future(build_dependencies(cfg, boot_config=boot))
+        async with asyncio.timeout(10):
+            while sum("boot revision" in r.getMessage() for r in caplog.records) < 3:  # noqa: ASYNC110
+                await asyncio.sleep(0.005)
+        assert not starting.done()  # nothing composed: nothing can admit a message
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "ALTER TABLE config_revision_away RENAME TO config_revision"))
+        deps = await asyncio.wait_for(starting, 30)
+        try:
+            got = await audience_at(engine, platform="signal", conversation_id="g1",
+                                    at=datetime.now(UTC))
+            assert not {"policy.toml", "identity.toml", "config.toml"} & set(got.missing)
+            assert await admitted(deps, "g1")
+        finally:
+            await deps.background.cancel_all()
+            await deps.audit.aclose()
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.parametrize("edit", ["malformed", "missing", "empty"])

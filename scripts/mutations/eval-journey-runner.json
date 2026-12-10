@@ -16,8 +16,8 @@
   {
     "name": "The production entry point cannot pass the eval clock",
     "file": "nora/__main__.py",
-    "old": "deps = await build_dependencies(cfg)",
-    "new": "deps = await build_dependencies(cfg, clock=lambda: None)",
+    "old": "deps = await build_dependencies(cfg, boot_config=config_path)",
+    "new": "deps = await build_dependencies(cfg, boot_config=config_path, clock=lambda: None)",
     "target": "tests/unit/test_semantic_time_production_parity.py::test_no_production_config_or_entry_point_sets_the_eval_clock"
   },
   {

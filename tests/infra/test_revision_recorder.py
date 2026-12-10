@@ -184,7 +184,7 @@ async def _reloading(engine: Any, tmp_path: Path) -> tuple[Any, Path, Metrics]:
     files = ReloadFiles(policy_path=policy, identity_path=identity, ai_peer="nora",
                         metrics=metrics)
     store = SqlRevisionStore(engine)
-    files.record_with(store)
+    await files.record_with(store)
     at = await _clock(engine)
     for name, text in (("config.toml", "# file backend\n"),
                        ("policy.toml", _policy(location=False)), ("identity.toml", _IDENTITY)):

@@ -106,7 +106,7 @@ async def build_app(config_path: Path) -> App:
             # guard lives here because nora.obs may not import nora.agent.
             log.warning("tracing setup failed; continuing without tracing", exc_info=True)
 
-    deps = await build_dependencies(cfg)
+    deps = await build_dependencies(cfg, boot_config=config_path)
     return App(cfg=cfg, deps=deps, config_path=config_path)
 
 
@@ -222,19 +222,12 @@ class App:
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
 
         self._start_clocks()
-        # What this process loaded (deploy, config at start, doctrine, Dreamer)
-        # for `nora snapshot --at T`. Spawned, never awaited: a slow or
-        # failing database costs the rows, not the start.
+        # The deploy and every doctrine and Dreamer load, for `nora snapshot
+        # --at T`; the config files were recorded at composition, before
+        # anything served. Spawned, never awaited: a failure costs rows only.
         recorder = RevisionRecorder(
             store=deps.revisions, doctrine=deps.doctrine_store,
-            dreamer=deps.dreamer_instructions, metrics=deps.metrics,
-            config_files=tuple(
-                (name, path) for name, path in (
-                    ("config.toml", self.config_path),
-                    ("policy.toml", self.cfg.policy_file),
-                    ("identity.toml", self.cfg.identity_file),
-                ) if path is not None
-            ),
+            dreamer=deps.dreamer_instructions, metrics=deps.metrics, config_files=(),
         )
         deps.background.spawn(self._record_revisions(
             recorder, started_at=datetime.fromtimestamp(started_at, tz=UTC),

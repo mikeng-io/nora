@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from pathlib import Path
 from typing import Any, Generic, Protocol, TypeVar
@@ -29,6 +29,9 @@ log = logging.getLogger("nora.config_reload")
 # ponytail: small local files, synchronously hashed every 3s; use a worker only
 # if measured file size or event-loop latency makes this read material.
 POLL_SECONDS = 3.0
+#: The boot revision write's first retry and its backoff ceiling.
+BOOT_RETRY_SECONDS = 1.0
+BOOT_RETRY_MAX_SECONDS = 30.0
 
 
 class _Live(Generic[T]):
@@ -78,8 +81,10 @@ class FileReload(Generic[T]):
         self.validate, self.metrics = validate, metrics
         self.name = name or path.name
         self.recorder: Recorder | None = None
-        self._seen = self._fingerprint()
+        self._seen, data = self._read()
         self._applied = self._seen
+        #: the text this holder booted with: what its boot revision records
+        self.boot_text = data.decode("utf-8", "replace")
 
     def _fingerprint(self) -> tuple[int, bytes]:
         return self._read()[0]
@@ -203,8 +208,29 @@ class ReloadFiles:
                        name="identity.toml"),
         )
 
-    def record_with(self, recorder: Recorder) -> None:
-        """Record every reload that changes either file before it goes live."""
+    async def record_with(
+        self, recorder: Recorder, *, boot_config: Path | None = None,
+        sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+    ) -> None:
+        """Record every reload that changes either file before it goes live.
+        With `boot_config` (the agent), first record what it booted with,
+        retrying with backoff until durable: nothing is served before that."""
+        if boot_config is not None:
+            config = await asyncio.to_thread(boot_config.read_text, encoding="utf-8")
+            boot = [("config.toml", boot_config, config),
+                    *((f.name, f.path, f.boot_text) for f in self.files)]
+            delay = BOOT_RETRY_SECONDS
+            while boot:
+                try:
+                    await recorder.record_reload(*boot[0])
+                except Exception:  # retried: the agent serves nothing unrecorded
+                    log.exception("boot revision of %s not recorded; retrying", boot[0][0])
+                    self.files[0].metrics.inc("nora_revision_record_failures_total",
+                                              kind="config")
+                    await sleep(delay)
+                    delay = min(delay * 2, BOOT_RETRY_MAX_SECONDS)
+                    continue
+                boot.pop(0)
         for file in self.files:
             file.recorder = recorder
 

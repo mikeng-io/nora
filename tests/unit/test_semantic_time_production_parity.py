@@ -53,4 +53,5 @@ def test_no_production_config_or_entry_point_sets_the_eval_clock():
     builders = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name) and node.func.id == "build_dependencies"]
     call, = builders
-    assert len(call.args) == 1 and call.keywords == []
+    # The agent passes its boot config, never a clock.
+    assert len(call.args) == 1 and [k.arg for k in call.keywords] == ["boot_config"]

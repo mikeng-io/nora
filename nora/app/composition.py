@@ -372,7 +372,7 @@ async def build_dependencies(
     cfg: Config,
     *,
     clock: Callable[[], datetime] = wall_clock,
-    operational_clock: Callable[[], datetime] | None = None, record_rosters: bool = True,
+    operational_clock: Callable[[], datetime] | None = None, boot_config: Path | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
@@ -392,14 +392,14 @@ async def build_dependencies(
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
-        record_rosters=record_rosters,
+        boot_config=boot_config,
     )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
     operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
-    graph_read_timeout_seconds: float | None, owner: StartupOwner, record_rosters: bool = True,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: Path | None = None,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -429,7 +429,7 @@ async def _compose_dependencies(
         allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
         semantic_clock=None if clock is wall_clock else clock)
     engine = _stores_backend.database.engine
-    reload_files.record_with(SqlRevisionStore(engine))  # a reload is recorded before it is live
+    await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view
@@ -570,7 +570,7 @@ async def _compose_dependencies(
     _platforms_policies = policies(
         allowlist=allowlist, cfg=cfg, discord_control=discord_control,
         discord_token=discord_token, registry=registry, metrics=metrics,
-        engine=engine if record_rosters else None,  # a subject's platforms are stubs
+        engine=engine if boot_config else None,  # only the agent's audience is recorded
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader
