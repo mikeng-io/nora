@@ -308,11 +308,15 @@ async def probe_duration(
     return seconds if seconds > 0 else None
 
 
+class FrameExtractionError(RuntimeError):
+    """ffmpeg did not finish: it could not start, or was killed at its timeout."""
+
+
 async def extract_frame(
     data: bytes, at_seconds: float, *, runner: Runner | None = None,
     timeout_seconds: float | None = None,
 ) -> bytes | None:
-    """One PNG frame from clip-like bytes, or `None` when it cannot be decoded."""
+    """One PNG frame from clip-like bytes, or `None` when ffmpeg refuses to decode them."""
     if not data:
         return None
     args = [
@@ -324,6 +328,8 @@ async def extract_frame(
     returncode, out, _err = await run(
         args, timeout_seconds or PREPROCESS_TIMEOUT_SECONDS, data,
     )
+    if returncode is None or returncode < 0:
+        raise FrameExtractionError("ffmpeg did not finish")
     return out if returncode == 0 and out else None
 
 

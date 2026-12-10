@@ -59,6 +59,7 @@ __all__ = [
     "SAFE_TEXT_CHARS",
     "SERVED_MODEL_TTL_SECONDS",
     "TOKEN_BUDGET",
+    "EmbedInputRejectedError",
     "EmbedderRejectedError",
     "EmbedderUnavailableError",
     "LlamaEmbedder",
@@ -129,6 +130,10 @@ class EmbedderRejectedError(RuntimeError):
     """This input cannot be embedded: refused by the server, or undecodable."""
 
 
+class EmbedInputRejectedError(EmbedderRejectedError):
+    """The input's own bytes cannot be decoded for embedding, before any embedder call."""
+
+
 def fingerprint(model_id: str) -> str:
     """What `memory_node.embedding_model` records: the configured model id
     (`<gguf file name>@<sha256 prefix>`) plus the formatter's version. A
@@ -173,7 +178,7 @@ def _as_sendable(data: bytes) -> bytes:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
             if width * height > MAX_DECODE_PIXELS:
-                raise EmbedderRejectedError(f"image of {width}x{height} pixels refused")
+                raise EmbedInputRejectedError(f"image of {width}x{height} pixels refused")
             img.seek(0)
             frame = img.convert("RGBA" if "A" in img.getbands() else "RGB")
         if width * height > MAX_SEND_PIXELS:
@@ -188,7 +193,7 @@ def _as_sendable(data: bytes) -> bytes:
     except EmbedderRejectedError:
         raise
     except Exception as exc:  # any decode failure is this input's
-        raise EmbedderRejectedError(f"undecodable image ({type(exc).__name__})") from exc
+        raise EmbedInputRejectedError(f"undecodable image ({type(exc).__name__})") from exc
 
 
 class LlamaEmbedder:

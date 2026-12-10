@@ -45,6 +45,7 @@ from nora.infra.embedder import (
     TOKEN_BUDGET,
     EmbedderRejectedError,
     EmbedderUnavailableError,
+    EmbedInputRejectedError,
     LlamaEmbedder,
     fingerprint,
     model_file,
@@ -300,7 +301,7 @@ async def test_every_image_is_decoded_and_sent_as_a_bounded_png(llama):
 ], ids=["junk", "truncated-gif", "bomb-header"])
 async def test_an_undecodable_image_is_rejected_before_any_call(llama, data):
     fake, url = llama
-    with pytest.raises(EmbedderRejectedError):
+    with pytest.raises(EmbedInputRejectedError):
         await LlamaEmbedder(url).embed_image(data)
     assert fake.calls == 0
 

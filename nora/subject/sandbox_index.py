@@ -39,7 +39,7 @@ from nora.infra.sql.graph_revocations import (
     restore_mark_in,
 )
 from nora.infra.sql.graph_search_embed import not_revoked
-from nora.infra.sql.memory_embed import MemoryEmbedWorker
+from nora.infra.sql.memory_embed import INPUT_UNUSABLE, MemoryEmbedWorker
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.eval_evidence import current
 from nora.subject.media_custody import SandboxMediaCustody
@@ -85,6 +85,8 @@ class Coverage:
     given_up: int
     #: Rows whose input custody could not supply; never owed, never covered.
     unreachable: int = 0
+    #: Rows whose supplied bytes cannot be decoded for embedding; never owed, never covered.
+    unusable: int = 0
 
     @property
     def ratio(self) -> float:
@@ -94,13 +96,14 @@ class Coverage:
 
     def counts(self) -> dict[str, int]:
         return {"embedded": self.embedded, "owed": self.owed, "given_up": self.given_up,
-                "input_unreachable": self.unreachable}
+                "input_unreachable": self.unreachable, "input_unusable": self.unusable}
 
     def line(self) -> str:
         unreachable = f", {self.unreachable} input unreachable" if self.unreachable else ""
+        unusable = f", {self.unusable} input unusable" if self.unusable else ""
         return (
             f"{self.embedded} with a vector, {self.owed} owed "
-            f"({self.given_up} given up{unreachable}): coverage {self.ratio:.3f}"
+            f"({self.given_up} given up{unreachable}{unusable}): coverage {self.ratio:.3f}"
         )
 
 
@@ -247,12 +250,16 @@ def _counts(model: str) -> tuple[sa.ColumnElement[Any], ...]:
     row = GRAPH_SEARCH.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
     retrying = sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)
-    unreachable = sa.func.coalesce(row.embed_error, "").in_(_INPUT_UNREACHABLE)
+    error = sa.func.coalesce(row.embed_error, "")
+    unreachable = error.in_(_INPUT_UNREACHABLE)
+    unusable = sa.and_(~current, error.startswith(f"{INPUT_UNUSABLE}:"))
     return (
         sa.func.count().filter(current),
-        sa.func.count().filter(sa.and_(retrying, ~unreachable)),
-        sa.func.count().filter(sa.and_(~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS)),
+        sa.func.count().filter(sa.and_(retrying, ~unreachable, ~unusable)),
+        sa.func.count().filter(sa.and_(
+            ~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS, ~unusable)),
         sa.func.count().filter(sa.and_(retrying, unreachable)),
+        sa.func.count().filter(unusable),
     )
 
 
@@ -269,7 +276,7 @@ async def _coverage(conn: AsyncConnection, model: str) -> tuple[tuple[str, Cover
 def _total(kinds: Iterable[tuple[str, Coverage]]) -> Coverage:
     counts = [c for _, c in kinds]
     return Coverage(*(sum(getattr(c, f) for c in counts)
-                      for f in ("embedded", "owed", "given_up", "unreachable")))
+                      for f in ("embedded", "owed", "given_up", "unreachable", "unusable")))
 
 
 async def _has_vectors(conn: AsyncConnection) -> bool:

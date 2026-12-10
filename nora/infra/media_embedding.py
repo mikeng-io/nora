@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-from nora.infra.embedder import EmbedderRejectedError, LlamaEmbedder
-from nora.infra.vision.preprocess import extract_frame, probe_duration
+from nora.infra.embedder import EmbedderRejectedError, EmbedInputRejectedError, LlamaEmbedder
+from nora.infra.vision.preprocess import FrameExtractionError, extract_frame, probe_duration
 
 # Start, middle and end sample a clip without duration-proportional queue cost;
 # mean-pooling keeps it one point in the 2048-dimensional space.
@@ -35,12 +35,12 @@ async def embed_media_bytes(
 ) -> list[float]:
     """Embed the bytes; motion media use pooled frames rather than only the first."""
     if not data:
-        raise EmbedderRejectedError("empty media bytes")
+        raise EmbedInputRejectedError("empty media bytes")
     top = _top_level(media_type)
     if top == "image" and _subtype(media_type) != "gif":
         return await embedder.embed_image(data)
     if top not in ("image", "video"):
-        raise EmbedderRejectedError("media item is not visual")
+        raise EmbedInputRejectedError("media item is not visual")
     duration = await probe_duration(data)
     positions = (0.0,) if duration is None else tuple(
         max(0.0, min(duration - 0.001, duration * position))
@@ -48,10 +48,14 @@ async def embed_media_bytes(
     )
     frames = []
     for position in dict.fromkeys(positions):
-        frame = await extract_frame(data, position)
+        try:
+            frame = await extract_frame(data, position)
+        except FrameExtractionError as exc:
+            # Not the input's own refusal: retried and counted like any rejection.
+            raise EmbedderRejectedError(str(exc)) from exc
         if frame is not None and frame not in frames:
             frames.append(frame)
     if not frames:
-        raise EmbedderRejectedError("no visual frame decoded")
+        raise EmbedInputRejectedError("no visual frame decoded")
     vectors = [await embedder.embed_image(frame) for frame in frames]
     return vectors[0] if len(vectors) == 1 else _mean(vectors)

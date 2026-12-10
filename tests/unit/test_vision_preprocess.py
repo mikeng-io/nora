@@ -15,9 +15,11 @@ import base64
 import pytest
 
 from nora.infra.vision.preprocess import (
+    FrameExtractionError,
     VideoCut,
     cut_video,
     download_media,
+    extract_frame,
     preprocess_media,
     probe_duration,
 )
@@ -490,3 +492,17 @@ async def test_default_reel_windows_are_thirty_seconds_without_reducing_the_hori
     long = await cut_video(b'video', runner=_runner(duration='1000.0'))
     assert long.covered_seconds == 900
     assert long.capped
+
+
+@pytest.mark.parametrize(("returncode", "outcome"), [(None, "raises"), (-9, "raises"), (1, None)])
+async def test_a_frame_ffmpeg_refuses_is_absent_but_one_it_never_finished_raises(
+    returncode, outcome,
+):
+    async def run(args, t_seconds, data):
+        return returncode, b"", b""
+
+    if outcome == "raises":
+        with pytest.raises(FrameExtractionError):
+            await extract_frame(b"video", 0.0, runner=run)
+    else:
+        assert await extract_frame(b"video", 0.0, runner=run) is None

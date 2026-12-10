@@ -1,7 +1,8 @@
 """An eval sandbox embeds its media items by bytes read from a read-only custody.
 
 Only `get_object` reaches custody; a revoked sha256 is never read; a missing object is
-input unreachable; any other custody failure refuses the draw; a reuse reads nothing.
+input unreachable and undecodable bytes input unusable; any other custody failure refuses
+the draw; a reuse reads nothing.
 Real databases, a fake llama-server and a stub S3 client; every row is synthetic.
 """
 
@@ -18,10 +19,17 @@ from botocore.exceptions import ClientError
 from sqlalchemy.engine import make_url
 
 from nora.infra.blobs.cipher import BlobCipher
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
+from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
 from nora.subject.media_custody import SandboxMediaCustody
-from nora.subject.sandbox_index import Coverage, GraphIndexRefusedError, IndexCache, index_sandbox
+from nora.subject.sandbox_index import (
+    Coverage,
+    GraphIndexRefusedError,
+    IndexCache,
+    index_sandbox,
+    refuse_low_coverage,
+)
 from tests.infra.test_graph_search import MODEL, MODEL_ID
 from tests.infra.test_graph_search import llama as graph_llama
 from tests.infra.test_item_registration import _UNIT, _registration
@@ -231,3 +239,55 @@ async def test_a_source_custody_miss_is_not_adopted_when_the_sandbox_holds_custo
 
     assert s3.calls == [("get_object", _BUCKET, sha)]
     assert dict(built.kinds)["media_item"] == Coverage(embedded=1, owed=0, given_up=0)
+
+
+async def test_a_truncated_image_is_input_unusable_not_owed_or_covered(
+    clean_pg_url, pg_template, llama,
+):
+    fake, embedder = llama
+    good = _images(1)
+    truncated = png_bytes((1, 2, 3))[:40]
+    held = good | {hashlib.sha256(truncated).hexdigest(): truncated}
+    s3 = _S3(held)
+    async with AsyncExitStack() as stack:
+        url, engine = await _seeded(stack, clean_pg_url, pg_template)
+        for sha in held:
+            await _append_visual(engine, _registration(), sha256=sha)
+        built = await _index(url, clean_pg_url, embedder, _custody(s3))
+        errors = {error for _, error, _ in await _media_rows(engine)}
+
+    assert {call[2] for call in s3.calls} == set(held)  # both were read
+    assert dict(built.kinds)["media_item"] == Coverage(
+        embedded=1, owed=0, given_up=0, unusable=1)
+    assert None in errors and len(errors) == 2
+    assert next(e for e in errors if e).startswith("unusable:undecodable image")
+    assert "1 input unusable" in built.line()
+    assert sum("multimodal_data" in item for item in fake.accepted) == 1
+
+
+async def test_a_row_given_up_on_still_counts_against_coverage_beside_an_unusable_one(
+    clean_pg_url, pg_template,
+):
+    images = _images(2)
+    given_up, unusable = images
+    async with AsyncExitStack() as stack:
+        url, engine = await _seeded(stack, clean_pg_url, pg_template)
+        for sha in images:
+            await _append_visual(engine, _registration(), sha256=sha)
+        row = GRAPH_SEARCH.c
+        async with engine.begin() as conn:
+            for sha, error in ((given_up, "rejected:HTTP 400"), (unusable, "unusable:generated")):
+                ids = sa.select(MEDIA_ITEM.c.graph_id).where(MEDIA_ITEM.c.sha256 == sha)
+                await conn.execute(sa.update(GRAPH_SEARCH).where(row.graph_id.in_(ids)).values(
+                    embed_attempts=EMBED_MAX_ATTEMPTS, embed_input="bytes", embed_error=error,
+                    embedded_at=1))
+        built = await index_sandbox(
+            url, source_url=clean_pg_url, revocation_authority_url=clean_pg_url,
+            model_id=MODEL_ID, projection="inherit", require_vectors=False,
+        )
+
+    media = dict(built.kinds)["media_item"]
+    assert media == Coverage(embedded=0, owed=0, given_up=1, unusable=1)
+    with pytest.raises(GraphIndexRefusedError, match="media_item"):
+        refuse_low_coverage({"media_item": media})
+    refuse_low_coverage({"media_item": Coverage(embedded=1, owed=0, given_up=0, unusable=5)})
