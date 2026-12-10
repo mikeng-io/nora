@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from evals.approvals import ApprovalError, require_approval
-from evals.judge import SYSTEM_PROMPT, parse_judge_answer
+from evals.judge import REQUEST_PARAMS, SYSTEM_PROMPT, parse_judge_answer
 from evals.projection_schema import PROJECTION_SCHEMA_VERSION
 from evals.receipt_integrity import receipt_content_id
 
@@ -38,8 +38,9 @@ def judge_version(
     projection_schema_version: int = PROJECTION_SCHEMA_VERSION,
     rubric_bytes: bytes | None = None,
     parser_source: str | None = None,
+    request_params: dict[str, Any] | None = None,
 ) -> str:
-    """Version the judgement: prompt, schema, rubric and parser all change it."""
+    """Version the judgement: prompt, schema, rubric, parser and request parameters change it."""
     if rubric_bytes is None:
         rubric_bytes = (EVALS_ROOT / "rubrics.yaml").read_bytes()
     if parser_source is None:
@@ -49,6 +50,7 @@ def judge_version(
         "projection_schema_version": projection_schema_version,
         "rubric_sha256": _sha(rubric_bytes),
         "parser_sha256": _sha(parser_source.encode()),
+        "request_params": REQUEST_PARAMS if request_params is None else request_params,
     }
     return _sha(json.dumps(payload, sort_keys=True).encode())
 

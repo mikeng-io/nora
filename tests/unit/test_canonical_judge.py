@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from evals.judge import (
+    REQUEST_PARAMS,
     CanonicalJudge,
     _citation_ids,
     parse_judge_answer,
@@ -151,6 +152,13 @@ async def test_a_supplied_client_default_timeout_does_not_bound_the_judge(budget
     finally:
         if token is not None:
             active_run_budget.reset(token)
+
+def test_request_carries_no_temperature_and_the_shared_params():
+    judge = CanonicalJudge(base_url="https://generated.invalid/v1", api_key="k", model="m")
+    body, _ = judge.request_body("expectation", projection())
+    assert "temperature" not in body and "temperature" not in REQUEST_PARAMS
+    assert all(body[key] == value for key, value in REQUEST_PARAMS.items())
+
 
 async def test_byte_budget_boundary_counts_the_bytes_actually_sent():
     requests = []

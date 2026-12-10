@@ -29,6 +29,10 @@ from nora.subject.run_budget_transport import (
 )
 
 SYSTEM_PROMPT_VERSION = 3
+# The judge's fixed request parameters, merged into every request body and hashed into
+# `judge_version`. No `temperature`: the judge runs at the served model's default, because
+# some models reject any other value. Adding one here is a judge change and forces a re-lock.
+REQUEST_PARAMS: dict[str, Any] = {"max_tokens": 2048}
 SYSTEM_PROMPT = f"""You are the canonical evaluation judge, prompt version {SYSTEM_PROMPT_VERSION}.
 
 Rules:
@@ -232,8 +236,7 @@ class CanonicalJudge:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": rendered.message},
             ],
-            "temperature": 0,
-            "max_tokens": 2048,
+            **REQUEST_PARAMS,
         }, rendered
 
     async def judge(self, expectation: str, projection: Projection) -> JudgeResult:
