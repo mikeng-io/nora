@@ -174,6 +174,17 @@ def _run_header(run: Run) -> str:
     )
 
 
+def _case_judge(statistics: Row) -> str:
+    """The case's judge model and, when its judge was unavailable, where it stopped."""
+    stopped = _object(statistics.get("stopped"))
+    return key_values([
+        ("judge served model", ", ".join(statistics.get("judge_served_models") or []) or None),
+        ("stopped because", stopped.get("reason") if stopped else "not stopped"),
+        *((("stopped at trial", stopped.get("trial")),
+           ("served model at the stop", stopped.get("served_model"))) if stopped else ()),
+    ])
+
+
 def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
     heading = "".join(f"<th>{esc(title)}</th>" for title in headers)
     body = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>"
@@ -182,6 +193,8 @@ def _table(headers: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
 
 
 def _category(trial: Row) -> str:
+    if str(trial.get("validity_reason")).startswith("judge_unavailable:"):
+        return "unclear"  # never judged: its case stopped, started or not
     if trial.get("execution") not in (None, PASS):
         return "setup error"
     if trial.get("execution") == PASS and trial.get("validity") == PASS:
@@ -452,7 +465,7 @@ def _history(runs: Sequence[Run]) -> str:
             sections.append(
                 f'<details class="case" id="run-{number}-case-{index}">'
                 f"<summary>{esc(corpus)} / {esc(identifier)}</summary>"
-                + (tries or NOT_RECORDED) + "</details>"
+                + _case_judge(case.statistics) + (tries or NOT_RECORDED) + "</details>"
             )
         if not run.cases:
             sections.append(NOT_RECORDED)

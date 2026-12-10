@@ -98,6 +98,8 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
 
 def trial_axes(trial: Trial) -> tuple[str, str]:
     """Execution and validity shared by receipt reporting and smoke control."""
+    if trial.judge_unavailable is not None and not trial.projections and not trial.error:
+        return UNKNOWN, UNKNOWN  # never started: its case had stopped
     execution = PASS
     validity = PASS
     if trial.error or not trial.projections or any(
@@ -108,7 +110,11 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
     elif any(unresolved_world_response(item)
              for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
-    return execution, ERROR if trial.subject_identity_error is not None else validity
+    if trial.subject_identity_error is not None:
+        return execution, ERROR
+    if trial.judge_unavailable is not None and validity == PASS:
+        validity = UNKNOWN
+    return execution, validity
 
 
 def _trial_row(record: RecordedTrial) -> dict[str, Any]:
@@ -120,8 +126,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
-    if trial.subject_identity_error is not None:
-        row["validity_reason"] = trial.subject_identity_error
+    if (reason := trial.subject_identity_error or trial.judge_unavailable) is not None:
+        row["validity_reason"] = reason
     if trial.replays:
         row["replays"] = list(trial.replays)
     return row
@@ -168,7 +174,7 @@ def _case_rows(
             cases.append({
                 "id": identifier, "corpus": corpus.corpus,
                 "group": "counterfactual" if case.counterfactual else "anchored",
-                "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k,
+                "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k, **_judge_cohort(trials),
             })
         bound = None if None in case_bounds else True
         if False in case_bounds:
@@ -177,6 +183,19 @@ def _case_rows(
             "corpus": corpus.corpus, "k": corpus.k, "bind": corpus.bind, "bound": bound,
         })
     return cases, corpora
+
+
+def _judge_cohort(records: Sequence[RecordedTrial]) -> dict[str, Any]:
+    """The served models behind a case's verdicts, and where its judge stopped it."""
+    served = sorted({result.served_model for row in records for result in row.result.judgments
+                     if result.error is None and result.served_model})
+    stop = next((row for row in records if row.result.judge_unavailable), None)
+    stopped = None
+    if stop is not None:
+        judged = stop.result.judgments
+        stopped = {"reason": stop.result.judge_unavailable, "trial": stop.id,
+                   "served_model": judged[-1].served_model if judged else None}
+    return {"judge_served_models": served, "stopped": stopped}
 
 
 class ReceiptDirectory:
