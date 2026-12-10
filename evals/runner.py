@@ -65,7 +65,7 @@ from nora.subject.obtain import (
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_database
-from nora.subject.sandbox_index import index_sandbox
+from nora.subject.sandbox_index import IndexCache, index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.sandbox_trial import verify_trial_cut
@@ -300,6 +300,8 @@ class Runner:
         self.template = template
         self._registered_templates = registered_templates
         self._prepared_moments: dict[datetime, str] | None = None
+        # One embedding per moment and seed: later draws apply the image, no embedder call.
+        self._index_cache = IndexCache()
         self._preparation_error: Exception | None = None
 
     @cached_property
@@ -435,11 +437,13 @@ class Runner:
 
     async def _index_restored(self, subject: Subject) -> None:
         index = subject.cfg.memory.index
+        # Only a declared upstream passes the trial's egress guard; a recorded one embeds nothing.
+        upstream = self.embedder.upstream if self.embedder is not None else None
         built = await index_sandbox(
             subject.database_url, source_url=self.source_url, model_id=index.embedder_model,
             projection="inherit",
             revocation_authority_url=self._revocation_authority_url,
-            require_vectors=index.embed,
+            require_vectors=index.embed, cache=self._index_cache, embedder_url=upstream,
         )
         evidence = current()
         assert evidence is not None

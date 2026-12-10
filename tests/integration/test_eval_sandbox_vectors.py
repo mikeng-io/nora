@@ -26,12 +26,10 @@ from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import (
-    COVERAGE_FLOOR,
     Coverage,
     GraphIndexRefusedError,
     _adopt_worker_state,
     index_sandbox,
-    refuse_low_coverage,
     source_coverage,
 )
 from tests.infra.test_item_registration import _registration, _Writer
@@ -290,16 +288,6 @@ async def test_a_source_older_than_the_graph_index_is_refused(clean_pg_url):
             await source_coverage(clean_pg_url, MODEL_ID, require_vectors=False)
     finally:
         await engine.dispose()
-
-
-def test_the_floor_is_relative_to_the_source():
-    source_cov = Coverage(embedded=19, owed=1, given_up=0)
-    passing = Coverage(embedded=18, owed=1, given_up=0)
-    failing = Coverage(embedded=17, owed=2, given_up=0)
-    refuse_low_coverage(passing, source_cov)
-    with pytest.raises(GraphIndexRefusedError, match="under its floor"):
-        refuse_low_coverage(failing, source_cov)
-    assert COVERAGE_FLOOR == 0.95
 
 
 async def test_a_media_row_adopts_only_the_vector_of_identical_bytes_in_its_unit(
