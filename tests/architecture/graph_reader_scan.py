@@ -62,6 +62,7 @@ _TABLES = (
         "debrief_obligation",
         "expired_coverage",
         "graph_replay_ready_input",
+        "graph_replay_unknown_input",
         "graph_replay_ready_state",
         "graph_replay_receipt",
         "graph_replay_receipt_input",

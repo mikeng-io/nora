@@ -7,9 +7,18 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI, GraphStimulus, StimulusKind
+from nora.domain.graph_stimuli import (
+    REPLAY_INPUT_SOURCES,
+    REPLAY_ITEM_STIMULI,
+    GraphStimulus,
+    StimulusKind,
+)
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY
-from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT_INPUT
+from nora.infra.sql.graph_replay_schema import (
+    GRAPH_REPLAY_READY_INPUT,
+    GRAPH_REPLAY_RECEIPT_INPUT,
+    GRAPH_REPLAY_UNKNOWN_INPUT,
+)
 
 
 class SqlGraphStimuli:
@@ -63,9 +72,20 @@ async def _queue_replay_input(conn: AsyncConnection, stimulus: GraphStimulus) ->
         sa.literal(stimulus.eligible_at, type_=sa.DateTime(timezone=True)),
         sa.literal(stimulus.source),
     ).where(registered, ~receipted)
-    await conn.execute(insert(GRAPH_REPLAY_READY_INPUT).from_select(
-        ("unit", "graph_id", "event_time", "source"), candidate,
+    columns = ("unit", "graph_id", "event_time", "source")
+    if stimulus.source in REPLAY_INPUT_SOURCES:
+        await conn.execute(insert(GRAPH_REPLAY_READY_INPUT).from_select(
+            columns, candidate,
+        ).on_conflict_do_nothing())
+        return
+    # A source with no replay role stimulates live but is never a replay input.
+    unknown = GRAPH_REPLAY_UNKNOWN_INPUT.c
+    await conn.execute(insert(GRAPH_REPLAY_UNKNOWN_INPUT).from_select(
+        columns, candidate,
     ).on_conflict_do_nothing())
+    await conn.execute(sa.update(GRAPH_REPLAY_UNKNOWN_INPUT).where(
+        unknown.unit == stimulus.unit, unknown.graph_id == stimulus.graph_id,
+    ).values(origin_room=stimulus.room))
 
 
 #: History queues an item no live stimulus announced through the same statement.

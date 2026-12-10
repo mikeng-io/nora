@@ -202,3 +202,5 @@ class ReplayCoverage:
     pending: tuple[tuple[ReplayItem, str], ...]
     not_observable: dict[str, NotObservable]
     unavailable_inputs: dict[str, int] = field(default_factory=dict)
+    # Unprovable inputs outside the replay's bounds: reported, never a reason to stop.
+    unavailable_outside: dict[str, int] = field(default_factory=dict)

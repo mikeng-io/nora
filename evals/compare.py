@@ -38,6 +38,7 @@ class _TrialRow(BaseModel, strict=True):
     execution: str
     validity: str
     behavior: str
+    validity_reason: str | None = None
 
 
 class _CorpusRow(BaseModel, strict=True):
@@ -111,6 +112,7 @@ def _load_arm(directory: Path) -> _Arm:
     if len(cases) != len(receipt.cases) or not cases.keys() <= planned_cases:
         raise ValueError("receipt case rows must identify distinct planned cases")
     trials: dict[CaseKey, dict[str, dict[str, str]]] = defaultdict(dict)
+    unjudged: set[tuple[str, str]] = set()
     for row in receipt.trials:
         case, _, number = row.id.rpartition("/")
         key = row.corpus, case
@@ -118,13 +120,20 @@ def _load_arm(directory: Path) -> _Arm:
             raise ValueError("receipt trial ids must identify distinct trials of recorded cases")
         trials[key][row.id] = {"execution": row.execution, "validity": row.validity,
                                "behavior": row.behavior}
+        if (row.validity_reason or "").startswith("judge_unavailable:"):
+            unjudged.add((row.corpus, row.id))
     for key, row in cases.items():
         recorded = trials.get(key, {})
         k = k_by_corpus[key[0]]
-        # Older receipts stored booleans even when the trial prefix was inconclusive.
-        if len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None:
-            passed = sum(trial["behavior"] == PASS for trial in recorded.values())
-            row.pass_at_k, row.pass_hat_k = case_statistics(passed, len(recorded), k)
+        stopped = any((key[0], name) in unjudged for name in recorded)
+        # Older receipts stored booleans even when the trial prefix was inconclusive,
+        # and counted trials their judge could not judge.
+        if ((len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None)
+                or (stopped and (row.pass_at_k is not None or row.pass_hat_k is not None))):
+            measured = [trial for name, trial in recorded.items()
+                        if (key[0], name) not in unjudged]
+            passed = sum(trial["behavior"] == PASS for trial in measured)
+            row.pass_at_k, row.pass_hat_k = case_statistics(passed, len(measured), k)
     return _Arm(plan, receipt, planned_cases, k_by_corpus, cases, trials)
 
 

@@ -4,8 +4,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
-revision = "0216_presence_events"
-down_revision = "0215_media_items"
+revision = "0218_presence_events"
+down_revision = "0217_replay_unknown_input"
 branch_labels = None
 depends_on = None
 

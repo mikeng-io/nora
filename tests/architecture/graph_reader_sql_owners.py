@@ -96,6 +96,10 @@ WRITE_SQL_OWNERS = {
     # Derives media items from their registered messages; returns only a row count.
     ("nora.infra.sql.media_items", "derivation"),
     ("nora.infra.sql.media_items", "derive_media_items"),
+    # Copies a message's stimulus keys and instant to its new media items.
+    ("nora.infra.sql.media_items", "_raise_stimuli"),
+    # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
+    ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
 } | {
