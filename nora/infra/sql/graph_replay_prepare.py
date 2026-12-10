@@ -179,9 +179,15 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
     await conn.execute(sa.delete(GRAPH_REPLAY_READY_INPUT).where(
         GRAPH_REPLAY_READY_INPUT.c.unit == unit,
     ))
-    await conn.execute(sa.delete(GRAPH_REPLAY_UNKNOWN_INPUT).where(
-        GRAPH_REPLAY_UNKNOWN_INPUT.c.unit == unit,
+    # Online preparation builds readiness at 0191, before this table exists; 0217
+    # then drops that state, so replay refuses until readiness is built again.
+    keeps_unknowns = await conn.scalar(sa.text(
+        "SELECT to_regclass('graph_replay_unknown_input') IS NOT NULL",
     ))
+    if keeps_unknowns:
+        await conn.execute(sa.delete(GRAPH_REPLAY_UNKNOWN_INPUT).where(
+            GRAPH_REPLAY_UNKNOWN_INPUT.c.unit == unit,
+        ))
     r = REGISTRY.c
     m = GRAPH_REPLAY_RECEIPT_INPUT.c
     statement = sa.select(r.id, r.table_name).where(
@@ -201,7 +207,7 @@ async def _ready_unit(conn: AsyncConnection, unit: str) -> dict[str, int]:
         unavailable.update(row["source"] for row in unknown)
         if rows:
             await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), rows)
-        if unknown:
+        if unknown and keeps_unknowns:
             await conn.execute(sa.insert(GRAPH_REPLAY_UNKNOWN_INPUT), unknown)
     state = insert(GRAPH_REPLAY_READY_STATE).values(
         unit=unit, as_of=sa.func.transaction_timestamp(), unavailable_inputs=unavailable,
