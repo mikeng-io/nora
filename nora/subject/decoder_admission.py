@@ -7,9 +7,11 @@ in the embed path's own argument shape on a local scratch copy of held bytes.
 
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -77,11 +79,39 @@ def _fits(argv: Sequence[str], template: Sequence[str]) -> bool:
     return True
 
 
-def admits(argv: Any, kwargs: Mapping[str, Any]) -> bool:
-    """Whether a `Popen` is a pinned decoder in the embed path's shape, never a shell."""
+#: `Popen` controls the embed path itself passes; every other control must be its default.
+_POPEN = inspect.signature(subprocess.Popen.__init__)
+_CONTROLS: dict[str, tuple[object, ...]] = {
+    "bufsize": (0,), "stdin": (subprocess.PIPE, subprocess.DEVNULL),
+    "stdout": (subprocess.PIPE, subprocess.DEVNULL),
+    "stderr": (subprocess.PIPE, subprocess.DEVNULL), "universal_newlines": (False,),
+}
+
+
+def _same(value: object, expected: object) -> bool:
+    return value is expected or (type(value) is type(expected) and value == expected)
+
+
+def _embed_controls(arguments: Mapping[str, Any]) -> bool:
+    return all(
+        _same(value, _POPEN.parameters[name].default)
+        or any(_same(value, allowed) for allowed in _CONTROLS.get(name, ()))
+        for name, value in arguments.items() if name not in ("self", "args")
+    )
+
+
+def admits(call: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
+    """Whether an intercepted `Popen.__init__` call is a pinned decoder in the embed path's
+    argument shape and controls; a call that does not bind to `Popen` is refused."""
     decoders = _ADMITTED.get()
-    if (decoders is None or kwargs.get("shell") or kwargs.get("executable") is not None
-            or not isinstance(argv, (list, tuple)) or not argv):
+    if decoders is None:
+        return False
+    try:
+        arguments = _POPEN.bind(*call, **kwargs).arguments
+    except TypeError:
+        return False
+    argv = arguments.get("args")
+    if not isinstance(argv, (list, tuple)) or not argv or not _embed_controls(arguments):
         return False
     args = [str(arg) for arg in argv]
     if args[0] == decoders.ffmpeg:

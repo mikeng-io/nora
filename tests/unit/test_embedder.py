@@ -535,3 +535,16 @@ async def test_a_clip_is_unusable_only_when_every_frame_refusal_names_the_input(
     assert isinstance(raised.value, EmbedInputRejectedError) is input_fault
     assert next(outcomes, None) is None  # positive control: every position was tried
     assert fake.calls == 0
+
+
+async def test_unidentified_bytes_of_a_declared_png_stay_a_counted_rejection(llama):
+    """At the production boundary, where a media type is declared: a decoder this host
+    lacks reads exactly like this, so the declared type is no evidence against the bytes."""
+    from nora.infra.media_embedding import embed_media_bytes
+
+    fake, url = llama
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await embed_media_bytes(LlamaEmbedder(url), b"\xff\x0a" + bytes(64), "image/png")
+    assert not isinstance(raised.value, EmbedInputRejectedError)
+    assert "undecodable image (UnidentifiedImageError)" in str(raised.value)  # control
+    assert fake.calls == 0

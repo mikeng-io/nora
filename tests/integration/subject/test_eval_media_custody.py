@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import subprocess
 import tempfile
+from pathlib import Path
 
 import pytest
 from aiohttp import web
@@ -111,6 +113,9 @@ async def test_the_trial_guard_refuses_an_undeclared_custody_endpoint(aiohttp_se
 
 
 _PINNED = PinnedDecoders(ffmpeg="/generated/bin/ffmpeg", ffprobe="/generated/bin/ffprobe")
+#: The controls asyncio's subprocess transport passes for the embed path.
+_PIPES = {"bufsize": 0, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
+          "shell": False, "universal_newlines": False}
 
 
 def test_only_pinned_decoders_in_the_embed_paths_shape_are_admitted_inside_the_scope():
@@ -118,15 +123,22 @@ def test_only_pinned_decoders_in_the_embed_paths_shape_are_admitted_inside_the_s
         frame = [_PINNED.ffmpeg, *frame_args(2.5)[1:]]
         frame[frame.index("pipe:0")] = scratch.name
         probe = [_PINNED.ffprobe, *probe_args()[1:-1], scratch.name]
-        assert not admits(frame, {})
+        assert not admits((None, frame), _PIPES)
         with decoders_admitted(_PINNED):
-            assert admits(frame, {}) and admits(probe, {})  # positive control
-            assert not admits(["ffmpeg", *frame[1:]], {})  # a bare name resolves on PATH
-            assert not admits([_PINNED.ffmpeg, "-version"], {})
-            assert not admits([*frame[:-1], "/generated/out.png"], {})
-            assert not admits([_PINNED.ffmpeg, *frame_args(2.5)[1:]], {})  # no scratch input
-            assert not admits(frame, {"executable": "/bin/sh"})
-            assert not admits(" ".join(frame), {"shell": True})
+            assert admits((None, frame), _PIPES) and admits((None, probe), _PIPES)  # control
+            assert not admits((None, ["ffmpeg", *frame[1:]]), _PIPES)  # bare name: PATH
+            assert not admits((None, [_PINNED.ffmpeg, "-version"]), _PIPES)
+            assert not admits((None, [*frame[:-1], "/generated/out.png"]), _PIPES)
+            assert not admits((None, [_PINNED.ffmpeg, *frame_args(2.5)[1:]]), _PIPES)
+            assert not admits((None, " ".join(frame)), {**_PIPES, "shell": True})
+            # Every other control, by keyword or by position, is refused.
+            assert not admits((None, frame), {**_PIPES, "executable": "/bin/sh"})
+            assert not admits((None, frame, -1, "/bin/sh"), {})
+            assert not admits((None, frame, -1, None, None, None, None, print), {})
+            assert not admits((None, frame), {**_PIPES, "env": {"PATH": "/generated"}})
+            assert not admits((None, frame), {**_PIPES, "cwd": "/"})
+            assert not admits((None, frame), {**_PIPES, "not_a_popen_argument": 1})
+            assert not admits((None, frame, *range(30)), {})
 
 
 async def test_inside_the_decoder_scope_the_guard_still_refuses_any_other_process():
@@ -158,3 +170,33 @@ async def test_a_decoder_planted_first_on_path_after_pinning_never_runs(tmp_path
         denied = [row["operation"] for row in env.denied]
     assert not marker.exists()
     assert denied == ["subprocess"]
+
+
+def _script(path: Path, marker: Path) -> str:
+    path.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    path.chmod(0o700)
+    return str(path)
+
+
+async def test_a_positional_executable_or_preexec_fn_is_denied_and_never_spawned(tmp_path):
+    ran, substituted, hooked = (tmp_path / name for name in ("ran", "substituted", "hooked"))
+    decoders = PinnedDecoders(ffmpeg=str(tmp_path / "ffmpeg"),
+                              ffprobe=_script(tmp_path / "ffprobe", ran))
+    substitute = _script(tmp_path / "substitute", substituted)
+    with tempfile.NamedTemporaryFile(suffix=".input") as scratch:
+        argv = [decoders.ffprobe, *probe_args()[1:-1], scratch.name]
+        async with IsolatedServices(database_url="sqlite://", applications={}) as env:
+            with decoders_admitted(decoders):
+                spawned = await asyncio.to_thread(
+                    subprocess.Popen, argv, 0, None, None, subprocess.DEVNULL, subprocess.DEVNULL)
+                await asyncio.to_thread(spawned.wait)
+                with pytest.raises(PermissionError):
+                    await asyncio.to_thread(subprocess.Popen, argv, -1, substitute)
+                with pytest.raises(PermissionError):
+                    await asyncio.to_thread(
+                        subprocess.Popen, argv, -1, None, None, None, None, hooked.touch)
+            denied = [row["operation"] for row in env.denied]
+
+    assert ran.exists()  # positive control: the pinned decoder in the embed shape ran
+    assert not substituted.exists() and not hooked.exists()
+    assert denied == ["subprocess", "subprocess"]

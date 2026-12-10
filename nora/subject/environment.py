@@ -551,7 +551,7 @@ class IsolatedServices:
         original_popen_init = subprocess.Popen.__init__
 
         def subprocess_refused(*args: Any, **kwargs: Any) -> Any:
-            if self._released() or admits(args[1] if len(args) > 1 else kwargs.get("args"), kwargs):
+            if self._released() or admits(args, kwargs):
                 return original_popen_init(*args, **kwargs)
             self._refuse("subprocess")
 
