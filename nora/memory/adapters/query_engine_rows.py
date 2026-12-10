@@ -18,13 +18,20 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
-from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_DERIVED_PLACES, ROW_HISTORY
+from nora.infra.sql.schema import (
+    MESSAGES,
+    METADATA,
+    PRESENCE_DERIVED_PLACES,
+    ROW_HISTORY,
+)
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _KIND_TABLES = ("entity", "claim", "intention", "edge")
 ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
+#: True under a replay ceiling, where a touch is judged without its parent's hide.
+ROUTE_REPLAY = sa.bindparam("graph_route_replay", False, type_=sa.Boolean())
 _PLANES = (
     "unit",
     "kind",
@@ -166,23 +173,31 @@ async def read_routes(
     return routes
 
 
+#: Touches of a message. At a replay clock a touch stands on its own: its
+#: parent's hide never revokes it, and the parent's content stays hidden.
+_TOUCHES = frozenset({"message_edit", "message_reaction", "message_delete"})
+
+
 def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
-    claim: Any, message_id: Any, digest: Any = None,
+    claim: Any, message_id: Any, digest: Any = None, *, replay: Any = False,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
     if source == "media_item":
         revoked |= sa.func.nora_media_revoked(unit, digest)
-    if source in {"message_edit", "message_reaction", "message_delete", "media_item"}:
+    if source == "media_item" or (source in _TOUCHES and replay is not True):
         message = MESSAGES.c
-        revoked |= ~sa.exists(
+        hidden = ~sa.exists(
             sa.select(1).where(
                 message.id == message_id,
                 message.unit == unit,
                 visible_message_parent(),
             )
+        )
+        revoked |= hidden if source == "media_item" or replay is False else sa.and_(
+            ~replay, hidden,
         )
     return revoked
 
@@ -195,6 +210,73 @@ def _stay_label(c: Any, unit: str) -> sa.ScalarSelect[str]:
         place.excluded_identities.contained_by(c.excluded_identities),
         place.lineage == c.lineage,
     ).scalar_subquery()
+
+
+#: The versions the row-history trigger wrote at the moment of the write. A
+#: `backfill` version is `0068`'s reconstruction, dated at its row's birth or
+#: last touch, never at when it was written.
+CAPTURED_OPS = ("insert", "update")
+
+
+def apply_time_bounds(table: str) -> tuple[sa.ScalarSelect[Any], sa.ScalarSelect[Any]]:
+    """`table`'s earliest captured version and its latest backfill version."""
+    history = ROW_HISTORY.alias("apply_time_history").c
+    earliest = sa.select(sa.func.min(history.recorded_at)).where(
+        history.table_name == table, history.op.in_(CAPTURED_OPS),
+    ).correlate(None).scalar_subquery()
+    latest_backfill = sa.select(sa.func.max(history.recorded_at)).where(
+        history.table_name == table, history.op == "backfill",
+    ).correlate(None).scalar_subquery()
+    return earliest, latest_backfill
+
+
+def apply_time(table: str) -> sa.ColumnElement[Any]:
+    """A_t: from when `table`'s backfill versions prove a past read, or NULL.
+
+    The earliest captured version bounds when `0068` ran; a backfill dated after
+    it, or no captured version at all, leaves no bound."""
+    earliest, latest_backfill = apply_time_bounds(table)
+    return sa.case(
+        (sa.or_(latest_backfill.is_(None), latest_backfill <= earliest), earliest),
+    )
+
+
+async def read_apply_time(
+    conn: AsyncConnection, table: str,
+) -> tuple[datetime | None, datetime | None]:
+    """`table`'s apply time and its earliest captured version, either NULL."""
+    earliest, _ = apply_time_bounds(table)
+    at, first = (await conn.execute(sa.select(apply_time(table), earliest))).one()
+    return at, first
+
+
+def held_at(table: str, at: datetime) -> sa.ColumnElement[bool]:
+    """A version of `table` not superseded by `at` and proven by then; later writes never count.
+
+    Proven: a trigger version by its own `recorded_at`, a backfill one by `apply_time`."""
+    history = ROW_HISTORY.c
+    return sa.and_(
+        history.table_name == table,
+        sa.or_(history.superseded_at.is_(None), history.superseded_at > at),
+        sa.or_(
+            sa.and_(history.op != "backfill", history.recorded_at <= at),
+            sa.and_(history.op == "backfill", apply_time(table) <= at),
+        ),
+    )
+
+
+def media_reading(sha256: Any, at: datetime | None) -> sa.ColumnElement[Any]:
+    """A media item's reading through the database's one definition (`nora_media_reading`).
+
+    The current head with no `at`; at a past `at`, the version `held_at` it, else empty."""
+    if at is None:
+        return sa.func.nora_media_reading(sha256, type_=JSONB)
+    history = ROW_HISTORY.c
+    held = sa.select(sa.case((history.op != "delete", history.image))).where(
+        held_at("media_objects", at),
+        history.row_key == sa.func.jsonb_build_object("sha256", sha256, type_=JSONB),
+    ).order_by(history.recorded_at.desc(), history.id.desc()).limit(1).scalar_subquery()
+    return sa.func.nora_media_reading_of(held, type_=JSONB)
 
 
 def _live_rows(
@@ -212,8 +294,11 @@ def _live_rows(
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
+        replay=event_ceiling is not None,
     )
     source_table = table
+    if source == "media_item" and content:
+        image = image.op("||")(media_reading(c.sha256, event_ceiling))
     if source == "presence_stays" and content:
         label = _stay_label(c, unit)
         image = image.op("||")(sa.func.jsonb_build_object(
@@ -288,6 +373,7 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
+        replay=ROUTE_REPLAY,
     )
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
         c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
@@ -295,13 +381,19 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     ).correlate(REGISTRY).scalar_subquery()
 
 
+def route_params(unit: str, time: GraphReadTime | None) -> dict[str, object]:
+    """The values `live_route_statement` binds for one read: its unit and whether it replays."""
+    return {ROUTE_UNIT.key: unit,
+            ROUTE_REPLAY.key: time is not None and time.event_ceiling is not None}
+
+
 async def read_live_structure(
-    conn: AsyncConnection, unit: str, ids: tuple[str, ...],
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...], time: GraphReadTime | None = None,
 ) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     if not ids:
         return {}, {}
     selected = live_route_statement().where(REGISTRY.c.id.in_(ids))
-    return live_route_values(await conn.execute(selected, {ROUTE_UNIT.key: unit}))
+    return live_route_values(await conn.execute(selected, route_params(unit, time)))
 
 
 @lru_cache(maxsize=1)
@@ -405,6 +497,8 @@ def _history_rows(
     )
     if source == "graph_exchange":
         revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))
+    if content and source == "media_item":
+        image = image.op("||")(media_reading(digest, at))
     if not content:
         fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
         pairs: list[Any] = [value for name in fields for value in (name, image[name])]

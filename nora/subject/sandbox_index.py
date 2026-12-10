@@ -45,6 +45,7 @@ from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.decoder_admission import PinnedDecoders, decoders_admitted
 from nora.subject.eval_evidence import current
 from nora.subject.media_custody import SandboxMediaCustody
+from nora.subject.sandbox_apply_time import record_apply_times
 from nora.subject.sandbox_restore import require_revocation_authority
 
 __all__ = [
@@ -618,9 +619,9 @@ async def index_sandbox(
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
     projection: Literal["rebuild", "initialize", "inherit"] = "rebuild",
     embedder_url: str | None = None, media_custody: SandboxMediaCustody | None = None,
-    decoders: PinnedDecoders | None = None,
+    decoders: PinnedDecoders | None = None, draw: bool = True,
 ) -> SandboxIndex:
-    """Build or reuse the sandbox's Cognitive Graph search index.
+    """Build or reuse the sandbox's Cognitive Graph search index; a `draw` records its apply times.
 
     With `embedder_url`, a build embeds what adoption left owed, media by `media_custody`'s
     bytes; a reuse calls no embedder and reads no custody. The gate is the sandbox's rows.
@@ -670,6 +671,8 @@ async def index_sandbox(
                     adopted = _total(await _coverage(conn, model)).embedded
                 await _embed_owed(target, embedder_url, model_id, custody, decoders)
         async with target.connect() as conn:
+            if draw:
+                await record_apply_times(conn)
             kinds = await _coverage(conn, model)
             coverage = _total(kinds)
             if embedder_url is not None and built is None:
