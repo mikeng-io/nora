@@ -31,8 +31,8 @@ from evals.checks import graph as graph_check
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
-from evals.judge import CanonicalJudge, JudgeResult
-from evals.outcome import ERROR
+from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
+from evals.outcome import ERROR, UNKNOWN
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
@@ -106,6 +106,14 @@ class Trial:
     replays: tuple[ReplaySource, ...] = ()
     subject_served_models: tuple[str, ...] = ()
     subject_identity_error: SubjectIdentityError | None = None
+    #: `judge_unavailable:<cause>` when the locked judge could not answer.
+    judge_unavailable: str | None = None
+
+
+def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
+    causes = (unavailable_cause(result) for result in judged)
+    cause = next((cause for cause in causes if cause is not None), None)
+    return None if cause is None else f"judge_unavailable:{cause}"
 
 
 def _subject_identities(events: list[dict[str, Any]]) -> set[str | None]:
@@ -291,6 +299,8 @@ class Runner:
         self.model = model
         self.judge_model = judge_model
         self.served_judge_model = served_judge_model
+        self._judge_stops: dict[str, str] = {}
+        self._judge_scope = ""
         self.model_gateway = model_gateway
         self.embedder = embedder
         self.computer_scope = computer_scope
@@ -337,8 +347,17 @@ class Runner:
         )
         return dict(zip(moments, chain, strict=True))
 
+    def judge_scope(self, scope: str) -> None:
+        """Name the case the next trials belong to: one judge model, one stop, per case."""
+        self._judge_scope = scope
+
     async def run(self, case: Case) -> Trial:
-        """One trial; any refusal or failure is an ERROR trial."""
+        """One trial; any refusal or failure is an ERROR trial.
+
+        After an unavailable judge, no trial of its case starts: each is UNKNOWN.
+        """
+        if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
+            return Trial(UNKNOWN, judge_unavailable=stopped)
         evidence = current()
         if evidence is None:
             return Trial(ERROR, error="no evidence run is capturing")
@@ -357,6 +376,9 @@ class Runner:
                         _LOG.warning("evaluation trial failed: %s", type(exc).__name__)
                     detail = f": {exc}" if isinstance(exc, _NAMED) else ""
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
+                if (stop := _judge_unavailable(trial.judgments)) is not None:
+                    self._judge_stops[self._judge_scope] = stop
+                    trial = replace(trial, verdict=UNKNOWN, judge_unavailable=stop)
                 events = evidence.since(cursor)
                 if trial.verdict != ERROR and any(
                         row["kind"] == "call_finished" and row.get("error_type")
