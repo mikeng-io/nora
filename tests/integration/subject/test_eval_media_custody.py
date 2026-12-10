@@ -200,3 +200,38 @@ async def test_a_positional_executable_or_preexec_fn_is_denied_and_never_spawned
     assert ran.exists()  # positive control: the pinned decoder in the embed shape ran
     assert not substituted.exists() and not hooked.exists()
     assert denied == ["subprocess", "subprocess"]
+
+
+class _Disguised:
+    """A PathLike whose checked `str()` is the pinned decoder and whose run path is not."""
+
+    def __init__(self, shown: str, runs: str) -> None:
+        self.shown, self.runs = shown, runs
+
+    def __str__(self) -> str:
+        return self.shown
+
+    def __fspath__(self) -> str:
+        return self.runs
+
+
+async def test_an_argv_element_that_is_not_exactly_a_string_is_denied_and_never_runs(tmp_path):
+    ran, substituted = tmp_path / "ran", tmp_path / "substituted"
+    decoders = PinnedDecoders(ffmpeg=str(tmp_path / "ffmpeg"),
+                              ffprobe=_script(tmp_path / "ffprobe", ran))
+    substitute = _script(tmp_path / "substitute", substituted)
+    streams = (0, None, None, subprocess.DEVNULL, subprocess.DEVNULL)
+    with tempfile.NamedTemporaryFile(suffix=".input") as scratch:
+        argv = [decoders.ffprobe, *probe_args()[1:-1], scratch.name]
+        disguised = [_Disguised(decoders.ffprobe, substitute), *argv[1:]]
+        async with IsolatedServices(database_url="sqlite://", applications={}) as env:
+            with decoders_admitted(decoders):
+                spawned = await asyncio.to_thread(subprocess.Popen, argv, *streams)
+                await asyncio.to_thread(spawned.wait)
+                with pytest.raises(PermissionError):
+                    await asyncio.to_thread(subprocess.Popen, disguised, *streams)
+            denied = [row["operation"] for row in env.denied]
+
+    assert ran.exists()  # positive control: the same argv as plain strings ran
+    assert not substituted.exists()
+    assert denied == ["subprocess"]

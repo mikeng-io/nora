@@ -1,8 +1,8 @@
 """The index build's media decoders, the only processes a trial's guard lets start.
 
-The harness pins absolute `ffmpeg` and `ffprobe` before any guard opens; inside
-`decoders_admitted()` the embed path runs exactly those, and the guard admits only them,
-in the embed path's own argument shape on a local scratch copy of held bytes.
+Pinned absolute `ffmpeg`/`ffprobe` run in the embed path's own shape and controls. The
+guard closes the subject's own code starting a process by accident; hostile in-process
+code (ctypes, native code) is beyond any Python-level patch and out of its scope.
 """
 
 from __future__ import annotations
@@ -111,9 +111,11 @@ def admits(call: Sequence[Any], kwargs: Mapping[str, Any]) -> bool:
     except TypeError:
         return False
     argv = arguments.get("args")
-    if not isinstance(argv, (list, tuple)) or not argv or not _embed_controls(arguments):
+    # Exactly `str`: a PathLike's checked `str()` need not be the `__fspath__` that runs.
+    if (not isinstance(argv, (list, tuple)) or not argv or not _embed_controls(arguments)
+            or any(type(arg) is not str for arg in argv)):
         return False
-    args = [str(arg) for arg in argv]
+    args = list(argv)
     if args[0] == decoders.ffmpeg:
         return _fits(args, frame_args(0.0))
     if args[0] == decoders.ffprobe:
