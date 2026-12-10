@@ -14,10 +14,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from nora.domain.ports import ImageGenerator
+from nora.infra.google.cloud_auth import GoogleCloudCredentials
 
 from .openai_api_adapter import OpenAIImageGenerator
 from .openai_codex_adapter import OpenAICodexImageGenerator
 from .openai_codex_oauth import OpenAICodexOAuth
+from .vertex_adapter import CloudTokenProvider, VertexImageGenerator
 from .xai_adapter import XaiImageGenerator
 from .xai_oauth import XaiOAuth
 
@@ -37,6 +39,8 @@ def build_image_generator(
     max_reference_images: int | None = None,
     api_key: str = "",
     max_gif_frames: int = 0,
+    cloud_credentials: CloudTokenProvider | GoogleCloudCredentials | None = None,
+    location: str = "global",
 ) -> ImageGenerator | None:
     """Build the `ImageGenerator` the config selects.
 
@@ -50,6 +54,17 @@ def build_image_generator(
     unknown provider name degrades to None with a composition-side warning,
     matching the weather/presence lanes, instead of raising at boot.
     """
+    if provider == "vertex":
+        if cloud_credentials is None:
+            return None
+        return VertexImageGenerator(
+            credentials=cloud_credentials,
+            model=model,
+            quality_model=quality_model,
+            location=location,
+            timeout_seconds=timeout_seconds,
+            max_reference_images=max_reference_images,
+        )
     if provider == "openai":
         if not api_key:
             return None
@@ -112,6 +127,7 @@ __all__ = [
     "OpenAICodexImageGenerator",
     "OpenAICodexOAuth",
     "OpenAIImageGenerator",
+    "VertexImageGenerator",
     "XaiImageGenerator",
     "XaiOAuth",
     "build_image_generator",

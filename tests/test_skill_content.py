@@ -531,14 +531,45 @@ def test_identitys_anchors_stay_in_step_with_the_skills_spec(store):
         )
 
 
-def test_the_image_skill_has_one_section_per_configured_model(store, example_config):
-    """A new model or provider adds a section rather than rewriting the skill;
-    the ones present are the models the config template configures."""
-    xai = example_config.image_gen.xai
-    headings = [ln for ln in _image_skill(store).instructions.splitlines()
-                if ln.startswith("### ")]
-    for model in (xai.model, xai.quality_model, example_config.image_gen.openai_codex.model):
-        assert any(model in h for h in headings), model
+def test_the_image_skill_has_one_section_per_configured_model(example_config):
+    """Each configured image-generation provider ships its own adaptive guide
+    naming its configured models, and loading one provider does not inject
+    another provider's guide."""
+    from nora.skills.loader import skill_variants_for
+
+    cases = (
+        ("xai", (example_config.image_gen.xai.model, example_config.image_gen.xai.quality_model)),
+        ("openai", (example_config.image_gen.openai.model,)),
+        ("openai_codex", (example_config.image_gen.openai_codex.model,)),
+        (
+            "vertex",
+            (example_config.image_gen.vertex.model, example_config.image_gen.vertex.quality_model),
+        ),
+    )
+    for provider, expected_models in cases:
+        variant_store = SkillStore(
+            SKILLS_DIR, variants=skill_variants_for(image_gen_provider=provider),
+        )
+        skill = _image_skill(variant_store)
+        headings = [ln for ln in skill.instructions.splitlines() if ln.startswith("### ")]
+        for model in expected_models:
+            assert any(model in h for h in headings), (provider, model, headings)
+        # Every composed provider variant obeys the body ceiling, no-dash,
+        # and no-named-scenario rules.
+        assert _body_tokens(skill.instructions) <= _TOKEN_CEILING, (
+            provider, _body_tokens(skill.instructions),
+        )
+        assert "—" not in skill.instructions and "–" not in skill.instructions, provider
+        haystack = (skill.description + "\n" + skill.instructions).lower()
+        for scenario in _SCENARIOS["image-generation"]:
+            assert scenario not in haystack, (provider, scenario)
+
+    # Adaptive isolation: Vertex guidance must not carry GPT Image or xAI sections.
+    vertex_body = _image_skill(
+        SkillStore(SKILLS_DIR, variants=skill_variants_for(image_gen_provider="vertex")),
+    ).instructions
+    assert example_config.image_gen.openai.model not in vertex_body
+    assert example_config.image_gen.xai.model not in vertex_body
 
 
 def test_the_image_skill_does_not_restate_the_tool_description(store):

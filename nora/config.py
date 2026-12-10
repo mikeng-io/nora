@@ -1872,6 +1872,21 @@ class SpeechTtsFormatConfig(BaseModel):
         return self
 
 
+class VertexTtsConfig(BaseModel):
+    """`[speech.tts.vertex]`: Google Cloud Vertex AI Gemini-TTS settings.
+
+    Uses the shared `[google_cloud]` Service Account credentials. `location`
+    inherits `[google_cloud].location` when empty (`"global"` by default).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    model: str = Field(default="gemini-3.8-flash-tts", min_length=1)
+    location: str = ""
+    language_code: str = Field(default="yue-HK", min_length=1)
+    timeout_seconds: float = Field(default=30.0, gt=0)
+
+
 class SpeechTtsConfig(BaseModel):
     """`[speech.tts]`: outbound speech, voice-channel TTS.
 
@@ -1928,6 +1943,8 @@ class SpeechTtsConfig(BaseModel):
     pronunciation: list[str] = Field(default_factory=list)
     # The speech formatter: see SpeechTtsFormatConfig.
     format: SpeechTtsFormatConfig = SpeechTtsFormatConfig()
+    # Vertex AI Gemini-TTS settings when provider = "vertex".
+    vertex: VertexTtsConfig = VertexTtsConfig()
     duck_gain: float = Field(default=0.25, gt=0, lt=1)
     duck_ramp_ms: int = Field(default=150, gt=0)
     # Each guild's audio-controller, as a LIST of `{guild, endpoint}` entries. The
@@ -2831,17 +2848,26 @@ class OpenAIImageGenConfig(_GptImageLaneConfig):
     api_key_env: str = Field(default="OPENAI_IMAGE_API_KEY", min_length=1)
 
 
-class ImageGenConfig(BaseModel):
-    """The image-generation tool's gate (DEC-137): off by default, and a
-    misconfigured lane degrades the tool to `unavailable`, never a crash.
+class VertexImageGenConfig(BaseModel):
+    """`[image_gen.vertex]`: Vertex AI Gemini/Nano Banana image settings.
 
-    `provider` selects the `ImageGenerator` (`xai`, DEC-137, `openai_codex`,
-    DEC-304, or `openai`); the model-facing tool never names one, and an
-    unknown name is `unavailable` with a logged warning.
-    `allow_reference_images` gates the edits API: a reference (a friend's
-    photo) uploads to a third-party cloud, so it is OFF, and when ON every
-    reference is still a Nora-held custody handle, never an external URL.
-    Credentials: config names the env var (DEC-8); the secret lives outside.
+    Uses `[google_cloud]` credentials; empty `location` inherits `[google_cloud].location`.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    model: str = Field(default="gemini-3.1-flash-image", min_length=1)
+    quality_model: str = Field(default="gemini-nano-banana-3", min_length=1)
+    location: str = ""
+    timeout_seconds: float = Field(default=120.0, gt=0)
+    #: Vertex AI Gemini image models accept up to 14 reference images.
+    max_reference_images: int | None = Field(default=None, ge=1, le=14)
+
+
+class ImageGenConfig(BaseModel):
+    """Image-generation gate: off by default; misconfigured lanes degrade to unavailable.
+
+    `provider` selects `xai`, `openai_codex`, `openai`, or `vertex`.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2854,6 +2880,7 @@ class ImageGenConfig(BaseModel):
     xai: XaiImageGenConfig = XaiImageGenConfig()
     openai_codex: OpenAICodexImageGenConfig = OpenAICodexImageGenConfig()
     openai: OpenAIImageGenConfig = OpenAIImageGenConfig()
+    vertex: VertexImageGenConfig = VertexImageGenConfig()
 
 
 class MiniMaxCnVideoGenConfig(BaseModel):
@@ -3700,12 +3727,10 @@ class DocumentsConfig(BaseModel):
 
 
 class GoogleConfig(BaseModel):
-    """Nora's ONE Google identity: one OAuth client and one refresh token for her own
-    Google account (`account`), shared by every Google service she uses (shared files
-    today), never a client or variable per service. Each `*_env` field NAMES the environment
-    variable that holds the value (DEC-8), never the value; `account` is the mailbox itself
-    (empty → "Nora's Google account" in the note). The scopes are declared by each service
-    in code (`nora.infra.google.scopes`); the Maps API KEY under `[route]` stays separate."""
+    """Nora's user OAuth identity for her Google account (Drive sharing).
+
+    Each `*_env` field names an environment variable; GCP APIs use `[google_cloud]`.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -3713,6 +3738,20 @@ class GoogleConfig(BaseModel):
     client_secret_env: str = "GOOGLE_OAUTH_CLIENT_SECRET"  # noqa: S105 — names an env var, not a secret
     refresh_token_env: str = "GOOGLE_OAUTH_REFRESH_TOKEN"  # noqa: S105 — names an env var, not a secret
     account: str = ""
+
+
+class GoogleCloudConfig(BaseModel):
+    """Shared GCP Service Account settings for Vertex AI and Cloud APIs.
+
+    `credentials_env` names the env var holding inline JSON or a key file path.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    credentials_env: str = Field(default="GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON", min_length=1)
+    project_id: str = ""
+    location: str = Field(default="global", min_length=1)
+    timeout_seconds: float = Field(default=20.0, gt=0)
 
 
 class ExternalFilesConfig(BaseModel):
@@ -4220,6 +4259,8 @@ class Config(BaseModel):
     external_files: ExternalFilesConfig = ExternalFilesConfig()
     # Nora's one Google identity, by env-var NAME — see `GoogleConfig`.
     google: GoogleConfig = GoogleConfig()
+    # Shared GCP Service Account config for Vertex AI / Cloud APIs — see `GoogleCloudConfig`.
+    google_cloud: GoogleCloudConfig = GoogleCloudConfig()
     identity_file: Path
     policy_file: Path
     # `[identity]` — backend selection: `file` (default, unchanged

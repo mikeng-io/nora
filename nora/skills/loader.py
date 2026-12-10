@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -160,18 +161,43 @@ def parse_skill(path: Path) -> Skill:
     )
 
 
-class SkillStore:
-    """Operator-configured skills, loaded from one directory and looked up by name.
+_IMAGE_GEN_PROVIDER_VARIANTS: dict[str, str] = {
+    "vertex": "vertex",
+    "openai": "openai",
+    "openai_codex": "openai",
+    "xai": "xai",
+}
 
-    `dir` is the sole source of skills and is set by the composition root from
-    operator configuration — never from a message (R-29). Each skill lives in a
-    subdirectory whose name matches the skill's `name`, holding a `SKILL.md`,
-    matching the AgentSkills.io on-disk layout.
+
+def image_gen_skill_variant(provider: str) -> str:
+    """Map an `[image_gen].provider` config value to its provider guide name, or `""`."""
+    return _IMAGE_GEN_PROVIDER_VARIANTS.get(provider.strip().lower(), "")
+
+
+def skill_variants_for(*, image_gen_provider: str = "") -> dict[str, str]:
+    """Build the operator skill-variant map from deployment provider choices."""
+    variants: dict[str, str] = {}
+    img_variant = image_gen_skill_variant(image_gen_provider)
+    if img_variant:
+        variants["image-generation"] = img_variant
+    return variants
+
+
+class SkillStore:
+    """Operator-configured skills loaded from one directory, with optional
+    `<skill>/providers/<variant>.md` appendices selected by deployment config.
     """
 
-    def __init__(self, dir: Path, *, strict: bool = True) -> None:
+    def __init__(
+        self,
+        dir: Path,
+        *,
+        strict: bool = True,
+        variants: Mapping[str, str] | None = None,
+    ) -> None:
         self._dir = Path(dir)
         self._strict = strict
+        self._variants: dict[str, str] = dict(variants or {})
         self._skills: dict[str, Skill] = {}
         self._scan()
 
@@ -195,6 +221,24 @@ class SkillStore:
                 continue
             if skill.name in skills:
                 raise SkillError(f"duplicate skill name {skill.name!r}")
+            variant = self._variants.get(skill.name, "")
+            if variant and _NAME_RE.match(variant):
+                guide_path = child / "providers" / f"{variant}.md"
+                if guide_path.is_file():
+                    guide = guide_path.read_text(encoding="utf-8").strip()
+                    if guide:
+                        body = (
+                            f"{skill.instructions}\n\n"
+                            f"## Writing for the model that draws it\n\n{guide}"
+                        )
+                        skill = Skill(
+                            name=skill.name,
+                            description=skill.description,
+                            instructions=body,
+                            path=skill.path,
+                            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+                            metadata=skill.metadata,
+                        )
             skills[skill.name] = skill
         self._skills = skills
 

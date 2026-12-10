@@ -189,7 +189,41 @@ def _image_gen_wiring(
         if codex_token
         else None
     )
-    if cfg.image_gen.provider == "openai":
+    if cfg.image_gen.provider == "vertex":
+        from nora.infra.google.cloud_auth import GoogleCloudAuthError, GoogleCloudCredentials
+
+        vertex_cfg = cfg.image_gen.vertex
+        gcp_cfg = cfg.google_cloud
+        token_env = gcp_cfg.credentials_env
+        selected_token = environ.get(token_env, "")
+        cloud_creds: GoogleCloudCredentials | None = None
+        if selected_token:
+            try:
+                cloud_creds = GoogleCloudCredentials.from_env_value(
+                    selected_token,
+                    project_id=gcp_cfg.project_id,
+                    timeout_seconds=gcp_cfg.timeout_seconds,
+                )
+            except GoogleCloudAuthError:
+                log.warning(
+                    "image_gen vertex enabled but %s is invalid — "
+                    "generate_image stays unavailable",
+                    token_env,
+                )
+        image_generator = (
+            build_image_generator(
+                provider="vertex",
+                cloud_credentials=cloud_creds,
+                model=vertex_cfg.model,
+                quality_model=vertex_cfg.quality_model,
+                location=vertex_cfg.location or gcp_cfg.location,
+                timeout_seconds=vertex_cfg.timeout_seconds,
+                max_reference_images=vertex_cfg.max_reference_images,
+            )
+            if cloud_creds is not None
+            else None
+        )
+    elif cfg.image_gen.provider == "openai":
         api_cfg = cfg.image_gen.openai
         token_env = api_cfg.api_key_env
         selected_token = environ.get(token_env, "")

@@ -41,6 +41,7 @@ from strands.tools.executors import ConcurrentToolExecutor
 from strands.tools.executors._executor import ToolExecutor
 from strands.types.exceptions import MaxTokensReachedException
 from strands.vended_plugins.skills import AgentSkills
+from strands.vended_plugins.skills import Skill as StrandsSkill
 
 from ..domain.errors import PartialReplyError
 from .guards import ReplyGuard, ToolCallLog
@@ -422,6 +423,30 @@ def _background_executor_or_shared(tool_executor: ToolExecutor | None) -> ToolEx
     return tool_executor if tool_executor is not None else shared_background_executor()
 
 
+def _build_skills_plugin(
+    skills_dir: str | Path,
+    skill_variants: Mapping[str, str] | None = None,
+) -> AgentSkills:
+    """Build one `AgentSkills` plugin over operator `skills_dir` with optional variants."""
+    if not skill_variants:
+        return AgentSkills(str(skills_dir), strict=False)
+    from nora.skills.loader import SkillStore
+
+    path = Path(skills_dir)
+    if not path.is_dir():
+        return AgentSkills(str(skills_dir), strict=False)
+    store = SkillStore(path, strict=False, variants=skill_variants)
+    loaded: list[str | Path | StrandsSkill] = [
+        StrandsSkill(
+            name=sk.name,
+            description=sk.description,
+            instructions=sk.instructions,
+        )
+        for sk in store.available()
+    ]
+    return AgentSkills(skills=loaded, strict=False)
+
+
 def create_agent(
     *,
     model: OpenAIModel,
@@ -435,6 +460,7 @@ def create_agent(
     trace_attributes: dict,
     retry: RetryPolicy,
     skills_dir: str | Path | None = None,
+    skill_variants: Mapping[str, str] | None = None,
     agent_name: str = DEFAULT_AGENT_NAME,
     tool_executor: ToolExecutor | None = None,
 ) -> Agent:
@@ -466,7 +492,7 @@ def create_agent(
     plugin, no `<available_skills>` block, no activation tool.
     """
     plugins: list[Plugin] = (
-        [AgentSkills(str(skills_dir), strict=False)] if skills_dir is not None else []
+        [_build_skills_plugin(skills_dir, skill_variants)] if skills_dir is not None else []
     )
     # Annotated explicitly: `[guard] + ([tool_call_log] if ... else [])` infers
     # `list[ToolCallLog | ReplyGuard]`, which mypy's invariant-list check refuses
@@ -615,6 +641,7 @@ def create_subagent(
     progress: HookProvider,
     reasoning_watch: HookProvider | None = None,
     skills_dir: str | Path,
+    skill_variants: Mapping[str, str] | None = None,
     trace_attributes: dict,
     retry: RetryPolicy,
     agent_name: str = "subagent",
@@ -656,7 +683,7 @@ def create_subagent(
     """
     return Agent(
         model=model,
-        plugins=[AgentSkills(str(skills_dir), strict=False)],
+        plugins=[_build_skills_plugin(skills_dir, skill_variants)],
         name=agent_name,
         agent_id=agent_name,
         retry_strategy=ModelRetryStrategy(

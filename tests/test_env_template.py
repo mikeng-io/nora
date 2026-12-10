@@ -29,7 +29,7 @@ def test_config_example_exists_and_parses():
         "notes", "culture", "lessons", "standing", "music", "image_gen", "video_gen",
         "engagement", "participation", "proactive", "relevance_gate", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage", "record_query",
-        "documents", "external_files", "google",
+        "documents", "external_files", "google", "google_cloud",
         "identity_file", "policy_file",
         "obs", "evals",
     }

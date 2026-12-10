@@ -103,6 +103,7 @@ nora = [
     # document, because `document.schema.json` is read from beside the module.
     "documents/*.json",
     "documents/*.md",
+    "skills/**/*.md",
     "py.typed",
     # The build-time version stamp (DEC-79). Generated, gitignored, and absent
     # from a source checkout — declared here so a WHEEL built from a stamped
