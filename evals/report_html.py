@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from evals.judge import parse_judge_answer
-from evals.outcome import FAIL, PASS
+from evals.outcome import FAIL, PASS, UNKNOWN
 from nora.subject.effects import tool_outcome
 from nora.subject.request_evidence import subject_instructions
 from scripts.eval_report_html import CSS, badge, block, esc, key_values, when
@@ -218,7 +218,8 @@ def _summary(runs: Sequence[Run]) -> str:
         counts.setdefault(corpus, Counter()).update(_category(trial) for trial in case.trials)
         cases.append((
             esc(corpus), esc(identifier), f'<a href="#run-{number}-case-{index}">{esc(run.id)}</a>',
-            esc(case.statistics.get("pass_at_k")), esc(case.statistics.get("pass_hat_k")),
+            *(esc(UNKNOWN if (value := case.statistics.get(name)) is None else value)
+              for name in ("pass_at_k", "pass_hat_k")),
         ))
 
     columns = ("passed", "failed", "unclear", "setup error")

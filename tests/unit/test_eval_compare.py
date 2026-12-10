@@ -43,7 +43,7 @@ QUIET = ("alpha", "quiet@1")
 @pytest.fixture
 def arm(tmp_path):
     def write(*, sha=LEFT_SHA, fault=None, mixed=(), failed=(), bind="pass@k", missing=(),
-              partial=(), gateway=None, embedder=None):
+              partial=(), unjudged=(), gateway=None, embedder=None):
         sample = case((say("input"),), (check("input", "outcome", **{"is": "delivered"}),),
                       name="sample")
         quiet = replace(
@@ -83,6 +83,9 @@ def arm(tmp_path):
                 trial_count = 1 if key in partial else planned.k
                 for index in range(1, trial_count + 1):
                     result = errored if key in failed or (key in mixed and index == 2) else passed
+                    if key in unjudged:
+                        result = Trial(UNKNOWN, (projection,) if index == 1 else (),
+                                       judge_unavailable="judge_unavailable:429")
                     records.append(
                         RecordedTrial(trial_name(item, index), planned.corpus, item, result))
         directory = ReceiptDirectory(tmp_path / "evidence")
@@ -238,6 +241,33 @@ def test_compare_excludes_unknown_statistics_from_disagreement(arm, capsys, lega
     assert set(alpha["right"]["trials"]) == {"sample@1/1"}
     assert alpha["right"]["pass@k"] is None
     assert alpha["right"]["pass^k"] is False
+    assert report["disagreements"] == []
+
+
+@pytest.mark.parametrize("legacy_receipt", [False, True], ids=["nullable", "legacy"])
+def test_a_case_its_judge_could_not_judge_is_unmeasured_never_a_regression(
+    arm, capsys, legacy_receipt,
+):
+    left = arm()
+    right = arm(sha=RIGHT_SHA, unjudged=(ALPHA,))
+    path = right / "receipt.json"
+    receipt = json.loads(path.read_bytes())
+    [row] = [row for row in receipt["cases"] if (row["corpus"], row["id"]) == ALPHA]
+    assert (row["pass_at_k"], row["pass_hat_k"]) == (None, None)
+    assert {row["corpus"]: row["bound"] for row in receipt["corpora"]}["alpha"] is None
+    if legacy_receipt:
+        # An older receipt stored booleans and kept only the started trial.
+        row["pass_at_k"] = row["pass_hat_k"] = False
+        receipt["trials"] = [trial for trial in receipt["trials"] if trial["id"] != "sample@1/2"
+                             or trial["corpus"] != "alpha"]
+        receipt["receipt_id"] = receipt_content_id(receipt)
+        path.write_bytes(canonical_bytes(receipt))
+
+    assert compare_main([str(left), str(right)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    alpha = next(row for row in report["anchored"] if row["corpus"] == "alpha")
+    assert alpha["left"]["pass@k"] is alpha["left"]["pass^k"] is True
+    assert alpha["right"]["pass@k"] is alpha["right"]["pass^k"] is None
     assert report["disagreements"] == []
 
 

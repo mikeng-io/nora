@@ -202,7 +202,7 @@ def test_later_run_supersedes_same_case_in_summary_and_keeps_earlier_tries(tmp_p
 def test_each_case_names_its_judge_model_and_where_it_stopped(tmp_path: Path):
     reason = "judge_unavailable:served_model_mismatch"
     run = _run(tmp_path / "run-stopped", judge={
-        "judge_served_models": ["<locked>"],
+        "pass_at_k": None, "pass_hat_k": None, "judge_served_models": ["<locked>"],
         "stopped": {"reason": reason, "trial": f"{CASE}/2", "served_model": "<fallback>"},
     }, cases={CASE: [
         _trial(),
@@ -219,3 +219,5 @@ def test_each_case_names_its_judge_model_and_where_it_stopped(tmp_path: Path):
             f"<tr><th>stopped at trial</th><td>{CASE}/2</td></tr>"
             "<tr><th>served model at the stop</th><td>&lt;fallback&gt;</td></tr>") in page
     assert "<td>journey</td><td>1</td><td>0</td><td>2</td><td>0</td>" in page
+    assert (f'<td>{CASE}</td><td><a href="#run-0-case-0">run-stopped</a></td>'
+            "<td>UNKNOWN</td><td>UNKNOWN</td>") in page

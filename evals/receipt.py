@@ -156,8 +156,10 @@ def _case_rows(
                 case_bounds.append(None)
                 continue
             case = trials[0].case
-            passed = sum(row.result.verdict == PASS for row in trials)
-            pass_at_k, pass_hat_k = case_statistics(passed, len(trials), corpus.k)
+            # A trial its judge could not judge is no measurement: it is never a failure.
+            measured = [row for row in trials if row.result.judge_unavailable is None]
+            passed = sum(row.result.verdict == PASS for row in measured)
+            pass_at_k, pass_hat_k = case_statistics(passed, len(measured), corpus.k)
             silence = any(row.check == "outcome" and (
                 row.spec.get("is") == "declined_at_admission"
                 or str(row.spec.get("is")).startswith("silent:")
@@ -168,7 +170,7 @@ def _case_rows(
                 accepted = pass_at_k
             else:
                 majority = 2 * passed > corpus.k
-                possible_majority = 2 * (passed + corpus.k - len(trials)) > corpus.k
+                possible_majority = 2 * (passed + corpus.k - len(measured)) > corpus.k
                 accepted = majority if majority == possible_majority else None
             case_bounds.append(accepted)
             cases.append({

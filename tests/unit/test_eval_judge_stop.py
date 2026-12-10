@@ -86,6 +86,8 @@ def test_a_served_model_change_stops_its_case_and_starts_no_later_trial(inputs_f
     [case] = receipt["cases"]
     assert case["stopped"] == {"reason": stop, "trial": "a@1/2",
                                "served_model": "generated-fallback"}
+    # Only the judged trial counts: one PASS establishes pass@k, never pass^k.
+    assert (case["pass_at_k"], case["pass_hat_k"]) == (True, None)
     assert case["judge_served_models"] == [LOCKED_JUDGE]
     assert receipt["stopped"] is None
     assert len(subject_calls) == len(judge_calls) == 2
@@ -105,6 +107,10 @@ def test_a_judge_429_stops_one_case_and_the_next_case_is_still_judged(inputs_for
     assert cases == {
         "a@1": ({"reason": "judge_unavailable:429", "trial": "a@1/1", "served_model": None}, []),
         "b@1": (None, [LOCKED_JUDGE])}
+    # The stopped case is unmeasured, never a failure; the judged case is the control.
+    statistics = {row["id"]: (row["pass_at_k"], row["pass_hat_k"]) for row in receipt["cases"]}
+    assert statistics == {"a@1": (None, None), "b@1": (True, True)}
+    assert receipt["corpora"][0]["bound"] is None
     assert subject_calls == ["a", "b", "b"] and len(judge_calls) == 3
 
 
