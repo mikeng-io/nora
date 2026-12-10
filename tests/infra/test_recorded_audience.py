@@ -110,7 +110,9 @@ async def test_an_unreadable_roster_is_recorded_unreadable_not_empty(engine: Any
     assert held == Roster(available=False)
 
 
-async def test_a_failed_roster_write_returns_the_read_and_retries(engine: Any) -> None:
+async def test_a_failed_roster_write_serves_an_unavailable_roster_and_retries(
+    engine: Any,
+) -> None:
     source = FakeRosterSource(groups={ROOM: (MILES,)})
     metrics = Metrics()
     roster = RecordingRoster(source, store=SqlRoomRosterStore(engine), metrics=metrics)
@@ -119,15 +121,19 @@ async def test_a_failed_roster_write_returns_the_read_and_retries(engine: Any) -
     got = await roster.roster(conversation_id=ROOM)
     async with engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE room_roster_away RENAME TO room_roster"))
-    assert got.members == (MILES,)
+    assert got == Roster(available=False)  # never the live roster, unrecorded
     assert metrics.get("nora_revision_record_failures_total", kind="roster") == 1
-    await roster.roster(conversation_id=ROOM)
+    again = await roster.roster(conversation_id=ROOM)
+    assert again.members == (MILES,)
     assert await _rows(engine) == [("ok", [sorted(MILES)])]
 
 
 async def _record(engine: Any, *, at: datetime, location: bool,
-                  members: tuple[frozenset[str], ...]) -> None:
+                  members: tuple[frozenset[str], ...], backend: str = "file") -> None:
     store = SqlRevisionStore(engine)
+    await store.record_config(file="config.toml", path="/c",
+                              content=f'[identity]\nbackend = "{backend}"\n',
+                              loaded_at=at, hostname="h")
     await store.record_config(file="policy.toml", path="/p", content=_policy(location=location),
                               loaded_at=at, hostname="h")
     await store.record_config(file="identity.toml", path="/i", content=IDENTITY,
@@ -158,7 +164,7 @@ async def test_before_the_first_record_the_audience_is_unavailable(engine: Any) 
     got = await audience_at(engine, platform="signal", conversation_id=ROOM,
                             at=T1 - timedelta(seconds=1))
     assert got.status == "unavailable"
-    assert set(got.missing) == {"policy.toml", "identity.toml", "roster"}
+    assert set(got.missing) == {"policy.toml", "identity.toml", "config.toml", "roster"}
     assert got.roster is None and got.location is False
 
 
@@ -167,6 +173,16 @@ async def test_a_room_with_no_recorded_roster_is_unavailable(engine: Any) -> Non
     got = await audience_at(engine, platform="signal", conversation_id="room-2", at=T2)
     assert got.status == "unavailable"
     assert got.missing == ("roster",)
+
+
+async def test_a_managed_backend_at_tau_has_no_recorded_circles(engine: Any) -> None:
+    await _record(engine, at=T1, location=True, members=(MILES,), backend="managed")
+    got = await audience_at(engine, platform="signal", conversation_id=ROOM, at=T2)
+    assert got.status == "unavailable"
+    assert got.missing == ("circles",)
+    await _record(engine, at=T2, location=True, members=(MILES,))  # back to the file
+    assert (await audience_at(engine, platform="signal", conversation_id=ROOM,
+                              at=T2)).status == "ok"
 
 
 async def test_no_message_body_or_position_reaches_a_roster_row(engine: Any) -> None:

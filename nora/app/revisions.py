@@ -1,13 +1,12 @@
-"""Record each load (deploy, config files with every accepted policy/identity
-reload, doctrine and Dreamer corpora) so "in force at T" is answerable by
-`nora snapshot --at T`. A corpus reload is dated by the watcher's own scan;
-never load-bearing: a failed write is counted
+"""Record each load (deploy, config files at start, doctrine and Dreamer
+corpora) so "in force at T" is answerable by `nora snapshot --at T`; policy
+and identity reloads are recorded by `ReloadFiles` before they go live. A
+corpus reload is dated by the watcher's own scan; a failed write is counted
 (`nora_revision_record_failures_total{kind}`) and retried."""
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import os
@@ -79,8 +78,8 @@ def read_manifest(path: Path) -> dict[str, str | None]:
 
 class RevisionRecorder:
     """Writes one process's loads through `SqlRevisionStore`; a failed write
-    is retried each `watch` tick, in order, so a briefly absent database
-    costs a late row, never a missing one."""
+    is retried each `watch` tick, so a briefly absent database costs a late
+    row, never a missing one."""
 
     def __init__(
         self, *, store: SqlRevisionStore, doctrine: _Doctrine, dreamer: _Corpus,
@@ -99,11 +98,8 @@ class RevisionRecorder:
         self._recorded: dict[str, int] = {}
         self._started_at: datetime | None = None
         self._deploy_pending = False
-        #: (file name, path, content, loaded_at), oldest first, until written
-        self._config_pending: list[tuple[str, Path, str, datetime]] = []
-        #: file name -> digest of the content last queued, so a load of the
-        #: text already recorded adds nothing
-        self._config_last: dict[str, bytes] = {}
+        #: config file name -> (path, content as read at start), until written
+        self._config_pending: dict[str, tuple[Path, str]] = {}
         self._ticks = 0
 
     async def record_start(self, *, started_at: datetime) -> None:
@@ -112,22 +108,10 @@ class RevisionRecorder:
         self._deploy_pending = True
         for name, path in self._config_files:
             try:
-                self._queue_config(name, path, path.read_text(encoding="utf-8"), started_at)
+                self._config_pending[name] = (path, path.read_text(encoding="utf-8"))
             except OSError:  # an unreadable file at start: nothing to record, said once
                 self._failed("config")
         await self.poll()  # writes the deploy and config rows, then the corpora
-
-    def config_reloaded(self, name: str, path: Path, content: str) -> None:
-        """An accepted hot reload made `content` live now. Synchronous (the
-        reload poll is), so it is queued and written on the next tick."""
-        self._queue_config(name, path, content, datetime.now(UTC))
-
-    def _queue_config(self, name: str, path: Path, content: str, at: datetime) -> None:
-        digest = hashlib.sha256(content.encode("utf-8")).digest()
-        if self._config_last.get(name) == digest:
-            return
-        self._config_last[name] = digest
-        self._config_pending.append((name, path, content, at))
 
     async def poll(self) -> None:
         """Retry anything from start not yet written, then record either
@@ -188,17 +172,15 @@ class RevisionRecorder:
                 self._deploy_pending = False
             except Exception:  # noqa: BLE001 — never load-bearing: counted, logged, retried next tick
                 self._failed("deploy")
-        while self._config_pending:
-            name, path, content, loaded_at = self._config_pending[0]
+        for name, (path, content) in list(self._config_pending.items()):
             try:
                 await self._store.record_config(
                     file=name, path=str(path), content=content,
-                    loaded_at=loaded_at, hostname=self._hostname,
+                    loaded_at=self._started_at, hostname=self._hostname,
                 )
+                del self._config_pending[name]
             except Exception:  # noqa: BLE001 — never load-bearing: counted, logged, retried next tick
                 self._failed("config")
-                return  # in order: a later load is never written before an earlier one
-            self._config_pending.pop(0)
 
     async def _record_corpus(
         self, corpus: Literal["doctrine", "dreamer"], source: _Corpus,

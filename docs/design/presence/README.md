@@ -105,10 +105,14 @@ roster and the location-sharing circles ([boundaries](../cognition/boundaries.md
 That audience is recorded as it changes, so a past time can be read through it
 ([past time](../cognition/query-engine.md#past-time)).
 
-- The setting and the circles are recorded with every accepted load of the
-  deployment's policy and identity; a load that is refused never became live and
-  records nothing.
+- **Recorded before it is served.** A load of the deployment's policy or identity
+  goes live only once its record is written, with the room settings and the
+  identity file's circles; a load refused, or whose record fails, stays unlive and
+  is retried. A roster read whose record fails is served as unavailable.
 - A room's roster is recorded whenever a read sees a different membership. A roster
   that could not be read is recorded as unreadable, never as empty.
+- A past-time read takes circles only from a recorded source: where the identity
+  backend in force at τ keeps its circles outside this record, they are
+  unavailable.
 - The record holds membership and settings only: never message content, and never a
   position.

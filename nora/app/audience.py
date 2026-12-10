@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import tempfile
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.agent.whereis import circles_from_persons
+from nora.config_identity import IdentityBackendConfig
 from nora.domain.ports import Roster, RosterSource
 from nora.infra.sql.room_roster import SqlRoomRosterStore, canonical_members
 from nora.infra.sql.schema import REVISION_BLOB
@@ -35,8 +37,8 @@ T = TypeVar("T")
 
 class RecordingRoster:
     """A `RosterSource` recording each membership that differs from the room's
-    last recorded one. The read returns unchanged; a failed write is counted
-    (`kind="roster"`) and retried on the room's next read."""
+    last recorded one. A read whose record fails is served as unavailable,
+    counted (`kind="roster"`) and retried on the room's next read."""
 
     def __init__(
         self, source: RosterSource, *, store: SqlRoomRosterStore, metrics: Metrics,
@@ -59,11 +61,11 @@ class RecordingRoster:
                 platform=self.platform, conversation_id=conversation_id,
                 roster=roster, observed_at=self._clock(),
             )
-        except Exception:  # never load-bearing: counted, logged, retried next read
+        except Exception:  # an unrecorded roster is never served: unavailable, retried next read
             log.exception("roster_record_failed platform=%s", self.platform)
             self._metrics.inc("nora_revision_record_failures_total", kind="roster")
-        else:
-            self._recorded[conversation_id] = state
+            return Roster(available=False)
+        self._recorded[conversation_id] = state
         return roster
 
 
@@ -95,11 +97,12 @@ async def audience_at(
     engine: AsyncEngine, *, platform: str, conversation_id: str, at: datetime,
 ) -> RecordedAudience:
     """The room's location setting, roster and circles as they stood at `at`.
-    Circles are identity.toml's; a room only a whole-server entry admits is
-    unavailable, because the channel directory is not recorded."""
+    Circles are identity.toml's, so a managed backend's are unavailable, as is
+    a room only a whole-server entry admits (its channel directory)."""
     missing: list[str] = []
     async with engine.connect() as conn:
         forced = await in_force(conn, at)
+        config_text = await _content(conn, forced.config.get("config.toml"))
         policy_text = await _content(conn, forced.config.get("policy.toml"))
         identity_text = await _content(conn, forced.config.get("identity.toml"))
         roster = await SqlRoomRosterStore.roster_at(
@@ -117,6 +120,11 @@ async def audience_at(
             listed, location = True, convo.location
     if persons is None:
         missing.append("identity.toml")
+    backend = _backend(config_text)
+    if backend is None:
+        missing.append("config.toml")
+    elif backend != "file":
+        missing.append("circles")  # managed circle observations are not recorded
     if roster is None:
         missing.append("roster")
     if missing or persons is None:
@@ -135,6 +143,18 @@ async def _content(conn: AsyncConnection, load: InstructionLoad | None) -> str |
         .where(REVISION_BLOB.c.sha256 == load.content_sha256)
     )).scalar_one_or_none()
     return None if content is None else str(content)
+
+
+def _backend(text: str | None) -> str | None:
+    """The identity backend a recorded config.toml selected, or None."""
+    if text is None:
+        return None
+    try:
+        identity = tomllib.loads(text).get("identity", {})
+    except tomllib.TOMLDecodeError:
+        return None
+    backend = identity.get("backend", IdentityBackendConfig.model_fields["backend"].default)
+    return backend if backend in ("file", "managed") else None
 
 
 def _load(loader: Callable[[Path], T], name: str, text: str | None) -> T | None:

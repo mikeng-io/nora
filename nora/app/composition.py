@@ -372,9 +372,8 @@ async def build_dependencies(
     cfg: Config,
     *,
     clock: Callable[[], datetime] = wall_clock,
-    operational_clock: Callable[[], datetime] | None = None,
+    operational_clock: Callable[[], datetime] | None = None, record_rosters: bool = True,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
-    record_rosters: bool = True,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
 
@@ -430,6 +429,7 @@ async def _compose_dependencies(
         allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
         semantic_clock=None if clock is wall_clock else clock)
     engine = _stores_backend.database.engine
+    reload_files.record_with(SqlRevisionStore(engine))  # a reload is recorded before it is live
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view

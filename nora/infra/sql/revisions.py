@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import socket
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
+from pathlib import Path
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -80,6 +82,12 @@ class SqlRevisionStore:
                 hostname=hostname,
             ))
         return digest
+
+    async def record_reload(self, file: str, path: Path, content: str) -> None:
+        """A policy/identity reload about to go live (`ReloadFiles.record_with`),
+        dated now; a failure raises and the reload is refused."""
+        await self.record_config(file=file, path=str(path), content=content,
+                                 loaded_at=datetime.now(UTC), hostname=socket.gethostname())
 
     async def record_deploy(
         self, *, started_at: datetime, manifest_status: str, version: str | None,

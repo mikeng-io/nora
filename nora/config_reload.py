@@ -14,8 +14,9 @@ import logging
 from collections.abc import Callable
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Protocol, TypeVar
 
+from nora.domain.config_reload import record_reload
 from nora.domain.ports import ChannelDirectory
 from nora.domain.resource_registry import DiscoveredRooms
 from nora.obs.metrics import Metrics
@@ -61,8 +62,11 @@ class RestartRequiredError(ValueError):
     """A field's consumer is built at boot; refuse this entire candidate."""
 
 
-#: Told `(file, path, text)` each time a reload makes a different text live.
-Applied = Callable[[str, Path, str], None]
+class Recorder(Protocol):
+    """Awaited before a reload that changes the text goes live; raising
+    refuses the reload, so live state never runs ahead of its record."""
+
+    async def record_reload(self, file: str, path: Path, content: str) -> None: ...
 
 
 class FileReload(Generic[T]):
@@ -73,7 +77,7 @@ class FileReload(Generic[T]):
         self.path, self.holder, self.loader = path, holder, loader
         self.validate, self.metrics = validate, metrics
         self.name = name or path.name
-        self.listeners: list[Applied] = []
+        self.recorder: Recorder | None = None
         self._seen = self._fingerprint()
         self._applied = self._seen
 
@@ -85,20 +89,19 @@ class FileReload(Generic[T]):
         data = self.path.read_bytes()
         return (mtime, hashlib.sha256(data).digest()), data
 
-    def poll(self) -> None:
-        from nora.domain.config_reload import record_reload
-
+    def _candidate(self) -> tuple[T, tuple[int, bytes], bytes] | None:
+        # A changed file that loaded and validated; None if unchanged or refused.
         data = b""
         try:
             signature, data = self._read()
         except OSError as exc:
             signature = (-1, type(exc).__name__.encode())
         if signature == self._seen:
-            return
+            return None
         unchanged = signature[1] == self._seen[1]
         self._seen = signature
         if unchanged:
-            return
+            return None
         try:
             candidate = self.loader(self.path)
             if self._fingerprint() != signature:
@@ -113,21 +116,38 @@ class FileReload(Generic[T]):
             log.warning("%s reload refused: %s", self.path.name, type(exc).__name__)
             record_reload(self.metrics, self.path.name, "refused")
         else:
-            self.holder.swap(candidate)
-            changed = signature[1] != self._applied[1]
-            self._applied = signature
-            record_reload(self.metrics, self.path.name, "applied")
-            if changed:
-                self._tell(data)
+            return candidate, signature, data
+        return None
 
-    def _tell(self, data: bytes) -> None:
-        # A listener never vetoes or undoes a swap that already happened.
-        text = data.decode("utf-8", errors="replace")
-        for listener in self.listeners:
+    def _swap(self, candidate: T, signature: tuple[int, bytes]) -> None:
+        self.holder.swap(candidate)
+        self._applied = signature
+        record_reload(self.metrics, self.path.name, "applied")
+
+    def poll(self) -> None:
+        """Reload now. Only for a holder with no recorder: a recorded one
+        reloads through `apoll`, which writes the record first."""
+        if self.recorder is not None:
+            raise RuntimeError(f"{self.name} is recorded; reload it through apoll")
+        if (found := self._candidate()) is not None:
+            self._swap(found[0], found[1])
+
+    async def apoll(self) -> None:
+        """Reload now, recording a changed text before it goes live. A failed
+        record refuses the reload (counted `unrecorded`); the next poll retries."""
+        if (found := self._candidate()) is None:
+            return
+        candidate, signature, data = found
+        if self.recorder is not None and signature[1] != self._applied[1]:
             try:
-                listener(self.name, self.path, text)
-            except Exception:  # the swap stands; the listener's loss is logged
-                log.exception("%s reload listener failed", self.name)
+                await self.recorder.record_reload(
+                    self.name, self.path, data.decode("utf-8", "replace"))
+            except Exception:  # the old state stays live and the next poll retries
+                log.exception("%s reload not recorded; refused", self.name)
+                record_reload(self.metrics, self.path.name, "unrecorded")
+                self._seen = self._applied
+                return
+        self._swap(candidate, signature)  # no await between the record and the swap
 
     def status(self) -> dict[str, object]:
         try:
@@ -139,7 +159,7 @@ class FileReload(Generic[T]):
     async def run(self) -> None:
         while True:
             await asyncio.sleep(POLL_SECONDS)
-            self.poll()
+            await self.apoll()
 
 
 def validate_pair(persons: Persons, ai_peer: str) -> None:
@@ -183,14 +203,18 @@ class ReloadFiles:
                        name="identity.toml"),
         )
 
-    def subscribe(self, listener: Applied) -> None:
-        """Tell `listener` of every accepted reload that changed either file."""
+    def record_with(self, recorder: Recorder) -> None:
+        """Record every reload that changes either file before it goes live."""
         for file in self.files:
-            file.listeners.append(listener)
+            file.recorder = recorder
 
     def poll(self) -> None:
         for file in self.files:
             file.poll()
+
+    async def apoll(self) -> None:
+        for file in self.files:
+            await file.apoll()
 
     def status(self) -> dict[str, dict[str, object]]:
         return {file.path.stem: file.status() for file in self.files}
@@ -198,4 +222,4 @@ class ReloadFiles:
     async def run(self) -> None:
         while True:
             await asyncio.sleep(POLL_SECONDS)
-            self.poll()
+            await self.apoll()

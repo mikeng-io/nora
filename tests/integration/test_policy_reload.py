@@ -70,6 +70,24 @@ async def test_policy_reload_admits_the_next_message_from_a_new_room(running, cf
     assert not running.config_reload.status()["policy"]["stale"]
 
 
+async def test_the_composed_reload_is_recorded_before_it_is_live(running, cfg):
+    """The composition records every accepted reload (`ReloadFiles.record_with`):
+    the revision of the text the next admission obeys is already written."""
+    import sqlalchemy as sa
+
+    from nora.infra.sql.revisions import content_sha256
+
+    text = 'default = "deny"\n' + room("g1", "First") + room("g2", "Second")
+    cfg.policy_file.write_text(text)
+    await reloaded(running, "policy.toml", "applied")
+    assert await admitted(running, "g2")
+    async with running.audit._engine.connect() as conn:
+        shas = set((await conn.execute(sa.text(
+            "SELECT content_sha256 FROM config_revision WHERE file = 'policy.toml'"
+        ))).scalars())
+    assert content_sha256(text) in shas
+
+
 @pytest.mark.parametrize("edit", ["malformed", "missing", "empty"])
 async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(running, cfg, edit):
     cfg.policy_file.write_text('default = "deny"\n' + room("g2", "Second"))

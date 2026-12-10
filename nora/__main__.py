@@ -31,7 +31,6 @@ from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
-from .config_reload import ReloadFiles
 from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
@@ -223,9 +222,9 @@ class App:
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
 
         self._start_clocks()
-        # What this process loaded (deploy, config with every accepted reload,
-        # doctrine, Dreamer) for `nora snapshot --at T`. Spawned, never
-        # awaited: a slow or failing database costs the rows, not the start.
+        # What this process loaded (deploy, config at start, doctrine, Dreamer)
+        # for `nora snapshot --at T`. Spawned, never awaited: a slow or
+        # failing database costs the rows, not the start.
         recorder = RevisionRecorder(
             store=deps.revisions, doctrine=deps.doctrine_store,
             dreamer=deps.dreamer_instructions, metrics=deps.metrics,
@@ -238,7 +237,7 @@ class App:
             ),
         )
         deps.background.spawn(self._record_revisions(
-            recorder, deps.config_reload, started_at=datetime.fromtimestamp(started_at, tz=UTC),
+            recorder, started_at=datetime.fromtimestamp(started_at, tz=UTC),
         ))
         deps.background.spawn(self._update_last_event_age())
         # Lazy adoption, spawned exactly like the prune sweep and for the same
@@ -403,10 +402,7 @@ class App:
                     self.deps.metrics.gauge("nora_last_event_age_seconds", age)
 
     @staticmethod
-    async def _record_revisions(
-        recorder: RevisionRecorder, reloads: ReloadFiles, *, started_at: datetime,
-    ) -> None:
-        reloads.subscribe(recorder.config_reloaded)
+    async def _record_revisions(recorder: RevisionRecorder, *, started_at: datetime) -> None:
         await recorder.record_start(started_at=started_at)
         await recorder.watch()
 
