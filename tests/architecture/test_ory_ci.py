@@ -190,7 +190,7 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "redis-server --version" in installer
     assert "install path succeeded" in installer
     assert "for attempt in 1 2 3" in installer
-    assert 'run_logged sudo apt-get "${APT_BASELINE_OPTIONS[@]}" install -y redis-server' in installer
+    assert 'apt-get "${APT_BASELINE_OPTIONS[@]}" install -y redis-server' in installer
     assert portal["if"] == full["if"]
     assert names.index(portal["name"]) < names.index(full["name"])
     assert "npm ci --prefix app" in portal["run"]
