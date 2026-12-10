@@ -10,7 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+import shutil
+import subprocess
 from contextlib import AsyncExitStack
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -18,11 +23,17 @@ import sqlalchemy as sa
 from botocore.exceptions import ClientError
 from sqlalchemy.engine import make_url
 
+from nora.domain.media import MediaBlob
 from nora.infra.blobs.cipher import BlobCipher
+from nora.infra.embedder import fingerprint
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
+from nora.subject.embedder_dependency import EmbedderDependency
+from nora.subject.environment import IsolatedServices
 from nora.subject.media_custody import SandboxMediaCustody
+from nora.subject.obtain import _with
 from nora.subject.sandbox_index import (
     Coverage,
     GraphIndexRefusedError,
@@ -32,8 +43,9 @@ from nora.subject.sandbox_index import (
 )
 from tests.infra.test_graph_search import MODEL, MODEL_ID
 from tests.infra.test_graph_search import llama as graph_llama
-from tests.infra.test_item_registration import _UNIT, _registration
+from tests.infra.test_item_registration import _PERSON, _UNIT, _registration, _Writer
 from tests.infra.test_media_item_search import _append_visual
+from tests.integration.subject.test_embedder_boundary import _model_apps
 from tests.integration.test_eval_sandbox_embeds import _draw, _moment, _seeded
 from tests.unit.test_embedder import png_bytes
 
@@ -246,7 +258,7 @@ async def test_a_truncated_image_is_input_unusable_not_owed_or_covered(
 ):
     fake, embedder = llama
     good = _images(1)
-    truncated = png_bytes((1, 2, 3))[:40]
+    truncated = png_bytes((1, 2, 3), (64, 64))[:92]
     held = good | {hashlib.sha256(truncated).hexdigest(): truncated}
     s3 = _S3(held)
     async with AsyncExitStack() as stack:
@@ -260,7 +272,7 @@ async def test_a_truncated_image_is_input_unusable_not_owed_or_covered(
     assert dict(built.kinds)["media_item"] == Coverage(
         embedded=1, owed=0, given_up=0, unusable=1)
     assert None in errors and len(errors) == 2
-    assert next(e for e in errors if e).startswith("unusable:undecodable image")
+    assert "unusable:undecodable image (OSError)" in errors
     assert "1 input unusable" in built.line()
     assert sum("multimodal_data" in item for item in fake.accepted) == 1
 
@@ -291,3 +303,55 @@ async def test_a_row_given_up_on_still_counts_against_coverage_beside_an_unusabl
     with pytest.raises(GraphIndexRefusedError, match="media_item"):
         refuse_low_coverage({"media_item": media})
     refuse_low_coverage({"media_item": Coverage(embedded=1, owed=0, given_up=0, unusable=5)})
+
+
+_HAS_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+def _clip() -> bytes:
+    """A one-second generated clip, made by real ffmpeg before any guard is open."""
+    with TemporaryDirectory() as directory:
+        out = Path(directory) / "clip.mp4"
+        subprocess.run(  # noqa: S603 — fixed generator arguments
+            ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+             "testsrc=size=64x64:rate=4", "-t", "1", "-pix_fmt", "yuv420p", str(out)],
+            check=True)
+        return out.read_bytes()
+
+
+async def _append_clip(engine: Any, sha256: str) -> None:
+    writer = _Writer(engine, _registration())
+    message = replace(writer._message(),
+                      media_blobs=(MediaBlob(sha256, "video/mp4", 8, "generated.mp4"),))
+    await SqlRecordStore(engine, registration=_registration()).append(
+        message=message, person_id=_PERSON)
+
+
+@pytest.mark.skipif(not _HAS_FFMPEG, reason="real ffmpeg not installed here")
+async def test_a_video_embeds_inside_a_guarded_draw(
+    clean_pg_url, pg_template, llama, example_config,
+):
+    fake, embedder = llama
+    clip = _clip()
+    sha = hashlib.sha256(clip).hexdigest()
+    s3 = _S3({sha: clip})
+    cfg = example_config
+    for path, value in (("memory.index.embed", True), ("memory.index.embedder_model", MODEL_ID),
+                        ("memory.index.embedder_url", embedder)):
+        cfg = _with(cfg, path, value)
+    async with AsyncExitStack() as stack:
+        url, engine = await _seeded(stack, clean_pg_url, pg_template)
+        await _append_clip(engine, sha)
+        env = IsolatedServices(
+            database_url=url, applications=_model_apps(cfg), revocation_authority_url=clean_pg_url,
+            embedder=EmbedderDependency(fingerprint(MODEL_ID), embedder))
+        async with env:
+            env.bind_config(cfg)
+            built = await _index(url, clean_pg_url, embedder, _custody(s3))
+            denied = list(env.denied)
+        rows = await _media_rows(engine)
+
+    assert denied == []
+    assert dict(built.kinds)["media_item"] == Coverage(embedded=1, owed=0, given_up=0)
+    assert rows == [(MODEL, None, "bytes")]
+    assert sum("multimodal_data" in item for item in fake.accepted) >= 1

@@ -32,6 +32,7 @@ from yarl import URL
 
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.decoder_admission import admits
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
@@ -388,7 +389,7 @@ class IsolatedServices:
                 self._addresses.add(("127.0.0.1", port))
             if self._redis:
                 await self._start_redis()
-            # The source's read-only media custody is admitted like its revocation authority.
+            # Read-only media custody is admitted like the revocation authority.
             for url in (self.database_url, self._revocation_authority_url, self._media_custody_url):
                 if url is not None:
                     self._admit_endpoint(url)
@@ -550,7 +551,7 @@ class IsolatedServices:
         original_popen_init = subprocess.Popen.__init__
 
         def subprocess_refused(*args: Any, **kwargs: Any) -> Any:
-            if self._released():
+            if self._released() or admits(args[1] if len(args) > 1 else kwargs.get("args"), kwargs):
                 return original_popen_init(*args, **kwargs)
             self._refuse("subprocess")
 

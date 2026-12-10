@@ -38,9 +38,12 @@ selected cases can establish.
   loopback endpoint for the deployment's media bucket and a key that can only GET
   objects. The deployment's media key decrypts the bytes. If any value is
   missing, media items count as input unreachable and media-search trials are
-  UNKNOWN. A missing object counts the same way. Bytes that cannot be decoded
-  (a truncated file, say) count as input unusable. They are not searchable and are
-  left out of the coverage the gate reads. Any other custody error refuses the draw.
+  UNKNOWN. A missing object counts the same way. Bytes whose decoder reports a
+  fault in the bytes themselves, such as a truncated file, count as input
+  unusable. They are not searchable and are left out of the coverage the gate
+  reads. A decoder or codec missing on the eval host, or any unrecognised decode
+  failure, still counts against coverage. Any other custody error refuses the
+  draw.
 - Point `NORA_EVAL_PSEUDONYM_MAP` at a private file that resolves every selected
   anchor room and its pseudonyms. Check the deployment's text trigger is
   enabled where needed and that `engagement.trigger.text` supplies the expected

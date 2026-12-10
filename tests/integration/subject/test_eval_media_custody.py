@@ -7,6 +7,7 @@ admits the endpoint only when the trial declares it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 
 import pytest
@@ -14,6 +15,7 @@ from aiohttp import web
 
 from nora.config import MediaConfig
 from nora.infra.blobs.cipher import BlobCipher
+from nora.subject.decoder_admission import admits, decoders_admitted
 from nora.subject.environment import IsolatedServices
 from nora.subject.media_custody import (
     PASSWORD_ENV,
@@ -30,9 +32,11 @@ _MEDIA = MediaConfig(encryption_key_env=_KEY_ENV,
                      rustfs={"bucket": "generated-media"})  # type: ignore[arg-type]
 
 
-def _credentials(url: str) -> dict[str, str]:
-    return {URL_ENV: url, USER_ENV: "generated-reader", PASSWORD_ENV: "generated-password",
-            _KEY_ENV: base64.b64encode(_SECRET).decode()}
+_CREDENTIALS = {_KEY_ENV: base64.b64encode(_SECRET).decode()}
+
+
+def _environ(url: str) -> dict[str, str]:
+    return {URL_ENV: url, USER_ENV: "generated-reader", PASSWORD_ENV: "generated-password"}
 
 
 def _error(code: str, status: int) -> web.Response:
@@ -64,14 +68,20 @@ async def _server(aiohttp_server):
 
 @pytest.mark.parametrize("absent", [URL_ENV, USER_ENV, PASSWORD_ENV, _KEY_ENV])
 def test_custody_is_absent_when_any_declared_value_is_missing(absent):
-    credentials = _credentials("http://127.0.0.1:9")
-    assert SandboxMediaCustody.configured(_MEDIA, credentials) is not None  # positive control
-    assert SandboxMediaCustody.configured(_MEDIA, credentials | {absent: ""}) is None
+    environ = _environ("http://127.0.0.1:9")
+    assert SandboxMediaCustody.configured(_MEDIA, _CREDENTIALS, environ) is not None  # control
+    assert SandboxMediaCustody.configured(
+        _MEDIA, _CREDENTIALS | {absent: ""}, environ | {absent: ""}) is None
+
+
+def test_custody_is_declared_by_the_environment_never_by_the_secret_file():
+    secret_file = _CREDENTIALS | _environ("http://127.0.0.1:9")
+    assert SandboxMediaCustody.configured(_MEDIA, secret_file, {}) is None
 
 
 async def test_a_declared_custody_reads_by_get_only_inside_the_trial_guard(aiohttp_server):
     url, seen = await _server(aiohttp_server)
-    custody = SandboxMediaCustody.configured(_MEDIA, _credentials(url))
+    custody = SandboxMediaCustody.configured(_MEDIA, _CREDENTIALS, _environ(url))
     assert custody is not None
     async with IsolatedServices(database_url="sqlite://", applications={},
                                 media_custody_url=url):
@@ -87,7 +97,7 @@ async def test_a_declared_custody_reads_by_get_only_inside_the_trial_guard(aioht
 
 async def test_the_trial_guard_refuses_an_undeclared_custody_endpoint(aiohttp_server):
     url, seen = await _server(aiohttp_server)
-    custody = SandboxMediaCustody.configured(_MEDIA, _credentials(url))
+    custody = SandboxMediaCustody.configured(_MEDIA, _CREDENTIALS, _environ(url))
     assert custody is not None
     async with IsolatedServices(database_url="sqlite://", applications={}) as env:
         with pytest.raises(MediaCustodyOutageError):
@@ -95,3 +105,24 @@ async def test_the_trial_guard_refuses_an_undeclared_custody_endpoint(aiohttp_se
         assert env.denied  # positive control: the guard, not the server, refused
     await custody.aclose()
     assert seen == []
+
+
+def test_only_the_embed_paths_decoders_are_admitted_and_only_inside_the_scope():
+    argv = ["ffmpeg", "-i", "scratch.input", "pipe:1"]
+    assert not admits(argv, {})
+    with decoders_admitted():
+        assert admits(argv, {}) and admits(["ffprobe", "scratch.input"], {})
+        assert not admits(["sh", "-c", "ffmpeg"], {})
+        assert not admits("ffmpeg -version", {"shell": True})
+        assert not admits(argv, {"executable": "/bin/sh"})
+        assert not admits(["./ffmpeg", "-version"], {})
+
+
+async def test_inside_the_decoder_scope_the_guard_still_refuses_any_other_process():
+    async with IsolatedServices(database_url="sqlite://", applications={}) as env:
+        with decoders_admitted():
+            for argv, shell in ((["sh", "-c", "true"], False), ("ffmpeg -version", True)):
+                with pytest.raises(PermissionError):
+                    await asyncio.create_subprocess_shell(argv) if shell else (
+                        await asyncio.create_subprocess_exec(*argv))
+        assert [row["operation"] for row in env.denied] == ["subprocess", "subprocess"]

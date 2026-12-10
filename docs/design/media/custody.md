@@ -78,3 +78,16 @@ row names are not kept.
 Custody stays with the source room. A held item resolves only in the room it
 was born in; a room cannot reach another room's media by guessing a handle. One
 narrow exception, Nora's canonical self image, is in [generation](generation.md).
+
+## The evaluation harness reads, and nothing more
+
+The evaluation harness is a narrow consumer of a source deployment's custody. It
+fetches bytes by hash and does nothing else: it never stores, deletes or lists.
+
+- Revocation and room scope are applied by the harness's own restore before any
+  hash reaches custody, so a revoked or out-of-scope item is never fetched.
+- Custody answers with the bytes or with their absence. Any other answer closes
+  the measurement: a partial index is never graded.
+- Bytes that arrive but name their own fault, such as a truncated file, are
+  reported as unusable and never counted as covered. A failure of the measuring
+  host stays counted against the measurement.

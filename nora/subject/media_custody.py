@@ -7,6 +7,7 @@ item may be read is the caller's revocation-checked `read_media_inputs`.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -51,9 +52,10 @@ class SandboxMediaCustody:
     @classmethod
     def configured(
         cls, media: MediaConfig, credentials: Mapping[str, str],
+        environ: Mapping[str, str] = os.environ,
     ) -> SandboxMediaCustody | None:
-        """The harness-declared custody, or `None` when any value is absent."""
-        url, user, password = (credentials.get(name, "") for name in (
+        """The harness's environment custody, or `None` when any value is absent."""
+        url, user, password = (environ.get(name, "") for name in (
             URL_ENV, USER_ENV, PASSWORD_ENV))
         key = credentials.get(media.encryption_key_env, "") if media.encryption_key_env else ""
         if not (url and user and password and key):

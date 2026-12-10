@@ -308,29 +308,50 @@ async def probe_duration(
     return seconds if seconds > 0 else None
 
 
+#: ffmpeg diagnostics that name the input's own bytes, and those that name this host.
+_INPUT_FAULTS = ("invalid data found when processing input", "moov atom not found",
+                 "corrupt", "truncat", "partial file")
+_HOST_GAPS = ("decoder", "codec", "unsupported", "not supported", "no such file",
+              "permission denied")
+
+
 class FrameExtractionError(RuntimeError):
-    """ffmpeg did not finish: it could not start, or was killed at its timeout."""
+    """No frame; `input_fault` only when ffmpeg's diagnostics positively name the input."""
+
+    def __init__(self, message: str, *, input_fault: bool = False) -> None:
+        super().__init__(message)
+        self.input_fault = input_fault
+
+
+def _input_fault(err: bytes) -> bool:
+    text = err.decode("utf-8", "replace").lower()
+    return (any(fault in text for fault in _INPUT_FAULTS)
+            and not any(gap in text for gap in _HOST_GAPS))
 
 
 async def extract_frame(
     data: bytes, at_seconds: float, *, runner: Runner | None = None,
     timeout_seconds: float | None = None,
-) -> bytes | None:
-    """One PNG frame from clip-like bytes, or `None` when ffmpeg refuses to decode them."""
+) -> bytes:
+    """One PNG frame from clip-like bytes, or `FrameExtractionError`."""
     if not data:
-        return None
+        raise FrameExtractionError("no bytes", input_fault=True)
     args = [
         "ffmpeg", "-hide_banner", "-loglevel", "error",
         "-ss", f"{max(0.0, at_seconds):.3f}", "-i", "pipe:0",
         "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
     ]
     run: Runner = runner if runner is not None else _run_video
-    returncode, out, _err = await run(
+    returncode, out, err = await run(
         args, timeout_seconds or PREPROCESS_TIMEOUT_SECONDS, data,
     )
     if returncode is None or returncode < 0:
         raise FrameExtractionError("ffmpeg did not finish")
-    return out if returncode == 0 and out else None
+    if returncode == 0 and out:
+        return out
+    # An unrecognised refusal is never the input's: a host gap must stay counted.
+    raise FrameExtractionError(f"ffmpeg exited {returncode} without a frame",
+                               input_fault=returncode > 0 and _input_fault(err))
 
 
 @dataclass(frozen=True)

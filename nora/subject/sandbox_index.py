@@ -41,6 +41,7 @@ from nora.infra.sql.graph_revocations import (
 from nora.infra.sql.graph_search_embed import not_revoked
 from nora.infra.sql.memory_embed import INPUT_UNUSABLE, MemoryEmbedWorker
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
+from nora.subject.decoder_admission import decoders_admitted
 from nora.subject.eval_evidence import current
 from nora.subject.media_custody import SandboxMediaCustody
 from nora.subject.sandbox_restore import require_revocation_authority
@@ -520,9 +521,9 @@ class _WatchedEmbedder(LlamaEmbedder):
             self.outages += 1
             raise
 
-    async def embed_image(self, data: bytes) -> list[float]:
+    async def embed_image(self, data: bytes, media_type: str | None = None) -> list[float]:
         try:
-            return await super().embed_image(data)
+            return await super().embed_image(data, media_type)
         except EmbedderUnavailableError:
             self.outages += 1
             raise
@@ -546,9 +547,11 @@ async def _embed_owed(
         blobs=custody, media_inputs=memory_area.wire.read_media_inputs if custody else None,
     )
     # The worker reads its outage before preparation as nothing tried: check after the loop.
-    while (await worker.run_once() and not embedder.outages
-           and not (custody is not None and custody.outages)):
-        pass
+    # A trial's guard admits the embed path's media decoders for this pass alone.
+    with decoders_admitted():
+        while (await worker.run_once() and not embedder.outages
+               and not (custody is not None and custody.outages)):
+            pass
     if embedder.outages:
         raise GraphIndexRefusedError(
             f"the embedder at {embedder_url} went unavailable while indexing; "

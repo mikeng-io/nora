@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, nullcontext
@@ -510,7 +511,7 @@ class Runner:
         custody = (SandboxMediaCustody.configured(cfg.media, cfg.credentials)
                    if self.embedder is not None and self.embedder.upstream else None)
         if custody is not None and (evidence := current()) is not None:
-            evidence.protect_credentials((cfg.credentials[USER_ENV], cfg.credentials[PASSWORD_ENV]))
+            evidence.protect_credentials((os.environ[USER_ENV], os.environ[PASSWORD_ENV]))
         if spec.room[0] in {"signal", "discord"}:
             bridge.wire_roster(spec.room[1], RecordedRoster(
                 platform=spec.room[0], database_url=spec.database_url, now=cut))
