@@ -2299,7 +2299,7 @@
       "to": "excused",
       "reason": "The duplicate poll witness compares source identity, state transition and timestamps only.",
       "proof_kind": "structural-statement",
-      "owner": "4b765579407f1095e1c3"
+      "owner": "58e0c0a4f71c53e8678f"
     }
   },
   {

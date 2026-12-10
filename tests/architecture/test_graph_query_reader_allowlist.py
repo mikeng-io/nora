@@ -562,6 +562,12 @@ def _require_same_classifications(
             Site("nora.subject.sandbox_index", "_source_visibility", "7cf8145d126419b5c6b3"),
             # Its owner gained the no_reading_room exclusion on the sibling statement.
             Site("nora.memory.adapters.wake_claims", "_history", "08be5c9fd2cb6563929c"),
+            # Its owner's fix read now calls the one admitted-fix predicate; this poll read
+            # is unchanged.
+            Site(
+                "nora.infra.sql.mobility", "SqlMobilityStore.events_since",
+                "4e70ea999bf9d785dc2c",
+            ),
         }:
             proof = previous["reclassification"]
             unchanged = {**entry, "reclassification": {**entry["reclassification"],
