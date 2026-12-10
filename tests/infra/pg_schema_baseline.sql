@@ -42,6 +42,8 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -56,15 +58,17 @@ $_$;
 'SELECT unit, graph_id FROM %I WHERE build_id = %s '
 'WHERE episode.unit = search.unit '
 'conversation_id', parent->>'conversation_id',
+'description', coalesce(p_object->>'description', '')
 'forget'::text AS owner_kind,
 'hide'::text AS owner_kind,
 'place_label', coalesce((
 'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
 'text', CASE
-'title', coalesce(mo.title, ''), 'description', coalesce(mo.description, '')
+'title', coalesce(p_object->>'title', ''),
 'ts', item->>'ts');
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
+(SELECT to_jsonb(mo) FROM media_objects mo WHERE mo.sha256 = p_sha256)
 (excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.excluded_identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
 (f.id)::text AS owner_id
 (m.id)::text AS owner_id
@@ -86,8 +90,9 @@ $_$;
 )
 )
 )
+)
+)
 ) AS item WHERE item->>'sha256' ~ '^[0-9a-f]{64}$'
-) INTO image
 ) INTO image USING p_unit, p_id;
 ) LOOP
 ) OR EXISTS (
@@ -1338,6 +1343,8 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -2181,6 +2188,8 @@ CREATE FUNCTION public.nora_mark_aggregate_target(p_unit text, p_graph text, p_n
 CREATE FUNCTION public.nora_mark_message_rollups(p_unit text, p_item jsonb, p_at timestamp with time zone, p_restored boolean, p_family text) RETURNS void
 CREATE FUNCTION public.nora_mark_presence_rollups(p_unit text, p_subject text, p_start bigint, p_end bigint, p_at timestamp with time zone, p_restored boolean) RETURNS void
 CREATE FUNCTION public.nora_media_keys(ref text) RETURNS text[]
+CREATE FUNCTION public.nora_media_reading(p_sha256 text) RETURNS jsonb
+CREATE FUNCTION public.nora_media_reading_of(p_object jsonb) RETURNS jsonb
 CREATE FUNCTION public.nora_media_reading_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_media_revocation_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_media_revoked(p_unit text, p_sha text) RETURNS boolean
@@ -3188,6 +3197,7 @@ LANGUAGE sql
 LANGUAGE sql
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
+LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 LANGUAGE sql STABLE
@@ -3197,9 +3207,9 @@ LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
+LANGUAGE sql STABLE
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
-LEFT JOIN media_objects mo ON mo.sha256 = mi.sha256
 LIMIT 1
 LIMIT 1
 LIMIT 1
@@ -3464,8 +3474,10 @@ SELECT h.image INTO item FROM row_history h
 SELECT id FROM claim WHERE unit = p_unit AND id = p_id
 SELECT id FROM family
 SELECT id FROM preceding
+SELECT jsonb_build_object(
 SELECT jsonb_populate_record(NULL::graph_search, p_image || jsonb_build_object(
 SELECT m.unit,
+SELECT nora_media_reading_of(
 SELECT p.* INTO candidate
 SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(hashtextextended(
@@ -3474,7 +3486,7 @@ SELECT string_agg(leaf #>> '{}', ' ' ORDER BY f.ord, l.ord)
 SELECT table_name INTO source FROM registry WHERE unit = p_unit AND id = p_graph;
 SELECT to_jsonb(m) INTO item FROM messages m WHERE id = p_native_message;
 SELECT to_jsonb(m) INTO parent FROM messages m
-SELECT to_jsonb(mi) || jsonb_build_object(
+SELECT to_jsonb(mi) || nora_media_reading(mi.sha256) INTO image
 SELECT to_jsonb(s) FROM presence_trips s
 SELECT to_jsonb(s) FROM rollup_colocation s
 SELECT to_jsonb(s) FROM rollup_outing s

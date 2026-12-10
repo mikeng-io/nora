@@ -9,11 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
 from nora.memory.adapters.query_engine_rows import (
-    ROUTE_UNIT,
     GraphReadError,
     RowRoute,
     live_route_statement,
     live_route_values,
+    route_params,
 )
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, GraphRow, GraphStop
@@ -54,6 +54,7 @@ def adjacent_ids(
 
 async def adjacent_structure(
     conn: AsyncConnection, unit: str, keys: sa.CompoundSelect[Any], cap: int,
+    time: GraphReadTime | None = None,
 ) -> tuple[tuple[str, ...], dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     candidates = keys.cte("adjacent_graph_edges").prefix_with("MATERIALIZED", dialect="postgresql")
     endpoints = sa.select(candidates.c.src_id, candidates.c.dst_id).order_by(
@@ -70,7 +71,7 @@ async def adjacent_structure(
     statement = sa.select(*route.c, wanted.c.edge_candidate, wanted.c.key).select_from(
         wanted.join(route, sa.true()),
     )
-    records = (await conn.execute(statement, {ROUTE_UNIT.key: unit})).all()
+    records = (await conn.execute(statement, route_params(unit, time))).all()
     edge_ids = tuple(sorted(row.key for row in records if row.edge_candidate))
     routes, versions = live_route_values(records)
     return edge_ids, routes, versions
@@ -123,7 +124,7 @@ async def read_edges(
             statement = adjacent_ids(read._unit, keys, types, read._time, cap)
             if read._time.system_at is None:
                 ids, routes, versions = await adjacent_structure(
-                    read._conn, read._unit, statement, cap,
+                    read._conn, read._unit, statement, cap, read._time,
                 )
                 if any(routes[key].kind != "edge" for key in ids[:cap]):
                     raise GraphReadError("registry_route_unavailable")

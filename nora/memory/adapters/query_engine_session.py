@@ -24,7 +24,6 @@ from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse
 from nora.memory.adapters.query_engine_review import review_pages
 from nora.memory.adapters.query_engine_rows import (
-    ROUTE_UNIT,
     GraphReadError,
     RowRoute,
     live_route_statement,
@@ -33,6 +32,7 @@ from nora.memory.adapters.query_engine_rows import (
     read_live_structure,
     read_routes,
     read_versions,
+    route_params,
 )
 from nora.memory.adapters.query_engine_search import (
     ROOM_KEY_READY,
@@ -527,7 +527,7 @@ class SqlGraphRead:
         if standing is not None and self._time.system_at is None:
             targets = selected.union_all(standing)
             query = live_route_statement().where(REGISTRY.c.id.in_(targets))
-            rows = await self._conn.execute(query, {ROUTE_UNIT.key: self._unit})
+            rows = await self._conn.execute(query, route_params(self._unit, self._time))
             routes, versions = live_route_values(rows)
             ids = tuple(sorted((key for key, route in routes.items() if route.kind == "entity"),
                                reverse=True))
@@ -561,8 +561,8 @@ class SqlGraphRead:
         if self._time.system_at is None:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
-            missing = tuple(key for key in ids if key not in known)
-            routes, versions = await read_live_structure(self._conn, self._unit, missing)
+            unread = tuple(key for key in ids if key not in known)
+            routes, versions = await read_live_structure(self._conn, self._unit, unread, self._time)
             admitted = await self._admit(routes, versions)
             if reuse is not None:
                 reuse.remember_structure(admitted)
