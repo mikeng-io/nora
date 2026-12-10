@@ -1,11 +1,11 @@
 {
-  "calibration_set_digest": "8a76158f6e3b0c4bdc0a9e12b5888835ca22126172f9a4aac3efa6a2e45cd58a",
+  "calibration_set_digest": "a15efb2d634d76ed9f3b1c48678ba3209515b6352898aaf86c31dabd64374449",
   "input_byte_budget": 262144,
   "judge_alias": "nora-judge",
-  "judge_version": "2c6f9351738a3c1f87d9cc53419d13c9131e390df8f621f18edc6ae3e225a862",
-  "operator_approval": "lock:b71b85362a537644d64dd53a7260c0ab7e8efeabb80eb8e5c749a6516572d290",
-  "receipt_id": "f40ef1a56fe0aa33ed7794dcda77bb1655f26d33c48f2c9da420494e40b91749",
-  "served_model": "gpt-6-astra",
+  "judge_version": "e528af91bbd816e12fb8490fbb8fa58f7d95ad8bf55fcdc613ff2c1764b4dd46",
+  "operator_approval": "lock:68cb156220dbb2ccf4d25fe18f1db28002fd3b0022eddd29cd04cfc9df8be3a7",
+  "receipt_id": "ae1a81242d875a8b7ed9ef27e40582f7656bd1d6ac556d7ded8213ed1b179c0e",
+  "served_model": "gpt-6.1-terra",
   "subject_model": "nora",
   "version": 1
 }

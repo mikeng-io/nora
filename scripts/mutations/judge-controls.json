@@ -9,8 +9,8 @@
   {
     "name": "Selected reply-judge generation allowance reaches HTTP",
     "file": "evals/rebuilt/grading.py",
-    "old": "\"temperature\": 0, \"max_tokens\": self.max_tokens",
-    "new": "\"temperature\": 0, \"max_tokens\": JUDGE_MAX_TOKENS",
+    "old": "\"max_tokens\": self.max_tokens",
+    "new": "\"max_tokens\": JUDGE_MAX_TOKENS",
     "target": "tests/integration/test_judge_controls.py::test_selected_triple_output_allowance_reaches_both_judge_paths"
   },
   {
