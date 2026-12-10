@@ -258,8 +258,7 @@ class LiveAgentRunner:
             tool_hooks=(*tool_hooks, recording),
             trace_attributes=trace_attributes,
             retry=self._retry,
-            skills_dir=self._skills_dir,
-            skill_variants=self._skill_variants,
+            skills_dir=self._skills_dir, skill_variants=self._skill_variants,
             agent_name=self._agent_name,
         )
         baseline = len(agent.messages)

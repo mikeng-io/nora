@@ -1,7 +1,8 @@
-"""GCP Service Account OAuth2 bearer token minter for `[google_cloud]` APIs.
+"""GCP Service Account OAuth2 bearer token minter and Vertex endpoint helpers.
 
-Mints short-lived RS256 JWT bearer tokens via `pyjwt` + `cryptography` and
-caches them per scope in memory; private keys and tokens are never logged.
+Mints short-lived RS256 JWT bearer tokens via `pyjwt` + `cryptography`, caches
+them per scope in memory, pins token exchange to Google's OAuth2 URL, and caps
+response buffering; private keys and tokens are never logged.
 """
 
 from __future__ import annotations
@@ -9,10 +10,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 import jwt
@@ -24,6 +26,10 @@ __all__ = [
     "TOKEN_URL",
     "GoogleCloudAuthError",
     "GoogleCloudCredentials",
+    "VertexTokenProvider",
+    "load_google_cloud_credentials",
+    "read_bounded_response",
+    "vertex_generate_content_url",
 ]
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 — endpoint URL, not a secret
@@ -31,6 +37,19 @@ CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 _JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 _EXPIRY_MARGIN = 60.0
 _MAX_TOKEN_BODY = 64 * 1024
+
+_LOCATION_RE = re.compile(r"^(?:global|[a-z]{2,16}-[a-z0-9]{2,16}\d+)$")
+_PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$")
+_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+class VertexTokenProvider(Protocol):
+    """Minimal credential contract shared with `GoogleCloudCredentials`."""
+
+    @property
+    def project_id(self) -> str: ...
+
+    async def access_token(self, *, scope: str = CLOUD_PLATFORM_SCOPE) -> str: ...
 
 
 class GoogleCloudAuthError(Exception):
@@ -43,6 +62,50 @@ class GoogleCloudAuthError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+def vertex_generate_content_url(
+    project_id: str,
+    location: str,
+    model: str,
+    *,
+    base_url: str = "",
+) -> str:
+    """Build a validated Vertex AI `:generateContent` URL.
+
+    Rejects malformed location, project, or model segments so operator config
+    cannot alter the request host or escape the path.
+    """
+    loc = location.strip()
+    proj = project_id.strip()
+    mdl = model.strip()
+    if not _LOCATION_RE.fullmatch(loc):
+        raise ValueError("invalid vertex location")
+    if not _PROJECT_RE.fullmatch(proj) or ".." in proj:
+        raise ValueError("invalid google_cloud project_id")
+    if not _MODEL_RE.fullmatch(mdl) or ".." in mdl:
+        raise ValueError("invalid vertex model")
+
+    if base_url:
+        host = base_url.rstrip("/")
+    elif loc == "global":
+        host = "https://aiplatform.googleapis.com"
+    else:
+        host = f"https://{loc}-aiplatform.googleapis.com"
+    return (
+        f"{host}/v1/projects/{proj}/locations/{loc}"
+        f"/publishers/google/models/{mdl}:generateContent"
+    )
+
+
+async def read_bounded_response(resp: httpx.Response, max_bytes: int) -> bytes | None:
+    """Read an `httpx.Response` stream up to `max_bytes`; return None if exceeded."""
+    buf = bytearray()
+    async for chunk in resp.aiter_bytes():
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            return None
+    return bytes(buf)
 
 
 class GoogleCloudCredentials:
@@ -92,7 +155,11 @@ class GoogleCloudCredentials:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
     ) -> GoogleCloudCredentials:
-        """Parse a GCP Service Account JSON payload into credentials."""
+        """Parse a GCP Service Account JSON payload into credentials.
+
+        Always pins OAuth2 token exchange to Google's `TOKEN_URL`, ignoring any
+        `token_uri` field in the JSON document.
+        """
         try:
             raw: Any = json.loads(text)
         except ValueError as exc:
@@ -102,12 +169,11 @@ class GoogleCloudCredentials:
         client_email = str(raw.get("client_email") or "").strip()
         private_key = str(raw.get("private_key") or "")
         resolved_project = project_id.strip() or str(raw.get("project_id") or "").strip()
-        token_uri = str(raw.get("token_uri") or TOKEN_URL).strip()
         return cls(
             client_email=client_email,
             private_key=private_key,
             project_id=resolved_project,
-            token_uri=token_uri,
+            token_uri=TOKEN_URL,
             timeout_seconds=timeout_seconds,
             transport=transport,
             clock=clock,
@@ -138,10 +204,10 @@ class GoogleCloudCredentials:
                 clock=clock,
                 wall_clock=wall_clock,
             )
-        path = Path(trimmed).expanduser()
         try:
+            path = Path(trimmed).expanduser()
             text = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError, RuntimeError, ValueError) as exc:
             raise GoogleCloudAuthError("invalid_credentials") from exc
         return cls.from_json_text(
             text,
@@ -187,36 +253,37 @@ class GoogleCloudCredentials:
     async def _mint(self, scope: str) -> tuple[str, float]:
         assertion = self._sign_assertion(scope)
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout,
-                transport=self._transport,
-            ) as client:
-                resp = await client.post(
+            async with (
+                httpx.AsyncClient(
+                    timeout=self._timeout,
+                    transport=self._transport,
+                ) as client,
+                client.stream(
+                    "POST",
                     self._token_uri,
                     data={"grant_type": _JWT_BEARER_GRANT, "assertion": assertion},
-                )
+                ) as resp,
+            ):
+                status = resp.status_code
+                body = await read_bounded_response(resp, _MAX_TOKEN_BODY)
         except asyncio.CancelledError:
             raise
         except (TimeoutError, httpx.HTTPError) as exc:
             log.warning("google_cloud token exchange unreachable (%s)", type(exc).__name__)
             raise GoogleCloudAuthError("token_failed") from exc
 
-        if len(resp.content) > _MAX_TOKEN_BODY:
-            log.warning(
-                "google_cloud token response exceeded size cap (%d bytes)",
-                len(resp.content),
-            )
+        if body is None:
+            log.warning("google_cloud token response exceeded size cap (%d bytes)", _MAX_TOKEN_BODY)
             raise GoogleCloudAuthError("token_failed")
-
-        if resp.status_code in (400, 401, 403):
-            log.warning("google_cloud token exchange rejected (http %d)", resp.status_code)
+        if status in (400, 401, 403):
+            log.warning("google_cloud token exchange rejected (http %d)", status)
             raise GoogleCloudAuthError("auth_rejected")
-        if resp.status_code != 200:
-            log.warning("google_cloud token exchange failed (http %d)", resp.status_code)
+        if status != 200:
+            log.warning("google_cloud token exchange failed (http %d)", status)
             raise GoogleCloudAuthError("token_failed")
 
         try:
-            payload: Any = resp.json()
+            payload: Any = json.loads(body)
         except ValueError as exc:
             raise GoogleCloudAuthError("token_failed") from exc
         if not isinstance(payload, dict):
@@ -232,3 +299,39 @@ class GoogleCloudCredentials:
         except (TypeError, ValueError):
             expires_in = 3600.0
         return access_token, max(0.0, expires_in)
+
+
+def load_google_cloud_credentials(
+    gcp_cfg: Any,
+    environ: Mapping[str, str],
+    *,
+    feature: str,
+) -> GoogleCloudCredentials | None:
+    """Build `GoogleCloudCredentials` from `[google_cloud]` config, or return None."""
+    raw = environ.get(gcp_cfg.credentials_env, "")
+    if not raw:
+        return None
+    try:
+        return GoogleCloudCredentials.from_env_value(
+            raw,
+            project_id=gcp_cfg.project_id,
+            timeout_seconds=gcp_cfg.timeout_seconds,
+        )
+    except GoogleCloudAuthError:
+        log.warning(
+            "%s vertex enabled but %s is invalid — lane stays unavailable",
+            feature,
+            gcp_cfg.credentials_env,
+        )
+        return None
+
+
+def shared_google_cloud_credentials(cfg: Any) -> GoogleCloudCredentials | None:
+    """Build one process-wide `GoogleCloudCredentials` when any Vertex lane is enabled."""
+    needs_gcp = (
+        (cfg.image_gen.enabled and cfg.image_gen.provider == "vertex")
+        or (cfg.speech.tts.enabled and cfg.speech.tts.provider == "vertex")
+    )
+    if not needs_gcp:
+        return None
+    return load_google_cloud_credentials(cfg.google_cloud, cfg.credentials, feature="google_cloud")

@@ -9,6 +9,7 @@ import wave
 from pathlib import Path
 
 import httpx
+import pytest
 
 from nora.domain.ports import SpeakResult
 from nora.infra.google.cloud_auth import CLOUD_PLATFORM_SCOPE, GoogleCloudAuthError
@@ -116,12 +117,39 @@ async def test_per_call_voice_override_and_pcm_wrapping_to_wav():
 
     assert res.available is True
     assert res.media_type == "audio/wav"
-    assert res.audio.startswith(b"RIFF")
-    assert res.audio[8:12] == b"WAVE"
+    with wave.open(io.BytesIO(res.audio), "rb") as wf:
+        assert wf.getnchannels() == 1
+        assert wf.getsampwidth() == 2
+        assert wf.getframerate() == 24000
+        assert wf.getnframes() == len(pcm) // 2
+        assert wf.readframes(wf.getnframes()) == pcm
     body = json.loads(seen[0].content)
     assert body["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"] == {
         "voiceName": "Kore",
     }
+
+
+@pytest.mark.parametrize(
+    ("raw_bytes", "mime"),
+    [
+        (b"not-a-wav-container", "audio/wav"),
+        (b"RIFF\x10\x00\x00\x00WAVEfmt truncated", "audio/wav"),
+        (b"\x01\x02\x03", "audio/L16;codec=pcm;rate=24000"),
+        (b"\x01\x02" * 8, "audio/L16;codec=pcm;rate=0"),
+        (b"\x01\x02" * 8, "audio/L16;codec=pcm;rate=999999"),
+        (b"OggS\x00\x02fake", "audio/ogg"),
+    ],
+)
+async def test_malformed_audio_payloads_return_unavailable_never_raise(raw_bytes: bytes, mime: str):
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_ok_payload(raw_bytes, mime))
+
+    speaker = VertexTtsSpeaker(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await speaker.speak(text="測試")
+    assert res == SpeakResult(available=False, reason="error")
 
 
 async def test_empty_text_short_circuits_without_calling_provider():
@@ -167,7 +195,9 @@ async def test_timeout_auth_and_http_errors_degrade_never_raise():
     assert (await s_empty.speak(text="喂")) == SpeakResult(available=False, reason="empty")
 
 
-def test_voice_wire_builds_vertex_speaker_with_aoede_default_and_degrades(tmp_path: Path):
+def test_voice_wire_builds_vertex_speaker_with_aoede_default_and_degrades(
+    tmp_path: Path, example_config_path: Path,
+):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -177,8 +207,7 @@ def test_voice_wire_builds_vertex_speaker_with_aoede_default_and_degrades(tmp_pa
     from nora.voice.wire import speaker as wire_speaker
 
     cfg_path = tmp_path / "config.toml"
-    base_cfg = Path(__file__).resolve().parents[2] / "config.example.toml"
-    text = base_cfg.read_text(encoding="utf-8")
+    text = example_config_path.read_text(encoding="utf-8")
     text = text.replace(
         '[speech.tts]\nenabled = false\nprovider = ""',
         '[speech.tts]\nenabled = true\nprovider = "vertex"',
@@ -195,8 +224,14 @@ def test_voice_wire_builds_vertex_speaker_with_aoede_default_and_degrades(tmp_pa
     cfg_missing._credentials = {}
     assert wire_speaker(cfg_missing, None, Metrics()).speaker is None
 
-    # Valid SA credential -> VertexTtsSpeaker with Aoede default and _NormaliseOnly
-    # (never MiniMax pause/interjection markup).
+    # Invalid UTF-8 credential file -> degrades cleanly, never aborts startup.
+    bad_file = tmp_path / "corrupt-key.json"
+    bad_file.write_bytes(b"\xff\xfe\x00\x80")
+    cfg_bad = load_config(cfg_path, require_secrets=False)
+    cfg_bad._credentials = {"GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON": str(bad_file)}
+    assert wire_speaker(cfg_bad, None, Metrics()).speaker is None
+
+    # Valid SA file path -> VertexTtsSpeaker with Aoede default and _NormaliseOnly.
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -209,8 +244,10 @@ def test_voice_wire_builds_vertex_speaker_with_aoede_default_and_degrades(tmp_pa
         "client_email": "nora-cloud@example.org",
         "private_key": pem,
     })
+    sa_file = tmp_path / "sa.json"
+    sa_file.write_text(sa, encoding="utf-8")
     cfg_ok = load_config(cfg_path, require_secrets=False)
-    cfg_ok._credentials = {"GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON": sa}
+    cfg_ok._credentials = {"GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON": str(sa_file)}
     built = wire_speaker(cfg_ok, None, Metrics()).speaker
     assert isinstance(built, VertexTtsSpeaker)
     assert built._voice == "Aoede"

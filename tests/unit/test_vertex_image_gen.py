@@ -3,19 +3,35 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
+import logging
 from pathlib import Path
 
 import httpx
 import pytest
+from PIL import Image
 
 from nora.domain.ports import ImageReference, ImageSize
 from nora.infra.google.cloud_auth import CLOUD_PLATFORM_SCOPE, GoogleCloudAuthError
 from nora.infra.image_gen import build_image_generator
 from nora.infra.image_gen.vertex_adapter import VertexImageGenerator
 
-_PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
-_JPEG_BYTES = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+def _make_image(fmt: str, *, exif_software: str | None = None) -> bytes:
+    img = Image.new("RGB", (8, 8), color=(40, 120, 200))
+    buf = io.BytesIO()
+    if exif_software is not None and fmt == "JPEG":
+        exif = img.getexif()
+        exif[0x0131] = exif_software
+        img.save(buf, format="JPEG", exif=exif.tobytes())
+    else:
+        img.save(buf, format=fmt)
+    return buf.getvalue()
+
+
+_PNG_BYTES = _make_image("PNG")
+_JPEG_BYTES = _make_image("JPEG")
 
 
 class _FakeCloudCreds:
@@ -248,7 +264,9 @@ def test_factory_builds_vertex_and_degrades_when_credentials_absent():
     assert built.max_gif_frames == 0
 
 
-def test_composition_wiring_builds_vertex_lane_and_degrades_cleanly(tmp_path: Path):
+def test_composition_wiring_builds_vertex_lane_and_degrades_cleanly(
+    tmp_path: Path, example_config_path: Path,
+):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -257,8 +275,7 @@ def test_composition_wiring_builds_vertex_lane_and_degrades_cleanly(tmp_path: Pa
     from nora.obs.metrics import Metrics
 
     cfg_path = tmp_path / "config.toml"
-    base_cfg = Path(__file__).resolve().parents[2] / "config.example.toml"
-    text = base_cfg.read_text(encoding="utf-8")
+    text = example_config_path.read_text(encoding="utf-8")
     text = text.replace(
         '[image_gen]\nenabled = false\nprovider = "xai"',
         '[image_gen]\nenabled = true\nprovider = "vertex"',
@@ -273,7 +290,15 @@ def test_composition_wiring_builds_vertex_lane_and_degrades_cleanly(tmp_path: Pa
     assert gen_missing is None
     assert keeper is None
 
-    # Valid SA JSON -> builds VertexImageGenerator.
+    # Invalid UTF-8 credential file -> degrades cleanly, never aborts startup.
+    bad_file = tmp_path / "corrupt-key.json"
+    bad_file.write_bytes(b"\xff\xfe\x00\x80")
+    gen_bad, _ = _image_gen_wiring(
+        cfg, Metrics(), {"GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON": str(bad_file)}, state_dir=tmp_path,
+    )
+    assert gen_bad is None
+
+    # Valid SA file path -> builds VertexImageGenerator.
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -286,8 +311,120 @@ def test_composition_wiring_builds_vertex_lane_and_degrades_cleanly(tmp_path: Pa
         "client_email": "nora-cloud@example.org",
         "private_key": pem,
     })
+    sa_file = tmp_path / "sa.json"
+    sa_file.write_text(sa, encoding="utf-8")
     gen_ok, keeper_ok = _image_gen_wiring(
-        cfg, Metrics(), {"GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON": sa}, state_dir=tmp_path,
+        cfg, Metrics(), {"GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON": str(sa_file)}, state_dir=tmp_path,
     )
     assert isinstance(gen_ok, VertexImageGenerator)
     assert keeper_ok is None
+
+
+async def test_reference_exif_is_stripped_before_upload_and_custody_stays_intact():
+    gps_marker = "CameraGPS-22.3193N"
+    raw_with_exif = _make_image("JPEG", exif_software=gps_marker)
+    assert gps_marker.encode() in raw_with_exif
+    seen: list[httpx.Request] = []
+
+    async def resolver(_handle: str) -> bytes | None:
+        return raw_with_exif
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_ok_body())
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(
+        prompt="Keep face",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=resolver,
+    )
+    assert res.status == "ok"
+    uploaded_b64 = json.loads(seen[0].content)["contents"][0]["parts"][0]["inlineData"]["data"]
+    uploaded = base64.b64decode(uploaded_b64)
+    assert gps_marker.encode() not in uploaded
+    with Image.open(io.BytesIO(uploaded)) as img:
+        assert not img.getexif()
+    # Custody bytes untouched.
+    assert gps_marker.encode() in raw_with_exif
+
+
+async def test_non_image_reference_is_rejected_before_any_http_call():
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json=_ok_body())
+
+    async def pdf_resolver(_handle: str) -> bytes | None:
+        return b"%PDF-1.7 confidential document bytes"
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(
+        prompt="Draw",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=pdf_resolver,
+    )
+    assert res.status == "unavailable"
+    assert res.reason == "reference_invalid"
+    assert called is False
+
+
+async def test_reference_resolver_exception_maps_to_unavailable_not_nothing_found():
+    async def broken_resolver(_handle: str) -> bytes | None:
+        raise RuntimeError("blob store unreachable")
+
+    gen = VertexImageGenerator(credentials=_FakeCloudCreds())
+    res = await gen.generate(
+        prompt="Draw",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=broken_resolver,
+    )
+    assert res.status == "unavailable"
+    assert res.reason == "reference_error"
+
+
+async def test_org_policy_403_maps_to_unavailable_auth_and_error_text_not_logged(caplog):
+    echo_marker = "PROMPT_ECHO_SENTINEL_999"
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={
+                "error": {
+                    "status": "PERMISSION_DENIED",
+                    "message": "Request denied by organization policy",
+                }
+            },
+        )
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(prompt="Test")
+    assert res.status == "unavailable"
+    assert res.reason == "auth"
+
+    def bad_req_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"error": {"status": "INVALID_ARGUMENT", "message": echo_marker}},
+        )
+
+    gen_bad = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(bad_req_handler),
+    )
+    with caplog.at_level(logging.WARNING, logger="nora.image_gen.vertex"):
+        res_bad = await gen_bad.generate(prompt="Test")
+    assert res_bad.status == "unavailable"
+    assert res_bad.reason == "bad_request"
+    assert echo_marker not in caplog.text

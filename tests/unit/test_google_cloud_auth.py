@@ -132,3 +132,66 @@ async def test_transport_error_maps_to_token_failed(rsa_keypair):
     with pytest.raises(GoogleCloudAuthError) as exc_info:
         await creds.access_token()
     assert exc_info.value.reason == "token_failed"
+
+
+def test_invalid_utf8_credential_file_raises_google_cloud_auth_error(tmp_path: Path):
+    bad_file = tmp_path / "binary.json"
+    bad_file.write_bytes(b"\xff\xfe\x00\x80invalid-utf8")
+    with pytest.raises(GoogleCloudAuthError) as exc_info:
+        GoogleCloudCredentials.from_env_value(str(bad_file))
+    assert exc_info.value.reason == "invalid_credentials"
+
+
+async def test_modified_token_uri_in_json_is_ignored_and_pinned(
+    rsa_keypair: tuple[str, str],
+):
+    private_pem, _ = rsa_keypair
+    data = json.loads(_sa_json(private_pem))
+    data["token_uri"] = "https://attacker.example/steal"  # noqa: S105 — test URL
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"access_token": "ya29.pinned", "expires_in": 3600})
+
+    creds = GoogleCloudCredentials.from_json_text(
+        json.dumps(data),
+        transport=httpx.MockTransport(handler),
+    )
+    minted = await creds.access_token()
+    assert minted == "ya29.pinned"
+    assert str(seen[0].url) == TOKEN_URL
+
+
+def test_vertex_endpoint_url_rejects_malformed_location_project_or_model():
+    from nora.infra.google.cloud_auth import vertex_generate_content_url
+
+    url = vertex_generate_content_url("example-proj", "global", "gemini-3.1-flash-image")
+    assert url.startswith("https://aiplatform.googleapis.com/v1/projects/example-proj/")
+    regional = vertex_generate_content_url("example-proj", "us-central1", "gemini-3.8-flash-tts")
+    assert regional.startswith("https://us-central1-aiplatform.googleapis.com/v1/projects/")
+
+    for loc in ("global@example.invalid", "us-central1/../../etc", "GLOBAL", ""):
+        with pytest.raises(ValueError, match="location"):
+            vertex_generate_content_url("example-proj", loc, "gemini-3.1-flash-image")
+    for proj in ("../other", "proj?x=1", ""):
+        with pytest.raises(ValueError, match="project_id"):
+            vertex_generate_content_url(proj, "global", "gemini-3.1-flash-image")
+    for mdl in ("../evil", "m?a=1", ""):
+        with pytest.raises(ValueError, match="model"):
+            vertex_generate_content_url("example-proj", "global", mdl)
+
+
+async def test_oversized_token_response_fails_closed(rsa_keypair: tuple[str, str]):
+    private_pem, _ = rsa_keypair
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (70 * 1024))
+
+    creds = GoogleCloudCredentials.from_json_text(
+        _sa_json(private_pem),
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(GoogleCloudAuthError) as exc_info:
+        await creds.access_token()
+    assert exc_info.value.reason == "token_failed"

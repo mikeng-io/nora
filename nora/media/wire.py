@@ -226,7 +226,7 @@ class ImagesWiring:
     preview_source: Any
 
 
-def images(cfg, metrics) -> ImagesWiring:
+def images(cfg, metrics, *, cloud_credentials: Any = None) -> ImagesWiring:
     # Image generation ([image_gen], DEC-137): enabled AND refresh token present → build the
     # lane (the same keyless-`enabled` gate `route` uses). Off (or tokenless) leaves the
     # `generate_image` tool answering `unavailable` — never a crash, never `nothing_found`…
@@ -238,6 +238,7 @@ def images(cfg, metrics) -> ImagesWiring:
         metrics,
         cfg.credentials,
         state_dir=Path(cfg.image_gen.state_dir),
+        cloud_credentials=cloud_credentials,
     )
     # Sender-generated link previews ([preview]). Keyless, so `enabled` is the whole gate.
     # Off is the shipped default and is not a degradation: a reply carrying a link goes out

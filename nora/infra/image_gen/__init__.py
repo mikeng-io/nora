@@ -14,12 +14,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from nora.domain.ports import ImageGenerator
-from nora.infra.google.cloud_auth import GoogleCloudCredentials
+from nora.infra.google.cloud_auth import GoogleCloudCredentials, VertexTokenProvider
 
 from .openai_api_adapter import OpenAIImageGenerator
 from .openai_codex_adapter import OpenAICodexImageGenerator
 from .openai_codex_oauth import OpenAICodexOAuth
-from .vertex_adapter import CloudTokenProvider, VertexImageGenerator
+from .vertex_adapter import VertexImageGenerator
 from .xai_adapter import XaiImageGenerator
 from .xai_oauth import XaiOAuth
 
@@ -39,7 +39,7 @@ def build_image_generator(
     max_reference_images: int | None = None,
     api_key: str = "",
     max_gif_frames: int = 0,
-    cloud_credentials: CloudTokenProvider | GoogleCloudCredentials | None = None,
+    cloud_credentials: VertexTokenProvider | GoogleCloudCredentials | None = None,
     location: str = "global",
 ) -> ImageGenerator | None:
     """Build the `ImageGenerator` the config selects.

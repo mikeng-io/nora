@@ -32,6 +32,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .obs.tracing import build_sampler
+from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
 from .web.otp import register_otp_routes
@@ -185,13 +186,11 @@ class App:
             health_app, store=deps.audit, honcho=deps.memory, reminders=deps.reminders,
             persons=deps.persons, ai_peer=self.cfg.honcho.ai_peer, started_at=started_at,
             presence=deps.presence, presence_circles=deps.presence_circles,
-            mobility=deps.mobility,
-            skills_dir=deps.skills_dir, events=deps.events,
-            doctrine_store=deps.doctrine_store,
-            workspaces_of=deps.workspaces_of,
-            profile=deps.profile_portal,
-            profile_scopes_of=deps.profile_scopes_of,
-            profile_cited=deps.profile_cited,
+            mobility=deps.mobility, skills_dir=deps.skills_dir,
+            skill_variants=skill_variants_for(image_gen_provider=self.cfg.image_gen.provider),
+            events=deps.events, doctrine_store=deps.doctrine_store,
+            workspaces_of=deps.workspaces_of, profile=deps.profile_portal,
+            profile_scopes_of=deps.profile_scopes_of, profile_cited=deps.profile_cited,
             documents=deps.documents, rooms_of=deps.rooms_of,
             room_event_shown=deps.room_event_shown, blobs=deps.blobs,
             room_label=deps.room_label, artifacts=deps.artifacts,

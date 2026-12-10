@@ -127,46 +127,39 @@ class SpeakerWiring:
     speaker: Any
 
 
-def speaker(cfg, doctrine_store, metrics) -> SpeakerWiring:
+def speaker(cfg, doctrine_store, metrics, *, cloud_credentials: Any = None) -> SpeakerWiring:
 
     speaker: Speaker | None = None
     if cfg.speech.tts.enabled:
         if cfg.speech.tts.provider == "vertex":
-            from nora.infra.google.cloud_auth import GoogleCloudAuthError, GoogleCloudCredentials
+            from nora.infra.google.cloud_auth import load_google_cloud_credentials
             from nora.infra.tts_vertex import VertexTtsSpeaker
 
             gcp_cfg = cfg.google_cloud
-            raw_sa = cfg.credentials.get(gcp_cfg.credentials_env, "")
-            if raw_sa:
-                try:
-                    cloud_creds = GoogleCloudCredentials.from_env_value(
-                        raw_sa,
-                        project_id=gcp_cfg.project_id,
-                        timeout_seconds=gcp_cfg.timeout_seconds,
-                    )
-                except GoogleCloudAuthError:
-                    log.warning(
-                        "[speech.tts] provider='vertex' enabled but %s is invalid — "
-                        "no speaker is wired; voice answers stay text-only",
-                        gcp_cfg.credentials_env,
-                    )
-                else:
-                    v_cfg = cfg.speech.tts.vertex
-                    # Never pass MiniMax pause/interjection markup to Gemini-TTS;
-                    # when formatting is enabled, strip emoji/markdown only.
-                    vertex_formatter = (
-                        _NormaliseOnly() if cfg.speech.tts.format.mode != "off" else None
-                    )
-                    speaker = VertexTtsSpeaker(
-                        credentials=cloud_creds,
-                        voice=cfg.speech.tts.voice or "Aoede",
-                        model=v_cfg.model,
-                        location=v_cfg.location or gcp_cfg.location,
-                        language_code=v_cfg.language_code,
-                        timeout_seconds=v_cfg.timeout_seconds,
-                        formatter=vertex_formatter,
-                    )
-            else:
+            cloud_creds = (
+                cloud_credentials
+                if cloud_credentials is not None
+                else load_google_cloud_credentials(
+                    gcp_cfg, cfg.credentials, feature="[speech.tts]",
+                )
+            )
+            if cloud_creds is not None:
+                v_cfg = cfg.speech.tts.vertex
+                # Never pass MiniMax pause/interjection markup to Gemini-TTS;
+                # when formatting is enabled, strip emoji/markdown only.
+                vertex_formatter = (
+                    _NormaliseOnly() if cfg.speech.tts.format.mode != "off" else None
+                )
+                speaker = VertexTtsSpeaker(
+                    credentials=cloud_creds,
+                    voice=cfg.speech.tts.voice or "Aoede",
+                    model=v_cfg.model,
+                    location=v_cfg.location or gcp_cfg.location,
+                    language_code=v_cfg.language_code,
+                    timeout_seconds=v_cfg.timeout_seconds,
+                    formatter=vertex_formatter,
+                )
+            elif not cfg.credentials.get(gcp_cfg.credentials_env, ""):
                 log.warning(
                     "[speech.tts] provider='vertex' enabled but %s is unset — "
                     "no speaker is wired; voice answers stay text-only",

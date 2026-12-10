@@ -25,6 +25,11 @@ from pydantic import (
     model_validator,
 )
 
+from nora.config_google_cloud import (
+    GoogleCloudConfig,
+    VertexImageGenConfig,
+    VertexTtsConfig,
+)
 from nora.config_identity import IdentityBackendConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
@@ -1872,21 +1877,6 @@ class SpeechTtsFormatConfig(BaseModel):
         return self
 
 
-class VertexTtsConfig(BaseModel):
-    """`[speech.tts.vertex]`: Google Cloud Vertex AI Gemini-TTS settings.
-
-    Uses the shared `[google_cloud]` Service Account credentials. `location`
-    inherits `[google_cloud].location` when empty (`"global"` by default).
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    model: str = Field(default="gemini-3.8-flash-tts", min_length=1)
-    location: str = ""
-    language_code: str = Field(default="yue-HK", min_length=1)
-    timeout_seconds: float = Field(default=30.0, gt=0)
-
-
 class SpeechTtsConfig(BaseModel):
     """`[speech.tts]`: outbound speech, voice-channel TTS.
 
@@ -2848,22 +2838,6 @@ class OpenAIImageGenConfig(_GptImageLaneConfig):
     api_key_env: str = Field(default="OPENAI_IMAGE_API_KEY", min_length=1)
 
 
-class VertexImageGenConfig(BaseModel):
-    """`[image_gen.vertex]`: Vertex AI Gemini/Nano Banana image settings.
-
-    Uses `[google_cloud]` credentials; empty `location` inherits `[google_cloud].location`.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    model: str = Field(default="gemini-3.1-flash-image", min_length=1)
-    quality_model: str = Field(default="gemini-nano-banana-3", min_length=1)
-    location: str = ""
-    timeout_seconds: float = Field(default=120.0, gt=0)
-    #: Vertex AI Gemini image models accept up to 14 reference images.
-    max_reference_images: int | None = Field(default=None, ge=1, le=14)
-
-
 class ImageGenConfig(BaseModel):
     """Image-generation gate: off by default; misconfigured lanes degrade to unavailable.
 
@@ -3740,20 +3714,6 @@ class GoogleConfig(BaseModel):
     account: str = ""
 
 
-class GoogleCloudConfig(BaseModel):
-    """Shared GCP Service Account settings for Vertex AI and Cloud APIs.
-
-    `credentials_env` names the env var holding inline JSON or a key file path.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    credentials_env: str = Field(default="GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON", min_length=1)
-    project_id: str = ""
-    location: str = Field(default="global", min_length=1)
-    timeout_seconds: float = Field(default=20.0, gt=0)
-
-
 class ExternalFilesConfig(BaseModel):
     """Opening a shared file link.
 
@@ -4257,9 +4217,7 @@ class Config(BaseModel):
     documents: DocumentsConfig = DocumentsConfig()
     # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
     external_files: ExternalFilesConfig = ExternalFilesConfig()
-    # Nora's one Google identity, by env-var NAME — see `GoogleConfig`.
     google: GoogleConfig = GoogleConfig()
-    # Shared GCP Service Account config for Vertex AI / Cloud APIs — see `GoogleCloudConfig`.
     google_cloud: GoogleCloudConfig = GoogleCloudConfig()
     identity_file: Path
     policy_file: Path

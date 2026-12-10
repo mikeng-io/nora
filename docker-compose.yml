@@ -550,10 +550,6 @@ services:
       - GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID:-}
       - GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET:-}
       - GOOGLE_OAUTH_REFRESH_TOKEN=${GOOGLE_OAUTH_REFRESH_TOKEN:-}
-      #   GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON — [google_cloud], shared GCP
-      #   Service Account for Vertex AI image generation and TTS (distinct from
-      #   [google] user OAuth). Accepts inline JSON or a container file path.
-      - GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON=${GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON:-}
       #   TAVILY_API_KEY / EXA_API_KEY — the `web_search`/`web_fetch` tools.
       #   BOTH are passed and only the one named by `[search.<provider>]
       #   api_key_env` is ever read (DEC-157), so flipping `[search] provider`

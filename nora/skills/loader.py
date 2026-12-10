@@ -198,6 +198,7 @@ class SkillStore:
         self._dir = Path(dir)
         self._strict = strict
         self._variants: dict[str, str] = dict(variants or {})
+        self._applied_variants: set[str] = set()
         self._skills: dict[str, Skill] = {}
         self._scan()
 
@@ -239,6 +240,7 @@ class SkillStore:
                             sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
                             metadata=skill.metadata,
                         )
+                        self._applied_variants.add(skill.name)
             skills[skill.name] = skill
         self._skills = skills
 
@@ -286,6 +288,24 @@ class SkillStore:
         return ContextBlock(
             name="available_skills", body=compose_body(body),
         ).render()
+
+
+def skill_sources(
+    skills_dir: str | Path,
+    variants: Mapping[str, str] | None = None,
+) -> list[tuple[Skill, Path] | Path]:
+    """Resolve `skills_dir` to native paths plus `(Skill, dir)` for variant skills."""
+    path = Path(skills_dir)
+    if not variants or not path.is_dir():
+        return [path]
+    store = SkillStore(path, strict=False, variants=variants)
+    applied = store._applied_variants
+    if not applied:
+        return [path]
+    return [
+        (sk, sk.path.parent) if sk.name in applied else sk.path.parent
+        for sk in store.available()
+    ]
 
 
 def _skill_md(skill_dir: Path) -> Path | None:

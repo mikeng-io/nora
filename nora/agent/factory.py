@@ -424,45 +424,26 @@ def _background_executor_or_shared(tool_executor: ToolExecutor | None) -> ToolEx
 
 
 def _build_skills_plugin(
-    skills_dir: str | Path,
-    skill_variants: Mapping[str, str] | None = None,
+    skills_dir: str | Path, skill_variants: Mapping[str, str] | None = None,
 ) -> AgentSkills:
-    """Build one `AgentSkills` plugin over operator `skills_dir` with optional variants."""
     if not skill_variants:
         return AgentSkills(str(skills_dir), strict=False)
-    from nora.skills.loader import SkillStore
-
-    path = Path(skills_dir)
-    if not path.is_dir():
-        return AgentSkills(str(skills_dir), strict=False)
-    store = SkillStore(path, strict=False, variants=skill_variants)
+    from nora.skills.loader import skill_sources
     loaded: list[str | Path | StrandsSkill] = [
-        StrandsSkill(
-            name=sk.name,
-            description=sk.description,
-            instructions=sk.instructions,
-        )
-        for sk in store.available()
+        StrandsSkill(item[0].name, item[0].description, item[0].instructions, item[1])
+        if isinstance(item, tuple) else item
+        for item in skill_sources(skills_dir, skill_variants)
     ]
     return AgentSkills(skills=loaded, strict=False)
 
 
 def create_agent(
-    *,
-    model: OpenAIModel,
-    system_prompt: str,
-    tools: list,
-    pre_fill: list[dict],
-    guard: ReplyGuard,
-    tool_call_log: ToolCallLog | None = None,
-    reasoning_watch: HookProvider | None = None,
-    tool_hooks: Sequence[HookProvider] = (),
-    trace_attributes: dict,
-    retry: RetryPolicy,
-    skills_dir: str | Path | None = None,
-    skill_variants: Mapping[str, str] | None = None,
-    agent_name: str = DEFAULT_AGENT_NAME,
-    tool_executor: ToolExecutor | None = None,
+    *, model: OpenAIModel, system_prompt: str, tools: list, pre_fill: list[dict],
+    guard: ReplyGuard, tool_call_log: ToolCallLog | None = None,
+    reasoning_watch: HookProvider | None = None, tool_hooks: Sequence[HookProvider] = (),
+    trace_attributes: dict, retry: RetryPolicy,
+    skills_dir: str | Path | None = None, skill_variants: Mapping[str, str] | None = None,
+    agent_name: str = DEFAULT_AGENT_NAME, tool_executor: ToolExecutor | None = None,
 ) -> Agent:
     """Build the per-tag agent for a Nora turn.
 
@@ -633,19 +614,11 @@ SUBAGENT_WINDOW_MESSAGES = 40
 
 
 def create_subagent(
-    *,
-    model: OpenAIModel,
-    system_prompt: str,
-    tools: list,
-    guard: HookProvider,
-    progress: HookProvider,
-    reasoning_watch: HookProvider | None = None,
-    skills_dir: str | Path,
-    skill_variants: Mapping[str, str] | None = None,
-    trace_attributes: dict,
-    retry: RetryPolicy,
-    agent_name: str = "subagent",
-    tool_executor: ToolExecutor | None = None,
+    *, model: OpenAIModel, system_prompt: str, tools: list,
+    guard: HookProvider, progress: HookProvider,
+    reasoning_watch: HookProvider | None = None, skills_dir: str | Path,
+    skill_variants: Mapping[str, str] | None = None, trace_attributes: dict,
+    retry: RetryPolicy, agent_name: str = "subagent", tool_executor: ToolExecutor | None = None,
 ) -> Agent:
     """The sub-agent worker's agent: a background loop that does ONE objective for
     Nora and answers with a report.

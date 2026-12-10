@@ -529,7 +529,7 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
     # through the existing secret_delivery mechanism"). A name declared for
     # the overlay must land in its reader's overlay environment; every other
     # name is still held to the base list.
-    projection_delivered = {"computer.scoped.redis_url_env"}
+    projection_delivered = {"computer.scoped.redis_url_env", "google_cloud.credentials_env"}
     from scripts.secret_delivery import projection
     delivery_config = tomllib.loads((ROOT / "config.example.toml").read_text())
     delivery_config.setdefault("computer", {}).setdefault("scoped", {})["enabled"] = True
