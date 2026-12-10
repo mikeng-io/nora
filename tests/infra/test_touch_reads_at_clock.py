@@ -6,11 +6,13 @@ import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_READY_STATE
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_REACTION, MESSAGES
 from nora.memory import WakeClaim, WakeClosed
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import WAKE_HISTORY_TOOLS
+from tests.infra.test_replay_receipt import receipts
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP, ORIGIN
@@ -49,8 +51,30 @@ async def _touches(scenario) -> None:
         ))
 
 
+async def _ready(scenario) -> None:
+    """Both touches as ready replay inputs, as readiness lists them at their own clocks."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_REPLAY_READY_STATE).values(
+            unit=UNIT, as_of=DELETED, unavailable_inputs={},
+        ))
+        await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), [
+            {"unit": UNIT, "graph_id": "parent-reaction", "event_time": REACTED,
+             "source": MESSAGE_REACTION.name},
+            {"unit": UNIT, "graph_id": "parent-deletion", "event_time": DELETED,
+             "source": MESSAGE_DELETE.name},
+        ])
+
+
 async def test_replay_wake_observes_touches_of_a_parent_hidden_later(scenario):
     await _touches(scenario)
+    await _ready(scenario)
+    for until, expected in ((REACTED, ("parent-reaction",)),
+                            (DELETED, ("parent-reaction", "parent-deletion"))):
+        coverage = await receipts(scenario).coverage(UNIT, until)
+        # Observable at its clock, so never screened, least of all as `no_home_room`.
+        assert coverage.not_observable == {}, (until, coverage.not_observable)
+        assert tuple(item.graph_id for item, _ in coverage.pending) == expected
+        assert {item.origin for item, _ in coverage.pending} == {ROOM}
 
     for graph_id, table, at in (
         ("parent-reaction", MESSAGE_REACTION, REACTED),
