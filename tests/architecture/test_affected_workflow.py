@@ -20,6 +20,7 @@ SOURCE = (WORKFLOWS / "affected.yml").read_text()
 WORKFLOW = yaml.safe_load(SOURCE)
 JOBS = WORKFLOW["jobs"]
 SERVICE_STEPS = (
+    "Configure baseline apt indexes",
     "actions/setup-node@",
     "Install backend test dependencies",
     "Start disposable pinned Ory services",
@@ -105,6 +106,10 @@ def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
     complete = yaml.safe_load((WORKFLOWS / "complete.yml").read_text())["jobs"]["complete-shard"]
     assert _service_steps(shard) == _service_steps(complete)
     assert len(_service_steps(shard)) == len(SERVICE_STEPS)
+    names = [step.get("name") for step in shard["steps"]]
+    assert names.index("Configure baseline apt indexes") < names.index(
+        "Install backend test dependencies"
+    )
     assert shard["env"] == complete["env"]
     run = next(step for step in shard["steps"] if step.get("name") == "Run planned test files")
     assert run["env"]["NORA_TEST_CHROME_REQUIRED"] == "1"

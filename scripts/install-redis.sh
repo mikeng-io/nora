@@ -14,19 +14,11 @@ run_logged() {
   "$@"
 }
 
-apt_architecture_variant_is_configured() {
-  local apt_config
-  if ! apt_config="$(apt-config dump 2>/dev/null)"; then
-    return 1
-  fi
-  grep -q '^APT::Architecture-Variants' <<< "$apt_config"
-}
-
 redis_candidate() {
   local policy policy_err policy_rc line candidate_value
-  log_command apt-cache "${APT_BASELINE_OPTIONS[@]}" policy redis-server
+  log_command apt-cache policy redis-server
   policy_err="$(mktemp)"
-  if policy="$(apt-cache "${APT_BASELINE_OPTIONS[@]}" policy redis-server 2> "$policy_err")"; then
+  if policy="$(apt-cache policy redis-server 2> "$policy_err")"; then
     policy_rc=0
   else
     policy_rc=$?
@@ -55,7 +47,7 @@ has_redis_candidate() {
 }
 
 refresh_apt() {
-  if ! run_logged sudo apt-get "${APT_BASELINE_OPTIONS[@]}" update; then
+  if ! run_logged sudo apt-get update; then
     echo "apt-get update failed; continuing with the current package cache." >&2
   fi
 }
@@ -138,12 +130,6 @@ install_redis_from_docker() {
   return 1
 }
 
-APT_BASELINE_OPTIONS=()
-if apt_architecture_variant_is_configured; then
-  echo "APT architecture variants are configured; using baseline package indexes for the Redis install."
-  APT_BASELINE_OPTIONS=(-o APT::Architecture-Variants=)
-fi
-
 refresh_apt
 candidate="$(redis_candidate)"
 apt_path="apt"
@@ -170,7 +156,7 @@ fi
 
 if has_redis_candidate "$candidate"; then
   for attempt in 1 2 3; do
-    if run_logged sudo apt-get "${APT_BASELINE_OPTIONS[@]}" install -y redis-server; then
+    if run_logged sudo apt-get install -y redis-server; then
       echo "redis-server install path succeeded: ${apt_path}."
       exit 0
     fi
