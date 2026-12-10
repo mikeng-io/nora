@@ -221,3 +221,27 @@ def test_each_case_names_its_judge_model_and_where_it_stopped(tmp_path: Path):
     assert "<td>journey</td><td>1</td><td>0</td><td>2</td><td>0</td>" in page
     assert (f'<td>{CASE}</td><td><a href="#run-0-case-0">run-stopped</a></td>'
             "<td>UNKNOWN</td><td>UNKNOWN</td>") in page
+
+
+def test_report_shows_index_coverage_beside_an_ungradeable_media_verdict(tmp_path: Path):
+    short = {**_trial("UNKNOWN", validity="UNKNOWN"),
+             "validity_reason": "media_input_unreachable",
+             "index_coverage": {
+                 "graph_exchange": {"embedded": 3, "owed": 0, "given_up": 1,
+                                    "input_unreachable": 0},
+                 "media_item": {"embedded": 0, "owed": 0, "given_up": 0,
+                                "input_unreachable": 2}}}
+    run = _run(tmp_path / "run-media", cases={CASE: [short], "other@1": [_trial()]})
+    output = tmp_path / "report.html"
+
+    assert main([str(output), str(run)]) == 0
+    page = output.read_text(encoding="utf-8")
+
+    assert " · index short of input: media_item</summary>" in page
+    assert "<th>validity reason</th><td>media_input_unreachable</td>" in page
+    assert ("<tr><td>media_item</td><td>0</td><td>0</td><td>0</td><td>2</td>"
+            "<td>short of input</td></tr>") in page
+    assert ("<tr><td>graph_exchange</td><td>3</td><td>0</td><td>1</td><td>0</td>"
+            "<td></td></tr>") in page
+    # The other trial carries no coverage and says so, never an empty table.
+    assert page.count('<h4>Index coverage</h4><p class="not-recorded">not recorded</p>') == 1

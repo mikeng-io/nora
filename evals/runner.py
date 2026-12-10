@@ -36,7 +36,15 @@ from evals.outcome import ERROR, UNKNOWN
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
-from evals.receipt import ReplaySource, replay_sources, wire_usage
+from evals.receipt import (
+    MEDIA_INPUT_UNREACHABLE,
+    IndexCoverage,
+    ReplaySource,
+    index_coverage,
+    media_gap,
+    replay_sources,
+    wire_usage,
+)
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
@@ -65,7 +73,7 @@ from nora.subject.obtain import (
 )
 from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_database
-from nora.subject.sandbox_index import index_sandbox
+from nora.subject.sandbox_index import IndexCache, index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
 from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.sandbox_trial import verify_trial_cut
@@ -106,8 +114,11 @@ class Trial:
     replays: tuple[ReplaySource, ...] = ()
     subject_served_models: tuple[str, ...] = ()
     subject_identity_error: SubjectIdentityError | None = None
-    #: `judge_unavailable:<cause>` when the locked judge could not answer.
-    judge_unavailable: str | None = None
+    #: Why the trial measured nothing (`evals.receipt.unmeasured`): `judge_unavailable:<cause>`
+    #: when the locked judge could not answer, or `MEDIA_INPUT_UNREACHABLE`.
+    unmeasured: str | None = None
+    #: The trial's graph-search index coverage per `table_name` (`index.restored`).
+    index_coverage: IndexCoverage | None = None
 
 
 def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
@@ -310,6 +321,8 @@ class Runner:
         self.template = template
         self._registered_templates = registered_templates
         self._prepared_moments: dict[datetime, str] | None = None
+        # One embedding per moment and seed: later draws apply the image, no embedder call.
+        self._index_cache = IndexCache()
         self._preparation_error: Exception | None = None
 
     @cached_property
@@ -357,7 +370,7 @@ class Runner:
         After an unavailable judge, no trial of its case starts: each is UNKNOWN.
         """
         if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
-            return Trial(UNKNOWN, judge_unavailable=stopped)
+            return Trial(UNKNOWN, unmeasured=stopped)
         evidence = current()
         if evidence is None:
             return Trial(ERROR, error="no evidence run is capturing")
@@ -378,7 +391,7 @@ class Runner:
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
                 if (stop := _judge_unavailable(trial.judgments)) is not None:
                     self._judge_stops[self._judge_scope] = stop
-                    trial = replace(trial, verdict=UNKNOWN, judge_unavailable=stop)
+                    trial = replace(trial, verdict=UNKNOWN, unmeasured=stop)
                 events = evidence.since(cursor)
                 if trial.verdict != ERROR and any(
                         row["kind"] == "call_finished" and row.get("error_type")
@@ -393,6 +406,10 @@ class Runner:
                         identity_error = "subject_served_model_missing"
                 if identity_error is not None:
                     trial = replace(trial, verdict=ERROR, subject_identity_error=identity_error)
+                coverage = index_coverage(events)
+                if trial.verdict != ERROR and media_gap(case, coverage):
+                    trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
+                trial = replace(trial, index_coverage=coverage)
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
                 return replace(trial, usage=wire_usage(events), replays=replay_sources(events),
                                subject_served_models=tuple(sorted(m for m in served if m)))
@@ -457,15 +474,18 @@ class Runner:
 
     async def _index_restored(self, subject: Subject) -> None:
         index = subject.cfg.memory.index
+        # Only a declared upstream passes the trial's egress guard; a recorded one embeds nothing.
+        upstream = self.embedder.upstream if self.embedder is not None else None
         built = await index_sandbox(
             subject.database_url, source_url=self.source_url, model_id=index.embedder_model,
             projection="inherit",
             revocation_authority_url=self._revocation_authority_url,
-            require_vectors=index.embed,
+            require_vectors=index.embed, cache=self._index_cache, embedder_url=upstream,
         )
         evidence = current()
         assert evidence is not None
-        evidence.record("index.restored", summary=built.line())
+        evidence.record("index.restored", summary=built.line(),
+                        kinds={kind: c.counts() for kind, c in built.kinds})
 
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
