@@ -604,9 +604,9 @@ def test_silence_binds_only_if_every_planned_trial_passes(inputs_for):
     assert receipt["revocation_authority"] == AUTHORITY_ID
     assert receipt["cases"] == [
         {"id": "quiet@1", "corpus": "generated", "group": "counterfactual",
-         "pass_at_k": True, "pass_hat_k": False},
+         "pass_at_k": True, "pass_hat_k": False, "judge_served_models": [], "stopped": None},
         {"id": "spoken@1", "corpus": "generated", "group": "anchored",
-         "pass_at_k": True, "pass_hat_k": False},
+         "pass_at_k": True, "pass_hat_k": False, "judge_served_models": [], "stopped": None},
     ]
     assert receipt["corpora"] == [{"corpus": "generated", "k": 3, "bind": "pass@k", "bound": False}]
     assert receipt["usage"] == dict.fromkeys(USAGE)
@@ -789,3 +789,4 @@ def test_reuse_cut_lets_a_smaller_plan_reuse_a_larger_chain():
                                  reuse_cut=(moment - timedelta(hours=1)).isoformat())
     with pytest.raises(ValueError, match="at or after every trial moment"):
         runner_cli._reuse_cut(earlier, trials)
+

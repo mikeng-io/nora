@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 
 from evals import checks
 from evals.case import Expectation
-from evals.judge import CanonicalJudge, JudgeResult
+from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
 from evals.outcome import PASS
 from evals.projection import evidence_text, fit_projection
 from evals.projection_schema import EvidenceItem, Projection
@@ -136,5 +136,7 @@ async def dispatch(
         if row.window is not None:
             projection = _window([measured[name] for name in interval], tuple(
                 fact for name in interval for fact in graph_facts.get(name, ())))
-        judged.append(await judge.judge(criterion, projection))
+        judged.append(answer := await judge.judge(criterion, projection))
+        if unavailable_cause(answer) is not None:
+            break  # the locked judge is out: no later row is sent
     return tuple(results), tuple(judged)
