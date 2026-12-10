@@ -561,10 +561,8 @@ class SqlGraphRead:
         if self._time.system_at is None:
             reuse = self._reuse
             known = {} if reuse is None else reuse.structure
-            missing = tuple(key for key in ids if key not in known)
-            routes, versions = await read_live_structure(
-                self._conn, self._unit, missing, replay=self._time.event_ceiling is not None,
-            )
+            unread = tuple(key for key in ids if key not in known)
+            routes, versions = await read_live_structure(self._conn, self._unit, unread, self._time)
             admitted = await self._admit(routes, versions)
             if reuse is not None:
                 reuse.remember_structure(admitted)

@@ -31,6 +31,8 @@ from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _KIND_TABLES = ("entity", "claim", "intention", "edge")
 ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
+#: True under a replay ceiling, where a touch is judged without its parent's hide.
+ROUTE_REPLAY = sa.bindparam("graph_route_replay", False, type_=sa.Boolean())
 _PLANES = (
     "unit",
     "kind",
@@ -179,21 +181,24 @@ _TOUCHES = frozenset({"message_edit", "message_reaction", "message_delete"})
 
 def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
-    claim: Any, message_id: Any, digest: Any = None, *, parent_hides: bool = True,
+    claim: Any, message_id: Any, digest: Any = None, *, replay: Any = False,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
     if source == "media_item":
         revoked |= sa.func.nora_media_revoked(unit, digest)
-    if source == "media_item" or (source in _TOUCHES and parent_hides):
+    if source == "media_item" or (source in _TOUCHES and replay is not True):
         message = MESSAGES.c
-        revoked |= ~sa.exists(
+        hidden = ~sa.exists(
             sa.select(1).where(
                 message.id == message_id,
                 message.unit == unit,
                 visible_message_parent(),
             )
+        )
+        revoked |= hidden if source == "media_item" or replay is False else sa.and_(
+            ~replay, hidden,
         )
     return revoked
 
@@ -301,7 +306,7 @@ def _live_rows(
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
-        parent_hides=event_ceiling is None,
+        replay=event_ceiling is not None,
     )
     source_table = table
     if source == "media_item" and content:
@@ -372,7 +377,7 @@ def _entity_has_successor(table: sa.Table) -> sa.ColumnElement[bool]:
     )
 
 
-def _structure_at_route(source: str, *, replay: bool) -> sa.ScalarSelect[Any]:
+def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     table = METADATA.tables[source]
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
@@ -380,7 +385,7 @@ def _structure_at_route(source: str, *, replay: bool) -> sa.ScalarSelect[Any]:
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
     revoked = _row_revoked(
         ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
-        parent_hides=not replay,
+        replay=ROUTE_REPLAY,
     )
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).where(
         c.unit == ROUTE_UNIT, key == REGISTRY.c.id,
@@ -389,19 +394,22 @@ def _structure_at_route(source: str, *, replay: bool) -> sa.ScalarSelect[Any]:
 
 
 async def read_live_structure(
-    conn: AsyncConnection, unit: str, ids: tuple[str, ...], *, replay: bool = False,
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...], time: GraphReadTime | None = None,
 ) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     if not ids:
         return {}, {}
-    selected = live_route_statement(replay=replay).where(REGISTRY.c.id.in_(ids))
-    return live_route_values(await conn.execute(selected, {ROUTE_UNIT.key: unit}))
+    selected = live_route_statement().where(REGISTRY.c.id.in_(ids))
+    replay = time is not None and time.event_ceiling is not None
+    return live_route_values(await conn.execute(
+        selected, {ROUTE_UNIT.key: unit, ROUTE_REPLAY.key: replay},
+    ))
 
 
-@lru_cache(maxsize=2)
-def live_route_statement(*, replay: bool = False) -> sa.Select[Any]:
-    """One immutable SQL template for live routes, bound on execution; `replay` under a ceiling."""
+@lru_cache(maxsize=1)
+def live_route_statement() -> sa.Select[Any]:
+    """One immutable SQL template for all live routes, bound on execution."""
     r = REGISTRY.c
-    paths = {source: _structure_at_route(source, replay=replay)
+    paths = {source: _structure_at_route(source)
              for source in (*_KIND_TABLES, *ITEM_SOURCES, *AGGREGATE_FAMILIES)}
     image_at_route = sa.case(paths, value=r.table_name)
     # A native version already checks revocation of both keys. Only a route
