@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 from evals.case import Bind
 from evals.outcome import PASS
 from evals.plan import Plan, RevocationAuthority, SourceCut
-from evals.receipt import case_statistics
+from evals.receipt import case_statistics, unmeasured
 from evals.receipt_integrity import receipt_content_id
 from evals.terminal import safe_print as print
 
@@ -112,7 +112,7 @@ def _load_arm(directory: Path) -> _Arm:
     if len(cases) != len(receipt.cases) or not cases.keys() <= planned_cases:
         raise ValueError("receipt case rows must identify distinct planned cases")
     trials: dict[CaseKey, dict[str, dict[str, str]]] = defaultdict(dict)
-    unjudged: set[tuple[str, str]] = set()
+    unmeasured_trials: set[tuple[str, str]] = set()
     for row in receipt.trials:
         case, _, number = row.id.rpartition("/")
         key = row.corpus, case
@@ -120,18 +120,18 @@ def _load_arm(directory: Path) -> _Arm:
             raise ValueError("receipt trial ids must identify distinct trials of recorded cases")
         trials[key][row.id] = {"execution": row.execution, "validity": row.validity,
                                "behavior": row.behavior}
-        if (row.validity_reason or "").startswith("judge_unavailable:"):
-            unjudged.add((row.corpus, row.id))
+        if unmeasured(row.validity_reason):
+            unmeasured_trials.add((row.corpus, row.id))
     for key, row in cases.items():
         recorded = trials.get(key, {})
         k = k_by_corpus[key[0]]
-        stopped = any((key[0], name) in unjudged for name in recorded)
+        stopped = any((key[0], name) in unmeasured_trials for name in recorded)
         # Older receipts stored booleans even when the trial prefix was inconclusive,
-        # and counted trials their judge could not judge.
+        # and counted trials that measured nothing.
         if ((len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None)
                 or (stopped and (row.pass_at_k is not None or row.pass_hat_k is not None))):
             measured = [trial for name, trial in recorded.items()
-                        if (key[0], name) not in unjudged]
+                        if (key[0], name) not in unmeasured_trials]
             passed = sum(trial["behavior"] == PASS for trial in measured)
             row.pass_at_k, row.pass_hat_k = case_statistics(passed, len(measured), k)
     return _Arm(plan, receipt, planned_cases, k_by_corpus, cases, trials)

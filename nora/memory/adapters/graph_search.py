@@ -1,10 +1,12 @@
 """Rebuild the searchable projection from a unit's stored graph rows."""
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH_PLANES
 from nora.infra.sql.schema import METADATA
+from nora.memory.adapters.query_engine_rows import media_reading
 from nora.memory.domain.registration import SEARCHABLE_SOURCES
 
 EPISODE_SOURCES = frozenset({
@@ -14,15 +16,15 @@ EPISODE_SOURCES = frozenset({
 
 def _media_projection() -> str:
     planes = ", ".join(f"p.{key}" for key in GRAPH_SEARCH_PLANES)
+    reading = media_reading(sa.literal_column("item.sha256"), None).compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True},
+    )
     return (
         "SELECT p.graph_id, p.unit, coalesce(p.text, '') AS text, " + planes +  # noqa: S608
         " FROM media_item AS item "
-        "LEFT JOIN media_objects reading ON reading.sha256 = item.sha256 "
         "CROSS JOIN LATERAL nora_graph_search_project("
         "item.unit, item.graph_id, 'media_item', "
-        "to_jsonb(item) || jsonb_build_object("
-        "'title', coalesce(reading.title, ''), "
-        "'description', coalesce(reading.description, '')), "
+        f"to_jsonb(item) || {reading}, "
         "ARRAY['title', 'description']) p "
         "WHERE item.unit = :unit AND item.graph_id IS NOT NULL "
         "AND item.state = 'live' "

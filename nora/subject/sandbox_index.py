@@ -1,8 +1,8 @@
-"""Build, adopt and reuse an eval sandbox's scoped graph-search index.
+"""Build, adopt, embed and reuse an eval sandbox's scoped graph-search index.
 
-Rebuilt with production's projection; worker state is copied only for an identical input
-(a text row's exact text, a media row's held bytes); coverage under the floor refuses the
-draw. A cached reuse must read back exactly the build's image and source keys.
+Rebuilt with production's projection; worker state is copied only for an identical input;
+the rest is embedded by the production worker. Each kind under the floor of its own rows
+refuses the draw. A cached reuse must read back exactly the build's image and source keys.
 """
 
 from __future__ import annotations
@@ -11,17 +11,24 @@ import hashlib
 import json
 import time
 from collections import OrderedDict
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import HALFVEC
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora import memory as memory_area
-from nora.infra.embedder import EmbedderUnavailableError, LlamaEmbedder, fingerprint, model_file
-from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
+from nora.infra.embedder import (
+    EmbedderRejectedError,
+    EmbedderUnavailableError,
+    LlamaEmbedder,
+    TextVector,
+    fingerprint,
+    model_file,
+)
+from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, graph_search_embed
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, GRAPH_SEARCH_PLANES, REGISTRY
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.graph_revocations import (
@@ -32,8 +39,10 @@ from nora.infra.sql.graph_revocations import (
     restore_mark_in,
 )
 from nora.infra.sql.graph_search_embed import not_revoked
+from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.eval_evidence import current
+from nora.subject.sandbox_apply_time import record_apply_times
 from nora.subject.sandbox_restore import require_revocation_authority
 
 __all__ = [
@@ -55,6 +64,10 @@ __all__ = [
 EMBEDDER_FROM_HOST = "http://127.0.0.1:8092"
 COVERAGE_FLOOR = 0.95
 _ADOPTION_BATCH = 500
+_EMBED_BATCH = 64
+#: The worker's error when no custody is wired (`MemoryEmbedWorker._media_bytes`): the
+#: sandbox structurally cannot supply the input, so the row is not owed.
+_INPUT_UNREACHABLE = "unavailable:media custody unavailable"
 
 
 class GraphIndexRefusedError(RuntimeError):
@@ -68,17 +81,24 @@ class Coverage:
     embedded: int
     owed: int
     given_up: int
+    #: Rows whose input custody could not supply; never owed, never covered.
+    unreachable: int = 0
 
     @property
     def ratio(self) -> float:
-        """Of the rows the worker owes a vector, the share holding one."""
-        total = self.embedded + self.owed
+        """Of the rows the sandbox can supply an input for, the share holding a vector."""
+        total = self.embedded + self.owed + self.given_up
         return 1.0 if total == 0 else self.embedded / total
 
+    def counts(self) -> dict[str, int]:
+        return {"embedded": self.embedded, "owed": self.owed, "given_up": self.given_up,
+                "input_unreachable": self.unreachable}
+
     def line(self) -> str:
+        unreachable = f", {self.unreachable} input unreachable" if self.unreachable else ""
         return (
             f"{self.embedded} with a vector, {self.owed} owed "
-            f"({self.given_up} given up): coverage {self.ratio:.3f}"
+            f"({self.given_up} given up{unreachable}): coverage {self.ratio:.3f}"
         )
 
 
@@ -90,12 +110,21 @@ class SandboxIndex:
     source: Coverage
     seconds: float
     reused: bool = False
+    #: Coverage per `graph_search.table_name`, the gate's unit.
+    kinds: tuple[tuple[str, Coverage], ...] = ()
+    #: Rows this build embedded with the declared embedder (adoption excluded).
+    embedded_here: int = 0
 
     def line(self) -> str:
         how = "reused" if self.reused else "built"
+        kinds = "; ".join(f"{name or 'untyped'} {c.line()}" for name, c in self.kinds)
+        short = [name or "untyped" for name, c in self.kinds if c.unreachable]
         return (
             f"graph search index: {self.coverage.line()} "
-            f"(source {self.source.ratio:.3f}), {how} in {self.seconds:.1f}s"
+            f"(source {self.source.ratio:.3f}), {how} in {self.seconds:.1f}s, "
+            f"{self.embedded_here} embedded here"
+            + (f"; by kind: {kinds}" if kinds else "")
+            + (f"; short of input: {', '.join(short)}" if short else "")
         )
 
 
@@ -212,16 +241,33 @@ async def _apply_index_image(target: AsyncConnection, image: IndexImage) -> None
         await target.execute(stmt, params[start:start + 500])
 
 
-async def _coverage(conn: AsyncConnection, model: str) -> Coverage:
+def _counts(model: str) -> tuple[sa.ColumnElement[Any], ...]:
     row = GRAPH_SEARCH.c
     current = sa.and_(row.embedding.isnot(None), row.embedding_model == model)
-    given_up = sa.and_(~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS)
-    result = (await conn.execute(sa.select(
+    retrying = sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)
+    unreachable = sa.func.coalesce(row.embed_error, "") == _INPUT_UNREACHABLE
+    return (
         sa.func.count().filter(current),
-        sa.func.count().filter(sa.and_(~current, row.embed_attempts < EMBED_MAX_ATTEMPTS)),
-        sa.func.count().filter(given_up),
-    ).where(await _source_visibility(conn)))).one()
-    return Coverage(*(int(v) for v in result))
+        sa.func.count().filter(sa.and_(retrying, ~unreachable)),
+        sa.func.count().filter(sa.and_(~current, row.embed_attempts >= EMBED_MAX_ATTEMPTS)),
+        sa.func.count().filter(sa.and_(retrying, unreachable)),
+    )
+
+
+async def _coverage(conn: AsyncConnection, model: str) -> tuple[tuple[str, Coverage], ...]:
+    """Coverage per `table_name`, ordered by name, over the visible rows."""
+    kind = sa.func.coalesce(GRAPH_SEARCH.c.table_name, "")
+    result = await conn.execute(
+        sa.select(kind, *_counts(model)).where(await _source_visibility(conn))
+        .group_by(kind).order_by(kind),
+    )
+    return tuple((str(name), Coverage(*(int(v) for v in counts))) for name, *counts in result)
+
+
+def _total(kinds: Iterable[tuple[str, Coverage]]) -> Coverage:
+    counts = [c for _, c in kinds]
+    return Coverage(*(sum(getattr(c, f) for c in counts)
+                      for f in ("embedded", "owed", "given_up", "unreachable")))
 
 
 async def _has_vectors(conn: AsyncConnection) -> bool:
@@ -246,7 +292,7 @@ async def source_coverage(
                     "(it predates migration 0175_graph_search); refresh it with "
                     "`make eval-source`"
                 )
-            coverage = await _coverage(conn, model)
+            coverage = _total(await _coverage(conn, model))
     finally:
         await engine.dispose()
     if require_vectors and coverage.embedded == 0:
@@ -263,14 +309,15 @@ async def source_coverage(
     return coverage
 
 
-def refuse_low_coverage(sandbox: Coverage, source: Coverage) -> None:
-    """Raise unless `sandbox` holds at least `COVERAGE_FLOOR` of `source`."""
-    floor = COVERAGE_FLOOR * source.ratio
-    if sandbox.ratio < floor:
+def refuse_low_coverage(kinds: Mapping[str, Coverage]) -> None:
+    """Raise unless each kind holds a vector for `COVERAGE_FLOOR` of the rows it owes."""
+    short = [f"{name or 'untyped'}: {c.line()}" for name, c in sorted(kinds.items())
+             if c.ratio < COVERAGE_FLOOR]
+    if short:
         raise GraphIndexRefusedError(
-            f"the sandbox's graph search index is under its floor ({sandbox.line()}; "
-            f"floor {floor:.3f}, {COVERAGE_FLOOR} of the source's {source.ratio:.3f}); "
-            "a draw on it would answer partial where production answers ok"
+            f"the sandbox's graph search index is under its floor of {COVERAGE_FLOOR} "
+            f"of its own rows ({'; '.join(short)}); a draw on it would answer partial "
+            "where production answers ok"
         )
 
 
@@ -432,13 +479,124 @@ async def _rebuild(conn: AsyncConnection) -> None:
         await memory_area.wire.rebuild_graph_search(conn, unit)
 
 
+async def _seeded_rows(
+    conn: AsyncConnection, projection: str,
+) -> tuple[tuple[object, ...], ...]:
+    """The rows an index is built from: projected, or the inherited index's own keys."""
+    if projection != "inherit":
+        return await _expected_rows(conn)
+    return tuple((*r[:3], *r[9:]) for r in (await index_image(conn)).rows)
+
+
+class _WatchedEmbedder(LlamaEmbedder):
+    """Counts this pass's outages: a custody miss never reaches the embedder."""
+
+    outages = 0
+
+    async def served_model(self) -> str:
+        try:
+            return await super().served_model()
+        except (EmbedderUnavailableError, EmbedderRejectedError):
+            # The worker reads either as "not ready" and embeds nothing.
+            self.outages += 1
+            raise
+
+    async def embed_document(self, text: str) -> TextVector:
+        try:
+            return await super().embed_document(text)
+        except EmbedderUnavailableError:
+            self.outages += 1
+            raise
+
+    async def embed_image(self, data: bytes) -> list[float]:
+        try:
+            return await super().embed_image(data)
+        except EmbedderUnavailableError:
+            self.outages += 1
+            raise
+
+
+async def _embed_owed(engine: AsyncEngine, embedder_url: str, model_id: str) -> None:
+    """Embed each row the worker's queue holds, once, with the worker itself."""
+    now = time.time()
+    async with engine.connect() as conn:
+        if not await graph_search_embed.pick(conn, limit=1, now_ms=int(now * 1000)):
+            return
+    await check_served_model(embedder_url, model_id)
+    embedder = _WatchedEmbedder(embedder_url)
+    # A frozen clock backs off every failed row past this pass: each is tried once.
+    worker = MemoryEmbedWorker(
+        engine, embedder, model=fingerprint(model_id),
+        model_file=model_file(model_id), batch=_EMBED_BATCH, clock=lambda: now,
+    )
+    # The worker reads its outage before preparation as nothing tried: check after the loop.
+    while await worker.run_once() and not embedder.outages:
+        pass
+    if embedder.outages:
+        raise GraphIndexRefusedError(
+            f"the embedder at {embedder_url} went unavailable while indexing; "
+            "nothing is graded on a partial index"
+        )
+
+
+async def _cache_key(
+    source: AsyncEngine, target: AsyncEngine, *, source_url: str, model: str, key: Hashable,
+    overlay: RestoreRevocations, projection: str, embeds: bool,
+) -> tuple[Hashable, tuple[tuple[object, ...], ...]]:
+    """The seeded rows, their embedded inputs, the adoptable state and whether it embeds."""
+    async with source.connect() as src, target.connect() as conn:
+        seeded = await _seeded_rows(conn, projection)
+        inputs = await _adoption_inputs(conn, seeded)
+        state_digest = _state_digest(await _source_adoption(src, inputs, model))
+    return (
+        source_url, model, key, overlay.digest, projection, embeds,
+        _keys_digest(seeded), _keys_digest(inputs), state_digest,
+    ), seeded
+
+
+async def _reuse(target: AsyncEngine, built: _Built, projection: str) -> None:
+    async with target.begin() as dst:
+        seeded = await _seeded_rows(dst, projection)
+        await _apply_index_image(dst, built.image)
+        persisted = await index_image(dst)
+        applied = tuple((*r[:3], *r[9:]) for r in persisted.rows)
+        if persisted != built.image or applied != seeded or seeded != built.expected:
+            raise GraphIndexRefusedError(
+                "the graph index applied from an earlier build does not fit this "
+                "sandbox: the rows actually written differ from the build's, or "
+                "its searchable source rows differ from the build's; a reuse "
+                "must equal a build"
+            )
+
+
+async def _build(
+    source: AsyncEngine, target: AsyncEngine, *, model: str, projection: str,
+) -> None:
+    async with source.connect() as src, target.begin() as dst:
+        if projection == "initialize":
+            # A private template has no writers and restored rows skipped the triggers.
+            expected = await _expected_rows(dst)
+            await _apply_index_image(dst, IndexImage(tuple(
+                (*row[:3], None, None, None, 0, None, None, *row[3:])
+                for row in expected
+            )))
+        elif projection == "rebuild":
+            await _rebuild(dst)
+        await _adopt_worker_state(src, dst, model=model)
+
+
 async def index_sandbox(
     database_url: str, *, source_url: str, model_id: str,
     revocation_authority_url: str | None = None,
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
     projection: Literal["rebuild", "initialize", "inherit"] = "rebuild",
+    embedder_url: str | None = None, draw: bool = True,
 ) -> SandboxIndex:
-    """Build or reuse the sandbox's Cognitive Graph search index."""
+    """Build or reuse the sandbox's Cognitive Graph search index; a `draw` records its apply times.
+
+    With `embedder_url`, a build embeds every row adoption left owed through the
+    production worker; a reuse calls no embedder. The gate is the sandbox's own rows.
+    """
     started = time.monotonic()
     authority = require_revocation_authority(revocation_authority_url)
     model = fingerprint(model_id)
@@ -450,12 +608,13 @@ async def index_sandbox(
     if (evidence := current()) is not None:
         evidence.record("revocation.acquired", acquisition="graph_search_index",
                         **overlay.mark.as_revocation_receipt())
-    source_cov = await source_coverage(source_url, model_id, require_vectors=require_vectors)
+    # The source is measured for the read-back line; the gate is the sandbox's own rows.
+    source_cov = await source_coverage(source_url, model_id, require_vectors=False)
     target = create_sql_engine(database_url)
     source = create_readonly_sql_engine(source_url)
-    reused = False
+    built: _Built | None = None
     image: IndexImage | None = None
-    coverage: Coverage | None = None
+    embedded_here = adopted = 0
     try:
         async with target.begin() as dst:
             installed = await restore_mark_in(dst)
@@ -464,60 +623,41 @@ async def index_sandbox(
             elif installed != overlay.digest:
                 raise GraphIndexRefusedError("source revocations changed before indexing")
         cache_key: Hashable = None
-        built = None
-        seeded_expected: tuple[tuple[object, ...], ...] = ()
+        seeded: tuple[tuple[object, ...], ...] = ()
         if cache is not None:
-            async with source.connect() as src, target.connect() as conn:
-                seeded_expected = await _expected_rows(conn)
-                state_digest = _state_digest(await _source_adoption(
-                    src, await _adoption_inputs(conn, seeded_expected), model,
-                ))
-            cache_key = (
-                source_url, model, key, overlay.digest, _keys_digest(seeded_expected), state_digest,
+            cache_key, seeded = await _cache_key(
+                source, target, source_url=source_url, model=model, key=key, overlay=overlay,
+                projection=projection, embeds=embedder_url is not None,
             )
             built = cache.get(cache_key)
         if built is not None:
-            async with target.begin() as dst:
-                await _apply_index_image(dst, built.image)
-                persisted = await index_image(dst)
-                expected = await _expected_rows(dst)
-                applied = tuple((*r[:3], *r[9:]) for r in persisted.rows)
-                if persisted != built.image or applied != expected or expected != built.expected:
-                    raise GraphIndexRefusedError(
-                        "the graph index applied from an earlier build does not fit this "
-                        "sandbox: the rows actually written differ from the build's, or "
-                        "its searchable source rows differ from the build's; a reuse "
-                        "must equal a build"
-                    )
-            reused = True
+            await _reuse(target, built, projection)
         else:
-            async with source.connect() as src, target.begin() as dst:
-                if projection == "initialize":
-                    # A private template has no writers and restored rows skipped the triggers.
-                    expected = await _expected_rows(dst)
-                    await _apply_index_image(dst, IndexImage(tuple(
-                        (*row[:3], None, None, None, 0, None, None, *row[3:])
-                        for row in expected
-                    )))
-                elif projection == "rebuild":
-                    await _rebuild(dst)
-                await _adopt_worker_state(src, dst, model=model)
+            await _build(source, target, model=model, projection=projection)
+            if embedder_url is not None:
+                async with target.connect() as conn:
+                    adopted = _total(await _coverage(conn, model)).embedded
+                await _embed_owed(target, embedder_url, model_id)
         async with target.connect() as conn:
-            coverage = await _coverage(conn, model)
-            if cache is not None and not reused:
+            if draw:
+                await record_apply_times(conn)
+            kinds = await _coverage(conn, model)
+            coverage = _total(kinds)
+            if embedder_url is not None and built is None:
+                embedded_here = coverage.embedded - adopted
+            if cache is not None and built is None:
                 image = await index_image(conn)
     finally:
         await source.dispose()
         await target.dispose()
-    if coverage is None:
-        raise RuntimeError("index_sandbox finished without reading coverage")
     if require_vectors:
-        refuse_low_coverage(coverage, source_cov)
+        refuse_low_coverage(dict(kinds))
     if cache is not None and image is not None:
-        # The exact expected rows were the cache key's measured input; record
+        # The exact seeded rows were the cache key's measured input; record
         # them so reuse proves the applied image against this sandbox too.
-        cache.put(cache_key, _Built(image, seeded_expected))
-    return SandboxIndex(coverage, source_cov, time.monotonic() - started, reused=reused)
+        cache.put(cache_key, _Built(image, seeded))
+    return SandboxIndex(coverage, source_cov, time.monotonic() - started,
+                        reused=built is not None, kinds=kinds, embedded_here=embedded_here)
 
 
 async def check_served_model(url: str, model_id: str) -> str:

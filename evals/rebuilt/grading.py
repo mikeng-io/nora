@@ -242,7 +242,7 @@ class Judge:
             answer = await self._complete(client, {
                 "model": self._endpoint()[2],
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0, "max_tokens": self.max_tokens,
+                "max_tokens": self.max_tokens,
             })
             if answer.choices[0].finish_reason != "stop":
                 raise ValueError("judge response truncated or refused")

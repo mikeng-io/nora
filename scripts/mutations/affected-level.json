@@ -219,8 +219,8 @@
   {
     "name": "the shard has the complete shard's services",
     "file": ".github/workflows/affected.yml",
-    "old": "          sudo apt-get install -y redis-server\n          npm ci --prefix app\n          npm exec --prefix app -- playwright install --with-deps chromium\n      - name: Start disposable pinned Ory services\n        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90\n      - name: Run planned",
-    "new": "          sudo apt-get install -y redis-server\n          npm ci --prefix app\n      - name: Start disposable pinned Ory services\n        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90\n      - name: Run planned",
+    "old": "          bash scripts/install-redis.sh\n          npm ci --prefix app\n          npm exec --prefix app -- playwright install --with-deps chromium\n      - name: Start disposable pinned Ory services\n        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90\n      - name: Run planned",
+    "new": "          bash scripts/install-redis.sh\n          npm ci --prefix app\n      - name: Start disposable pinned Ory services\n        run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90\n      - name: Run planned",
     "target": "tests/architecture/test_affected_workflow.py::test_shards_never_fail_fast_and_run_with_the_complete_shards_services"
   },
   {

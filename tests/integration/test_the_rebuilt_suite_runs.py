@@ -178,7 +178,7 @@ async def test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors(
             await conn.execute(sa.delete(GRAPH_SEARCH))
     finally:
         await engine.dispose()
-    with pytest.raises(GraphIndexRefusedError, match="no graph-search vector of"):
+    with pytest.raises(GraphIndexRefusedError, match="under its floor"):
         await offline_drive(case, spec)
 
     embedded = await embed_graph_source(source.url)
