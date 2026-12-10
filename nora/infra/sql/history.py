@@ -159,6 +159,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `rollup_build` says was current at T, with its rows as they were at T.
     "presence_places": ("circle_id", "place_id", "unit"),
     "presence_stays": ("id",),
+    "presence_event": ("id",),
     "presence_trips": ("id",),
     "presence_derived_places": ("id",),
     "presence_occupancy": ("id",),
@@ -191,6 +192,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
 
 #: Append-only tables a restore copies, and each one's system-time column.
 APPEND_ONLY: dict[str, str] = {
+    "presence_member_state": "recorded_at",
     "nora_act": "asserted_at",
     "nora_act_outcome": "asserted_at",
     "nora_pass_output": "asserted_at",
@@ -247,7 +249,7 @@ APPEND_ONLY: dict[str, str] = {
     "doctrine_revision": "recorded_at",
     "config_revision": "recorded_at",
     "deploy_revision": "recorded_at",
-    # 0218_room_roster: a room's membership as seen, one row per change; the
+    # 0219_room_roster: a room's membership as seen, one row per change; the
     # roster at T is the room's newest row observed at or before T.
     "room_roster": "recorded_at",
     # 0069 (DEC-234): the cognition loop's stimuli,

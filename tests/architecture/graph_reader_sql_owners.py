@@ -103,6 +103,13 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
 } | {
+    # The presence fold's own commit: appends each event once, proves source health from
+    # presence polls, and cites events from the visible episodes it wrote; never a read surface.
+    ("nora.infra.sql.presence_events", name)
+    for name in (
+        "_proof", "record_presence_events", "cite_episode_events", "cite_colocation_events",
+    )
+} | {
     ("nora.infra.sql.graph_exchanges", name)
     for name in (
         "SqlExchanges.lock_message", "SqlExchanges.refresh_message",

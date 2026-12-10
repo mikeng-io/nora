@@ -10,11 +10,15 @@ StimulusKind = Literal[
     "watched_source_changed", "absence", "verdict", "presence_change",
 ]
 STIMULUS_KINDS: tuple[str, ...] = get_args(StimulusKind)
-REPLAY_ITEM_STIMULI = ("new_item", "strong_cue", "failed_act", "watched_source_changed")
+REPLAY_ITEM_STIMULI = (
+    "new_item", "strong_cue", "failed_act", "watched_source_changed", "presence_change",
+)
+#: The stimulus an item source's arrival raises when it is not a new item.
+ITEM_STIMULUS: dict[str, StimulusKind] = {"presence_event": "presence_change"}
 # The sources a history replay takes as inputs; a stimulus from any other source is unknown.
 REPLAY_INPUT_SOURCES = frozenset({
     "messages", "message_edit", "message_reaction", "message_delete", "media_item",
-    "social_item", "nora_act_outcome",
+    "social_item", "nora_act_outcome", "presence_event",
 })
 
 

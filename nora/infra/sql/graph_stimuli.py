@@ -86,3 +86,7 @@ async def _queue_replay_input(conn: AsyncConnection, stimulus: GraphStimulus) ->
     await conn.execute(sa.update(GRAPH_REPLAY_UNKNOWN_INPUT).where(
         unknown.unit == stimulus.unit, unknown.graph_id == stimulus.graph_id,
     ).values(origin_room=stimulus.room))
+
+
+#: History queues an item no live stimulus announced through the same statement.
+queue_replay_input = _queue_replay_input
