@@ -13,7 +13,7 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import WAKE_HISTORY_TOOLS
 from tests.infra.test_replay_receipt import receipts
-from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP, ORIGIN
 from tests.infra.test_wake_runner import WakeModel, runner
@@ -91,4 +91,23 @@ async def test_live_reads_still_screen_touches_of_a_hidden_parent(scenario):
         "parent-reaction", "parent-deletion",
     }
     assert not {row.graph_id for row in live.rows if row.unavailable is None}
+    assert PARENT_BODY not in str(replay) + str(live)
+
+
+async def test_replay_edge_walk_reaches_a_touch_of_a_parent_hidden_later(scenario):
+    await _touches(scenario)
+    await scenario.entity("touched-topic", asserted_at=AT)
+    await write_edge(scenario, "parent-reaction", "touched-topic", "about")
+    anchors = RetrievalAnchors(graph_ids=("touched-topic",))
+    service = scenario.service()
+
+    replay = await service.retrieve(
+        READ, anchors, declaration("wake_history").bounds(DELETED, clock=DELETED),
+    )
+    live = await service.retrieve(READ, anchors, declaration("wake").bounds(DELETED))
+
+    reached = {row.graph_id for row in replay.rows if row.unavailable is None}
+    assert {"touched-topic", "parent-reaction"} <= reached, replay
+    assert "parent-reaction" not in {row.graph_id for row in live.rows}
+    assert "touched-topic" in {row.graph_id for row in live.rows}
     assert PARENT_BODY not in str(replay) + str(live)

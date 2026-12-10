@@ -688,6 +688,7 @@ class RegisteredTemplates:
                 await index_sandbox(
                     url, source_url=source, model_id=model_id, projection="initialize",
                     revocation_authority_url=self._revocation_authority_url, require_vectors=False,
+                    draw=False,
                 )
                 if kept is not None:
                     # The build's own drop then finds nothing; only a complete template is kept.

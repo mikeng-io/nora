@@ -15,11 +15,16 @@ from typing import Literal
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora import memory as memory_area
+from nora.subject.eval_evidence import current
 
-#: The reading join's table, then the presence and rollup tables whose fields
-#: are revised in place after an interval opens.
+#: Every history table a read at a clock shows a field from, beyond the row's
+#: own table, then the interval tables whose fields are revised in place.
 APPLY_TIME_TABLES = (
     "media_objects",
+    "presence_derived_places",
+    "messages",
+    "message_edit",
+    "rollup_build",
     "presence_stays",
     "presence_trips",
     "presence_places",
@@ -57,3 +62,9 @@ async def measure_apply_times(conn: AsyncConnection) -> tuple[ApplyTime, ...]:
 def apply_time_receipt(times: tuple[ApplyTime, ...]) -> dict[str, dict[str, str]]:
     """The run receipt's `apply_times` section: each table's A_t or its cause."""
     return {time.table: time.receipt() for time in times}
+
+
+async def record_apply_times(conn: AsyncConnection) -> None:
+    """Record a drawn sandbox's apply times once, as the run's `apply_times` evidence."""
+    if (evidence := current()) is not None:
+        evidence.record("apply_times", tables=apply_time_receipt(await measure_apply_times(conn)))

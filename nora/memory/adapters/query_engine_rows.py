@@ -19,7 +19,6 @@ from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
-    MEDIA_OBJECTS,
     MESSAGES,
     METADATA,
     PRESENCE_DERIVED_PLACES,
@@ -267,28 +266,17 @@ def held_at(table: str, at: datetime) -> sa.ColumnElement[bool]:
 
 
 def media_reading(sha256: Any, at: datetime | None) -> sa.ColumnElement[Any]:
-    """The one join from a media item to its reading's `title` and `description`.
+    """A media item's reading through the database's one definition (`nora_media_reading`).
 
     The current head with no `at`; at a past `at`, the version `held_at` it, else empty."""
     if at is None:
-        head = MEDIA_OBJECTS.c
-        found = sa.select(sa.func.jsonb_build_object(
-            "title", head.title, "description", head.description, type_=JSONB,
-        )).where(head.sha256 == sha256).scalar_subquery()
-    else:
-        history = ROW_HISTORY.c
-        reading = sa.func.jsonb_build_object(
-            "title", sa.func.coalesce(history.image["title"].astext, ""),
-            "description", sa.func.coalesce(history.image["description"].astext, ""),
-            type_=JSONB,
-        )
-        found = sa.select(sa.case((history.op != "delete", reading))).where(
-            held_at("media_objects", at),
-            history.row_key == sa.func.jsonb_build_object("sha256", sha256, type_=JSONB),
-        ).order_by(history.recorded_at.desc(), history.id.desc()).limit(1).scalar_subquery()
-    return sa.func.coalesce(
-        found, sa.func.jsonb_build_object("title", "", "description", "", type_=JSONB),
-    )
+        return sa.func.nora_media_reading(sha256, type_=JSONB)
+    history = ROW_HISTORY.c
+    held = sa.select(sa.case((history.op != "delete", history.image))).where(
+        held_at("media_objects", at),
+        history.row_key == sa.func.jsonb_build_object("sha256", sha256, type_=JSONB),
+    ).order_by(history.recorded_at.desc(), history.id.desc()).limit(1).scalar_subquery()
+    return sa.func.nora_media_reading_of(held, type_=JSONB)
 
 
 def _live_rows(
@@ -393,16 +381,19 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     ).correlate(REGISTRY).scalar_subquery()
 
 
+def route_params(unit: str, time: GraphReadTime | None) -> dict[str, object]:
+    """The values `live_route_statement` binds for one read: its unit and whether it replays."""
+    return {ROUTE_UNIT.key: unit,
+            ROUTE_REPLAY.key: time is not None and time.event_ceiling is not None}
+
+
 async def read_live_structure(
     conn: AsyncConnection, unit: str, ids: tuple[str, ...], time: GraphReadTime | None = None,
 ) -> tuple[dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     if not ids:
         return {}, {}
     selected = live_route_statement().where(REGISTRY.c.id.in_(ids))
-    replay = time is not None and time.event_ceiling is not None
-    return live_route_values(await conn.execute(
-        selected, {ROUTE_UNIT.key: unit, ROUTE_REPLAY.key: replay},
-    ))
+    return live_route_values(await conn.execute(selected, route_params(unit, time)))
 
 
 @lru_cache(maxsize=1)

@@ -42,6 +42,7 @@ from nora.infra.sql.graph_search_embed import not_revoked
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
 from nora.subject.eval_evidence import current
+from nora.subject.sandbox_apply_time import record_apply_times
 from nora.subject.sandbox_restore import require_revocation_authority
 
 __all__ = [
@@ -589,9 +590,9 @@ async def index_sandbox(
     revocation_authority_url: str | None = None,
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
     projection: Literal["rebuild", "initialize", "inherit"] = "rebuild",
-    embedder_url: str | None = None,
+    embedder_url: str | None = None, draw: bool = True,
 ) -> SandboxIndex:
-    """Build or reuse the sandbox's Cognitive Graph search index.
+    """Build or reuse the sandbox's Cognitive Graph search index; a `draw` records its apply times.
 
     With `embedder_url`, a build embeds every row adoption left owed through the
     production worker; a reuse calls no embedder. The gate is the sandbox's own rows.
@@ -638,6 +639,8 @@ async def index_sandbox(
                     adopted = _total(await _coverage(conn, model)).embedded
                 await _embed_owed(target, embedder_url, model_id)
         async with target.connect() as conn:
+            if draw:
+                await record_apply_times(conn)
             kinds = await _coverage(conn, model)
             coverage = _total(kinds)
             if embedder_url is not None and built is None:

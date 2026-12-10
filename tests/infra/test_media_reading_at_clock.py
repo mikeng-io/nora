@@ -154,9 +154,66 @@ async def test_apply_time_measured_and_receipted(scenario):
 
     assert receipt == {
         "media_objects": {"status": "ok", "apply_time": APPLY.isoformat()},
+        "presence_derived_places": {"status": "unknown", "cause": "no_captured_version"},
+        "messages": {"status": "unknown", "cause": "no_captured_version"},
+        "message_edit": {"status": "unknown", "cause": "no_captured_version"},
+        "rollup_build": {"status": "unknown", "cause": "no_captured_version"},
         "presence_stays": {"status": "ok", "apply_time": (APPLY + MINUTE).isoformat()},
         "presence_trips": {"status": "unknown", "cause": "no_captured_version"},
         "presence_places": {"status": "unknown", "cause": "backfill_after_capture"},
         "rollup_colocation": {"status": "unknown", "cause": "no_captured_version"},
         "rollup_outing": {"status": "unknown", "cause": "no_captured_version"},
     }
+
+
+async def test_the_version_in_effect_wins_over_a_later_recorded_one(scenario):
+    graph_id = await _visual(scenario, "reordered")
+    sha256 = _digest("reordered")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
+        later, earlier = [await conn.scalar(sa.text("SELECT nextval('row_history_id_seq')"))
+                          for _ in range(2)]
+        # A trigger version recorded at A_t, superseded a minute later by a 0068
+        # backfill image dated at the object's birth: ordering alone picks the wrong one.
+        await conn.execute(sa.insert(ROW_HISTORY), [
+            {"id": later, "table_name": "media_objects", "row_key": {"sha256": sha256},
+             "op": "insert", "image": _object(sha256, "Superseded look"), "recorded_at": APPLY,
+             "superseded_at": APPLY + MINUTE, "superseded_by": earlier},
+            {"id": earlier, "table_name": "media_objects", "row_key": {"sha256": sha256},
+             "op": "backfill", "image": _object(sha256, "Held look"), "recorded_at": BIRTH,
+             "superseded_at": None, "superseded_by": None},
+        ])
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values(_object(sha256, "Held look")))
+
+    assert await _title(scenario, graph_id, APPLY + 2 * MINUTE) == "Held look"
+
+
+async def test_search_trigger_and_engine_share_one_reading_definition(scenario):
+    from sqlalchemy.dialects import postgresql
+
+    from nora.memory.adapters.graph_search import projected_graph_search_rows
+    from nora.memory.adapters.query_engine_rows import media_reading
+    from tests.infra.test_retrieval_scope import UNIT
+
+    graph_id = await _visual(scenario, "shared")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+            _object(_digest("shared"), "Shared look"),
+        ))
+    async with scenario.engine.connect() as conn:
+        indexed = await conn.scalar(sa.text(
+            "SELECT text FROM graph_search WHERE graph_id = :id"
+        ), {"id": graph_id})
+        projected = {row[0]: row[2] for row in await projected_graph_search_rows(conn, UNIT)}
+        refresh = await conn.scalar(sa.text(
+            "SELECT pg_get_functiondef('nora_graph_search_refresh(text,text,text)'::regprocedure)"
+        ))
+
+    assert indexed == projected[graph_id] == "Shared look Shared look, described"
+    assert await _title(scenario, graph_id, None) == "Shared look"
+    # One definition: the trigger reads the reading only through it, as the engine does.
+    assert "nora_media_reading(" in refresh and "media_objects" not in refresh
+    live = str(media_reading(sa.literal_column("item.sha256"), None).compile(
+        dialect=postgresql.dialect(),
+    ))
+    assert live.startswith("nora_media_reading(item.sha256")
