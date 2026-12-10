@@ -94,7 +94,7 @@ _COMPOSITIONS = (
         _nodes(_INDEX, _source_visibility="87123d96dff4ce267134",
                _adoptable_state="7a974858d16ebce3f15c", _source_adoption="e8b2aad5675263a9e01e",
                _media_keys="0d8fdca0689ec727002c", _input_key="391d926d66521af3a7cb",
-               _coverage="247dcfa798fc56febbfa", _counts="ce6d7a0b7ff766c3d9ce")
+               _coverage="247dcfa798fc56febbfa", _counts="3684c325ce76a1e6fe61")
         | _nodes("nora.infra.sql.graph_search_embed", not_revoked="1338b2fd138c41c3c732"),
     ),
     (
