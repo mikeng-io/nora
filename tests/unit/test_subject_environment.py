@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import multiprocessing
+import multiprocessing.process
+import multiprocessing.util
 import os
 import socket
 import subprocess
@@ -180,8 +183,11 @@ async def test_every_os_process_entry_is_denied_recorded_and_never_runs(monkeypa
     replacing the test process."""
     ran: list[str] = []
     entries = _entries()
-    assert {"system", "posix_spawn", "posix_spawnp", "fork", "forkpty",
-            "spawnl", "spawnvpe", "execl", "execvpe"} <= set(entries)
+    assert OS_PROCESS_ENTRIES == (
+        "system", "posix_spawn", "posix_spawnp", "fork", "forkpty",
+        "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv", "spawnve", "spawnvp", "spawnvpe",
+        "execl", "execle", "execlp", "execlpe", "execv", "execve", "execvp", "execvpe",
+    )
     for name in entries:
         monkeypatch.setattr(os, name, lambda *a, _name=name, **k: ran.append(_name))
     async with IsolatedServices(database_url="sqlite://", applications={}) as environment:
@@ -222,3 +228,30 @@ async def test_a_real_os_level_process_start_is_denied_and_never_creates_its_mar
 
 def _run_system(command: str) -> int:
     return os.system(command)  # noqa: S605
+
+
+def _touch(marker: str) -> None:
+    Path(marker).touch()
+
+
+@pytest.mark.parametrize("method", ["spawn", "forkserver"])
+async def test_a_multiprocessing_start_is_denied_and_never_runs(tmp_path, method) -> None:
+    """Spawn and forkserver start interpreters through `_posixsubprocess`, not `Popen`
+    or a wrapped `os` entry, so only the multiprocessing refusal stops them."""
+    if method not in multiprocessing.get_all_start_methods():
+        pytest.skip(f"{method} is not available here")
+    start = multiprocessing.process.BaseProcess.start
+    spawn_funnel = multiprocessing.util.spawnv_passfds
+    marker = tmp_path / method
+    async with IsolatedServices(database_url="sqlite://", applications={}) as environment:
+        process = multiprocessing.get_context(method).Process(target=_touch, args=(str(marker),))
+        with pytest.raises(PermissionError):
+            process.start()
+        with pytest.raises(PermissionError):
+            multiprocessing.util.spawnv_passfds("/usr/bin/touch", ["touch", str(marker)], ())
+        denied = [row["operation"] for row in environment.denied]
+    assert denied == ["multiprocessing.Process.start", "multiprocessing.util.spawnv_passfds"]
+    assert not marker.exists()
+    # Positive control: the guard restored the originals on exit.
+    assert multiprocessing.process.BaseProcess.start is start
+    assert multiprocessing.util.spawnv_passfds is spawn_funnel

@@ -1,15 +1,17 @@
 """The index build's media decoders, the only processes a trial's guard lets start.
 
 Pinned absolute `ffmpeg`/`ffprobe` run in the embed path's own shape and controls. The
-guard refuses `subprocess.Popen` plus the `os` families `system`, `posix_spawn*`, `spawn*`,
-`exec*`, `fork` and `forkpty`, admitting only these pinned calls; ctypes and native code
-are beyond any Python-level patch and out of scope.
+guard refuses `subprocess.Popen`, the `os` families `system`, `posix_spawn*`, `spawn*`,
+`exec*`, `fork` and `forkpty`, and `multiprocessing`'s process starts, admitting only these
+pinned calls; ctypes and native code are beyond any Python-level patch and out of scope.
 """
 
 from __future__ import annotations
 
 import functools
 import inspect
+import multiprocessing.process
+import multiprocessing.util
 import os
 import re
 import shutil
@@ -134,24 +136,28 @@ OS_PROCESS_ENTRIES = (
 )
 
 
-def refuse_os_process_entries(
+def refuse_process_starts(
     patches: ExitStack, released: Callable[[], bool], refuse: Callable[[str], Never],
 ) -> None:
-    """Wrap every `os` process entry so it records a denial and raises, until released.
+    """Wrap every process start outside `Popen` so it records a denial and raises.
 
-    A child inherits none of the Python-level socket and evidence patches. No admission
-    window reaches these: only the pinned `Popen` calls above are admitted.
+    No admission window reaches these; a child inherits none of the guard's patches.
     """
-    for name in OS_PROCESS_ENTRIES:
-        original = getattr(os, name, None)
-        if original is None:
-            continue
+    entries = [(os, name, f"os.{name}") for name in OS_PROCESS_ENTRIES if hasattr(os, name)]
+    # Process.start covers every start method; spawnv_passfds is the _posixsubprocess
+    # funnel spawn, forkserver and the resource tracker start interpreters through.
+    entries += [
+        (multiprocessing.process.BaseProcess, "start", "multiprocessing.Process.start"),
+        (multiprocessing.util, "spawnv_passfds", "multiprocessing.util.spawnv_passfds"),
+    ]
+    for owner, name, label in entries:
+        original = getattr(owner, name)
 
         @functools.wraps(original)
-        def refused(*args: Any, _name: str = name, _original: Any = original,
+        def refused(*args: Any, _original: Any = original, _label: str = label,
                     **kwargs: Any) -> Any:
             if released():
                 return _original(*args, **kwargs)
-            refuse(f"os.{_name}")
+            refuse(_label)
 
-        patches.enter_context(patch.object(os, name, refused))
+        patches.enter_context(patch.object(owner, name, refused))
