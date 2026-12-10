@@ -483,8 +483,7 @@ counter. Absence here means «no event yet», never «not instrumented».)
 
 ## 4. "An alert arrived in the Discord review channel"
 
-SigNoz evaluates the rules in `deploy/signoz/alerts/rules.yaml` (`scripts/
-signoz_provision.py` puts them live; retired `deploy/prometheus/` +
+SigNoz evaluates the rules in `nora-observability:deploy/signoz/alerts/rules.yaml` (`nora-observability:scripts/signoz_provision.py` puts them live; retired `deploy/prometheus/` +
 `deploy/alert-bridge/` in this change) and its slack-format channel posts the
 result into the review channel.
 `PlatformSilent` is the SSE-silence one — no adapter event for 900 seconds — and the
@@ -523,17 +522,43 @@ transport twin of signal-cli: same private network, same no-published-ports
 posture, session on `./state/whatsapp` (chmod 700, never commit). It is only
 relevant when `[platforms.whatsapp] enabled = true`.
 
-**Pairing (first run, and after any session invalidation):**
+**Pairing (first run, and after any session invalidation):** the QR carries a
+session secret, so the pairing container runs with its log driver off (a
+Compose one-off would send the QR to the container log, and from there to any
+log collector). Run from the runtime root; the `whatsapp-bridge` service must
+already exist, unpaired or not, because its image is the one used.
 
 ```bash
-docker compose run --rm whatsapp-bridge --pair --phone <digits, no +>
+umask 077
+IMG=$(docker inspect --format '{{.Config.Image}}' whatsapp-bridge)
+mkdir state/whatsapp-new          # fresh and private: never reuse a directory
+docker run --rm -it --log-driver none --user "$(id -u):$(id -g)" \
+  -v "$PWD/state/whatsapp-new:/app/session" "$IMG" node bridge.js --pair
 ```
 
-Type the printed pairing code into the bot number's phone app (Settings →
-Linked Devices → Link with phone number). Normal `docker compose up -d`
-then boots with the saved session. If you mess it up, re-run the same
-command — no cleanup needed. Losing `./state/whatsapp` loses the pairing,
-not history (the audit DB is the record).
+It draws a QR, a fresh one about every 20 s. On the bot number's phone:
+Settings → Linked Devices → Link a device, then scan it. The phone-number
+pairing code is not offered. Pairing serves no HTTP, so it runs beside the live
+bridge, into an empty directory so it cannot mix with an invalidated session.
+
+Then install the new session at the mount root, with the bridge stopped:
+
+```bash
+docker stop whatsapp-bridge
+[ -n "$(ls -A state/whatsapp)" ] && cp -a state/whatsapp state/whatsapp-backup   # a re-pair
+find state/whatsapp -maxdepth 1 -type f ! -name 'lid-mapping-*' -delete
+cp -a state/whatsapp-new/. state/whatsapp/
+rm -rf state/whatsapp-new
+chmod 700 state/whatsapp
+docker start whatsapp-bridge
+```
+
+The session files must end up owned by the service's user
+(`docker exec whatsapp-bridge id -u`); on a host where the operator is another
+user, `chown` them. Confirm the bridge's `/health` reports `paired: true`, keep
+the backup private (it holds the old credentials) and delete it once the new
+session has run for a day. Losing `./state/whatsapp` loses the pairing, not
+history (the audit DB is the record).
 
 **Admitting a WhatsApp room:** get the group JID (`...@g.us`) from the audit
 DB or the bridge's logs, add a `[[conversations]]` entry with
@@ -555,7 +580,7 @@ The container healthcheck only proves the HTTP layer serves (curl exists in
 the image precisely because node:24-trixie-slim ships none). The real detector is
 Nora `/health`'s per-platform `last_event_age_seconds` — the bridge emits
 SSE heartbeats so a dead WhatsApp socket ages that value in a quiet room,
-and the `PlatformSilent` rule alerts on it (`deploy/signoz/alerts/rules.yaml`,
+and the `PlatformSilent` rule alerts on it (`nora-observability:deploy/signoz/alerts/rules.yaml`,
 delivered to the Discord review channel; the old `watchdog.sh` was deleted 2026-09-09). `dropped_events` on the bridge's
 `/health` (and a WARNING in Nora's log) means inbound events were discarded
 while Nora was disconnected — audit rows were lost; that is counted, never
@@ -657,11 +682,12 @@ before; the stop does not wait out a 360 s turn.
 Monitoring reload remains outside the Komodo application release path.
 
 **Putting a rule change live.** The rules live in
-`deploy/signoz/alerts/rules.yaml` and are APPLIED, not bind-mounted, so a rule
+`nora-observability:deploy/signoz/alerts/rules.yaml` and are APPLIED, not bind-mounted, so a rule
 change is: edit the file, run the provisioner against the backend, read back.
 
 ```bash
 export SIGNOZ_API_KEY=...        # the same key provision used (SigNoz UI → API Keys)
+cd ~/workspace/nora-observability   # the nora-observability repo, not this one
 uv run python scripts/signoz_provision.py --api http://localhost:8080
 # upserts are idempotent on the rule name; list returns non-200 -> it stops, never blind-POSTs
 ```
@@ -1215,7 +1241,7 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
 ~/workspace/nora/
   docker-compose.yml        every service: nora, db, signal-cli, whatsapp-bridge,
                             presence, analytics, rustfs, stt,
-                            the SigNoz cutover overlay lives under deploy/signoz/
+                            telemetry-backend overlays live in compose.d/ (nora-observability)
   deploy/signal-cli/        Dockerfile + fetch.sh (16K; the 115MB tarball is
                             fetched on demand, never committed)
   config.toml               deploy cadence: ports, models, timeouts
@@ -1248,7 +1274,7 @@ missing or allow-nothing policy edits keep the last good version and log WARNING
 last applied content. Changes to policy unit/workspace declarations or identity
 Honcho workspace bindings refuse the whole reload and require recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
-inode. See [the publication contract and restart-only boundary](../design/people/README.md).
+inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 
 **Storage and credentials.** Compose mounts `./data` at `/app/data` and the
 whole `./state` directory at `/app/state` in Nora. Signal session material is
@@ -1319,10 +1345,14 @@ acceptance are approved. A merged image or passing health check alone does not
 switch authority or prove identity mapping. The
 [configuration contract](configuration.md#managed-identity-and-access) owns the
 backend and credential references; the
-[managed design](../design/people/README.md) owns identity,
+[managed design](../design/identity/README.md) owns identity,
 consent and scope semantics.
 
-Before activation, rehearse the handoff on isolated generated data: preserve
+First enable `[identity.managed] deploy_ory` while the backend is still file
+and verify Kratos and Keto are healthy. Follow the
+[installed Ory procedure](ory.md#installed-release-services) for the private
+network, credentials and wrapper prerequisites. Rehearse the handoff on
+isolated generated data and then complete the approved handoff. Preserve
 canonical person IDs and retired aliases, exact account groups, memberships,
 grant/restriction scopes, historical authorship and privacy preferences. Resolve
 duplicates and incomplete operations before exposing dependent access. Validate
@@ -1331,14 +1361,18 @@ procedure, then obtain operator approval for the concrete source/configuration,
 backup set and scope of the switch. Do not substitute manual account reassignment
 or stale file fallback for the handoff.
 
-The coordinated backup includes Nora PostgreSQL, installed Kratos/Keto stores,
-matching configuration/schema/OPL and pinned images. Stop identity writers,
-provisioning and reconciliation before capture; cleanly stop
-SQLite-backed Ory before copying its complete data directories. Bindings, aliases,
+After the handoff, run the local
+[operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
+to delegate management authority to the approved canonical person at the
+chosen workspace or unit. Switch the backend to managed after bootstrap.
+
+The coordinated backup includes PostgreSQL dumps of `nora`, `kratos` and
+`keto`, the cluster globals (including role ownership and password verifiers),
+and matching configuration, schema, OPL and pinned images. Stop identity
+writers, provisioning and reconciliation before capture. Bindings, aliases,
 consent, journals, revisions, restrictions and holds stay in one backup set.
-Separate Ory stores are not in Nora's PostgreSQL dump. Record locations privately;
-rehearse into a fresh database and new Ory volumes with the archived
-configuration and service ownership restored, keeping original stores intact.
+Record locations privately. Rehearse into a fresh Postgres with roles restored
+before the databases and keep the original stores intact.
 Verify canonical accounts, current sessions, scoped denial and retained holds
 before resuming writers; reconciliation must not clear another owner's hold.
 

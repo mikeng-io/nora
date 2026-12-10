@@ -39,11 +39,15 @@ The route is the first rule that applies, in this order:
 Triage also picks the **track**: *is success a checkable
 artifact before execute starts?* Yes is `standard`; no (a prompt, doctrine or
 quality change judged by an eval) is `goal-driven` («Goal-driven track»).
-The review panel is tier 0, the route's own review; a larger panel needs a
-named question one reviewer cannot answer (`nora-review/references/council.md`).
+Triage records the **review**: `code` when the change touches app code
+(`docs/engineering/orchestration.md` «Review and validation are adaptive»),
+`security` when any security trigger below fires, and the devil's advocate on
+brief review for the standard and full routes. These members are the standing
+panel; any other larger panel needs a named question one reviewer cannot
+answer (`nora-review/references/council.md`).
 Read `docs/engineering/lessons.md` for the area before scoring. Record the
-factors, route and track in the brief, or the PR body for light work; direct
-work records a one-line route, and factors are scored only if it is disputed.
+factors, route, track and review in the brief, or the PR body for light work; direct
+work records a one-line route and review, and factors are scored only if it is disputed.
 
 **Not admitted.** Work that ships no change (a spike, benchmark, model
 comparison or research) does not enter the lifecycle: it runs in the
@@ -67,6 +71,14 @@ or concurrency, a change that adds or raises Nora's model spend (running an
 eval to confirm a change is not one), or more than one area. An **area** is one
 `nora/<area>` package or one design bundle. Choosing a lower route than the
 triggers give is a finding against the work, not a judgement call.
+
+**Security triggers** add the security review; they raise the route only where
+they are also full triggers. They are: auth, identity or policy; disclosure or
+egress (what leaves the process, including logs and traces); secrets or
+credentials; untrusted content (a message, a tool result, a fetched page) that
+can reach a model, a tool call or a write; an outbound connection an input can
+steer; a new dependency or base image; a CI workflow's trigger, permissions or
+tokens. Omitting a security review the triggers give is a finding, like a lower route.
 
 ## Transitions
 

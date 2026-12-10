@@ -52,6 +52,28 @@ load it; host precedence is process environment, then legacy `.env`, then secret
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
 
+## File access
+
+A room or server's `persons` lists its users. Use `"*"` to allow anyone to
+speak and view there. A declared channel can widen its server's listing.
+`[dm] persons` registers direct rooms in the primary unit. Incoming messages
+still use their listed platform rooms. `[admin] persons`
+grants speak, view and management across workspaces, plus private conversation.
+Both tables take named identity ids. File edits are the only way to write grants
+in file mode.
+
+Mark one unit with `primary = true` when the policy has several units and a
+private or admin listing. A single unit becomes primary when either listing has
+people and the unit is unmarked. With no mark and no such listing there is no
+primary unit. Only the effective primary unit accepts `direct_tools`, a list of
+tool-server names for its direct rooms. Changing the effective primary requires
+a restart. Listings and direct-room tools reload live when the primary stays
+the same.
+
+Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
+identity's access. The change reloads live. Its accounts still resolve, and
+file access and outbound direct-address allowlists refuse it.
+
 ## Managed identity and access
 
 `[identity] backend = "file"` is the default. Managed installations select
@@ -59,14 +81,21 @@ lock after backup and validation. Empty assignments remain overrides.
 managed services rather than file authority. Room destinations and topology
 retain their declared configuration. Backend selection is a restart boundary,
 not an identity-file hot reload. See the
-[identity contract](../design/people/README.md).
+[identity contract](../design/identity/README.md).
 
-Configure private Kratos admin and Keto read/write URLs under
-`[identity.managed]`. They must be reachable from Nora's runtime, not just the
-operator's shell. The [pinned Ory artifacts](../../deploy/ory/README.md) include a
-disposable local/CI stack; its development mode, loopback host ports and volume
-cleanup commands are for that environment. An installed managed service needs
-its own persistent stores and private listener access.
+Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
+It defaults to false and can be enabled while the backend is still `file`.
+The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
+(public), `http://keto:4466` (read) and `http://keto:4467` (write). The admin
+and write listeners rely on membership in the internal Ory network.
+`kratos_admin_key_env` and `keto_key_env` remain available for a future
+authenticated gateway. Store the two database passwords and four Kratos secrets
+in private `secret.toml` as shown in the example.
+
+Before rolling back to a release that predates this key, set it to false, apply
+with the current wrapper to remove the Ory containers and network, and then
+remove the key. The [installed Ory procedure](ory.md#installed-release-services)
+covers network membership, Postgres backup and moving the databases.
 
 The portal uses one configured authentication issuer, named by the deployment's
 `NORA_AUTHENTICATION_ISSUER` (default `portal`). For example, the private config

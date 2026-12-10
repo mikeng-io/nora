@@ -98,6 +98,7 @@ persons = ["ada", "listed_only"]
 
 [units.family]
 workspace = "home"
+primary = true
 
 [units.work]
 workspace = "work"

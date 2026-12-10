@@ -1,4 +1,5 @@
-# Every releasable master push prepares patch metadata; release-please alone publishes.
+# Automatic patch preparation waits for Complete on the newest tested source commit.
+# release-please alone publishes, independently of preparation.
 # Publication feeds the existing release-images -> deployments -> Komodo lane.
 name: release-please
 
@@ -35,10 +36,11 @@ jobs:
   release-please:
     if: github.repository == 'mikeng-io/nora' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: write
+      actions: read
     steps:
       - name: Admit only owner dispatches and reruns
         if: github.event_name == 'workflow_dispatch'
@@ -61,7 +63,7 @@ jobs:
           persist-credentials: false
       - name: Create a repository-scoped release token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -100,6 +102,7 @@ jobs:
         if: github.event_name == 'push' || inputs.action == 'prepare'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          ACTIONS_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_HEAD: release-please--branches--master--components--nora
@@ -123,6 +126,10 @@ jobs:
           python3 -m scripts.release_plan "${args[@]}" --out "$RUNNER_TEMP/release" > "$RUNNER_TEMP/plan.txt"
           cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
           grep -qx 'eligible=true' "$RUNNER_TEMP/plan.txt" || exit 0
+          # Only automatic preparation waits. The job token reads Actions for this command.
+          if [ "$EVENT" = push ]; then
+            GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source"
+          fi
           version=$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.txt")
           test -n "$APP_SLUG" && test -n "$APP_BOT_ID"
           git config user.name "${APP_SLUG}[bot]"

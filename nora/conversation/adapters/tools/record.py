@@ -23,6 +23,7 @@ from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
     room_key,
 )
+from nora.domain.media import TranscriptKind
 from nora.domain.models import (
     TranscriptRow,
 )
@@ -82,6 +83,7 @@ def _make__thread_window(deps):
         asked: int,
         before_ts: int | None,
         as_of_ms: int | None = None,
+        kind: TranscriptKind = "all",
     ) -> tuple[list[TranscriptRow], bool]:
         if ledger is None or lineage is None:
             raise RuntimeError("thread reader is unavailable")
@@ -121,7 +123,10 @@ def _make__thread_window(deps):
         )
         if span is None:
             return [], False
-        rows = await ledger.span_rows(span, limit=asked, before_ts=before_ts, as_of_ms=as_of_ms)
+        filters = {"kind": kind} if kind != "all" else {}
+        rows = await ledger.span_rows(
+            span, limit=asked, before_ts=before_ts, as_of_ms=as_of_ms, **filters,
+        )
         return _trim_window(rows, asked=asked)
 
     return _thread_window
@@ -132,6 +137,7 @@ def _make_load_transcript(deps):
         limit: int = LOAD_TRANSCRIPT_DEFAULT,
         before: str | None = None,
         thread: str | None = None,
+        kind: TranscriptKind = "all",
     ) -> dict:
         """Read this room's older messages or a Standing thread. Call this when
         you need earlier context.
@@ -140,6 +146,7 @@ def _make_load_transcript(deps):
         first, each with `sender`, `body` and `when` it was sent.
 
         Args:
+            kind: Match messages by content or attachment. Text includes captions.
             thread: A thread id from Standing; reads its span in this room.
             limit: How many messages to fetch (max 60).
             before: Read the messages sent before this Hong Kong time,
@@ -152,6 +159,7 @@ def _make_load_transcript(deps):
             limit=limit,
             before=before,
             thread=thread,
+            kind=kind,
             display_name=deps.display_name,
             media_join=deps.media_join,
             metrics=deps.metrics,
@@ -255,6 +263,7 @@ async def _load_transcript__window(c):
                 asked=c.asked,
                 before_ts=c.before_ts,
                 as_of_ms=c.as_of_ms,
+                kind=c.kind,
             )
         else:
             c.rows, c.older = await _read_window(
@@ -263,6 +272,7 @@ async def _load_transcript__window(c):
                 asked=c.asked,
                 before_ts=c.before_ts,
                 as_of_ms=c.as_of_ms,
+                kind=c.kind,
             )
         c.rows = await _name_rows(c.persons, c.room, c.rows, platform=c.room.platform,
                                   conversation_id=c.bound_conversation_id)
@@ -344,8 +354,10 @@ async def _load_transcript__window(c):
     if any("reactions_source" in m for m in c.out):
         c.notes.append(_REACTIONS_NOTE)
     if c.older:
-        c.notes.append(_older_note(c.rows))
-    if not c.out and c.before_ts is not None:
+        c.notes.append(_older_note(c.rows, filtered=c.kind != "all"))
+    if not c.out and c.kind != "all":
+        c.notes.append("No matching messages are on record in the requested scope.")
+    elif not c.out and c.before_ts is not None:
         c.notes.append("Nothing in this conversation is on record before that time.")
     if c.notes:
         c.result["note"] = " ".join(c.notes)

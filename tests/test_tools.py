@@ -15,7 +15,7 @@ from nora.agent.outbound import OutboundComposer
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs, build_tools
 from nora.doctrine.loader import DoctrineStore
-from nora.domain.media import GifCandidate, MediaObject
+from nora.domain.media import GifCandidate, MediaBlob, MediaObject
 from nora.domain.models import ConversationTarget, NormalizedMessage, PersonRef, Quote
 from nora.domain.notes import note_handle
 from nora.domain.ports import ImageResult, MessageHits, OutboundAttachment, SendResult
@@ -300,7 +300,7 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     # can read, or a time after now, reads the newest rows exactly as before.
     assert set(
         wiring["tools"]["load_transcript"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"limit", "before", "thread"}
+    ) == {"limit", "before", "thread", "kind"}
     # `reply_to` is the one thing DEC-24 permits that looks like what it
     # forbids. The rule is against a parameter the model must INVENT — a
     # conversation id it cannot know, a limit nothing downstream honours
@@ -392,7 +392,7 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
                                        "heads_up": False}),
         ("load_transcript", {"conversation_id": "gEVIL", "limit": 5},
-         {"limit": 5, "before": None, "thread": None}),
+         {"limit": 5, "before": None, "thread": None, "kind": "all"}),
     ):
         assert wiring["tools"][name]._metadata.validate_input(supplied) == expected
 
@@ -1305,11 +1305,21 @@ async def test_media_send_collision_is_ambiguous(wiring):
     assert wiring["deliverer"].delivered is False
 
 
+async def _held_image_tools(wiring, generator, *codes):
+    blobs = FakeBlobStore()
+    for code in codes:
+        sha = code + "0" * 58
+        blobs.blobs[sha] = code.encode()
+        await wiring["store"].append(message=NormalizedMessage(
+            "signal", "g1", "group", "+852111", "Miles", 10, f"[image {code}]", {},
+            media_blobs=(MediaBlob(sha256=sha, media_type="image/png", size=len(code)),),
+        ))
+    return _with_image_tools(wiring, generator=generator, refs_allowed=True, blob_store=blobs)
+
+
 async def test_generate_image_references_passed_as_custody_handle(wiring):
-    """Gate on: the marker code travels as an `ImageReference` handle, not a
-    URL and not raw bytes — custody stays Nora's, adapter-side."""
     gen = _ImageGenerator()
-    tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
+    tools = await _held_image_tools(wiring, gen, "a3f2c1")
     result = await _call(tools["generate_image"], prompt="edit this", reference_images=["a3f2c1"])
     assert result["status"] == "ok"
     refs = gen.calls[0].get("reference_images")
@@ -1318,10 +1328,9 @@ async def test_generate_image_references_passed_as_custody_handle(wiring):
 
 
 async def test_generate_image_references_up_to_the_limit_travel_in_call_order(wiring):
-    """As many photos as the provider takes, all of them, in the order passed
-    (DEC-307): the first is not special and none is dropped."""
+    """The provider receives all references in order (DEC-307)."""
     gen = _ImageGenerator()
-    tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
+    tools = await _held_image_tools(wiring, gen, "111aaa", "222bbb", "333ccc")
     result = await _call(
         tools["generate_image"],
         prompt="combine these", reference_images=["111aaa", "222bbb", "333ccc"],
@@ -1332,9 +1341,7 @@ async def test_generate_image_references_up_to_the_limit_travel_in_call_order(wi
 
 
 async def test_generate_image_over_the_provider_limit_is_refused_not_truncated(wiring):
-    """One reference past the ACTIVE provider's limit is refused before the
-    provider is called, and the note says the limit, so she can ask which to
-    keep (DEC-307). Truncating would draw the picture with somebody missing."""
+    """An over-limit request makes no provider call (DEC-307)."""
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
     result = await _call(
@@ -1347,10 +1354,8 @@ async def test_generate_image_over_the_provider_limit_is_refused_not_truncated(w
 
 
 async def test_generate_image_counts_a_repeated_code_once(wiring):
-    """The same photo named twice (as a code and as its marker) is one
-    reference: it takes one slot of the limit and is sent once."""
     gen = _ImageGenerator()
-    tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
+    tools = await _held_image_tools(wiring, gen, "111aaa", "222bbb", "333ccc")
     result = await _call(
         tools["generate_image"], prompt="us",
         reference_images=["111aaa", "[image 111aaa]", "222bbb", "333ccc"],
@@ -1361,8 +1366,6 @@ async def test_generate_image_counts_a_repeated_code_once(wiring):
 
 
 async def test_generate_image_an_empty_code_is_not_a_text_only_picture(wiring):
-    """An empty code is a bad reference, `nothing_found`, never dropped into a
-    picture made from the prompt alone."""
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
     result = await _call(tools["generate_image"], prompt="edit", reference_images=[""])
@@ -1371,11 +1374,9 @@ async def test_generate_image_an_empty_code_is_not_a_text_only_picture(wiring):
 
 
 async def test_generate_image_limit_follows_the_wired_provider(wiring):
-    """The limit is read off the generator wired in, not a constant in the
-    tool: the same four references are fine for a provider that takes five."""
     gen = _ImageGenerator()
     gen.max_reference_images = 5
-    tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
+    tools = await _held_image_tools(wiring, gen, "111aaa", "222bbb", "333ccc", "444ddd")
     result = await _call(
         tools["generate_image"],
         prompt="all of us", reference_images=["111aaa", "222bbb", "333ccc", "444ddd"],
@@ -1385,8 +1386,7 @@ async def test_generate_image_limit_follows_the_wired_provider(wiring):
 
 
 def test_generate_image_description_states_the_live_limit(wiring):
-    """The description the model reads names the wired provider's number, and
-    with no provider wired it names none (DEC-307)."""
+    """The tool schema states the configured reference limit."""
     five, sixteen = _ImageGenerator(), _ImageGenerator()
     five.max_reference_images, sixteen.max_reference_images = 5, 16
     for gen, said in ((five, "at most 5 in one call"), (sixteen, "at most 16 in one call")):

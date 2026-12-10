@@ -1,83 +1,8 @@
-"""Mutation sweep — prove a fix is guarded before claiming it is done.
+"""Mutation sweep: revert the exact production line a fix changed and require its test RED.
 
-`make gate` green says the suite passes. It does not say the suite would have
-NOTICED the bug you just fixed. Those are different claims, and conflating them
-is what this script exists to stop: revert the exact production line, run the
-test that is supposed to guard it, and require RED.
-
-A fix no test guards can be reverted, even together with others, and the full
-suite stays byte-identical to baseline; requiring a mutation result per fix
-catches those weak tests before a reviewer does.
-
-This is hand-picked mutation testing, deliberately NOT `mutmut`/`cosmic-ray`
-over the whole tree: an automated sweep across ~6000 tests is slow, and
-equivalent mutants (edits that do not change behaviour) drown the signal. A
-table of the lines you claim to have fixed answers the only question being
-asked, in minutes.
-
-Usage:
-
-    python scripts/mutate.py scripts/mutations/<name>.json
-    make mutate TABLE=scripts/mutations/<name>.json
-
-A table is per-change and disposable — it names exact source text, so it rots
-as soon as that code moves. Write one while doing the work, run it before
-reporting, keep it beside the branch as the record of what was proven. The
-runner is the durable half; the tables are not.
-
-Table format, a JSON list of objects:
-
-    [
-      {
-        "name":   "the join's query is bounded",
-        "file":   "nora/domain/media_join.py",
-        "old":    "<exact text as committed, appearing EXACTLY once>",
-        "new":    "<that text as it was before the fix>",
-        "target": "tests/unit/test_media_join.py -k hanging_store"
-      }
-    ]
-
-A `target` starting with `go:` is a Go test run instead of a pytest selector,
-for the Go services under `deploy/` (the instagram-bridge):
-
-        "target": "go:deploy/instagram-bridge ./cmd/instagram-bridge -run TestX|TestY"
-
-The first word after `go:` is the Go module's directory; the rest are
-`go test` arguments (no shell, so a `-run` regex needs no quoting). The same
-two rules hold: "ran" counts the `=== RUN` lines, and a run in which ANY
-package reports `[build failed]` or `[setup failed]` ran nothing, so a
-mutant that does not compile is a BROKEN ENTRY, never a caught one. Counting
-`=== RUN` lines alone is not enough for that: with `./...`, the packages that
-still compile run their tests, and the one that does not only turns the exit
-code red.
-
-Python phases run ONE command: this interpreter's `scripts.pytest_gate`, which
-owns the shared host lease itself — the sweep never touches the lock, a
-generation token, or the gate's environment. A held lease is waited out, never
-read as a verdict.
-
-Harness rules, baked into the verdict:
-
-* **pytest exit code 5 is «nothing collected», not «failed»**, and a run with
-  no `failed` test is not red — an import, collection or setup error kills a
-  mutant without proving the reverted behaviour was noticed. Only `rc=1` with
-  a real failure count and NO error count is RED: a failed test beside any
-  setup or teardown error is contaminated proof, never a catch. A busy lease —
-  the gate's own busy/stale-lease signal, never the bare exit code — is waited
-  out then reported UNAVAILABLE; a pytest error run, including a collection
-  exit 2, is BROKEN; every other nonzero exit is an error, never a catch.
-* **A mutant must die from the reverted BEHAVIOUR.** The mutant run must
-  actually execute tests, and the restore is re-verified green afterwards,
-  with the source's sha256 and git diff read back for byte-exact restoration.
-* Every phase writes its full stdout/stderr, command, exit code and counts to
-  a private proof directory outside git (dirs 0700, files 0600); each phase
-  receipt binds its actual HEAD and the mutated file's sha256, and
-  `manifest.json` records HEAD, the table's hash, each entry's anchor count
-  and restoration evidence.
-
-`ALL MUTATIONS RED AND RESTORED` prints only when every selected entry went
-RED and byte-restored green — observed failures, not proof; confirm each
-failure is its intended assertion. Exit status is 0 only then.
+`make mutate TABLE=scripts/mutations/<name>.json` runs one table through
+`scripts.pytest_gate` (or `go test`) and keeps every phase's receipt. The table
+format, `go:` targets, verdict rules and receipts are in `scripts/mutations/README.md`.
 """
 
 from __future__ import annotations
@@ -85,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -230,7 +156,8 @@ def _phase(command: list[str], log: pathlib.Path | None) -> Phase:
     while True:
         try:
             proc = subprocess.run(  # noqa: S603 — fixed argv, repo-local only
-                command, cwd=ROOT, capture_output=True, text=True, check=False)
+                command, cwd=ROOT, capture_output=True, text=True, check=False,
+                env={**os.environ, "NORA_TEST_WAIT_SECONDS": "0"})
         except OSError as exc:
             if log is not None:
                 _private_dir(log.parent)

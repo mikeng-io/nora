@@ -211,15 +211,16 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
     assert len(deps.blobs._s3._endpoint.http_session._manager.pools) == 1
     async with deps.audit._engine.connect() as connection:
         assert (await connection.execute(text("select 1"))).scalar() == 1
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
-        endpoint=env.urls["obs.tracing.endpoint"] + "/v1/traces")))
-
     def emit():
-        tracer = provider.get_tracer("generated-preflight")
-        with tracer.start_as_current_span("composition"):
-            pass
-        provider.shutdown()
+        provider = TracerProvider()
+        try:
+            provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
+                endpoint=env.urls["obs.tracing.endpoint"] + "/v1/traces")))
+            tracer = provider.get_tracer("generated-preflight")
+            with tracer.start_as_current_span("composition"):
+                pass
+        finally:
+            provider.shutdown()
 
     await asyncio.to_thread(emit)
     assert [span.name for payload in payloads for resource in payload.resource_spans

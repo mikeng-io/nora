@@ -69,6 +69,17 @@ def test_dependabot_watches_every_directory_that_has_a_dockerfile():
     assert needed <= watched, f"Dependabot does not watch: {sorted(needed - watched)}"
 
 
+def test_dependabot_watches_every_local_action_directory():
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    actions = next(u for u in config["updates"] if u["package-ecosystem"] == "github-actions")
+    needed = {"/"} | {
+        f"/{path.parent.relative_to(ROOT).as_posix()}"
+        for path in (ROOT / ".github/actions").rglob("action.yml")
+    }
+    missing = needed - set(actions["directories"])
+    assert not missing, f"Dependabot does not watch: {sorted(missing)}"
+
+
 def test_security_only_ecosystems_commit_as_a_visible_type_so_a_patch_releases():
     config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
     for update in config["updates"]:
@@ -120,20 +131,27 @@ def test_uv_bootstraps_copy_patched_binaries_before_using_them():
 
 
 def test_workflow_installer_inputs_have_the_emsign_patch_floor():
-    seen = {"astral-sh/setup-uv": 0, "actions/setup-node": 0}
-    for path in (ROOT / ".github/workflows").glob("*.yml"):
-        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        for job in workflow["jobs"].values():
-            for step in job.get("steps", []):
+    installers = {
+        "astral-sh/setup-uv": ("version", Version("0.13.4")),
+        "actions/setup-node": ("node-version", Version("24.22.1")),
+    }
+    seen = set()
+    workflows = ROOT / ".github/workflows"
+    for path in [*workflows.glob("*.yml"), *(ROOT / ".github/actions").rglob("action.yml")]:
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+        step_owners = config["jobs"].values() if path.parent == workflows else [config["runs"]]
+        for owner in step_owners:
+            for step in owner.get("steps", []):
                 action = step.get("uses", "").split("@")[0]
-                if action not in seen:
+                if action not in installers:
                     continue
-                seen[action] += 1
-                key = "version" if action == "astral-sh/setup-uv" else "node-version"
+                seen.add(action)
+                key, floor = installers[action]
                 version = Version(step["with"][key])
-                floor = Version("0.13.4" if key == "version" else "24.22.1")
-                assert version >= floor, f"{path.name}: {action} {version} predates {floor}"
-    assert seen == {"astral-sh/setup-uv": 10, "actions/setup-node": 3}
+                assert version >= floor, (
+                    f"{path.relative_to(ROOT)}: {action} {version} predates {floor}"
+                )
+    assert seen == installers.keys(), f"Missing installer uses: {sorted(installers.keys() - seen)}"
 
 
 def test_periphery_upgrades_the_system_ca_used_by_git():

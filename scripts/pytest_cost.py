@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -40,6 +41,8 @@ def pytest_fixture_setup(fixturedef, request):
     outcome = yield
     if outcome.excinfo is not None or fixturedef.argname not in _FIXTURES:
         return
+    if request.config.option.setupplan:
+        return
     counts = cost(request.config)["fixture_setups"]
     name = fixturedef.argname
     counts[name] = counts.get(name, 0) + 1
@@ -63,14 +66,11 @@ def pytest_fixture_setup(fixturedef, request):
                     "(SELECT num_requested FROM pg_stat_checkpointer)"
                 ).fetchone()
             stats = pg.get_wrapped_container().stats(stream=False, one_shot=True)
-            entries = stats.get("blkio_stats", {}).get("io_service_bytes_recursive")
-            if entries is None:
-                raise ValueError("Docker block counters unavailable")
-            writes = [e["value"] for e in entries if e["op"].lower() == "write"]
-            if not writes:
-                raise ValueError("Docker write counter unavailable")
+            entries = (stats.get("blkio_stats") or {}).get("io_service_bytes_recursive")
+            writes = [e["value"] for e in entries or [] if e["op"].lower() == "write"]
             row.update(
-                status="ok", wal_bytes=int(wal), requested_checkpoints=checkpoints,
+                status="ok" if writes else "no_entries",
+                wal_bytes=int(wal), requested_checkpoints=checkpoints,
                 block_write_bytes=sum(writes),
             )
         except (psycopg.Error, OSError, ValueError, KeyError, TypeError) as exc:
@@ -182,7 +182,7 @@ def vm_snapshot() -> dict[str, Any]:
         return {"status": "unavailable", "reason": type(exc).__name__}
 
 
-def attach_vm(repo: Path, generation: str, before: dict[str, Any]) -> None:
+def attach_vm(repo: Path, generation: str, before: dict[str, Any], *, exclusive: bool) -> None:
     after = vm_snapshot()
     resolved = subprocess.run(
         ["git", "rev-parse", "--absolute-git-dir"],  # noqa: S607
@@ -202,3 +202,16 @@ def attach_vm(repo: Path, generation: str, before: dict[str, Any]) -> None:
     document["vm_writes"] = result
     path.write_text(json.dumps(document, indent=2))
     print(f"test cost receipt: {path}", flush=True)
+    if result["status"] != "ok":
+        return
+    try:
+        limit = int(os.environ.get("NORA_TEST_MAX_VM_WRITE_BYTES", 512 * 1024**2))
+        if limit < 0:
+            raise ValueError("negative byte limit")
+    except ValueError as exc:
+        raise RuntimeError("NORA_TEST_MAX_VM_WRITE_BYTES must be a nonnegative integer") from exc
+    if result["bytes"] > limit:
+        message = f"Docker VM wrote {result['bytes']} bytes, above the {limit}-byte test limit"
+        if exclusive and sys.platform == "darwin":
+            raise RuntimeError(message)
+        print(f"warning: {message}", file=sys.stderr, flush=True)

@@ -48,7 +48,8 @@ uv run python -m scripts.pytest_gate tests/unit/test_example.py::test_named
 ```
 
 Incremental entries compare staged/unstaged/untracked work to HEAD, or HEAD~1 when clean; `BASE=<ref>` overrides auto. Only exact generated untracked LFS post-hooks are ignored.
-Unknown/shared-helper changes or errors run ALL; read base/scope. Workers default to two; timing contracts stay serial. Gate is final, not the loop.
+Unknown/shared-helper changes or errors run ALL. See [test execution and host admission](../../../tests/README.md).
+For a hosted-only failure use the [named CI ladder](reference.md#hosted-only-test-failure).
 
 ## 3. Select validation before running it
 
@@ -61,7 +62,7 @@ slot just for these edits. Runtime prompts/config and executable skill helpers
 follow their actual behavior/risk. Investigate unknown impact first; do not use
 a full suite as a substitute for understanding. Keep explicit acceptance intact.
 
-Use focused local checks; automatic hosted checks own fast-baseline PR acceptance; complete backend acceptance is on demand. Recurring SQL repairs also need generated history-size scaling and aggregate background/foreground probes under the normal lease.
+Use focused local checks; automatic hosted checks own fast-baseline PR acceptance; complete backend acceptance is on demand, compared with its base by the rule in `docs/engineering/orchestration.md`. Recurring SQL repairs also need generated history-size scaling and aggregate background/foreground probes under the normal lease.
 For an explicitly selected local gate (not a PR prerequisite), run once per candidate:
 
 ```bash
@@ -88,8 +89,7 @@ base or execution context requires impact reassessment. Receipt refreshes rerun 
 - In the background read `$LOG/gate.rc`, not the notice (last command's rc).
   Kill only a PID you recorded, never `pkill -f`: it kills other sessions' gates.
 
-Runtime Markdown under `nora/`, `evals/`, `scripts/` and fixtures follows behavior
-risk. Stage new docs only if selected reference checks need tracked files.
+Runtime Markdown and fixtures follow behavior risk. Stage docs only for checks that need it.
 
 ## 4. Commit
 

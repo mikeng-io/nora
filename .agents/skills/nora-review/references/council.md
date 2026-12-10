@@ -10,8 +10,8 @@ transition, never the transition's approval.
 
 | tier | panel | when |
 |---|---|---|
-| 0 | the review tier `docs/engineering/orchestration.md` gives the change: none (the orchestrator reads the diff) or one independent reviewer | the default |
-| 1 | several reviewers of one vendor, one lens each (application, security, data/concurrency, measurement) | a named lens one reviewer cannot cover |
+| 0 | the standing panel triage records: the code review `docs/engineering/orchestration.md` gives the change (none, or one independent reviewer), a security reviewer when a security trigger fires, and the devil's advocate on a standard or full brief review | the default |
+| 1 | several reviewers of one vendor, one lens each (application, data/concurrency, measurement/operations, conformance, beyond the standing panel) | a named lens one reviewer cannot cover |
 | 2 | reviewers of different vendors on the same question | a named question needing a second vendor: an irreversible decision, a phase-end drift audit, an architecture verdict |
 | 3 | tier 2, then one debate round where members answer each other's findings | an irreversible or high-stakes design decision |
 
@@ -38,12 +38,24 @@ authority or redesign.
 - **Research:** evidence-backed observations with confidence and
   contradictions; no verdict.
 
-## Standing roles at tier 1 and above
+## Standing roles
 
-- **Devil's advocate:** argues the strongest case that the candidate is wrong,
-  or that a simpler design meets the goal.
-- **Integration checker:** asks whether the pieces actually connect end to
-  end: entry point, wiring, the caller that uses it, the read-back that shows it.
+- **Security reviewer** (tier 0, when triage records `security`): a separate,
+  fresh session following [security.md](security.md), beside the code reviewer
+  on the same head, or alone on a change that earns no code review. Its
+  verdict counts like the code reviewer's: both must close with no BLOCKER.
+- **Devil's advocate** (product and architecture): an advisory member on a
+  standard or full brief review, a design-bundle change, an architecture verdict
+  and a phase-end drift audit; never on a code review. It runs a pre-mortem:
+  assume this shipped and failed six months later, then argue the strongest case
+  that it is the wrong thing to build, that a simpler design meets the goal, or
+  that a hidden assumption, the rollback or the blast radius is wrong. It may
+  share a vendor with an author, gives no verdict and opens no round. The
+  orchestrator takes a simpler design that meets the locked goal; a challenge
+  that changes intent or needs a redesign goes to Mike.
+- **Integration checker** (tier 1 and above): asks whether the pieces actually
+  connect end to end: entry point, wiring, the caller that uses it, the
+  read-back that shows it.
 
 ## Synthesis
 

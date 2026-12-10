@@ -28,7 +28,7 @@ vulnerability reporting is in the repository's security policy.
 | part | boundary |
 |---|---|
 | **portal** | the internet reaches it, authenticated against the roster; it then speaks to an internal API that trusts it to say who is asking ([web](../web/README.md)) |
-| **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Bridges prove themselves to her with a shared secret ([platform](../platform/README.md), [people](../people/README.md)) |
+| **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Bridges prove themselves to her with a shared secret ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
 | **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
@@ -75,7 +75,7 @@ The operator rules all five in scope, none out.
 |---|---|
 | unit as the read boundary, origin scope, exposure, location consent, credential and doctrine leak protection that always runs | [boundaries](../cognition/boundaries.md) |
 | the three-state tool result | [agent](../agent/tools.md) |
-| deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [people](../people/README.md) |
+| deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the roster re-check on every request, one-time codes | [web](../web/README.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
 

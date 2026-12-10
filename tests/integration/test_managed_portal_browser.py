@@ -65,7 +65,7 @@ from nora.web.management_api import ProvisioningCredential, register_management_
 from nora.web.management_auth import AuthenticationIssuer, AuthenticationVerifier
 from nora.web.management_sessions import register_session_routes
 from nora.web.otp import register_otp_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 from tests.integration.managed_ory import ory as ory
 from tests.integration.test_managed_identity_journey import (
     BEARER,

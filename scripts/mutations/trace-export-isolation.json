@@ -1,0 +1,9 @@
+[
+  {
+    "name": "Trace setup keeps the test exporter out of the process global provider",
+    "file": "tests/test_tracing.py",
+    "old": "def test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint(registered_trace_providers):",
+    "new": "def test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint():",
+    "target": "tests/integration/test_the_rebuilt_suite_runs.py::test_route_traces_stay_out_of_the_next_subject"
+  }
+]

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.bounds import cut, over_fetch
 from nora.domain.external_files import external_files_json
-from nora.domain.media import media_json
+from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind, media_json
 from nora.domain.models import (
     DeliveryStatus,
     EditedMessage,
@@ -102,30 +102,22 @@ def turn_id_for_message(messages: Any = MESSAGES) -> Any:
     )
 
 
-def transcript_select(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
-    """The columns every transcript read returns, with the newest edit
-    folded in. ONE select for `recent`, `since`, `since_including_nora`,
-    `record_query` and the snapshot's as-of read, so the fold cannot reach
-    one and miss another; `transcript_row` is its mapping.
+def transcript_select(
+    *, edits_before: int | None = None, known_before: int | None = None,
+    kind: TranscriptKind = "all",
+) -> Any:
+    """Select visible transcript rows with the latest edit at the requested instant.
 
-    **`hidden_at IS NULL`** (migration `0075_withdrawal`, step 2c): a message
-    `nora person forget` (removed) hid is excluded from every transcript this
-    select powers — a prompt block, a tool result, `record_query`, a
-    HISTORICAL session read, and the snapshot's as-of read. Withdrawal is
-    current, never re-readable: a row hidden after the evidence instant a
-    backfill session replays is still hidden — no as-of parameter can make a
-    withdrawn body visible again. The snapshot's as-of read copies the
-    historical row image (`hidden_at` as it stood at T) into the sandbox and
-    then reads it through this same select, so a snapshot before a forget
-    correctly shows the row unhidden; a production read never produces that
-    image."""
+    Withdrawal is current even for historical production reads. A sandbox
+    snapshot carries its own historical row image and uses this same select.
+    """
     latest = _latest_edit(edits_before=edits_before, known_before=known_before)
     turn_id = turn_id_for_message()
     hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)
     if known_before is not None:
         hidden = sa.and_(hidden, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
                          <= datetime.fromtimestamp(known_before / 1000, UTC))
-    return (
+    stmt = (
         sa.select(
             MESSAGES.c.id, MESSAGES.c.sender_id, MESSAGES.c.sender_name,
             MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.is_nora,
@@ -141,6 +133,23 @@ def transcript_select(*, edits_before: int | None = None, known_before: int | No
         .select_from(MESSAGES.outerjoin(latest, sa.true()))
         .where(hidden)
     )
+
+    if kind == "text":
+        body = sa.case((latest.c.ts.is_not(None), latest.c.body), else_=MESSAGES.c.body)
+        text = sa.func.regexp_replace(
+            sa.func.coalesce(body, ""), TRANSCRIPT_MARKER_PATTERN, "", "g",
+        )
+        return stmt.where(text.op("~")(r"[^[:space:]]"))
+    if kind == "all":
+        return stmt
+    attachments = sa.func.jsonb_array_elements(sa.cast(MESSAGES.c.media_json, pg.JSONB))
+    blob = attachments.column_valued("attachment")
+    held = sa.select(1).where(sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string")
+    if kind != "media":
+        essence = sa.func.split_part(blob.op("->>")("media_type"), ";", 1)
+        mime = sa.func.lower(sa.func.btrim(essence))
+        held = held.where(mime.op("~")(f"^{kind}/[^/]+$"))
+    return stmt.where(held.exists())
 
 
 def _edit_mentions_json(message: NormalizedMessage) -> str | None:
@@ -501,25 +510,11 @@ class SqlRecordStore:
 
     async def recent(
         self, *, conversation_id: str, limit: int, as_of_ms: int | None = None,
+        kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
-        """Newest `limit` rows for one conversation, returned oldest-first.
-
-        A non-positive `limit` short-circuits to `[]` rather than reaching
-        SQL: SQLAlchemy renders `.limit(-1)` as `LIMIT -1`, which SQLite
-        treats as unbounded, not zero. `FakeRecordStore.recent` already
-        returns `[]` for `limit <= 0`; this keeps both implementations
-        agreeing (see `tests/contract/test_audit_store_contract.py`).
-
-        `as_of_ms` bounds the projection, not the window: rows posted later
-        are still excluded by the caller's own bound, but edits, reactions
-        and deletes recorded after the instant are folded back out, and the
-        window itself is cut at `as_of_ms` so no newer row is selected. The
-        one bound `by_refs`'s `as_of_ms` already folds for `record_query`
-        carries here, so a transcript read bound to a clock says what it
-        says as of that clock.
-        """
+        """Newest matching rows, oldest first, projected at `as_of_ms`."""
         return await self._newest(
-            conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms,
+            conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms, kind=kind,
         )
 
     async def media_rows(
@@ -621,17 +616,17 @@ class SqlRecordStore:
 
     async def recent_before(
         self, *, conversation_id: str, before_ts: int, limit: int,
-        as_of_ms: int | None = None,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         """See `nora.domain.ports.RecordStore.recent_before`."""
         return await self._newest(
             conversation_id=conversation_id, limit=limit, before_ts=before_ts,
-            as_of_ms=as_of_ms,
+            as_of_ms=as_of_ms, kind=kind,
         )
 
     async def _newest(
         self, *, conversation_id: str, limit: int, before_ts: int | None = None,
-        as_of_ms: int | None = None,
+        as_of_ms: int | None = None, kind: TranscriptKind = "all",
     ) -> list[TranscriptRow]:
         """`recent` and `recent_before`'s one query: the newest `limit` rows,
         optionally ending before `before_ts`, oldest-first. One body, so the
@@ -647,7 +642,7 @@ class SqlRecordStore:
         if as_of_ms is not None:
             where.append(MESSAGES.c.ts < as_of_ms + 1)
         stmt = (
-            transcript_select(edits_before=as_of_ms)
+            transcript_select(edits_before=as_of_ms, kind=kind)
             .where(*where)
             .order_by(MESSAGES.c.ts.desc(), MESSAGES.c.id.desc())
             # OVER-FETCH BY ONE (`nora.domain.bounds`). This window is what

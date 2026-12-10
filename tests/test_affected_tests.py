@@ -20,6 +20,7 @@ import pytest
 
 import scripts.affected_tests as affected
 from scripts.affected_tests import ALL, NONE, git_changed_paths, main, select
+from tests.unit.test_affected_selection import builders_repo
 
 REPO = Path(__file__).resolve().parents[1]
 UNIVERSAL_DOC_READER = "tests/architecture/test_doc_references_resolve.py"
@@ -83,15 +84,16 @@ def test_a_non_collectible_helper_alone_selects_all():
     assert select(["tests/conftest.py"]) == ALL
 
 
-def test_a_shared_test_helper_alone_selects_all():
-    assert select(["tests/builders.py"]) == ALL
+def test_a_shared_test_helper_selects_its_importers(tmp_path):
+    selected = select(["tests/builders.py"], builders_repo(tmp_path))
+    assert selected != ALL and "tests/test_whereis.py" not in selected
+    assert {"tests/test_config.py", "tests/test_fixture_consumer.py"} <= set(selected)
 
 
-def test_a_real_test_file_mixed_with_a_helper_selects_all():
-    """The helper must dominate: one non-collectible path anywhere in an
-    otherwise-tests-only diff sends the whole selection to ALL."""
-    changed = ["tests/test_whereis.py", "tests/builders.py"]
-    assert select(changed) == ALL
+def test_a_real_test_file_mixed_with_a_helper_selects_the_union(tmp_path):
+    selected = select(["tests/test_whereis.py", "tests/builders.py"], builders_repo(tmp_path))
+    assert selected != ALL and {META, "tests/test_whereis.py", "tests/test_config.py",
+                                "tests/test_fixture_consumer.py"} <= set(selected)
 
 
 def test_a_real_test_file_alone_still_selects_narrowly():
@@ -105,8 +107,8 @@ def test_a_real_test_file_alone_still_selects_narrowly():
 @pytest.mark.parametrize("path", [
     # environment and build files that change every test's world — the
     # "stays ALL" list — plus any conftest.py
-    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile", "docker-compose.yml",
-    "alembic.ini", "conftest.py", "tests/builders.py", ".github/workflows/ci.yml",
+    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile", "docker-compose.yml", "alembic.ini",
+    "conftest.py", ".github/workflows/ci.yml", ".github/actions/setup-python-env/action.yml",
     # non-.py under nora/: opened by loader code at runtime-computed paths,
     # which neither dependency source can see
     "nora/documents/catalog-prompt.md",     # loaded at RUNTIME (nora/documents/__init__.py)
@@ -114,15 +116,6 @@ def test_a_real_test_file_alone_still_selects_narrowly():
     "nora/anything/data.json",
     "nora/anything/data.txt",
     "nora/anything/data.yaml",
-    # the gitignored live config can never be in a diff; if it ever were,
-    # nothing narrows it
-    "config.toml",
-    # a shared test helper names it, so a reader's import set is unbounded
-    "config.example.toml",
-    "deploy/computer/nora-computer",
-    "deploy/instagram-bridge/compose.fragment.yml",
-    "deploy/prometheus/rules/nora.yml",
-    "deploy/computer/README.md",
 ])
 def test_every_stays_all_path_class_selects_all(path):
     assert select([path]) == ALL
@@ -332,14 +325,15 @@ def test_a_test_that_globs_a_directory_reads_every_file_in_it(tmp_path):
     assert select(["docs/y.toml"], repo) == ["tests/test_walks_design.py"]
 
 
-def test_a_shared_helper_that_names_the_file_selects_all(tmp_path):
-    """A helper is imported by an unknown set of tests; whoever imports it may
-    read the file. Only ALL is safe."""
+def test_a_shared_helper_that_names_a_document_selects_its_importer(tmp_path):
     repo = _synthetic(tmp_path, **{
         "helpers.py": "PATH = 'docs/shared-fixture.md'\n",
-        "test_a.py": "def test_a():\n    assert 1\n",
+        "test_a.py": "from tests.helpers import PATH\n",
+        "test_b.py": "def test_b(): pass\n",
     })
-    assert select(["docs/shared-fixture.md"], repo) == ALL
+    assert select(["docs/shared-fixture.md"], repo) == [
+        UNIVERSAL_DOC_READER, "tests/test_a.py",
+    ]
 
 
 def test_a_docstring_that_mentions_a_doc_does_not_read_it(tmp_path):
@@ -380,9 +374,11 @@ def test_a_new_test_file_selects_itself(tmp_path):
     assert select(["tests/test_new.py"], repo) == [META, "tests/test_new.py"]
 
 
-def test_a_test_fixture_selects_all():
-    assert select(["tests/fixtures/context_assembly_step1_goldens.json"]) == ALL
-    assert select(["tests/fixtures/runtime.md"]) == ALL
+def test_a_test_fixture_selects_its_readers():
+    selected = select(["tests/fixtures/context_assembly_step1_goldens.json"])
+    assert selected != ALL and "tests/unit/test_shared_assembly_goldens.py" in selected
+    selected = select(["tests/fixtures/runtime.md"])
+    assert selected != ALL and UNIVERSAL_DOC_READER in selected
 
 
 def test_a_rename_reports_both_sides_so_the_old_path_is_judged(tiny_repo):
@@ -408,16 +404,14 @@ def test_a_non_ascii_path_is_reported_unquoted(tiny_repo):
     assert git_changed_paths(tiny_repo, "base-ref") == ["docs/筆記.md"]
 
 
-# --- config.example.toml (tests/builders.py copies it into many modules' config
-# fixtures, so on its own it must be ALL, not the two narrow config tests) ---
+def test_config_example_toml_selects_its_readers():
+    selected = select(["config.example.toml"])
+    assert selected != ALL and "tests/test_config.py" in selected
 
 
-def test_config_example_toml_alone_selects_all():
-    assert select(["config.example.toml"]) == ALL
-
-
-def test_config_example_toml_mixed_with_a_doc_selects_all():
-    assert select(["README.md", "config.example.toml"]) == ALL
+def test_config_example_toml_mixed_with_a_doc_selects_its_readers():
+    selected = select(["README.md", "config.example.toml"])
+    assert selected != ALL and UNIVERSAL_DOC_READER in selected
 
 
 # --- git plumbing + CLI, against a real temporary git repo -----------------
@@ -826,12 +820,15 @@ def test_the_real_importer_of_a_test_module_is_selected():
     assert "tests/unit/test_cognition_failure_backoff.py" in selected
 
 
-def test_a_helper_that_imports_a_test_module_selects_all(tmp_path):
+def test_a_helper_passes_through_an_import_of_a_test_module(tmp_path):
     repo = _tree(tmp_path, {
         "tests/test_base.py": _TRIVIAL,
         "tests/helpers.py": "from tests.test_base import test_x\n",
+        "tests/test_consumer.py": "from tests.helpers import test_x\n",
     })
-    assert select(["tests/test_base.py"], repo) == ALL
+    assert select(["tests/test_base.py"], repo) == [
+        META, "tests/test_base.py", "tests/test_consumer.py",
+    ]
 
 
 def test_a_test_that_names_another_test_file_reads_it(tmp_path):
@@ -886,7 +883,7 @@ def test_an_unreadable_mutation_table_fails_closed_to_all(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == ALL
 
 
-# --- helpers and conftests: any shape of read forces ALL ---------------------
+# --- reader scans through helpers and directory scope -----------------------
 
 
 @pytest.mark.parametrize(("helper_source", "why"), [
@@ -899,15 +896,19 @@ def test_an_unreadable_mutation_table_fails_closed_to_all(tmp_path, capsys):
      "globs by extension"),
     ("NAME = 'runbook.md'\n", "names the file"),
 ])
-def test_a_helper_or_conftest_that_could_read_a_doc_selects_all(
+def test_a_helper_or_conftest_that_could_read_a_doc_selects_consumers(
     tmp_path, helper_source, why,
 ):
     for helper in ("helpers.py", "conftest.py"):
         repo = _tree(tmp_path / helper, {
             f"tests/{helper}": helper_source,
-            "tests/test_a.py": _TRIVIAL,
+            "tests/test_a.py": (
+                "import tests.helpers\n" + _TRIVIAL if helper == "helpers.py" else _TRIVIAL
+            ),
         })
-        assert select(["docs/operations/runbook.md"], repo) == ALL, f"{helper} {why}"
+        assert select(["docs/operations/runbook.md"], repo) == [
+            UNIVERSAL_DOC_READER, "tests/test_a.py",
+        ], f"{helper} {why}"
 
 
 def test_a_helper_that_reads_nothing_near_a_doc_does_not_force_all(tmp_path):
@@ -915,10 +916,9 @@ def test_a_helper_that_reads_nothing_near_a_doc_does_not_force_all(tmp_path):
     assert select(["docs/operations/runbook.md"], repo) == [UNIVERSAL_DOC_READER]
 
 
-def test_a_deploy_readme_is_all_because_a_helper_walks_deploy_computer():
-    """tests/unit/nora_computer_harness.py names deploy/computer and walks
-    directories; a shared helper that might read the README makes it ALL."""
-    assert select(["deploy/computer/README.md"]) == ALL
+def test_a_deploy_readme_selects_consumers_of_the_helper_that_walks_it():
+    selected = select(["deploy/computer/README.md"])
+    assert selected != ALL and "tests/unit/test_nora_computer_script.py" in selected
 
 
 # --- traversal, path-matching and merge-base edge cases ----------------------
@@ -1099,7 +1099,7 @@ def test_full_gate_stays_full_and_iteration_aliases_share_auto_selection():
         assert "--workers 2" in "\n".join(loop)
 
 
-def test_tests_readme_uses_readers_but_helpers_and_fixture_markdown_stay_broad(tmp_path):
+def test_tests_readme_and_fixture_markdown_use_readers(tmp_path):
     repo = _synthetic(
         tmp_path,
         **{
@@ -1109,8 +1109,8 @@ def test_tests_readme_uses_readers_but_helpers_and_fixture_markdown_stay_broad(t
     )
     assert select(["tests/README.md"], repo) == [UNIVERSAL_DOC_READER, "tests/test_reader.py"]
     assert select(["tests/README.md", "tests/conftest.py"], repo) == ALL
-    assert select(["tests/fixtures/input.md"], repo) == ALL
-    assert select(["tests/contract/generated_input.md"], repo) == ALL
+    assert select(["tests/fixtures/input.md"], repo) == [UNIVERSAL_DOC_READER]
+    assert select(["tests/contract/generated_input.md"], repo) == [UNIVERSAL_DOC_READER]
 
 
 def _lfs_post_hook(name):

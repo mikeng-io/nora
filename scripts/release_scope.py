@@ -51,6 +51,7 @@ NON_RUNTIME_FILES = frozenset(
         ".gitignore",
         ".editorconfig",
         ".pre-commit-config.yaml",
+        ".python-version",
     }
 )
 DECLARATION = re.compile(

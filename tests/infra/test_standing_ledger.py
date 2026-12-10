@@ -109,7 +109,7 @@ def target(room="room-a", *, unit=None, people=frozenset({"kit"}), unnamed=0, lo
     )
 
 
-async def message(engine, room="room-a", n=1):
+async def message(engine, room="room-a", n=1, *, blobs=()):
     return await SqlRecordStore(engine).append(
         message=NormalizedMessage(
             platform="signal",
@@ -120,6 +120,7 @@ async def message(engine, room="room-a", n=1):
             timestamp=n * 1000,
             body=f"Generated topic {n}",
             raw={},
+            media_blobs=blobs,
         )
     )
 
@@ -461,11 +462,10 @@ def collaborators():
     return persons, policy, roster, LineagePolicy.from_policy(policy, mode="off")
 
 
-async def toolset(ledger, ledger_db, *, room_id="room-a", context=None, tagger=None):
+async def toolset(ledger, ledger_db, *, room_id="room-a", context=None, tagger=None, clock=None):
     from nora.agent.room import Room
     from nora.agent.tools import build_tools
     from nora.engagement.self_presence import PresenceReader
-    from nora.infra.sql.standing import SqlStandingStore
     from nora.infra.transit import TransitClient
     from nora.testing import FakeAdapter, FakeMemoryStore
     from tests.fakes import SinkSender
@@ -495,7 +495,7 @@ async def toolset(ledger, ledger_db, *, room_id="room-a", context=None, tagger=N
         rooms=directory,
         lineage=lineage,
         ledger=ledger,
-        standing_head=SqlStandingStore(ledger_db),
+        standing_head=SqlStandingStore(ledger_db), clock=clock,
     )
     return {t.tool_name: t._tool_func for t in tools}
 
@@ -522,7 +522,7 @@ async def test_thread_arguments_read_spans_beyond_the_prompt_window(ledger, ledg
         "Generated topic 2",
         "Generated topic 3",
     ]
-    assert middle not in got.entry.message_ids  # the span opens context between selected rows too
+    assert middle not in got.entry.message_ids
     remote = await tools["room_read"](room="room-b", thread=got.entry.id)
     assert remote["status"] == "ok" and len(remote["messages"]) == 1
     assert remote["messages"][0]["body"] == "Generated topic 4"

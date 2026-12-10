@@ -84,7 +84,8 @@ For delegation, follow the policy's worker selection. Link the work brief and
 add only execution context: base/head, prepared checkout, allowed area, skills,
 named checks and the shared stop conditions. Respect dependent bases; do not silently
 restart a repair on master. Read back the actual provider/model/options and
-checkout. The worker does the assigned work without launching other workers.
+checkout. A reviewer launches no other worker; a builder's sub-agents follow
+`docs/engineering/orchestration.md`.
 Worktrees are created at the first write, never because a session or a review
 started; a read-only review uses a detached checkout, and `make gc` retires
 it.
@@ -95,7 +96,11 @@ handoff's branch (nora-land/reference.md), so they progress in parallel
 without waiting for each other's merge; independent handoffs branch from the
 integration head. A handoff PR ends when it merges into its base; a repair
 after merge is a new handoff PR off the current base. The execution receipt
-(`references/plan.md`) goes in the handoff PR as a comment.
+(`references/plan.md`) goes in the handoff PR as a comment. Before posting it,
+the builder runs the real entry point it changed, shows each fix's test go red
+with that fix reverted, and runs the touched mutation tables and the size
+compare; a receipt without them returns to the builder before review. The
+builder dispatches the hosted CI runs and hands back without waiting on them.
 Check: the execution has started on the intended input, with a finite boundary.
 
 ## 4. Reconcile and continue

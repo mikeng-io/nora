@@ -44,9 +44,9 @@ def test_prepare_delivers_scoped_redis_reference(tmp_path, alias, credential_sou
 
 @pytest.mark.parametrize("managed", [False, True])
 @pytest.mark.parametrize("external_output", [False, True])
-@pytest.mark.parametrize("signoz", [False, True])
+@pytest.mark.parametrize("dropin", [False, True])
 def test_native_compose_consumes_projection_without_shared_secret_mount(
-    tmp_path, external_output, signoz, managed,
+    tmp_path, external_output, dropin, managed,
 ):
     import os
     import shutil
@@ -65,13 +65,16 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
         with (tmp_path / "config.toml").open("a") as config:
             config.write('[identity]\nbackend="managed"\n'
                          '[identity.authentication.portal]\nkey_env="CUSTOM_PORTAL"\n')
-    if signoz:
-        with (tmp_path / "config.toml").open("a") as config:
-            config.write('[obs.tracing]\nenabled=true\n'
-                         'endpoint="http://signoz-ingester:4318/v1/traces"\n')
-        overlay = tmp_path / "deploy/signoz/docker-compose.signoz.yaml"
-        overlay.parent.mkdir(parents=True)
-        shutil.copyfile(root / "deploy/signoz/docker-compose.signoz.yaml", overlay)
+    if dropin:
+        # An unrelated operator overlay: Nora layers it on without knowing its purpose.
+        path = tmp_path / "compose.d/logging.yaml"
+        path.parent.mkdir()
+        path.write_text(
+            "services:\n"
+            + "".join(f"  {name}:\n    networks: [extra]\n    logging:\n"
+                      f"      driver: journald\n      options:\n        tag: {name}\n"
+                      for name in ("nora", "presence", "analytics"))
+            + "networks:\n  extra:\n    name: extra-net\n")
     synthetic = dict.fromkeys([
         "SIGNAL_ACCOUNT", "NORA_BRIDGE_TOKEN", "POSTGRES_PASSWORD", "DISCORD_CLIENT_ID",
         "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD",
@@ -103,13 +106,13 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
         env={"PATH": os.environ["PATH"]})
     services = json.loads(result.stdout)["services"]
     for service in ("nora", "presence", "analytics"):
-        if signoz:
-            assert "signoz" in services[service]["networks"]
+        if dropin:
+            assert "extra" in services[service]["networks"]
             assert "nora" in services[service]["networks"]
             assert services[service]["logging"]["driver"] == "journald"
             assert services[service]["logging"]["options"] == {"tag": service}
         else:
-            assert "signoz" not in services[service]["networks"]
+            assert "extra" not in services[service]["networks"]
     delivered = services["nora"]["environment"]["CUSTOM_ENDPOINT_KEY"].replace("$$", "$")
     assert delivered == synthetic["CUSTOM_ENDPOINT_KEY"]
     assert services["app"]["environment"]["NORA_OTP_API_TOKEN"] == synthetic["CUSTOM_OTP"]
@@ -192,3 +195,11 @@ def test_managed_without_a_portal_issuer_still_refuses_file_fallback(tmp_path):
     services = json.loads(Path(arguments[-1]).read_text())["services"]
     assert services["app"]["environment"] == {
         "NORA_IDENTITY_BACKEND": "managed", "NORA_AUTHENTICATION_ISSUER": "portal"}
+
+
+def test_only_files_in_compose_d_are_layered(tmp_path):
+    (tmp_path / "compose.d/stray.yaml").mkdir(parents=True)
+    assert prepare(tmp_path, {}) == []
+    (tmp_path / "compose.d/real.yaml").write_text("services: {}\n")
+    arguments = prepare(tmp_path, {})
+    assert [Path(a).name for a in arguments if a.endswith(".yaml")] == ["real.yaml"]
