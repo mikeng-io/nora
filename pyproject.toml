@@ -103,6 +103,7 @@ nora = [
     # document, because `document.schema.json` is read from beside the module.
     "documents/*.json",
     "documents/*.md",
+    "skills/**/*.md",
     "py.typed",
     # The build-time version stamp (DEC-79). Generated, gitignored, and absent
     # from a source checkout — declared here so a WHEEL built from a stamped
@@ -148,7 +149,8 @@ warn_unused_ignores = true
 # imported module and inflate the count (see the issue).
 [[tool.mypy.overrides]]
 module = [
-    "nora.domain.*", "nora.config", "nora.config_identity", "nora.app.*", "nora.infra.*", "nora.presence.*",
+    "nora.domain.*", "nora.config", "nora.config_google_cloud", "nora.config_identity",
+    "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
     "nora.skills.*", "nora.instructions.*", "nora.engagement.*", "nora.web.*",
 ]
@@ -311,7 +313,7 @@ type = "forbidden"
 source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.config",
-    "nora.config_identity",
+    "nora.config_google_cloud", "nora.config_identity",
     "nora.doctrine", "nora.domain", "nora.dreamer", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
@@ -338,7 +340,7 @@ source_modules = [
     "nora.infra", "nora.testing", "nora.ingest", "nora.engagement",
     "nora.skills", "nora.instructions", "nora.documents",
 ]
-forbidden_modules = ["nora.config", "nora.config_identity"]
+forbidden_modules = ["nora.config", "nora.config_google_cloud", "nora.config_identity"]
 
 [[tool.importlinter.contracts]]
 name = "the nora package's own __init__ does not read config either"
@@ -351,7 +353,7 @@ type = "forbidden"
 # `as_packages = false` treats both sides as single literal modules instead of
 # packages, which sidesteps that overlap rule and actually checks nora/__init__.py.
 source_modules = ["nora"]
-forbidden_modules = ["nora.config", "nora.config_identity"]
+forbidden_modules = ["nora.config", "nora.config_google_cloud", "nora.config_identity"]
 as_packages = false
 
 [[tool.importlinter.contracts]]
