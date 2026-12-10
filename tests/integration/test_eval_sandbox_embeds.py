@@ -293,3 +293,33 @@ async def test_a_partial_outage_refuses_though_adopted_media_rows_are_unreachabl
                 row.table_name == "media_item", row.embed_attempts == 2))
     assert adopted == len(shas)  # positive control: the misses were adopted, not retried
     assert fake.calls >= 2  # one embedding answered, then the outage
+
+
+class _DownAfterTheCheck(FakeLlamaServer):
+    """Answers the served-model check, then is down when the worker prepares."""
+
+    async def _props(self, request):
+        if self.props_calls >= 1:
+            self.props_calls += 1
+            self.healthy = False
+            return self._error("generated outage", 503)
+        return await super()._props(request)
+
+
+async def test_an_outage_before_the_worker_prepares_refuses_the_draw(clean_pg_url, pg_template):
+    fake = _DownAfterTheCheck()
+    fake.model_path = f"/models/{model_file(MODEL_ID)}"
+    server = TestServer(fake.app())
+    await server.start_server()
+    try:
+        async with AsyncExitStack() as stack:
+            sandbox = await _seeded(stack, clean_pg_url, pg_template)
+            with pytest.raises(GraphIndexRefusedError, match="went unavailable while indexing"):
+                await index_sandbox(
+                    sandbox[0], source_url=clean_pg_url, revocation_authority_url=clean_pg_url,
+                    model_id=MODEL_ID, embedder_url=str(server.make_url("")).rstrip("/"),
+                )
+    finally:
+        await server.close()
+    assert fake.props_calls == 2  # positive control: the check passed, preparation did not
+    assert fake.calls == 0

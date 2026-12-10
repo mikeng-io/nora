@@ -4,7 +4,13 @@ import json
 import httpx
 import pytest
 
-from evals.judge import CanonicalJudge, _citation_ids, parse_judge_answer, render_user_input
+from evals.judge import (
+    CanonicalJudge,
+    _citation_ids,
+    parse_judge_answer,
+    render_user_input,
+    unavailable_cause,
+)
 from evals.projection_schema import EvidenceItem as E
 from evals.projection_schema import Projection
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
@@ -268,7 +274,7 @@ async def test_response_content_must_be_a_string():
     assert (result.verdict, result.error) == ("error", "parse_failure")
 
 
-@pytest.mark.parametrize("failure", ["transport", "budget_admission", "budget_reconciliation"])
+@pytest.mark.parametrize("failure", ["transport", "budget_admission", "error_status"])
 async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -287,7 +293,7 @@ async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
 
     def fail(request):
         requests.append(request)
-        if failure == "budget_reconciliation":
+        if failure == "error_status":
             return httpx.Response(500, json={"error": private_body},
                                   headers={"x-omniroute-model": "served-model"})
         raise httpx.ConnectError("generated unavailable", request=request)
@@ -299,13 +305,17 @@ async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
         finally:
             active_run_budget.reset(token)
         assert requests == []
-    elif failure == "budget_reconciliation":
-        token = active_run_budget.set(RunBudget(max_requests=1))
+    elif failure == "error_status":
+        budget = RunBudget(max_requests=2)
+        token = active_run_budget.set(budget)
         try:
             result, _ = await run_judge(fail, bounded=True)
         finally:
             active_run_budget.reset(token)
-        assert (result.error, result.served_model) == ("run_budget_exhausted", "served-model")
+        # The error body carries no usage: charged at its ceiling, the run not latched spent.
+        assert (result.error, result.served_model, result.status) == (
+            "transport_failure", "served-model", 500)
+        assert budget.spent is None and budget.indeterminate_attempts == 1
         assert len(requests) == 1
     else:
         result, _ = await run_judge(fail)
@@ -326,3 +336,39 @@ def test_malformed_item_openers_do_not_scan_across_tags():
     start = perf_counter()
     assert _citation_ids("<item " * 4000) == set()
     assert perf_counter() - start < 0.05
+
+
+def status(code, served=None):
+    def handler(request):
+        headers = {"x-omniroute-model": served} if served else {}
+        return httpx.Response(code, json={"error": "generated"}, headers=headers)
+    return handler
+
+
+def refused(request):
+    raise httpx.ConnectError("generated unavailable", request=request)
+
+
+@pytest.mark.parametrize(("handler", "cause"), [
+    (status(429), "429"),
+    (status(429, "served-model"), "429"),
+    (status(503, "served-model"), "503"),
+    (completion(json.dumps(answer()), served="fallback-model"), "served_model_mismatch"),
+    (lambda request: httpx.Response(200, json=response_payload(json.dumps(answer()))),
+     "missing_served_model_header"),
+    (refused, "transport_failure"),
+    (status(401, "served-model"), "401"),
+    (completion("not json"), None),
+    (completion(json.dumps(answer(citations=["sp:not-emitted"]))), None),
+], ids=["429", "429-served", "503", "mismatch", "missing", "refused", "401", "parse", "citation"])
+@pytest.mark.parametrize("budgeted", [False, True])
+async def test_only_an_absent_locked_judge_is_unavailable(handler, cause, budgeted):
+    # A bounded run's error body carries no usage, so the budget refuses it;
+    # the status still names why the judge did not answer.
+    token = active_run_budget.set(RunBudget(max_requests=2)) if budgeted else None
+    try:
+        result, _ = await run_judge(handler, bounded=budgeted, served_model="served-model")
+    finally:
+        if token is not None:
+            active_run_budget.reset(token)
+    assert unavailable_cause(result) == cause

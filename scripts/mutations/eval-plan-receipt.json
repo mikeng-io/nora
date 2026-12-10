@@ -219,8 +219,8 @@
   {
     "name": "ERROR and UNKNOWN count as passes",
     "file": "evals/receipt.py",
-    "old": "            passed = sum(row.result.verdict == PASS for row in trials)",
-    "new": "            passed = sum(row.result.verdict in {PASS, ERROR, UNKNOWN} for row in trials)",
+    "old": "            passed = sum(row.result.verdict == PASS for row in measured)",
+    "new": "            passed = sum(row.result.verdict in {PASS, ERROR, UNKNOWN} for row in measured)",
     "target": "tests/unit/test_eval_runner_cli.py::test_silence_binds_only_if_every_planned_trial_passes"
   },
   {

@@ -31,8 +31,8 @@ from evals.checks import graph as graph_check
 from evals.dispatch import Measured, dispatch, whole_trial
 from evals.frontdoor import SETTLERS, Admitted, Settled, binding, settle_turn
 from evals.journey_graph import Cause, JourneyGraph, wait_bound
-from evals.judge import CanonicalJudge, JudgeResult
-from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from evals.judge import CanonicalJudge, JudgeResult, unavailable_cause
+from evals.outcome import ERROR, UNKNOWN
 from evals.plan import SUBJECT_PINS
 from evals.projection import SEED_WRITTEN, UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
@@ -114,10 +114,17 @@ class Trial:
     replays: tuple[ReplaySource, ...] = ()
     subject_served_models: tuple[str, ...] = ()
     subject_identity_error: SubjectIdentityError | None = None
-    #: Why the measurement is not valid though it ran (`MEDIA_INPUT_UNREACHABLE`).
-    validity_reason: str | None = None
+    #: Why the trial measured nothing (`evals.receipt.unmeasured`): `judge_unavailable:<cause>`
+    #: when the locked judge could not answer, or `MEDIA_INPUT_UNREACHABLE`.
+    unmeasured: str | None = None
     #: The trial's graph-search index coverage per `table_name` (`index.restored`).
     index_coverage: IndexCoverage | None = None
+
+
+def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
+    causes = (unavailable_cause(result) for result in judged)
+    cause = next((cause for cause in causes if cause is not None), None)
+    return None if cause is None else f"judge_unavailable:{cause}"
 
 
 def _subject_identities(events: list[dict[str, Any]]) -> set[str | None]:
@@ -303,6 +310,8 @@ class Runner:
         self.model = model
         self.judge_model = judge_model
         self.served_judge_model = served_judge_model
+        self._judge_stops: dict[str, str] = {}
+        self._judge_scope = ""
         self.model_gateway = model_gateway
         self.embedder = embedder
         self.computer_scope = computer_scope
@@ -351,8 +360,17 @@ class Runner:
         )
         return dict(zip(moments, chain, strict=True))
 
+    def judge_scope(self, scope: str) -> None:
+        """Name the case the next trials belong to: one judge model, one stop, per case."""
+        self._judge_scope = scope
+
     async def run(self, case: Case) -> Trial:
-        """One trial; any refusal or failure is an ERROR trial."""
+        """One trial; any refusal or failure is an ERROR trial.
+
+        After an unavailable judge, no trial of its case starts: each is UNKNOWN.
+        """
+        if (stopped := self._judge_stops.get(self._judge_scope)) is not None:
+            return Trial(UNKNOWN, unmeasured=stopped)
         evidence = current()
         if evidence is None:
             return Trial(ERROR, error="no evidence run is capturing")
@@ -371,6 +389,9 @@ class Runner:
                         _LOG.warning("evaluation trial failed: %s", type(exc).__name__)
                     detail = f": {exc}" if isinstance(exc, _NAMED) else ""
                     trial = Trial(ERROR, error=f"{type(exc).__name__}{detail}")
+                if (stop := _judge_unavailable(trial.judgments)) is not None:
+                    self._judge_stops[self._judge_scope] = stop
+                    trial = replace(trial, verdict=UNKNOWN, unmeasured=stop)
                 events = evidence.since(cursor)
                 if trial.verdict != ERROR and any(
                         row["kind"] == "call_finished" and row.get("error_type")
@@ -386,9 +407,8 @@ class Runner:
                 if identity_error is not None:
                     trial = replace(trial, verdict=ERROR, subject_identity_error=identity_error)
                 coverage = index_coverage(events)
-                if trial.verdict in (PASS, FAIL) and media_gap(case, coverage):
-                    trial = replace(trial, verdict=UNKNOWN,
-                                    validity_reason=MEDIA_INPUT_UNREACHABLE)
+                if trial.verdict != ERROR and media_gap(case, coverage):
+                    trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
                 trial = replace(trial, index_coverage=coverage)
                 evidence.result({"verdict": trial.verdict, "error": trial.error})
                 return replace(trial, usage=wire_usage(events), replays=replay_sources(events),

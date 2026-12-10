@@ -40,14 +40,16 @@ _MEDIA_SHORT = {"graph_exchange": {"embedded": 3, "owed": 0, "given_up": 0, "inp
                 "media_item": {"embedded": 0, "owed": 0, "given_up": 0, "input_unreachable": 2}}
 
 
-@pytest.mark.parametrize(("route", "verdict", "reason"), [
-    ({"requires": ("media_search",)}, UNKNOWN, "media_input_unreachable"),
-    ({"expect": (check("input", "tools", all=["media_search"]),)}, UNKNOWN,
+@pytest.mark.parametrize(("route", "rolled_up", "verdict", "reason"), [
+    ({"requires": ("media_search",)}, PASS, UNKNOWN, "media_input_unreachable"),
+    ({"expect": (check("input", "tools", all=["media_search"]),)}, PASS, UNKNOWN,
      "media_input_unreachable"),
-    ({"expect": (check("input", "tools", all=["graph_search"]),)}, PASS, None),
-], ids=["requires", "tools-route", "no-media-search"])
+    # A judge's cannot_tell rolls up UNKNOWN: still marked, never a recorded non-pass.
+    ({"requires": ("media_search",)}, UNKNOWN, UNKNOWN, "media_input_unreachable"),
+    ({"expect": (check("input", "tools", all=["graph_search"]),)}, PASS, PASS, None),
+], ids=["requires", "tools-route", "roll-up-unknown", "no-media-search"])
 async def test_a_media_search_trial_on_unreachable_media_is_never_graded(
-    tmp_path, inputs_for, route, verdict, reason,
+    tmp_path, inputs_for, route, rolled_up, verdict, reason,
 ):
     inputs = inputs_for(declared_case("a"))
     assert await asyncio.to_thread(prepare, inputs) == 0
@@ -58,7 +60,7 @@ async def test_a_media_search_trial_on_unreachable_media_is_never_graded(
     class IndexedRunner(Runner):
         async def _restore(self, _scenario):
             current().record("index.restored", summary="generated", kinds=_MEDIA_SHORT)
-            return Trial(PASS, (projection,))
+            return Trial(rolled_up, (projection,))
 
     runner = IndexedRunner(
         source_url=SOURCE, subject=SubjectSpec("", tmp_path), model=GeneratedModel(),
@@ -75,4 +77,6 @@ async def test_a_media_search_trial_on_unreachable_media_is_never_graded(
     assert trial.get("validity_reason") == reason
     assert trial["index_coverage"] == _MEDIA_SHORT
     # An ungradeable trial neither passes nor fails its case.
-    assert bool(receipt["cases"]) is (reason is None)
+    case_row, = receipt["cases"]
+    statistics = (None, None) if reason else (True, True)
+    assert (case_row["pass_at_k"], case_row["pass_hat_k"]) == statistics

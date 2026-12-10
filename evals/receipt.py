@@ -121,8 +121,18 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
     return out
 
 
+def unmeasured(reason: str | None) -> bool:
+    """Whether a trial's `validity_reason` says it measured nothing: its judge could not
+    answer, or it searched media the sandbox could not embed. Such a trial is never a
+    pass or a fail of its case (`case_statistics` here and in `evals.compare`)."""
+    return reason is not None and (
+        reason.startswith("judge_unavailable:") or reason == MEDIA_INPUT_UNREACHABLE)
+
+
 def trial_axes(trial: Trial) -> tuple[str, str]:
     """Execution and validity shared by receipt reporting and smoke control."""
+    if trial.unmeasured is not None and not trial.projections and not trial.error:
+        return UNKNOWN, UNKNOWN  # never started: its case had stopped
     execution = PASS
     validity = PASS
     if trial.error or not trial.projections or any(
@@ -130,11 +140,14 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
         execution, validity = ERROR, UNKNOWN
     elif trial.verdict == ERROR:
         validity = ERROR
-    elif trial.validity_reason is not None or any(
-            unresolved_world_response(item)
-            for projection in trial.projections for item in projection.happened):
+    elif any(unresolved_world_response(item)
+             for projection in trial.projections for item in projection.happened):
         validity = UNKNOWN
-    return execution, ERROR if trial.subject_identity_error is not None else validity
+    if trial.subject_identity_error is not None:
+        return execution, ERROR
+    if trial.unmeasured is not None and validity == PASS:
+        validity = UNKNOWN
+    return execution, validity
 
 
 def _trial_row(record: RecordedTrial) -> dict[str, Any]:
@@ -146,7 +159,7 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
-    if reason := trial.subject_identity_error or trial.validity_reason:
+    if (reason := trial.subject_identity_error or trial.unmeasured) is not None:
         row["validity_reason"] = reason
     if trial.index_coverage is not None:
         row["index_coverage"] = {
@@ -175,15 +188,15 @@ def _case_rows(
     for corpus in plan.corpora:
         case_bounds: list[bool | None] = []
         for identifier in corpus.cases:
-            # An ungradeable trial is neither a pass nor a fail of its case.
-            trials = [row for row in grouped[corpus.corpus, identifier]
-                      if row.result.validity_reason != MEDIA_INPUT_UNREACHABLE]
+            trials = grouped[corpus.corpus, identifier]
             if not trials:
                 case_bounds.append(None)
                 continue
             case = trials[0].case
-            passed = sum(row.result.verdict == PASS for row in trials)
-            pass_at_k, pass_hat_k = case_statistics(passed, len(trials), corpus.k)
+            # A trial that measured nothing is never a pass or a failure of its case.
+            measured = [row for row in trials if not unmeasured(row.result.unmeasured)]
+            passed = sum(row.result.verdict == PASS for row in measured)
+            pass_at_k, pass_hat_k = case_statistics(passed, len(measured), corpus.k)
             silence = any(row.check == "outcome" and (
                 row.spec.get("is") == "declined_at_admission"
                 or str(row.spec.get("is")).startswith("silent:")
@@ -194,13 +207,13 @@ def _case_rows(
                 accepted = pass_at_k
             else:
                 majority = 2 * passed > corpus.k
-                possible_majority = 2 * (passed + corpus.k - len(trials)) > corpus.k
+                possible_majority = 2 * (passed + corpus.k - len(measured)) > corpus.k
                 accepted = majority if majority == possible_majority else None
             case_bounds.append(accepted)
             cases.append({
                 "id": identifier, "corpus": corpus.corpus,
                 "group": "counterfactual" if case.counterfactual else "anchored",
-                "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k,
+                "pass_at_k": pass_at_k, "pass_hat_k": pass_hat_k, **_judge_cohort(trials),
             })
         bound = None if None in case_bounds else True
         if False in case_bounds:
@@ -209,6 +222,20 @@ def _case_rows(
             "corpus": corpus.corpus, "k": corpus.k, "bind": corpus.bind, "bound": bound,
         })
     return cases, corpora
+
+
+def _judge_cohort(records: Sequence[RecordedTrial]) -> dict[str, Any]:
+    """The served models behind a case's verdicts, and where its judge stopped it."""
+    served = sorted({result.served_model for row in records for result in row.result.judgments
+                     if result.error is None and result.served_model})
+    stop = next((row for row in records
+                 if (row.result.unmeasured or "").startswith("judge_unavailable:")), None)
+    stopped = None
+    if stop is not None:
+        judged = stop.result.judgments
+        stopped = {"reason": stop.result.unmeasured, "trial": stop.id,
+                   "served_model": judged[-1].served_model if judged else None}
+    return {"judge_served_models": served, "stopped": stopped}
 
 
 class ReceiptDirectory:

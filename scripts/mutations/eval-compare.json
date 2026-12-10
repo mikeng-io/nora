@@ -191,9 +191,23 @@
   {
     "name": "legacy receipt trusts an inconclusive boolean",
     "file": "evals/compare.py",
-    "old": "        if len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None:",
-    "new": "        if False:",
+    "old": "        if ((len(recorded) < k and row.pass_at_k is not None and row.pass_hat_k is not None)",
+    "new": "        if (False",
     "target": "tests/unit/test_eval_compare.py::test_compare_excludes_unknown_statistics_from_disagreement[legacy]"
+  },
+  {
+    "name": "legacy stopped case keeps its serialized booleans",
+    "file": "evals/compare.py",
+    "old": "                or (stopped and (row.pass_at_k is not None or row.pass_hat_k is not None))):",
+    "new": "                or False):",
+    "target": "tests/unit/test_eval_compare.py::test_a_case_its_judge_could_not_judge_is_unmeasured_never_a_regression[legacy]"
+  },
+  {
+    "name": "unjudged trials match by trial id across corpora",
+    "file": "evals/compare.py",
+    "old": "                        if (key[0], name) not in unmeasured_trials]",
+    "new": "                        if not any(name == trial for _, trial in unmeasured_trials)]",
+    "target": "tests/unit/test_eval_compare.py::test_an_unjudged_trial_in_one_corpus_leaves_the_same_case_elsewhere_measured"
   },
   {
     "name": "an unknown statistic counts as a disagreement",

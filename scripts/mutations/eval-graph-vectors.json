@@ -65,8 +65,8 @@
   {
     "name": "embedding: an outage during the pass refuses the draw",
     "file": "nora/subject/sandbox_index.py",
-    "old": "        if embedder.outages:\n",
-    "new": "        if False:\n",
+    "old": "    if embedder.outages:\n",
+    "new": "    if False:\n",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_an_embedder_failing_mid_index_refuses_the_draw"
   },
   {
@@ -114,8 +114,8 @@
   {
     "name": "media gap: a media-search trial on unreachable media is UNKNOWN, never graded",
     "file": "evals/runner.py",
-    "old": "                if trial.verdict in (PASS, FAIL) and media_gap(case, coverage):\n",
-    "new": "                if False:\n",
+    "old": "                if trial.verdict != ERROR and media_gap(case, coverage):\n",
+    "new": "                if trial.verdict in (\"PASS\", \"FAIL\") and media_gap(case, coverage):\n",
     "target": "tests/unit/test_eval_receipt_media_gap.py::test_a_media_search_trial_on_unreachable_media_is_never_graded"
   },
   {
@@ -128,9 +128,9 @@
   {
     "name": "media gap: an ungradeable trial leaves its case unbound",
     "file": "evals/receipt.py",
-    "old": "                      if row.result.validity_reason != MEDIA_INPUT_UNREACHABLE]\n",
-    "new": "                      if True]\n",
-    "target": "tests/unit/test_eval_receipt_media_gap.py::test_a_media_search_trial_on_unreachable_media_is_never_graded"
+    "old": "        reason.startswith(\"judge_unavailable:\") or reason == MEDIA_INPUT_UNREACHABLE)\n",
+    "new": "        reason.startswith(\"judge_unavailable:\"))\n",
+    "target": "tests/unit/test_eval_compare.py::test_a_judge_stop_and_a_media_gap_in_one_receipt_are_both_unmeasured"
   },
   {
     "name": "report: per-kind index coverage is rendered with each trial",
@@ -138,5 +138,12 @@
     "old": "        + _index_coverage(trial)\n",
     "new": "",
     "target": "tests/unit/test_eval_report_html.py::test_report_shows_index_coverage_beside_an_ungradeable_media_verdict"
+  },
+  {
+    "name": "embedding: an outage while the worker prepares is counted and refuses",
+    "file": "nora/subject/sandbox_index.py",
+    "old": "        except (EmbedderUnavailableError, EmbedderRejectedError):\n            # The worker reads either as \"not ready\" and embeds nothing.\n            self.outages += 1\n",
+    "new": "        except (EmbedderUnavailableError, EmbedderRejectedError):\n            # The worker reads either as \"not ready\" and embeds nothing.\n            pass\n",
+    "target": "tests/integration/test_eval_sandbox_embeds.py::test_an_outage_before_the_worker_prepares_refuses_the_draw"
   }
 ]

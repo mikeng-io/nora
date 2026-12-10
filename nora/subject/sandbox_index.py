@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora import memory as memory_area
 from nora.infra.embedder import (
+    EmbedderRejectedError,
     EmbedderUnavailableError,
     LlamaEmbedder,
     TextVector,
@@ -491,6 +492,14 @@ class _WatchedEmbedder(LlamaEmbedder):
 
     outages = 0
 
+    async def served_model(self) -> str:
+        try:
+            return await super().served_model()
+        except (EmbedderUnavailableError, EmbedderRejectedError):
+            # The worker reads either as "not ready" and embeds nothing.
+            self.outages += 1
+            raise
+
     async def embed_document(self, text: str) -> TextVector:
         try:
             return await super().embed_document(text)
@@ -519,12 +528,14 @@ async def _embed_owed(engine: AsyncEngine, embedder_url: str, model_id: str) -> 
         engine, embedder, model=fingerprint(model_id),
         model_file=model_file(model_id), batch=_EMBED_BATCH, clock=lambda: now,
     )
-    while await worker.run_once():
-        if embedder.outages:
-            raise GraphIndexRefusedError(
-                f"the embedder at {embedder_url} went unavailable while indexing; "
-                "nothing is graded on a partial index"
-            )
+    # The worker reads its outage before preparation as nothing tried: check after the loop.
+    while await worker.run_once() and not embedder.outages:
+        pass
+    if embedder.outages:
+        raise GraphIndexRefusedError(
+            f"the embedder at {embedder_url} went unavailable while indexing; "
+            "nothing is graded on a partial index"
+        )
 
 
 async def _cache_key(
