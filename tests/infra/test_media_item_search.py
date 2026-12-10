@@ -21,6 +21,11 @@ from nora.infra.sql.cognitive_graph_schema import (
     MEDIA_ITEM,
 )
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     SqlItemRegistration,
@@ -480,3 +485,19 @@ async def test_the_sandbox_projection_of_a_media_row_matches_the_live_index_row(
         ]
     columns = ("graph_id", "unit", "text", *GRAPH_SEARCH_PLANES)
     assert projected == [tuple(live[name] for name in columns)]
+
+
+@pytest.mark.parametrize("kind", ["media_objects", "messages"])
+async def test_installing_a_restore_overlay_evicts_a_revoked_media_row(engine, kind):
+    registration = _registration()
+    sha256 = hashlib.sha256(png_bytes()).hexdigest()
+    row_id = await _append_visual(engine, registration, sha256=sha256)
+    assert len(await _media_index_rows(engine)) == 1
+
+    key = sha256 if kind == "media_objects" else str(row_id)
+    overlay = RestoreRevocations(
+        RevocationMark("synthetic", 1, datetime.now(UTC)), ((_UNIT, kind, key),),
+    )
+    async with engine.begin() as conn:
+        await install_revocations_in(conn, overlay)
+    assert await _media_index_rows(engine) == []
