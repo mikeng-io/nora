@@ -173,6 +173,7 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert names.index(redis["name"]) < names.index(full["name"])
     assert redis["run"].strip() == "bash scripts/install-redis.sh"
     assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
+    assert baseline["if"] == full["if"]
     assert names.index(baseline["name"]) < names.index(redis["name"])
     assert names.index(baseline["name"]) < names.index(portal["name"])
     installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()

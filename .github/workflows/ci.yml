@@ -413,6 +413,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Configure baseline apt indexes
+        if: github.event_name == 'workflow_dispatch'
         run: bash scripts/ci-apt-baseline.sh
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI
