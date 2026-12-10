@@ -27,15 +27,17 @@ from nora.infra.sql.graph_replay_prepare import (
 )
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
-    GRAPH_REPLAY_READY_STATE,
     GRAPH_REPLAY_RECEIPT_INPUT,
+    GRAPH_REPLAY_UNKNOWN_INPUT,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import (
+    FETCHED_PAGES,
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGE_REACTION,
     MESSAGES,
+    SOCIAL_ITEM,
     SOURCE_HEALTH,
 )
 from nora.memory import wire
@@ -183,97 +185,235 @@ async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
     assert await bootstrap_ready(scenario.engine) == {UNIT: {}}
 
 
-async def test_ready_replay_edit_requires_a_visible_live_parent(scenario):
+NORA_ID = "generated-nora-platform-id"
+
+
+async def _message(conn, graph_id, *, ts, body, sender="generated-sender", is_nora=0,
+                   hidden_at=None):
+    await conn.execute(sa.insert(REGISTRY).values(
+        id=graph_id, unit=UNIT, kind="item", table_name="messages",
+    ))
+    return await conn.scalar(sa.insert(MESSAGES).values(
+        platform="signal", conversation_id=ROOM, conversation_type="group", origin_room=ROOM,
+        sender_id=sender, ts=ts, body=body, unit=UNIT, graph_id=graph_id, is_nora=is_nora,
+        hidden_at=hidden_at, occurred_at=AT, asserted_at=AT,
+    ).returning(MESSAGES.c.id))
+
+
+async def _touch(conn, table, graph_id, parent, *, sender, at, **extras):
+    await conn.execute(sa.insert(REGISTRY).values(
+        id=graph_id, unit=UNIT, kind="item", table_name=table.name,
+    ))
+    await conn.execute(sa.insert(table).values(
+        **extras, message_id=parent, ts=int(at.timestamp() * 1000), graph_id=graph_id,
+        unit=UNIT, occurred_at=at, origin_room=ROOM,
+        **({} if table is MESSAGE_EDIT else {"sender_id": sender}),
+    ))
+
+
+async def test_touch_inputs_mirror_live_registration(scenario):
+    deleted_at = LATER + timedelta(minutes=1)
+    hidden = int(deleted_at.timestamp() * 1000)
     async with scenario.engine.begin() as conn:
-        for number, hidden in enumerate((True, False), start=1):
-            graph_id = f"synthetic-edit-{number}"
-            parent_id = f"synthetic-parent-{number}"
-            await conn.execute(sa.insert(REGISTRY), [
-                {"id": graph_id, "unit": UNIT, "kind": "item", "table_name": "message_edit"},
-                {"id": parent_id, "unit": UNIT, "kind": "item", "table_name": "messages"},
-            ])
-            parent = await conn.scalar(sa.insert(MESSAGES).values(
-                platform="signal", conversation_id=ROOM, conversation_type="group",
-                sender_id="generated", ts=number, hidden_at=number if hidden else None,
-                body="generated parent", unit=UNIT, graph_id=parent_id,
-            ).returning(MESSAGES.c.id))
-            await conn.execute(sa.insert(MESSAGE_EDIT).values(
-                message_id=parent, ts=number, body="generated edit", occurred_at=AT,
-                unit=UNIT, graph_id=graph_id,
-            ))
-    await bootstrap_ready(scenario.engine)
+        await _message(conn, "nora-message", ts=1, body="generated own", sender=NORA_ID,
+                       is_nora=1)
+        # Deleted by its sender at `deleted_at`: touched before, at and after that.
+        parent = await _message(conn, "deleted-parent", ts=2, body="generated secret parent",
+                                hidden_at=hidden)
+        await _touch(conn, MESSAGE_REACTION, "reaction-before-delete", parent,
+                     sender="generated-other", at=LATER, emoji="ok")
+        await _touch(conn, MESSAGE_EDIT, "edit-before-delete", parent, sender=None, at=LATER,
+                     body="generated secret edit")
+        await _touch(conn, MESSAGE_DELETE, "delete-hides-parent", parent,
+                     sender="generated-sender", at=deleted_at)
+        await _touch(conn, MESSAGE_REACTION, "reaction-after-delete", parent,
+                     sender="generated-other", at=deleted_at + timedelta(seconds=1), emoji="ok")
+        await _touch(conn, MESSAGE_REACTION, "nora-reaction", parent, sender=NORA_ID, at=LATER,
+                     emoji="ok")
+        await _touch(conn, MESSAGE_DELETE, "nora-delete", parent, sender=NORA_ID, at=LATER)
+        await _message(conn, "visible-message", ts=3, body="generated visible")
+    assert await bootstrap_ready(scenario.engine) == {UNIT: {}}
     async with scenario.engine.connect() as conn:
-        ready_edits = await conn.scalars(sa.select(GRAPH_REPLAY_READY_INPUT.c.graph_id).where(
-            GRAPH_REPLAY_READY_INPUT.c.source == "message_edit",
-        ))
-        assert ready_edits.all() == ["synthetic-edit-2"]
+        ready = GRAPH_REPLAY_READY_INPUT.c
+        touches = set(await conn.scalars(sa.select(ready.graph_id).where(
+            ready.source != "messages",
+        )))
+    assert touches == {
+        "reaction-before-delete", "edit-before-delete", "delete-hides-parent",
+        "reaction-after-delete",
+    }
+
+    until = deleted_at + timedelta(seconds=1)
+    model = ScriptedReplay(scenario, [([], 4)])
+    report = await GraphReplay(receipts(scenario), 80).run(UNIT, until, model)
+    assert (report.closed, report.failed, report.coverage.unavailable_inputs) == (1, None, {})
+    [wake] = model.models
+    assert "generated visible" in str(wake.seen)
+    assert "generated secret" not in str(wake.seen)
 
 
-async def test_ready_replay_reaction_and_delete_require_a_visible_live_parent(scenario):
+async def _fetched_page(conn, graph_id, *, at, room=ROOM):
+    """A registered page: a source live registration gives no replay role."""
+    await conn.execute(sa.insert(REGISTRY).values(
+        id=graph_id, unit=UNIT, kind="item", table_name="fetched_pages",
+    ))
+    await conn.execute(sa.insert(FETCHED_PAGES).values(
+        conversation_id=room, url=f"https://example.invalid/{graph_id}", blob_key=graph_id,
+        fetched_at=at, expires_at=at + timedelta(days=1), provenance={}, graph_id=graph_id,
+        unit=UNIT, origin_room=room, occurred_at=at, asserted_at=at,
+    ))
+
+
+async def _inspect(scenario, monkeypatch, capsys, *args):
+    import json
+    from contextlib import asynccontextmanager
+
+    from nora.app import composition_wake_history
+    from nora.app.graph_replay import _entry
+
+    @asynccontextmanager
+    async def dependencies(cfg, *, inspect):
+        yield receipts(scenario), None, 80
+
+    monkeypatch.setattr(composition_wake_history, "replay_dependencies", dependencies)
+    code = await _entry([
+        "--config", "config.example.toml", "--unit", UNIT, "--inspect", *args,
+    ])
+    return code, json.loads(capsys.readouterr().out)
+
+
+async def test_unknown_inputs_are_bounded_to_the_slice(scenario, monkeypatch, capsys):
+    await scenario.item("in-slice")
     async with scenario.engine.begin() as conn:
-        for number, visibility in enumerate(("visible", "hidden", "revoked"), start=1):
-            parent_id = f"synthetic-parent-{visibility}"
+        await _fetched_page(conn, "page-before", at=AT - timedelta(hours=1))
+        await _fetched_page(conn, "page-other-room", at=AT, room=OTHER_ROOM)
+    bounds = ("--until", AT.isoformat(), "--since", AT.isoformat(),
+              "--room", room_key("signal", ROOM))
+    assert await bootstrap_ready(scenario.engine) == {UNIT: {"fetched_pages": 2}}
+    code, report = await _inspect(scenario, monkeypatch, capsys, *bounds)
+    assert (code, report["pending"]) == (0, 1)
+    assert (report["unavailable_inputs"], report["unavailable_outside"]) == (
+        {}, {"fetched_pages": 2},
+    )
+
+    async with scenario.engine.begin() as conn:
+        await _fetched_page(conn, "page-in-slice", at=AT)
+        # Registered without a readable row: nothing proves it outside the slice.
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="page-unreadable", unit=UNIT, kind="item", table_name="fetched_pages",
+        ))
+    await bootstrap_ready(scenario.engine)
+    code, report = await _inspect(scenario, monkeypatch, capsys, *bounds)
+    assert (code, report["unavailable_inputs"]) == (1, {"fetched_pages": 2})
+    assert report["unavailable_outside"] == {"fetched_pages": 2}
+    model = ScriptedReplay(scenario, [])
+    replay = GraphReplay(receipts(scenario), 80, since=AT, room=room_key("signal", ROOM))
+    refused = await replay.run(UNIT, AT, model)
+    assert (refused.failed, refused.closed, model.calls) == ("unavailable_inputs", 0, [])
+
+
+async def test_social_item_ready_without_stimulus(scenario):
+    taken = LATER
+    async with scenario.engine.begin() as conn:
+        for graph_id, exposure in (("post-visible", "external"), ("post-operator", "operator"),
+                                   ("post-revoked", "external")):
             await conn.execute(sa.insert(REGISTRY).values(
-                id=parent_id, unit=UNIT, kind="item", table_name="messages",
+                id=graph_id, unit=UNIT, kind="item", table_name="social_item",
             ))
-            parent = await conn.scalar(sa.insert(MESSAGES).values(
-                platform="signal", conversation_id=ROOM, conversation_type="group",
-                sender_id="generated", ts=number,
-                hidden_at=number if visibility == "hidden" else None,
-                body="generated parent", unit=UNIT, graph_id=parent_id,
-            ).returning(MESSAGES.c.id))
-            for table, extras in ((MESSAGE_REACTION, {"emoji": "ok"}), (MESSAGE_DELETE, {})):
-                graph_id = f"{table.name}-{visibility}"
-                await conn.execute(sa.insert(REGISTRY).values(
-                    id=graph_id, unit=UNIT, kind="item", table_name=table.name,
-                ))
-                await conn.execute(sa.insert(table).values(
-                    **extras, message_id=parent, sender_id="generated", ts=number,
-                    graph_id=graph_id, unit=UNIT, occurred_at=AT,
-                ))
-                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
-                    unit=UNIT, graph_id=graph_id, kind="new_item", eligible_at=AT,
-                    source=table.name,
-                ))
+            await conn.execute(sa.insert(SOCIAL_ITEM).values(
+                graph_id=graph_id, unit=UNIT, network="instagram", item_id=graph_id,
+                account="fixture-social", source_kind="post", person=PERSON,
+                identities=[PERSON], origin="poll", taken_at=taken, seen_at=LATER,
+                occurred_at=taken, asserted_at=LATER, caption="Generated post",
+                exposure=exposure,
+            ))
         await conn.execute(sa.insert(REGISTRY).values(
             id="synthetic-forget", unit=UNIT, kind="item", table_name="forget_request",
         ))
         await conn.execute(sa.text("""
             INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)
-            VALUES ('fixture', ARRAY['synthetic-parent-revoked'], false, 'synthetic-forget', :unit)
+            VALUES ('fixture', ARRAY['post-revoked'], false, 'synthetic-forget', :unit)
         """), {"unit": UNIT})
+    scenario.policy = replace(scenario.policy, conversations=tuple(
+        replace(room, home_room=True) if room.primary_id == ROOM else room
+        for room in scenario.policy.rooms()
+    ))
     await bootstrap_ready(scenario.engine)
-    async with scenario.engine.connect() as conn:
-        ready = GRAPH_REPLAY_READY_INPUT.c
-        ids = await conn.scalars(sa.select(ready.graph_id).where(
-            ready.source.in_(("message_reaction", "message_delete")),
-        ))
-        assert set(ids) == {"message_reaction-visible", "message_delete-visible"}
+    coverage = await receipts(scenario).coverage(UNIT, taken)
+    assert [(item.graph_id, item.clock, key) for item, key in coverage.pending] == [
+        ("post-visible", taken, room_key("signal", ROOM)),
+    ]
+    assert coverage.not_observable == {"post-operator": "operator_exposure"}
+    assert coverage.unavailable_inputs == {}
 
 
-async def test_replay_readiness_records_unprovable_inputs_per_source(scenario):
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(REGISTRY).values(
-            id="synthetic-parent", unit=UNIT, kind="item", table_name="messages",
-        ))
-        parent = await conn.scalar(sa.insert(MESSAGES).values(
-            platform="signal", conversation_id=ROOM, conversation_type="group",
-            sender_id="generated", ts=1, body="generated parent", unit=UNIT,
-            graph_id="synthetic-parent",
-        ).returning(MESSAGES.c.id))
-        for table, extras in ((MESSAGE_REACTION, {"emoji": "ok"}), (MESSAGE_DELETE, {})):
-            await conn.execute(sa.insert(REGISTRY).values(
-                id=table.name, unit=UNIT, kind="item", table_name=table.name,
-            ))
-            await conn.execute(sa.insert(table).values(
-                **extras, message_id=parent, sender_id="generated", ts=1,
-                graph_id=table.name, unit=UNIT, occurred_at=AT,
-            ))
+async def test_bounded_replay_batches_only_the_slice(scenario):
+    await scenario.item("before-slice", "Generated earlier input", at=AT - timedelta(hours=1))
+    await scenario.item("in-slice")
+    await scenario.item("other-room", room=OTHER_ROOM)
     await bootstrap_ready(scenario.engine)
-    async with scenario.engine.connect() as conn:
-        unavailable = await conn.scalar(sa.select(GRAPH_REPLAY_READY_STATE.c.unavailable_inputs)
-                                        .where(GRAPH_REPLAY_READY_STATE.c.unit == UNIT))
-        assert unavailable == {"message_reaction": 1, "message_delete": 1}
+    read = ScriptedTurn(tool_calls=[("graph_read", {"id": "before-slice"})])
+    model = ScriptedReplay(scenario, [([read], 4)])
+    replay = GraphReplay(receipts(scenario), 80, since=AT, room=room_key("signal", ROOM))
+    report = await replay.run(UNIT, AT, model)
+    assert (report.closed, report.failed, report.coverage.pending) == (1, None, ())
+    [wake] = model.calls
+    assert [stimulus.graph_id for stimulus in wake.stimuli] == ["in-slice"]
+    results = [
+        part["toolResult"] for message in model.models[0].seen[-1]
+        for part in message["content"] if "toolResult" in part
+    ]
+    assert "Generated earlier input" in str(results)
+    unbounded = await receipts(scenario).coverage(UNIT, AT)
+    assert [item.graph_id for item, _ in unbounded.pending] == ["before-slice", "other-room"]
+
+
+async def test_bounded_replay_exit_counts_only_in_bound_pending(scenario, monkeypatch, capsys):
+    import json
+    from contextlib import asynccontextmanager
+
+    from nora.app import composition_wake_history
+    from nora.app.graph_replay import _entry
+
+    await scenario.item("before-slice", at=AT - timedelta(hours=1))
+    await scenario.item("in-slice")
+    await bootstrap_ready(scenario.engine)
+    scripted = ScriptedReplay(scenario, [([], 4), ([], 4)])
+
+    class Arriving:
+        """The first wake sees an in-bound item arrive behind it."""
+
+        arrived = False
+
+        async def run(self, claim):
+            outcome = await scripted.run(claim)
+            if not self.arrived:
+                self.arrived = True
+                await scenario.item("arrival", at=LATER)
+                await SqlGraphStimuli(scenario.engine).append(
+                    GraphStimulus(UNIT, "new_item", "arrival", LATER, "messages"),
+                )
+            return outcome
+
+    wakes = iter((scripted, Arriving()))
+
+    @asynccontextmanager
+    async def dependencies(cfg, *, inspect):
+        yield receipts(scenario), next(wakes), 80
+
+    monkeypatch.setattr(composition_wake_history, "replay_dependencies", dependencies)
+    bounds = ("--since", AT.isoformat(), "--room", room_key("signal", ROOM))
+    base = ("--config", "config.example.toml", "--unit", UNIT)
+    assert await _entry([*base, "--until", AT.isoformat(), *bounds]) == 0
+    assert json.loads(capsys.readouterr().out)["pending"] == 0
+    await scenario.item("second-in-slice", at=LATER)
+    await SqlGraphStimuli(scenario.engine).append(
+        GraphStimulus(UNIT, "new_item", "second-in-slice", LATER, "messages"),
+    )
+    assert await _entry([*base, "--until", LATER.isoformat(), *bounds]) == 1
+    assert json.loads(capsys.readouterr().out)["pending"] == 1
+    unbounded = await receipts(scenario).coverage(UNIT, LATER)
+    assert [item.graph_id for item, _ in unbounded.pending] == ["before-slice", "arrival"]
 
 
 async def test_replay_coverage_matches_live_stimulus_admission(scenario):
@@ -289,9 +429,9 @@ async def test_replay_coverage_matches_live_stimulus_admission(scenario):
         UNIT, "new_item", "future-visible", LATER + timedelta(seconds=1), "messages",
     ))
     async with scenario.engine.begin() as conn:
-        await conn.execute(sa.update(GRAPH_REPLAY_READY_STATE).where(
-            GRAPH_REPLAY_READY_STATE.c.unit == UNIT,
-        ).values(unavailable_inputs={"watch_result": 2}))
+        await conn.execute(sa.insert(GRAPH_REPLAY_UNKNOWN_INPUT), [
+            {"unit": UNIT, "graph_id": f"unknown-{n}", "source": "watch_result"} for n in (1, 2)
+        ])
     coverage = await receipts(scenario).coverage(UNIT, LATER)
     assert [item.graph_id for item, _ in coverage.pending] == ["seeded", "new-stimulus"]
     assert coverage.unavailable_inputs == {"watch_result": 2}
@@ -317,9 +457,9 @@ async def test_replay_coverage_resumes_exactly_once_at_cursor(scenario, monkeypa
     page = SqlGraphRead.replay_page
     cursors = []
 
-    async def arrival(read, after):
+    async def arrival(read, after, since=None):
         cursors.append(after)
-        result = await page(read, after)
+        result = await page(read, after, since)
         if len(cursors) == 1:
             await scenario.item("late-arrival", at=AT)
             await SqlGraphStimuli(scenario.engine).append(

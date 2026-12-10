@@ -320,6 +320,7 @@ NOT_RESTORED: dict[str, str] = {
     "graph_aggregate_revocation": "held Rollup availability, derived from current revocations",
     "graph_replay_receipt_input": "derived from the copied replay receipts",
     "graph_replay_ready_input": "rebuild after restore and registration",
+    "graph_replay_unknown_input": "rebuild after restore and registration",
     "graph_replay_ready_state": "readiness of the disposable replay projection",
     "memory_node": "derived; nora memory rebuild",
     "memory_edge": "derived; nora memory rebuild",
