@@ -1,7 +1,7 @@
 # tests/
 
 What each directory means, so a new test has a home. The reasoning, the
-measurements and the war-stories are in `docs/maintainers/conventions-rationale.md` under **Test
+measurements and the war-stories are in `docs/engineering/conventions-rationale.md` under **Test
 structure**; this is the map.
 
 A directory names **what makes the test true**, not what the test is about.
@@ -81,16 +81,13 @@ validation by impact on the final candidate; complete acceptance is hosted on
 demand, never an automatic local pre-PR gate. `make full-gate` remains an explicit serial full-suite
 command (`AGENTS.md`, *Gate commands*).
 
-Automatic CI runs a bounded fast baseline on PRs and master pushes. Backend tests
-have a three-minute process budget; automatic jobs have a four-minute limit,
-leaving time for classification and the final join within the five-minute target.
-A timeout is a failure. The baseline covers unit/domain tests plus CI plumbing guards, except the measured
-slow modules listed in `scripts/ci_fast_tests.py`; SQL contracts, integration,
-source-wide architecture tests and the complete suite are manual validation.
-Dispatch the **CI** workflow at the desired ref to run complete acceptance,
-including timing tests and dependency recording. Timing tests are excluded from
-the automatic baseline to preserve teardown headroom. Release PRs use the fast checks
-and do not wait for a complete run. A green automatic run is not full acceptance.
+On PRs and master pushes, the automatic backend job has a five-minute timeout.
+It runs unit and domain tests recorded under 0.1 seconds on master's latest
+complete run, tests at those levels without a record, and the plumbing guards.
+The bound uses total JUnit time, including setup. The job fails if the record
+is unavailable or fewer than 90% of recorded fast tests are collected. The
+affected and complete levels cover slow tests and fast tests at other levels.
+Release PRs use the automatic baseline.
 
 Python CodeQL is on demand through manual CI dispatch; its hosted analysis exceeded
 the automatic budget. Other selected security scans remain automatic. A skipped
@@ -107,7 +104,7 @@ Disposable PostgreSQL reuse:
   reset clears populated tables plus their FK closure, restores migration seeds
   and changed sequence states, including increments from rolled-back transactions.
   Empty tables are not unconditionally truncated. History capture is disabled
-  only in the reset transaction; schema/trigger/durability behavior is preserved.
+  only in the reset transaction. Schema and triggers are preserved.
   The fixture owns real async engines, including partial construction failures,
   and closes them on their owning loop before reset. A small `_pg_engine_scope`
   dependency keeps that loop alive; lazy SQL/fake fixtures declare it before
@@ -127,24 +124,29 @@ Disposable PostgreSQL reuse:
 - Schema parity uses a module clone for catalogue reads and CHECK probes whose
   SAVEPOINT always rolls back. Deliberate drift still uses scratch databases.
 - Make targets use `python -m scripts.pytest_gate`: up to two file-grouped
-  workers, followed by a serial phase for the three timing modules declared in
+  workers per job, followed by a serial phase for the timing modules declared in
   that runner. Explicit files/node selectors keep their selection. `TEST_WORKERS`
   defaults to two; use zero or one to reduce concurrency. Full-gate stays serial.
-- The runner and direct pytest collecting under `tests/` share one per-user host
-  lease across updated worktrees. Other component/ad-hoc suites must use the runner
-  or explicitly load the plugin. A competing job is refused before workers start.
-  Workers retain
-  shares after controller exit; generation checks refuse late stale workers.
-  The runner retains its share across both phases. Direct parallel pytest must
-  exclude timing modules; use the runner to select and execute them correctly.
-  The lock bounds concurrent jobs, not total writes. Older checkouts without the
-  plugin remain stopped until reconciled; an advisory lock cannot govern them.
+- The runner and direct pytest under `tests/` share a per-user host job limit
+  across worktrees. `NORA_TEST_HOST_JOBS` defaults to three. Use one value across
+  worktrees while jobs are active. Other suites must use the runner or load its
+  plugin. An extra job waits up to `NORA_TEST_WAIT_SECONDS` (default 300).
+  `Nora test host busy` means the wait expired. Invalid settings have their own
+  errors. Mutation children leave waiting to the mutation runner.
+- Ordinary jobs take one slot. Timing jobs, including replays with timing
+  tests, reserve all slots up front. Make gates also reserve all slots for
+  full runs, an `ALL` selection, or a selector error. Direct parallel pytest
+  must exclude timing modules. Workers retain their slots after controller
+  exit and generation checks refuse late stale workers. The runner holds its
+  slots across both phases. The shared guard also excludes jobs from worktrees
+  using the single-job lease protocol.
 - Collection-only reads do not acquire the execution lease or start xdist workers;
   the rule-to-test catalogue check can collect during an admitted test job.
-- Servers remain lazy, disk-backed, owned by each requesting worker/session,
-  with Testcontainers/Ryuk cleanup. No cross-run state, shared server, tmpfs,
-  altered durability settings or FILE_COPY default is introduced. Pure tests
-  need no Docker. A killed worker still relies on the existing Ryuk lifecycle.
+- Each requesting worker owns a lazy PostgreSQL container. Its data directory
+  lives on a 1 GiB tmpfs at `/var/lib/postgresql`. The server runs with
+  `fsync`, `synchronous_commit`, and `full_page_writes` off and
+  `max_wal_size` at 128 MB. Testcontainers/Ryuk cleans up disposable
+  containers. Pure tests need no Docker.
 
 Each executed runner invocation keeps `nora-test-cost-<generation>.json` in its
 worktree's Git directory. It records phase exit status, selected-node digest/count,
@@ -153,7 +155,11 @@ pre-teardown WAL/checkpoints/Docker block writes. Custom database-owner calls ar
 not inferred from fixture counts. The macOS runner also reads the Docker VM process
 before/after; that window includes other daemon services and is not SSD/NAND usage.
 It measures the test runner, excluding static checks that preceded it.
-Unavailable counters stay unavailable. Worker collection is counted once; both
+An explicit zero block-write reading has status `ok`. A successful stats read
+without write entries has status `no_entries` and records zero bytes.
+Unavailable counters stay unavailable. On macOS, a valid VM window above
+`NORA_TEST_MAX_VM_WRITE_BYTES` (default 512 MiB) exits 2 if the job held all
+slots. Otherwise, a recorded excess warns. Worker collection is counted once. Both
 functional and serial timing phases share one receipt. Collection-only runs create
 neither containers nor a cost receipt. This record includes failures and is separate
 from a reusable successful gate receipt; counters never grant a cached PASS.

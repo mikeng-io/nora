@@ -9,7 +9,8 @@ enforceable.
 
 What «standing in for a port» means here, read off the source, not guessed:
 
-- The ports are the `Protocol` classes in `nora/domain/ports.py` and `memory_graph.py`.
+- The ports are the `Protocol` classes in `nora/domain/ports.py`, `memory_graph.py`
+  and `managed_ports.py`.
 - A class in `tests/` stands in for a port when it defines EVERY public method
   the port declares, each with EXACTLY the port's parameter names (or a
   `*args`/`**kwargs` wildcard). Exact names, not a superset: `describe(data,
@@ -76,13 +77,6 @@ _ALLOWED: dict[str, str] = {
     "tests/test_web_fetch_tool.py::_FakeSearchProvider": _NO_SHARED_FAKE,
     "tests/test_tools.py::_GifSource": _NO_SHARED_FAKE,
     "tests/unit/test_reaction.py::_Gifs": _NO_SHARED_FAKE,
-    # ImageGenerator — two implementations, `XaiImageGenerator` and
-    # `OpenAICodexImageGenerator` (`nora/infra/image_gen/`), each with its own
-    # suite (`tests/contract/test_image_generator_contract.py`,
-    # `tests/contract/test_openai_codex_image_generator.py`) run against the
-    # adapter over a local server, not a fake; no in-memory `ImageGenerator`
-    # exists to promote to yet.
-    "tests/test_skill_content.py::_ImageGenerator": _NO_SHARED_FAKE,
     # TrackSource / MusicToolBridge — nora/testing/music.py holds the two
     # STORE fakes; the source and the bridge have none.
     "tests/unit/test_music_player.py::_StubSource": _NO_SHARED_FAKE,
@@ -150,9 +144,15 @@ def _is_protocol(cls: ast.ClassDef) -> bool:
 
 
 def port_methods() -> dict[str, dict[str, _Method]]:
-    """Port name -> its public methods, read from `nora/domain/ports.py` and `memory_graph.py`."""
-    tree = ast.parse(PORTS.read_text(encoding="utf-8") + "\n" +
-                     (ROOT / "nora/domain/memory_graph.py").read_text(encoding="utf-8"))
+    """Port name -> its public methods, read from `nora/domain/ports.py`,
+    `memory_graph.py` and `managed_ports.py`."""
+    tree = ast.parse("".join(
+        p.read_text(encoding="utf-8") + "\n" for p in (
+            PORTS,
+            ROOT / "nora/domain/memory_graph.py",
+            ROOT / "nora/domain/managed_ports.py",
+        )
+    ))
     ports: dict[str, dict[str, _Method]] = {}
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and _is_protocol(node):

@@ -18,9 +18,14 @@ NATIVE_CREDENTIALS = {
     "NORA_REDIS_PRODUCER_PASSWORD", "NORA_REDIS_CONSUMER_PASSWORD",
     "NORA_REDIS_INSPECTOR_PASSWORD",
     "DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "DISCORD_BOT_TOKEN",
+    "AUTH_TELEGRAM_ID", "AUTH_TELEGRAM_SECRET",
     "NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_COMPUTER_TOKEN", "MEDIA_ENCRYPTION_KEY",
     "NORA_COMPUTER_REDIS_URL",
     "XAI_OAUTH_REFRESH_TOKEN", "OPENAI_CODEX_REFRESH_TOKEN", "GIPHY_API_KEY",
+    "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD",
+    "ORY_KRATOS_SECRET_DEFAULT", "ORY_KRATOS_SECRET_COOKIE",
+    "ORY_KRATOS_SECRET_PAGINATION", "ORY_KRATOS_SECRET_CIPHER",
+    "ORY_KRATOS_DSN", "ORY_KETO_DSN",
 }
 
 
@@ -96,13 +101,34 @@ def service_references(config: dict) -> dict[str, set[str]]:
     }
 
 
+def _portal_environment(config: dict, values: dict[str, str]) -> dict[str, str]:
+    identity = config.get("identity", {})
+    backend = identity.get("backend", "file")
+    if backend not in {"file", "managed"}:
+        raise ValueError("invalid identity backend")
+    environment = {"NORA_IDENTITY_BACKEND": backend}
+    if backend == "managed":
+        issuer = values.get("NORA_AUTHENTICATION_ISSUER", "portal")
+        configured = identity.get("authentication", {}).get(issuer)
+        if not issuer.strip():
+            raise ValueError("invalid portal authentication issuer")
+        environment["NORA_AUTHENTICATION_ISSUER"] = issuer
+        if configured is not None:
+            key = values.get(configured["key_env"], "")
+            if not key:
+                raise ValueError("configured portal authentication key unavailable")
+            environment["NORA_AUTHENTICATION_KEY"] = key
+    return environment
+
+
 def projection(config: dict, values: dict[str, str]) -> dict:
-    """Extra operator aliases only; existing Compose owns native image mappings."""
+    """Project scoped aliases and the app backend, issuer/key and OTP environment."""
     scopes = service_references(config)
     services = {
         service: {"environment": {k: values[k] for k in sorted(keys) if k in values}}
         for service, keys in scopes.items()
     }
+    services["app"] = {"environment": _portal_environment(config, values)}
     native = {
         "app": {"NORA_OTP_API_TOKEN": config.get("otp", {}).get("api_token_env", "")},
         "voice-sidecar": {"DISCORD_BOT_TOKEN": config.get("platforms", {}).get(
@@ -111,7 +137,7 @@ def projection(config: dict, values: dict[str, str]) -> dict:
     for service, aliases in native.items():
         projected = {target: values[ref] for target, ref in aliases.items() if ref in values}
         if projected:
-            services[service] = {"environment": projected}
+            services.setdefault(service, {"environment": {}})["environment"].update(projected)
     return {"services": services}
 
 
@@ -132,16 +158,12 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
             *, output_directory: Path | None = None) -> list[str]:
     config_path = runtime / "config.toml"
     config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
-    from urllib.parse import urlsplit
-
-    tracing = config.get("obs", {}).get("tracing", {})
-    signoz = tracing.get("enabled", False) and urlsplit(
-        tracing.get("endpoint", "")).hostname == "signoz-ingester"
-    signoz_overlay = runtime / "deploy/signoz/docker-compose.signoz.yaml"
-    if signoz and not signoz_overlay.is_file():
-        raise FileNotFoundError("install the SigNoz Compose overlay before enabling its endpoint")
+    # Operator drop-ins: every `compose.d/*.yaml` is layered on after the projection.
+    # Nora does not know what they are for; whoever owns that concern installs its file.
+    dropins = sorted(f for f in (runtime / "compose.d").glob("*.yaml") if f.is_file())
     resolved = set().union(*service_references(config).values())
-    if not (runtime / "secret.toml").exists() and not resolved and not signoz:
+    managed = config.get("identity", {}).get("backend") == "managed"
+    if not (runtime / "secret.toml").exists() and not resolved and not dropins and not managed:
         return []
     values = source(runtime, environ)
     file_keys = set(dotenv(runtime / ".env"))
@@ -149,6 +171,8 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     if secret_path.exists():
         file_keys.update(tomllib.loads(secret_path.read_text()).get("credentials", {}))
     file_keys.update(resolved)
+    if config.get("identity", {}).get("backend") == "managed":
+        file_keys.add("NORA_AUTHENTICATION_ISSUER")
     values = {k: v for k, v in values.items() if k in file_keys}
     directory = output_directory if output_directory is not None else runtime / ".secret-delivery"
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -163,8 +187,8 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     # Compose performs interpolation in YAML/JSON values as well.
     private_write(overlay, json.dumps(projected).replace("$", "$$"))
     arguments = ["--env-file", str(envfile), "-f", str(overlay)]
-    if signoz:
-        arguments.extend(["-f", str(signoz_overlay)])
+    for dropin in dropins:
+        arguments.extend(["-f", str(dropin)])
     return arguments
 
 

@@ -44,15 +44,9 @@ def commit(repo, path, subject):
 @pytest.mark.parametrize(
     "path,subject,expected",
     [
-        ("design/new-capability.md", "feat: propose a capability", False),
+        ("docs/design/new-capability.md", "feat: propose a capability", False),
         ("docs/setup.md", "fix: clarify setup", False),
         ("README.md", "feat: decorate README", False),
-        ("site/README.md", "fix: clarify site setup", True),
-        ("docs-site/README.md", "fix: clarify wiki setup", True),
-        ("docs-site/astro.config.mjs", "docs: describe the renderer", True),
-        ("site/src/styles/global.css", "fix(site): restore readable text", True),
-        ("docs-site/astro.config.mjs", "fix(wiki): render diagrams", True),
-        ("docs-site/package-lock.json", "security(wiki): patch a renderer dependency", True),
         ("tests/test_new.py", "fix: improve test", False),
         (".github/workflows/ci.yml", "feat: add a check", False),
         ("nora/feature.py", "docs: describe a feature", True),
@@ -64,10 +58,9 @@ def commit(repo, path, subject):
         (".githooks/pre-commit", "chore: update hook", False),
         (".codex/config.toml", "chore: update agent config", False),
         (".mcp.json", "chore: update agent tools", False),
-        ("openwiki/index.md", "docs: refresh wiki", False),
         ("SECURITY.md", "docs: clarify reporting", False),
         ("docs/x.md", "fix!: remove supported behavior", True),
-        ("docs/x.md", "docs: milestone\n\nRelease-Bump: minor", True),
+        ("docs/x.md", "docs: milestone\n\nRelease-Bump: minor", False),
         ("unknown/new.py", "chore: add an unknown input", True),
         ("uv.lock", "security: update a vulnerable dependency", True),
     ],
@@ -82,7 +75,7 @@ def test_later_docs_do_not_release_after_the_previous_range_is_published(repo):
     commit(repo, "docs/feature.md", "docs: describe the feature")
     assert scope.eligible("v1.0.0")
     run("tag", "v1.1.0")
-    commit(repo, "design/future.md", "feat: describe future work")
+    commit(repo, "docs/design/future.md", "feat: describe future work")
     assert not scope.eligible("v1.1.0")
 
 

@@ -7,7 +7,9 @@
 version: 2
 updates:
 - package-ecosystem: github-actions
-  directory: /
+  directories:
+  - /
+  - /.github/actions/setup-python-env
   schedule:
     interval: monthly
   assignees:
@@ -17,6 +19,10 @@ updates:
   - 'type: build'
   - 'area: deps'
   open-pull-requests-limit: 2
+  # The repository Actions policy allows one exact SHA of setup-buildx-action; a bump
+  # fails the release-images run at startup. Move it by hand with the allowlist.
+  ignore:
+  - dependency-name: docker/setup-buildx-action
   groups:
     github-actions:
       patterns:
@@ -30,7 +36,6 @@ updates:
   - /
   - /app
   - /deploy/bridge-projection
-  - /deploy/signoz/collector
   - /deploy/computer
   - /deploy/discord-bridge
   - /deploy/instagram-bridge
@@ -59,10 +64,16 @@ updates:
   open-pull-requests-limit: 3
   # Dependabot proposes the highest tag, which for node is the odd-numbered Current
   # line (25), never an LTS. Majors are moved by hand to the Active LTS line.
+  # A python minor is a runtime change: CI tests one python-version, so it moves
+  # by hand together with ci.yml and .python-version.
   ignore:
   - dependency-name: node
     update-types:
     - version-update:semver-major
+  - dependency-name: python
+    update-types:
+    - version-update:semver-major
+    - version-update:semver-minor
   groups:
     base-images:
       patterns:
@@ -115,9 +126,6 @@ updates:
   - /deploy/computer/render
   - /deploy/voice-sidecar
   - /deploy/whatsapp-bridge
-  - /showreel
-  - /site
-  - /docs-site
   - /voice-lab/spikes/sidecar
   schedule:
     interval: monthly

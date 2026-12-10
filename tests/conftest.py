@@ -14,6 +14,7 @@ majority of the suite (which uses `FakeRecordStore`) pays nothing for it.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -22,6 +23,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import boto3
@@ -32,20 +34,49 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
-from nora.agent.registry import ToolRegistry
-from nora.config import Config
-from nora.config import load as load_config
-from nora.doctrine.loader import DoctrineStore
-from nora.obs.metrics import Metrics
-from tests.builders import copy_example_config
 from tests.infra.pg_baseline import PgBaseline
+from tests.isolation_hooks import (
+    OBTAIN,
+    SANDBOX,
+    after_import,
+    load_template_inputs,
+    when_template_needed,
+)
 
 pytest_plugins = ["scripts.pytest_gate"]
 
-# MUST track `docker-compose.yml`'s `db` image, and
-# `test_the_test_container_tracks_the_deployment` is what pins the two
-# together. A test container on a different major version than production
-# makes `tests/infra/test_schema_parity.py` — the gate every migration passes
+_SPAN_EXPORT_THREADS = pytest.StashKey[set[threading.Thread]]()
+
+
+def _span_export_threads() -> set[threading.Thread]:
+    return {thread for thread in threading.enumerate()
+            if thread.name == "OtelBatchSpanRecordProcessor"}
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    item.stash[_SPAN_EXPORT_THREADS] = _span_export_threads()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    try:
+        yield
+    finally:
+        before = item.stash[_SPAN_EXPORT_THREADS]
+        del item.stash[_SPAN_EXPORT_THREADS]
+        leaked = _span_export_threads() - before
+        if leaked:
+            threads = ", ".join(sorted(thread.name for thread in leaked))
+            pytest.fail(f"OpenTelemetry span export thread still alive after teardown: {threads}")
+
+# The deployment's Postgres image, read from `deploy/postgres/image` — the one
+# place the digest-pinned reference is stated. `docker-compose.yml`'s `db`
+# service names the same literal and
+# `tests/architecture/test_postgres_image_is_pinned.py` is what proves they
+# agree; `test_the_test_container_tracks_the_deployment` still checks the
+# MAJOR. A test container on a different major version than production makes
+# `tests/infra/test_schema_parity.py` — the gate every migration passes
 # through — validate against a version other than the one it guards, and makes
 # `scripts/gen_pg_baseline.py` generate its oracle there too.
 #
@@ -57,37 +88,14 @@ pytest_plugins = ["scripts.pytest_gate"]
 # extension available here at all: `postgres:18-alpine` does not carry it, so
 # every migration touching a vector column would fail in CI while working in
 # production.
-PG_IMAGE = "pgvector/pgvector:pg18"
-
-# The runtime_context values the shipped doctrine is read with in tests. They
-# are module constants rather than inline literals because
-# `tests/fixtures/tag_doctrine_bodies.txt` is captured from this same builder —
-# `Doctrine.text` appends a `<runtime_context>` block built from exactly these
-# three, so a mismatch would fail a body comparison for a reason that has
-# nothing to do with doctrine.
-DOCTRINE_CANARY = "test-canary"
-DOCTRINE_DISPLAY_NAME = "Nora"
-DOCTRINE_TRIGGER = "nora.000"
-
-
-def build_test_doctrine_store() -> DoctrineStore:
-    """The shipped doctrine, assembled the way the composition root assembles it.
-
-    Module-level, not fixture-only, so a one-off script can build the identical
-    store outside a pytest run — that is how
-    `tests/fixtures/tag_doctrine_bodies.txt` is captured.
-    """
-    return DoctrineStore(
-        Path("nora/doctrine"), strict=True, reload="startup",
-        canary=DOCTRINE_CANARY, display_name=DOCTRINE_DISPLAY_NAME,
-        trigger=DOCTRINE_TRIGGER, language_hint="zh-HK",
-        tool_names=ToolRegistry().tool_names(),
-        metrics=Metrics(),
-    )
-
+PG_IMAGE = (
+    Path(__file__).resolve().parents[1] / "deploy/postgres/image"
+).read_text(encoding="utf-8").strip()
 
 @pytest.fixture
-def doctrine_store() -> DoctrineStore:
+def doctrine_store():
+    from tests.doctrine_helpers import build_test_doctrine_store
+
     return build_test_doctrine_store()
 
 
@@ -102,16 +110,20 @@ def example_config_path(tmp_path: Path) -> Path:
     test the operator's choices, and go red when they changed. Only a test
     whose SUBJECT is the deployment reads the real file; those are pinned in
     `tests/architecture/test_config_comes_from_the_template.py`."""
+    from tests.builders import copy_example_config
+
     return copy_example_config(tmp_path)
 
 
 @pytest.fixture
-def example_config(example_config_path: Path, monkeypatch) -> Config:
+def example_config(example_config_path: Path, monkeypatch):
     """`example_config_path`, loaded through the production loader. The load
     is fail-closed on the LLM key exactly as the daemon's startup is
     (`nora/config.py`: «refusing to start»), so a placeholder is set here —
     nothing loading the template reaches a provider. A test asserting the
     refusal itself takes `example_config_path` and clears the variable."""
+    from nora.config import load as load_config
+
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     return load_config(example_config_path)
 
@@ -119,6 +131,48 @@ def example_config(example_config_path: Path, monkeypatch) -> Config:
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture
+def registered_trace_providers(monkeypatch, request):
+    """Capture providers at registration and shut them down even on assertion failure."""
+    from opentelemetry import trace
+
+    providers = []
+
+    def register(provider):
+        request.addfinalizer(provider.shutdown)
+        providers.append(provider)
+
+    monkeypatch.setattr(trace, "set_tracer_provider", register)
+    return providers
+
+
+@pytest.fixture
+def local_tracer(request):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
+    return provider.get_tracer("test")
+
+
+@pytest.fixture
+def local_eval_tracer_provider(monkeypatch, request):
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import TracerProvider
+    from strands.telemetry import tracer
+
+    from evals import backbone
+
+    provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
+    monkeypatch.setattr(trace, "get_tracer_provider", lambda: provider)
+    monkeypatch.setattr(trace, "set_tracer_provider",
+                        lambda candidate: request.addfinalizer(candidate.shutdown))
+    monkeypatch.setattr(tracer, "_tracer_instance", None)
+    monkeypatch.setattr(backbone, "_prefill_exporter", None)
+    return provider
 
 
 @pytest.fixture
@@ -182,7 +236,15 @@ class _PgAdmin:
 
 @pytest.fixture(scope="session")
 def _pg_container() -> Iterator[PostgresContainer]:
-    with PostgresContainer(PG_IMAGE, driver="psycopg") as pg:
+    container = (
+        PostgresContainer(PG_IMAGE, driver="psycopg")
+        .with_tmpfs_mount("/var/lib/postgresql", "size=1g")
+        .with_command([
+            "postgres", "-c", "fsync=off", "-c", "synchronous_commit=off",
+            "-c", "full_page_writes=off", "-c", "max_wal_size=128MB",
+        ])
+    )
+    with container as pg:
         yield pg
 
 
@@ -473,9 +535,36 @@ def no_build_stamp():
 #: run always uses public stated inputs; the live eval CLI explicitly materialises
 #: the requested deployment separately.
 _STATED_DEPLOYMENT = """\
+identity_file = "identity.toml"
+policy_file = "policy.toml"
 [llm]
 model = "nora"
+base_url = "http://llm.generated:11434/v1"
 reasoning_effort = "none"
+timeout_seconds = 360
+temperature = 0.7
+max_tokens = 2000
+[llm.limits]
+turns = 20
+total_tokens = 1024000
+output_tokens = 12000
+[doctrine]
+dir = "nora/doctrine"
+language_hint = "yue-Hant-HK"
+reload = "mtime"
+strict = true
+[honcho]
+base_url = "http://honcho.generated:8000"
+workspace_id = "nora"
+[engagement]
+policy = "trigger_text"
+[engagement.trigger]
+enabled = false
+text = "nora"
+min_interval_seconds = 5
+[platforms.signal]
+account = "generated-signal-account"
+base_url = "http://signal-bridge.generated:18090"
 [dreamer]
 enabled = true
 model = "nora-dreamer"
@@ -492,40 +581,46 @@ enabled = true
 [notes]
 enabled = true
 [store]
+data_dir = "/generated/data"
+max_per_conversation = 100
+context_window = 50
 prune_enabled = false
 """
 
 
 @pytest.fixture(autouse=True)
-def eval_host_lock_is_this_test_s(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`python -m evals` takes the deploy host's eval lock. A test must never
-    contend with a real eval on the host, or with another test worker, so each
-    test's lock is its own file."""
-    from nora.subject import sandbox
+def eval_host_lock_is_this_test_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    """An eval test must take its own lock and write only its own exchanges."""
+    def isolate_lock(sandbox: ModuleType) -> None:
+        monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / sandbox.EVAL_HOST_LOCK.name)
 
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / sandbox.EVAL_HOST_LOCK.name)
     monkeypatch.setenv("NORA_EVAL_EXCHANGES", str(tmp_path / "eval-evidence"))
+    with after_import((SANDBOX,), isolate_lock):
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)
+def isolated_evaluation_template(request: pytest.FixtureRequest) -> Iterator[None]:
+    with when_template_needed(lambda: request.getfixturevalue("evaluation_config")):
+        yield
+
+
+@pytest.fixture(scope="session")
 def evaluation_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
-    """Public stated input, generated once in each pytest worker's own directory.
-
-    Ordinary tests never discover a deployment through HOME or the environment.
-    The eval CLI and explicit deployment-subject checks keep their own inputs.
-    """
-    import importlib
-
-    from evals.subject_config import build
-
+    """Public stated input, generated once in each requesting pytest worker."""
     root = Path(__file__).resolve().parents[1]
     target = tmp_path_factory.mktemp("evaluation") / "config.evaluation.toml"
     example = root / "config.example.toml"
     target.write_text(
-        build(example.read_text(encoding="utf-8"), _STATED_DEPLOYMENT), encoding="utf-8",
+        load_template_inputs().build(example.read_text(encoding="utf-8"), _STATED_DEPLOYMENT),
+        encoding="utf-8",
     )
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(importlib.import_module("nora.subject.obtain"), "_TEMPLATE", target)
+    with (
+        pytest.MonkeyPatch.context() as patch,
+        after_import((OBTAIN,), lambda module: patch.setattr(module, "_TEMPLATE", target)),
+    ):
         yield target
 
 

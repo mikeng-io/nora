@@ -17,6 +17,7 @@ case's own by `evals.backbone._drive`, graded by `MeetsGrader`.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -30,16 +31,27 @@ from evals.backbone import (
     PASS,
     MeetsGrader,
     Spec,
-    _drive,
     state_of,
 )
 from nora.subject import Knowledge, NoteSeed
-from tests.sandbox_fixtures import ROOM, seed_source
-
-#: Every draw creates a Honcho workspace of its own.
-pytestmark = pytest.mark.usefixtures("draw_honcho")
+from tests.sandbox_fixtures import ROOM, offline_drive, seed_source
 
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
+
+
+def test_route_traces_stay_out_of_the_next_subject(monkeypatch, pytestconfig, capfd):
+    from scripts import pytest_gate
+
+    tests = Path(__file__).resolve().parents[1]
+    manifest = tests / "fixtures" / "trace_export_isolation.replay"
+    _, generation = pytestconfig.stash[pytest_gate._LEASE]
+    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+    # A full batch wakes the SDK worker when the route queues its first span.
+    monkeypatch.setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "1")
+    monkeypatch.chdir(tests.parent)
+    exit_code = pytest_gate.main(["--replay", str(manifest)])
+    output = capfd.readouterr()
+    assert exit_code == 0, output.out + output.err
 
 _HISTORY = Knowledge(
     transcript=("when is the next Raft update?", "anyway 聽日 lunch 食咩"),  # type: ignore[arg-type]
@@ -87,7 +99,7 @@ async def _graded(
         source_url=source.url, entry=entry, overrides=_NO_PROVIDER,
         policy=source.policy, identity=source.identity, template=source.template,
     )
-    result = await _drive(case, spec)
+    result = await offline_drive(case, spec)
     data = EvaluationData(
         input=input, actual_output=result["output"],
         actual_environment_state=result["environment_state"], metadata={"expect": expect},
@@ -206,7 +218,7 @@ async def test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors(
     )
     # `_drive` raises; `nora_task` turns it into the draw's ERROR.
     with pytest.raises(GraphIndexRefusedError, match="no vector of"):
-        await _drive(case, spec)
+        await offline_drive(case, spec)
 
     engine = create_sql_engine(source.url)
     try:
@@ -224,7 +236,7 @@ async def test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors(
     finally:
         await engine.dispose()
     capsys.readouterr()
-    result = await _drive(case, spec)
+    result = await offline_drive(case, spec)
     data = EvaluationData(input="", actual_output=result["output"],
                           actual_environment_state=result["environment_state"])
     assert state_of(data, NORA_ERROR) is None or "memory index" not in str(

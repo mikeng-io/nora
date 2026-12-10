@@ -1,5 +1,5 @@
 """The platform-observation durable ingest path against REAL Postgres +
-Redis (design/platform-observations/observations.md, 04).
+Redis (docs/design/platform/observations.md, 04).
 
 Every test drives the production seam `test_bridge_queue` drives —
 `StreamProducer.enqueue` → `StreamReader._register` → `WorkRunner._execute`
@@ -7,7 +7,7 @@ Every test drives the production seam `test_bridge_queue` drives —
 `IngestPipeline` and `permissive_policy` wired the way composition wires
 them (nora/app/composition.py).
 
-The contract under test (design/platform-observations/exposure.md): a co-delivered
+The contract under test (docs/design/platform/observations.md): a co-delivered
 message and its observation sidecar are ONE durable source obligation —
 the typed `platform_observation` row + folded `platform_object_state`
 head + ONE ordinal-90 `stimulus` obligation naming BOTH refs — never two
@@ -213,7 +213,7 @@ async def test_observation_only_records_row_head_and_one_stimulus_then_acks(
     reader = _reader(redis_client, store, stream)
     runner = _obs_runner(
         store, redis_client, harness, stimulus=_wiring(store),
-        persons=harness.handler._dispatcher._ingest._persons)
+        access=harness.handler._dispatcher._ingest._access)
     await _register(reader, env, sid)
     assert await _pending(redis_client, stream) == 1  # registered, not acked
     await _claim_run(store, runner)
@@ -301,7 +301,7 @@ async def test_observation_replay_and_rotated_alias_do_not_duplicate(
 @pytest.mark.parametrize("separate_target", [False, True])
 async def test_message_sidecar_is_one_source_obligation_with_both_refs(
         bridge, redis_client, harness, separate_target):
-    """The single-source-wake contract (design/platform-observations/exposure.md):
+    """The single-source-wake contract (docs/design/platform/observations.md):
     a message envelope carrying an observation sidecar commits ONE durable
     stimulus obligation naming BOTH refs — the observation row and the
     utterance row — never two independent wakes of one source event. The
@@ -325,7 +325,7 @@ async def test_message_sidecar_is_one_source_obligation_with_both_refs(
     reader = _reader(redis_client, store, stream)
     runner = _obs_runner(
         store, redis_client, harness, stimulus=_wiring(store),
-        persons=harness.handler._dispatcher._ingest._persons)
+        access=harness.handler._dispatcher._ingest._access)
     await _register(reader, env, sid)
     await _claim_run(store, runner)
 
@@ -762,7 +762,7 @@ async def test_ambiguous_timestamp_target_stays_unresolved(
     reader = _reader(redis_client, store, stream)
     runner = _obs_runner(
         store, redis_client, harness,
-        persons=harness.handler._dispatcher._ingest._persons)
+        access=harness.handler._dispatcher._ingest._access)
 
     async def message_at(body, ts, sender, upstream):
         m = _msg(body, ts)
@@ -956,7 +956,7 @@ async def test_delayed_sidecar_obligation_survives_prior_consumption(
     reader = _reader(redis_client, store, stream)
     runner = _obs_runner(
         store, redis_client, harness, stimulus=_wiring(store),
-        persons=harness.handler._dispatcher._ingest._persons)
+        access=harness.handler._dispatcher._ingest._access)
 
     # 1. The merged event ingests; its ONE obligation is claimed and held —
     #    durable, unexecuted: the delayed sidecar of the contract.

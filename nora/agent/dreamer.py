@@ -73,7 +73,7 @@ import functools
 import json
 import logging
 import time
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar, get_args
@@ -885,20 +885,20 @@ class RegistryToolSource:
 
     def __init__(
         self, *, registry: ToolRegistry, store: Any, persons: Any, honcho: Any,
-        metrics: Metrics, ai_peer: str = "nora",
+        metrics: Metrics, ai_peer: str = "nora", access: Any = None,
         home_rooms: Mapping[str, HomeRoom] | None = None,
         scope_rooms: Mapping[str, HomeRoom] | None = None,
         rosters: Mapping[str, RosterSource] | None = None,
-        self_ids: frozenset[str] = frozenset(),
+        self_ids: Set[str] = frozenset(),
     ) -> None:
         self._registry = registry
         self._store = store
-        self._persons = persons
+        self._access = access
+        self._persons = access.persons_view() if access is not None else persons
         self._honcho = honcho
         self._metrics = metrics
         self._ai_peer = ai_peer
-        # Unit -> home room, from `Policy.home_rooms()`. Empty for every
-        # composition that names none.
+        # Unit -> home room from `Policy.home_rooms()`; empty when none is declared.
         self._home_rooms = home_rooms if home_rooms is not None else {}
         # Conversation id -> that room, for a SCOPE-keyed adaptor's home-room
         # grant. The same value type as `home_rooms` because it answers the same
@@ -914,7 +914,7 @@ class RegistryToolSource:
         # room on a platform with no roster answers `available=False`, the
         # honest state, never an empty room.
         self._rosters = dict(rosters or {})
-        self._self_ids = frozenset(self_ids)
+        self._self_ids = self_ids  # the live view, never a copy
         # (adaptor, unit) pairs already reported for the missing-home-room branch
         # below. The condition is a CONFIG state, true on every pass until
         # policy.toml changes, so an error per pass is a stream of identical lines
@@ -987,7 +987,7 @@ class RegistryToolSource:
             room = Room(
                 platform=home.platform, conversation_id=home.conversation_id,
                 roster_source=self._rosters.get(home.platform),
-                persons=self._persons,
+                persons=self._persons, access=self._access,
                 # No tagger: the run is owed to nobody. `Room.scope()`'s degraded
                 # branch therefore narrows to nothing when the roster cannot be
                 # read, and `where_is` answers `unavailable` there.
@@ -996,7 +996,7 @@ class RegistryToolSource:
         else:
             room = Room(
                 platform="", conversation_id=key, roster_source=None,
-                persons=self._persons,
+                persons=self._persons, access=self._access,
             )
         registry = (
             self._registry if clock is None else self._registry.with_clock(clock)

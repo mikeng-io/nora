@@ -95,6 +95,24 @@ def _direct_address(platform: str, id_value: str) -> str | None:
     return None
 
 
+def _target_from_ids(platform: str, values: Iterable[str]) -> ConversationTarget | None:
+    ids = sorted(values)
+    if platform == "signal":
+        ranked = [i for i in ids if _UUID.match(i)] + [i for i in ids if _E164.match(i)]
+    else:
+        ranked = [i for i in ids if _E164.match(i)] + [i for i in ids if _DIGITS.match(i)]
+    for value in ranked:
+        if address := _direct_address(platform, value):
+            return ConversationTarget(platform=platform, conversation_id=address,
+                                      conversation_type="dm")
+    return None
+
+
+def direct_account_target(account: BoundAccount) -> ConversationTarget | None:
+    """Address this exact verified account, never another account of its owner."""
+    return _target_from_ids(account.platform, (ident.value for ident in account.identifiers))
+
+
 @dataclass(frozen=True)
 class Persons:
     by_person: dict[str, PersonRef]
@@ -147,6 +165,10 @@ class Persons:
     # Every person_id whose block sets `social = false`: the social stream
     # reads nothing of theirs.
     _social_off: frozenset[str] = field(default_factory=frozenset)
+    _suspended: frozenset[str] = field(default_factory=frozenset)
+
+    def is_suspended(self, person_id: str) -> bool:
+        return self.subject_id_for(person_id) in self._suspended
 
     def subject_id_for(self, person_id: str) -> str:
         """The stable id to derive analytics under. Resolves a RETIRED
@@ -249,16 +271,11 @@ class Persons:
         return tuple(out)
 
     def direct_addresses(self, platform: str) -> frozenset[str]:
-        """Every direct-message address on `platform` that belongs to somebody
-        in `identity.toml` — the whole set a sender may send a 1:1 message to.
-
-        The senders hold this and refuse any other direct address
-        (`nora.platform.signal.send`, `nora.platform.whatsapp.send`), so a
-        direct message to somebody outside `identity.toml` cannot leave,
-        whichever path asked for it."""
+        """Every direct address on this platform held by an active identity."""
         return frozenset(
-            address for (plat, value) in self.index
-            if plat == platform and (address := _direct_address(platform, value))
+            address for (plat, value), person_id in self.index.items()
+            if plat == platform and not self.is_suspended(person_id)
+            if (address := _direct_address(platform, value))
         )
 
     def direct_target(self, platform: str, person_id: str) -> ConversationTarget | None:
@@ -272,17 +289,7 @@ class Persons:
         WhatsApp prefers the phone JID, the form an inbound 1:1 chat is
         recorded under, then the LID. Sorted within each kind, so a person with
         two accounts gets the same answer on every call."""
-        ids = sorted(self.platform_ids(platform, person_id))
-        if platform == "signal":
-            ranked = [i for i in ids if _UUID.match(i)] + [i for i in ids if _E164.match(i)]
-        else:
-            ranked = [i for i in ids if _E164.match(i)] + [i for i in ids if _DIGITS.match(i)]
-        for value in ranked:
-            if address := _direct_address(platform, value):
-                return ConversationTarget(
-                    platform=platform, conversation_id=address, conversation_type="dm",
-                )
-        return None
+        return _target_from_ids(platform, self.platform_ids(platform, person_id))
 
     def instagram_handle(self, fbid: str) -> str | None:
         """The Instagram `username` the operator recorded beside `fbid`, or
@@ -478,9 +485,7 @@ def load_persons(path: Path) -> Persons:
             first_name=entry.first_name or "", last_name=entry.last_name or "",
             aliases=tuple(entry.aliases),
         )
-        # Every kind of every account flattens into one
-        # index, which is what makes all of a person's accounts land on a
-        # single `honcho_peer_id` (A2).
+        # Every account identifier resolves to its holder's peer id.
         for platform in PLATFORM_FIELDS:
             # (platform, value) → the index of the account block that claimed
             # it, so the two duplicate cases can be told apart below.
@@ -593,4 +598,5 @@ def load_persons(path: Path) -> Persons:
             for name, binding in parsed.workspaces.items()
         },
         _social_off=frozenset(pid for pid, entry in parsed.persons.items() if not entry.social),
+        _suspended=frozenset(pid for pid, entry in parsed.persons.items() if entry.suspended),
     )

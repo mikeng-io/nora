@@ -112,13 +112,6 @@
     "target": "tests/unit/test_oauth_keepalive.py::test_every_lane_with_a_token_is_kept_whichever_provider_is_selected"
   },
   {
-    "name": "staleness fires at twice the interval, not once",
-    "file": "deploy/signoz/alerts/rules.yaml",
-    "old": "    query: (time() - nora_oauth_last_refresh_timestamp_seconds) > bool (2 * nora_oauth_refresh_interval_seconds)\n",
-    "new": "    query: (time() - nora_oauth_last_refresh_timestamp_seconds) > bool (1 * nora_oauth_refresh_interval_seconds)\n",
-    "target": "tests/unit/test_oauth_alert_rules.py::test_the_oauth_comparison_boundaries_are_preserved"
-  },
-  {
     "name": "only a dead-token code retires a pre-fingerprint chain (no bootstrap replay on invalid_client)",
     "file": "nora/infra/image_gen/oauth_lane.py",
     "old": "                if tried.code not in DEAD_TOKEN_CODES:\n",
@@ -159,12 +152,5 @@
     "old": "        span = min(due - self._clock(), timing.interval_seconds)\n",
     "new": "        span = due - self._clock()\n",
     "target": "tests/unit/test_oauth_keepalive.py::test_a_link_from_the_future_never_parks_the_keeper_past_an_interval"
-  },
-  {
-    "name": "an unknown access-token expiry (0) is not an expired one",
-    "file": "deploy/signoz/alerts/rules.yaml",
-    "old": "      (nora_oauth_access_expiry_timestamp_seconds > bool 0)\n",
-    "new": "      (nora_oauth_access_expiry_timestamp_seconds >= bool 0)\n",
-    "target": "tests/unit/test_oauth_alert_rules.py::test_the_oauth_comparison_boundaries_are_preserved"
   }
 ]

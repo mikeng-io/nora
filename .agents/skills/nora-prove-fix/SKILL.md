@@ -8,7 +8,7 @@ description: Proves a Nora code fix is guarded by reverting it and watching a na
 Regression protection is proved when reverting the exact production line turns
 a named test red, and restoring it turns that test green. This proves the guard,
 not every task acceptance obligation; `make gate` green is not that claim. The
-rule and its history are `docs/maintainers/conventions.md` "Proving a fix: mutation"; the runner is
+rule and its history are `docs/engineering/conventions.md` "Proving a fix: mutation"; the runner is
 `scripts/mutate.py` and the table format is `scripts/mutations/README.md`.
 
 ## Procedure
@@ -24,12 +24,15 @@ rule and its history are `docs/maintainers/conventions.md` "Proving a fix: mutat
    Check: `COMMIT_RC=0` and the status output is empty.
 
 2. **Baseline: the named test is green and collects.** pytest exit 5 means nothing
-   was collected, not failed.
+   was collected, not failed. Tests go through the shared test gate — never raw
+   `pytest` and never `uv`:
    ```bash
-   uv run pytest -q <tests/…py::test_name> > /tmp/base.log 2>&1; echo "RC=$?"
+   python -m scripts.pytest_gate --workers 0 <tests/…py::test_name> > /tmp/base.log 2>&1; echo "RC=$?"
    grep -E "passed|failed|error" /tmp/base.log
    ```
-   Check: `RC=0` and at least one `passed`.
+   Check: `RC=0` and at least one `passed`. `RC=2` carrying the gate's own
+   busy-lease message means the host lease is held — wait and rerun; it is
+   not a verdict.
 
 3. **Revert the fix, as its own command.** Never chain it behind anything that can
    fail: `&&` after a rejected commit once skipped the revert, and the green that
@@ -45,11 +48,13 @@ rule and its history are `docs/maintainers/conventions.md` "Proving a fix: mutat
 
 4. **Red.**
    ```bash
-   uv run pytest -q <same selector> > /tmp/mut.log 2>&1; echo "RC=$?"
+   python -m scripts.pytest_gate --workers 0 <same selector> > /tmp/mut.log 2>&1; echo "RC=$?"
    grep -E "passed|failed|error|Error" /tmp/mut.log
    ```
    Check: `RC=1` and the failure is the reverted behaviour's assertion. A
-   `NameError`, `ImportError` or collection error is a broken probe, not a catch.
+   `NameError`, `ImportError` or collection error is a broken probe, not a catch —
+   and neither is a failure count beside any error count, nor any other
+   nonzero exit.
 
 5. **Restore and read it back.**
    ```bash
@@ -67,10 +72,15 @@ rule and its history are `docs/maintainers/conventions.md` "Proving a fix: mutat
    make mutate TABLE=scripts/mutations/<name>.json > /tmp/mutate.log 2>&1; echo "RC=$?"
    grep -E "RED|GREEN|BROKEN|restore|ALL MUTATIONS" /tmp/mutate.log
    ```
-   Check: `RC=0` and `ALL MUTATIONS CAUGHT`. `GREEN (BAD)` is a survivor;
+   Check: `RC=0` and `ALL MUTATIONS RED AND RESTORED`. `SURVIVED` is a survivor;
    `BROKEN ENTRY` (empty selector, baseline red, anchor found 0 or 2+ times, mutant
-   did not run) is a finding about your evidence, not noise to route around. It is
-   not part of `make gate`: run it yourself.
+   errored — a failed test beside any error count included — or did not run)
+   is a finding about your evidence, not noise to route
+   around; `UNAVAILABLE` means the host lease never freed — wait and rerun. The
+   runner keeps each phase's full output and a manifest (HEAD, hashes, restoration)
+   under `~/.local/share/nora/mutation-proofs/` — keep that path with the claim.
+   Run the table yourself. It belongs to the change that wrote it and may be
+   removed when its anchors move. The runner is separate from `make gate`.
 
 8. **Inspect tables that name a file you touched**, not just yours. Anchors are
    literal source, so a later edit silently breaks an older table's entries.
@@ -99,14 +109,14 @@ rule and its history are `docs/maintainers/conventions.md` "Proving a fix: mutat
   re-pointing its numbers.
 - **Pair every zero-assertion with a positive control.** `== 0` is also true of a
   stage that raised; assert the positive outcome and read back what was written
-  (`docs/maintainers/conventions-rationale.md`, "Pair every zero-assertion with a positive control").
+  (`docs/engineering/conventions-rationale.md`, "Pair every zero-assertion with a positive control").
   Falsify per clause, not per change.
 
 ## After a rename
 
 - **Mutation tables:** apply the rename to `scripts/mutations/` (both `old` and
   the selector in `target`), then count stale anchors before and after; the
-  absolute count proves nothing because tables rot without renames too.
+  absolute count proves nothing because anchors drift without renames too.
   ```bash
   uv run python -c 'import json,pathlib as p
   for t in sorted(p.Path("scripts/mutations").glob("*.json")):
@@ -133,16 +143,14 @@ merged PRs:
 
 ```
 Mutation: `make mutate TABLE=scripts/mutations/<name>.json` on <sha>, from a
-clean committed tree: N/N RED, ALL MUTATIONS CAUGHT, 0 BROKEN.
-Tables naming touched files: <table>: ALL MUTATIONS CAUGHT, 0 BROKEN; ...
+clean committed tree: N/N RED, ALL MUTATIONS RED AND RESTORED, 0 BROKEN —
+each RED confirmed to be its intended assertion.
+Tables naming touched files: <table>: ALL MUTATIONS RED AND RESTORED, 0 BROKEN; ...
 By hand: reverting <file>'s <clause> turns `<test_name>` red; restored, green.
 ```
 
 ## Tool notes
 
-- **Claude Code:** the rtk hook rewrites `git` and `pytest` and compacts their
-  output; use `rtk proxy <cmd>` when you need the raw failure text. Inside a
-  worktree-isolated subagent every `git` form is refused (`git -C` too); use
-  the wrapper in nora-land's Tool notes.
-- **Claude Code:** a backgrounded command's notice reports the LAST command's exit
-  code (a trailing `echo` or `tee`), so write `RC=$?` to a file and read the file.
+- Runtime quirks (output-compressing hooks, background notices, sandboxed git): `.agents/runtimes/`.
+- A backgrounded command's notice can report the LAST command's exit code, so
+  write `RC=$?` to a file and read the file.

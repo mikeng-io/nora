@@ -167,18 +167,9 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     # `assess.py`'s `recent` needs no pin: `recent` is already ambiguous
     # (audit.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
     # so `_ambiguous` skips it before the pin table is ever consulted.
-    ("rollups.py", "rows"): _Pin(
-        "read_back_affordance",
-        "Every row of one unit rollup table in a build, surrogate ids and "
-        "system time stripped: what the step-2 determinism gate compares "
-        "between an incremental build and a rebuild "
-        "(tests/integration/test_rollup_builds.py). Its consumer at runtime is "
-        "`rollup_read` (design/cognition-loop/session.md), not built "
-        "in step 2a.",
-    ),
     ("computer_events.py", "orphaned_starts"): _Pin(
         "read_back_affordance",
-        "The computer audit's crash marker (design/sandbox-runtime §12): "
+        "The computer audit's crash marker (docs/design/computer/sandbox.md §12): "
         "`started` rows with no `finished` row, a call interrupted by a crash "
         "or a restart. The operator's query, pinned by the contract suite; no "
         "daemon consumer is designed (a reaper or an alert is S2b-2's).",
@@ -201,23 +192,23 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     ),
     ("gatherings.py", "revisions_for"): _Pin(
         "read_back_affordance",
-        "An event's full revision chain (design/cognition-loop/data.md; migration "
+        "An event's full revision chain (docs/design/cognition/loop.md; migration "
         "0074_event_revision). No prompt block or tool reads the chain today "
         "— `event_propose`/`event_revise`/`event_set_status` only ever read "
         "the head through `head_revision_id` for `base_revision_id`'s "
         "compare-and-swap. Its consumer is a `History` section on an event "
-        "(design/cognition-loop/data.md's `Changes`, 'every revision: field, from, to, "
+        "(docs/design/cognition/loop.md's `Changes`, 'every revision: field, from, to, "
         "mode, why, when'), not built at step 2b.",
     ),
     ("social_stream.py", "item_state"): _Pin(
         "deferred_consumer",
         "An item's current state, the join every read of social items makes "
-        "(design/cognition-loop/observation.md). The poller writes "
+        "(docs/design/cognition/loop.md). The poller writes "
         "states; nothing reads social items yet.",
     ),
     ("standing.py", "write_if_unchanged"): _Pin(
         "operator_script",
-        "The compare-and-set write for a manual Standing edit (design/"
+        "The compare-and-set write for a manual Standing edit (docs/design/"
         "cognition-loop/data.md §9, 2026-09-25). Its one caller is "
         "`scripts/standing_edit.py`, deliberately outside `nora/` — this is "
         "the operator's own entry point, not a verb the tag/participation "
@@ -226,7 +217,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     ("observations.py", "resolve_targets"): _Pin(
         "deferred_consumer",
         "The port's standalone re-link of a retained observation to its "
-        "target (design/platform-observations/observations.md). Production relinking "
+        "target (docs/design/platform/observations.md). Production relinking "
         "instead commits inside the arriving message row's own transaction — "
         "`relink_arriving_targets` (nora/app/bridge_queue.py) — so no caller "
         "outside an ingest commit exists yet.",
@@ -234,10 +225,17 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     ("observations.py", "unresolved_targets"): _Pin(
         "deferred_consumer",
         "The retained-but-unresolved target listing, named for the exposure "
-        "lanes in design/platform-observations/observations.md («read "
+        "lanes in docs/design/platform/observations.md («read "
         "ObservationStore.current/heads/history and unresolved_targets»). No "
         "lane reads it this stage: the context and grounding reads take "
         "recent/heads/by_ids/head_for_handle only.",
+    ),
+    ("reminders.py", "in_rooms"): _Pin(
+        "operator_script",
+        "Every reminder row in the unit's rooms, every state — the ledger "
+        "half of the unit state dump `scripts/cognition_loop/state.py` "
+        "builds, which is the operator's tool outside `nora/` and outside "
+        "`_call_sites`' scan. `all_pending` serves the pending work queue.",
     ),
 }
 
@@ -251,6 +249,8 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
 # cannot be attributed: defined on more than one store class, or also defined on
 # a non-Protocol class elsewhere under `nora/`. One method KNOWN to have no
 # production caller hides in here and cannot be proven so: `tag_traces.recent`.
+# A second, `rollups.rows` — the unit rollup table's raw read-back — joined it
+# when `JourneyDriver.rows` (nora/subject/journey.py) made the name a namesake.
 #
 # `lookup` is here because `MediaObjectStore.lookup` shares the name:
 # `nora/infra/version.py` and `nora/infra/transit/catalogue.py` each define an
@@ -259,6 +259,22 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
 # `tests/unit/test_media_join.py` and by the store's own contract suite.
 _AMBIGUOUS: frozenset[str] = frozenset(
     {
+        # Binding adapters and holder services share these verbs; this AST gate
+        # cannot attribute them to one implementation and reports them unchecked.
+        "account_for", "account_record", "accounts_for",
+        "add_alias", "authority_blocks", "begin_commit",
+        "bind_identifiers", "block_authority", "canonical_person",
+        "challenge", "clear_block", "consolidate",
+        "correlate_kratos", "decide", "drop_membership_support",
+        "expire", "former_persons", "hold_identity",
+        "identity_held", "incomplete_operations", "latest_profile_operation",
+        "mark_committed", "members_of", "memberships_for",
+        "mutation", "observation_for", "operation",
+        "person", "person_lifecycle", "persons",
+        "record_for", "record_observation", "record_operation",
+        "release_identity_hold", "revoke_binding", "scoped_name_for",
+        "set_display_name", "set_lifecycle", "set_membership",
+        "set_scoped_name", "update_operation",
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",
@@ -304,6 +320,33 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `nora/instructions/reload.py`) — a `.current(...)` call cannot be
         # attributed.
         "current",
+        # `SqlBrowserTabStore.bind` shares the name with the playback's
+        # `Playback.bind` (nora/subject/recorded_services.py).
+        "bind",
+        # `SqlBindingStore.identity_ids` shares the name with
+        # `IdentityAccess.identity_ids` (nora/access.py) and
+        # `FileBindingStore.identity_ids` (nora/people/adapters/file_backend.py).
+        "identity_ids",
+        # `PresenceStore.latest_fix` and `.window` share their names with
+        # `SelectedPresenceStore` (nora/location/adapters/selected_presence.py).
+        "latest_fix", "window",
+        # `SqlComprehendRecords.load` shares the name with
+        # `RecordedServices.load` (nora/subject/recorded_services.py).
+        "load",
+        # `SqlRollupStore.rows` shares the name with `JourneyDriver.rows`
+        # (nora/subject/journey.py); `self.rows(...)` calls cannot be
+        # attributed, which is why its pin row was retired.
+        "rows",
+        # `SqlRecordStore.since` shares the name with `RunEvidence.since`
+        # (nora/subject/eval_evidence.py).
+        "since",
+        # The registry store's flush and hydrate have namesakes on
+        # ReasoningStripWatch, GraphFetched and Debounce. Both are called
+        # by the runtime wiring in nora/app/composition_runtime.py.
+        "flush", "hydrate",
+        # ComputePoller calls SqlComputeJobStore.pending through its port.
+        # DiscoveredRooms.pending also supplies the registry store's batch.
+        "pending",
     }
 )
 
@@ -319,6 +362,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
 # other files and define no public methods, so they are simply not here.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
+        "account_links.py", "managed_identity.py",
         "assess.py", "audit.py", "bridge_store.py", "cognition_store.py",
         "comprehend.py", "lessons.py", "tension.py", "entries.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
@@ -333,7 +377,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "otp.py",
         "participation_state.py", "profile.py", "profile_inputs.py", "presence.py",
         "reasoning_strip.py", "record_query.py",
-        "reminders.py", "revisions.py", "rollup_read.py", "rollups.py",
+        "reminders.py", "resource_registry.py", "revisions.py", "rollup_read.py", "rollups.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "source_health.py", "tag_debounce.py",
@@ -616,7 +660,7 @@ def _scripts_call_sites() -> dict[str, list[_Site]]:
     `operator_script` pin's claim — "a real caller exists, just not where this
     file scans" — rather than leaving it unfalsifiable by the other tests."""
     calls: dict[str, list[_Site]] = defaultdict(list)
-    for path in sorted((ROOT / "scripts").glob("*.py")):
+    for path in sorted((ROOT / "scripts").rglob("*.py")):
         for node in ast.walk(_parse(path)):
             if (
                 isinstance(node, ast.Call)

@@ -134,7 +134,7 @@ unreadable, bridge unreachable, an x/linkedin opencli error or 429). It is never
 ## What an ALERT means
 
 Alerts go to the Discord review channel through the SigNoz `SessionProbeAlert`
-rule (`deploy/signoz/alerts/rules.yaml`): the `LogSink` line lands in the host
+rule (`nora-observability:deploy/signoz/alerts/rules.yaml`): the `LogSink` line lands in the host
 journal under `SyslogIdentifier=nora-session-probe`, the ingester's journald
 match list picks it up, and the LOGS_BASED_ALERT notifies the slack-format
 channel — the retired `deploy/alert-bridge` path's replacement. Each
@@ -150,5 +150,5 @@ channel — the retired `deploy/alert-bridge` path's replacement. Each
 | `sync_capped` | 3 syncs in a row did not restore the bridge; the probe stopped restarting it |
 
 **The fix for every one of them is a human login in Chrome over VNC**
-(`<tailscale-ip>:5902`, see `docs/runbook.md` §10). Once Chrome holds a fresh
+(`<tailscale-ip>:5902`, see `docs/operations/runbook.md` §10). Once Chrome holds a fresh
 session, the next run syncs the bridge by itself.

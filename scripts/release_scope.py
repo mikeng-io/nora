@@ -22,11 +22,10 @@ METADATA_FILES = frozenset(
 )
 NON_RUNTIME_PREFIXES = (
     "docs/",
-    "design/",
+    "docs/design/",
     "tests/",
     ".agents/",
     ".codex/",
-    "openwiki/",
     ".claude/",
     ".githooks/",
     ".github/",
@@ -38,26 +37,25 @@ NON_RUNTIME_FILES = frozenset(
         "AGENTS.md",
         "CLAUDE.md",
         "README.md",
-        "ARCHITECTURE.md",
         "CONTRIBUTING.md",
-        "DESIGN.md",
-        "ORCHESTRATION.md",
+        "docs/design/appearance/README.md",
+        "docs/engineering/orchestration.md",
         "LICENSE",
         ".mcp.json",
-        ".openwikiignore",
-        "REVIEW.md",
+        "docs/engineering/review.md",
         "SECURITY.md",
-        "SECURITY_MODEL.md",
+        "docs/design/security/README.md",
         "CODE_OF_CONDUCT.md",
-        "GLOSSARY.md",
+        "docs/glossary.md",
         "THIRD_PARTY_NOTICES.md",
         ".gitignore",
         ".editorconfig",
         ".pre-commit-config.yaml",
+        ".python-version",
     }
 )
 DECLARATION = re.compile(
-    r"^(?:[a-z]+(?:\([^)]*\))?!: |BREAKING[ -]CHANGE:|Release-Bump: minor[ \t]*$)", re.M
+    r"^(?:[a-z]+(?:\([^)]*\))?!: |BREAKING[ -]CHANGE:)", re.M
 )
 GENERATED = re.compile(
     r"^(?:chore\(master\): release \d+\.\d+\.\d+|"

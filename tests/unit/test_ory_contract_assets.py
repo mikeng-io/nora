@@ -1,18 +1,8 @@
-"""The managed-mode contract assets under `deploy/ory/` — pinned at
-self-hosted Ory v26.2.0.
+"""The managed-mode contract assets under `deploy/ory/`, pinned at self-hosted Ory v26.2.0.
 
-What is proven here is the *declared content* of the artifacts: the Kratos
-person schema is a valid draft-07 JSON Schema with the shape Kratos requires
-(`properties.traits`, closed, credentialless), generated instances validate
-and refuse correctly, the OPL source declares the model
-`design/managed-identity-access/authorization.md` describes, and the
-development configs pin the v26.2.0 keys so later setup does not invent
-their shape.
-
-What is NOT proven: OPL compilation or runtime behaviour. These tests assert source properties only.
-`scripts.check_ory_policy` checks effective permissions against a disposable
-local Keto; these string assertions do not replace that service check. Instances are generated,
-never copied from production.
+Proven: declared content — the valid credentialless identity schema, generated-instance outcomes,
+the OPL source model and v26.2.0 development config keys. Not proven: OPL compile/runtime behaviour;
+`scripts.check_ory_policy` owns effective permission checks. Instances are generated, never copied.
 """
 
 from __future__ import annotations
@@ -27,7 +17,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY = ROOT / "deploy" / "ory"
-SCHEMA_PATH = ORY / "kratos" / "person.schema.json"
+SCHEMA_PATH = ORY / "kratos" / "identity.schema.json"
 OPL_PATH = ORY / "keto" / "namespaces.ts"
 KETO_CFG_PATH = ORY / "keto" / "keto.dev.yaml"
 KRATOS_CFG_PATH = ORY / "kratos" / "kratos.dev.yaml"
@@ -40,12 +30,12 @@ KRATOS_CFG = yaml.safe_load(KRATOS_CFG_PATH.read_text())
 VALIDATOR = jsonschema.Draft7Validator(SCHEMA)
 
 
-def test_person_schema_is_a_valid_draft7_schema():
+def test_identity_schema_is_a_valid_draft7_schema():
     jsonschema.Draft7Validator.check_schema(SCHEMA)
     assert SCHEMA["$schema"] == "http://json-schema.org/draft-07/schema#"
 
 
-def test_person_schema_has_the_kratos_shape():
+def test_identity_schema_has_the_kratos_shape():
     """Kratos requires the identity schema to be a JSON Schema object whose
     `properties.traits` is itself a typed object — the shape the pinned
     meta-schema enforces."""
@@ -58,7 +48,7 @@ def test_person_schema_has_the_kratos_shape():
     assert SCHEMA["additionalProperties"] is False
 
 
-def test_person_schema_is_credentialless_and_carries_no_ownership():
+def test_identity_schema_is_credentialless_and_carries_no_ownership():
     """No `ory.sh/kratos` extension key anywhere — a platform-originated
     person may have no credential at all — and no account/binding field can
     creep into mutable traits (bindings live in Nora's store, grants in
@@ -90,6 +80,19 @@ def test_generated_instances_validate_and_refuse():
     assert VALIDATOR.is_valid({"traits": {}})
 
 
+def test_social_is_an_explicit_boolean_never_a_truthy_string():
+    """The opt-out's shape: `false` is recorded, anything that merely
+    LOOKS enabled is a malformed instance Kratos itself refuses."""
+    assert VALIDATOR.is_valid({"traits": {"social": True}})
+    assert VALIDATOR.is_valid({"traits": {"social": False}})
+    for instance in (
+        {"traits": {"social": "yes"}},
+        {"traits": {"social": 1}},
+        {"traits": {"social": None}},
+    ):
+        assert not VALIDATOR.is_valid(instance), instance
+
+
 @pytest.mark.parametrize("instance", [
     {"traits": {"email": "x@example.invalid"}},
     {"traits": {"owner": "miles"}},
@@ -119,7 +122,7 @@ def test_opl_imports_the_official_type_library():
 
 
 def test_opl_declares_the_four_namespaces():
-    for name in ("Person", "Workspace", "Unit", "Room"):
+    for name in ("Identity", "Workspace", "Unit", "Room"):
         _opl_class_body(name)
 
 
@@ -131,7 +134,7 @@ def test_opl_scope_relations_are_declared_on_every_scope():
                     "grant_manage_members", "deny_manage_members",
                     "grant_manage_grants", "deny_manage_grants",
                     "grant_delegate", "deny_delegate"):
-            assert re.search(rf"{rel}: Person\[\]", body), f"{scope}.{rel}"
+            assert re.search(rf"{rel}: Identity\[\]", body), f"{scope}.{rel}"
 
 
 def test_opl_containment_edges_are_the_topology_direction():
@@ -151,7 +154,7 @@ def test_opl_permit_inventory_matches_the_declared_model():
     permits = {"speak", "view", "manage_members", "manage_grants", "delegate"}
     for scope in ("Room", "Unit", "Workspace"):
         assert _permits_of(scope) == permits | {f"blocked_{p}" for p in permits}
-    assert _permits_of("Person") == set()
+    assert _permits_of("Identity") == set()
 
 
 def test_opl_deny_relations_are_per_permit_and_distinct_from_grants():
@@ -161,7 +164,7 @@ def test_opl_deny_relations_are_per_permit_and_distinct_from_grants():
             assert f"!this.permits.blocked_{permit}(ctx)" in body
             assert f"this.related.deny_{permit}.includes(ctx.subject)" in body
             assert f"this.related.grant_{permit}.includes(ctx.subject)" in body
-            assert not re.search(rf"^    {permit}: Person\[\]", body, re.M)
+            assert not re.search(rf"^    {permit}: Identity\[\]", body, re.M)
 
 
 def test_opl_inheritance_flows_downward_through_containment():
@@ -194,6 +197,21 @@ def test_keto_dev_config_pins_the_v26_keys():
     assert KETO_CFG["dsn"].startswith("sqlite://")
     assert KETO_CFG["serve"]["read"]["host"] == "127.0.0.1"
     assert KETO_CFG["serve"]["write"]["host"] == "127.0.0.1"
+
+
+def test_kratos_identity_schema_names_are_exact():
+    import inspect
+
+    from nora.infra.ory.kratos import KratosClient
+
+    schemas = KRATOS_CFG["identity"]["schemas"]
+    assert KRATOS_CFG["identity"]["default_schema_id"] == "nora_identity"
+    assert schemas[0]["id"] == "nora_identity"
+    assert schemas[0]["url"] == "file:///etc/kratos/identity.schema.json"
+    assert SCHEMA["$id"].endswith("/identity.schema.json")
+    assert SCHEMA["title"] == "Nora identity"
+    assert (inspect.signature(KratosClient).parameters["schema_id"].default
+            == "nora_identity")
 
 
 def test_kratos_dev_config_binds_the_committed_schema():

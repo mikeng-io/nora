@@ -1,4 +1,4 @@
-"""signal-bridge — the durable Signal boundary (design/platform-bridges).
+"""signal-bridge — the durable Signal boundary (docs/design/platform/README.md).
 
 Wraps an UNCHANGED signal-cli child: preflights the capture journal BEFORE the
 CLI may start receiving (on every restart, not once), captures the daemon's
@@ -409,7 +409,7 @@ class Bridge:
                 ) if msg is not None else observations[0].object_kind
         # The ONE short producer root for this capture — its context is
         # frozen onto the envelope BEFORE the journal append inside
-        # `_sink.capture` (design/platform-bridges/04-operations.md).
+        # `_sink.capture` (docs/design/platform/README.md).
         with bt.producer_span(PLATFORM, kind=kind) as carrier:
             if msg is not None and msg.media:
                 with bt.operation_span(
@@ -682,13 +682,13 @@ class Bridge:
         body = await req.json()
         if body["op"] == "roster":
             groups = await self._rpc("listGroups", {})
+            # Stamp the completed daemon read, never the caller's receipt time.
+            observed_ms = int(time.time() * 1000)
             gid = (body.get("params") or {}).get("conversation_id")
-            for g in groups or []:
-                if g.get("id") == gid or g.get("groupId") == gid:
-                    members = g.get("members") or []
-                    return web.json_response({"available": True,
-                                              "members": members})
-            return web.json_response({"available": False, "members": []})
+            members = next((g.get("members") or [] for g in groups or []
+                            if g.get("id") == gid or g.get("groupId") == gid), None)
+            return web.json_response({"available": members is not None, "members": members or [],
+                                      "observed_ms": observed_ms})
         return web.json_response({"error": "unknown read"}, status=404)
 
     async def put_attachment(self, req: web.Request) -> web.Response:

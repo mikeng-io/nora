@@ -6,14 +6,20 @@ has to answer for the tool.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
 from scripts.affected_tests import ALL, _import_graph, select
+from scripts.fixture_record import RECORD_NAME, FixtureUsage, conftest_hashes, file_hash
+from scripts.testmon_record import dep_hash
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _mini(root: Path) -> Path:
@@ -53,9 +59,12 @@ def _mini(root: Path) -> Path:
 
 
 def _pytest(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    _record_inputs(repo)
     return subprocess.run(  # noqa: S603 - this interpreter, generated repo
-        [sys.executable, "-m", "pytest", "-q", *args],
-        cwd=repo, capture_output=True, text=True, check=False, timeout=120,
+        [sys.executable, "-m", "pytest", "-q", "-p", "scripts.fixture_record",
+         f"--fixture-usage-output={repo / RECORD_NAME}", *args],
+        cwd=repo, env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True, text=True, check=False, timeout=120,
     )
 
 
@@ -257,8 +266,7 @@ def test_every_repo_package_root_resolves():
     graph — a src/ or unknown layout would raise (ALL), never a subset."""
     root = Path(__file__).resolve().parents[2]
     graph = _import_graph(root)
-    for top in ("nora", "evals", "scripts", "tests", "app", "deploy",
-                "showreel"):
+    for top in ("nora", "evals", "scripts", "tests", "app", "deploy"):
         assert top in graph
     # `site/` is stdlib-shadowed — no interpreter can import it, so it is
     # correctly excluded rather than resolved to the wrong package
@@ -303,6 +311,14 @@ def test_a_py_change_nothing_depends_on_is_none_only_with_a_valid_record(recorde
 
 def test_a_missing_record_fails_closed_to_all(tmp_path):
     repo = _mini(tmp_path / "repo")
+    _record_inputs(repo)
+    usage = FixtureUsage()
+    usage.conftests = conftest_hashes(repo)
+    usage.tests = {
+        path.relative_to(repo).as_posix(): (file_hash(path), set())
+        for path in (repo / "tests").glob("test_*.py")
+    }
+    usage.write(repo / RECORD_NAME, dep_hash(repo))
     assert not (repo / ".testmondata").exists()
     assert select(["pkg/core.py"], repo) == ALL
 
@@ -342,10 +358,8 @@ def test_a_test_in_a_namespace_subdir_is_all_not_silently_dropped(tmp_path):
     assert done.returncode == 0
     (repo / "pkg/settings.py").write_text("LIMIT = 111\n")
     assert select(["pkg/settings.py"], repo) == ALL
-    # positive control: the SAME layout with __init__.py narrows correctly
+    # Reuse the same complete capture to isolate the graph's package boundary.
     (repo / "tests/sub/__init__.py").write_text("")
-    done = _pytest(repo, "--testmon")
-    assert done.returncode == 0
     selected = select(["pkg/settings.py"], repo)
     assert selected != ALL
     assert "tests/sub/test_target.py" in selected
@@ -363,3 +377,121 @@ def test_every_collectible_test_dir_is_a_package():
         and not (d / "__init__.py").is_file()
     ]
     assert offenders == []
+
+
+def _record_inputs(repo: Path, version: str = "1.0.0") -> None:
+    (repo / "pyproject.toml").write_text(f'[project]\nname = "synthetic"\nversion = "{version}"\n')
+    (repo / "uv.lock").write_text(
+        f'version = 1\n\n[[package]]\nname = "nora"\nversion = "{version}"\n'
+    )
+
+
+def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path):
+    from scripts import testmon_record
+
+    repo = _mini(tmp_path / "repo")
+    _record_inputs(repo)
+    (repo / "tests/test_core.py").write_text(
+        "from pkg.core import helper\n\ndef test_helper():\n    assert helper(1) == 0\n"
+    )
+    records = []
+    red = ["tests/test_core.py"]
+    rest = sorted(str(path.relative_to(repo)) for path in (repo / "tests").glob("test_*.py")
+                  if str(path.relative_to(repo)) not in red)
+    for index, (files, expected) in enumerate(((red, 1), (rest, 0))):
+        done = _pytest(repo, "--testmon", *files)
+        assert done.returncode == expected, done.stdout + done.stderr
+        record = tmp_path / f"shard-{index}"
+        (repo / testmon_record.DB_NAME).rename(record)
+        records.append(record)
+
+    merged = testmon_record.merge(repo, records)
+    with sqlite3.connect(merged) as db:
+        nodes = dict(db.execute("SELECT test_name, failed FROM test_execution"))
+    assert len(nodes) == 6
+    assert nodes["tests/test_core.py::test_helper"] == 1
+    assert nodes["tests/test_settings.py::test_limit"] == 0
+    (repo / "pkg/settings.py").write_text("LIMIT = 11\n")
+    selected = select(["pkg/settings.py"], repo)
+    assert selected != ALL
+    assert {"tests/test_core.py", "tests/test_settings.py"} <= set(selected)
+    assert "tests/test_unrelated.py" not in selected
+
+
+@pytest.mark.parametrize("changed_input", [None, "uv.lock", "pyproject.toml", "python"])
+def test_fetched_record_only_rewrites_the_environment_for_matching_inputs(
+    recorded, monkeypatch, changed_input,
+):
+    from scripts import testmon_record
+
+    _record_inputs(recorded)
+    db_path = recorded / testmon_record.DB_NAME
+    version = testmon_record.platform.python_version()
+    major, minor, patch = map(int, version.split("."))
+    remote_version = f"{major}.{minor}.{patch + 1}"
+    with monkeypatch.context() as producer:
+        producer.setattr(testmon_record.platform, "python_version", lambda: remote_version)
+        remote_hash = testmon_record.dep_hash(recorded)
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("UPDATE environment SET python_version = ?", (remote_version,))
+        db.execute("INSERT INTO metadata VALUES ('nora:dep_hash', ?)", (remote_hash,))
+    data = db_path.read_bytes()
+    db_path.unlink()
+    if changed_input == "python":
+        different_minor = f"{major}.{minor + 1}.0"
+        monkeypatch.setattr(testmon_record.platform, "python_version", lambda: different_minor)
+    elif changed_input:
+        with (recorded / changed_input).open("a") as source:
+            source.write("\n[changed]\ninput = 1\n")
+    local_hash = testmon_record.dep_hash(recorded)
+    assert (local_hash == remote_hash) is (changed_input is None)
+    installed = testmon_record._install(recorded, data, local_hash, "0" * 40)
+    (recorded / "pkg/settings.py").write_text("LIMIT = 11\n")
+    if changed_input:
+        assert installed is None
+        assert select(["pkg/settings.py"], recorded) == ALL
+        db_path.write_bytes(data)  # An existing cache must also fail closed.
+        assert select(["pkg/settings.py"], recorded) == ALL
+    else:
+        assert installed == db_path
+        with sqlite3.connect(db_path) as db:
+            assert db.execute("SELECT python_version FROM environment").fetchone() == (version,)
+        selected = select(["pkg/settings.py"], recorded)
+        assert selected != ALL
+        assert "tests/test_settings.py" in selected
+        assert "tests/test_unrelated.py" not in selected
+
+
+def test_a_record_made_before_a_release_commit_still_selects_after_it(recorded):
+    from scripts import ci_plan, testmon_record
+
+    def git(*args: str) -> str:
+        return subprocess.run(  # noqa: S603 - fixed git argv, generated repo
+            ["git", *args], cwd=recorded, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("add", "pyproject.toml", "uv.lock")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "recorded")
+    recorded_at = git("rev-parse", "HEAD")
+    key = dep_hash(recorded)
+    names = testmon_record.artifact_name(recorded), testmon_record.fixture_artifact_name(recorded)
+    db_path = recorded / testmon_record.DB_NAME
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute("INSERT INTO metadata VALUES ('nora:dep_hash', ?)", (key,))
+    data = db_path.read_bytes()
+    db_path.unlink()
+
+    _record_inputs(recorded, "1.0.1")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "release")
+    assert ci_plan._release_diff(recorded, recorded_at, git("rev-parse", "HEAD"))
+    released = dep_hash(recorded)
+    assert (testmon_record.artifact_name(recorded),
+            testmon_record.fixture_artifact_name(recorded)) == names
+    assert testmon_record._install(recorded, data, released, "0" * 40) == db_path
+    assert FixtureUsage.read(recorded / RECORD_NAME, released).tests
+    (recorded / "pkg/settings.py").write_text("LIMIT = 11\n")
+    selected = select(["pkg/settings.py"], recorded)
+    assert selected != ALL
+    assert "tests/test_settings.py" in selected
+    assert "tests/test_unrelated.py" not in selected

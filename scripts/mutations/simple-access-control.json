@@ -1,0 +1,23 @@
+[
+  {
+    "name": "suspension precedes any file listing",
+    "file": "nora/_file_access.py",
+    "old": "    question = Question(sender, suspended, action, resource)",
+    "new": "    question = Question(sender, False, action, resource)",
+    "target": "tests/unit/test_simple_access_control.py::test_a_suspended_identity_is_refused_even_where_anyone_is_listed"
+  },
+  {
+    "name": "a room user gets no direct grant",
+    "file": "nora/_policy_listings.py",
+    "old": "            yield from (RoomUser(Identity(person), address) for person in convo.persons)",
+    "new": "            yield from (RoomUser(Identity(person), address) for person in convo.persons)\n            yield from (PrivateConversationUser(Identity(person)) for person in convo.persons)",
+    "target": "tests/unit/test_simple_access_control.py::test_a_room_user_is_not_allowed_direct"
+  },
+  {
+    "name": "a multi-unit policy with a private or admin listing needs a marked primary",
+    "file": "nora/_policy_listings.py",
+    "old": "        if len(declared) > 1:",
+    "new": "        if False:",
+    "target": "tests/test_policy.py::test_a_private_or_admin_listing_needs_a_primary_unit"
+  }
+]

@@ -1,5 +1,5 @@
 name: Maintainers — Gap (design-anchored — a design document already specified this)
-description: "Maintainers only: The bundle and section exist; this issue tracks building to that spec."
+description: "Maintainers only: The bundle and section exist; report a concrete discrepancy against that design; Linear owns execution."
 title: "Area: "
 labels: ["design-anchored"]
 body:
@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Title is still `<Area>: <the gap>`. Every heading below is declared in
-        `docs/maintainers/conventions.md` §Issues; the reasoning lives there.
+        `docs/engineering/conventions.md` §Issues; the reasoning lives there.
 
   - type: dropdown
     id: area
@@ -41,8 +41,8 @@ body:
     id: design
     attributes:
       label: Design anchor
-      description: "`design/<bundle>/<subject>.md` «<heading>» — the section this issue builds."
-      placeholder: design/self-growth/character.md
+      description: "`docs/design/<bundle>/<subject>.md` «<heading>» — the section establishing the expected behavior."
+      placeholder: docs/design/cognition/learning.md
     validations:
       required: true
 
@@ -82,6 +82,6 @@ body:
     id: depends
     attributes:
       label: Depends on / feeds
-      description: Cross-issue dependencies; "#TBD" until the other issue exists.
+      description: Related reports or admitted Linear work, if any; do not create placeholder issues.
     validations:
       required: true

@@ -92,6 +92,13 @@ _NOT_A_BUILDER = {
     "nora/subagents/adapters/tools.py": (
         "reads the subagent job store, not message bodies"
     ),
+    # Its `.since` is an event cursor, not a transcript read; the canonical
+    # effects it holds reach the model only through `Judge.bind_evidence`,
+    # which renders file links as handles (`HAND_BUILT` in the gate).
+    "nora/subject/effect_capture.py": (
+        "custody of the raw canonical effects bound for the judge; its one "
+        "model-bound projection renders through grading.bind_evidence"
+    ),
 }
 
 #: Modules that BUILD a transcript and that `_discovered_readers` structurally
@@ -110,7 +117,7 @@ _NOT_A_BUILDER = {
 #: it starts joining (limitation closed — delete it).
 _UNJOINED_BY_OWN_SQL = {
     "nora/infra/sql/character.py": (
-        "a person's Character session (design/self-growth/character.md) reads that "
+        "a person's Character session (docs/design/cognition/learning.md) reads that "
         "person's own lines across their unit's rooms by its own SQL; a photo "
         "or file they posted renders as its stored body (the bare handle), not "
         "as what it showed. The session is writing what the person is like from "

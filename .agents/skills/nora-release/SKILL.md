@@ -1,43 +1,44 @@
 ---
 name: nora-release
-description: Follows Nora's automatic patch/minor release pipeline or prepares an owner-selected major at an exact source SHA. Use for release PRs, version bumps, tags, changelogs or publication. Not for an ordinary deploy (nora-deploy).
+description: Follows Nora's automatic patch release pipeline, or prepares an owner-selected minor or major milestone at an exact source SHA. Use for release PRs, version bumps, tags, changelogs or publication. Not for an ordinary deploy (nora-deploy).
 ---
 
 # Nora releases
 
 Every ordinary master push starts `release-please.yml`. The workflow publishes
 merged pending metadata first through release-please, then plans the complete
-remaining git-reachable range. It maintains one generated release PR and enables
-GitHub auto-merge on its exact head, with an authored merge subject. Required
-checks and the strict up-to-date branch rule govern the merge; the App has no
-bypass. This standing authority covers generated metadata only, never application
+remaining git-reachable range. Automatic preparation waits for the Complete
+verdict on the newest executed run at or before the release source. The workflow
+maintains one generated release PR and enables GitHub auto-merge on its exact
+head, with an authored merge subject. Required
+checks govern the merge; the App has no bypass. This standing authority covers generated metadata only, never application
 or implementation PRs. There is no daily wait, paid agent or release evaluator.
 There is no AI release evaluator: never invoke or enable Devin release automation.
 
-## 1. Author the product bump
+## 1. The version convention
 
-Default PATCH includes shipped maintenance, runtime config and small additions
-within an existing capability. Docs, tests, CI, agent tooling and repository-only
-maintenance paths do not trigger a release; unknown paths still qualify. Runtime
-Markdown remains eligible. Explicit breaking/minor declarations remain visible. `feat` alone never requires minor.
-For a complete new product capability or a new/deprecated documented supported
-integration API/CLI, put this explicit footer in the authored commit message:
+Nora is an application that deploys itself, not a library, so a version is a
+build counter with named milestones:
 
-```text
-Release-Bump: minor
-```
+| part | means | moved by |
+|---|---|---|
+| patch | every releasable master push | automatic preparation after a green Complete verdict |
+| minor | a milestone Mike names (a cutover, a capability landing) | Mike, by owner dispatch at an exact SHA |
+| major | a product generation | Mike only, by owner dispatch |
 
-The planner consumes that decision automatically across the entire unreleased
-range. Commit subjects remain changelog lines; internal types may stay hidden
-in mixed release notes while still triggering a patch. Internal-only releases
-list their actual subjects under Maintenance. Old-dated commits merged later
-remain included. `Release-As:` is unsupported. Existing versions/tags stay intact.
+No commit type, footer or breaking marker selects minor or major, and none stops
+the pipeline. Docs, tests, CI, agent tooling and repository-only maintenance
+paths do not trigger a release; unknown paths still qualify, and runtime
+Markdown remains eligible. Commit subjects are the changelog lines; internal-only
+releases list their subjects under Maintenance. Old-dated commits merged later
+remain included. `Release-As:` is unsupported. Existing versions and tags stay.
 
-`!` and `BREAKING CHANGE:` / `BREAKING-CHANGE:` anywhere in the unreleased range,
-including internal commits and merges, stop automatic processing before version
-writes. Never hide a break under patch/minor or use a footer to request major.
-Document the incompatible supported interface/config and its migration; only the
-owner may explicitly select major at an exact full current master SHA.
+A change that needs the host to change marks it with `!` or a
+`BREAKING CHANGE:` footer that says what the host must do. The release lists it
+under ⚠ BREAKING CHANGES, linked to that commit, and ships as a patch. Readiness is the deploy's check,
+not the version's: a missing required setting refuses the deploy before any
+container is replaced (`docker-compose.yml` `${VAR:?…}` interpolation and Nora's
+config validation, `nora-deploy`), so an unready host blocks only its own deploy.
 
 ## 2. Follow automatic preparation and publication
 
@@ -56,29 +57,30 @@ Never edit the generated branch or use Update branch. When master advances,
 its push run re-prepares the whole range; strict branch checks prevent stale
 metadata from merging. Actions serializes runs and each run reads latest master,
 so coalesced pushes do not omit changes. Concurrent changes may collect into one
-pending release.
+pending release. If master advances during the Complete wait, the newer push
+checks its own source and enables auto-merge.
 
-Missing release App setup fails closed. Only its repository-scoped installation
-token is used; no personal token, admin bypass or fallback to `GITHUB_TOKEN`.
-See [App setup](../../../docs/maintainers/github.md#automatic-releases).
+Missing release App setup fails closed. Release writes use its repository-scoped
+installation token. The verdict command reads Actions with the job token.
+See [App setup](../../../docs/operations/github.md#automatic-releases).
 A metadata merge triggers publication and no next bump by itself. If publication
 fails, rerun that workflow: publication comes first, and manifest/tag mismatch
 blocks planning a duplicate version until the existing release is published.
 
-## 3. Owner-only major and recovery dispatch
+## 3. Owner-only milestone and recovery dispatch
 
 The original and rerun actor must both be the repository owner, on master.
 Select the exact full current master SHA; drift is refused, never silently
 reinterpreted as a new owner decision:
 
 ```bash
-gh workflow run release-please.yml --ref master -f action=prepare -f bump=major -f candidate=<full-master-sha>
+gh workflow run release-please.yml --ref master -f action=prepare -f bump=<patch|minor|major> -f candidate=<full-master-sha>
 ```
 
-The generated major metadata follows the same required checks and exact-head
-auto-merge; its master push lets release-please publish the explicitly prepared
-major. Manual prepare can also select patch/minor for recovery, retaining marker
-minimums. A merged but unpublished PR can be resumed without preparing again:
+The generated metadata follows the same required checks and exact-head
+auto-merge. Its master push lets release-please publish the owner's selection.
+Owner prepare skips the Complete wait and can recover a patch held by a flaky
+test. A merged but unpublished PR can be resumed without preparing again:
 
 ```bash
 gh workflow run release-please.yml --ref master -f action=publish -f candidate=<full-current-master-sha>
@@ -99,8 +101,8 @@ Require a successful publisher run, a non-draft Release and a tag resolving to
 the generated metadata merge. A stable published Release automatically feeds
 `release-images.yml`, then the complete `deployments` bundle and installed Komodo
 poller under the existing release-image control. The operator's standing release
-and deployment authority includes this normal patch/minor path and explicitly
-owner-prepared majors. Follow `nora-deploy` for image/source/receipt/live-stamp
+and deployment authority includes this normal patch path and owner-dispatched
+milestones. Follow `nora-deploy` for image/source/receipt/live-stamp
 readback; a tag or build alone proves no deployment.
 
 The separate owner-only Deploy master image entry stays default-off behind

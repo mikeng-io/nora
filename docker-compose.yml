@@ -4,7 +4,7 @@
 # Ownership, overlays and retirement boundaries: deploy/README.md.
 
 services:
-  # redis — the durable inbound handoff (design/platform-bridges). AOF everysec
+  # redis — the durable inbound handoff (docs/design/platform/README.md). AOF everysec
   # + named volume + noeviction; survives app-only releases and ordinary
   # restarts. Honest limit: `everysec` can lose the last second on host power
   # failure, and no AOF survives destroyed storage — the journal covers bridge
@@ -22,7 +22,7 @@ services:
       - NORA_REDIS_PRODUCER_PASSWORD=${NORA_REDIS_PRODUCER_PASSWORD:?set NORA_REDIS_PRODUCER_PASSWORD in .env}
       - NORA_REDIS_CONSUMER_PASSWORD=${NORA_REDIS_CONSUMER_PASSWORD:?set NORA_REDIS_CONSUMER_PASSWORD in .env}
       - NORA_REDIS_INSPECTOR_PASSWORD=${NORA_REDIS_INSPECTOR_PASSWORD:?set NORA_REDIS_INSPECTOR_PASSWORD in .env}
-    # Scoped ACLs (design/platform-bridges §04): one user per role, all held
+    # Scoped ACLs (docs/design/platform/README.md §04): one user per role, all held
     # to the `nq:*` queue namespace — producers may only enqueue/dedupe, the
     # consumer claims/acks/inspects, the inspector reads for telemetry and
     # ops. `default` is OFF: nothing authenticates into the unrestricted user
@@ -186,7 +186,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
 
-  # whatsapp-bridge — Nora's WhatsApp transport (design/whatsapp-adoption/README.md).
+  # whatsapp-bridge — Nora's WhatsApp transport (docs/design/platform/whatsapp.md).
   # A containerized Baileys (Node) daemon, the transport TWIN of signal-cli
   # above: same private `nora` network, same no-published-ports posture, same
   # ./state/ volume discipline. The bridge holds the full WhatsApp session
@@ -195,11 +195,10 @@ services:
   # whatsapp-bridge:18081 on the `nora` network.
   #
   # FIRST RUN needs pairing, the one step signal-cli doesn't have: WhatsApp
-  # has no headless registration, so an operator runs
-  #   docker compose run --rm whatsapp-bridge --pair --phone <digits>
-  # once (prints a pairing code to type into the phone app: Linked Devices →
-  # Link with phone number), then normal `docker compose up -d` boots with
-  # the saved session. See design/whatsapp-adoption/bridge.md.
+  # has no headless registration. The QR carries a session secret, so pairing is a
+  # one-off `docker run --log-driver none` (docs/operations/runbook.md, WhatsApp),
+  # then normal `docker compose up -d` boots with the saved session.
+  # See docs/design/platform/whatsapp.md
   whatsapp-bridge:
     build:
       context: ./deploy/whatsapp-bridge
@@ -229,7 +228,7 @@ services:
       # not authentication: any co-networked container can reach the account
       # routes, so the bridge refuses to start without this.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
-      # Durable-handoff wiring (design/platform-bridges): the stream the app
+      # Durable-handoff wiring (docs/design/platform/README.md): the stream the app
       # consumes, its opaque account leg (must equal [platforms.whatsapp]
       # account_key), and the shared event-id correlation key.
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
@@ -297,7 +296,7 @@ services:
     environment:
       - IG_SESSION_DIR=/session
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
-      # Durable-handoff wiring (design/platform-bridges) — same contract as
+      # Durable-handoff wiring (docs/design/platform/README.md) — same contract as
       # signal-bridge/discord-bridge: stream leg, correlation key, journal,
       # projection, Redis, action-store DSN.
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
@@ -308,7 +307,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
       - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
-      # Tracing (design/instagram-adoption/bridge.md): OTLP to the host's
+      # Tracing (docs/design/platform/instagram.md): OTLP to the host's
       # collector, the same endpoint Nora exports to. The collector routes the
       # spans to Jaeger (and to Langfuse when a trace carries a model call).
       - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://host.docker.internal:4318/v1/traces
@@ -319,8 +318,8 @@ services:
       - INSTAGRAM_COMMENT_WRITES=${INSTAGRAM_COMMENT_WRITES:-off}
       - INSTAGRAM_COMMENT_DAILY_CAP=${INSTAGRAM_COMMENT_DAILY_CAP:-10}
       - INSTAGRAM_COMMENT_MIN_INTERVAL=${INSTAGRAM_COMMENT_MIN_INTERVAL:-90s}
-      # The story and timeline reads' GraphQL doc_ids (design/cognition-loop/
-      # design/cognition-loop/observation.md), from the host's .env: they rotate with
+      # The story and timeline reads' GraphQL doc_ids (docs/design/cognition/loop.md
+      # docs/design/cognition/loop.md), from the host's .env: they rotate with
       # Instagram's web builds and are never in the repo. Unset is a 501.
       - INSTAGRAM_STORY_DOC_ID=${INSTAGRAM_STORY_DOC_ID:-}
       - INSTAGRAM_TIMELINE_DOC_ID=${INSTAGRAM_TIMELINE_DOC_ID:-}
@@ -344,7 +343,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   # bridge-projection — the standalone admission-projection publisher
-  # (design/platform-bridges §02). ONE process hosts all four platforms'
+  # (docs/design/platform/README.md §02). ONE process hosts all four platforms'
   # publishers (`entry.py --all`), each writing `{platform}.json` atomically
   # into the shared named volume every bridge above mounts READ-ONLY. It
   # reads config/policy/identity through the same loaders the app composes
@@ -457,9 +456,9 @@ services:
     # so it is NOT published on 0.0.0.0. It publishes on 127.0.0.1 only (host
     # evals, the tailnet forward) and nora reaches it BY NAME, `honcho:8000`, on
     # the `honcho` network below, which holds Honcho's api and this one service.
-    # docs/runbook.md §"Closing Honcho" has the order the steps must go in.
+    # docs/operations/runbook.md §"Closing Honcho" has the order the steps must go in.
     #
-    # `embedder` (design/unified-memory/graph.md V1): the
+    # `embedder` (docs/design/cognition/graph.md V1): the
     # internal network that holds the embedding server and this one service.
     networks: [nora, honcho, embedder]
     logging:
@@ -515,6 +514,7 @@ services:
       #   LIFE360_USERNAME/PASSWORD — the presence collector's observer account
       #   LIFE360_AUTH_TOKEN  — its browser-issued bearer, when Life360 refuses the password
       - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY:-}
+      - NORA_PRESENCE_DIRECTORY_KEY=${NORA_PRESENCE_DIRECTORY_KEY:-}
       - MEDIA_ENCRYPTION_KEY=${MEDIA_ENCRYPTION_KEY:-}
       - LIFE360_USERNAME=${LIFE360_USERNAME:-}
       - LIFE360_PASSWORD=${LIFE360_PASSWORD:-}
@@ -527,7 +527,7 @@ services:
       - RUSTFS_ROOT_USER=${RUSTFS_ROOT_USER:-}
       - RUSTFS_ROOT_PASSWORD=${RUSTFS_ROOT_PASSWORD:-}
       #   NORA_COMPUTER_TOKEN   — computerd's bearer token ([computer].token_env,
-      #   design/sandbox-runtime, DEC-243). Nora refuses to start with
+      #   docs/design/computer/sandbox.md, DEC-243). Nora refuses to start with
       #   [computer] enabled and this empty: it was missing here on
       #   2026-09-30 and the first enable crash-looped nora for about three
       #   minutes. tests/test_env_template.py now checks every *_env name.
@@ -545,7 +545,7 @@ services:
       - HKGOV_MAPS_TOKEN=${HKGOV_MAPS_TOKEN:-}
       #   GOOGLE_OAUTH_CLIENT_ID / _CLIENT_SECRET / _REFRESH_TOKEN —
       #   [google], Nora's ONE Google identity shared by every Google service
-      #   she uses (design/external-files §4). Read only when one is switched
+      #   she uses (docs/design/computer/external-files.md §4). Read only when one is switched
       #   on; recording a link as a handle needs none of them.
       - GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID:-}
       - GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET:-}
@@ -560,7 +560,7 @@ services:
       - TAVILY_API_KEY=${TAVILY_API_KEY:-}
       - EXA_API_KEY=${EXA_API_KEY:-}
       #   STEAM_WEB_API_KEY   — the `online_now` Steam half ([online],
-      #   design/online-status/, PR #252). Same OPTIONAL posture: `[online]
+      #   docs/design/presence/README.md, PR #252). Same OPTIONAL posture: `[online]
       #   enabled` AND this key present turns the Steam arms on; unset logs
       #   "online enabled but STEAM_WEB_API_KEY is unset" and everything
       #   stays `unavailable`. Must be passed explicitly — Compose does not
@@ -592,6 +592,10 @@ services:
       #   The rotating token after it lives in ./state/openai-codex-oauth.json.
       #   Read only when `[image_gen] provider = "openai_codex"`.
       - OPENAI_CODEX_REFRESH_TOKEN=${OPENAI_CODEX_REFRESH_TOKEN:-}
+      #   OPENAI_IMAGE_API_KEY — the metered OpenAI platform image lane, a
+      #   key scoped to its own budgeted project. Read only when
+      #   `[image_gen] provider = "openai"`.
+      - OPENAI_IMAGE_API_KEY=${OPENAI_IMAGE_API_KEY:-}
       #   DISCORD_BOT_TOKEN     — the Gateway/REST credential for the Discord
       #   adapter ([platforms.discord] enabled, DEC-102). Passed explicitly for
       #   the same reason as every value above: Compose does not inherit host
@@ -601,7 +605,7 @@ services:
       #   crash-loop, not a degraded feature. Left `:-` so a deployment with
       #   Discord DISABLED still starts without it.
       - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
-      # Voice reply closure (design/voice-channel/audio.md): the TTS provider key
+      # Voice reply closure (docs/design/voice/README.md): the TTS provider key
       # must reach the nora DAEMON container — Compose does not pass through
       # unlisted vars, and without it composition.py logs "no speaker is
       # wired; voice answers stay text-only" (found live 2026-09-16 while
@@ -694,7 +698,11 @@ services:
       - AUTH_DISCORD_ID=${DISCORD_CLIENT_ID:?set DISCORD_CLIENT_ID in the host environment first}
       - AUTH_DISCORD_SECRET=${DISCORD_CLIENT_SECRET:?set DISCORD_CLIENT_SECRET in the host environment first}
       - AUTH_SECRET=${AUTH_SECRET:?set AUTH_SECRET in the host environment first}
-      - AUTH_URL=${AUTH_URL:?set AUTH_URL (the public origin, e.g. https://nora.67.zone) in the host environment first}
+      - AUTH_TELEGRAM_ID=${AUTH_TELEGRAM_ID:-}
+      - AUTH_TELEGRAM_SECRET=${AUTH_TELEGRAM_SECRET:-}
+      - AUTH_URL=${AUTH_URL:?set AUTH_URL (the public origin, e.g. https://nora.example.com) in the host environment first}
+      # The operator's contact address on the public privacy and terms pages.
+      - LEGAL_CONTACT=${LEGAL_CONTACT:?set LEGAL_CONTACT (the operator's contact address) in the host environment first}
       # One-time code sign-in (DEC-287): the SAME value `nora` gets above, the
       # bearer its /app/v1/otp/* routes require. Empty, the login page offers
       # Discord alone.
@@ -712,24 +720,6 @@ services:
       # bind-mounted host dir would be root-owned and unwritable. Same fix as
       # audio-controller-state below.
       - app-downloads:/data/downloads
-
-  # site — Nora's public site (site/, Astro, static). Loopback-only like
-  # `app`; it answers `/`, `/en/`, `/_astro/*`, `/_site/*`, `/favicon.ico`,
-  # `/robots.txt`, `/sitemap.xml` and `/llms.txt` on the portal's own
-  # hostname once the tunnel routes those paths here (site/README.md, "Going
-  # live"). Behind a profile until then, so `docker compose up -d` does not
-  # start it:
-  #   docker compose --profile site build site && docker compose --profile site up -d site
-  site:
-    build:
-      context: .
-      dockerfile: site/Dockerfile
-      network: host
-    image: nora-site:latest
-    container_name: nora-site
-    profiles: [site]
-    restart: unless-stopped
-    ports: ["127.0.0.1:3401:8080"]
 
   # presence — the Life360 presence collector (DEC-55). Same image as
   # nora, a DIFFERENT command and a SEPARATE process: `python -m nora.presence`
@@ -810,7 +800,7 @@ services:
     volumes:
       - ./config.toml:/app/config.toml:ro
       - ./identity.toml:/app/identity.toml:ro
-      # The unit rollups (step 2, design/cognition-loop/observation.md) read
+      # The unit rollups (step 2, docs/design/cognition/loop.md) read
       # which rooms make up each unit and who its members are. Without it the
       # presence Rollup still runs and the unit rollups compute nothing.
       - ./policy.toml:/app/policy.toml:ro
@@ -872,7 +862,7 @@ services:
       retries: 5
 
   # embedder — the memory index's embedding model
-  # (design/unified-memory/graph.md): Qwen3-VL-Embedding-2B,
+  # (docs/design/cognition/graph.md): Qwen3-VL-Embedding-2B,
   # the Q4_K_M GGUF and its f16 projector, served by llama.cpp's server with
   # `--embedding --pooling last`, the setup the bake-off measured (#22, #24:
   # ~3.06 GB peak RSS, ~0.4 s a text and ~3.4 s an image on norty's CPU).
@@ -958,7 +948,7 @@ services:
   # (migrations, the one-time load, backups, the `nora groups` CLI) in without
   # exposing it off the box.
   db:
-    image: pgvector/pgvector:pg18
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     init: true
     restart: unless-stopped
     networks: [nora]
@@ -983,7 +973,7 @@ services:
   # lives in this repo" shape.
   #
   # Two engines behind one OpenAI-compatible /v1/audio/transcriptions
-  # (decision: design/voice-channel/receive.md, 2026-09-15):
+  # (decision: docs/design/voice/README.md, 2026-09-15):
   # the DEFAULT is JackyHoCL whisper-large-v3-turbo-cantonese-noise-detection
   # (transformers, fp32 CPU) — the only A/B engine that kept both `RV` and
   # `discord` intact on real Discord voice audio, Hant + punctuation out of
@@ -1050,7 +1040,7 @@ services:
       retries: 3
 
   # voice-sidecar — stage 2 of the voice-channel design
-  # (design/voice-channel/receive.md): a Node receive-only sidecar
+  # (docs/design/voice/README.md): a Node receive-only sidecar
   # (@discordjs/voice + libdave, Discord's own stack) that joins a Discord
   # voice channel, DAVE-decrypts per-user Opus, decodes to PCM, and forwards
   # {user_id, pcm} over a local TCP seam to the FUTURE Python wake gate
@@ -1105,7 +1095,7 @@ services:
       # above).
       - HOST=0.0.0.0
       # Audio-controller durable desired-state + event callback
-      # (design/voice-channel/audio.md). Both match the defaults in
+      # (docs/design/voice/README.md). Both match the defaults in
       # src/service.mjs; pinned here so the posture is explicit. The state
       # lives on the NAMED volume below, not a host bind mount (B-1: a bind
       # mount MASKS the image's chown of /var/lib/audio-controller — a fresh
@@ -1141,7 +1131,7 @@ services:
       retries: 3
 
   # voice-wake — stage 3 of the voice-channel design
-  # (design/voice-channel/README.md): the Python wake gate, and the ONLY
+  # (docs/design/voice/README.md): the Python wake gate, and the ONLY
   # consumer of the sidecar's seam. Per-user PCM in, openWakeWord 「喂 Nora」
   # detection (the v3 ONNX is baked into the image), utterance collection,
   # transcription via the local `stt` service, and the TRANSCRIPT forwarded
@@ -1226,9 +1216,9 @@ networks:
   embedder_host:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
-  # The SigNoz wiring (journald logging, the external signoz-network, the
-  # bridge's OTLP endpoint) lives in deploy/signoz/docker-compose.signoz.yaml
-  # and is applied AT CUTOVER, after the backend exists — this file stays
+  # Telemetry-backend wiring (log driver, a shared network, an OTLP endpoint) is
+  # NOT here: the backend's own repo installs it as `compose.d/*.yaml` under the
+  # runtime root, which `scripts/secret_delivery.py` layers on. This file stays
   # deployable alone so a release never depends on an optional stack.
   # SearXNG + Firecrawl network joins REMOVED (DEC-73, 2026-08-08): web_search is
   # Tavily (a public API reached over the default network), web_fetch is gone, so
@@ -1248,10 +1238,456 @@ volumes:
   # inside the container) — pins the ~3.2GB noise-detection whisper download
   # (the DEFAULT model since 2026-09-15) the same way.
   stt-huggingface-cache:
-  # audio-controller's desired-state file (design/voice-channel/audio.md).
+  # audio-controller's desired-state file (docs/design/voice/README.md).
   # Named (not a bind mount) so the volume inherits the image's
   # `chown node:node /var/lib/audio-controller` on first use (B-1).
   audio-controller-state:
   # The /downloads media library + jobs.json registry — same named-volume
   # ownership trick: the app's node user needs it writable on first boot.
   app-downloads:
+
+# The release wrapper materialises this extension only with deploy_ory enabled.
+# Compose interpolates extensions too. Escape literal dollars for both readers.
+x-nora-ory:
+  services:
+    ory-provision:
+      image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+      labels: &ory-label
+        io.nora.release.ory: "true"
+      networks: [ory]
+      environment:
+        PGHOST: db
+        PGUSER: nora
+        PGDATABASE: nora
+        PGPASSWORD: ${POSTGRES_PASSWORD:-}
+        PGSSLMODE: disable
+        PGCONNECT_TIMEOUT: "5"
+        ORY_KRATOS_DB_PASSWORD: ${ORY_KRATOS_DB_PASSWORD:-}
+        ORY_KETO_DB_PASSWORD: ${ORY_KETO_DB_PASSWORD:-}
+      configs:
+        - source: ory-provision
+          target: /etc/ory/provision.sh
+      entrypoint: ["/bin/sh", "/etc/ory/provision.sh"]
+
+    kratos-migrate:
+      image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      labels: *ory-label
+      networks: [ory]
+      environment:
+        DSN: &kratos-dsn ${ORY_KRATOS_DSN:-postgres://kratos:${ORY_KRATOS_DB_PASSWORD:-}@db:5432/kratos?sslmode=disable}
+      entrypoint: ["kratos", "migrate", "sql", "-e", "--yes"]
+
+    keto-migrate:
+      image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      labels: *ory-label
+      networks: [ory]
+      environment:
+        DSN: &keto-dsn ${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}
+      configs: &keto-configs
+        - source: ory-keto
+          target: /etc/keto/keto.yaml
+        - source: ory-namespaces
+          target: /etc/keto/namespaces.ts
+      entrypoint: ["keto", "migrate", "up", "-c", "/etc/keto/keto.yaml", "--yes"]
+
+    kratos:
+      image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
+      labels: *ory-label
+      networks: [ory]
+      restart: unless-stopped
+      environment:
+        DSN: *kratos-dsn
+        SECRETS_DEFAULT: ${ORY_KRATOS_SECRET_DEFAULT:-}
+        SECRETS_COOKIE: ${ORY_KRATOS_SECRET_COOKIE:-}
+        SECRETS_PAGINATION: ${ORY_KRATOS_SECRET_PAGINATION:-}
+        SECRETS_CIPHER: ${ORY_KRATOS_SECRET_CIPHER:-}
+      configs:
+        - source: ory-kratos
+          target: /etc/kratos/kratos.yaml
+        - source: ory-identity-schema
+          target: /etc/kratos/identity.schema.json
+      entrypoint:
+        - /bin/sh
+        - -ec
+        - |
+          if [ -z "$$SECRETS_DEFAULT" ] || [ -z "$$SECRETS_COOKIE" ] ||
+             [ -z "$$SECRETS_PAGINATION" ] || [ "$${#SECRETS_CIPHER}" -ne 32 ]; then
+            echo 'Kratos requires default, cookie, pagination and 32-character cipher secrets' >&2
+            exit 1
+          fi
+          exec kratos serve -c /etc/kratos/kratos.yaml
+      healthcheck:
+        test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4434/admin/health/ready"]
+        interval: 2s
+        timeout: 3s
+        retries: 30
+
+    keto:
+      image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+      labels: *ory-label
+      networks: [ory]
+      restart: unless-stopped
+      environment:
+        DSN: *keto-dsn
+      configs: *keto-configs
+      command: ["serve", "-c", "/etc/keto/keto.yaml"]
+      healthcheck:
+        test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4466/health/ready"]
+        interval: 2s
+        timeout: 3s
+        retries: 30
+
+    db:
+      networks: [nora, ory]
+    nora:
+      networks: [ory]
+    presence:
+      networks: [ory]
+    analytics:
+      networks: [ory]
+
+  networks:
+    ory:
+      internal: true
+
+  configs:
+    ory-provision:
+      content: |
+        # No shell tracing: psql's password prompts consume the cleartext locally.
+        set -eu
+        psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT format('CREATE ROLE %I', role)
+          FROM (VALUES ('kratos'), ('keto')) AS desired(role)
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)
+        \gexec
+        ALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+        ALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+
+        SELECT format('CREATE DATABASE %I OWNER %I', db, db)
+          FROM (VALUES ('kratos'), ('keto')) AS desired(db)
+         WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)
+        \gexec
+        BEGIN;
+        ALTER DATABASE kratos OWNER TO kratos;
+        ALTER DATABASE keto OWNER TO keto;
+        REVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;
+        REVOKE CONNECT ON DATABASE nora FROM kratos, keto;
+        REVOKE CONNECT ON DATABASE kratos FROM keto;
+        REVOKE CONNECT ON DATABASE keto FROM kratos;
+        SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
+          FROM pg_roles
+         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')
+        \gexec
+        COMMIT;
+        SQL
+
+        set_password() {
+          # A successful SCRAM login proves the existing verifier already matches.
+          # \password encrypts on the client before issuing ALTER ROLE.
+          if PGPASSWORD="$$2" psql -X -w -q \
+            "user=$$1 dbname=$$1 require_auth=scram-sha-256" -c 'SELECT 1' >/dev/null 2>&1; then
+            return
+          fi
+          printf '%s\n%s\n' "$$2" "$$2" | psql -X -w -v ON_ERROR_STOP=1 \
+            -c "SET password_encryption = 'scram-sha-256'" -c "\password $$1"
+        }
+        set_password kratos "$$ORY_KRATOS_DB_PASSWORD"
+        set_password keto "$$ORY_KETO_DB_PASSWORD"
+
+    ory-kratos:
+      content: |
+        serve:
+          public:
+            host: 0.0.0.0
+            port: 4433
+            base_url: http://kratos:4433
+          admin:
+            host: 0.0.0.0
+            port: 4434
+            base_url: http://kratos:4434
+        log:
+          leak_sensitive_values: false
+        identity:
+          default_schema_id: nora_identity
+          schemas:
+            - id: nora_identity
+              url: file:///etc/kratos/identity.schema.json
+        selfservice:
+          default_browser_return_url: http://kratos:4433/
+          allowed_return_urls:
+            - http://kratos:4433/
+    ory-keto:
+      content: |
+        serve:
+          read:
+            host: 0.0.0.0
+            port: 4466
+          write:
+            host: 0.0.0.0
+            port: 4467
+        log:
+          leak_sensitive_values: false
+        limit:
+          max_read_depth: 16
+        namespaces:
+          location: file:///etc/keto/namespaces.ts
+          experimental_strict_mode: true
+    ory-identity-schema:
+      content: |
+        {
+          "$$id": "https://schema.nora.local/managed-identity/identity.schema.json",
+          "$$schema": "http://json-schema.org/draft-07/schema#",
+          "title": "Nora identity",
+          "type": "object",
+          "properties": {
+            "traits": {
+              "type": "object",
+              "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait carries an ory.sh/kratos extension and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.",
+              "properties": {
+                "display_name": {
+                  "type": "string",
+                  "description": "The person's display name. Descriptive, never matchable."
+                },
+                "social": {
+                  "type": "boolean",
+                  "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's binding store and Keto — and an absent or malformed value reads as unavailable, never inferred enabled."
+                },
+                "labels": {
+                  "type": "object",
+                  "description": "Operator-authored descriptive labels. Readable metadata, never matchable and never ownership evidence.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+    ory-namespaces:
+      content: |
+        // Managed identity policy for Keto v26.2.0. Computed permits are authoritative
+        // in strict mode; writers use grant_<permit> and deny_<permit> relations.
+        // Nora validates the single parent and resource containment before writing.
+        import { Namespace, Context } from "@ory/keto-namespace-types"
+
+        class Identity implements Namespace {}
+
+        class Workspace implements Namespace {
+          related: {
+            member: Identity[]
+            admin: Identity[]
+            restricted: Identity[]
+            grant_speak: Identity[]
+            grant_view: Identity[]
+            grant_manage_members: Identity[]
+            grant_manage_grants: Identity[]
+            grant_delegate: Identity[]
+            deny_speak: Identity[]
+            deny_view: Identity[]
+            deny_manage_members: Identity[]
+            deny_manage_grants: Identity[]
+            deny_delegate: Identity[]
+          }
+
+          permits = {
+            blocked_speak: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_speak.includes(ctx.subject),
+
+            speak: (ctx: Context) =>
+              !this.permits.blocked_speak(ctx) &&
+              (this.related.grant_speak.includes(ctx.subject)),
+
+            blocked_view: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_view.includes(ctx.subject),
+
+            view: (ctx: Context) =>
+              !this.permits.blocked_view(ctx) &&
+              (this.related.grant_view.includes(ctx.subject)),
+
+            blocked_manage_members: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_members.includes(ctx.subject),
+
+            manage_members: (ctx: Context) =>
+              !this.permits.blocked_manage_members(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_members.includes(ctx.subject)),
+
+            blocked_manage_grants: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_grants.includes(ctx.subject),
+
+            manage_grants: (ctx: Context) =>
+              !this.permits.blocked_manage_grants(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_grants.includes(ctx.subject)),
+
+            blocked_delegate: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_delegate.includes(ctx.subject),
+
+            delegate: (ctx: Context) =>
+              !this.permits.blocked_delegate(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_delegate.includes(ctx.subject)),
+
+          }
+        }
+
+        class Unit implements Namespace {
+          related: {
+            workspace: Workspace[]
+            member: Identity[]
+            admin: Identity[]
+            restricted: Identity[]
+            grant_speak: Identity[]
+            grant_view: Identity[]
+            grant_manage_members: Identity[]
+            grant_manage_grants: Identity[]
+            grant_delegate: Identity[]
+            deny_speak: Identity[]
+            deny_view: Identity[]
+            deny_manage_members: Identity[]
+            deny_manage_grants: Identity[]
+            deny_delegate: Identity[]
+          }
+
+          permits = {
+            blocked_speak: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_speak.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_speak(ctx)),
+
+            speak: (ctx: Context) =>
+              !this.permits.blocked_speak(ctx) &&
+              (this.related.grant_speak.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.speak(ctx))),
+
+            blocked_view: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_view.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_view(ctx)),
+
+            view: (ctx: Context) =>
+              !this.permits.blocked_view(ctx) &&
+              (this.related.grant_view.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.view(ctx))),
+
+            blocked_manage_members: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_members.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_manage_members(ctx)),
+
+            manage_members: (ctx: Context) =>
+              !this.permits.blocked_manage_members(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_members.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.manage_members(ctx))),
+
+            blocked_manage_grants: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_grants.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_manage_grants(ctx)),
+
+            manage_grants: (ctx: Context) =>
+              !this.permits.blocked_manage_grants(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_grants.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.manage_grants(ctx))),
+
+            blocked_delegate: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_delegate.includes(ctx.subject) ||
+              this.related.workspace.traverse((w) => w.permits.blocked_delegate(ctx)),
+
+            delegate: (ctx: Context) =>
+              !this.permits.blocked_delegate(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_delegate.includes(ctx.subject) ||
+                this.related.workspace.traverse((w) => w.permits.delegate(ctx))),
+
+          }
+        }
+
+        class Room implements Namespace {
+          related: {
+            unit: Unit[]
+            member: Identity[]
+            admin: Identity[]
+            restricted: Identity[]
+            grant_speak: Identity[]
+            grant_view: Identity[]
+            grant_manage_members: Identity[]
+            grant_manage_grants: Identity[]
+            grant_delegate: Identity[]
+            deny_speak: Identity[]
+            deny_view: Identity[]
+            deny_manage_members: Identity[]
+            deny_manage_grants: Identity[]
+            deny_delegate: Identity[]
+          }
+
+          permits = {
+            blocked_speak: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_speak.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),
+
+            speak: (ctx: Context) =>
+              !this.permits.blocked_speak(ctx) &&
+              (this.related.member.includes(ctx.subject) ||
+                this.related.admin.includes(ctx.subject) ||
+                this.related.grant_speak.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.speak(ctx))),
+
+            blocked_view: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_view.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),
+
+            view: (ctx: Context) =>
+              !this.permits.blocked_view(ctx) &&
+              (this.related.member.includes(ctx.subject) ||
+                this.related.admin.includes(ctx.subject) ||
+                this.related.grant_view.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.view(ctx))),
+
+            blocked_manage_members: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_members.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),
+
+            manage_members: (ctx: Context) =>
+              !this.permits.blocked_manage_members(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_members.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.manage_members(ctx))),
+
+            blocked_manage_grants: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_manage_grants.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),
+
+            manage_grants: (ctx: Context) =>
+              !this.permits.blocked_manage_grants(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_manage_grants.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
+
+            blocked_delegate: (ctx: Context) =>
+              this.related.restricted.includes(ctx.subject) ||
+              this.related.deny_delegate.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
+
+            delegate: (ctx: Context) =>
+              !this.permits.blocked_delegate(ctx) &&
+              (this.related.admin.includes(ctx.subject) ||
+                this.related.grant_delegate.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.delegate(ctx))),
+
+          }
+        }

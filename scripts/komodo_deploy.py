@@ -17,17 +17,27 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 REGISTRY = 'ghcr.io/mikeng-io/nora-'
 COHORT = {
     'http-egress': 'http-egress',
     'nora': 'nora', 'presence': 'nora', 'analytics': 'nora',
-    'app': 'app', 'site': 'site', 'stt': 'stt', 'voice-wake': 'voice-wake',
+    'app': 'app', 'stt': 'stt', 'voice-wake': 'voice-wake',
     'voice-sidecar': 'voice-sidecar', 'signal-bridge': 'signal-bridge',
     'discord-bridge': 'discord-bridge',
     'whatsapp-bridge': 'whatsapp-bridge', 'instagram-bridge': 'instagram-bridge',
     'bridge-projection': 'bridge-projection',
 }
+# Released before the site moved out: accepted for rollback, never applied.
+RETIRED = {'site': 'site'}
+ORY_EXTENSION = 'x-nora-ory'
+ORY_LABEL = 'io.nora.release.ory=true'
+ORY_CONSUMERS = ('nora', 'presence', 'analytics')
+ORY_MIGRATIONS = ('kratos-migrate', 'keto-migrate')
+ORY_SERVERS = ('kratos', 'keto')
+ORY_SERVICES = ('ory-provision', *ORY_MIGRATIONS, *ORY_SERVERS)
+PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
 class CommandError(RuntimeError):
@@ -68,7 +78,7 @@ def compose_prefix(command: list[str]) -> tuple[list[str], str]:
     raise ValueError('only config/up may use this wrapper')
 
 
-def expected_images(manifest: dict, *, site: bool) -> dict[str, str]:
+def expected_images(manifest: dict) -> dict[str, str]:
     number = r'(?:0|[1-9][0-9]*)'
     version = re.fullmatch(rf'v{number}\.{number}\.{number}(?:-[1-9][0-9]*-g([0-9a-f]{{7,40}}))?',
                            manifest['version'])
@@ -80,15 +90,16 @@ def expected_images(manifest: dict, *, site: bool) -> dict[str, str]:
     if version[1] and (channel != 'master' or not manifest['commit'].startswith(version[1])):
         raise ValueError('snapshot stamp differs from master source')
     images = manifest['services']
-    if set(images) not in (set(COHORT), set(COHORT) - {'http-egress'}):
+    owned = set(images) - set(RETIRED)
+    if owned not in (set(COHORT), set(COHORT) - {'http-egress'}):
         raise ValueError('release service set differs from installed ownership')
     for service, image in images.items():
-        pattern = re.escape(REGISTRY + COHORT[service]) + r'@sha256:[0-9a-f]{64}'
+        pattern = re.escape(REGISTRY + {**COHORT, **RETIRED}[service]) + r'@sha256:[0-9a-f]{64}'
         if not re.fullmatch(pattern, image):
             raise ValueError(f'invalid pinned image for {service}')
     if len({images[s] for s in ('nora', 'presence', 'analytics')}) != 1:
         raise ValueError('shared Nora services must use one image')
-    return {s: image for s, image in images.items() if s != 'site' or site}
+    return {s: image for s, image in images.items() if s not in RETIRED}
 
 
 def reload_services(resolved: dict, images: dict, request: Path) -> list[str]:
@@ -106,7 +117,7 @@ def reload_services(resolved: dict, images: dict, request: Path) -> list[str]:
         raise ValueError('invalid scoped config reload request')
     if set(files) & {'secret.toml', '.env'}:
         return [name for name in images if name not in {
-            'site', 'stt', 'signal-bridge', 'discord-bridge', 'http-egress'}]
+            'stt', 'signal-bridge', 'discord-bridge', 'http-egress'}]
     targets = {'/app/' + f for f in files}
     readers = [name for name in images if any(
         v['target'] in targets for v in resolved['services'][name].get('volumes', []))]
@@ -142,6 +153,117 @@ def stt_device_overlay(config: Path, directory: Path,
     return ['-f', str(overlay)]
 
 
+def deploy_ory_enabled(config: dict) -> bool:
+    enabled = config.get('identity', {}).get('managed', {}).get('deploy_ory', False)
+    if not isinstance(enabled, bool):
+        raise ValueError('deploy_ory requires a TOML boolean')
+    return enabled
+
+
+def validate_ory_secrets(values: dict[str, str]) -> None:
+    for name, pattern in (
+        ('ORY_KRATOS_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
+        ('ORY_KETO_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
+        ('ORY_KRATOS_SECRET_DEFAULT', r'[A-Za-z0-9_-]{16,}'),
+        ('ORY_KRATOS_SECRET_COOKIE', r'[A-Za-z0-9_-]{16,}'),
+        ('ORY_KRATOS_SECRET_PAGINATION', r'[A-Za-z0-9_-]{16,}'),
+        ('ORY_KRATOS_SECRET_CIPHER', r'[A-Za-z0-9_-]{32}'),
+    ):
+        if not re.fullmatch(pattern, values.get(name, '')):
+            raise ValueError('missing or malformed Ory credential')
+    for role in ORY_SERVERS:
+        dsn = values.get(f'ORY_{role.upper()}_DSN', '')
+        if dsn:
+            validate_ory_dsn(dsn, role)
+
+
+def validate_ory_dsn(dsn: str, role: str) -> None:
+    try:
+        parsed = urlsplit(dsn)
+        port = parsed.port
+    except ValueError:
+        raise ValueError('malformed Ory DSN') from None
+    sslmode = parse_qs(parsed.query, keep_blank_values=True).get('sslmode', [])
+    if (parsed.scheme != 'postgres' or not parsed.hostname or port == 0
+            or parsed.username != role or not parsed.password or parsed.path != f'/{role}'
+            or parsed.fragment or any(ch.isspace() for ch in dsn)
+            or len(sslmode) != 1 or sslmode[0] not in PG_SSL_MODES):
+        raise ValueError('malformed Ory DSN')
+
+
+def ory_overlay(prefix: list[str], directory: Path) -> list[str]:
+    # Keep interpolation tokens intact until the overlay is added as a Compose file.
+    model = json.loads(run([*prefix, 'config', '--no-interpolate', '--no-env-resolution',
+                            '--no-path-resolution', '--format', 'json'],
+                           stage='ory-release-config', output=True))
+    overlay = model[ORY_EXTENSION]
+    with tempfile.NamedTemporaryFile(mode='w', prefix='ory-', suffix='.json',
+                                     dir=directory, delete=False) as private:
+        json.dump(overlay, private)
+    return ['-f', private.name]
+
+
+def ory_network(project: str) -> str | None:
+    names = run(['docker', 'network', 'ls', '--filter',
+                 f'label=com.docker.compose.project={project}', '--filter',
+                 'label=com.docker.compose.network=ory', '--format', '{{.Name}}'],
+                stage='ory-network', output=True).splitlines()
+    if len(names) > 1:
+        raise ValueError('multiple Ory networks for this Compose project')
+    return names[0] if names else None
+
+
+def attach_ory_db(prefix: list[str], project: str) -> None:
+    # Compose owns the network and its labels. Creating only the one-shot
+    # leaves the existing database and any serving Ory containers untouched.
+    run([*prefix, 'create', '--no-build', '--pull', 'never', 'ory-provision'],
+        stage='ory-create')
+    network = ory_network(project)
+    db = run([*prefix, 'ps', '--quiet', 'db'], stage='ory-find-db', output=True).splitlines()
+    if network is None or len(db) != 1:
+        raise ValueError('Ory needs one running Compose database and its network')
+    container = db[0]
+    endpoints = json.loads(run(['docker', 'inspect', '--format',
+                                '{{json .NetworkSettings.Networks}}', container],
+                               stage='ory-db-endpoint', output=True))
+    if network in endpoints:
+        if 'db' in (endpoints[network].get('Aliases') or []):
+            return
+        run(['docker', 'network', 'disconnect', network, container], stage='ory-db-detach')
+    run(['docker', 'network', 'connect', '--alias', 'db', network, container],
+        stage='ory-db-attach')
+
+
+def activate_ory(prefix: list[str], project: str) -> None:
+    attach_ory_db(prefix, project)
+    options = ['--no-deps', '--pull', 'never']
+    run([*prefix, 'run', *options, '--rm', '-T', 'ory-provision'], stage='ory-provision')
+    for service in ORY_MIGRATIONS:
+        run([*prefix, 'run', *options, '--rm', '-T', service], stage=f'ory-{service}')
+    run([*prefix, 'up', *options, '--no-build', '-d', '--wait', '--wait-timeout', '90',
+         *ORY_SERVERS], stage='ory-ready')
+
+
+def teardown_ory(project: str) -> None:
+    project_filter = f'label=com.docker.compose.project={project}'
+    containers = run(['docker', 'ps', '-aq', '--filter', project_filter, '--filter',
+                      f'label={ORY_LABEL}'], stage='ory-find-containers', output=True).splitlines()
+    if containers:
+        run(['docker', 'rm', '-f', *containers], stage='ory-remove-containers')
+    network = ory_network(project)
+    if network is None:
+        return
+    # Direct detaches are retryable before the guarded owned-service recreate.
+    # A foreign endpoint is left alone and makes network removal fail closed.
+    for service in ('db', *ORY_CONSUMERS):
+        attached = run(['docker', 'ps', '-aq', '--filter', project_filter, '--filter',
+                        f'label=com.docker.compose.service={service}', '--filter',
+                        f'network={network}'], stage='ory-find-endpoint', output=True).splitlines()
+        for container in attached:
+            run(['docker', 'network', 'disconnect', network, container], stage='ory-detach')
+    run(['docker', 'network', 'rm', network], stage='ory-remove-network')
+
+
 def validate_final_compose(resolved: dict, images: dict, runtime: Path, project: str):
     if resolved['name'] != project:
         raise ValueError('Compose project differs from installed project')
@@ -159,10 +281,15 @@ def validate_final_compose(resolved: dict, images: dict, runtime: Path, project:
         raise ValueError('STT requires 8 GiB without swap')
 
 
-def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str,
-                  *, site: bool) -> None:
+def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str) -> None:
     """Under the shared lock, allow preflight retries but never repeat a failed recreation."""
-    images = expected_images(manifest, site=site)
+    with tempfile.TemporaryDirectory(prefix='nora-release-', dir=Path(__file__).parent) as private:
+        _apply_release(prefix, manifest, runtime, project, Path(private))
+
+
+def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str,
+                   private: Path) -> None:
+    images = expected_images(manifest)
     selected = {key: manifest[key] for key in ('version', 'commit', 'services')}
     fingerprint = hashlib.sha256(json.dumps(selected, sort_keys=True).encode()).hexdigest()
     marker = Path(__file__).with_name('release-attempt.json')
@@ -170,13 +297,17 @@ def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str
         raise RuntimeError('candidate blocked after failed/interrupted deployment; '
                            'inspect privately')
     try:
-        from secret_delivery import prepare
+        from secret_delivery import prepare, source
     except ModuleNotFoundError:
-        from scripts.secret_delivery import prepare
+        from scripts.secret_delivery import prepare, source
+    config_bytes = (runtime / 'config.toml').read_bytes()
+    ory = deploy_ory_enabled(tomllib.loads(config_bytes.decode()))
+    if ory:
+        validate_ory_secrets(source(runtime))
     prefix = [*prefix, *prepare(
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
-    if site:
-        prefix = [*prefix, '--profile', 'site']
+    if ory:
+        prefix = [*prefix, *ory_overlay(prefix, private)]
     # Resolve only in this captured host process; never return this config to Komodo.
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
@@ -189,14 +320,14 @@ def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str
         raise ValueError('release instructions must come from the image')
     # Pull every candidate before stopping any running service. Infrastructure is excluded.
     print('PULL: fetch every owned image before recreation', flush=True)
-    run([*prefix, 'pull', *images], stage='pull')
+    run([*prefix, 'pull', *images, *(ORY_SERVICES if ory else ())], stage='pull')
     print('VALIDATE: candidate image against installed host config', flush=True)
     # A copy avoids Docker creating a missing mount source in the runtime directory.
     # This directory must be bind-mounted at the SAME path in Periphery and the host.
     with tempfile.TemporaryDirectory(prefix='nora-config-check-',
                                      dir=Path(__file__).parent) as temporary:
         config = Path(temporary) / 'config.toml'
-        config.write_bytes((runtime / 'config.toml').read_bytes())
+        config.write_bytes(config_bytes)
         config.chmod(0o600)
         run(['docker', 'run', '--rm', '--network', 'none',
              '--user', f'{os.getuid()}:{os.getgid()}',
@@ -236,6 +367,10 @@ def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
+    if ory:
+        activate_ory(prefix, project)
+    else:
+        teardown_ory(project)
     # Only recreation can change the running cohort. Write BEFORE it so process
     # death, partial recreation and verifier SystemExit all leave the candidate blocked.
     temporary = marker.with_suffix('.tmp')
@@ -266,7 +401,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-root', type=Path, required=True)
     parser.add_argument('--project', required=True)
-    parser.add_argument('--site', action='store_true', help='include the optional public site')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
@@ -286,7 +420,7 @@ def main() -> None:
                             '/run/nora-deploy.lock',  # same host inode; non-sticky parent
                             sys.executable, __file__, *sys.argv[1:]], env)
     manifest = json.loads(Path('release.json').read_text())
-    apply_release(prefix, manifest, args.runtime_root, args.project, site=args.site)
+    apply_release(prefix, manifest, args.runtime_root, args.project)
 
 
 if __name__ == '__main__':

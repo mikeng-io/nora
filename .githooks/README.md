@@ -44,7 +44,7 @@ them). Two things worth knowing before you trust it:
   source).
 
 The rule these enforce lives in `CONTRIBUTING.md` §Commit messages and
-`docs/maintainers/conventions.md` §Merge strategy. The checker is the typing aid; the doc is the contract. To change
+`docs/engineering/conventions.md` §Merge strategy. The checker is the typing aid; the doc is the contract. To change
 either, change both in one commit.
 
 ## Identifiers (#283)
@@ -121,11 +121,14 @@ would miss exactly the known real names, hostnames and ids that are the
 commonest finding; it would catch phones, emails, ids, coordinate tables and
 media GPS. Not built in this change.
 
-**Git LFS** is used for showreel media (`showreel/.gitattributes`). An LFS file
+**Git LFS** stores no file here today; if one is added, an LFS file
 reaches the scanner as pointer text, not binary content. `core.hooksPath=.githooks`
-replaces LFS's own `pre-push` hook, so media uploads need an explicit `git lfs push`.
-Generated standard LFS post-hooks can appear as untracked installation artifacts;
-the affected-test selector excludes only their exact regular-file templates,
+replaces LFS's own `pre-push` hook, so after its own checks pass this `pre-push`
+chains to `git lfs pre-push` with the same ref lines when `git-lfs` is on PATH;
+without git-lfs nothing changes and media uploads still need an explicit
+`git lfs push`. The standard LFS post-hooks that `git lfs install` writes into
+`.githooks/` only support file locking (unused here) and are gitignored; the
+affected-test selector still excludes only their exact regular-file templates,
 never modified/symlinked/tracked hooks or arbitrary executables.
 
 **Setup, once per machine.** The real values live in a denylist OUTSIDE the
@@ -236,7 +239,7 @@ hit), `binary` (opened as above instead of refused), `symlink`,
 `gitlink`, `large`, `coords <path> sha256=<digest>` (a location table pinned
 to its content: `python3 scripts/pii_scan.py declare-coords <path>` prints
 the line), `value` and `value-re` (placeholders). A path pattern must be
-narrow: a literal path, a directory at least two levels deep (`site/public/*`)
+narrow: a literal path, a directory at least two levels deep (`app/public/*`)
 or a named kind (`assets/*.png`); `*`, `**`, a leading wildcard and a bare
 wildcard under a top-level directory (`vendor/*`, and `vendor/[!.]*`: a
 `[...]` class is a wildcard too) are refused for every path form, `coords`

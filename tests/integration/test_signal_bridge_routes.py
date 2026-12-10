@@ -150,7 +150,7 @@ def _projection(tmp_path, **over) -> None:
 
 @pytest.fixture
 async def daemon(request):
-    d = FakeSignalDaemon(attachments=getattr(request, "param", None))
+    d = FakeSignalDaemon(sent_at_ms=1700000000002, attachments=getattr(request, "param", None))
     client = TestClient(TestServer(d.app()))
     await client.start_server()
     d.url = str(client.make_url("")).rstrip("/")
@@ -349,7 +349,7 @@ async def test_duplicate_post_one_upstream_effect(bridge_app):
     assert len(daemon.sent) == 1  # exactly one upstream effect, on the wire
     got = await client.get("/v1/actions/a-1", headers=AUTH)
     assert got.status == 200
-    assert (await got.json())["state"] == "confirmed"
+    assert ((x := await got.json())["state"], x["platform_ms"]) == ("confirmed", daemon.sent_at_ms)
 
 
 async def test_action_scoped_get(bridge_app):
@@ -1293,7 +1293,7 @@ async def test_action_post_links_the_deliver_span_to_the_caller(
     injects the ambient span's `traceparent`, the shared `/v1/actions`
     boundary parses it into an OTel `Link`, and the bridge's `queue.deliver`
     bounded ROOT carries it — a real authenticated POST, no fabricated
-    context (design/platform-bridges/04-operations.md)."""
+    context (docs/design/platform/README.md)."""
     bridge, client, daemon = bridge_app
     owner = await _work_owner(bridge, generation=3)
 

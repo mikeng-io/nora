@@ -1,122 +1,8 @@
-"""Change-aware test selection.
+"""Select tests for a git diff from static imports, readers and recorded dependencies.
 
-Takes a base ref, reads the changed paths from git, and decides which pytest
-targets are worth running for *that diff*. This backs `make test`, `make
-test-fast` and `make test-affected`: auto compares meaningful staged, unstaged
-and untracked work against HEAD; a clean tree compares HEAD~1 to HEAD. Only
-byte-exact generated untracked LFS post-hooks are ignored. Explicit --base
-preserves ref selection. `make gate` pins origin/master with --include-worktree
-for branch-level validation. `make test-all` and `make full-gate` always run
-the whole serial suite, without this selector.
-
-THE OUTPUT CONTRACT (one line on stdout, three shapes). `ALL` means run the
-whole suite; `NONE` means a narrow rule found that nothing reads the diff, so
-nothing runs; anything else is a space-separated list of pytest targets. The
-EMPTY string is none of these: it means the script died before it could say,
-and the Makefile treats it, and any nonzero exit status, as `ALL`; reading
-empty as "docs-only, run nothing" would let a crash (git missing, an import
-error, a bug in a rule) pass `make gate` with zero tests run. `main` turns ANY
-exception into `ALL` on stdout and the reason on stderr.
-
-Fails closed by construction: `select` classifies EACH changed path, and one
-`ALL` anywhere in the diff makes the whole answer `ALL`. A confident wrong
-subset is the one failure mode this script must never have — a slow correct
-answer beats a fast wrong one.
-
-TWO SOURCES OF DEPENDENCY, each used for what it can see, combined in `select`.
-
-Python code: the recorded dependency map (`pytest-testmon`, `.testmondata`,
-fetched by `scripts.testmon_record`). A full run records, per test, the code
-blocks it executed as content checksums; `_testmon_targets` replays the
-selection read-only and returns the files whose recorded blocks changed. A
-missing, unreadable, corrupt or environment-mismatched record yields `ALL`,
-never `NONE` — testmon's own environment check (installed packages + Python
-version) also selects everything on mismatch, and a selection covering every
-collectible test file IS `ALL`. The map compares content, so a record made at
-any `master` commit selects correctly for a branch cut from another. Its known
-floor: code-block granularity (a comment outside every tracked block may not
-register) and it cannot see a file a test reads as data — the reader scan
-owns those.
-
-Everything else: the reader scan below. Its coverage is every non-`.py` path
-outside `nora/` — documents, `app/`, `deploy/`, `scripts/` non-Python,
-configs — plus `.py` files a test only runs as a subprocess (their dotted
-module name, `scripts.release_plan`, counts as a literal, which testmon cannot
-see). A path no test names selects nothing.
-
-`stays ALL`, deliberately:
-
-* any non-`.py` file under `nora/`: doctrine, skills and prompts are opened by
-  loader code at a path computed at runtime, which neither source can see;
-* `pyproject.toml`, `uv.lock`, `Makefile`, `Dockerfile`, `docker-compose.yml`,
-  `.github/workflows/**`, any `conftest.py`, `tests/builders.py`: they change
-  the environment or every test;
-* a missing, unreadable, corrupt or environment-mismatched record;
-* a selector crash (any exception in `main`).
-
-The classes, in order:
-
-* `.claude/skills/<name>` canonical links to in-repo `.agents/skills/<name>`
-  select the agent-skill contract and the linked SKILL.md's document readers.
-  Missing, redirected or escaping links remain unclassified (`ALL`).
-* ANY path named in the `file` field of a `scripts/mutations/*.json` entry also
-  selects `tests/architecture/test_mutation_tables_anchor_to_their_source.py`
-  (read from the tables at select time, so a new table is covered with no edit
-  here): the anchor test reads those files by a name held in data, which no
-  literal in a test module shows the scan.
-* `tests/**`: a collectible `test_*.py` that still exists selects itself, the
-  whole of `tests/architecture/` (the meta tests: they read `tests/` itself, so
-  an added, edited or deleted test can redden them — a new `tests/test_zz.py`
-  reddens `test_tests_root_takes_no_new_files`, a new test that reads
-  `config.example.toml` reddens `test_config_comes_from_the_template`), every
-  test module that IMPORTS it (`tests/unit/test_cognition_failure_backoff.py`
-  imports `test_cognition_session_lifecycle`), and the tests the reader scan
-  below finds reading it. Any other path (`conftest.py`, `builders.py`,
-  fixtures, a deleted or renamed-away test) is `ALL`: a helper is imported by
-  many modules and collects nothing itself, and a deleted test can break the
-  tests that enumerate tests. README guides under `tests/` (excluding
-  fixtures) are documents and fall through to the reader scan.
-* `.py` outside `tests/` (`nora/`, `evals/`, `scripts/`, anywhere else): the
-  recorded dependency map, plus the reader scan for the subprocess case.
-* every other non-`.py` path: the reader scan — the tests that READ it, found
-  by scanning `tests/` at select time (`_readers`), plus the universal
-  doc-reference scan for a `.md`. A file read by a shared test helper is
-  `ALL`. Byte-exact untracked Git LFS post-hooks are ignored as generated
-  installation noise; modified/symlink/tracked hooks are not.
-
-WHY A SCAN, NOT A TABLE. A table of which tests read which `.md` is updated
-by whoever remembers, and a test added later that reads a doc leaves it
-silently stale. A cross-check test for the table would only run when selected,
-and a new test file selects only itself. The scan recomputes the answer from
-the tests as they stand, so a new reader is found without anyone editing this
-file.
-
-What the scan reads (`_TestFacts`): every string literal in a test module
-(docstrings excluded; literals over 200 characters excluded), what it imports,
-and whether the module traverses a directory (`glob`/`rglob`/`iglob`/`iterdir`/
-`walk`/`listdir`/`scandir` or `git ls-files`). A module reads path P if a
-literal is P, ends P (`computer/README.md`), equals P's basename, is a glob P
-matches (`*.md`), is P's extension (`.md`, always: it catches
-`f"{name}.md"`), is, for a `.py` P, P's dotted module name
-(`scripts.release_plan`), or, only when the module traverses, is a directory
-containing P. A shared helper or conftest (collects nothing, imported by an
-unknown set of modules) that matches by ANY of those makes the answer `ALL`;
-so a deploy README is `ALL` while `tests/unit/nora_computer_harness.py` walks
-`deploy/computer`. It over-selects on purpose.
-
-What the scan CANNOT see, stated because the omission is the whole risk:
-- a path built with no literal naming the file, directory, glob or extension
-  (`ROOT / name` with `name` read from a data file or computed). The mutation
-  tables are the one such case found and have their own rule above;
-- a read made by code a test calls (a `nora/` function that opens a file): a
-  non-`.py` file so read sits under `nora/`, which is `ALL`, or is named by
-  the test;
-- an import through `importlib` or any computed string (`import_module(
-  "pkg." + name)`): no literal matches and no static edge exists — a module
-  so imported is NOT covered by selection, pinned by
-  `test_a_computed_dynamic_import_is_a_documented_blind_spot`;
-- a file that changes what pytest runs without being read by a test —
-  build, workflow and environment files, which is why they are `ALL` by name.
+The CLI prints ALL, NONE or space-separated pytest targets. An empty result
+on stdout means selection failed. Required records and unresolved paths
+fail closed. Unseen or edited tests widen recorded selection to their importers.
 """
 
 from __future__ import annotations
@@ -131,8 +17,25 @@ import os
 import re
 import subprocess
 import sys
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from functools import cache
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from scripts import affected_fixtures
+    from scripts.affected_fixtures import TestDependencies, collectible, imported_names, module_name
+else:
+    import affected_fixtures
+    from affected_fixtures import TestDependencies, collectible, imported_names, module_name
+if TYPE_CHECKING:
+    from scripts.fixture_record import FixtureUsage
+if TYPE_CHECKING or __package__:
+    from scripts.testmon_record import compatible, dep_hash
+else:
+    from testmon_record import compatible, dep_hash
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -142,10 +45,12 @@ ROOT = Path(__file__).resolve().parents[1]
 ALL = "ALL"
 NONE = "NONE"
 
+_LOCAL_ACTIONS = ".github/actions/"
+
 # Code trees whose `.md` is not documentation for selection purposes. `nora/`
 # non-`.py` files are runtime-loaded at computed paths, so `nora/**` non-`.py`
 # is ALL outright; the other trees' `.md` narrows to its readers.
-_CODE_TREE_PREFIXES = ("nora/", "evals/", "scripts/")
+_CODE_TREE_PREFIXES = ("nora/", "evals/", "scripts/", _LOCAL_ACTIONS)
 
 # The recorded dependency map (module docstring), one SQLite file per checkout.
 _TESTMON_DB = ".testmondata"
@@ -153,13 +58,14 @@ _TESTMON_DB = ".testmondata"
 # Files that change the environment or every test, so they never narrow — no
 # test needs to read them for the rule to hold.
 _ALWAYS_ALL_PATHS = frozenset({
-    "pyproject.toml", "uv.lock", "Makefile", "Dockerfile",
-    "docker-compose.yml", "alembic.ini", "tests/builders.py",
+    "pyproject.toml", "uv.lock", ".python-version", "Makefile", "Dockerfile",
+    "docker-compose.yml", "alembic.ini",
 })
-_ALWAYS_ALL_PREFIXES = (".github/workflows/", ".githooks/")
+_ALWAYS_ALL_PREFIXES = (".github/workflows/", _LOCAL_ACTIONS, ".githooks/")
+_MIGRATIONS = "nora/infra/sql/migrations/versions/"
 
 # Whole-directory docs trees: a data file under them is looked up in the scan.
-_DOCS_TREE_PREFIXES = ("docs/", "design/")
+_DOCS_TREE_PREFIXES = ("docs/",)
 _DATA_EXTENSIONS = frozenset({".md", ".txt", ".json", ".toml", ".yaml", ".yml"})
 
 # tests/architecture/test_doc_references_resolve.py scans every tracked `.md`
@@ -214,9 +120,44 @@ def _git(repo: Path, *args: str, nul: bool = False) -> list[str]:
     return [part for part in result.stdout.split(sep) if part]
 
 
+class ChangedPaths(list[str]):
+    """Git paths with their entry changes preserved for the recorded selector."""
+
+    def __init__(
+        self, paths: Iterable[str], *, entries: dict[str, set[str]] | None = None,
+        removed: Iterable[str] = (),
+    ) -> None:
+        super().__init__(paths)
+        self.entries: dict[str, set[str]] = entries if entries is not None else {}
+        self.removed: frozenset[str] = frozenset(removed)
+
+
+def _entry_directories(paths: Iterable[str]) -> set[PurePosixPath]:
+    return {PurePosixPath("."), *(p for path in paths for p in PurePosixPath(path).parents)}
+
+
+def _changes(repo: Path, base: str, diff: list[str], added: set[str]) -> ChangedPaths:
+    status = dict(zip(diff[1::2], diff[::2], strict=True))
+    removed = {path for path, kind in status.items() if kind == "D"} - added
+    added.update(path for path, kind in status.items() if kind == "A")
+    paths = sorted(status.keys() | added)
+    if not (added or removed):
+        return ChangedPaths(paths)
+    before = set(_git(repo, "ls-tree", "-r", "-z", "--name-only", base, nul=True))
+    common = _entry_directories(before) & _entry_directories((before - removed) | added)
+    entries: dict[str, set[str]] = {}
+    for path in added | removed:
+        changed = entries[path] = set()
+        for parent in PurePosixPath(path).parents:
+            changed.add(parent.as_posix())
+            if parent in common:
+                break
+    return ChangedPaths(paths, entries=entries, removed=removed)
+
+
 def git_changed_paths(
     repo: Path, base: str, *, include_worktree: bool = False,
-) -> list[str]:
+) -> ChangedPaths:
     """The paths that differ between HEAD and `base`'s merge-base with HEAD.
 
     With `include_worktree=True`, the diff also covers uncommitted edits
@@ -235,15 +176,16 @@ def git_changed_paths(
         # One ref vs none compares that commit to the working tree, which
         # covers the index (staged) and the unstaged edits on top of it, as
         # well as every commit between merge_base and HEAD.
-        tracked = _git(repo, "diff", "-z", "--name-only", "--no-renames",
+        tracked = _git(repo, "diff", "-z", "--name-status", "--no-renames",
                        merge_base, nul=True)
         untracked = _git(repo, "ls-files", "-z", "--others",
                          "--exclude-standard", nul=True)
-        return sorted(set(tracked) | {
+        return _changes(repo, merge_base, tracked, {
             path for path in untracked if not generated_lfs_hook(repo, path)
         })
-    return _git(repo, "diff", "-z", "--name-only", "--no-renames",
-                f"{merge_base}...HEAD", nul=True)
+    diff = _git(repo, "diff", "-z", "--name-status", "--no-renames",
+                merge_base, "HEAD", nul=True)
+    return _changes(repo, merge_base, diff, set())
 
 
 # --- the reader scan --------------------------------------------------------
@@ -253,7 +195,9 @@ def git_changed_paths(
 class _TestFacts:
     literals: frozenset[str]
     traverses: bool
-    imports: frozenset[str] = frozenset()   # dotted module names, relative ones resolved
+    imports: frozenset[str]
+    tree: ast.Module
+    parsed: bool = True
 
 
 def _docstring_ids(tree: ast.AST) -> set[int]:
@@ -267,64 +211,58 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
     return ids
 
 
-def _imported_names(node: ast.AST, package: list[str]) -> set[str]:
-    """Dotted module names an import statement can bind, relative ones resolved
-    against `package` (the importing file's directory as dotted parts)."""
-    names: set[str] = set()
-    if isinstance(node, ast.Import):
-        names.update(alias.name for alias in node.names)
-    elif isinstance(node, ast.ImportFrom):
-        if node.level:
-            base = package[: len(package) - (node.level - 1)] if node.level > 1 else package
-            prefix = ".".join([*base, node.module] if node.module else base)
-        else:
-            prefix = node.module or ""
-        if prefix:
-            names.add(prefix)
-            # `from tests.unit import test_x` imports a submodule
-            names.update(f"{prefix}.{alias.name}" for alias in node.names)
-    return names
+def _joined_path_suffix(node: ast.expr) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        tail = node.right
+        if isinstance(tail, ast.Constant) and isinstance(tail.value, str):
+            return "/".join(part for part in (_joined_path_suffix(node.left), tail.value) if part)
+    return ""
 
 
 def _facts_of(source: str, rel: str = "") -> _TestFacts:
     tree = ast.parse(source)
-    docstrings = _docstring_ids(tree)
-    package = rel.split("/")[:-1]
+    ignored = _docstring_ids(tree) | affected_fixtures.hook_literal_ids(tree, rel)
     literals: set[str] = set()
-    imports: set[str] = set()
     traverses = False
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            imports |= _imported_names(node, package)
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if id(node) in docstrings:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if id(node) in ignored:
                 continue
             value = node.value
             if "ls-files" in value:
                 traverses = True
             if len(value) <= _MAX_LITERAL:
                 literals.add(value)
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            joined = _joined_path_suffix(node)
+            if "/" in joined and len(joined) <= _MAX_LITERAL:
+                literals.add(joined)
         elif (isinstance(node, ast.Attribute) and node.attr in _TRAVERSAL_CALLS) or (
             isinstance(node, ast.Name) and node.id in _TRAVERSAL_CALLS
         ):
             traverses = True
-    return _TestFacts(frozenset(literals), traverses, frozenset(imports))
+    imports = imported_names(ast.walk(tree), rel)
+    return _TestFacts(frozenset(literals), traverses, frozenset(imports), tree)
 
 
 def _scan_tests(repo: Path) -> dict[str, _TestFacts]:
-    """Every `.py` under `tests/`, keyed by its repo-relative path.
-
-    A module that cannot be parsed is treated as reading everything (the
-    marker facts below): a file this scan cannot see into is a reader this
-    scan cannot rule out.
-    """
+    files = sorted((repo / "tests").rglob("*.py"))
+    root_conftest = repo / "conftest.py"
+    if root_conftest.is_file():
+        files.append(root_conftest)
     facts: dict[str, _TestFacts] = {}
-    for file in sorted((repo / "tests").rglob("*.py")):
+    for file in files:
         rel = file.relative_to(repo).as_posix()
         try:
             facts[rel] = _facts_of(file.read_text(encoding="utf-8"), rel)
-        except (SyntaxError, UnicodeDecodeError, OSError):
-            facts[rel] = _TestFacts(frozenset({"*.md", "*.json", "*.toml"}), True)
+        except SyntaxError:
+            # A data read may still reach an unreadable test source.
+            facts[rel] = _TestFacts(
+                frozenset({"*.md", "*.json", "*.toml"}), True, frozenset(),
+                ast.Module(body=[], type_ignores=[]), parsed=False,
+            )
     return facts
 
 
@@ -370,65 +308,21 @@ def _reads(facts: _TestFacts, path: str, *, loose: bool = True) -> bool:
     return False
 
 
-def _readers(
-    path: str, scan: dict[str, _TestFacts], *, loose: bool = True,
-) -> tuple[set[str], bool]:
-    """(collectible test files that read `path`, a shared helper reads it)."""
-    tests: set[str] = set()
-    helper = False
-    for rel, facts in scan.items():
-        if rel == path:
-            continue
-        if not _reads(facts, path, loose=loose):
-            continue
-        if _is_collectible_test_file(rel):
-            tests.add(rel)
-        else:
-            helper = True
-    return tests, helper
-
-
-def _dotted(path: str) -> str:
-    return path.removesuffix(".py").replace("/", ".")
-
-
-def _canonical(dotted: str) -> str:
-    """The name an import binds to — `pkg/__init__.py` IS the module `pkg`,
-    not a module named `pkg.__init__`."""
-    return dotted.removesuffix(".__init__")
-
-
 def _import_graph(repo: Path) -> dict[str, set[str]]:
     """The repo's whole import graph in ONE resolution pass (grimp, the same
     resolver import-linter runs): module -> the modules it imports, for every
-    `.py` — production AND tests. Each module binds its parent packages here,
-    once, at graph level (importing `pkg.sub` runs `pkg`'s `__init__` first);
-    no call site may apply a second rule. Only repo-root packages resolve —
-    a file no import can name, or a layout like `src/` that maps
-    `src/pkg/mod.py` to `src.pkg.mod` while tests import `pkg.mod`, is
-    unresolvable -> the caller fails closed to ALL.
+    `.py` — production and tests. The selector supplies package-parent edges
+    alongside the test and fixture dependencies.
     """
     files = [
         f for f in repo.rglob("*.py")
         if ".git" not in f.parts and ".venv" not in f.parts
     ]
     roots: set[str] = set()
-    wanted: dict[str, str] = {}
     for file in files:
-        rel = file.relative_to(repo).as_posix()
-        parts = rel.split("/")
-        if len(parts) > 1 and parts[0].isidentifier() \
-                and not keyword.iskeyword(parts[0]):
+        parts = file.relative_to(repo).parts
+        if len(parts) > 1 and parts[0].isidentifier() and not keyword.iskeyword(parts[0]):
             roots.add(parts[0])
-        else:
-            continue  # bare-root file or unimportable root: grimp cannot name it
-        dotted = _canonical(_dotted(rel))
-        # every segment must be a legal identifier — `deploy/bridge-projection/`
-        # can never be imported, so its files carry no import edges
-        if not all(seg.isidentifier() and not keyword.iskeyword(seg)
-                   for seg in dotted.split(".")):
-            continue
-        wanted[dotted] = rel
     try:
         import grimp
         # grimp finds packages through sys.path AND merges namespace-package
@@ -456,9 +350,6 @@ def _import_graph(repo: Path) -> dict[str, set[str]]:
                     for loc in locations
                 ):
                     roots.discard(root)
-            wanted = {
-                k: v for k, v in wanted.items() if v.split("/")[0] in roots
-            }
             graph = grimp.build_graph(*sorted(roots), cache_dir=None)
         finally:
             sys.path = old_path
@@ -466,83 +357,11 @@ def _import_graph(repo: Path) -> dict[str, set[str]]:
     except Exception:  # noqa: BLE001 - an unbuildable graph is ALL
         raise RuntimeError("import graph could not be built") from None
     modules = set(graph.modules)
-    # ponytail: `wanted` and `modules` can differ — grimp does not descend
-    # into namespace sub-packages like tests/fixtures, and a file consumed by
-    # spec_from_file_location is the dynamic-import blind spot already
-    # documented. A CHANGED file missing from the graph is still ALL; that
-    # check lives in _importers where the unresolvable importers are.
-    # one ancestor rule, graph level: every module imports its parents
-    for mod in list(modules):
-        parts = mod.split(".")
-        for i in range(1, len(parts)):
-            parent = ".".join(parts[:i])
-            if parent in modules:
-                graph.add_import(importer=mod, imported=parent)
     return {
         mod: {d for d in graph.find_modules_directly_imported_by(mod)
               if d in modules}
         for mod in modules
     }
-
-
-def _module_closure(root: str, graph: dict[str, set[str]]) -> set[str]:
-    """Every module that imports `root`, transitively."""
-    importers: dict[str, set[str]] = {}
-    for mod, deps in graph.items():
-        for dep in deps:
-            importers.setdefault(dep, set()).add(mod)
-    seen: set[str] = set()
-    frontier = {root}
-    while frontier:
-        nxt = set()
-        for mod in frontier:
-            nxt |= importers.get(mod, set()) - seen
-        seen |= nxt
-        frontier = nxt
-    return seen
-
-
-def _importers(
-    path: str, scan: dict[str, _TestFacts],
-    graph: dict[str, set[str]] | None = None,
-) -> tuple[set[str], bool]:
-    """(collectible test modules that import `path`, directly or through
-    production modules (when `graph` is given) and other test modules; a
-    shared helper imports one of them). A test that imports another test
-    module runs it as part of itself."""
-    importers: set[str] = set()
-    helper = False
-    frontier = {_dotted(path)}
-    if graph is not None:
-        # completeness: every scanned module must be a graph key — a test or
-        # helper the resolver could not see (a namespace test dir without
-        # __init__.py) would otherwise be silently dropped from selection.
-        if any(_canonical(_dotted(rel)) not in graph for rel in scan):
-            return set(), True
-        root = _canonical(_dotted(path))
-        if root not in graph:
-            return set(), True  # the changed module is unresolvable -> ALL
-        upstream = _module_closure(root, graph)
-        for rel in scan:
-            if _canonical(_dotted(rel)) not in upstream or rel == path:
-                continue
-            if _is_collectible_test_file(rel):
-                importers.add(rel)
-            else:
-                helper = True
-        return importers, helper
-    while frontier:
-        nxt: set[str] = set()
-        for rel, facts in scan.items():
-            if rel == path or rel in importers or not (facts.imports & frontier):
-                continue
-            if _is_collectible_test_file(rel):
-                importers.add(rel)
-                nxt.add(_dotted(rel))
-            else:
-                helper = True
-        frontier = nxt
-    return importers, helper
 
 
 def _mutation_files(repo: Path) -> set[str]:
@@ -564,33 +383,28 @@ def _mutation_files(repo: Path) -> set[str]:
 def _stays_all(path: str) -> bool:
     """Environment/build files that can change every test's result (module
     docstring's "stays ALL" list); any `conftest.py` anywhere qualifies."""
+    name = path.rsplit("/", 1)[-1]
     return (
         path in _ALWAYS_ALL_PATHS
         or path.startswith(_ALWAYS_ALL_PREFIXES)
-        or path.rsplit("/", 1)[-1] == "conftest.py"
+        or name in {"conftest.py", "Dockerfile"}
+        or name.startswith("Dockerfile.")
+        or name.endswith(".Dockerfile")
     )
 
 
 def needs_record(path: str) -> bool:
-    """A path the recorded dependency map answers for: a `.py` outside
-    `tests/` that is not an environment file."""
-    return (
-        path.endswith(".py")
-        and not path.startswith("tests/")
-        and not _stays_all(path)
+    """Production Python and test helpers need recorded dependencies."""
+    return path.endswith(".py") and not _stays_all(path) and not (
+        path.startswith("tests/") and collectible(path)
     )
 
 
 def _testmon_targets(repo: Path) -> set[str] | None:
-    """Test files the recorded dependency map selects for the tree as it stands.
-
-    None when the record is absent or unusable — the caller fails closed to
-    ALL. Selection replays read-only (`--testmon-nocollect`); a corrupt record
-    or a crashed collection is a nonzero exit here, also ALL upstream. An
-    environment-mismatched record selects everything (the map's own packages +
-    Python check), which `select` normalises to ALL.
-    """
+    """Collect recorded selections read-only, or return None if unavailable."""
     if not (repo / _TESTMON_DB).is_file():
+        return None
+    if not compatible(repo):
         return None
     try:
         done = subprocess.run(
@@ -612,36 +426,21 @@ def _testmon_targets(repo: Path) -> set[str] | None:
     return files
 
 
-def _fetch_record(repo: Path) -> str:
+def _fetch_record(repo: Path, *, fixtures: bool = False) -> str:
     """Try the shared artifact store for a matching record; fail closed."""
-    script = Path(__file__).resolve().parent / "testmon_record.py"
+    command = "fetch-fixtures" if fixtures else "fetch"
+    arguments = [sys.executable, "-m", "scripts.testmon_record", command, "--repo"]
     try:
         done = subprocess.run(  # noqa: S603 - this interpreter, repo script
-            [sys.executable, str(script), "fetch", "--repo", str(repo)],
+            [*arguments, str(repo.resolve())],
+            cwd=ROOT,
             capture_output=True, text=True, check=False, timeout=180,
         )
     except (OSError, subprocess.SubprocessError):
         return "unavailable (fetch failed)"
-    if done.returncode or not (repo / _TESTMON_DB).is_file():
+    if done.returncode:
         return "unavailable (no matching artifact)"
     return "fetched"
-
-
-def _is_collectible_test_file(path: str) -> bool:
-    """Would pytest actually collect tests out of this file?
-
-    Decided by pytest's own default collection convention — basename starts
-    with `test_` and ends in `.py` — rather than a hand-maintained list of
-    known helper filenames. A filename list goes stale the moment someone adds
-    a new helper.
-
-    This assumes the repo never overrides `python_files` in
-    `[tool.pytest.ini_options]` (it doesn't: testpaths is set, python_files is
-    not). It will MISS a collectible module named outside that convention if
-    such an override is ever added; the fix then is to update this rule.
-    """
-    name = Path(path).name
-    return name.startswith("test_") and name.endswith(".py")
 
 
 def _agent_skill_document(path: str, repo: Path) -> str | None:
@@ -677,108 +476,226 @@ def _is_doc_or_data(path: str, repo: Path = ROOT) -> bool:
     return path.startswith(_DOCS_TREE_PREFIXES) and ext in _DATA_EXTENSIONS
 
 
-def select(
-    changed: list[str], repo: Path = ROOT, *, testmon: bool = True,
-) -> list[str] | str:
-    """Decide the pytest targets for a changed-path list.
+def _validated_graph(
+    repo: Path, paths: list[str], scan: dict[str, _TestFacts],
+) -> dict[str, set[str]]:
+    try:
+        graph = _import_graph(repo)
+    except Exception as exc:
+        raise RuntimeError("import graph could not be built") from exc
+    if any(collectible(rel) and module_name(rel) not in graph for rel in scan):
+        raise RuntimeError("collectible module missing from import graph")
+    if any(not path.startswith(_MIGRATIONS) and module_name(path) not in graph for path in paths):
+        raise RuntimeError("changed module missing from import graph")
+    known = graph.keys() | {module_name(path) for path in scan}
+    for name in {name for facts in scan.values() for name in facts.imports} - known:
+        relative = name.replace(".", "/")
+        for root in (repo, repo / "src"):
+            location = root / relative
+            # macOS may resolve a from-import's class name to a lower-case module.
+            if any(
+                file.is_file() and file.name in os.listdir(file.parent)
+                for file in (location.with_suffix(".py"), location / "__init__.py")
+            ):
+                raise RuntimeError(f"unresolved repo import: {name}")
+    return graph
 
-    Returns either a list of pytest targets (possibly empty — meaning a rule
-    found that nothing reads this diff) or the literal string `ALL`. Each path
-    is classified on its own (module docstring); the answer is the union, and
-    one `ALL` anywhere makes it `ALL`.
 
-    `testmon=False` defers the recorded-map class entirely — `ci_plan` uses it
-    because the record only exists inside the contracts job; it reports
-    `needs_record` paths separately and the job re-runs this same function
-    with the record fetched.
+def _static_targets(
+    repo: Path, paths: list[str], python_paths: list[str], scan: dict[str, _TestFacts],
+    fixture_state: _FixtureState | None, changes: ChangedPaths,
+) -> set[str]:
+    if (python_paths or any(path.endswith(".py") for path in paths)) and any(
+        not facts.parsed for facts in scan.values()
+    ):
+        raise RuntimeError("test imports could not be parsed")
+    graph_paths = [path for path in python_paths if path not in changes.removed]
+    graph = _validated_graph(repo, graph_paths, scan) if python_paths else None
+    dependencies = TestDependencies(
+        {path: facts.tree for path, facts in scan.items()},
+        {path: facts.imports for path, facts in scan.items()},
+        graph,
+    )
+    targets: set[str] = set()
+    if fixture_state is not None:
+        if python_paths:
+            targets.update(fixture_state.targets(python_paths, dependencies))
+        readers = fixture_state.readers(paths + python_paths, changes.entries)
+        targets.update(readers & dependencies.tests)
+    for path in paths + python_paths:
+        migration = path.startswith(_MIGRATIONS) and path in python_paths
+        if path.endswith(".py"):
+            targets.update(dependencies.tests_reaching(module_name(path)))
+        for reader, facts in scan.items():
+            reads_migration_directory = migration and facts.traverses and any(
+                _normalise_literal(raw) == _MIGRATIONS.rstrip("/") for raw in facts.literals
+            )
+            if reader != path and (
+                reads_migration_directory or _reads(facts, path, loose=not path.endswith(".py"))
+            ):
+                targets.update(dependencies.readers_of(reader))
+    return targets
+
+
+class _FixtureState:
+    """Bind master fixture evidence to current checkout bytes before selection."""
+
+    def __init__(self, repo: Path, usage: FixtureUsage) -> None:
+        if TYPE_CHECKING or __package__:
+            from scripts.fixture_record import conftest_hashes, file_hash
+        else:
+            from fixture_record import conftest_hashes, file_hash
+
+        @cache
+        def digest(path: str) -> str | None:
+            try:
+                return file_hash(repo / path)
+            except FileNotFoundError:
+                return None
+
+        if not usage.tests or usage.conftests != conftest_hashes(repo):
+            raise ValueError("Fixture record is incomplete or its conftest inventory is stale")
+        self.stale_tests = {path for path, (sha, _) in usage.tests.items() if digest(path) != sha}
+        self.recorded_tests = usage.tests.keys()
+        self.unattributed = bool(usage.unattributed)
+        self.open_readers: dict[str, set[str]] = defaultdict(set)
+        self.list_readers: dict[str, set[str]] = defaultdict(set)
+        self.repo_wide_readers: set[str] = set()
+        for test, reads in usage.reads.items():
+            for path in reads.opened:
+                self.open_readers[path].add(test)
+            for directory in reads.listed:
+                self.list_readers[directory].add(test)
+            if reads.repo_wide:
+                self.repo_wide_readers.add(test)
+        self.stale_definitions: set[str] = set()
+        self.execution_users: dict[str, set[str]] = defaultdict(set)
+        self.definition_users: dict[str, set[str]] = defaultdict(set)
+        self.stale_users: set[str] = set()
+        self.database_tests: set[str] = set()
+        users: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+        for test, (_, fixtures) in usage.tests.items():
+            if digest(test) is not None:
+                for fixture in fixtures:
+                    users[fixture].add(test)
+        for identity, (sha, executed) in usage.fixtures.items():
+            path, _, argname = identity
+            current = digest(path)
+            if current is None:
+                raise ValueError(f"Recorded fixture definition was removed: {path}")
+            if current != sha:
+                self.stale_definitions.add(path)
+            consumers = users[identity]
+            self.definition_users[path].update(consumers)
+            if argname == "_pg_container":
+                self.database_tests.update(consumers)
+            for file, expected in executed.items():
+                self.execution_users[file].update(consumers)
+                if digest(file) != expected:
+                    self.stale_users.update(consumers)
+
+    def readers(self, changed: list[str], entries: dict[str, set[str]]) -> set[str]:
+        targets = set(self.repo_wide_readers)
+        for path in changed:
+            targets.update(self.open_readers.get(path, ()))
+            for directory in entries.get(path, {PurePosixPath(path).parent.as_posix()}):
+                targets.update(self.list_readers.get(directory, ()))
+        return targets
+
+    def targets(self, changed: list[str], dependencies: TestDependencies) -> set[str]:
+        current_tests = dependencies.tests
+        stale_tests = current_tests & self.stale_tests
+        recheck = (current_tests - self.recorded_tests) | stale_tests
+        targets = set(self.stale_users)
+        for path in self.stale_definitions:
+            if path in current_tests:
+                recheck.add(path)
+            elif not (path in changed and path.startswith("tests/") and needs_record(path)):
+                raise ValueError(f"Recorded fixture definition is stale: {path}")
+            targets.update(self.definition_users[path])
+        targets.update(recheck)
+        for path in recheck:
+            targets.update(dependencies.tests_reaching(module_name(path)))
+        for path in changed:
+            targets.update(self.execution_users.get(path, ()))
+            if path.startswith(_MIGRATIONS):
+                targets.update(self.database_tests)
+            if path.startswith("tests/"):
+                targets.update(self.definition_users.get(path, ()))
+        return targets
+
+
+def _fixture_state(repo: Path) -> _FixtureState:
+    if TYPE_CHECKING or __package__:
+        from scripts.fixture_record import RECORD_NAME, FixtureUsage
+    else:
+        from fixture_record import RECORD_NAME, FixtureUsage
+    return _FixtureState(repo, FixtureUsage.read(repo / RECORD_NAME, dep_hash(repo)))
+
+
+def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> list[str] | str:
+    """Select git changes or a list of paths modeled as edits.
+
+    testmon=False defers the recorded production Python class.
     """
     if not changed:
         return []
-
+    changes = changed if isinstance(changed, ChangedPaths) else ChangedPaths(changed)
     targets: set[str] = set()
-    scan: dict[str, _TestFacts] | None = None
-    mutated = _mutation_files(repo)
+    paths: list[str] = []
     python_paths: list[str] = []
-
+    mutated = _mutation_files(repo)
     for path in changed:
         skill_document = _agent_skill_document(path, repo)
         if skill_document is not None:
             targets.add("tests/architecture/test_agent_skills.py")
             path = skill_document
         elif path.startswith(".claude/skills/"):
-            return ALL  # a link that is not the canonical copy is unclassified
-        if path in mutated:
-            targets.add(_MUTATION_ANCHOR_TEST)
-        if path.startswith("tests/") and not _is_doc_or_data(path, repo):
-            # Not every path under tests/ is collectible (conftest.py,
-            # builders.py, fixtures, ...) and a deleted or renamed-away test
-            # cannot be run: both are ALL, never a target that collects nothing.
-            if not (_is_collectible_test_file(path) and (repo / path).is_file()):
-                return ALL
-            # An existing test: itself, the meta tests (they read tests/
-            # itself), and whatever reads or imports it.
-            if scan is None:
-                scan = _scan_tests(repo)
-            readers, helper_reads = _readers(path, scan, loose=False)
-            importers, helper_imports = _importers(path, scan)
-            if helper_reads or helper_imports:
-                return ALL
-            targets.update({path, _META_TESTS, *readers, *importers})
-            continue
+            return ALL
         if _stays_all(path) or (path.startswith("nora/") and not path.endswith(".py")):
             return ALL
-        if path.endswith(".py"):
-            python_paths.append(path)
+        if path in mutated:
+            targets.add(_MUTATION_ANCHOR_TEST)
+        if needs_record(path):
+            if testmon:
+                python_paths.append(path)
+            elif path.startswith("tests/"):
+                paths.append(path)
             continue
-        # Every other non-.py path: the tests that read it, found by the scan.
-        if scan is None:
-            scan = _scan_tests(repo)
-        readers, helper_reads = _readers(path, scan)
-        if helper_reads:
-            return ALL
-        targets.update(readers)
+        if path.startswith("tests/") and collectible(path):
+            if not (repo / path).is_file():
+                return ALL
+            targets.update({path, _META_TESTS})
         if path.endswith(".md"):
             targets.add(_ANY_MD_READER)
+        paths.append(path)
 
-    if python_paths and testmon:
-        selected = _testmon_targets(repo)
-        if selected is None:
-            return ALL
-        if scan is None:
-            scan = _scan_tests(repo)
-        # An environment-mismatched record selects everything; that IS ALL.
-        collectible = {rel for rel in scan if _is_collectible_test_file(rel)}
-        if collectible and collectible <= selected:
-            return ALL
+    recorded = _testmon_targets(repo) if any(
+        not path.startswith("tests/") for path in python_paths
+    ) else set()
+    if recorded is None:
+        return ALL
+    if paths or python_paths:
         try:
-            graph = _import_graph(repo)
-        except Exception:  # noqa: BLE001 - unresolved importers is ALL, never a subset
+            scan = _scan_tests(repo)
+            if python_paths:
+                collectible_paths = {rel for rel in scan if collectible(rel)}
+                if collectible_paths and collectible_paths <= recorded:
+                    return ALL
+            state = None
+            if testmon:
+                try:
+                    state = _fixture_state(repo)
+                except FileNotFoundError:
+                    if python_paths:
+                        return ALL
+                if state is not None and state.unattributed:
+                    return ALL
+            targets.update(_static_targets(repo, paths, python_paths, scan, state, changes))
+        except (OSError, ValueError, SyntaxError, RuntimeError):
             return ALL
-        # A test-side import naming a repo file the graph cannot see is an
-        # unrecognized layout (a bare-root module, a src/ layout): never a
-        # subset.
-        if any(
-            name not in graph and (
-                (repo / (name.replace(".", "/") + ".py")).exists()
-                or (repo / name.replace(".", "/") / "__init__.py").exists()
-                or any(m.endswith("." + name) for m in graph)
-            )
-            for facts in scan.values() for name in facts.imports
-        ):
-            return ALL
-        for path in python_paths:
-            readers, helper_reads = _readers(path, scan, loose=False)
-            importers, helper_imports = _importers(path, scan, graph)
-            if helper_reads or helper_imports:
-                return ALL
-            # imports fill the record's collection-time blind spot: a module
-            # imported only at collection (constants, types) is not in the
-            # per-test execution coverage the record is built from.
-            targets.update(readers | importers)
-        targets.update(selected)
-
+    targets.update(recorded)
     if _META_TESTS in targets:
-        # the directory target already runs every file in it
         targets = {t for t in targets if not t.startswith(_META_TESTS + "/")}
     return sorted(targets)
 
@@ -801,7 +718,12 @@ def main(argv: list[str] | None = None) -> int:
             changed = git_changed_paths(args.repo, "HEAD", include_worktree=True)
             staged = _git(args.repo, "diff", "--cached", "-z", "--name-only",
                           "--no-renames", "HEAD", nul=True)
-            changed = sorted(set(changed) | set(staged))
+            if staged:
+                if isinstance(changed, ChangedPaths):
+                    changed = ChangedPaths(sorted(set(changed) | set(staged)),
+                                           entries=changed.entries, removed=changed.removed)
+                else:
+                    changed = sorted(set(changed) | set(staged))
             base = "HEAD" if changed else "HEAD~1"
             if not changed:
                 changed = git_changed_paths(args.repo, base, include_worktree=True)
@@ -811,13 +733,18 @@ def main(argv: list[str] | None = None) -> int:
             )
         print(f"affected_tests: base={base}; worktree="
               f"{args.include_worktree or args.base is None}", file=sys.stderr)
-        if any(needs_record(p) for p in changed) and not (
-            args.repo / _TESTMON_DB
-        ).is_file():
-            print(
-                f"affected_tests: dependency record {_fetch_record(args.repo)}",
-                file=sys.stderr,
-            )
+        needs_testmon = any(
+            needs_record(path) and not path.startswith("tests/") for path in changed
+        )
+        if needs_testmon and not compatible(args.repo):
+            print(f"affected_tests: dependency record {_fetch_record(args.repo)}",
+                  file=sys.stderr)
+        if changed and not any(_stays_all(path) for path in changed):
+            try:
+                _fixture_state(args.repo)
+            except (OSError, ValueError):
+                print(f"affected_tests: fixture record {_fetch_record(args.repo, fixtures=True)}",
+                      file=sys.stderr)
         result = select(changed, args.repo)
     except Exception as exc:  # noqa: BLE001 - fail closed on ANY failure
         # Whatever went wrong (no git, no diff base, a bug in a rule), the

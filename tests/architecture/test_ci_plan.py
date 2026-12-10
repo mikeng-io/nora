@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from scripts import ci_plan
+from tests.architecture.test_ci_plan_ledger import REPO, _master_run
+from tests.architecture.test_ci_release_eligibility import _RELEASE_BUMP, _release_repo
 
 
 @pytest.fixture(autouse=True)
@@ -21,21 +22,29 @@ def _explicit_event_environment(monkeypatch):
 @pytest.mark.parametrize(
     ("paths", "selected", "absent"),
     [
-        (["docs/runbook.md"], {"contracts"}, {"python", "codeql-python", "portal"}),
+        (["docs/operations/runbook.md"], {"contracts"}, {"python", "codeql-python", "portal"}),
         (["nora/doctrine/core.md"], {"python", "contracts"}, {"portal", "codeql-python"}),
         (["nora/app.py"], {"python", "codeql-python"}, {"portal", "go"}),
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
+        *[
+            ([f"deploy/whatsapp-bridge/{name}"], {"whatsapp-bridge", "codeql-javascript"}, set())
+            for name in ("bridge.js", "bridge_helpers.js", "bridge.test.mjs")
+        ],
         (["uv.lock"], {"python", "dependency-review", "codeql-python"}, {"portal"}),
         (["app/package-lock.json"], {"portal", "dependency-review"}, {"go"}),
         (
-            ["docs/a.md", "nora/a.py", "site/src/a.mdx"],
-            {"python", "site", "codeql-javascript"},
+            ["docs/a.md", "nora/a.py", "app/src/a.mdx"],
+            {"python", "portal", "codeql-javascript"},
             {"go"},
         ),
         ([".github/codeql/config.yml"], set(ci_plan.JOBS), set()),
         ([".github/workflows/ci.yml"], set(ci_plan.JOBS), set()),
+        pytest.param(
+            [".github/actions/setup-python-env/install.md"], set(ci_plan.JOBS), set(),
+            id="local-action-support-file",
+        ),
         (["unknown.xyz"], set(ci_plan.JOBS), set()),
     ],
 )
@@ -45,20 +54,25 @@ def test_components(paths, selected, absent):
     assert all(not plan[job] for job in absent)
 
 
+@pytest.mark.parametrize(("path", "job"), [
+    ("app/src/page.tsx", "portal"),
+    ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
+])
 @pytest.mark.parametrize(
     "damage", ["failure", "cancelled", "skipped", "missing", "selection-error"]
 )
-def test_selected_work_cannot_be_green_when_it_did_not_succeed(damage):
-    plan = ci_plan.classify(["app/src/page.tsx"])
+def test_selected_work_cannot_be_green_when_it_did_not_succeed(damage, path, job):
+    plan = ci_plan.classify([path], pull_request=True)
+    assert plan[job]
     needs = {job: {"result": "success" if chosen else "skipped"} for job, chosen in plan.items()}
     needs["classify"] = {"result": "success"}
     assert ci_plan.verify(plan, needs)  # positive control: the selected job really ran
     if damage == "missing":
-        del needs["portal"]
+        del needs[job]
     elif damage == "selection-error":
         needs["classify"]["result"] = "failure"
     else:
-        needs["portal"]["result"] = damage
+        needs[job]["result"] = damage
     assert not ci_plan.verify(plan, needs)
     assert not ci_plan.verify({}, needs)
 
@@ -100,18 +114,22 @@ def test_workflow_join_and_trust_boundary():
     jobs = ci["jobs"]
     assert ci["name"] == "CI"
     assert ci[True]["pull_request"] is None
-    wiki = yaml.safe_load((root / ".github/workflows/wiki.yml").read_text())
-    for workflow in (ci, wiki):
-        assert workflow["concurrency"]["cancel-in-progress"] == (
-            "${{ github.event_name == 'pull_request' }}"
-        )
-        for key in ("github.workflow", "github.event_name", "github.sha"):
-            assert key in workflow["concurrency"]["group"]
-    assert jobs["checks"]["if"] == "always()"
-    assert set(jobs["checks"]["needs"]) == {"classify", *ci_plan.JOBS}
-    assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify"
+    assert ci["concurrency"]["cancel-in-progress"] == (
+        "${{ github.event_name == 'pull_request' }}"
+    )
+    for key in ("github.workflow", "github.event_name", "github.sha"):
+        assert key in ci["concurrency"]["group"]
+    assert jobs["checks"]["if"] == "${{ always() && inputs.level != 'named' }}"
+    assert set(jobs["checks"]["needs"]) == {
+        "classify", *ci_plan.JOBS}
+    assert jobs["checks"]["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify automatic"
     for name in ci_plan.JOBS:
         assert "needs.classify.outputs.plan" in jobs[name]["if"]
+    bridge = jobs["whatsapp-bridge"]
+    assert "fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']" in bridge["if"]
+    assert [step["run"] for step in bridge["steps"] if "run" in step] == [
+        "npm ci --prefix deploy/whatsapp-bridge", "npm test --prefix deploy/whatsapp-bridge",
+    ]
     scans = {"codeql-python", "codeql-javascript", "codeql-go", "codeql-actions"}
     assert {name for name, job in jobs.items()
             if job.get("permissions", {}).get("security-events") == "write"} == scans
@@ -165,7 +183,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda event, repo: ["docs/runbook.md"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
     calls = []
 
     def readers(paths, repo, **_kwargs):
@@ -176,7 +194,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     if "pull_request" in event_data:
-        assert calls == [["docs/runbook.md"]]
+        assert calls == [["docs/operations/runbook.md"]]
         assert json.loads(values["readers"]) == ["tests/test_docs.py"]
         assert not json.loads(values["plan"])["python"]
     else:
@@ -215,7 +233,9 @@ def test_agent_skill_link_ci_uses_the_same_document_classification(
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert values["docs_only"] == str(canonical).lower()
     selected = {job for job, chosen in json.loads(values["plan"]).items() if chosen}
-    assert selected == ({"contracts"} if canonical else set(ci_plan.JOBS) - {"codeql-python"})
+    assert selected == (
+        {"contracts", "ory", "ory-journey", "portal-browser"}
+        if canonical else set(ci_plan.JOBS) - {"codeql-python"})
     if canonical:
         assert "tests/architecture/test_agent_skills.py" in json.loads(values["readers"])
 
@@ -240,119 +260,6 @@ def test_shared_document_reader_keeps_full_suite_fallback(tmp_path, monkeypatch)
     plan = json.loads(values["plan"])
     assert plan["contracts"] and not plan["python"]
     assert not any(selected for name, selected in plan.items() if name.startswith("codeql-"))
-
-
-def _acceptance_source() -> tuple[str, dict]:
-    root = Path(__file__).resolve().parents[2]
-    workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
-    step = next(s for s in workflow["jobs"]["contracts"]["steps"]
-                if s.get("name") == "Selected backend acceptance")
-    source = step["run"].split("<<'PYTEST'\n", 1)[1].rsplit("PYTEST", 1)[0]
-    return source, step
-
-
-def _acceptance_env(monkeypatch, tmp_path, readers, *, testmon=None,
-                    event_name="pull_request", base_sha="b" * 40,
-                    record: bool = False):
-    """The script's whole input surface, set — never ambient. The exec'd
-    workflow step reads READERS, TESTMON, BASE_SHA, EVENT_NAME and
-    .testmondata in its cwd; inheriting any of them from the pytest process
-    (hosted: TESTMON=true from the step env; local: a gitignored record) made
-    this test pass locally and fail hosted."""
-    monkeypatch.setenv("READERS", json.dumps(readers))
-    monkeypatch.setenv("EVENT_NAME", event_name)
-    monkeypatch.setenv("BASE_SHA", base_sha)
-    if testmon is None:
-        monkeypatch.delenv("TESTMON", raising=False)
-    else:
-        monkeypatch.setenv("TESTMON", testmon)
-    monkeypatch.chdir(tmp_path)
-    if record:
-        (tmp_path / ".testmondata").write_bytes(b"record")
-
-
-def _fake_run(calls, failure, selected_line=None):
-    """Subprocess.run for the exec'd step: answers the selector call with a
-    fixed selection and records the gate command. A fake behaves like the
-    real subprocess, including the wrong-call shapes."""
-    def run(command, **kwargs):
-        if "affected_tests.py" in " ".join(map(str, command)):
-            assert kwargs.get("capture_output") is True
-            return subprocess.CompletedProcess(
-                command, 0, stdout=f"{selected_line}\n")
-        assert kwargs.get("check") is True
-        calls.append(command)
-        if len(calls) - 1 == failure:
-            raise subprocess.CalledProcessError(1, command)
-        return subprocess.CompletedProcess(command, 0)
-    return run
-
-
-@pytest.mark.parametrize("targets", [
-    "ALL", ["tests/integration/test_latency.py"],
-    ["tests/unit/test_engagement_pipeline.py",
-     "tests/integration/test_bridge_queue_telemetry.py"], [],
-])
-@pytest.mark.parametrize("failure", [None, 0, 1])
-def test_timing_contracts_run_without_competing_pytest_workers(
-    monkeypatch, tmp_path, targets, failure,
-):
-    source, _ = _acceptance_source()
-    runner = [sys.executable, "-m", "scripts.pytest_gate",
-              "--junit-dir", "backend-results"]
-    expected = ([runner] if targets == "ALL"
-                else [[*runner, *targets]] if targets else [])
-    calls = []
-    _acceptance_env(monkeypatch, tmp_path, targets)
-    monkeypatch.setattr(subprocess, "run", _fake_run(calls, failure))
-    if failure is not None and failure < len(expected):
-        with pytest.raises(subprocess.CalledProcessError):
-            exec(compile(source, ".github/workflows/ci.yml", "exec"), {})  # noqa: S102 — trusted repo workflow
-        assert calls == expected[:failure + 1]
-    else:
-        exec(compile(source, ".github/workflows/ci.yml", "exec"), {})  # noqa: S102 — trusted repo workflow
-        assert calls == expected
-
-
-def test_acceptance_script_without_a_record_resolves_to_all(
-    monkeypatch, tmp_path,
-):
-    """The complete-acceptance helper fails broad without a record."""
-    source, _ = _acceptance_source()
-    calls = []
-    _acceptance_env(monkeypatch, tmp_path, ["tests/test_docs.py"],
-                    testmon="true", record=False)
-    monkeypatch.setattr(subprocess, "run", _fake_run(calls, None))
-    exec(compile(source, ".github/workflows/ci.yml", "exec"), {})  # noqa: S102
-    assert calls == [[sys.executable, "-m", "scripts.pytest_gate",
-                      "--junit-dir", "backend-results"]]
-
-
-def test_acceptance_script_with_a_record_uses_the_resolved_selection(
-    monkeypatch, tmp_path,
-):
-    """The step resolves the real selector's line with the record present."""
-    source, _ = _acceptance_source()
-    calls = []
-    _acceptance_env(monkeypatch, tmp_path, ["docs-reader"],
-                    testmon="true", record=True)
-    monkeypatch.setattr(
-        subprocess, "run",
-        _fake_run(calls, None, selected_line="tests/test_docs.py"))
-    exec(compile(source, ".github/workflows/ci.yml", "exec"), {})  # noqa: S102
-    assert calls == [[sys.executable, "-m", "scripts.pytest_gate",
-                      "--junit-dir", "backend-results", "tests/test_docs.py"]]
-
-
-def test_manual_dispatch_records_complete_acceptance(monkeypatch, tmp_path):
-    """The manually selected acceptance step records the complete suite."""
-    source, _ = _acceptance_source()
-    calls = []
-    _acceptance_env(monkeypatch, tmp_path, "ALL", event_name="workflow_dispatch")
-    monkeypatch.setattr(subprocess, "run", _fake_run(calls, None))
-    exec(compile(source, ".github/workflows/ci.yml", "exec"), {})  # noqa: S102
-    assert calls == [[sys.executable, "-m", "scripts.pytest_gate",
-                      "--junit-dir", "backend-results", "--testmon"]]
 
 
 @pytest.mark.parametrize(
@@ -453,7 +360,7 @@ def test_hosted_go_jobs_cover_each_deployed_module():
     (["tests/conftest.py"], "ALL", False),
     (["uv.lock"], "ALL", False),
     (["unknown.xyz"], "NARROWED", False),
-    (["docs/runbook.md", "nora/app.py"], "NARROWED", True),
+    (["docs/operations/runbook.md", "nora/app.py"], "NARROWED", True),
     (["nora/renamed_away.py", "docs/new.md"], "NARROWED", True),
 ])
 def test_backend_acceptance_uses_the_complete_diff(
@@ -489,210 +396,47 @@ def test_backend_acceptance_uses_the_complete_diff(
     assert not ci_plan.verify(plan, needs)
 
 
-@pytest.mark.parametrize("event_data", [{}, {"schedule": "weekly"}])
-def test_baseline_events_select_the_full_backend(tmp_path, monkeypatch, event_data):
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps(event_data))
+@pytest.mark.parametrize("kind", ["pull_request", "code-push", "docs-push", "release-push"])
+def test_automatic_join_uses_the_classifier_for_each_automatic_event(
+    tmp_path, monkeypatch, kind,
+):
+    edits = {
+        "docs-push": {"README.md": "# Documentation"},
+        "code-push": {"nora/feature.py": "VALUE = 1"},
+        "pull_request": {"nora/feature.py": "VALUE = 1"},
+    }
+    pr_event = _release_repo(tmp_path, edits.get(kind, _RELEASE_BUMP))["pull_request"]
+    before, after = pr_event["base"]["sha"], pr_event["head"]["sha"]
+    event = ({"pull_request": pr_event} if kind == "pull_request"
+             else {"before": before, "after": after})
+    event_file = tmp_path / "event.json"
+    event_file.write_text(json.dumps(event))
     output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request" if kind == "pull_request" else "push")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_file))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert json.loads(values["readers"]) == "ALL"
-    assert {job for job, enabled in json.loads(values["plan"]).items() if enabled} == (
-        set(ci_plan.JOBS) - {"codeql-python"}
-    )
-
-
-def _release_repo(
-    root: Path, edits: dict[str, str], *, base_over: dict[str, str] | None = None,
-    delete: list[str] | None = None, chmod: dict[str, int] | None = None,
-) -> dict:
-    """A real git repo + release-shaped event for release_eligible."""
-    def run(*args):
-        return subprocess.run(["git", *args], cwd=root, check=True,  # noqa: S603 - fixed git argv, tmp repo
-                              capture_output=True, text=True)
-    root.mkdir(parents=True, exist_ok=True)
-    run("init", "-q")
-    run("config", "user.email", "t@t")
-    run("config", "user.name", "t")
-    base_files = {
-        "nora/__init__.py": '__version__ = "1.0.0"\n',
-        "pyproject.toml": '[project]\nversion = "1.0.0"\n',
-        "uv.lock": '[[package]]\nname = "nora"\nversion = "1.0.0"\n'
-                   '[[package]]\nname = "dep"\nversion = "3"\n',
-        ".release-please-manifest.json": '{\n  ".": "1.0.0"\n}\n',
-        "CHANGELOG.md": "# changelog\n",
-        **(base_over or {}),
-    }
-    for rel, content in base_files.items():
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(content)
-    run("add", ".")
-    run("commit", "-qm", "base")
-    base = run("rev-parse", "HEAD").stdout.strip()
-    for rel, content in edits.items():
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(content)
-    for rel in delete or []:
-        run("rm", "-q", rel)
-    run("add", "-A")
-    for rel in chmod or {}:
-        # the mode is set in the index, not on the filesystem: the diff under
-        # test is a git mode change (100644 -> 100755), nothing else
-        run("update-index", "--chmod=+x", rel)
-    run("commit", "-qm", "release bump")
-    head = run("rev-parse", "HEAD").stdout.strip()
-    return {"pull_request": {
-        "base": {"sha": base},
-        "head": {"sha": head, "ref": ci_plan.RELEASE_HEAD_REF,
-                 "repo": {"full_name": "mikeng-io/nora"}},
-    }}
-
-
-_RELEASE_BUMP = {
-    "nora/__init__.py": '__version__ = "1.0.1"\n',
-    "pyproject.toml": '[project]\nversion = "1.0.1"\n',
-    "uv.lock": '[[package]]\nname = "nora"\nversion = "1.0.1"\n'
-               '[[package]]\nname = "dep"\nversion = "3"\n',
-    ".release-please-manifest.json": '{\n  ".": "1.0.1"\n}\n',
-    "CHANGELOG.md": "# changelog\n\n## 1.0.1\n",
-}
-
-
-def test_a_real_release_diff_is_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, _RELEASE_BUMP)
-    assert ci_plan.release_eligible(tmp_path, event)
-
-
-@pytest.mark.parametrize("extra", [
-    {"nora/agent/whereis.py": "x = 1\n"},
-    {"nora/__init__.py": '__version__ = "1.0.1"\nprint("hi")\n'},
-    {"scripts/affected_tests.py": "x = 1\n"},
-])
-def test_a_runtime_or_content_change_is_not_eligible(tmp_path, monkeypatch, extra):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, {**_RELEASE_BUMP, **extra})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_fork_head_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, _RELEASE_BUMP)
-    event["pull_request"]["head"]["repo"]["full_name"] = "someone-else/nora"
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_function_local_version_edit_is_not_eligible(tmp_path, monkeypatch):
-    """`__version__ = "safe"` inside a function is not the release field —
-    the AST compare, not line spelling, must reject it."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base_init = ('__version__ = "1.0.0"\n\n'
-                 'def f():\n    __version__ = "safe"\n    return __version__\n')
-    head_init = base_init.replace('"safe"', '"broken"')
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": base_init})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_version_edit_in_an_unrelated_toml_section_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base = '[project]\nversion = "1.0.0"\n[tool.x]\nversion = "9"\n'
-    # the release bump lands AND an unrelated section changes
-    head = '[project]\nversion = "1.0.1"\n[tool.x]\nversion = "10"\n'
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "pyproject.toml": head},
-        base_over={"pyproject.toml": base})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_deleted_release_file_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    edits = {k: v for k, v in _RELEASE_BUMP.items() if k != "uv.lock"}
-    event = _release_repo(tmp_path, edits, delete=["uv.lock"])
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_mode_change_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(
-        tmp_path, _RELEASE_BUMP, chmod={"CHANGELOG.md": 0o755})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_side_effect_version_expression_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    """`__version__ = str(print(...))` parses equal after scrubbing but is
-    not the version line — the strict byte rule rejects it."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(
-        tmp_path,
-        {**_RELEASE_BUMP,
-         "nora/__init__.py": '__version__ = str(print("SIDE EFFECT"))\n'})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_docstring_line_spelling_the_version_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    """A docstring line that spells `__version__ = "x.y.z"` passes the byte
-    pattern — only the AST compare knows it is not the assignment."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base_init = '__version__ = "1.0.0"\n"""release notes."""\n'
-    head_init = '__version__ = "1.0.0"\n__version__ = "9.9.9"\n"""rel."""\n'
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": base_init})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_coding_cookie_change_is_not_eligible(tmp_path, monkeypatch):
-    """A `# coding:` change parses to an identical AST but runs different —
-    two hunks is already ineligible; non-ASCII makes it doubly so."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    base_init = '# coding: utf-8\n__version__ = "1.0.0"\n"""café."""\n'
-    head_init = ('# coding: latin-1\n__version__ = "1.0.1"\n"""café."""\n')
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": base_init})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_second_hunk_beside_the_version_bump_is_not_eligible(
-    tmp_path, monkeypatch,
-):
-    """Even a comment/whitespace line next to the bump fails: release PRs
-    change nothing else — that strictness is intended."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    head_init = '# touched\n__version__ = "1.0.1"\n'
-    event = _release_repo(
-        tmp_path, {**_RELEASE_BUMP, "nora/__init__.py": head_init},
-        base_over={"nora/__init__.py": '__version__ = "1.0.0"\n'})
-    assert not ci_plan.release_eligible(tmp_path, event)
-
-
-def test_a_crlf_or_bom_version_line_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    for i, init in enumerate(
-        ('__version__ = "1.0.1"\r\n', '\ufeff__version__ = "1.0.1"\n')
-    ):
-        root = tmp_path / str(i)
-        event = _release_repo(
-            root, {**_RELEASE_BUMP, "nora/__init__.py": init})
-        assert not ci_plan.release_eligible(root, event)
-
-
-def test_an_unrelated_branch_name_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo(tmp_path, _RELEASE_BUMP)
-    event["pull_request"]["head"]["ref"] = "feature/x"
-    assert not ci_plan.release_eligible(tmp_path, event)
+    plan = json.loads(values["plan"])
+    expected = ({"contracts", "ory", "ory-journey", "portal-browser", "python"}
+                if kind == "pull_request" else set(ci_plan.JOBS) - {"codeql-python"})
+    assert {job for job, enabled in plan.items() if enabled} == expected
+    needs = {job: {"result": "success" if job in expected else "skipped"} for job in ci_plan.JOBS}
+    needs["classify"] = {"result": "success"}
+    monkeypatch.setenv("PLAN", values["plan"])
+    monkeypatch.setattr("sys.argv", ["ci_plan", "verify", "automatic"])
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    assert ci_plan.main() == 0
+    needs["contracts"]["result"] = "failure"
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    assert ci_plan.main() == 1
+    if kind != "pull_request":
+        output.unlink()
+        monkeypatch.setattr("sys.argv", ["ci_plan", "classify-complete"])
+        assert ci_plan.main() == 0
+        assert output.read_text().strip() == f"complete_push={str(kind == 'code-push').lower()}"
 
 
 @pytest.mark.parametrize("event", [
@@ -710,7 +454,7 @@ def test_non_pr_classifier_preserves_all_targets_for_manual_acceptance(
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_file))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda e, r: ["docs/runbook.md"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda e, r: ["docs/operations/runbook.md"])
     monkeypatch.setattr(
         ci_plan.affected_tests, "select", lambda p, r, **_k: ["tests/test_docs.py"],
     )
@@ -726,145 +470,11 @@ def test_the_escape_report_is_unavailable_when_the_diff_cannot_be_read(
         raise RuntimeError("object not found")
     monkeypatch.setattr(ci_plan, "changed_paths", broken)
     monkeypatch.setattr(ci_plan.testmon_record, "fetch", lambda repo: None)
+    monkeypatch.setattr(ci_plan.testmon_record, "fetch_fixtures", lambda repo: None)
     lines = ci_plan._escape(tmp_path, {"before": "a", "after": "b"})
     assert lines[0] == "### Escape report"
     assert "unavailable" in lines[1]
     assert "object not found" in lines[1]
-
-
-@pytest.mark.parametrize(("runs", "verdict"), [
-    ([], "missing"),
-    ([{"status": "completed", "conclusion": "success"}], "success"),
-    ([{"status": "completed", "conclusion": "failure"}], "failure"),
-    ([{"status": "completed", "conclusion": "cancelled"}], "failure"),
-    ([{"status": "completed", "conclusion": "timed_out"}], "failure"),
-    ([{"status": "in_progress", "conclusion": None}], "pending"),
-    ([{"status": "queued", "conclusion": None}], "pending"),
-])
-def test_base_run_verdict_reports_only_trusted_exact_source_evidence(runs, verdict):
-    assert ci_plan.base_run_verdict(runs) == verdict
-
-
-def test_escape_report_marks_only_failures_the_selection_skipped():
-    failed = [
-        "tests/unit/test_a.py::test_one",
-        "tests/unit/test_b.py::test_two",
-        "tests/architecture/test_meta.py::test_three",
-    ]
-    selected = ["tests/unit/test_b.py", "tests/architecture"]
-    lines = ci_plan.escape_lines(failed, selected)
-    report = "\n".join(lines)
-    assert "escapes (red, not selected): 1" in report
-    assert "`tests/unit/test_a.py::test_one` — ESCAPED" in report
-    assert "`tests/unit/test_b.py::test_two` — selected" in report
-    assert "`tests/architecture/test_meta.py::test_three` — selected" in report
-    # positive control: a selected-all run escapes nothing
-    all_lines = ci_plan.escape_lines(failed, "ALL")
-    assert "escapes (red, not selected): 0" in "\n".join(all_lines)
-
-
-def test_full_backend_replaces_the_nonblocking_measurement():
-    root = Path(__file__).resolve().parents[2]
-    jobs = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())["jobs"]
-    assert "suite-timing" not in jobs
-    assert "contracts" in jobs["checks"]["needs"]
-    assert jobs["contracts"]["env"]["NORA_TEST_MAX_WORKERS"] == "4"
-    steps = jobs["contracts"]["steps"]
-    fixed = next(step for step in steps
-                 if step.get("name") == "Architecture and documentation contracts")
-    assert "needs.classify.outputs.readers != '\"ALL\"'" in fixed["if"]
-    upload = next(
-        step for step in steps
-        if step.get("uses", "").startswith("actions/upload-artifact@")
-        and "backend-results/*" in step["with"]["path"]
-    )
-    assert upload["if"] == "${{ !cancelled() }}"
-    record = next(
-        step for step in steps
-        if step.get("uses", "").startswith("actions/upload-artifact@")
-        and step["with"]["path"] == ".testmondata"
-    )
-    # a partial record (failed run) must never reach pull requests
-    assert record["if"] == (
-        "${{ github.event_name == 'workflow_dispatch' && "
-        "github.ref == 'refs/heads/master' && success() }}"
-    )
-    assert record["with"]["name"].startswith("testmon-data-")
-    assert record["with"]["if-no-files-found"] == "error"
-
-
-def _release_repo_with_symlink(root: Path, mode: int = 0o120000) -> dict:
-    """Base/head where nora/__init__.py is a symlink (or a mode-100755 file):
-    the raw diff is modification-only but the object is not a regular file."""
-    def run(*args):
-        return subprocess.run(["git", *args], cwd=root, check=True,  # noqa: S603
-                              capture_output=True, text=True)
-    root.mkdir(parents=True, exist_ok=True)
-    run("init", "-q")
-    run("config", "user.email", "t@t")
-    run("config", "user.name", "t")
-    for rel, content in {
-        "pyproject.toml": '[project]\nversion = "1.0.0"\n',
-        "uv.lock": '[[package]]\nname = "nora"\nversion = "1.0.0"\n',
-        ".release-please-manifest.json": '{\n  ".": "1.0.0"\n}\n',
-        "CHANGELOG.md": "# changelog\n",
-        "real_v1.py": "X = 10\n", "real_v2.py": "X = 11\n",
-    }.items():
-        (root / rel).write_text(content)
-    link = root / "nora/__init__.py"
-    link.parent.mkdir(parents=True)
-    if mode == 0o120000:
-        link.symlink_to('__version__ = "1.0.0"')
-        run("add", ".")
-        run("commit", "-qm", "base")
-        base = run("rev-parse", "HEAD").stdout.strip()
-        link.unlink()
-        link.symlink_to('__version__ = "1.0.1"')
-    else:
-        (root / "nora").mkdir(exist_ok=True)
-        link.write_text('__version__ = "1.0.0"\n')
-        run("add", ".")
-        run("update-index", "--chmod=+x", "nora/__init__.py")
-        run("commit", "-qm", "base")
-        base = run("rev-parse", "HEAD").stdout.strip()
-        link.write_text('__version__ = "1.0.1"\n')
-    run("add", "-A")
-    if mode != 0o120000:
-        run("update-index", "--chmod=+x", "nora/__init__.py")
-    run("commit", "-qm", "retarget")
-    head = run("rev-parse", "HEAD").stdout.strip()
-    return {"pull_request": {
-        "base": {"sha": base},
-        "head": {"sha": head, "ref": ci_plan.RELEASE_HEAD_REF,
-                 "repo": {"full_name": "mikeng-io/nora"}},
-    }}
-
-
-def test_a_symlink_retarget_is_not_a_release_diff(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo_with_symlink(tmp_path / "ln")
-    assert not ci_plan.release_eligible(tmp_path / "ln", event)
-
-
-def test_an_executable_release_file_is_not_eligible(tmp_path, monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
-    event = _release_repo_with_symlink(tmp_path / "x", mode=0o100755)
-    assert not ci_plan.release_eligible(tmp_path / "x", event)
-
-
-def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
-    root = Path(__file__).resolve().parents[2]
-    workflow = yaml.safe_load((root / '.github/workflows/ci.yml').read_text())
-    assert 'schedule' not in workflow[True]
-    steps = workflow['jobs']['contracts']['steps']
-    full = next(s for s in steps if s.get('name') == 'Selected backend acceptance')
-    fast = next(s for s in steps if s.get('name') == 'Fast backend baseline')
-    assert full['if'] == "github.event_name == 'workflow_dispatch'"
-    assert fast['if'] == "github.event_name != 'workflow_dispatch'"
-    assert fast['run'] == 'uv run python -m scripts.ci_fast_tests'
-    assert not any(s.get('run') == 'uv run python -m scripts.ci_plan release' for s in steps)
-    assert workflow['jobs']['contracts']['timeout-minutes'].endswith('|| 4 }}')
-    assert not any(s.get('continue-on-error', False) for s in steps)
 
 
 @pytest.mark.parametrize("event_name", ["pull_request", "push", "workflow_dispatch"])
@@ -890,3 +500,301 @@ def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
     if event_name == "workflow_dispatch":
         needs["codeql-python"]["result"] = "cancelled"
         assert not ci_plan.verify(plan, needs)
+
+
+def test_pull_requests_always_run_the_ory_item1_gate(tmp_path, monkeypatch):
+    # NOR-1 item 1: an unrelated docs diff can never leave the named Ory job
+    # skipped on a PR head — the plan selects it and the join holds it.
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {}}))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr("sys.argv", ["ci_plan"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
+    monkeypatch.setattr(ci_plan.affected_tests, "select", lambda paths, repo, **_: [])
+    assert ci_plan.main() == 0
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    plan = json.loads(values["plan"])
+    assert plan["ory"] and plan["ory-journey"]
+    needs = {"classify": {"result": "success"}}
+    needs.update({job: {"result": "success" if chosen else "skipped"}
+                  for job, chosen in plan.items()})
+    assert ci_plan.verify(plan, needs)
+    needs["ory-journey"]["result"] = "skipped"
+    assert not ci_plan.verify(plan, needs)
+    needs["ory-journey"]["result"] = "success"
+    needs["ory"]["result"] = "skipped"
+    assert not ci_plan.verify(plan, needs)
+
+
+def test_pull_requests_always_run_the_portal_browser_item5_gate(tmp_path, monkeypatch):
+    # NOR-1 item 5: test_managed_portal_browser is met only when its tests
+    # pass in a job on every PR head — a docs-only diff can never leave the
+    # named job skipped, and the join treats its skip as failure.
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"pull_request": {}}))
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr("sys.argv", ["ci_plan"])
+    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
+    monkeypatch.setattr(ci_plan.affected_tests, "select", lambda paths, repo, **_: [])
+    assert ci_plan.main() == 0
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    plan = json.loads(values["plan"])
+    assert plan["portal-browser"]
+    assert not plan["whatsapp-bridge"]
+    needs = {"classify": {"result": "success"}}
+    needs.update({job: {"result": "success" if chosen else "skipped"}
+                  for job, chosen in plan.items()})
+    assert ci_plan.verify(plan, needs)
+    needs["portal-browser"]["result"] = "skipped"
+    assert not ci_plan.verify(plan, needs)
+
+
+
+SUITE = [f"tests/unit/test_{index:02d}.py" for index in range(12)]
+RECORDED = dict.fromkeys(SUITE, 10.0)
+
+
+def _affected_event(tmp_path, edits=None):
+    base = dict.fromkeys(SUITE, "def test_ok():\n    pass\n")
+    base["nora/feature.py"] = "VALUE = 1\n"
+    event = _release_repo(tmp_path, edits or {"nora/feature.py": "VALUE = 2\n"}, base_over=base)
+    event["pull_request"]["head"]["ref"] = "feature/affected"
+    return event
+
+
+def _planned(plan):
+    return sorted(file for shard in plan["shards"] for file in shard)
+
+
+def _affected_plan(tmp_path, selection, *, edits=None, durations=RECORDED, missing=()):
+    from scripts import ci_affected
+
+    def select(paths, repo):
+        if isinstance(selection, Exception):
+            raise selection
+        return selection(paths, repo) if callable(selection) else selection
+
+    sources = ci_affected.Sources(
+        fetch_records=lambda repo: list(missing), select=select,
+        durations=durations if callable(durations) else lambda repo: durations,
+    )
+    event = _affected_event(tmp_path, edits)
+    return ci_affected.plan(tmp_path, event, sources), event
+
+
+def test_affected_plan_shards_a_narrow_selection_by_its_recorded_share(tmp_path):
+    plan, event = _affected_plan(tmp_path, SUITE[:2])
+    assert (plan["base"], plan["head"]) == (
+        event["pull_request"]["base"]["sha"], event["pull_request"]["head"]["sha"])
+    assert plan["changed"] == ["nora/feature.py"] and plan["selection"] == SUITE[:2]
+    assert (plan["selected_seconds"], plan["suite_seconds"]) == (20, 120)
+    assert plan["shards"] == [[SUITE[0]], [SUITE[1]]]
+    assert plan["seconds"] == dict.fromkeys(SUITE[:2], 10.0) and not plan["release"]
+
+
+def test_affected_plan_runs_every_file_in_twelve_shards_for_all(tmp_path):
+    plan, _ = _affected_plan(tmp_path, ci_plan.affected_tests.select,
+                             edits={"Makefile": "# comment\n"})
+    assert plan["selection"] == "ALL" and plan["cause"] == "Makefile selects every test"
+    assert len(plan["shards"]) == 12 and _planned(plan) == SUITE
+
+
+def test_affected_plan_with_an_empty_selection_plans_no_shard(tmp_path):
+    from scripts import ci_affected
+
+    plan, _ = _affected_plan(tmp_path, [])
+    assert plan["selection"] == [] and plan["shards"] == []
+    assert "Shards: 0" in ci_affected.selection_lines(plan)
+
+
+@pytest.mark.parametrize(("selection", "missing", "cause"), [
+    (SUITE[:1], ["dependency record"], "dependency record unavailable for nora/feature.py"),
+    (SUITE[:1], ["fixture record"], "fixture record unavailable for nora/feature.py"),
+    (RuntimeError("broken rule"), [], "selector failed: RuntimeError: broken rule"),
+])
+def test_affected_plan_answers_all_without_a_record_or_a_working_selector(
+    tmp_path, selection, missing, cause,
+):
+    plan, _ = _affected_plan(tmp_path, selection, missing=missing)
+    assert plan["selection"] == "ALL" and plan["cause"] == cause
+    assert _planned(plan) == SUITE
+
+
+def _unreachable(repo):
+    raise RuntimeError("no hosted duration record")
+
+
+@pytest.mark.parametrize("durations", [
+    None, {}, [], {SUITE[0]: float("nan")}, {SUITE[0]: float("inf")}, {SUITE[0]: -1.0},
+    dict.fromkeys(SUITE, 0), _unreachable,
+], ids=["absent", "empty", "unreadable", "nan", "infinite", "negative", "zero-sum",
+        "unfetchable"])
+@pytest.mark.parametrize(("selection", "count"), [(SUITE[:5], 5), ("ALL", 12)])
+def test_affected_plan_splits_by_file_count_without_a_usable_duration_record(
+    tmp_path, durations, selection, count,
+):
+    plan, _ = _affected_plan(tmp_path, selection, durations=durations)
+    assert len(plan["shards"]) == count and plan["suite_seconds"] is None
+    assert _planned(plan) == (SUITE if selection == "ALL" else selection)
+    assert "duration record" in plan["durations"]
+
+
+def test_affected_plan_expands_a_directory_target_to_its_test_files(tmp_path):
+    edits = {"nora/feature.py": "V = 2\n",
+             "tests/integration/test_other.py": "def test_ok():\n    pass\n"}
+    plan, _ = _affected_plan(tmp_path, ["tests/unit"], edits=edits)
+    assert _planned(plan) == SUITE
+    assert plan["unrecorded"] == []
+
+
+def test_affected_plan_counts_a_new_test_file_at_the_mean_recorded_cost(tmp_path):
+    new = "tests/unit/test_new.py"
+    plan, _ = _affected_plan(tmp_path, [new], edits={new: "def test_ok():\n    pass\n"},
+                             durations={**RECORDED, SUITE[0]: 130.0})
+    assert plan["unrecorded"] == [new] and plan["seconds"] == {new: 20.0}
+    assert (plan["selected_seconds"], plan["suite_seconds"]) == (20.0, 260.0)
+    assert plan["shards"] == [[new]]
+
+
+def test_affected_plan_never_plans_more_shards_than_files(tmp_path):
+    heavy = {**dict.fromkeys(SUITE, 1.0), SUITE[0]: 1000.0, SUITE[1]: 1000.0}
+    plan, _ = _affected_plan(tmp_path, SUITE[:2], durations=heavy)
+    assert plan["shards"] == [[SUITE[0]], [SUITE[1]]]
+
+
+def test_a_release_pull_request_plans_nothing_and_says_so(tmp_path, monkeypatch):
+    from scripts import ci_affected
+    from tests.architecture.test_ci_release_eligibility import _RELEASE_BUMP
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
+    event = _release_repo(tmp_path, _RELEASE_BUMP)
+    plan = ci_affected.plan(tmp_path, event, ci_affected.Sources(
+        fetch_records=_unreachable, select=_unreachable, durations=_unreachable,
+    ))
+    assert plan["release"] and plan["shards"] == [] and plan["changed"] == []
+    assert ci_affected.selection_lines(plan)[-1].startswith("Release PR: nothing is owed here")
+
+
+@pytest.mark.parametrize(("files", "selected", "suite", "count"), [
+    (0, 0.0, 100.0, 0),
+    (1, 0.01, 100.0, 1),
+    (40, 1.0, 100.0, 1),
+    (40, 100.0, 100.0, 12),
+    (40, 99.0, 100.0, 12),
+    (40, 50.0, 100.0, 6),
+    (3, 100.0, 100.0, 3),
+    (40, None, None, 12),
+    (5, 0.0, 0.0, 5),
+    (3, 0.0, 100.0, 1),
+])
+def test_affected_shard_count_follows_the_recorded_share(files, selected, suite, count):
+    from scripts import ci_affected
+
+    assert ci_affected.shard_count(files, selected, suite) == count
+
+
+def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch):
+    from scripts import ci_affected
+
+    first, event = _affected_plan(tmp_path, SUITE[:3])
+    written = json.loads(json.dumps(first))
+    later, reused = ci_affected.plan_once(
+        tmp_path, event, 2, earlier=lambda repo: written,
+        sources=ci_affected.Sources(fetch_records=_unreachable, select=_unreachable),
+    )
+    assert reused and later == first
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    ci_affected.publish(tmp_path, later, reused)
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert values["reused"] == "true" and json.loads(values["shards"]) == first["shards"]
+    assert json.loads((tmp_path / "affected-selection/plan.json").read_text()) == first
+    replanned, reused = ci_affected.plan_once(
+        tmp_path, event, 1, earlier=_unreachable,
+        sources=ci_affected.Sources(fetch_records=lambda repo: [], select=lambda p, r: [],
+                                    durations=lambda repo: RECORDED),
+    )
+    assert not reused and replanned["shards"] == []
+@pytest.mark.parametrize(("timeline", "prior", "judged", "result"), [
+    ("success success success", "failure", "tip", "executed success"),
+    ("success success skipped", "failure", "parent", "executed failure"),
+    ("success success skipped", "success", "parent", "executed success"),
+    ("in_progress success in_progress/success success success", "success",
+     "tip", "executed success"),
+    ("in_progress in_progress queued", "success", "tip", "undecided pending"),
+    ("in_progress failure skipped", "success", "tip", "failure failure"),
+    ("in_progress cancelled skipped", "success", "tip", "failure failure"),
+    ("cancelled queued cancelled", "success", "tip", "failure failure"),
+    ("missing", "success", "tip", "undecided pending"),
+    ("success success skipped", "failure", "parent", "executed failure"),
+    ("failure success success", "success", "tip", "executed failure"),
+    ("in_progress success queued", "success", "tip", "undecided pending"),
+    ("in_progress success skipped/success success skipped", "success",
+     "parent", "executed success"),
+    ("unreadable", "success", "tip", "error unavailable"),
+], ids=[
+    "tip-green", "docs-over-red", "docs-over-green", "executed-waits", "classify-running",
+    "classify-failed", "classify-cancelled", "run-cancelled", "no-complete-run", "first-parent",
+    "tip-red", "plan-queued", "skip-awaits-run-success", "api-error",
+])
+def test_release_verdict_follows_complete_push_evidence(
+    tmp_path, monkeypatch, capsys, request, timeline, prior, judged, result,
+):
+    event = _release_repo(tmp_path, {"docs/note.md": "# Docs"})["pull_request"]
+    parent, topic = event["base"]["sha"], event["head"]["sha"]
+    tip = topic if request.node.callspec.id != "first-parent" else ci_plan._git(
+        tmp_path, "commit-tree", f"{topic}^{{tree}}", "-p", parent, "-p", topic, "-m", "merge",
+    ).strip()
+    snapshots, (state, verdict) = timeline.split("/"), result.split()
+    waits = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setattr("sys.argv", ["ci_plan", "release-verdict", tip])
+    def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) >= len(snapshots):
+            ci_plan.signal.raise_signal(ci_plan.signal.SIGALRM)
+    def gh(_repo, _command, endpoint):
+        snapshot = snapshots[len(waits)]
+        if snapshot == "unreadable":
+            raise RuntimeError("GitHub API denied access")
+        path = endpoint.removeprefix(f"repos/{REPO}/actions/")
+        if path.startswith("runs/"):
+            assert path in ("runs/22/jobs?per_page=100", "runs/12/jobs?per_page=100")
+            outcomes = snapshot.split()[1:] if path.startswith("runs/22/") else ["success"] * 2
+            return json.dumps({"jobs": [
+                {"name": name, "status": value if pending else "completed",
+                 "conclusion": None if pending else value}
+                for name, value in zip(("classify", "complete-plan"), outcomes, strict=True)
+                for pending in [value in ("queued", "in_progress")]
+            ]})
+        workflow, query = path.removeprefix("workflows/").split("/runs?")
+        sha = query.removeprefix("branch=master&event=push&head_sha=").removesuffix("&per_page=1")
+        assert sha in (tip, parent, topic) and workflow in ("ci.yml", "complete.yml")
+        complete = workflow == "complete.yml"
+        outcome = (snapshot.split()[0] if sha == tip else prior if sha == parent else "success")
+        if not complete:
+            outcome = "queued" if outcome == "failure" and sha == tip else "success"
+        status = outcome if outcome in ("queued", "in_progress") else "completed"
+        run = _master_run(id=(20 if sha == tip else 10) + 1 + complete, event="push",
+                          path=f".github/workflows/{workflow}", head_sha=sha, status=status,
+                          conclusion=outcome if status == "completed" else None)
+        return json.dumps({"workflow_runs": [] if outcome == "missing" else [run]})
+    monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
+    monkeypatch.setattr(ci_plan.time, "sleep", sleep)
+    assert ci_plan.main() == (0 if verdict == "success" else 1)
+    assert waits == [60] * (len(snapshots) - 1 + (verdict == "pending"))
+    output = capsys.readouterr()
+    if verdict == "unavailable":
+        assert f"on {tip} unavailable: GitHub API denied access" in output.err
+        return
+    line = output.out.splitlines()[-1]
+    sha, ids = (parent, "11 Complete=12") if judged == "parent" else (tip, "21 Complete=")
+    assert f"on {sha}: CI={ids}" in line and line.endswith(f"state={state} verdict={verdict}")
+    assert ("25-minute wait bound reached" in output.err) == (verdict == "pending")
+    if len(snapshots) == 2:
+        assert ("executed" if judged == "tip" else "undecided") + " verdict=pending" in output.out

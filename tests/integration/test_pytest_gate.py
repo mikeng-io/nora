@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -14,12 +15,19 @@ from pathlib import Path
 
 import pytest
 
+from scripts import ci_ledger, ci_shards, pytest_cost
 from scripts import pytest_gate as gate
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_admission_covers_a_non_atomic_lock_downgrade(tmp_path, monkeypatch):
+@pytest.fixture
+def single_slot(monkeypatch):
+    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "1")
+    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "0")
+
+
+def test_admission_covers_a_non_atomic_lock_downgrade(tmp_path, monkeypatch, single_slot):
     lock = tmp_path / "host.lock"
     real = fcntl.flock
     interleaved = []
@@ -37,29 +45,43 @@ def test_admission_covers_a_non_atomic_lock_downgrade(tmp_path, monkeypatch):
         assert interleaved == [True]
 
 
-def _holder(path: Path, generation: str) -> subprocess.Popen[str]:
+def _holder(path: Path, generation: str | None = None, *, wait: str = "0") -> subprocess.Popen[str]:
     return subprocess.Popen(  # noqa: S603 — this interpreter, generated lock-holder script
         [sys.executable, "-c", textwrap.dedent("""
             import sys
             from pathlib import Path
             from scripts.pytest_gate import host_lease
-            with host_lease(Path(sys.argv[1]), sys.argv[2]):
-                print('held', flush=True)
+            with host_lease(Path(sys.argv[1]), sys.argv[2] or None) as token:
+                print('held:' + token, flush=True)
                 sys.stdin.read()
-        """), str(path), generation],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        """), str(path), generation or ""],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "NORA_TEST_WAIT_SECONDS": wait},
     )
 
 
-def test_workers_retain_admission_after_controller_exit_and_reject_stale_generation(tmp_path):
+def _process_line(process: subprocess.Popen[str]) -> str:
+    assert process.stdout is not None
+    readable, _, _ = select.select([process.stdout], [], [], 5)
+    assert readable, "the test process produced no admission event"
+    return process.stdout.readline().strip()
+
+
+def _held(process: subprocess.Popen[str]) -> str:
+    line = _process_line(process)
+    assert line.startswith("held:"), line
+    return line.removeprefix("held:")
+
+
+def test_workers_retain_admission_after_controller_exit_and_reject_stale_generation(
+    tmp_path, single_slot,
+):
     lock = tmp_path / "host.lock"
     worker = None
     try:
         with gate.host_lease(lock) as generation:
             worker = _holder(lock, generation)
-            assert worker.stdout is not None
-            assert worker.stdout.readline().strip() == "held"
+            assert _held(worker) == generation
             with pytest.raises(RuntimeError, match="host busy"), gate.host_lease(lock):
                 pytest.fail("second controller entered")
         # The controller is gone; the independently held worker lease still blocks a new job.
@@ -73,6 +95,78 @@ def test_workers_retain_admission_after_controller_exit_and_reject_stale_generat
         assert replacement != generation
         with pytest.raises(RuntimeError, match="lease changed"), gate.host_lease(lock, generation):
             pytest.fail("late worker joined a different job")
+
+
+def test_two_jobs_run_together_and_the_next_waits_until_a_slot_frees(tmp_path, monkeypatch):
+    lock = tmp_path / "host.lock"
+    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "2")
+    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "0")
+    workers = []
+    try:
+        with gate.host_lease(lock) as first:
+            second = _holder(lock)
+            workers.append(second)
+            assert _held(second) != first
+            with pytest.raises(RuntimeError, match="Nora test host busy"), gate.host_lease(lock):
+                pytest.fail("a third job entered a two-slot pool")
+            expiring = _holder(lock, wait="0.05")
+            workers.append(expiring)
+            output, _ = expiring.communicate(timeout=5)
+            assert expiring.returncode != 0
+            assert "waiting for test slots" in output
+            assert "Nora test host busy" in output
+            waiting = _holder(lock, wait="10")
+            workers.append(waiting)
+            assert "waiting" in _process_line(waiting).lower()
+            assert waiting.poll() is None
+            second.communicate(timeout=5)
+            assert second.returncode == 0
+            assert _held(waiting) != first
+    finally:
+        for worker in workers:
+            if worker.poll() is None:
+                worker.kill()
+                worker.communicate(timeout=5)
+
+
+def test_killed_controller_leaves_its_slot_to_its_live_worker(tmp_path, monkeypatch):
+    lock = tmp_path / "host.lock"
+    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "2")
+    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "0")
+    processes = []
+    try:
+        with gate.host_lease(lock):
+            controller = _holder(lock)
+            processes.append(controller)
+            token = _held(controller)
+            worker = _holder(lock, token)
+            processes.append(worker)
+            assert _held(worker) == token
+            controller.kill()
+            controller.communicate(timeout=5)
+            assert controller.returncode == -signal.SIGKILL
+            with pytest.raises(RuntimeError, match="host busy"), gate.host_lease(lock):
+                pytest.fail("the live worker lost its slot")
+            worker.kill()
+            worker.communicate(timeout=5)
+            assert worker.returncode == -signal.SIGKILL
+            with pytest.raises(RuntimeError, match="lease changed"), gate.host_lease(lock, token):
+                pytest.fail("a generation without a live owner rejoined")
+            with gate.host_lease(lock) as replacement:
+                assert replacement != token
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=5)
+
+
+def test_invalid_job_limit_refuses_with_a_configuration_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "0")
+    with pytest.raises(RuntimeError, match="NORA_TEST_HOST_JOBS"), gate.host_lease(
+        tmp_path / "host.lock"
+    ):
+        pytest.fail("a job limit below one was admitted")
 
 
 def _project(tmp_path: Path) -> tuple[Path, Path]:
@@ -113,7 +207,9 @@ def _pytest(
     )
 
 
-def test_raw_pytest_refuses_second_job_before_starting_workers_then_runs_normally(tmp_path):
+def test_raw_pytest_refuses_second_job_before_starting_workers_then_runs_normally(
+    tmp_path, single_slot,
+):
     root, lock = _project(tmp_path)
     with gate.host_lease(lock) as generation:
         refused = _pytest(root, "-n", "2")
@@ -133,7 +229,9 @@ def test_raw_pytest_refuses_second_job_before_starting_workers_then_runs_normall
 
 
 @pytest.mark.parametrize("workers", [None, "2", "3"])
-def test_collection_can_read_the_catalogue_during_a_job_without_running_tests(tmp_path, workers):
+def test_collection_can_read_the_catalogue_during_a_job_without_running_tests(
+    tmp_path, workers, single_slot,
+):
     root, lock = _project(tmp_path)
     args = [] if workers is None else ["-n", workers]
     with gate.host_lease(lock):
@@ -200,6 +298,38 @@ def test_raw_pytest_cannot_bypass_worker_cap_or_parallelize_timing_contracts(tmp
     assert allowed.returncode == 0 and "1 passed" in allowed.stdout
 
 
+@pytest.mark.parametrize("replay", [False, True])
+def test_timing_phase_requires_all_slots_before_it_runs(tmp_path, monkeypatch, replay):
+    root, lock = _project(tmp_path)
+    timing = root / gate.TIMING_TESTS[0]
+    timing.parent.mkdir(parents=True)
+    timing.write_text(textwrap.dedent("""
+        import pytest
+        from scripts import pytest_gate as gate
+
+        def test_timing():
+            with pytest.raises(RuntimeError, match="host busy"), gate.host_lease(gate.LOCK_PATH):
+                pytest.fail("a competing job entered during a timing test")
+    """))
+    monkeypatch.setenv("NORA_TEST_HOST_JOBS", "2")
+    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "0")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setattr(gate, "PROJECT_ROOT", root)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    args = [str(timing)]
+    if replay:
+        manifest = root / "replay"
+        manifest.write_text(timing.relative_to(root).as_posix() + "::test_timing\n")
+        args = ["--replay", str(manifest)]
+    with gate.host_lease(lock) as token:
+        monkeypatch.setenv("_NORA_PYTEST_GENERATION", token)
+        refused = gate.main(args)
+        assert refused == 2
+    assert gate.main(args) == 0
+
+
 def test_timing_admission_and_default_targets_are_independent_of_caller_cwd(tmp_path, monkeypatch):
     root, _ = _project(tmp_path / "checkout")
     outside = tmp_path / "caller"
@@ -222,6 +352,8 @@ def test_timing_admission_and_default_targets_are_independent_of_caller_cwd(tmp_
 @pytest.mark.parametrize("targets", [
     [], ["tests"], ["tests/integration"],
     ["tests/integration/test_latency.py::test_specific"],
+    ["tests/integration/subject/test_autonomous_journey_sdk.py",
+     "tests/integration/test_managed_circle_cost.py"],
     ["tests/unit/test_engagement_pipeline.py", "tests/test_plain.py"],
     ["tests/test_plain.py"],
 ])
@@ -243,9 +375,19 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
     expected_serial = {
         (): [str(tmp_path / name) for name in gate.TIMING_TESTS],
         ("tests",): [str(tmp_path / name) for name in gate.TIMING_TESTS],
-        ("tests/integration",): [str(tmp_path / gate.TIMING_TESTS[i]) for i in (0, 2)],
+        ("tests/integration",): [str(tmp_path / name) for name in (
+            "tests/integration/test_latency.py",
+            "tests/integration/test_bridge_queue_telemetry.py",
+            "tests/integration/subject/test_autonomous_journey_sdk.py",
+            "tests/integration/test_managed_circle_cost.py",
+        )],
         ("tests/integration/test_latency.py::test_specific",): [
             "tests/integration/test_latency.py::test_specific"],
+        ("tests/integration/subject/test_autonomous_journey_sdk.py",
+         "tests/integration/test_managed_circle_cost.py"): [
+            "tests/integration/subject/test_autonomous_journey_sdk.py",
+            "tests/integration/test_managed_circle_cost.py",
+        ],
         ("tests/unit/test_engagement_pipeline.py", "tests/test_plain.py"): [
             gate.TIMING_TESTS[1]],
         ("tests/test_plain.py",): [],
@@ -256,13 +398,14 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
 
 
 @pytest.mark.parametrize(("results", "expected", "calls"), [
-    ([0, 0], 0, 2), ([1], 1, 1), ([0, 1], 1, 2),
+    ([0, 0], 0, 2), ([1, 0], 1, 2), ([0, 1], 1, 2), ([1, 2], 2, 2),
     ([2], 2, 1), ([5, 0], 0, 2), ([0, 5], 5, 2), ([-9], 137, 1),
 ])
 def test_phase_failures_propagate_and_the_lease_spans_both_phases(
     tmp_path, monkeypatch, results, expected, calls,
 ):
     monkeypatch.setattr(gate, "LOCK_PATH", tmp_path / "host.lock")
+    monkeypatch.setenv("NORA_TEST_WAIT_SECONDS", "0")
     seen = []
 
     def run(command, env):
@@ -280,9 +423,11 @@ def test_phase_failures_propagate_and_the_lease_spans_both_phases(
         pass
 
 
-def test_helper_subprocesses_do_not_depend_on_caller_cwd(tmp_path, monkeypatch):
+def test_helper_subprocesses_do_not_depend_on_caller_cwd(tmp_path, monkeypatch, single_slot):
     monkeypatch.chdir(tmp_path)
-    test_workers_retain_admission_after_controller_exit_and_reject_stale_generation(tmp_path)
+    test_workers_retain_admission_after_controller_exit_and_reject_stale_generation(
+        tmp_path, single_slot,
+    )
     test_interrupt_stops_the_actual_child_and_releases_admission(tmp_path)
 
 
@@ -317,6 +462,134 @@ def test_failed_run_keeps_a_cost_receipt_without_double_counting_workers(tmp_pat
     assert phase["servers"] == []
 
 
+def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):
+    root, _ = _project(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    conftest = root / "conftest.py"
+    conftest.write_text(conftest.read_text() + textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture(scope='session')
+        def _pg_container():
+            yield object()
+
+        @pytest.fixture
+        def pg_url():
+            return 'postgresql://generated'
+    """))
+    (root / "test_generated.py").write_text(textwrap.dedent("""
+        from pathlib import Path
+
+        def test_pg_url(pg_url):
+            assert pg_url == 'postgresql://generated'
+
+        def test_it(_pg_container, pg_url):
+            Path('body-ran').write_text('ran')
+    """))
+
+    normal = _pytest(root, "test_generated.py::test_pg_url")
+
+    assert normal.returncode == 0, normal.stdout + normal.stderr
+    normal_receipt, = (root / ".git").glob("nora-test-cost-*.json")
+    normal_phase, = json.loads(normal_receipt.read_text())["phases"]
+    assert normal_phase["selected_count"] == 1
+    assert normal_phase["fixture_setups"] == {"pg_url": 1}
+
+    result = _pytest(root, "--setup-plan", "test_generated.py::test_it")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SETUP    S _pg_container" in result.stdout
+    assert "SETUP    F pg_url" in result.stdout
+    assert not (root / "body-ran").exists()
+    receipt, = (path for path in (root / ".git").glob("nora-test-cost-*.json")
+                if path != normal_receipt)
+    phase, = json.loads(receipt.read_text())["phases"]
+    assert phase["selected_count"] == 1
+    assert phase["fixture_setups"] == {}
+    assert phase["servers"] == []
+
+
+def test_missing_block_write_entries_are_distinct_from_observed_zero(tmp_path):
+    root, _ = _project(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    conftest = root / "conftest.py"
+    conftest.write_text(conftest.read_text() + textwrap.dedent("""
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+
+        import psycopg
+        import pytest
+
+        @pytest.fixture(params=[
+            None,
+            {"io_service_bytes_recursive": None},
+            {"io_service_bytes_recursive": [{"op": "read", "value": 2048}]},
+            {"io_service_bytes_recursive": [{"op": "write", "value": 0}]},
+            {"io_service_bytes_recursive": [{"op": "write", "value": 8192}]},
+        ])
+        def _pg_container(request, monkeypatch):
+            monkeypatch.setattr(psycopg, 'connect', lambda **kw: nullcontext(SimpleNamespace(
+                execute=lambda query: SimpleNamespace(fetchone=lambda: (123, 4)),
+            )))
+            container = SimpleNamespace(
+                id=str(request.param_index),
+                stats=lambda *, stream, one_shot: {"blkio_stats": request.param},
+            )
+            yield SimpleNamespace(
+                get_wrapped_container=lambda: container,
+                get_container_host_ip=lambda: 'localhost',
+                get_exposed_port=lambda port: 5432,
+                username='generated', password='generated', dbname='postgres',
+            )
+    """))
+    (root / "test_generated.py").write_text(
+        "def test_it(_pg_container):\n    assert _pg_container.dbname == 'postgres'\n"
+    )
+
+    result = _pytest(root)
+
+    receipt, = (root / ".git").glob("nora-test-cost-*.json")
+    phase, = json.loads(receipt.read_text())["phases"]
+    assert [(row["status"], row.get("block_write_bytes")) for row in phase["servers"]] == [
+        ("no_entries", 0), ("no_entries", 0), ("no_entries", 0), ("ok", 0), ("ok", 8192),
+    ]
+    assert phase["outcome_counts"] == {"passed": 5}
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(("jobs", "platform", "rc"), [
+    (2, "darwin", 0),
+    (1, "darwin", 2),
+    (1, "linux", 0),
+])
+def test_vm_write_excess_is_reported_and_only_fails_an_exclusive_macos_job(
+    tmp_path, monkeypatch, capsys, jobs, platform, rc,
+):
+    root, lock = _project(tmp_path)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setattr(gate, "PROJECT_ROOT", root)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    monkeypatch.setenv("NORA_TEST_HOST_JOBS", str(jobs))
+    monkeypatch.setenv("NORA_TEST_MAX_VM_WRITE_BYTES", "1024")
+    samples = iter([{"status": "ok", "pid": 7, "bytes": value} for value in (512, 2560)])
+    monkeypatch.setattr(pytest_cost, "vm_snapshot", lambda: next(samples))
+    monkeypatch.setattr(pytest_cost.sys, "platform", platform)
+
+    result = gate.main(["--workers", "0", str(root / "test_generated.py")])
+
+    receipt, = (root / ".git").glob("nora-test-cost-*.json")
+    document = json.loads(receipt.read_text())
+    assert document["phases"][0]["outcome_counts"] == {"passed": 2}
+    assert document["vm_writes"]["bytes"] == 2048
+    message = capsys.readouterr().err
+    assert "2048 bytes" in message
+    assert ("warning" in message.lower()) == (rc == 0)
+    assert result == rc
+
+
 @pytest.mark.parametrize("failure", [False, True])
 def test_phase_reports_preserve_failures_and_do_not_overwrite_each_other(
     tmp_path, monkeypatch, failure,
@@ -341,3 +614,152 @@ def test_phase_reports_preserve_failures_and_do_not_overwrite_each_other(
     cases = [case for report in reports for case in ET.parse(report).iter("testcase")]  # noqa: S314 — generated local reports
     assert len(cases) == 3
     assert sum(case.find("failure") is not None for case in cases) == int(failure)
+
+
+def test_junit_records_real_worker_ids_and_worker_local_order(tmp_path):
+    import xml.etree.ElementTree as ET
+
+    root, _ = _project(tmp_path)
+    (root / "test_second.py").write_text("def test_second():\n    pass\n")
+    report = root / "result.xml"
+    result = _pytest(
+        root, "-n", "2", "--dist", "loadfile", "-o", "junit_family=xunit1",
+        f"--junitxml={report}", "test_generated.py", "test_second.py",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    cases = ET.parse(report).getroot().iter("testcase")  # noqa: S314 — local pytest report
+    workers = {}
+    for case in cases:
+        properties = {prop.attrib["name"]: prop.attrib["value"]
+                      for prop in case.findall("properties/property")}
+        workers[case.attrib["name"]] = (
+            properties.get("nora_worker"), properties.get("nora_worker_order"),
+        )
+    first, second = workers["test_it[0]"], workers["test_it[1]"]
+    assert first[0] in {"gw0", "gw1"}
+    assert [first, second] == [(first[0], "1"), (first[0], "2")]
+    assert workers["test_second"] == ({"gw0": "gw1", "gw1": "gw0"}[first[0]], "1")
+
+
+def test_gate_report_records_setup_skip_and_slow_setup_failure(tmp_path, monkeypatch, capfd):
+    root, lock = _project(tmp_path)
+    with (root / "conftest.py").open("a") as conftest:
+        conftest.write(textwrap.dedent("""
+
+            import pytest
+
+            @pytest.hookimpl(wrapper=True)
+            def pytest_runtest_makereport(item, call):
+                report = yield
+                report.duration = 0.250 if report.when == "setup" and report.failed else 0.0
+                return report
+        """))
+    source = root / "tests/unit/test_setup.py"
+    source.parent.mkdir(parents=True)
+    collection_skip = source.with_name("test_collection_skip.py")
+    collection_skip.write_text(
+        'import pytest\npytest.skip("collection only", allow_module_level=True)\n'
+    )
+    source.write_text(textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture
+        def skip_setup():
+            pytest.skip("collection skipped")
+
+        @pytest.fixture
+        def fail_setup():
+            raise RuntimeError("failed in setup")
+
+        def test_skip(skip_setup):
+            pytest.fail("the call phase must not run")
+
+        def test_error(fail_setup):
+            pytest.fail("the call phase must not run")
+    """))
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    reports = tmp_path / "reports"
+
+    result = gate.main(["--junit-dir", str(reports), str(source.parent)])
+    captured = capfd.readouterr()
+    assert result == 1, captured.out + captured.err
+    cases = ci_ledger.junit_cases((reports / "phase-0.xml").read_bytes())
+    skipped = "tests/unit/test_setup.py::test_skip"
+    failed = "tests/unit/test_setup.py::test_error"
+    assert {(case.properties.get("nora_node"), case.outcome) for case in cases} == {
+        (skipped, "skipped"), (failed, "failed"), (None, "skipped"),
+    }
+    assert ci_shards.fast_class([reports]) == {"fast": [skipped], "recorded": [failed, skipped]}
+
+
+def test_gate_replay_executes_exact_nodes_in_manifest_order(tmp_path, monkeypatch):
+    root, lock = _project(tmp_path)
+    (root / "test_generated.py").write_text(textwrap.dedent("""
+        triggered = False
+
+        def test_a():
+            assert triggered, 'recorded predecessor was not run first'
+
+        def test_z():
+            global triggered
+            triggered = True
+
+        def test_unselected():
+            raise AssertionError('unselected test started')
+    """))
+    manifest = root / "replay"
+    manifest.write_text("test_generated.py::test_z\ntest_generated.py::test_a\n")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(gate, "LOCK_PATH", lock)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    assert gate.main(["--replay", str(manifest)]) == 0
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_complete_shard_preserves_directory_fixtures(tmp_path, monkeypatch, pytestconfig, index):
+    from scripts import ci_shards
+
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    (tmp_path / "conftest.py").write_text("pytest_plugins = ['scripts.pytest_gate']\n")
+    parent = tmp_path / "suite"
+    nested = parent / "integration"
+    nested.mkdir(parents=True)
+    for package in (parent, nested):
+        (package / "__init__.py").touch()
+    (nested / "conftest.py").write_text(textwrap.dedent("""
+        import pytest
+
+        @pytest.fixture
+        def harness():
+            return "generated"
+    """))
+    shards = []
+    for shard in range(2):
+        files = [
+            nested / f"test_first_{shard}.py",
+            parent / f"test_root_{shard}.py",
+            nested / f"test_last_{shard}.py",
+        ]
+        for path in files:
+            path.write_text(
+                "def test_scope(harness):\n    assert harness == 'generated'\n"
+                if path.parent == nested else "def test_root():\n    assert True\n"
+            )
+        shards.append([path.relative_to(tmp_path).as_posix() for path in files])
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    monkeypatch.setenv("SHARDS", json.dumps(shards))
+    monkeypatch.setenv("NORA_TEST_MAX_WORKERS", "2")
+    _, generation = pytestconfig.stash[gate._LEASE]
+    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+
+    assert ci_shards.run_shard(index) == 0
+    reports = tmp_path / "complete-result"
+    assert (reports / "pytest-exit").read_text() == "0"
+    assert set(json.loads((reports / ci_shards.DURATIONS).read_text())) == set(shards[index])

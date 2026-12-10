@@ -1,8 +1,8 @@
 [
   {
-    "name": "exclusive host admission rejects another controller",
-    "old": "(fcntl.LOCK_SH if generation else fcntl.LOCK_EX)",
-    "new": "fcntl.LOCK_SH",
+    "name": "an occupied slot refuses independent controllers",
+    "old": "                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            except BlockingIOError:\n                if exclusive:",
+    "new": "                fcntl.flock(slot, fcntl.LOCK_SH | fcntl.LOCK_NB)\n            except BlockingIOError:\n                if exclusive:",
     "target": "tests/integration/test_pytest_gate.py::test_workers_retain_admission_after_controller_exit_and_reject_stale_generation",
     "file": "scripts/pytest_gate.py"
   },
@@ -15,8 +15,8 @@
   },
   {
     "name": "late workers cannot join a new generation",
-    "old": "elif stream.read() != generation:",
-    "new": "elif False:",
+    "old": "if slot.read() == generation:",
+    "new": "if True:",
     "target": "tests/integration/test_pytest_gate.py::test_workers_retain_admission_after_controller_exit_and_reject_stale_generation",
     "file": "scripts/pytest_gate.py"
   },
@@ -37,7 +37,7 @@
   {
     "name": "timing classification is independent of caller cwd",
     "file": "scripts/pytest_gate.py",
-    "old": "(PROJECT_ROOT / path).resolve(): path",
+    "old": "(root / path).resolve(): path",
     "new": "Path(path).resolve(): path",
     "target": "tests/integration/test_pytest_gate.py::test_timing_admission_and_default_targets_are_independent_of_caller_cwd"
   },
@@ -47,5 +47,12 @@
     "old": "if config.option.collectonly:",
     "new": "if False:",
     "target": "tests/integration/test_pytest_gate.py::test_collection_can_read_the_catalogue_during_a_job_without_running_tests"
+  },
+  {
+    "name": "timing selection reserves the whole host up front",
+    "old": "with host_lease(LOCK_PATH, generation, exclusive=bool(serial)) as token:",
+    "new": "with host_lease(LOCK_PATH, generation, exclusive=False) as token:",
+    "target": "tests/integration/test_pytest_gate.py::test_timing_phase_requires_all_slots_before_it_runs",
+    "file": "scripts/pytest_gate.py"
   }
 ]

@@ -7,7 +7,7 @@ description: Runs Nora's eval suite (python -m evals on the deploy host) as a be
 
 A change to what a model reads, or to which tool it reaches for, is decided by a
 before/after on labelled cases, never by one example. The reasoning is `AGENTS.md`
-"The spine" and `docs/maintainers/conventions-rationale.md` "The instruction is the first thing blamed
+"The spine" and `docs/engineering/conventions-rationale.md` "The instruction is the first thing blamed
 and usually the wrong one"; do not retell it, apply it.
 
 **Eval required:** `nora/doctrine/` or an objective, a tool's name, description or
@@ -52,7 +52,7 @@ lock is shared, past an hour it blocks every other PR: `--allow-long` only if th
 On the deploy host (`nora-host`), in an eval worktree, never in the deploy checkout
 `~/workspace/nora` (a run writes `config.evaluation.toml` into the checkout root).
 Composition refuses to start anywhere else with the deployment's features on
-(`design/evaluation/subject.md`, "Where the suite runs"). The
+(`docs/engineering/evaluation-subject.md`, "Where the suite runs"). The
 subject's model comes from the deployment's `config.toml`; there is no `--model`
 flag. The dev-machine tunnel recipe with `--model` belonged to the deleted
 `evals.run` harness.
@@ -62,7 +62,7 @@ flag. The dev-machine tunnel recipe with `--model` belonged to the deleted
 
 ## Procedure
 
-Before step 1, complete `docs/eval-sop.md` **Before a paid run**, including the reviewed contract/hash.
+Before step 1, complete `docs/operations/eval-sop.md` **Before a paid run**, including the reviewed contract/hash.
 Set `NORA_EVAL_GRADING_CONTRACT`/`NORA_EVAL_GRADING_CONTRACT_SHA256` from that brief, independently of the candidate.
 Preserve originals; posthoc regrades are calibration. Replays, diagnostics and rescoring share this rule.
 
@@ -152,17 +152,17 @@ Preserve originals; posthoc regrades are calibration. Replays, diagnostics and r
    `RC=0` means no FAIL, ERROR or UNSTABLE; `RC=1` means at least one, or a crash
    (the log says which); `RC=2` means refusal or invalid evidence, possibly after spending.
    Check private `events.jsonl` ends with `run_finished` and the same rc;
-   missing terminal evidence is incomplete (`docs/eval-sop.md`). Inputs stay on-host.
+   missing terminal evidence is incomplete (`docs/operations/eval-sop.md`). Inputs stay on-host.
 
 8. **Read the log honestly.** Per case PASS/FAIL only when every draw agreed;
    UNSTABLE prints `[p pass / f fail / e error]`; ERROR is never PASS; report n with
    every number (`reference.md` "Reading the log": census, spend, TRUNCATED, memory-reading draws,
    judged baselines, Discord anchors). A FAIL is the end of the run, not a reason
-   for more samples: go back to "An eval confirms a fix" and read the case's input,
-   anchor and expectation. A wrong expectation fails every draw.
+   for more samples: reread the case's input, anchor and expectation ("An eval confirms a fix").
    Check: every number you will quote has its n, draw split and arm beside it.
 
-9. **Write it into the PR body** (a `What` block, per `CONTRIBUTING.md`):
+9. **Write the receipt where the decision lives:** a confirmed change's PR body (`What`,
+   `CONTRIBUTING.md`); else the conversation, issue or goal-driven checkpoint:
    ```
    Eval: `python -m evals <corpus> --grading-contract FILE --grading-contract-sha256 SHA [--case …] --sample N [--judge]`, on nora-host,
    source refreshed <newest_ts>, one run on the host at a time.
@@ -179,10 +179,10 @@ A delegated agent told "run the eval if you can" burns tokens waiting: hours
 of poll loops, a second arm queued before the first was read. The brief
 carries the budget and the ending:
 
-- State each arm's `estimate:` line; never `--allow-long` unless the operator asked.
-- Launch with `run_in_background` (Tool notes) and END the turn. No sleep-polling,
-  no holding a subagent open: the parent reads `/tmp/eval-<arm>.rc` at the
-  computed finish, then the log.
+- State each arm's `estimate:` line; never `--allow-long` unless the operator asked;
+  spend, re-runs and escalation: [reference.md](reference.md#budget-repeats-and-escalation).
+- Launch in the background (Tool notes) and END the turn. No sleep-polling or
+  open subagent: the parent reads `/tmp/eval-<arm>.rc` at the computed finish, then the log.
 - A brand-new tool has no before arm that can pass: that arm only proves the arms
   differ (step 5). Spend draws on the after arm and the negatives.
 - A positive failing every draw (`0 pass / 5 fail`) is an input or budget defect:
@@ -192,13 +192,12 @@ carries the budget and the ending:
 ## Adding a case
 
 Extend the corpus that covers the behaviour under `evals/corpora/`; anchor rules
-and parking are `design/evaluation/subject.md`  «Input and causal scope», and
+and parking are `docs/engineering/evaluation-subject.md`  «Input and causal scope», and
 `tests/architecture/test_every_case_is_anchored_or_parked.py` rejects an
 unanchored case before a run.
 
 ## Tool notes
 
-- **Claude Code:** launch the long run as the Bash command itself with
-  `run_in_background`, never `nohup … &` inside it: the completion notice then
-  reports the wrapper, and a live run looks dead. The notice's exit
-  code is the last command's, so read the rc file, not the notice.
+- Runtime quirks (output-compressing hooks, background notices, sandboxed git): `.agents/runtimes/`.
+  Launch the run itself in the background, not a wrapper around it, and read the
+  rc file, not the notice.

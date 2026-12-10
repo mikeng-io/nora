@@ -11,7 +11,7 @@ import re
 import tomllib
 from functools import cached_property
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -25,6 +25,7 @@ from pydantic import (
     model_validator,
 )
 
+from nora.config_identity import IdentityBackendConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
     DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
@@ -105,8 +106,8 @@ class SignalPlatformConfig(BaseModel):
     account: str
     # "direct" (default): base_url is signal-cli's JSON-RPC/HTTP daemon.
     # "bridge": base_url is the standalone signal-bridge's action API —
-    # inbound then arrives over Redis Streams, not SSE (design/platform-bridges).
-    mode: str = "direct"
+    # inbound then arrives over Redis Streams, not SSE (docs/design/platform/).
+    mode: Literal["direct", "bridge"] = "direct"
     # The stream's account leg: an explicit opaque key, NOT derived from the
     # registered number — it must equal signal-bridge's NORA_BRIDGE_ACCOUNT_KEY
     # or the reader and producer name different streams.
@@ -136,7 +137,7 @@ class DiscordPlatformConfig(BaseModel):
     # "bridge": a standalone discord-bridge holds Gateway+voice+music; the app
     # consumes Redis and calls its action API at `base_url`. `account_key`
     # names the stream's account leg (one bot per bridge).
-    mode: str = "direct"
+    mode: Literal["direct", "bridge"] = "direct"
     base_url: str = "http://discord-bridge:18093"
     account_key: str = "default"
 
@@ -160,7 +161,7 @@ class WhatsAppPlatformConfig(BaseModel):
     # "direct" (default): inbound over the bridge's SSE and sends over its
     # REST API. "bridge": inbound over Redis Streams (the durable handoff),
     # sends via the shared action API.
-    mode: str = "direct"
+    mode: Literal["direct", "bridge"] = "direct"
     account_key: str = "default"
 
 
@@ -189,12 +190,12 @@ class InstagramPlatformConfig(BaseModel):
 
     enabled: bool = False
     base_url: str = "http://instagram-bridge:18082"
-    mode: str = "direct"
+    mode: Literal["direct", "bridge"] = "direct"
     account_key: str = "default"
 
 
 class BridgesConfig(BaseModel):
-    """The durable inbound handoff's shared settings (design/platform-bridges).
+    """The durable inbound handoff's shared settings (docs/design/platform/).
     `redis_url_env` names the env var carrying the Redis URL — the URL holds a
     password, so it is a secret ref like every `*_env` here, never a value in
     config.toml. Any platform with `mode = "bridge"` requires it.
@@ -1046,88 +1047,37 @@ class PreviewConfig(BaseModel):
 
 
 class PresenceConfig(BaseModel):
-    """The presence collector, DEC-54/DEC-55.
-
-    **The whole section is optional and every field defaults, and `enabled`
-    defaults to False**, like `[route]`: presence ships INERT. A `config.toml`
-    without a `[presence]` section loads unchanged, and while off nothing
-    constructs a collector or a Life360 client; `whereis` answers `unavailable`,
-    exactly as `route` does keyless.
-
-    Credentials are named, never inlined (DEC-8): `client_credential_env` names
-    the env var holding the Basic client credential, and
-    `username_env`/`password_env` the account login. The collector reads the
-    VALUES from the environment; a committed file never carries them.
-    `auth_token_env` names an OPTIONAL static bearer (the `LIFE360_AUTH_TOKEN`
-    cookie from a life360.com browser login) for an account Life360 refuses the
-    password grant to; when its value is set the client runs in token mode and
-    the three login vars are not required (nora/infra/life360/client.py).
-
-    `cadence_seconds` is the per-circle poll interval, roughly what the Life360
-    app itself does (~60-120 s). `retention_days` is the prune window; see the
-    field's own comment for the sizing.
-    """
+    """Presence collection, cadence, private refresh and geocoder settings."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-
     enabled: bool = False
     client_credential_env: str = "LIFE360_CLIENT_CREDENTIAL"
     username_env: str = "LIFE360_USERNAME"
     password_env: str = "LIFE360_PASSWORD"  # noqa: S105 — names an env var, not a secret
     auth_token_env: str = "LIFE360_AUTH_TOKEN"  # noqa: S105 — names an env var, not a secret
-    # ~60-120 s. `ge=1` guards a zero/negative that would busy-loop; the 60-120
-    # band is guidance in config.example.toml, not a hard clamp, so an operator
-    # can widen it deliberately without editing code.
     cadence_seconds: float = Field(default=90.0, ge=1.0)
-    # Adaptive cadence. The poll interval is not fixed: it drops to
-    # `cadence_moving_seconds` for a circle where ANYONE is driving, so `whereis`
-    # stays fresh through a commute, and grows back toward `cadence_still_seconds`
-    # as the circle sits still, so a parked circle is not polled every 20 s all
-    # night. `cadence_seconds` remains the base for the auth-failure back-off, which
-    # ALWAYS wins over the adaptive floor (a 429 lengthens the sleep regardless of
-    # who is moving: ban safety is never traded for freshness). Both `ge`-guarded
-    # against a busy-loop; a deployment that wants a fixed cadence sets moving ==
-    # still == cadence_seconds.
     cadence_moving_seconds: float = Field(default=20.0, ge=1.0)
     cadence_still_seconds: float = Field(default=300.0, ge=1.0)
-    # Sizing: 378 B/row x ~1,800 fixes/day x 720d ~= 490MB, which is cheap and keeps
-    # Tier-4 forecasting training data from being pruned before it is usable.
     retention_days: int = Field(default=720, ge=1)
-    # The collector's own metrics/health endpoint (liveness lives in the daemon). A
-    # separate process, so a separate port from `obs.metrics.port`.
     metrics_port: int = 9101
-    # How long the on-demand LIVE refresh (DEC-67) waits for a member's phone to
-    # report a fresh position before `where_is` falls back to the stored fix. A
-    # ceiling on the user's wait: the phone ping takes a few seconds, so ~8 s covers
-    # a normal response without hanging the tag on an unreachable phone.
     refresh_timeout_seconds: float = Field(default=8.0, ge=0.5)
-    # The collector's HTTP base URL, as NORA reaches it, for the on-demand LIVE
-    # refresh (DEC-67). In compose that is the presence service by name, e.g.
-    # "http://presence:9101". EMPTY (default) leaves `where_is` read-only (the
-    # offline/eval shape). Nora reads this same `[presence]` block; the collector
-    # serves the endpoint on `metrics_port`.
     refresh_url: str = ""
-    # Names the env var holding the Google Maps key used to reverse-geocode a fix
-    # Life360 returned WITHOUT an address, the same key the `route` tool uses.
-    # OPTIONAL like everything else here: unset means no geocoder, and an
-    # address-less fix stores the coordinate (never a crash). The value lives in the
-    # env, never in this file (DEC-8).
     geocode_api_key_env: str = "GOOGLE_MAPS_API_KEY"
-    # Which reverse-geocode backend to use: "google" (default) or "hkgov" (the
-    # HK-gov ArcGIS locator, a switchable OPTION, never replacing Google). Both sit
-    # behind the `ReverseGeocoder` port; the collector is unchanged by the choice.
     geocode_provider: Literal["google", "hkgov"] = "google"
-    # HK-gov backend (only read when `geocode_provider = "hkgov"`). The full
-    # `.../reverseGeocode` service URL from the operator's LANDSD Map API portal
-    # account, and the env var holding its access token (DEC-8: the token is an
-    # env value, never inlined). `hkgov_lang_zh`/`_en` are the langCode strings
-    # the deployment's locator honours (portal-specific; tune if the default
-    # returns the wrong language). Live-verifying these needs the operator's key.
     hkgov_geocode_url: str = ""
     hkgov_token_env: str = "HKGOV_MAPS_TOKEN"  # noqa: S105 — names an env var, not a secret
     hkgov_lang_zh: str = "zh"
     hkgov_lang_en: str = "en"
 
+    managed_circle_ids: tuple[str, ...] = ()
+    directory_key_env: str = "NORA_PRESENCE_DIRECTORY_KEY"
+
+    @field_validator("managed_circle_ids")
+    @classmethod
+    def unique_circles(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not v.strip() or v != v.strip() for v in value) or len(set(value)) != len(value):
+            raise ValueError("managed circles must be distinct nonblank identifiers")
+        return value
 
 class OnlineConfig(BaseModel):
     """The `online_now` tool's Steam half.
@@ -1598,7 +1548,7 @@ class LinkedInSocialConfig(BaseModel):
 
 
 class SocialPollConfig(BaseModel):
-    """The social stream's poller (design/cognition-loop/observation.md):
+    """The social stream's poller (docs/design/cognition/loop.md):
     each member's Instagram account is probed, and a story or a list of
     posts and reels is read only when the probe says it changed. Every value is
     a starting value, sized after a week of `social_poll` rows.
@@ -1711,7 +1661,7 @@ class SocialConfig(BaseModel):
     tool result is re-sent on every subsequent model call and what accumulates
     must be bounded.
 
-    **A story frame's bytes** (design/cognition-loop/observation.md),
+    **A story frame's bytes** (docs/design/cognition/loop.md),
     kept in custody by the poller, are deleted `story_media_keep_days` after
     the frame's `expires_at` once its media is both perceived and embedded,
     and `story_media_keep_max_days` after it whatever is done
@@ -1854,7 +1804,7 @@ class SidecarEntry(SpeechEntryConfigBase):
                 f"sidecars entry guild {value!r} must be a bare Discord guild "
                 "id, not \"<guild_id>/<channel_id>\" — an entry maps a GUILD "
                 "to the audio-controller that owns its voice connection "
-                "(design/voice-channel/audio). Where a guild's SPEECH is "
+                "(docs/design/voice/). Where a guild's SPEECH is "
                 "recorded is policy.toml's `voice = true`, not here."
             )
         return value
@@ -2058,7 +2008,7 @@ class SpeechTtsConfig(BaseModel):
                 raise ValueError(
                     f"[speech.tts] sidecars lists guild {entry.guild!r} twice — "
                     "one guild has exactly one audio-controller "
-                    "(design/voice-channel/audio)"
+                    "(docs/design/voice/)"
                 )
             seen.add(entry.guild)
         return self
@@ -2222,15 +2172,15 @@ class ComputerSessionsConfig(BaseModel):
 
 
 class ComputerBrowseConfig(BaseModel):
-    """`[computer.browse]`: `computer_browse`, a whole browser task handed to a
-    sub-agent in the room's own browser (ADR 0022). INERT by default: the tool
-    answers `unavailable` until `enabled`, and
-    `[computer] enabled` must be on too (the browser is the computer's).
+    """`[computer.browse]`: `web_browse`, a whole browser task run by one model in the
+    room's own browser (ADR 0022). INERT by default: the tool answers `unavailable`
+    until `enabled`, and `[computer] enabled` must be on too (the browser is the
+    computer's).
 
-    `model` is the sub-agent's (empty: `[llm] model`); `max_steps` counts page
-    actions, past which the agent is told to finish; `timeout_seconds` bounds
-    the whole task; `turns`, `output_tokens` and `total_tokens` are its loop's
-    three caps (`build_limits`); `read_chars` cuts one page's text.
+    `model` is the browse model (empty: `[llm] model`); `max_steps` counts page
+    actions, past which only finishing is offered; `timeout_seconds` bounds the
+    whole task; `turns`, `output_tokens` and `total_tokens` are its loop's three
+    caps; `read_chars` cuts one page's text.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2285,7 +2235,7 @@ class ComputerContextConfig(BaseModel):
 
 
 class ComputerScopedConfig(BaseModel):
-    """The scoped computer (design/browser-runtime): one sbx
+    """The scoped computer (docs/design/computer/): one sbx
     microVM per computer scope instead of one shared VM.
 
     Ships INERT (`enabled = false`): off, nothing here is built and the
@@ -2674,7 +2624,7 @@ class NoraProfileConfig(BaseModel):
 
 
 class ProfileConfig(BaseModel):
-    """`[memory.profile]`: the Profile sessions, in shadow (design/unified-memory/profiles.md,
+    """`[memory.profile]`: the Profile sessions, in shadow (docs/design/cognition/graph.md,
     ). One Dreamer session per (unit, listed person), woken
     like the person's Character session (`[memory.profile.person] update_every_messages` and
     `[memory.profile] update_every_seconds`) and at once by a `told` line a turn wrote about them,
@@ -2823,13 +2773,12 @@ class XaiImageGenConfig(BaseModel):
     `keepalive` / `refresh_interval_hours`: the daemon refreshes this login
     on a schedule whenever `[image_gen] enabled` and the token is set,
     whichever provider is selected (DEC-308, `nora.app.oauth_keepalive`).
-    The interval is bounded to 1-72 h: shorter re-asks a refused login
-    every few minutes, longer delays the staleness alert (twice the
-    interval) that flags a dead login.
+    The 1-72 h interval bounds retries and alert delay (twice the interval).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    issuer_url: str = "https://auth.x.ai"
     model: str = "grok-imagine-image"
     quality_model: str = "grok-imagine-image-quality"
     timeout_seconds: float = 90.0
@@ -2841,69 +2790,70 @@ class XaiImageGenConfig(BaseModel):
     refresh_interval_hours: float = Field(default=24.0, ge=1, le=72)
 
 
-_GptImageQuality = Literal["low", "medium", "high", "auto"]
+_GptImageQuality = Literal["low", "medium", "high", "xhigh", "max", "auto"]
 
 
-class OpenAICodexImageGenConfig(BaseModel):
-    """`[image_gen.openai_codex]`: gpt-image through the ChatGPT (Codex)
-    subscription lane (DEC-304).
-
-    `model` is the image renderer called directly;
-    `responses_model` is retained for old config files but unused by the
-    direct Images API. `standard_quality` / `high_quality` map the port's
-    `quality="standard"` / `"quality"`. `refresh_token_env` NAMES the env var
-    holding the BOOTSTRAP refresh token `nora openai-codex-login` writes
-    (DEC-8); the rotating token after it lives in the state file.
-    `keepalive` / `refresh_interval_hours` as `[image_gen.xai]` (DEC-308).
-    """
+class _GptImageLaneConfig(BaseModel):
+    """Every GPT Image lane's knobs; the qualities map `"standard"` / `"quality"`."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     model: str = Field(default="gpt-image-2.6-flare", min_length=1)
-    responses_model: str = Field(default="gpt-5.5", min_length=1)
     standard_quality: _GptImageQuality = "medium"
     high_quality: _GptImageQuality = "high"
     timeout_seconds: float = Field(default=180.0, gt=0)
-    # Names an env var, not a secret.
-    refresh_token_env: str = Field(default="OPENAI_CODEX_REFRESH_TOKEN", min_length=1)
-    #: References per call. Unset is OpenAI's documented limit for gpt-image (16,
-    #: DEC-307); a value may only lower it. The bound is `CODEX_MAX_REFERENCE_IMAGES`.
+    #: References per call; unset is `GPT_IMAGE_MAX_REFERENCE_IMAGES`, a value only lowers it.
     max_reference_images: int | None = Field(default=None, ge=1, le=16)
+    #: Most GIF frames (the API takes 2..16); 0 makes stills only (a model before gpt-image-2.6).
+    max_gif_frames: Literal[0] | Annotated[int, Field(ge=2, le=16)] = 0
+
+
+class OpenAICodexImageGenConfig(_GptImageLaneConfig):
+    """`[image_gen.openai_codex]`: gpt-image via a ChatGPT subscription (DEC-304).
+
+    `responses_model` is a legacy no-op. `refresh_token_env` NAMES the env var
+    holding the BOOTSTRAP token `nora openai-codex-login` writes (DEC-8); the
+    rotating one lives in the state file. `keepalive` / `refresh_interval_hours`
+    as `[image_gen.xai]` (DEC-308).
+    """
+
+    issuer_url: str = "https://auth.openai.com"
+    responses_model: str = Field(default="gpt-5.5", min_length=1)
+    refresh_token_env: str = Field(default="OPENAI_CODEX_REFRESH_TOKEN", min_length=1)
     keepalive: bool = True
     refresh_interval_hours: float = Field(default=24.0, ge=1, le=72)
 
 
+class OpenAIImageGenConfig(_GptImageLaneConfig):
+    """`[image_gen.openai]`: gpt-image on the platform API, billed per token; the cap is the
+    project's enforced hard spend limit. `api_key_env` NAMES the key's env var, never the key."""
+
+    api_key_env: str = Field(default="OPENAI_IMAGE_API_KEY", min_length=1)
+
+
 class ImageGenConfig(BaseModel):
-    """The image-generation tool's gate (DEC-137).
+    """The image-generation tool's gate (DEC-137): off by default, and a
+    misconfigured lane degrades the tool to `unavailable`, never a crash.
 
-    `enabled` defaults **False**, the same reasoning every other optional
-    subsystem's gate gives: a new capability does not switch itself on. A
-    misconfigured lane degrades the tool to `unavailable` rather than crashing
-    the daemon (the DEC-136 RustFS posture).
-
-    `provider` is the port selector: the composition root builds the
-    `ImageGenerator` implementation the name selects (`xai`, DEC-137, or
-    `openai_codex`, DEC-304); the model-facing tool never names a provider.
-    It stays a plain string: an unknown name degrades the tool to
-    `unavailable` with a logged warning, it does not stop the daemon.
-
-    `allow_reference_images` is the privacy gate for the edits API: reference
-    images (a friend's photo) upload to a third-party cloud, so the default
-    is OFF, and when ON the adapter still enforces that every reference is a
-    Nora-held custody handle (never an external URL).
-
-    Credential env vars follow the DEC-8 `api_key_env`-style convention:
-    config names the env var, the host's `.env` holds the secret.
+    `provider` selects the `ImageGenerator` (`xai`, DEC-137, `openai_codex`,
+    DEC-304, or `openai`); the model-facing tool never names one, and an
+    unknown name is `unavailable` with a logged warning.
+    `allow_reference_images` gates the edits API: a reference (a friend's
+    photo) uploads to a third-party cloud, so it is OFF, and when ON every
+    reference is still a Nora-held custody handle, never an external URL.
+    Credentials: config names the env var (DEC-8); the secret lives outside.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     provider: str = "xai"
+    state_dir: str = "/app/state"
     allow_reference_images: bool = False
 
     xai: XaiImageGenConfig = XaiImageGenConfig()
     openai_codex: OpenAICodexImageGenConfig = OpenAICodexImageGenConfig()
+    openai: OpenAIImageGenConfig = OpenAIImageGenConfig()
 
 
 class MiniMaxCnVideoGenConfig(BaseModel):
@@ -3707,7 +3657,7 @@ class DocumentsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
-    # The web app's public origin (`https://nora.67.zone`), so a published document can
+    # The web app's public origin (`https://nora.example.com`), so a published document can
     # be handed to the room as a link. EMPTY = no link is ever built or shown: she says
     # where to find the document by title instead, and never prints a path or a host.
     # An origin only: no path, query, fragment or credentials. The link carries the
@@ -3741,7 +3691,7 @@ class DocumentsConfig(BaseModel):
         )
         if bad:
             msg = (
-                "[documents] public_url must be an origin like https://nora.67.zone "
+                "[documents] public_url must be an origin like https://nora.example.com "
                 "(http or https, a plain host, optional port; no path, query, fragment, "
                 "login, trailing dot or backslash)"
             )
@@ -3849,9 +3799,7 @@ class TracingConfig(BaseModel):
     @model_validator(mode="after")
     def _check_otlp_endpoint(self) -> TracingConfig:
         if self.exporter == "otlp_http" and not self.endpoint:
-            raise ValueError(
-                "obs.tracing.endpoint is required when exporter is 'otlp_http'"
-            )
+            raise ValueError("obs.tracing.endpoint is required when exporter is 'otlp_http'")
         return self
 
 
@@ -4004,8 +3952,8 @@ class McpMountConfig(BaseModel):
 
 class ToolsConfig(BaseModel):
     """The `[tools.mcp.<name>]` mount points. A second server is
-    a second `mcp` dict entry — no schema change, matching the ARCHITECTURE
-    doc's documented target ("add an MCP server -> no Python")."""
+    a second `mcp` dict entry — no schema change, matching the documented
+    target ("add an MCP server -> no Python")."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -4112,9 +4060,7 @@ class Config(BaseModel):
         memory = data.get("memory", {})
         if isinstance(memory, dict):
             if "extraction" in memory:
-                raise ValueError(
-                    "[memory.extraction] has been removed; delete the section"
-                )
+                raise ValueError("[memory.extraction] has been removed; delete the section")
             for key in HonchoConfig.model_fields:
                 if key in memory:
                     raise ValueError(f"[memory] {key} has been renamed to [honcho] {key}")
@@ -4142,7 +4088,7 @@ class Config(BaseModel):
     agent: AgentConfig = AgentConfig()
     content_checks: ContentChecksConfig = ContentChecksConfig()
     platforms: PlatformsConfig
-    # `[bridges]`: the durable inbound handoff (design/platform-bridges).
+    # `[bridges]`: the durable inbound handoff (docs/design/platform/).
     # Platforms with `mode = "bridge"` read `redis_url_env`.
     bridges: BridgesConfig = Field(default_factory=BridgesConfig)
     llm: LLMConfig
@@ -4276,6 +4222,9 @@ class Config(BaseModel):
     google: GoogleConfig = GoogleConfig()
     identity_file: Path
     policy_file: Path
+    # `[identity]` — backend selection: `file` (default, unchanged
+    # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
+    identity: IdentityBackendConfig = IdentityBackendConfig()
     obs: ObsConfig
     evals: EvalsConfig
 
@@ -4367,9 +4316,7 @@ class Config(BaseModel):
             *(b.timeout_seconds for b in self.dreamer.budgets.values()),
         ])
         model_budget = max_timeout + DEFAULT_WRITE_TIMEOUT_SECONDS
-        store_budget = (
-            2 * DREAM_MAX_STORE_CALLS_PER_TICK * self.dreamer.store_timeout_seconds
-        )
+        store_budget = (2 * DREAM_MAX_STORE_CALLS_PER_TICK * self.dreamer.store_timeout_seconds)
         media_budget = self.media.join_timeout_seconds
         return model_budget + store_budget + media_budget
 
@@ -4721,7 +4668,7 @@ def load(path: Path, *, require_secrets: bool = True) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
     Schema-only callers pass require_secrets=False. Credential-source and restart
-    semantics are documented in docs/configuration.md.
+    semantics are documented in docs/operations/configuration.md.
     """
     path = Path(path).expanduser().resolve()
     if not path.exists():

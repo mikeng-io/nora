@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from nora.access import IdentityAccess
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
 
@@ -102,12 +103,24 @@ def test_an_ignored_named_channel_is_never_admitted(tmp_path):
     }
 
 
-def test_an_explicit_per_channel_entry_wins_over_the_server_entry(tmp_path):
+@pytest.mark.parametrize("server_persons", ['"*"', '["ada", "miles"]'])
+def test_a_declared_channel_cannot_narrow_its_server(tmp_path, server_persons):
     body = (
-        'default = "deny"\n' + _entry(unit='unit = "nora"\n')
+        _entry(persons=server_persons)
         + '[[conversations]]\nplatform = "discord"\n'
         f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Front Porch"\n'
         'persons = ["miles"]\n'
+    )
+    with pytest.raises(PolicyError, match=r"Front Porch.*narrower persons listing"):
+        _policy(tmp_path, body, DISCOVERED)
+
+
+def test_an_explicit_per_channel_entry_supplies_its_own_label_and_settings(tmp_path):
+    body = (
+        _entry(persons='["miles"]')
+        + '[[conversations]]\nplatform = "discord"\n'
+        f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Front Porch"\n'
+        'persons = ["miles", "ada"]\ntools = ["demo"]\n'
     )
     policy = _policy(tmp_path, body, DISCOVERED)
 
@@ -116,7 +129,8 @@ def test_an_explicit_per_channel_entry_wins_over_the_server_entry(tmp_path):
     assert room is not None
     assert not room.discovered
     assert room.label == "Front Porch"
-    assert room.persons == {"miles"}
+    assert room.persons == {"miles", "ada"}
+    assert room.tools == {"demo"}
     # `rooms()` must yield the channel exactly once, as the explicit room —
     # a second, synthesized room under the same id would shadow it.
     matching = [
@@ -312,8 +326,9 @@ def _pipeline(allowlist, memory, spawned, stimulus_calls, monkeypatch, audit=Non
 
     monkeypatch.setattr(stimulus_stage, "run", _spy)
     return IngestPipeline(
-        audit=audit or FakeRecordStore(), memory=memory, persons=_persons(),
+        audit=audit or FakeRecordStore(), memory=memory,
         policy=TriggerTextPolicy("nora.000"), allowlist=allowlist,
+        access=IdentityAccess.for_files(persons=_persons(), policy=allowlist),
         metrics=Metrics(), spawn=spawned.append,
         stimulus_wiring=object(),
     )
