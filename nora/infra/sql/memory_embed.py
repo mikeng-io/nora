@@ -17,6 +17,7 @@ from nora.domain.memory_index import EmbedOutcome, nothing_to_embed
 from nora.infra.embedder import (
     EmbedderRejectedError,
     EmbedderUnavailableError,
+    EmbedInputRejectedError,
     LlamaEmbedder,
     TextVector,
 )
@@ -25,7 +26,10 @@ from nora.infra.sql import graph_search_embed
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.graph_search_embed import GraphEmbeddable
 
-__all__ = ["MemoryEmbedWorker"]
+__all__ = ["INPUT_UNUSABLE", "MemoryEmbedWorker"]
+
+#: The recorded error prefix of a row whose own bytes cannot be decoded for embedding.
+INPUT_UNUSABLE = "unusable"
 
 log = logging.getLogger("nora.infra.sql.memory_embed")
 
@@ -131,7 +135,9 @@ class MemoryEmbedWorker:
             return "unavailable"
         except EmbedderRejectedError as exc:
             log.warning("memory embed: rejected (%s)", exc)
-            await self._failed(item, f"rejected:{exc}")
+            # INPUT_UNUSABLE marks the input's own undecodable bytes apart from a refusal.
+            kind = INPUT_UNUSABLE if isinstance(exc, EmbedInputRejectedError) else "rejected"
+            await self._failed(item, f"{kind}:{exc}")
             return "rejected"
         except Exception as exc:  # noqa: BLE001 — recorded on that row, never re-raised
             log.warning("memory embed: error (%s)", type(exc).__name__)

@@ -16,7 +16,7 @@ from evals import runner_cli
 from evals.outcome import PASS, UNKNOWN
 from evals.plan import Plan
 from evals.projection_schema import EvidenceItem, Projection
-from evals.receipt import ReceiptDirectory
+from evals.receipt import ReceiptDirectory, media_gap
 from evals.runner import Runner, Trial
 from nora.domain.run_budget import RunBudget
 from nora.subject.eval_evidence import current
@@ -80,3 +80,16 @@ async def test_a_media_search_trial_on_unreachable_media_is_never_graded(
     case_row, = receipt["cases"]
     statistics = (None, None) if reason else (True, True)
     assert (case_row["pass_at_k"], case_row["pass_hat_k"]) == statistics
+
+
+@pytest.mark.parametrize(("media", "gap"), [
+    ({"embedded": 288, "owed": 0, "given_up": 0, "input_unreachable": 0, "input_unusable": 39},
+     False),
+    ({"embedded": 18, "owed": 0, "given_up": 2, "input_unreachable": 0, "input_unusable": 39},
+     True),
+    ({"embedded": 288, "owed": 0, "given_up": 0, "input_unreachable": 1, "input_unusable": 0},
+     True),
+], ids=["unusable-only", "usable-coverage-low", "unreachable"])
+def test_the_media_gap_reads_usable_coverage_and_never_counts_unusable_rows(media, gap):
+    scenario = replace(case((say("input"),), (), name="a"), requires=("media_search",))
+    assert media_gap(scenario, {"media_item": media}) is gap

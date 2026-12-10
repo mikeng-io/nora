@@ -32,6 +32,7 @@ from yarl import URL
 
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.decoder_admission import admits
 from nora.subject.embedder_dependency import EMBEDDER_PATH, EmbedderDependency, ResolvedEmbedder
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.model_gateway import (
@@ -124,9 +125,10 @@ class IsolatedServices:
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
                  url_world: UrlWorld | None = None, computer: EvalComputer | None = None,
-                 promote_denials: bool = False) -> None:
+                 promote_denials: bool = False, media_custody_url: str | None = None) -> None:
         self.database_url = database_url
         self._revocation_authority_url = revocation_authority_url
+        self._media_custody_url = media_custody_url
         self._applications = dict(applications)
         self._redis = redis
         self._gateway = model_gateway
@@ -387,9 +389,10 @@ class IsolatedServices:
                 self._addresses.add(("127.0.0.1", port))
             if self._redis:
                 await self._start_redis()
-            for url in (self.database_url, self._revocation_authority_url):
+            # Read-only media custody is admitted like the revocation authority.
+            for url in (self.database_url, self._revocation_authority_url, self._media_custody_url):
                 if url is not None:
-                    self._admit_database(url)
+                    self._admit_endpoint(url)
             if self._gateway is not None:
                 # Real resolution, before the guard installs: the declared
                 # upstream's addresses are pinned for the case's lifetime.
@@ -407,7 +410,7 @@ class IsolatedServices:
             await self.__aexit__(None, None, None)
             raise
 
-    def _admit_database(self, url: str) -> None:
+    def _admit_endpoint(self, url: str) -> None:
         database = make_url(url)
         host, port = database.host, database.port or 5432
         if not host:
@@ -548,7 +551,7 @@ class IsolatedServices:
         original_popen_init = subprocess.Popen.__init__
 
         def subprocess_refused(*args: Any, **kwargs: Any) -> Any:
-            if self._released():
+            if self._released() or admits(args, kwargs):
                 return original_popen_init(*args, **kwargs)
             self._refuse("subprocess")
 
