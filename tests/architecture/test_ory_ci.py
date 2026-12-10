@@ -173,6 +173,12 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert redis["run"].strip() == "bash scripts/install-redis.sh"
     installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()
     assert "apt-cache policy redis-server" in installer
+    assert "apt-cache policy redis-server | awk" not in installer
+    assert "apt-cache policy redis-server exited" in installer
+    assert "redis-server apt candidate" in installer
+    assert "APT_BASELINE_OPTIONS=(-o APT::Architecture-Variants=)" in installer
+    assert "log_command apt-cache" in installer
+    assert "run_logged sudo apt-get" in installer
     assert "add-apt-repository -y universe" in installer
     assert "/etc/apt/sources.list.d/ubuntu.sources" in installer
     assert "/etc/apt/sources.list" in installer
@@ -184,7 +190,7 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "redis-server --version" in installer
     assert "install path succeeded" in installer
     assert "for attempt in 1 2 3" in installer
-    assert "apt-get install -y redis-server" in installer
+    assert 'run_logged sudo apt-get "${APT_BASELINE_OPTIONS[@]}" install -y redis-server' in installer
     assert portal["if"] == full["if"]
     assert names.index(portal["name"]) < names.index(full["name"])
     assert "npm ci --prefix app" in portal["run"]

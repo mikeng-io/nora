@@ -3,8 +3,50 @@ set -euo pipefail
 
 REDIS_IMAGE="redis:7.4-bookworm@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
 
+log_command() {
+  printf '+' >&2
+  printf ' %q' "$@" >&2
+  printf '\n' >&2
+}
+
+run_logged() {
+  log_command "$@"
+  "$@"
+}
+
+apt_architecture_variant_is_configured() {
+  local apt_config
+  if ! apt_config="$(apt-config dump 2>/dev/null)"; then
+    return 1
+  fi
+  grep -q '^APT::Architecture-Variants' <<< "$apt_config"
+}
+
 redis_candidate() {
-  apt-cache policy redis-server | awk '/Candidate:/ {print $2; exit}'
+  local policy policy_err policy_rc line candidate_value
+  log_command apt-cache "${APT_BASELINE_OPTIONS[@]}" policy redis-server
+  policy_err="$(mktemp)"
+  if policy="$(apt-cache "${APT_BASELINE_OPTIONS[@]}" policy redis-server 2> "$policy_err")"; then
+    policy_rc=0
+  else
+    policy_rc=$?
+  fi
+  if [[ -s "$policy_err" ]]; then
+    while IFS= read -r line; do
+      printf 'apt-cache policy redis-server stderr: %s\n' "$line" >&2
+    done < "$policy_err"
+  fi
+  rm -f "$policy_err"
+  if ((policy_rc != 0)); then
+    printf 'apt-cache policy redis-server exited %s; treating redis-server as unavailable through apt.\n' "$policy_rc" >&2
+    if [[ -n "$policy" ]]; then
+      printf 'apt-cache policy redis-server stdout:\n%s\n' "$policy" >&2
+    fi
+    return 0
+  fi
+  candidate_value="$(awk '/^  Candidate:/ {print $2; exit}' <<< "$policy")"
+  printf 'redis-server apt candidate: %s\n' "${candidate_value:-<none>}" >&2
+  printf '%s\n' "$candidate_value"
 }
 
 has_redis_candidate() {
@@ -13,7 +55,7 @@ has_redis_candidate() {
 }
 
 refresh_apt() {
-  if ! sudo apt-get update; then
+  if ! run_logged sudo apt-get "${APT_BASELINE_OPTIONS[@]}" update; then
     echo "apt-get update failed; continuing with the current package cache." >&2
   fi
 }
@@ -96,13 +138,19 @@ install_redis_from_docker() {
   return 1
 }
 
+APT_BASELINE_OPTIONS=()
+if apt_architecture_variant_is_configured; then
+  echo "APT architecture variants are configured; using baseline package indexes for the Redis install."
+  APT_BASELINE_OPTIONS=(-o APT::Architecture-Variants=)
+fi
+
 refresh_apt
 candidate="$(redis_candidate)"
 apt_path="apt"
 
 if ! has_redis_candidate "$candidate"; then
   echo "redis-server has no installation candidate; enabling Ubuntu universe."
-  if ! sudo add-apt-repository -y universe; then
+  if ! run_logged sudo add-apt-repository -y universe; then
     echo "Enabling Ubuntu universe failed; checking the Ubuntu apt sources next." >&2
   fi
   refresh_apt
@@ -122,7 +170,7 @@ fi
 
 if has_redis_candidate "$candidate"; then
   for attempt in 1 2 3; do
-    if sudo apt-get install -y redis-server; then
+    if run_logged sudo apt-get "${APT_BASELINE_OPTIONS[@]}" install -y redis-server; then
       echo "redis-server install path succeeded: ${apt_path}."
       exit 0
     fi
