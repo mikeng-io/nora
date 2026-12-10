@@ -247,7 +247,7 @@ APPEND_ONLY: dict[str, str] = {
     "doctrine_revision": "recorded_at",
     "config_revision": "recorded_at",
     "deploy_revision": "recorded_at",
-    # 0216_room_roster: a room's membership as seen, one row per change; the
+    # 0218_room_roster: a room's membership as seen, one row per change; the
     # roster at T is the room's newest row observed at or before T.
     "room_roster": "recorded_at",
     # 0069 (DEC-234): the cognition loop's stimuli,
@@ -323,6 +323,7 @@ NOT_RESTORED: dict[str, str] = {
     "graph_aggregate_revocation": "held Rollup availability, derived from current revocations",
     "graph_replay_receipt_input": "derived from the copied replay receipts",
     "graph_replay_ready_input": "rebuild after restore and registration",
+    "graph_replay_unknown_input": "rebuild after restore and registration",
     "graph_replay_ready_state": "readiness of the disposable replay projection",
     "memory_node": "derived; nora memory rebuild",
     "memory_edge": "derived; nora memory rebuild",

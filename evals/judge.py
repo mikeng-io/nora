@@ -22,7 +22,11 @@ from nora.subject.raw_model import (
     start_raw_model_span,
     use_model_span,
 )
-from nora.subject.run_budget_transport import BOUNDED_RESPONSE_HEADERS, bounded_http_client
+from nora.subject.run_budget_transport import (
+    BOUNDED_RESPONSE_HEADERS,
+    CHARGE_ERROR_RESPONSES,
+    bounded_http_client,
+)
 
 SYSTEM_PROMPT_VERSION = 3
 SYSTEM_PROMPT = f"""You are the canonical evaluation judge, prompt version {SYSTEM_PROMPT_VERSION}.
@@ -56,14 +60,32 @@ class JudgeResult:
     served_model: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    #: The HTTP status of a failed call's response, when one arrived.
+    status: int | None = None
 
     @classmethod
     def failure(
         cls, error: str, *, served_model: str | None = None,
         input_tokens: int | None = None, output_tokens: int | None = None,
+        status: int | None = None,
     ) -> JudgeResult:
         return cls(verdict="error", error=error, served_model=served_model,
-                   input_tokens=input_tokens, output_tokens=output_tokens)
+                   input_tokens=input_tokens, output_tokens=output_tokens, status=status)
+
+
+#: Failures that mean the locked judge model did not answer at all.
+_UNAVAILABLE = frozenset({"served_model_mismatch", "missing_served_model_header",
+                          "transport_failure"})
+
+
+def unavailable_cause(result: JudgeResult) -> str | None:
+    """Why the locked judge model could not answer, or None.
+
+    A non-2xx response names its status; a parse or citation failure is None.
+    """
+    if result.status is not None and not 200 <= result.status < 300:
+        return str(result.status)
+    return result.error if result.error in _UNAVAILABLE else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +251,9 @@ class CanonicalJudge:
             },
             # Per request: a supplied client's own default (httpx: 5 s) must not bound the judge.
             timeout=self.timeout,
+            # A refused judge call is charged at its ceiling and reported unavailable;
+            # it stops its corpus, not the run's remaining budget.
+            extensions={CHARGE_ERROR_RESPONSES: True},
         )
         span = start_raw_model_span(
             messages=body["messages"], model_id=self.model,
@@ -254,6 +279,7 @@ class CanonicalJudge:
                 span = None
             headers = (response.headers if response is not None
                        else request.extensions.get(BOUNDED_RESPONSE_HEADERS))
+            status = response.status_code if response is not None else None
             if headers is None:
                 if isinstance(exc, RunBudgetError):
                     raise
@@ -263,6 +289,7 @@ class CanonicalJudge:
             )
         else:
             headers = response.headers
+            status = response.status_code
         latency = time.monotonic() - start
         served = headers.get("x-omniroute-model")
         provider = headers.get("x-omniroute-provider", "")
@@ -270,20 +297,21 @@ class CanonicalJudge:
             if span is not None:
                 end_raw_model_span_with_error(
                     span=span, error_message="missing_served_model_header")
-            return JudgeResult.failure("missing_served_model_header")
+            return JudgeResult.failure("missing_served_model_header", status=status)
         if self.served_model is not None and served != self.served_model:
             if span is not None:
                 end_raw_model_span_with_error(
                     span=span, error_message="served_model_mismatch")
-            return JudgeResult.failure("served_model_mismatch", served_model=served)
+            return JudgeResult.failure("served_model_mismatch", served_model=served,
+                                       status=status)
         if response_error is not None:
-            return JudgeResult.failure(response_error, served_model=served)
+            return JudgeResult.failure(response_error, served_model=served, status=status)
         assert response is not None
         if response.status_code < 200 or response.status_code >= 300:
             if span is not None:
                 end_raw_model_span_with_error(
                     span=span, error_message=f"http_{response.status_code}")
-            return JudgeResult.failure("transport_failure", served_model=served)
+            return JudgeResult.failure("transport_failure", served_model=served, status=status)
         try:
             payload = response.json()
             choice = payload["choices"][0]

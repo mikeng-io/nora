@@ -33,6 +33,10 @@ from .eval_span import capture_active
 from .replay_capture import WireAttempt, current_attempt, model_attempt, record_served_headers
 
 BOUNDED_RESPONSE_HEADERS = "nora.bounded_response_headers"
+#: A request extension: a non-2xx response without usage is charged at its
+#: reservation ceiling and returned, instead of latching the whole run spent.
+#: The caller must treat that response as a failed call.
+CHARGE_ERROR_RESPONSES = "nora.bounded_charge_error_responses"
 
 
 def _usage_counts(usage: Any) -> tuple[int, int] | None:
@@ -401,10 +405,12 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                 budget.release(reservation)
                 raise RunBudgetError(
                     "run budget: unwrappable stream response") from exc
-        return await self._read_bounded_response(response, reservation)
+        return await self._read_bounded_response(
+            response, reservation,
+            charge_errors=bool(request.extensions.get(CHARGE_ERROR_RESPONSES)))
 
     async def _read_bounded_response(self, response: Any,
-                                     reservation: int) -> Any:
+                                     reservation: int, *, charge_errors: bool = False) -> Any:
         budget = self._budget
         try:
             try:
@@ -424,6 +430,11 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
                 parsed = None
             usage = _usage_counts(
                 parsed.get("usage") if isinstance(parsed, dict) else None)
+            status = getattr(response, "status_code", None)
+            if usage is None and charge_errors and not (
+                    isinstance(status, int) and 200 <= status < 300):
+                budget.charge_indeterminate(reservation)
+                return response
             if usage is None:
                 # a non-2xx/error or non-JSON body must surface its real
                 # diagnosis in the latched reason — never pretend the

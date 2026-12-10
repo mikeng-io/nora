@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_STIMULUS
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_STIMULUS, MEDIA_ITEM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.memory import ActRefused, Refusal, WakeClosed, declare_act, parse_intention_operation
@@ -219,3 +219,25 @@ async def test_inspect_lists_batches_without_building_a_model(scenario, monkeypa
     assert result["batches"] == [{"clock": AT.isoformat(), "items": 1}]
     assert result["pending"] == 1
     assert not await receipt_rows(scenario)
+
+
+async def test_message_and_media_coalesce_in_one_wake(scenario):
+    from nora.app.graph_replay import GraphReplay
+    from nora.infra.sql.media_items import write_media_items
+    from tests.infra.test_media_items import blob, visual_message
+    from tests.infra.test_replay_receipt import ScriptedReplay, receipt_rows, receipts
+    from tests.infra.test_retrieval_scope import AT, UNIT
+
+    async with scenario.engine.begin() as conn:
+        message = await visual_message(conn, "photo-message", at=AT)
+        await write_media_items(conn, message, (blob("photo-message"),))
+        [media] = await conn.scalars(sa.select(MEDIA_ITEM.c.graph_id))
+    await bootstrap_ready(scenario.engine)
+    model = ScriptedReplay(scenario, [([], 4)])
+    report = await GraphReplay(receipts(scenario), 80).run(UNIT, AT, model)
+    assert (report.closed, report.failed) == (1, None)
+    [wake] = model.calls
+    expected = sorted(("photo-message", media))
+    assert [stimulus.graph_id for stimulus in wake.stimuli] == expected
+    [saved] = await receipt_rows(scenario)
+    assert set(saved["inputs"]) == set(expected)

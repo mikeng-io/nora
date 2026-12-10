@@ -23,7 +23,7 @@ from aiohttp import web
 from evals import judge_lock, runner_cli
 from evals.approvals import append_approval
 from evals.cli import subject_config_main
-from evals.outcome import ERROR, FAIL, PASS
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
 from evals.plan import plan_main, read_source_cut
 from evals.runner import Runner
 from evals.runner_cli import OfflineRun, run_main
@@ -309,7 +309,8 @@ async def test_live_auth_error_redacts_credential_from_all_evidence_and_output(
     monkeypatch.setenv("GENERATED_EVAL_JUDGE_KEY", sentinel)
     rc, receipt, _, _, _ = await _run(inputs, clean_pg_url, pg_template, live=True)
     assert authenticated[-1] == f"Bearer {sentinel}"
-    assert rc == 1 and receipt["trials"][0]["behavior"] == ERROR
+    # A rejected judge credential is an unavailable judge: the case stops UNKNOWN.
+    assert rc == 1 and receipt["trials"][0]["behavior"] == UNKNOWN
     [events_path] = inputs.evidence.glob("run-*/*/events.jsonl")
     events = read_events(events_path.parent)
     [response] = [row["response"] for row in events

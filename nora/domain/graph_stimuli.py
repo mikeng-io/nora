@@ -11,6 +11,11 @@ StimulusKind = Literal[
 ]
 STIMULUS_KINDS: tuple[str, ...] = get_args(StimulusKind)
 REPLAY_ITEM_STIMULI = ("new_item", "strong_cue", "failed_act", "watched_source_changed")
+# The sources a history replay takes as inputs; a stimulus from any other source is unknown.
+REPLAY_INPUT_SOURCES = frozenset({
+    "messages", "message_edit", "message_reaction", "message_delete", "media_item",
+    "social_item", "nora_act_outcome",
+})
 
 
 @dataclass(frozen=True, slots=True)

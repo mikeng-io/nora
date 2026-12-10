@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from evals.judge import CanonicalJudge, JudgeResult, render_user_input
+from evals.judge import CanonicalJudge, JudgeResult, render_user_input, unavailable_cause
 from evals.judge_lock import judge_version
 from evals.projection_schema import PARTS, Projection
 from evals.receipt_integrity import receipt_content_id
@@ -233,10 +233,13 @@ async def run_calibration(
     evidence: RunEvidence,
     budget: RunBudget,
 ) -> tuple[str, list[CalibratedItem]]:
-    """Run every item once; the first served header fixes cohort identity."""
+    """Run every item once; the first served header fixes cohort identity.
+
+    The first answer the judge could not give as one model stops calibration and
+    names its cause: a cohort is judged by one model or not at all.
+    """
     results: list[CalibratedItem] = []
     served: str | None = None
-    identity_error = False
     for item in calibration.items:
         span_id = None
         if budget.spent is not None:
@@ -251,15 +254,16 @@ async def run_calibration(
             events = evidence.since(cursor)
             if budget.requests != requests_before:
                 span_id = _dispatched_span_id(events)
-        if result.served_model:
+        cause = unavailable_cause(result)
+        if cause is None and result.served_model:
             if served is None:
                 served = result.served_model
             elif result.served_model != served:
-                identity_error = True
-        elif result.error == "missing_served_model_header":
-            identity_error = True
+                cause = "served_model_mismatch"
+        if cause is not None:
+            raise CalibrationError(f"judge_unavailable:{cause}")
         results.append(CalibratedItem(item, result, span_id))
-    if identity_error or served is None:
+    if served is None:
         raise CalibrationError("cohort served-model identity is unstable or missing")
     return served, results
 
