@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI
+from nora.domain.graph_stimuli import REPLAY_INPUT_SOURCES, REPLAY_ITEM_STIMULI
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, REGISTRY, REPLAY_REGISTRY_RANGE
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
@@ -78,7 +78,12 @@ async def backfill_receipt_inputs(engine: AsyncEngine) -> int:
 _TOUCHES = frozenset({"message_reaction", "message_delete"})
 
 
-def _recorded_role(source: str, row: sa.RowMapping) -> bool | None:
+def _recorded_role(source: str, row: sa.RowMapping, *, observed: bool) -> bool | None:
+    if source not in REPLAY_INPUT_SOURCES:
+        # A stimulus does not give a source a role: one that stimulates live is unknown.
+        return None if stimulates_graph_item(source) else False
+    if observed:
+        return True
     if source in {"messages", "message_edit", "media_item"} and row["is_nora"] is not None:
         return stimulates_graph_item(source, own=bool(row["is_nora"]))
     if source in _TOUCHES and row["own"] is not None:
@@ -164,7 +169,7 @@ async def _ready_page(
         for row in source_rows:
             if not row["live"] or row["revoked"]:
                 continue
-            eligible = True if row["graph_id"] in observed else _recorded_role(source, row)
+            eligible = _recorded_role(source, row, observed=row["graph_id"] in observed)
             if eligible is None or (eligible and row["event_time"] is None):
                 unknown.append(_unknown(unit, row["graph_id"], source, row))
             elif eligible:
