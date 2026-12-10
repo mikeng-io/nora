@@ -54,6 +54,8 @@ def _stimulus(row: Any) -> GraphStimulus:
 
 
 async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
+    # A presence change no reading room may show is closed without a pass, and
+    # must not start or extend the unit's cooldown.
     in_flight = await conn.scalar(sa.select(sa.func.count(sa.distinct(C.pass_id))).where(
         C.claimant == "wake", C.state == "claimed",
     ))
@@ -62,7 +64,7 @@ async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
         sa.func.max(C.claimed),
         sa.func.max(C.claimed).filter(C.state == "closed"),
         sa.func.max(C.settled),
-    ).where(C.claimant == "wake", C.unit == unit))).one()
+    ).where(C.claimant == "wake", C.unit == unit, C.pass_id != NO_READING_ROOM))).one()
     return WakeHistory(bool(active), in_flight or 0, claimed, closed, settled)
 
 

@@ -12,6 +12,7 @@ from nora.agent.whereis import Circle
 from nora.app.wake_floor import WakePresenceReading, WakeRoomFloor
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.engagement.self_presence import PresenceReader
@@ -27,7 +28,7 @@ from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_COLOCATION
+from nora.infra.sql.schema import MESSAGES, PRESENCE_STAYS, ROLLUP_COLOCATION
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import WakeClosed, wire
 from nora.memory.adapters.wake_claims import SqlWakeClaims
@@ -277,7 +278,7 @@ class _NoDebrief:
         return None
 
 
-def _wake_poller(record, *, roster_lists_room):
+def _wake_poller(record, *, roster_lists_room, cooldown_seconds=0):
     platform, room = record.rooms[0]
     access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
     roster = FakeRosterSource(
@@ -301,7 +302,7 @@ def _wake_poller(record, *, roster_lists_room):
     now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
     poller = WakePoller(
         SqlWakeClaims(record.engine), runner, _NoDebrief(), record.policy, metrics,
-        lambda: now, config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0),
+        lambda: now, config=CognitionConfig(quiet_seconds=1, cooldown_seconds=cooldown_seconds),
         presence=WakePresenceReading(floor, lineage),
     )
     return poller, runner, metrics
@@ -339,3 +340,23 @@ async def test_a_presence_change_wakes_the_home_room_only_where_its_lineage_admi
     assert runner.seen == []
     assert set(claims) == {(g, "closed", "no_reading_room") for g in changes}
     assert metrics.get("nora_errors_total", stage="wake_no_reading_room") == len(changes)
+
+
+async def test_an_unread_presence_close_starts_no_cooldown_for_the_next_real_wake(engine):
+    record = await _together(engine, location=False)
+    poller, runner, _ = _wake_poller(record, roster_lists_room=True, cooldown_seconds=300)
+    await poller.poll()
+    await poller.drain()
+    assert runner.seen == []
+    now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
+    message = await record.message("signal", _T0 + 29 * _MIN, person=record.people[0])
+    async with engine.connect() as conn:
+        graph_id = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == message))
+    async with engine.begin() as conn:
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            record.unit, "new_item", graph_id, now - timedelta(minutes=1), "messages",
+        ))
+    await poller.poll()
+    await poller.drain()
+    [claim] = runner.seen
+    assert [s.graph_id for s in claim.stimuli] == [graph_id]
