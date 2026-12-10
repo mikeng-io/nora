@@ -39,7 +39,8 @@ import contextlib
 import logging
 import math
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 log = logging.getLogger("nora.vision.preprocess")
@@ -152,8 +153,10 @@ async def _run_video(
             scratch = f.name
             f.write(data)
         try:
+            argv = [scratch if a == "pipe:0" else a for a in args]
+            argv[0] = (_PINNED.get() or {}).get(argv[0], argv[0])
             proc = await asyncio.create_subprocess_exec(
-                *[scratch if a == "pipe:0" else a for a in args],
+                *argv,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -274,7 +277,21 @@ async def _encode_window(
     return returncode, out, False
 
 
-def _probe_args() -> list[str]:
+#: Absolute decoder executables pinned for this context; unset, bare names resolve on PATH.
+_PINNED: ContextVar[Mapping[str, str] | None] = ContextVar("nora_pinned_decoders", default=None)
+
+
+@contextlib.contextmanager
+def pinned_decoders(paths: Mapping[str, str]) -> Generator[None]:
+    """Run `ffmpeg`/`ffprobe` from `paths` inside this context, never from PATH."""
+    token = _PINNED.set(dict(paths))
+    try:
+        yield
+    finally:
+        _PINNED.reset(token)
+
+
+def probe_args() -> list[str]:
     """ffprobe's duration, in seconds, as one bare number on stdout."""
     return [
         "ffprobe", "-hide_banner", "-loglevel", "error",
@@ -298,7 +315,7 @@ async def probe_duration(
         return None
     run: Runner = runner if runner is not None else _run_video
     timeout = timeout_seconds if timeout_seconds is not None else FFPROBE_TIMEOUT_SECONDS
-    returncode, out, _err = await run(_probe_args(), timeout, data)
+    returncode, out, _err = await run(probe_args(), timeout, data)
     if returncode != 0 or not out:
         return None
     try:
@@ -336,14 +353,9 @@ async def extract_frame(
     """One PNG frame from clip-like bytes, or `FrameExtractionError`."""
     if not data:
         raise FrameExtractionError("no bytes", input_fault=True)
-    args = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error",
-        "-ss", f"{max(0.0, at_seconds):.3f}", "-i", "pipe:0",
-        "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
-    ]
     run: Runner = runner if runner is not None else _run_video
     returncode, out, err = await run(
-        args, timeout_seconds or PREPROCESS_TIMEOUT_SECONDS, data,
+        frame_args(at_seconds), timeout_seconds or PREPROCESS_TIMEOUT_SECONDS, data,
     )
     if returncode is None or returncode < 0:
         raise FrameExtractionError("ffmpeg did not finish")
@@ -352,6 +364,15 @@ async def extract_frame(
     # An unrecognised refusal is never the input's: a host gap must stay counted.
     raise FrameExtractionError(f"ffmpeg exited {returncode} without a frame",
                                input_fault=returncode > 0 and _input_fault(err))
+
+
+def frame_args(at_seconds: float) -> list[str]:
+    """ffmpeg's one PNG frame at `at_seconds` of `pipe:0`, on stdout."""
+    return [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        "-ss", f"{max(0.0, at_seconds):.3f}", "-i", "pipe:0",
+        "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+    ]
 
 
 @dataclass(frozen=True)

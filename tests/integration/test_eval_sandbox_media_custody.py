@@ -30,6 +30,7 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
+from nora.subject.decoder_admission import PinnedDecoders
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
 from nora.subject.media_custody import SandboxMediaCustody
@@ -347,7 +348,8 @@ async def test_a_video_embeds_inside_a_guarded_draw(
             embedder=EmbedderDependency(fingerprint(MODEL_ID), embedder))
         async with env:
             env.bind_config(cfg)
-            built = await _index(url, clean_pg_url, embedder, _custody(s3))
+            built = await _index(url, clean_pg_url, embedder, _custody(s3),
+                                 decoders=PinnedDecoders.resolve())
             denied = list(env.denied)
         rows = await _media_rows(engine)
 

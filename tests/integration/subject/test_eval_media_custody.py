@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import os
+import tempfile
 
 import pytest
 from aiohttp import web
 
 from nora.config import MediaConfig
 from nora.infra.blobs.cipher import BlobCipher
-from nora.subject.decoder_admission import admits, decoders_admitted
+from nora.infra.vision.preprocess import frame_args, probe_args, probe_duration
+from nora.subject.decoder_admission import PinnedDecoders, admits, decoders_admitted
 from nora.subject.environment import IsolatedServices
 from nora.subject.media_custody import (
     PASSWORD_ENV,
@@ -107,22 +110,51 @@ async def test_the_trial_guard_refuses_an_undeclared_custody_endpoint(aiohttp_se
     assert seen == []
 
 
-def test_only_the_embed_paths_decoders_are_admitted_and_only_inside_the_scope():
-    argv = ["ffmpeg", "-i", "scratch.input", "pipe:1"]
-    assert not admits(argv, {})
-    with decoders_admitted():
-        assert admits(argv, {}) and admits(["ffprobe", "scratch.input"], {})
-        assert not admits(["sh", "-c", "ffmpeg"], {})
-        assert not admits("ffmpeg -version", {"shell": True})
-        assert not admits(argv, {"executable": "/bin/sh"})
-        assert not admits(["./ffmpeg", "-version"], {})
+_PINNED = PinnedDecoders(ffmpeg="/generated/bin/ffmpeg", ffprobe="/generated/bin/ffprobe")
+
+
+def test_only_pinned_decoders_in_the_embed_paths_shape_are_admitted_inside_the_scope():
+    with tempfile.NamedTemporaryFile(suffix=".input") as scratch:
+        frame = [_PINNED.ffmpeg, *frame_args(2.5)[1:]]
+        frame[frame.index("pipe:0")] = scratch.name
+        probe = [_PINNED.ffprobe, *probe_args()[1:-1], scratch.name]
+        assert not admits(frame, {})
+        with decoders_admitted(_PINNED):
+            assert admits(frame, {}) and admits(probe, {})  # positive control
+            assert not admits(["ffmpeg", *frame[1:]], {})  # a bare name resolves on PATH
+            assert not admits([_PINNED.ffmpeg, "-version"], {})
+            assert not admits([*frame[:-1], "/generated/out.png"], {})
+            assert not admits([_PINNED.ffmpeg, *frame_args(2.5)[1:]], {})  # no scratch input
+            assert not admits(frame, {"executable": "/bin/sh"})
+            assert not admits(" ".join(frame), {"shell": True})
 
 
 async def test_inside_the_decoder_scope_the_guard_still_refuses_any_other_process():
     async with IsolatedServices(database_url="sqlite://", applications={}) as env:
-        with decoders_admitted():
+        with decoders_admitted(_PINNED):
             for argv, shell in ((["sh", "-c", "true"], False), ("ffmpeg -version", True)):
                 with pytest.raises(PermissionError):
                     await asyncio.create_subprocess_shell(argv) if shell else (
                         await asyncio.create_subprocess_exec(*argv))
         assert [row["operation"] for row in env.denied] == ["subprocess", "subprocess"]
+
+
+@pytest.mark.skipif(PinnedDecoders.resolve() is None, reason="real ffmpeg not installed here")
+async def test_a_decoder_planted_first_on_path_after_pinning_never_runs(tmp_path, monkeypatch):
+    pinned = PinnedDecoders.resolve()
+    assert pinned is not None
+    marker = tmp_path / "ran"
+    for name in ("ffmpeg", "ffprobe"):
+        planted = tmp_path / name
+        planted.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        planted.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    async with IsolatedServices(database_url="sqlite://", applications={}) as env:
+        with decoders_admitted(pinned):
+            # The embed path runs the pinned binary: it answers, the planted one never runs.
+            assert await probe_duration(b"not a clip") is None
+            with pytest.raises(PermissionError):
+                await asyncio.create_subprocess_exec("ffmpeg", "-version")
+        denied = [row["operation"] for row in env.denied]
+    assert not marker.exists()
+    assert denied == ["subprocess"]

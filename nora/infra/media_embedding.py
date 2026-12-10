@@ -38,7 +38,7 @@ async def embed_media_bytes(
         raise EmbedInputRejectedError("empty media bytes")
     top = _top_level(media_type)
     if top == "image" and _subtype(media_type) != "gif":
-        return await embedder.embed_image(data, media_type)
+        return await embedder.embed_image(data)
     if top not in ("image", "video"):
         raise EmbedInputRejectedError("media item is not visual")
     duration = await probe_duration(data)
@@ -61,5 +61,5 @@ async def embed_media_bytes(
         if all(failure.input_fault for failure in failures):
             raise EmbedInputRejectedError("no visual frame decoded")
         raise EmbedderRejectedError(f"no visual frame decoded ({failures[0]})")
-    vectors = [await embedder.embed_image(frame, "image/png") for frame in frames]
+    vectors = [await embedder.embed_image(frame) for frame in frames]
     return vectors[0] if len(vectors) == 1 else _mean(vectors)

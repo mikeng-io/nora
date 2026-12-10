@@ -12,6 +12,7 @@ import json
 import time
 from collections import OrderedDict
 from collections.abc import Hashable, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -41,7 +42,7 @@ from nora.infra.sql.graph_revocations import (
 from nora.infra.sql.graph_search_embed import not_revoked
 from nora.infra.sql.memory_embed import INPUT_UNUSABLE, MemoryEmbedWorker
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS
-from nora.subject.decoder_admission import decoders_admitted
+from nora.subject.decoder_admission import PinnedDecoders, decoders_admitted
 from nora.subject.eval_evidence import current
 from nora.subject.media_custody import SandboxMediaCustody
 from nora.subject.sandbox_restore import require_revocation_authority
@@ -521,9 +522,9 @@ class _WatchedEmbedder(LlamaEmbedder):
             self.outages += 1
             raise
 
-    async def embed_image(self, data: bytes, media_type: str | None = None) -> list[float]:
+    async def embed_image(self, data: bytes) -> list[float]:
         try:
-            return await super().embed_image(data, media_type)
+            return await super().embed_image(data)
         except EmbedderUnavailableError:
             self.outages += 1
             raise
@@ -531,7 +532,7 @@ class _WatchedEmbedder(LlamaEmbedder):
 
 async def _embed_owed(
     engine: AsyncEngine, embedder_url: str, model_id: str,
-    custody: SandboxMediaCustody | None = None,
+    custody: SandboxMediaCustody | None = None, decoders: PinnedDecoders | None = None,
 ) -> None:
     """Embed each row the worker's queue holds, once, with the worker itself."""
     now = time.time()
@@ -547,8 +548,8 @@ async def _embed_owed(
         blobs=custody, media_inputs=memory_area.wire.read_media_inputs if custody else None,
     )
     # The worker reads its outage before preparation as nothing tried: check after the loop.
-    # A trial's guard admits the embed path's media decoders for this pass alone.
-    with decoders_admitted():
+    # A trial's guard admits the pinned media decoders for this pass alone.
+    with decoders_admitted(decoders) if decoders is not None else nullcontext():
         while (await worker.run_once() and not embedder.outages
                and not (custody is not None and custody.outages)):
             pass
@@ -617,6 +618,7 @@ async def index_sandbox(
     cache: IndexCache | None = None, key: Hashable = (), require_vectors: bool = True,
     projection: Literal["rebuild", "initialize", "inherit"] = "rebuild",
     embedder_url: str | None = None, media_custody: SandboxMediaCustody | None = None,
+    decoders: PinnedDecoders | None = None,
 ) -> SandboxIndex:
     """Build or reuse the sandbox's Cognitive Graph search index.
 
@@ -666,7 +668,7 @@ async def index_sandbox(
             if embedder_url is not None:
                 async with target.connect() as conn:
                     adopted = _total(await _coverage(conn, model)).embedded
-                await _embed_owed(target, embedder_url, model_id, custody)
+                await _embed_owed(target, embedder_url, model_id, custody, decoders)
         async with target.connect() as conn:
             kinds = await _coverage(conn, model)
             coverage = _total(kinds)

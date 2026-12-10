@@ -53,6 +53,7 @@ from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import BridgeStubs, GuildChannels, discord_channels
 from nora.subject.computer_dependency import EvalComputer
+from nora.subject.decoder_admission import PinnedDecoders
 from nora.subject.effects import effect_boundary, effect_scope
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
@@ -316,6 +317,8 @@ class Runner:
         self._judge_scope = ""
         self.model_gateway = model_gateway
         self.embedder = embedder
+        # Pinned from the harness's PATH before any trial guard opens (`decoder_admission`).
+        self._decoders = PinnedDecoders.resolve()
         self.computer_scope = computer_scope
         self.budget = budget
         self.rubrics = rubrics
@@ -487,7 +490,7 @@ class Runner:
             projection="inherit",
             revocation_authority_url=self._revocation_authority_url,
             require_vectors=index.embed, cache=self._index_cache, embedder_url=upstream,
-            media_custody=custody,
+            media_custody=custody, decoders=self._decoders,
         )
         evidence = current()
         assert evidence is not None

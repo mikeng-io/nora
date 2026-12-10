@@ -480,18 +480,16 @@ async def test_the_graph_surface_run_checks_the_served_file_before_any_draw(llam
         await check_served_model("http://127.0.0.1:9", "model-a.gguf@abc")
 
 
-@pytest.mark.parametrize(("data", "media_type", "input_fault"), [
-    (png_bytes(size=(64, 64))[:92], "image/png", True),
-    (b"not an image", "image/png", True),
-    (b"not an image", "image/x-generated-format", False),
-    (b"not an image", None, False),
-], ids=["truncated-png", "unidentified-declared-png", "no-decoder-for-type", "undeclared"])
-async def test_only_a_fault_pillow_names_in_the_input_is_the_inputs(
-    llama, data, media_type, input_fault,
-):
+@pytest.mark.parametrize(("data", "input_fault"), [
+    (png_bytes(size=(64, 64))[:92], True),
+    # Unidentified bytes may be a format this host cannot read: never the input's alone.
+    (b"not an image", False),
+    (b"\xff\x0a" + bytes(64), False),
+], ids=["truncated-png", "unidentified", "unidentified-jxl-signature"])
+async def test_only_a_fault_pillow_names_in_the_input_is_the_inputs(llama, data, input_fault):
     fake, url = llama
     with pytest.raises(EmbedderRejectedError) as raised:
-        await LlamaEmbedder(url).embed_image(data, media_type)
+        await LlamaEmbedder(url).embed_image(data)
     assert isinstance(raised.value, EmbedInputRejectedError) is input_fault
     assert fake.calls == 0
 
@@ -506,7 +504,7 @@ async def test_a_pillow_failure_naming_no_fault_stays_a_counted_rejection(llama,
 
     monkeypatch.setattr(PILImage, "open", _open)
     with pytest.raises(EmbedderRejectedError) as raised:
-        await LlamaEmbedder(url).embed_image(png_bytes(), "image/png")
+        await LlamaEmbedder(url).embed_image(png_bytes())
     assert not isinstance(raised.value, EmbedInputRejectedError)
     assert fake.calls == 0
 

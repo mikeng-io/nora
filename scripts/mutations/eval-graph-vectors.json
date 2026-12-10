@@ -58,7 +58,7 @@
   {
     "name": "embedding: a build embeds the rows adoption left owed",
     "file": "nora/subject/sandbox_index.py",
-    "old": "                await _embed_owed(target, embedder_url, model_id, custody)\n",
+    "old": "                await _embed_owed(target, embedder_url, model_id, custody, decoders)\n",
     "new": "                pass\n",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_rows_the_source_cannot_supply_are_embedded_and_pass_the_gate"
   },

@@ -170,19 +170,13 @@ def _normalised(raw: Any) -> list[float]:
 _PILLOW_FAULTS = ("truncated", "broken", "corrupt")
 
 
-def _pillow_input_fault(exc: Exception, media_type: str | None) -> bool:
-    """Whether Pillow positively named the input; a format it has no decoder for is not."""
-    from PIL import Image, UnidentifiedImageError
-
-    if isinstance(exc, UnidentifiedImageError):
-        Image.init()
-        declared = (media_type or "").split(";", 1)[0].strip().lower()
-        return declared in {mime.lower() for mime in Image.MIME.values()}
+def _pillow_input_fault(exc: Exception) -> bool:
+    """Whether Pillow named a fault in the bytes; an unidentified format may be this host's."""
     return isinstance(exc, (OSError, SyntaxError)) and any(
         fault in str(exc).lower() for fault in _PILLOW_FAULTS)
 
 
-def _as_sendable(data: bytes, media_type: str | None = None) -> bytes:
+def _as_sendable(data: bytes) -> bytes:
     """`data` decoded and re-encoded as the PNG of its first frame, at most `MAX_SEND_PIXELS`."""
     from PIL import Image
 
@@ -205,8 +199,7 @@ def _as_sendable(data: bytes, media_type: str | None = None) -> bytes:
     except EmbedderRejectedError:
         raise
     except Exception as exc:  # an escape would wedge the worker on this row
-        kind = (EmbedInputRejectedError if _pillow_input_fault(exc, media_type)
-                else EmbedderRejectedError)
+        kind = EmbedInputRejectedError if _pillow_input_fault(exc) else EmbedderRejectedError
         raise kind(f"undecodable image ({type(exc).__name__})") from exc
 
 
@@ -274,8 +267,8 @@ class LlamaEmbedder:
         the worker counts that, which is the signal for chunking."""
         return await self._embed_text(text, "document")
 
-    async def embed_image(self, data: bytes, media_type: str | None = None) -> list[float]:
-        sendable = await asyncio.to_thread(_as_sendable, data, media_type)
+    async def embed_image(self, data: bytes) -> list[float]:
+        sendable = await asyncio.to_thread(_as_sendable, data)
         payload = [base64.b64encode(sendable).decode()]
         marker = await self._media_marker()
         try:
