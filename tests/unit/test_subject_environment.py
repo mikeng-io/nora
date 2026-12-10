@@ -248,10 +248,21 @@ async def test_a_multiprocessing_start_is_denied_and_never_runs(tmp_path, method
         with pytest.raises(PermissionError):
             process.start()
         with pytest.raises(PermissionError):
-            multiprocessing.util.spawnv_passfds("/usr/bin/touch", ["touch", str(marker)], ())
+            multiprocessing.util.spawnv_passfds(
+                os.fsencode("/usr/bin/touch"), ["touch", str(marker)], ())
         denied = [row["operation"] for row in environment.denied]
     assert denied == ["multiprocessing.Process.start", "multiprocessing.util.spawnv_passfds"]
     assert not marker.exists()
     # Positive control: the guard restored the originals on exit.
     assert multiprocessing.process.BaseProcess.start is start
     assert multiprocessing.util.spawnv_passfds is spawn_funnel
+    # The same direct call, released, really starts the process.
+    control = tmp_path / f"{method}-control"
+    _spawn_and_reap(control)
+    assert control.exists()
+
+
+def _spawn_and_reap(marker: Path) -> None:
+    pid = multiprocessing.util.spawnv_passfds(
+        os.fsencode("/usr/bin/touch"), ["touch", str(marker)], ())
+    os.waitpid(pid, 0)
