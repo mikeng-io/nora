@@ -174,6 +174,15 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()
     assert "apt-cache policy redis-server" in installer
     assert "add-apt-repository -y universe" in installer
+    assert "/etc/apt/sources.list.d/ubuntu.sources" in installer
+    assert "/etc/apt/sources.list" in installer
+    assert "archive.ubuntu.com" in installer
+    assert "VERSION_CODENAME" in installer
+    assert "Components: main universe" in installer
+    assert re.search(r"redis:7\.4-bookworm@sha256:[0-9a-f]{64}", installer)
+    assert "docker create" in installer and "docker cp" in installer
+    assert "redis-server --version" in installer
+    assert "install path succeeded" in installer
     assert "for attempt in 1 2 3" in installer
     assert "apt-get install -y redis-server" in installer
     assert portal["if"] == full["if"]
