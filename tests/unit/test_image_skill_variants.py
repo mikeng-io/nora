@@ -21,6 +21,8 @@ def _body_tokens(text: str) -> int:
 
 
 def test_every_image_skill_variant_stays_within_budget_and_isolated(example_config):
+    from tests.test_skill_content import _SCENARIOS
+
     cases = (
         ("xai", (example_config.image_gen.xai.model, example_config.image_gen.xai.quality_model)),
         ("openai", (example_config.image_gen.openai.model,)),
@@ -39,6 +41,9 @@ def test_every_image_skill_variant_stays_within_budget_and_isolated(example_conf
             assert any(model in h for h in headings), (provider, model, headings)
         assert _body_tokens(skill.instructions) <= _TOKEN_CEILING, provider
         assert "—" not in skill.instructions and "–" not in skill.instructions, provider
+        haystack = (skill.description + "\n" + skill.instructions).lower()
+        for scenario in _SCENARIOS["image-generation"]:
+            assert scenario not in haystack, (provider, scenario)
 
     vertex = SkillStore(
         SKILLS_DIR, variants=skill_variants_for(image_gen_provider="vertex"),

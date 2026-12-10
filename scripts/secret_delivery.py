@@ -91,9 +91,15 @@ def service_references(config: dict) -> dict[str, set[str]]:
         or "NORA_COMPUTER_REDIS_URL"
     )
     gcp_cfg = config.get("google_cloud", {})
+    uses_vertex = (
+        (isinstance(gcp_cfg, dict) and bool(gcp_cfg))
+        or config.get("image_gen", {}).get("provider") == "vertex"
+        or config.get("speech", {}).get("tts", {}).get("provider") == "vertex"
+    )
     gcp_creds = (
-        {gcp_cfg.get("credentials_env") or "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"}
-        if isinstance(gcp_cfg, dict) and gcp_cfg
+        {(gcp_cfg.get("credentials_env") if isinstance(gcp_cfg, dict) else None)
+         or "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"}
+        if uses_vertex
         else set()
     )
     return {
