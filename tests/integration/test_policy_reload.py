@@ -147,6 +147,45 @@ async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
         await engine.dispose()
 
 
+async def test_a_failed_first_read_of_a_boot_file_refuses_the_agents_start(
+    cfg, monkeypatch, tmp_path,
+):
+    """A boot file the agent cannot read is never parsed or recorded from a
+    later read: startup refuses on the first failure."""
+    import pathlib
+
+    import sqlalchemy as sa
+
+    from nora.app.startup import StartupError
+    from nora.infra.sql import create_sql_engine
+
+    boot = tmp_path / "config.toml"
+    boot.write_text("# booted\n")
+    target, reads, real = cfg.policy_file.resolve(), [], pathlib.Path.read_bytes
+
+    def flaky(self):  # the filesystem boundary: the first read of policy.toml fails
+        if self.resolve() == target:
+            reads.append(self)
+            if len(reads) == 1:
+                raise PermissionError(13, "Permission denied")
+        return real(self)
+
+    engine = create_sql_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as conn:
+            before = (await conn.execute(sa.text("SELECT count(*) FROM config_revision"))).scalar()
+        monkeypatch.setattr(pathlib.Path, "read_bytes", flaky)
+        with pytest.raises(StartupError, match="policy file not readable"):
+            await build_dependencies(cfg, boot_config=(boot, boot.read_bytes()))
+        monkeypatch.setattr(pathlib.Path, "read_bytes", real)
+        assert len(reads) == 1  # never retried by a second read
+        async with engine.connect() as conn:
+            after = (await conn.execute(sa.text("SELECT count(*) FROM config_revision"))).scalar()
+        assert after == before
+    finally:
+        await engine.dispose()
+
+
 @pytest.mark.parametrize("edit", ["malformed", "missing", "empty"])
 async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(running, cfg, edit):
     cfg.policy_file.write_text('default = "deny"\n' + room("g2", "Second"))

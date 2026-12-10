@@ -20,8 +20,8 @@ from nora.domain.config_reload import record_reload
 from nora.domain.ports import ChannelDirectory
 from nora.domain.resource_registry import DiscoveredRooms
 from nora.obs.metrics import Metrics
-from nora.persons import Persons, load_persons
-from nora.policy import Policy, load_policy
+from nora.persons import Persons, PersonsError, load_persons
+from nora.policy import Policy, PolicyError, load_policy
 
 T = TypeVar("T")
 
@@ -174,12 +174,14 @@ class FileReload(Generic[T]):
             await self.apoll()
 
 
-def _read_once(path: Path) -> bytes | None:
-    # None leaves the loader to name the missing or unreadable file.
+def _read_once(path: Path, error: type[Exception], name: str) -> bytes:
+    # Read once or refuse: a failed read is never retried by a later re-read.
     try:
         return Path(path).expanduser().read_bytes()
-    except OSError:
-        return None
+    except OSError as exc:
+        reason = ("not found" if isinstance(exc, FileNotFoundError)
+                  else f"not readable ({exc.strerror})")
+        raise error(f"{name} file {reason}: {path}") from None
 
 
 def validate_pair(persons: Persons, ai_peer: str) -> None:
@@ -194,7 +196,8 @@ class ReloadFiles:
         policy_channels: ChannelDirectory | None = None,
     ) -> None:
         # Each file read once: the bytes parsed are the bytes the boot records.
-        identity_bytes, policy_bytes = _read_once(identity_path), _read_once(policy_path)
+        identity_bytes = _read_once(identity_path, PersonsError, "persons")
+        policy_bytes = _read_once(policy_path, PolicyError, "policy")
         self.persons = LivePersons(load_persons(identity_path, source=identity_bytes))
         self.discovered_rooms = DiscoveredRooms() if policy_channels is not None else None
 
