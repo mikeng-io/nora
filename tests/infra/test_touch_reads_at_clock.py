@@ -6,7 +6,7 @@ import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_READY_STATE
+from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_REACTION, MESSAGES
 from nora.memory import WakeClaim, WakeClosed
 from nora.memory.domain.pass_declarations import declaration
@@ -51,23 +51,9 @@ async def _touches(scenario) -> None:
         ))
 
 
-async def _ready(scenario) -> None:
-    """Both touches as ready replay inputs, as readiness lists them at their own clocks."""
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(GRAPH_REPLAY_READY_STATE).values(
-            unit=UNIT, as_of=DELETED, unavailable_inputs={},
-        ))
-        await conn.execute(sa.insert(GRAPH_REPLAY_READY_INPUT), [
-            {"unit": UNIT, "graph_id": "parent-reaction", "event_time": REACTED,
-             "source": MESSAGE_REACTION.name},
-            {"unit": UNIT, "graph_id": "parent-deletion", "event_time": DELETED,
-             "source": MESSAGE_DELETE.name},
-        ])
-
-
 async def test_replay_wake_observes_touches_of_a_parent_hidden_later(scenario):
     await _touches(scenario)
-    await _ready(scenario)
+    await bootstrap_ready(scenario.engine)
     for until, expected in ((REACTED, ("parent-reaction",)),
                             (DELETED, ("parent-reaction", "parent-deletion"))):
         coverage = await receipts(scenario).coverage(UNIT, until)
