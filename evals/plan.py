@@ -106,14 +106,23 @@ class ReflectionSlice(_PlanRecord):
     room_digest: Digest
     since: Annotated[str, Field(pattern=_INSTANT)]
     until: Annotated[str, Field(pattern=_INSTANT)]
+    spike_until: Annotated[str, Field(pattern=_INSTANT)]
+    stage_until: Annotated[str, Field(pattern=_INSTANT)]
     wakes: Positive
     key_digest: Digest
 
     @model_validator(mode="after")
     def _ordered(self) -> ReflectionSlice:
-        if datetime.fromisoformat(self.since) >= datetime.fromisoformat(self.until):
-            raise ValueError("a slice starts before it ends")
+        bounds = [datetime.fromisoformat(value) for value in (
+            self.since, self.spike_until, self.stage_until, self.until)]
+        if bounds != sorted(set(bounds)):
+            raise ValueError("a slice runs spike, stage and rest in order, each ending later")
         return self
+
+    def stage_end(self, stage: str) -> datetime:
+        """The instant a named stage replays up to; the rest ends with the slice."""
+        end = {"spike": self.spike_until, "stage": self.stage_until, "rest": self.until}[stage]
+        return datetime.fromisoformat(end)
 
 
 class RestoreCheck(_PlanRecord):
@@ -326,18 +335,21 @@ def _selection(
 
 def reflection_slice(args: argparse.Namespace) -> ReflectionSlice | None:
     """The slice a `reflection` selector plans; refuses these flags on any other selector."""
-    flags = (args.unit, args.room, args.since, args.until, args.key, args.wakes)
+    flags = (args.unit, args.room, args.since, args.until, args.spike_until, args.stage_until,
+             args.key, args.wakes)
     if args.selector != REFLECTION:
         if any(flag is not None for flag in flags):
             raise ValueError(f"reflection flags need the `{REFLECTION}` selector")
         return None
     if any(flag is None for flag in flags) or args.exclude:
-        raise ValueError("reflection needs --unit --room --since --until --key --wakes only")
+        raise ValueError("reflection needs --unit --room --since --until --spike-until "
+                         "--stage-until --key --wakes only")
     if args.max_requests is None:
         raise ValueError("reflection requires an explicit --max-requests")
     return ReflectionSlice(
         unit=args.unit, room_digest=hashlib.sha256(args.room.encode()).hexdigest(),
-        since=args.since, until=args.until, wakes=args.wakes,
+        since=args.since, until=args.until, spike_until=args.spike_until,
+        stage_until=args.stage_until, wakes=args.wakes,
         key_digest=file_digest(Path(args.key)))
 
 
@@ -369,7 +381,8 @@ def plan_main(
     parser.add_argument("--max-output-tokens", type=int, default=40_000)
     parser.add_argument("--restore-check", nargs=argparse.REMAINDER, metavar="ARG")
     reflection = parser.add_argument_group("reflection", f"for the `{REFLECTION}` selector only")
-    for flag in ("--unit", "--room", "--since", "--until", "--key"):
+    for flag in ("--unit", "--room", "--since", "--until", "--spike-until", "--stage-until",
+                 "--key"):
         reflection.add_argument(flag)
     reflection.add_argument("--wakes", type=int)
     args = parser.parse_args(argv)

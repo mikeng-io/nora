@@ -43,6 +43,9 @@ from nora.subject.trial_time_gate import (
     future_rows,
 )
 
+#: The database names a run creates for itself: a trial or template clone, or `<source>_sb_<hex>`.
+_DISPOSABLE_CLONE = re.compile(
+    r"(?:nora_e6_(?:trial|template)_(?:[0-9a-f]{12}_){2}|.+_sb_)[0-9a-f]{12}")
 _GRAPH_TYPES = frozenset({"entity", "claim", "intention", "edge"})
 _STORED_GRAPH_SOURCES = ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
 _GRAPH_SOURCES = _STORED_GRAPH_SOURCES | _GRAPH_TYPES
@@ -617,6 +620,11 @@ def _pg_identifiers(exc: BaseException) -> dict[str, str]:
     return fields
 
 
+def is_disposable_clone(name: str) -> bool:
+    """Whether `name` is a database this harness created as a disposable eval clone."""
+    return _DISPOSABLE_CLONE.fullmatch(name) is not None
+
+
 async def trim_trial(
     url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
     indexed: bool = False, steps: dict[str, float] | None = None,
@@ -625,8 +633,7 @@ async def trim_trial(
 ) -> float:
     """Commit a verified rewind of a disposable clone and return trim seconds."""
     name = make_url(url).database or ""
-    if not re.fullmatch(r"(?:nora_e6_(?:trial|template)_(?:[0-9a-f]{12}_){2}|.+_sb_)[0-9a-f]{12}",
-                        name):
+    if not is_disposable_clone(name):
         raise EvidenceError("trial cut trim requires a disposable eval clone")
     at = _moment(before_ms)
     if at > template_cut:

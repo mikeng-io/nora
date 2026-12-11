@@ -101,7 +101,7 @@ async def test_reflection_clears_prior_inferred_rows_and_leaves_source(
     source = make_url(clean_pg_url).database
     seeded, digest = await _counts(clean_pg_url), await _digest(clean_pg_url)
 
-    with _eval_database(pg_admin, source, f"clone_{uuid.uuid4().hex}") as clone:
+    with _eval_database(pg_admin, source, f"{source}_sb_{uuid.uuid4().hex[:12]}") as clone:
         sandbox = create_sql_engine(clone)
         try:
             async with sandbox.begin() as conn:
@@ -127,6 +127,17 @@ async def test_the_source_database_is_never_cleared(engine, clean_pg_url):
         with pytest.raises(ValueError, match="never cleared"):
             await clear_prior_inferred(conn, "u", source_database=source)
     assert (await _counts(clean_pg_url))["claim"] == 1
+
+
+async def test_a_database_that_is_neither_source_nor_disposable_clone_is_never_cleared(
+    engine, clean_pg_url,
+):
+    await _seed(engine)
+
+    async with engine.begin() as conn:
+        with pytest.raises(ValueError, match="only on a disposable eval clone"):
+            await clear_prior_inferred(conn, "u", source_database="another_database")
+    assert (await _counts(clean_pg_url))["claim"] == 1  # nothing was deleted
 
 
 def _receipt(name: str, clock: datetime, member: str) -> dict:

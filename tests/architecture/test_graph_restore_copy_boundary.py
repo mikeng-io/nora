@@ -78,7 +78,7 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "cd6f86ed68b52ae62f4a",
+    _TRIM: "c4c39fbb20fb37043d0e",
     _VERIFY: "533aea74d8e8ad2ec230",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "acf9c6ba91853c2152df",
