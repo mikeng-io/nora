@@ -38,13 +38,17 @@ class WakeRoomFloor:
         records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
         documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
         display_name: str, record_chars: int, media_join: MediaJoin | None = None,
+        room_at: Callable[[str, str, datetime], Room] | None = None,
+        presence_unavailable_cause: str | None = None,
     ) -> None:
         self._policy = policy
         self._access = access
         self._room_for = room_for
+        self._room_at = room_at
         self._records = records
         self._audit = audit
         self._presence = presence
+        self._presence_unavailable_cause = presence_unavailable_cause
         self._documents = documents
         self._screen = screen
         self._display_name = display_name
@@ -80,9 +84,12 @@ class WakeRoomFloor:
         now_ms, since_ms = int(now.timestamp() * 1000), int(since.timestamp() * 1000)
         direct = bool(room.ids & await self._access.direct_addresses(platform))
         async with asyncio.TaskGroup() as reads:
-            members = reads.create_task(self._room_for(platform, id_).members())
-            presence = reads.create_task(
-                self._presence.read(platform=platform, conversation_id=id_, direct=direct),
+            members = reads.create_task(self._room(platform, id_, now).members())
+            presence = (
+                None if self._presence_unavailable_cause is not None
+                else reads.create_task(
+                    self._presence.read(platform=platform, conversation_id=id_, direct=direct),
+                )
             )
             directory = reads.create_task(
                 self._presence.rooms(platform=platform, conversation_id=id_, direct=direct),
@@ -106,11 +113,20 @@ class WakeRoomFloor:
             render_clock(now=now, last_session_ms=None, report_first_look=False),
             render_members(MembersView(label, view.people, not view.available or view.degraded,
                                        view.unnamed, binding=key)),
-            render_presence(presence.result(), room_is=room.description),
+            (
+                _unavailable("presence", cause=self._presence_unavailable_cause)
+                if presence is None
+                else render_presence(presence.result(), room_is=room.description)
+            ),
             transcript.result(),
             render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
             render_reads(((key, label),)),
             documents.result(),
+        )
+
+    def _room(self, platform: str, id_: str, now: datetime) -> Room:
+        return self._room_at(platform, id_, now) if self._room_at is not None else self._room_for(
+            platform, id_,
         )
 
     def _conversation(self, platform: str, id_: str, unit: str) -> Conversation:
@@ -169,10 +185,11 @@ class WakeRoomFloor:
         return render_documents(view) or _unavailable("documents")
 
 
-def _unavailable(name: str) -> ContextBlock:
-    return ContextBlock(
-        name, compose_body(""), attrs=(("status", "unavailable"),), when_empty="self_close",
-    )
+def _unavailable(name: str, *, cause: str | None = None) -> ContextBlock:
+    attrs: tuple[tuple[str, str], ...] = (("status", "unavailable"),)
+    if cause:
+        attrs += (("cause", cause),)
+    return ContextBlock(name, compose_body(""), attrs=attrs, when_empty="self_close")
 
 
 class WakePresenceReading:

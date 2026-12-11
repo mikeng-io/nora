@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.app.composition_wake_history import WakeHistoryRooms
+from nora.app.composition_wake_history import replay_wake_rooms
 from nora.app.graph_replay import GraphReplay
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_stimuli import GraphStimulus
@@ -78,7 +78,7 @@ class ScriptedReplay:
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         wake = runner(
             scenario, model, turns=limit, occasion="wake_history", offered=wire.WAKE_HISTORY_TOOLS,
-            rooms=WakeHistoryRooms(scenario.policy, access, "Nora"),
+            rooms=replay_wake_rooms(scenario.policy, access, scenario.engine, display_name="Nora"),
         )
         return await wake.run(claim)
 

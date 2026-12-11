@@ -252,3 +252,124 @@ async def test_message_and_media_coalesce_in_one_wake(scenario):
     assert [stimulus.graph_id for stimulus in wake.stimuli] == expected
     [saved] = await receipt_rows(scenario)
     assert set(saved["inputs"]) == set(expected)
+
+
+async def test_replay_wake_renders_the_live_blocks(scenario):
+    import re
+
+    from nora.access import IdentityAccess
+    from nora.app.composition_wake_history import (
+        REPLAY_PRESENCE_UNAVAILABLE_CAUSE,
+        replay_wake_rooms,
+    )
+    from nora.memory import WakeClaim
+    from tests.infra.test_retrieval_scope import AT
+    from tests.infra.test_wake_claims import GROUP, ORIGIN
+
+    await scenario.item("floor-item", body="Recorded floor message", created_at=AT.isoformat())
+    batch = WakeClaim(GROUP, ORIGIN, (observation("floor-item"),), AT, "settled")
+
+    live_model = WakeModel([])
+    assert await runner(scenario, live_model).run(batch) == WakeClosed()
+
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    replay_model = WakeModel([])
+    replay_rooms = replay_wake_rooms(
+        scenario.policy, access, scenario.engine, display_name="Nora",
+    )
+    assert isinstance(await runner(
+        scenario, replay_model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS,
+        rooms=replay_rooms,
+    ).run(batch), WakeClosed)
+
+    floor_names = ("clock", "members", "presence", "transcript", "rooms", "reads", "documents")
+    live_prompt = live_model.prompt()
+    replay_prompt = replay_model.prompt()
+    live_order = [
+        name for name in re.findall(r"<([a-z_]+)(?:\s|>|/>)", live_prompt) if name in floor_names
+    ]
+    replay_order = [
+        name for name in re.findall(r"<([a-z_]+)(?:\s|>|/>)", replay_prompt) if name in floor_names
+    ]
+    assert live_order == list(floor_names)
+    assert replay_order == live_order
+    presence_tag = re.search(r"<presence\b[^>]*>", replay_prompt)
+    assert presence_tag is not None
+    assert 'status="unavailable"' in presence_tag.group(0)
+    assert f'cause="{REPLAY_PRESENCE_UNAVAILABLE_CAUSE}"' in presence_tag.group(0)
+    documents_tag = re.search(r"<documents\b[^>]*>", replay_prompt)
+    assert documents_tag is not None and 'status="unavailable"' in documents_tag.group(0)
+    # No roster snapshot covers AT: <members> fails closed as unavailable and the wake still runs.
+    members_tag = re.search(r"<members\b[^>]*>", replay_prompt)
+    assert members_tag is not None and 'status="unavailable"' in members_tag.group(0)
+    assert "Recorded floor message" in replay_prompt.split("<transcript", 1)[1].split(
+        "</transcript>", 1,
+    )[0]
+
+
+async def test_replay_wake_shows_nothing_after_its_clock(scenario):
+    from datetime import timedelta
+
+    from nora.access import IdentityAccess
+    from nora.app.composition_wake_history import replay_wake_rooms
+    from nora.domain.ports import Roster
+    from nora.infra.sql.room_roster import SqlRoomRosterStore
+    from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES
+    from nora.memory import WakeClaim
+    from nora.persons import Persons
+    from tests.infra.test_retrieval_scope import AT, OTHER, ROOM
+    from tests.infra.test_retrieval_scope import PERSON as READER
+    from tests.infra.test_wake_claims import GROUP, ORIGIN
+
+    later = AT + timedelta(seconds=10)
+    await scenario.item("at-clock", body="Message at wake clock", created_at=AT.isoformat())
+    await scenario.item(
+        "after-clock", body="Future message body", at=later, created_at=later.isoformat(),
+    )
+    async with scenario.engine.begin() as conn:
+        msg_id = await conn.scalar(
+            sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == "at-clock"),
+        )
+        await conn.execute(sa.insert(MESSAGE_EDIT).values(
+            message_id=msg_id, ts=int(later.timestamp() * 1000),
+            body="Future edit body", recorded_at=later,
+        ))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=msg_id, sender_id="sender-del", ts=int(later.timestamp() * 1000),
+        ))
+
+    roster_store = SqlRoomRosterStore(scenario.engine)
+    await roster_store.record(
+        platform="signal", conversation_id=ROOM,
+        roster=Roster(available=True, members=(frozenset({READER}),)),
+        observed_at=AT - timedelta(minutes=1),
+    )
+    await roster_store.record(
+        platform="signal", conversation_id=ROOM,
+        roster=Roster(available=True, members=(frozenset({READER}), frozenset({OTHER}))),
+        observed_at=later,
+    )
+
+    persons = Persons(
+        scenario.persons.by_person,
+        {**scenario.persons.index, ("signal", READER): READER, ("signal", OTHER): OTHER},
+    )
+    access = IdentityAccess(file_persons=persons, file_policy=scenario.policy)
+    replay_model = WakeModel([])
+    replay_rooms = replay_wake_rooms(
+        scenario.policy, access, scenario.engine, display_name="Nora",
+    )
+    batch = WakeClaim(GROUP, ORIGIN, (observation("at-clock"),), AT, "settled")
+    assert isinstance(await runner(
+        scenario, replay_model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS,
+        rooms=replay_rooms,
+    ).run(batch), WakeClosed)
+
+    prompt = replay_model.prompt()
+    members = prompt.split("<members", 1)[1].split("</members>", 1)[0]
+    transcript = prompt.split("<transcript", 1)[1].split("</transcript>", 1)[0]
+    assert scenario.persons.by_person[READER].name in members
+    assert scenario.persons.by_person[OTHER].name not in members
+    assert "Message at wake clock" in transcript
+    assert "Future edit body" not in transcript
+    assert "Future message body" not in transcript

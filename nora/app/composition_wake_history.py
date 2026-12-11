@@ -12,7 +12,7 @@ import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent import factory
 from nora.agent.dreamer import DreamerRuntime, RegistryToolSource
-from nora.agent.egress import LeakGuard
+from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -20,25 +20,54 @@ from nora.app.cli import _database_url, _persons, _policy
 from nora.app.composition_dreamer import dreamer_model_source
 from nora.app.composition_stores import build_doctrine, instructions, managed_identity
 from nora.app.composition_wake import build_wake_runner
+from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_pass import WakePassRunner
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.domain.blocks import ContextBlock
+from nora.domain.ports import Roster
+from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.item_registration import RuntimeRevisions
-from nora.language.context_render import render_clock, render_reads
+from nora.infra.sql.room_roster import SqlRoomRosterStore
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
 
+REPLAY_PRESENCE_UNAVAILABLE_CAUSE = "transport_state_not_recorded_historically"
+
+
+class HistoricalRosterSource:
+    """Read recorded room membership as it stood at one instant."""
+
+    def __init__(self, engine: AsyncEngine, platform: str, at: datetime) -> None:
+        self.platform = platform
+        self._engine = engine
+        self._at = at
+
+    async def roster(self, *, conversation_id: str) -> Roster:
+        async with self._engine.connect() as conn:
+            found = await SqlRoomRosterStore.roster_at(
+                conn, platform=self.platform, conversation_id=conversation_id, at=self._at,
+            )
+        return found if found is not None else Roster(available=False)
+
 
 class WakeHistoryRooms:
-    def __init__(self, policy: Policy, access: IdentityAccess, display_name: str) -> None:
+    """Replay wake rooms: historical scope with the live WakeRoomFloor read as of now."""
+
+    def __init__(
+        self, policy: Policy, access: IdentityAccess, display_name: str, *,
+        floor: WakeRoomFloor | None = None,
+    ) -> None:
         self._policy = policy
         self._access = access
         self._display_name = display_name
+        self._floor = floor
 
     async def scope(self, claim: memory.WakeClaim) -> tuple[memory.PassScope, bool]:
         room = resolve_slot_room(
@@ -55,10 +84,35 @@ class WakeHistoryRooms:
     async def floor(
         self, claim: memory.WakeClaim, scope: memory.PassScope, now: datetime,
     ) -> tuple[ContextBlock, ...]:
-        return (
-            render_clock(now=now, last_session_ms=None, report_first_look=False),
-            render_reads(((claim.reading_room, "Reading room"),)),
+        if self._floor is None:
+            raise RuntimeError("Replay wake floor is not wired")
+        return await self._floor.floor(claim, scope, now)
+
+
+def replay_wake_rooms(
+    policy: Policy, access: IdentityAccess, engine: AsyncEngine, *,
+    display_name: str, record_chars: int = 4000,
+    screen: Callable[[str], str | None] = lambda _: None,
+) -> WakeHistoryRooms:
+    """Build replay wake rooms backed by WakeRoomFloor with as-of readers."""
+    def room_for(platform: str, id_: str) -> Room:
+        return Room(platform=platform, conversation_id=id_, roster_source=None, access=access)
+
+    def room_at(platform: str, id_: str, at: datetime) -> Room:
+        return Room(
+            platform=platform, conversation_id=id_,
+            roster_source=HistoricalRosterSource(engine, platform, at),
+            access=access,
         )
+
+    floor = WakeRoomFloor(
+        policy, access, room_for, SqlTranscriptHistory(engine), SqlRecordStore(engine),
+        PresenceReader(policy=policy, adapters={}), None, screen,
+        display_name=display_name, record_chars=record_chars,
+        room_at=room_at,
+        presence_unavailable_cause=REPLAY_PRESENCE_UNAVAILABLE_CAUSE,
+    )
+    return WakeHistoryRooms(policy, access, display_name, floor=floor)
 
 
 async def _graph_reads(
@@ -123,9 +177,10 @@ async def replay_dependencies(
             ),
             retry=factory.build_retry_policy(timeout_seconds=cfg.llm.timeout_seconds),
         )
+        guard = LeakGuard(doctrine, cfg.doctrine.canary)
         slots = ConversationSlots(maxlen=1, spawn=asyncio.create_task, policy=policy)
         admission = memory.wire.admission(
-            engine, persons, policy, LeakGuard(doctrine, cfg.doctrine.canary),
+            engine, persons, policy, guard,
             content_checks=content_checks, room_slots=WakeRoomSlots(policy, slots), access=access,
         )
         room_for: Callable[[str, str], Room] = lambda platform, room: Room(  # noqa: E731
@@ -137,8 +192,15 @@ async def replay_dependencies(
             offered=memory.wire.WAKE_HISTORY_TOOLS, allowed_operations=memory.wire.WAKE_OPERATIONS,
         )
         revisions = RuntimeRevisions(cfg.model_dump(), policy, persons)
+        rooms = replay_wake_rooms(
+            policy, access, engine, display_name=cfg.doctrine.display_name,
+            record_chars=cfg.cognition.record_chars,
+            screen=lambda text: (
+                scan_reply(text, content_checks=content_checks) or guard.check(text)
+            ),
+        )
         wake = build_wake_runner(
-            cfg, runtime, corpus, WakeHistoryRooms(policy, access, cfg.doctrine.display_name),
+            cfg, runtime, corpus, rooms,
             memory.wire.pass_assembler(engine, access, lineage, None, None), surface, metrics,
             revisions=revisions.current, model=model, occasion="wake_history",
         )
