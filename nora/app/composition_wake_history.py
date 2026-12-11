@@ -143,3 +143,22 @@ async def replay_dependencies(
             revisions=revisions.current, model=model, occasion="wake_history",
         )
         yield store, wake, cfg.cognition.batch_max
+
+
+@asynccontextmanager
+async def row_reader(
+    cfg: Config, database_url: str,
+) -> AsyncIterator[tuple[AsyncEngine, memory.wire.SqlGraphQueryEngine, LineagePolicy]]:
+    """A read-only graph reader over the database at `database_url`, for the replay's scorer."""
+    async with AsyncExitStack() as stack:
+        policy = _policy(cfg)
+        persons = _persons(cfg) if cfg.identity.backend == "file" else None
+        engine = create_readonly_sql_engine(database_url)
+        stack.push_async_callback(engine.dispose)
+        managed = await managed_identity(cfg, persons, policy, engine)
+        if managed.session is not None:
+            stack.push_async_callback(managed.session.close)
+        access: IdentityAccess = managed.services.access
+        await access.refresh_aliases(ttl_seconds=0)
+        lineage = LineagePolicy.from_policy(policy, access=access)
+        yield engine, memory.wire.graph_query_engine(engine, access, lineage), lineage

@@ -83,7 +83,9 @@ class ReflectionReceipt:
     @classmethod
     def read(cls, data: bytes) -> ReflectionReceipt:
         body = json.loads(data)
-        wakes = [WakeRecord(**(row | {"served_models": tuple(row["served_models"])}))
+        wakes = [WakeRecord(**(row | {
+            "served_models": tuple(row["served_models"]),
+            "shown": None if row.get("shown") is None else tuple(row["shown"])}))
                  for row in body.pop("wakes")]
         body.pop("totals")
         return cls(**body, wakes=wakes)

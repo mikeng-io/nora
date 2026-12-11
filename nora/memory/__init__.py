@@ -13,6 +13,7 @@ from nora.memory.app.act_scope import record_interrupted_pass_tools as record_in
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
+from nora.memory.app.act_scope import recording_shown as recording_shown
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
 from nora.memory.app.acts import ActEnvelope as ActEnvelope
