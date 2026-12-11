@@ -6,7 +6,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-_LOCATION_RE = re.compile(r"^(?:global|[a-z]{2,16}-[a-z0-9]{2,16}\d+)$")
+_LOCATION_RE = re.compile(r"^(?:global|us|eu|[a-z]{2,16}-[a-z0-9]{2,16}\d+)$")
 
 
 def _check_location(value: str, *, allow_empty: bool) -> str:
@@ -14,7 +14,7 @@ def _check_location(value: str, *, allow_empty: bool) -> str:
     if not trimmed and allow_empty:
         return ""
     if not _LOCATION_RE.fullmatch(trimmed):
-        raise ValueError("location must be 'global' or a GCP region like 'us-central1'")
+        raise ValueError("location must be 'global', 'us', 'eu', or a region like 'us-central1'")
     return trimmed
 
 

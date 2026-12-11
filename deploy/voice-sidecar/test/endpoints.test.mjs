@@ -241,16 +241,26 @@ test('/music/volume accepts 0..200 and rejects the rest with 400 percent_out_of_
   await h.close();
 });
 
-test('/stream enforces the decoded 2MB body budget and the bounded speech queue', async () => {
+test('/stream enforces the decoded 8MB body budget and the bounded speech queue', async () => {
   const h = await makeHarness();
   const { generation } = await h.join();
 
-  const tooBig = Buffer.alloc(2 * 1024 * 1024 + 1, 1);
+  const validLongWav = Buffer.alloc(2 * 1024 * 1024 + 4096, 1);
+  const longOk = await h.post('/stream', {
+    guild_id: GUILD,
+    generation,
+    audio_b64: validLongWav.toString('base64'),
+    media_type: 'audio/wav',
+  });
+  assert.equal(longOk.status, 200);
+  h.player.finish();
+
+  const tooBig = Buffer.alloc(8 * 1024 * 1024 + 1, 1);
   const big = await h.post('/stream', {
     guild_id: GUILD,
     generation,
     audio_b64: tooBig.toString('base64'),
-    media_type: 'audio/mpeg',
+    media_type: 'audio/wav',
   });
   assert.equal(big.status, 400);
   assert.equal(big.body.error, 'audio_too_large');

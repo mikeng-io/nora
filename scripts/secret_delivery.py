@@ -90,18 +90,8 @@ def service_references(config: dict) -> dict[str, set[str]]:
         config.get("computer", {}).get("scoped", {}).get("redis_url_env")
         or "NORA_COMPUTER_REDIS_URL"
     )
-    gcp_cfg = config.get("google_cloud", {})
-    uses_vertex = (
-        (isinstance(gcp_cfg, dict) and bool(gcp_cfg))
-        or config.get("image_gen", {}).get("provider") == "vertex"
-        or config.get("speech", {}).get("tts", {}).get("provider") == "vertex"
-    )
-    gcp_creds = (
-        {(gcp_cfg.get("credentials_env") if isinstance(gcp_cfg, dict) else None)
-         or "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"}
-        if uses_vertex
-        else set()
-    )
+    gcp_env = _google_cloud_env_name(config)
+    gcp_creds = {gcp_env} if gcp_env else set()
     return {
         "nora": references({k: v for k, v in config.items() if k != "presence"})
         | references({k: v for k, v in presence.items() if k not in login_fields})
@@ -167,6 +157,47 @@ def private_write(path: Path, body: str) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
+def _google_cloud_env_name(config: dict) -> str | None:
+    gcp_cfg = config.get("google_cloud", {})
+    uses_vertex = (
+        (isinstance(gcp_cfg, dict) and bool(gcp_cfg))
+        or config.get("image_gen", {}).get("provider") == "vertex"
+        or config.get("speech", {}).get("tts", {}).get("provider") == "vertex"
+    )
+    if not uses_vertex:
+        return None
+    name = gcp_cfg.get("credentials_env") if isinstance(gcp_cfg, dict) else None
+    return name if isinstance(name, str) and name else "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"
+
+
+def _canonicalize_google_cloud_sa(config: dict, values: dict[str, str]) -> None:
+    """Resolve a host SA key file or multiline JSON into compact single-line JSON."""
+    key = _google_cloud_env_name(config)
+    if key is None or key not in values:
+        return
+    raw = values[key].strip()
+    if not raw:
+        return
+    if raw.startswith("{"):
+        text = raw
+    else:
+        path = Path(raw).expanduser()
+        if not path.is_file():
+            # Leave container-visible paths (e.g. /app/state/service-account.json) intact.
+            return
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError("unreadable google_cloud key file; inspect privately") from exc
+    try:
+        parsed = json.loads(text)
+    except ValueError as exc:
+        raise ValueError("invalid google_cloud service account JSON; inspect privately") from exc
+    if not isinstance(parsed, dict) or parsed.get("type") != "service_account":
+        raise ValueError("invalid google_cloud service account JSON; inspect privately")
+    values[key] = json.dumps(parsed, separators=(",", ":"))
+
+
 def prepare(runtime: Path, environ: dict[str, str] | None = None,
             *, output_directory: Path | None = None) -> list[str]:
     config_path = runtime / "config.toml"
@@ -187,6 +218,7 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     if config.get("identity", {}).get("backend") == "managed":
         file_keys.add("NORA_AUTHENTICATION_ISSUER")
     values = {k: v for k, v in values.items() if k in file_keys}
+    _canonicalize_google_cloud_sa(config, values)
     directory = output_directory if output_directory is not None else runtime / ".secret-delivery"
     directory.mkdir(mode=0o700, exist_ok=True)
     directory.chmod(0o700)

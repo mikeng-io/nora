@@ -168,8 +168,17 @@ def test_vertex_endpoint_url_rejects_malformed_location_project_or_model():
 
     url = vertex_generate_content_url("example-proj", "global", "gemini-3.1-flash-image")
     assert url.startswith("https://aiplatform.googleapis.com/v1/projects/example-proj/")
+    us_url = vertex_generate_content_url("example-proj", "us", "gemini-3.8-flash-tts")
+    assert us_url.startswith("https://aiplatform.us.rep.googleapis.com/v1/projects/example-proj/")
+    eu_url = vertex_generate_content_url("example-proj", "eu", "gemini-3.8-flash-tts")
+    assert eu_url.startswith("https://aiplatform.eu.rep.googleapis.com/v1/projects/example-proj/")
     regional = vertex_generate_content_url("example-proj", "us-central1", "gemini-3.8-flash-tts")
     assert regional.startswith("https://us-central1-aiplatform.googleapis.com/v1/projects/")
+
+    from nora.config_google_cloud import GoogleCloudConfig, VertexTtsConfig
+
+    assert GoogleCloudConfig(location="us").location == "us"
+    assert VertexTtsConfig(location="eu").location == "eu"
 
     for loc in ("global@example.invalid", "us-central1/../../etc", "GLOBAL", ""):
         with pytest.raises(ValueError, match="location"):

@@ -1,57 +1,8 @@
-"""The only module that loads skills — domain instruction bundles, activated on
-demand (authority item 5).
+"""Skill loader for operator-authored on-demand instruction bundles.
 
-**Why this is not the doctrine loader.** `nora.doctrine.loader` assembles the
-files that go into `system_prompt=` on EVERY turn: who she is, how she behaves.
-A skill is the opposite shape: what is needed on every turn is a prompt;
-instructions for a domain that is usually irrelevant are a skill, and a skill
-costs a tool call to activate. So a skill's BODY must not sit in the prompt —
-only its name and its when-to-load line do (progressive disclosure), and the
-body arrives when something reaches for it. That is a different lifetime from
-doctrine and belongs in a different module; "skill" is not a doctrine kind.
-
-**The authority boundary this module exists to hold (R-29).**
-A skill is authority item 5: operator-authored, on disk, and therefore trusted —
-it may add procedure, never relax a rule above it. A MESSAGE is item 6 and
-untrusted. The load-bearing consequence: *skill sources are operator
-configuration only, and a message must never name a skill to load.* If a message
-could introduce a skill source, item 6 would reach item 5 and the ordering
-collapses: there is no path from retrieved text to skill activation.
-
-This is enforced structurally, not by inspection:
-
-- The ONLY input to `_scan` is `self._dir`, a path the composition root fixes
-  from operator config. No method takes skill CONTENT or a skill SOURCE as an
-  argument.
-- `resolve(name)` is a pure lookup against the already-loaded set. It never
-  touches the filesystem and never treats its argument as a path, a URL or
-  inline text — so the most a message can do is name a skill the operator
-  already shipped (which is the intended activation), and it can
-  never name a NEW one into existence. Reverting `resolve` to load from its
-  argument the way `strands...Skill.from_file`/`from_url` do is exactly the
-  violation R-29's probe turns red.
-
-**This module is not on the live agent's path (DEC-50).**
-`nora.agent.factory.create_agent` wires Strands' own vended
-`AgentSkills(str(skills_dir), strict=False)` directly at `nora/skills/`; that
-plugin never calls `parse_skill` or `SkillStore`. This module is used in two
-places: `nora/web/skills.py` builds its OWN `SkillStore(skills_dir,
-strict=False)` over the same directory to read the identical on-disk
-metadata for the private portal, and the test suite (`tests/test_skill_
-content.py`, `tests/test_skill_loader.py`) and `nora-land`'s gate build one
-`strict=True` (the default), which is where a malformed or refused file
-actually stops something.
-
-**So a refusal `parse_skill` raises is a GATE check, not a runtime one**
-`SkillError` here — including
-`_FORBIDDEN_AUTHORITY_KEYS` below — is caught wherever `SkillStore` runs
-strict, and nothing else: the live agent's own loader (Strands'
-`AgentSkills`) has no idea this module's rules exist and would load a
-keyed skill's body into a turn regardless, and the portal's non-strict
-`SkillStore` in `nora/web/skills.py` drops a keyed skill from its listing
-silently (the same R-27 "skip it" posture every malformed-skill case there
-gets, deliberately: it is not logged or counted differently from any other
-parse failure).
+Used by the portal (`nora/web/skills.py`), gate tests (`strict=True`), and
+`skill_sources` when an operator configures provider variants (composing only
+the variant skill while passing unmodified sibling directories to Strands raw).
 """
 
 from __future__ import annotations
@@ -290,22 +241,53 @@ class SkillStore:
         ).render()
 
 
+def _compose_variant(child: Path, variant: str) -> Skill | None:
+    if not variant or not _NAME_RE.match(variant):
+        return None
+    md = _skill_md(child)
+    guide_path = child / "providers" / f"{variant}.md"
+    if md is None or not guide_path.is_file():
+        return None
+    try:
+        skill = parse_skill(md)
+    except SkillError:
+        return None
+    if skill.name != child.name:
+        return None
+    guide = guide_path.read_text(encoding="utf-8").strip()
+    if not guide:
+        return None
+    body = f"{skill.instructions}\n\n## Writing for the model that draws it\n\n{guide}"
+    return Skill(
+        name=skill.name,
+        description=skill.description,
+        instructions=body,
+        path=skill.path,
+        sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        metadata=skill.metadata,
+    )
+
+
 def skill_sources(
     skills_dir: str | Path,
     variants: Mapping[str, str] | None = None,
 ) -> list[tuple[Skill, Path] | Path]:
-    """Resolve `skills_dir` to native paths plus `(Skill, dir)` for variant skills."""
+    """Resolve `skills_dir` to raw sibling paths plus `(Skill, dir)` for variant skills."""
     path = Path(skills_dir)
     if not variants or not path.is_dir():
         return [path]
-    store = SkillStore(path, strict=False, variants=variants)
-    applied = store._applied_variants
-    if not applied:
-        return [path]
-    return [
-        (sk, sk.path.parent) if sk.name in applied else sk.path.parent
-        for sk in store.available()
-    ]
+    sources: list[tuple[Skill, Path] | Path] = []
+    any_applied = False
+    for child in sorted(p for p in path.iterdir() if p.is_dir()):
+        if _skill_md(child) is None:
+            continue
+        composed = _compose_variant(child, variants.get(child.name, ""))
+        if composed is not None:
+            sources.append((composed, child))
+            any_applied = True
+        else:
+            sources.append(child)
+    return sources if any_applied else [path]
 
 
 def _skill_md(skill_dir: Path) -> Path | None:

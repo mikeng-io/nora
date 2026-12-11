@@ -43,11 +43,14 @@ VERTEX_MAX_REFERENCE_IMAGES = 14
 
 _MAX_REFERENCE_BYTES = 10 * 1024 * 1024
 _MAX_TOTAL_REFERENCE_BYTES = 20 * 1024 * 1024
-_MAX_REFERENCE_PIXELS = 25_000_000
+_MAX_REFERENCE_PIXELS = 12_000_000
+_MAX_REFERENCE_DIM = 4096
+_MAX_UPLOAD_DIM = 2048
 _MAX_RESPONSE_BYTES = 24 * 1024 * 1024
 _MAX_OUTPUT_IMAGE_BYTES = 16 * 1024 * 1024
 
 _SUPPORTED_ASPECTS = frozenset({"1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16"})
+_IMAGE_SIZE_BY_TIER = {"small": "1K", "medium": "1K", "large": "2K"}
 _SAFETY_REASONS = frozenset({
     "SAFETY",
     "IMAGE_SAFETY",
@@ -74,7 +77,7 @@ def _strict_int(value: object) -> int | None:
 
 
 def _prepare_reference_image(raw: bytes) -> tuple[bytes, str] | str:
-    """Validate and strip metadata from a reference image; returns `(bytes, mime)` or reason."""
+    """Validate, bound, and strip metadata from a still reference image."""
     if len(raw) > _MAX_REFERENCE_BYTES:
         return "reference_too_large"
     sniffed = _sniff_image_media_type(raw)
@@ -82,23 +85,44 @@ def _prepare_reference_image(raw: bytes) -> tuple[bytes, str] | str:
         return "reference_invalid"
     try:
         with Image.open(BytesIO(raw)) as img:
+            if getattr(img, "is_animated", False):
+                return "reference_invalid"
             if img.width <= 0 or img.height <= 0:
                 return "reference_invalid"
-            if img.width * img.height > _MAX_REFERENCE_PIXELS:
+            if (
+                img.width > _MAX_REFERENCE_DIM
+                or img.height > _MAX_REFERENCE_DIM
+                or img.width * img.height > _MAX_REFERENCE_PIXELS
+            ):
                 return "reference_too_large"
-            oriented = ImageOps.exif_transpose(img)
-            target_mode = "RGBA" if "A" in oriented.getbands() else "RGB"
-            converted = oriented.convert(target_mode)
-            clean = Image.new(target_mode, converted.size)
-            clean.paste(converted)
-            out = BytesIO()
-            if sniffed == "image/jpeg" and target_mode == "RGB":
-                clean.save(out, format="JPEG", quality=92)
-                mime = "image/jpeg"
-            else:
-                clean.save(out, format="PNG")
-                mime = "image/png"
-            prepared = out.getvalue()
+            orientation = img.getexif().get(0x0112, 1)
+            has_alpha = "A" in img.getbands() or "transparency" in img.info
+            target_mode = "RGBA" if has_alpha else "RGB"
+            if max(img.width, img.height) > _MAX_UPLOAD_DIM:
+                img.thumbnail((_MAX_UPLOAD_DIM, _MAX_UPLOAD_DIM), Image.Resampling.LANCZOS)
+            work: Image.Image = img
+            if orientation in (2, 3, 4, 5, 6, 7, 8):
+                work = ImageOps.exif_transpose(work)
+            if work.mode != target_mode:
+                converted = work.convert(target_mode)
+                if work is not img:
+                    work.close()
+                work = converted
+            clean = Image.new(target_mode, work.size)
+            try:
+                clean.paste(work)
+                out = BytesIO()
+                if sniffed == "image/jpeg" and target_mode == "RGB":
+                    clean.save(out, format="JPEG", quality=92)
+                    mime = "image/jpeg"
+                else:
+                    clean.save(out, format="PNG")
+                    mime = "image/png"
+                prepared = out.getvalue()
+            finally:
+                clean.close()
+                if work is not img:
+                    work.close()
     except Exception:  # noqa: BLE001 — any corrupt/unsupported image fails closed
         return "reference_invalid"
     if len(prepared) > _MAX_REFERENCE_BYTES:
@@ -223,8 +247,11 @@ class VertexImageGenerator:
         parts.append({"text": prompt})
 
         gen_config: dict[str, Any] = {"responseModalities": ["IMAGE"]}
-        if size is not None and size.aspect_ratio in _SUPPORTED_ASPECTS:
-            gen_config["imageConfig"] = {"aspectRatio": size.aspect_ratio}
+        if size is not None:
+            img_cfg: dict[str, Any] = {"imageSize": _IMAGE_SIZE_BY_TIER[size.tier]}
+            if size.aspect_ratio in _SUPPORTED_ASPECTS:
+                img_cfg["aspectRatio"] = size.aspect_ratio
+            gen_config["imageConfig"] = img_cfg
 
         payload: dict[str, Any] = {
             "contents": [{"role": "user", "parts": parts}],

@@ -76,3 +76,31 @@ async def test_portal_skills_payload_includes_selected_provider_variant():
     by_name = {item["name"]: item for item in payload}
     assert "gemini-3.1-flash-image" in by_name["image-generation"]["instructions"]
     assert "gpt-image" not in by_name["image-generation"]["instructions"]
+
+
+def test_skill_sources_passes_unmodified_nonconformant_siblings_through_raw(tmp_path: Path):
+    from nora.skills.loader import skill_sources
+
+    img_dir = tmp_path / "image-generation"
+    (img_dir / "providers").mkdir(parents=True)
+    (img_dir / "SKILL.md").write_text(
+        "---\nname: image-generation\ndescription: Draw images.\n---\nCore body.\n",
+        encoding="utf-8",
+    )
+    (img_dir / "providers" / "vertex.md").write_text("### Vertex\nProse.\n", encoding="utf-8")
+
+    # Sibling whose directory name does not match frontmatter name — SkillStore
+    # would skip it, but Strands strict=False should still receive its raw Path.
+    weird_dir = tmp_path / "custom-sibling"
+    weird_dir.mkdir()
+    (weird_dir / "SKILL.md").write_text(
+        "---\nname: mismatched-name\ndescription: Custom sibling.\n---\nBody.\n",
+        encoding="utf-8",
+    )
+
+    sources = skill_sources(tmp_path, {"image-generation": "vertex"})
+    assert weird_dir in sources
+    composed = [item for item in sources if isinstance(item, tuple)]
+    assert len(composed) == 1
+    assert composed[0][0].name == "image-generation"
+    assert "### Vertex" in composed[0][0].instructions

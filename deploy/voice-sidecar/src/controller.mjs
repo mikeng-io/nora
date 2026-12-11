@@ -38,8 +38,8 @@ import { createLifecycle } from './lifecycle.mjs';
 import { createOutbox, realClock } from './outbox.mjs';
 import { bearerMatches } from './auth.mjs';
 
-const MAX_SPEECH_BYTES = 2 * 1024 * 1024; // decoded b64 budget per /stream
-const MAX_BODY_BYTES = 4 * 1024 * 1024; // raw /stream body (b64 ~4/3 of decoded)
+const MAX_SPEECH_BYTES = 8 * 1024 * 1024; // decoded b64 budget per /stream (~2.8 min of 24kHz WAV)
+const MAX_BODY_BYTES = 12 * 1024 * 1024; // raw /stream body (b64 ~4/3 of decoded)
 const MAX_CONTROL_BYTES = 64 * 1024;
 const DEDUPE_TTL_MS = 5 * 60 * 1000;
 // Dedupe budget, shared by in-flight and completed entries. A caller that
