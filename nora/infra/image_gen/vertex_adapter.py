@@ -101,7 +101,7 @@ def _prepare_reference_image(raw: bytes) -> tuple[bytes, str] | str:
             if max(img.width, img.height) > _MAX_UPLOAD_DIM:
                 img.thumbnail((_MAX_UPLOAD_DIM, _MAX_UPLOAD_DIM), Image.Resampling.LANCZOS)
             work: Image.Image = img
-            if orientation != 1:
+            if orientation in (2, 3, 4, 5, 6, 7, 8):
                 work = ImageOps.exif_transpose(work)
             if work.mode != target_mode:
                 converted = work.convert(target_mode)

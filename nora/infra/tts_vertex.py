@@ -257,6 +257,9 @@ class VertexTtsSpeaker:
             except (wave.Error, OSError, ValueError):
                 log.warning("vertex tts failed to wrap PCM as WAV")
                 return SpeakResult(available=False, reason="error")
+            if len(wav) > _MAX_TTS_AUDIO_BYTES:
+                log.warning("vertex tts wrapped WAV exceeded size cap")
+                return SpeakResult(available=False, reason="error")
             return SpeakResult(available=True, audio=wav, media_type=_WAV_MEDIA_TYPE)
         if base_mime in _WAV_MIMES:
             if not _is_valid_wav(raw):
