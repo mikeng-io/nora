@@ -110,6 +110,28 @@ def _edge_vocabulary() -> None:
     )
 
 
+def _visibility() -> None:
+    # One hold orders a bulk projection against revocation; a lock per item fills the shared
+    # lock table. Item locks take its shared side and the holder skips them. Until this commits,
+    # other sessions keep 0188's lock, but none can name an item this transaction creates.
+    op.execute("""
+        CREATE OR REPLACE FUNCTION nora_graph_visibility_lock(p_unit text, p_id text)
+        RETURNS void LANGUAGE sql VOLATILE STRICT AS $$
+            SELECT pg_advisory_xact_lock(hashtextextended(
+                jsonb_build_array(p_unit, p_id)::text, 781507
+            ))
+            FROM (SELECT pg_advisory_xact_lock_shared(781507, 0)) AS every_item
+            WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
+        $$
+    """)
+    op.execute("""
+        CREATE FUNCTION nora_graph_visibility_hold() RETURNS void LANGUAGE sql VOLATILE AS $$
+            SELECT pg_advisory_xact_lock(781507, 0);
+            SELECT set_config('nora.graph_visibility', 'held', true);
+        $$
+    """)
+
+
 def _backfill() -> None:
     # The one derivation a restore and registration also run (`nora.infra.sql.media_items`).
     for statement in derivation():
@@ -224,6 +246,7 @@ def _projection() -> None:
 
 
 def upgrade() -> None:
+    _visibility()
     _table()
     _edge_vocabulary()
     _projection()
@@ -251,3 +274,12 @@ def downgrade() -> None:
         " 'closed_by', 'merged_into', 'grades')",
     )
     op.drop_table("media_item")
+    op.execute("DROP FUNCTION nora_graph_visibility_hold()")
+    op.execute("""
+        CREATE OR REPLACE FUNCTION nora_graph_visibility_lock(p_unit text, p_id text)
+        RETURNS void LANGUAGE sql VOLATILE STRICT AS $$
+            SELECT pg_advisory_xact_lock(hashtextextended(
+                jsonb_build_array(p_unit, p_id)::text, 781507
+            ))
+        $$
+    """)

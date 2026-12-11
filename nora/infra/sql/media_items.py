@@ -116,15 +116,22 @@ _EDGES = _CARRIED + f"""
 """  # noqa: S608 -- fixed column names
 
 
+# Each new item's search trigger takes that item's visibility lock until commit,
+# so a bulk derivation first holds every item's visibility in one lock instead.
+_HOLD = "SELECT nora_graph_visibility_hold()"
+
+
 def derivation(
     *, one_message: bool = False, returning: bool = False,
 ) -> tuple[sa.TextClause, ...]:
-    """The four statements in order; `one_message` binds `:message_id`, and
-    `returning` makes the item statement return each item it added."""
+    """The statements in order: the four writes, after the visibility hold
+    unless `one_message` binds `:message_id`; `returning` makes the item
+    statement return each item it added."""
     items = "AND m.id = :message_id" if one_message else ""
     edges = "AND mi.message_id = :message_id" if one_message else ""
     added = _ITEMS + " RETURNING message_id, unit, graph_id" if returning else _ITEMS
-    return tuple(sa.text(statement.format(where=where)) for statement, where in (
+    hold = () if one_message else (sa.text(_HOLD),)
+    return hold + tuple(sa.text(statement.format(where=where)) for statement, where in (
         (_ITEM_REGISTRY, items), (added, items), (_EDGE_REGISTRY, edges), (_EDGES, edges),
     ))
 
@@ -132,10 +139,11 @@ def derivation(
 async def derive_media_items(conn: Any, *, message_id: int | None = None) -> int:
     """Derive the missing items and edges; returns the items added."""
     params = {} if message_id is None else {"message_id": message_id}
-    registry, items, edge_registry, edges = derivation(
+    *hold, registry, items, edge_registry, edges = derivation(
         one_message=message_id is not None, returning=True,
     )
-    await conn.execute(registry, params)
+    for statement in (*hold, registry):
+        await conn.execute(statement, params)
     added = (await conn.execute(items, params)).all()
     await conn.execute(edge_registry, params)
     await conn.execute(edges, params)

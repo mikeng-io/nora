@@ -181,9 +181,10 @@ async def test_adoption_releases_source_visibility_locks_between_batches(source,
 
     def count_locks(conn, _cursor, statement, *_):
         if statement.startswith("SELECT nora_graph_visibility_lock("):
+            # Item locks are exclusive; each batch also holds the bulk hold's shared side.
             lock_counts.append(conn.exec_driver_sql(
                 "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
-                "AND pid = pg_backend_pid() AND granted"
+                "AND mode = 'ExclusiveLock' AND pid = pg_backend_pid() AND granted"
             ).scalar_one())
 
     sa.event.listen(source_engine, "after_cursor_execute", count_locks)
