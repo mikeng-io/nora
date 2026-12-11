@@ -25,6 +25,7 @@ from nora.agent import factory, tool_choice
 from nora.agent.registry import ToolRegistry
 from nora.agent.subagent_tools import SubagentToolSource
 from nora.domain.subagent import SUBAGENT_KIND
+from nora.skills.loader import skill_variants_for
 
 SUBAGENT_DOCTRINE = Path("subagent") / "doctrine" / "subagent.md"
 CONSTRAINTS = Path("core") / "constraints.md"
@@ -78,6 +79,7 @@ def build_subagent_backend(
             nora_dir / SUBAGENT_DOCTRINE, doctrine_root / CONSTRAINTS,
         ),
         skills_dir=nora_dir / "skills",
+        skill_variants=skill_variants_for(image_gen_provider=cfg.image_gen.provider),
         budget=subagent_budget(cfg.dreamer.budget_for(SUBAGENT_KIND)),
         clock=clock, tz=cfg.analytics.tz_name, result_caps=result_caps,
     )

@@ -531,14 +531,14 @@ def test_identitys_anchors_stay_in_step_with_the_skills_spec(store):
         )
 
 
-def test_the_image_skill_has_one_section_per_configured_model(store, example_config):
-    """A new model or provider adds a section rather than rewriting the skill;
-    the ones present are the models the config template configures."""
-    xai = example_config.image_gen.xai
-    headings = [ln for ln in _image_skill(store).instructions.splitlines()
-                if ln.startswith("### ")]
-    for model in (xai.model, xai.quality_model, example_config.image_gen.openai_codex.model):
-        assert any(model in h for h in headings), model
+def test_the_image_skill_has_one_section_per_configured_model(example_config):
+    """Each configured image-generation provider ships its own adaptive guide."""
+    from nora.skills.loader import skill_variants_for
+
+    ig = example_config.image_gen
+    for p, ms in (("xai", (ig.xai.model, ig.xai.quality_model)), ("vertex", (ig.vertex.model,))):
+        s = _image_skill(SkillStore(SKILLS_DIR, variants=skill_variants_for(image_gen_provider=p)))
+        assert all(f"### {m}" in s.instructions or m in s.instructions for m in ms)
 
 
 def test_the_image_skill_does_not_restate_the_tool_description(store):

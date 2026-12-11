@@ -1,5 +1,27 @@
 # Changelog
 
+## [7.21.50](https://github.com/mikeng-io/nora/compare/v7.21.49...v7.21.50) (2026-12-10)
+
+
+### Features
+
+* **media:** add Vertex AI image generation, Gemini TTS, and adaptive image skill ([e7674b6](https://github.com/mikeng-io/nora/commit/e7674b61d8ff19cf4197d98c01b1a0573bafc950))
+
+
+### Bug Fixes
+
+* **config:** register config_google_cloud in import contracts and code map ([bdd5bdd](https://github.com/mikeng-io/nora/commit/bdd5bdd2d65f5cb1624864e0474c0ca540097887))
+* **media:** address Vertex review blockers, disclosure guards, and CI baselines ([e74610f](https://github.com/mikeng-io/nora/commit/e74610f15f89d9ac4347777db1fa77125cc3a01b))
+
+## [7.21.49](https://github.com/mikeng-io/nora/compare/v7.21.48...v7.21.49) (2026-12-08)
+
+
+### Maintenance
+
+* **obs:** move the SigNoz backend to the nora-observability repo ([330426d](https://github.com/mikeng-io/nora/commit/330426d4dd1fe7fa4435a2347c5d0038cd550dd2))
+* **obs:** move the backend cutover and alert docs out; ignore non-file drop-ins ([6c38ded](https://github.com/mikeng-io/nora/commit/6c38ded1319c93888dda2f3573247ba36c4ae401))
+* **obs:** replace the SigNoz overlay hook with a generic compose.d ([c8dc511](https://github.com/mikeng-io/nora/commit/c8dc511252db48436befe239edaca5aa4eaf8782))
+
 ## [7.21.48](https://github.com/mikeng-io/nora/compare/v7.21.47...v7.21.48) (2026-12-08)
 
 

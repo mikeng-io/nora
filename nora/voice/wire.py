@@ -127,31 +127,66 @@ class SpeakerWiring:
     speaker: Any
 
 
-def speaker(cfg, doctrine_store, metrics) -> SpeakerWiring:
+def speaker(cfg, doctrine_store, metrics, *, cloud_credentials: Any = None) -> SpeakerWiring:
 
     speaker: Speaker | None = None
     if cfg.speech.tts.enabled:
-        tts_key = cfg.credentials.get(cfg.speech.tts.api_key_env, "")
-        if cfg.speech.tts.provider == "minimax_cn" and tts_key:
-            from nora.infra.tts import MiniMaxTtsSpeaker
+        if cfg.speech.tts.provider == "vertex":
+            from nora.infra.google.cloud_auth import load_google_cloud_credentials
+            from nora.infra.tts_vertex import VertexTtsSpeaker
 
-            speaker = MiniMaxTtsSpeaker(
-                api_key=tts_key,
-                voice=cfg.speech.tts.voice or "Cantonese_CuteGirl",
-                speed=cfg.speech.tts.speed,
-                pitch=cfg.speech.tts.pitch,
-                vol=cfg.speech.tts.vol,
-                emotion=cfg.speech.tts.emotion or None,
-                text_normalization=cfg.speech.tts.text_normalization,
-                pronunciation=tuple(cfg.speech.tts.pronunciation),
-                formatter=_speech_formatter(cfg, doctrine_store, metrics),
+            gcp_cfg = cfg.google_cloud
+            cloud_creds = (
+                cloud_credentials
+                if cloud_credentials is not None
+                else load_google_cloud_credentials(
+                    gcp_cfg, cfg.credentials, feature="[speech.tts]",
+                )
             )
+            if cloud_creds is not None:
+                v_cfg = cfg.speech.tts.vertex
+                # Never pass MiniMax pause/interjection markup to Gemini-TTS;
+                # when formatting is enabled, strip emoji/markdown only.
+                vertex_formatter = (
+                    _NormaliseOnly() if cfg.speech.tts.format.mode != "off" else None
+                )
+                speaker = VertexTtsSpeaker(
+                    credentials=cloud_creds,
+                    voice=cfg.speech.tts.voice or "Aoede",
+                    model=v_cfg.model,
+                    location=v_cfg.location or gcp_cfg.location,
+                    language_code=v_cfg.language_code,
+                    timeout_seconds=v_cfg.timeout_seconds,
+                    formatter=vertex_formatter,
+                )
+            elif not cfg.credentials.get(gcp_cfg.credentials_env, ""):
+                log.warning(
+                    "[speech.tts] provider='vertex' enabled but %s is unset — "
+                    "no speaker is wired; voice answers stay text-only",
+                    gcp_cfg.credentials_env,
+                )
         else:
-            log.warning(
-                "[speech.tts] enabled but provider=%r or the variable its api_key_env "
-                "names is unset — no speaker is wired; voice answers stay text-only",
-                cfg.speech.tts.provider,
-            )
+            tts_key = cfg.credentials.get(cfg.speech.tts.api_key_env, "")
+            if cfg.speech.tts.provider == "minimax_cn" and tts_key:
+                from nora.infra.tts import MiniMaxTtsSpeaker
+
+                speaker = MiniMaxTtsSpeaker(
+                    api_key=tts_key,
+                    voice=cfg.speech.tts.voice or "Cantonese_CuteGirl",
+                    speed=cfg.speech.tts.speed,
+                    pitch=cfg.speech.tts.pitch,
+                    vol=cfg.speech.tts.vol,
+                    emotion=cfg.speech.tts.emotion or None,
+                    text_normalization=cfg.speech.tts.text_normalization,
+                    pronunciation=tuple(cfg.speech.tts.pronunciation),
+                    formatter=_speech_formatter(cfg, doctrine_store, metrics),
+                )
+            else:
+                log.warning(
+                    "[speech.tts] enabled but provider=%r or the variable its api_key_env "
+                    "names is unset — no speaker is wired; voice answers stay text-only",
+                    cfg.speech.tts.provider,
+                )
     return SpeakerWiring(speaker=speaker)
 
 

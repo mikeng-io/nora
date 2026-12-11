@@ -29,7 +29,7 @@ def test_config_example_exists_and_parses():
         "notes", "culture", "lessons", "standing", "music", "image_gen", "video_gen",
         "engagement", "participation", "proactive", "relevance_gate", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage", "record_query",
-        "documents", "external_files", "google",
+        "documents", "external_files", "google", "google_cloud",
         "identity_file", "policy_file",
         "obs", "evals",
     }
@@ -529,7 +529,7 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
     # through the existing secret_delivery mechanism"). A name declared for
     # the overlay must land in its reader's overlay environment; every other
     # name is still held to the base list.
-    projection_delivered = {"computer.scoped.redis_url_env"}
+    projection_delivered = {"computer.scoped.redis_url_env", "google_cloud.credentials_env"}
     from scripts.secret_delivery import projection
     delivery_config = tomllib.loads((ROOT / "config.example.toml").read_text())
     delivery_config.setdefault("computer", {}).setdefault("scoped", {})["enabled"] = True

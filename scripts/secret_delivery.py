@@ -90,9 +90,22 @@ def service_references(config: dict) -> dict[str, set[str]]:
         config.get("computer", {}).get("scoped", {}).get("redis_url_env")
         or "NORA_COMPUTER_REDIS_URL"
     )
+    gcp_cfg = config.get("google_cloud", {})
+    uses_vertex = (
+        (isinstance(gcp_cfg, dict) and bool(gcp_cfg))
+        or config.get("image_gen", {}).get("provider") == "vertex"
+        or config.get("speech", {}).get("tts", {}).get("provider") == "vertex"
+    )
+    gcp_creds = (
+        {(gcp_cfg.get("credentials_env") if isinstance(gcp_cfg, dict) else None)
+         or "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"}
+        if uses_vertex
+        else set()
+    )
     return {
         "nora": references({k: v for k, v in config.items() if k != "presence"})
         | references({k: v for k, v in presence.items() if k not in login_fields})
+        | gcp_creds
         | ({scoped_redis} if config.get("computer", {}).get("scoped", {}).get(
             "enabled", False) else set()),
         "presence": references({k: config[k] for k in ("store", "obs") if k in config})

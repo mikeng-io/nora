@@ -33,16 +33,20 @@ skill with one ever ships.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from nora.skills.loader import SkillStore
 
 
-def _scan(skills_dir: Path) -> list[dict[str, Any]]:
+def _scan(
+    skills_dir: Path,
+    variants: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     if not skills_dir.is_dir():
         return []
-    store = SkillStore(skills_dir, strict=False)
+    store = SkillStore(skills_dir, strict=False, variants=variants)
     return [
         {
             "name": skill.name,
@@ -53,7 +57,11 @@ def _scan(skills_dir: Path) -> list[dict[str, Any]]:
     ]
 
 
-async def build_skills_payload(*, skills_dir: Path) -> list[dict[str, Any]]:
+async def build_skills_payload(
+    *,
+    skills_dir: Path,
+    variants: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     """Every loaded skill's public metadata — name, description, and the
     instructions body (the portal is private, so it shows the body).
     `[]` when the directory is absent — that's the honest "no skills
@@ -63,4 +71,4 @@ async def build_skills_payload(*, skills_dir: Path) -> list[dict[str, Any]]:
     filesystem`'s own docstring: "every filesystem call runs in a worker
     thread") — offloaded via `asyncio.to_thread` so a slow disk doesn't
     stall the event loop other requests share."""
-    return await asyncio.to_thread(_scan, skills_dir)
+    return await asyncio.to_thread(_scan, skills_dir, variants)

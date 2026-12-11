@@ -25,6 +25,11 @@ from pydantic import (
     model_validator,
 )
 
+from nora.config_google_cloud import (
+    GoogleCloudConfig,
+    VertexImageGenConfig,
+    VertexTtsConfig,
+)
 from nora.config_identity import IdentityBackendConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
@@ -1928,6 +1933,8 @@ class SpeechTtsConfig(BaseModel):
     pronunciation: list[str] = Field(default_factory=list)
     # The speech formatter: see SpeechTtsFormatConfig.
     format: SpeechTtsFormatConfig = SpeechTtsFormatConfig()
+    # Vertex AI Gemini-TTS settings when provider = "vertex".
+    vertex: VertexTtsConfig = VertexTtsConfig()
     duck_gain: float = Field(default=0.25, gt=0, lt=1)
     duck_ramp_ms: int = Field(default=150, gt=0)
     # Each guild's audio-controller, as a LIST of `{guild, endpoint}` entries. The
@@ -2832,16 +2839,9 @@ class OpenAIImageGenConfig(_GptImageLaneConfig):
 
 
 class ImageGenConfig(BaseModel):
-    """The image-generation tool's gate (DEC-137): off by default, and a
-    misconfigured lane degrades the tool to `unavailable`, never a crash.
+    """Image-generation gate: off by default; misconfigured lanes degrade to unavailable.
 
-    `provider` selects the `ImageGenerator` (`xai`, DEC-137, `openai_codex`,
-    DEC-304, or `openai`); the model-facing tool never names one, and an
-    unknown name is `unavailable` with a logged warning.
-    `allow_reference_images` gates the edits API: a reference (a friend's
-    photo) uploads to a third-party cloud, so it is OFF, and when ON every
-    reference is still a Nora-held custody handle, never an external URL.
-    Credentials: config names the env var (DEC-8); the secret lives outside.
+    `provider` selects `xai`, `openai_codex`, `openai`, or `vertex`.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2854,6 +2854,7 @@ class ImageGenConfig(BaseModel):
     xai: XaiImageGenConfig = XaiImageGenConfig()
     openai_codex: OpenAICodexImageGenConfig = OpenAICodexImageGenConfig()
     openai: OpenAIImageGenConfig = OpenAIImageGenConfig()
+    vertex: VertexImageGenConfig = VertexImageGenConfig()
 
 
 class MiniMaxCnVideoGenConfig(BaseModel):
@@ -3700,12 +3701,10 @@ class DocumentsConfig(BaseModel):
 
 
 class GoogleConfig(BaseModel):
-    """Nora's ONE Google identity: one OAuth client and one refresh token for her own
-    Google account (`account`), shared by every Google service she uses (shared files
-    today), never a client or variable per service. Each `*_env` field NAMES the environment
-    variable that holds the value (DEC-8), never the value; `account` is the mailbox itself
-    (empty → "Nora's Google account" in the note). The scopes are declared by each service
-    in code (`nora.infra.google.scopes`); the Maps API KEY under `[route]` stays separate."""
+    """Nora's user OAuth identity for her Google account (Drive sharing).
+
+    Each `*_env` field names an environment variable; GCP APIs use `[google_cloud]`.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -4218,8 +4217,8 @@ class Config(BaseModel):
     documents: DocumentsConfig = DocumentsConfig()
     # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
     external_files: ExternalFilesConfig = ExternalFilesConfig()
-    # Nora's one Google identity, by env-var NAME — see `GoogleConfig`.
     google: GoogleConfig = GoogleConfig()
+    google_cloud: GoogleCloudConfig = GoogleCloudConfig()
     identity_file: Path
     policy_file: Path
     # `[identity]` — backend selection: `file` (default, unchanged
