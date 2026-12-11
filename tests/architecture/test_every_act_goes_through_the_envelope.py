@@ -153,6 +153,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'math',
  'mimetypes',
  'multidict',  # Case-insensitive headers for replayed HTTP responses.
+ 'multiprocessing',  # The eval trial guard refuses its process starts.
  'mypy_boto3_s3',
  'nora',
  'openai',
