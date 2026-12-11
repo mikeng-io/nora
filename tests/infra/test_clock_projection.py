@@ -27,8 +27,8 @@ from nora.infra.sql.schema import (
 )
 from nora.memory import wire
 from nora.memory.adapters.graph_row_render import render_graph_rows
+from nora.memory.adapters.query_engine_clock import clock_search
 from nora.memory.adapters.query_engine_matches import ranked_matches
-from nora.memory.adapters.query_engine_rows import search_text
 from nora.memory.domain.clock_projection import recording_clock_projection
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
@@ -153,8 +153,14 @@ async def _read(scenario, clock: datetime | None, *keys: str):
 
 
 async def _text_at(scenario, clock: datetime | None, key: str) -> str | None:
+    """The text search matches for `key` at `clock`, or its stored text live."""
+    if clock is None:
+        text, joined = GRAPH_SEARCH.c.text, GRAPH_SEARCH
+    else:
+        state = clock_search(UNIT, clock)
+        text, joined = state.text, state.joined()
     async with scenario.engine.connect() as conn:
-        return await conn.scalar(sa.select(search_text(clock)).where(
+        return await conn.scalar(sa.select(text).select_from(joined).where(
             GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == key,
         ))
 

@@ -17,12 +17,8 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
-from nora.memory.adapters.query_engine_rows import (
-    _stay_label,
-    content_image,
-    search_text,
-    vector_stands,
-)
+from nora.memory.adapters.query_engine_clock import clock_search
+from nora.memory.adapters.query_engine_rows import _stay_label, content_image
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
@@ -173,10 +169,14 @@ async def exact_matches(
     )
     indexed = _indexed(read, request)
     if request.exact_terms and indexed_exact_kinds:
+        ceiling = read._time.event_ceiling
+        clock = None if ceiling is None else clock_search(read.unit, ceiling)
         indexed = indexed.where(
-            _literal(search_text(read._time.event_ceiling), request.exact_terms),
+            _literal(s.text if clock is None else clock.text, request.exact_terms),
             s.table_name.in_(sorted(indexed_exact_kinds)),
         )
+        if clock is not None:
+            indexed = indexed.select_from(clock.joined())
     statement: sa.Select[Any] | sa.CompoundSelect[Any]
     if messages_only:
         statement = _messages(read, request)
@@ -279,16 +279,20 @@ async def ranked_matches(
     s = GRAPH_SEARCH.c
     query = _indexed(read, request)
     ceiling = read._time.event_ceiling
+    clock = None if ceiling is None else clock_search(read.unit, ceiling)
     if model is not None and embedding is not None:
         distance = s.embedding.cosine_distance(embedding)
         query = query.where(
             s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
             # A vector neighbour alone is insufficient support for a derived row.
             s.table_name.not_in(("claim", "entity", "intention")),
-            *(() if ceiling is None else (vector_stands(ceiling),)),
+            *(() if clock is None else (clock.stands,)),
         ).order_by(distance, s.graph_id)
     else:
-        similarity = sa.func.word_similarity(request.query, search_text(ceiling))
+        if clock is not None:
+            query = query.select_from(clock.joined())
+        text = s.text if clock is None else clock.text
+        similarity = sa.func.word_similarity(request.query, text)
         query = query.where(similarity >= 0.45).order_by(
             sa.case((s.table_name == "claim", 0), (s.table_name == "entity", 1),
                     (s.table_name == "graph_exchange", 2), else_=3),

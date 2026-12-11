@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, cast
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
-from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
@@ -32,7 +32,6 @@ from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
     EPISODE_SOURCES,
     ITEM_SOURCES,
-    SEARCHABLE_SOURCES,
 )
 
 _KIND_TABLES = ("entity", "claim", "intention", "edge")
@@ -313,38 +312,45 @@ SPAN_ROLLUPS = frozenset({
 })
 
 
-def _held_version(
-    table: str, key: Any, at: datetime, value: Callable[[Any], Any],
-) -> sa.ScalarSelect[Any]:
-    """`value` of `table`'s version `held_at` `at` for the row `key`, or NULL."""
+@dataclass(frozen=True, slots=True)
+class Held:
+    """Versions held at a clock, given as joined columns; one not given is read per row.
+
+    `row` is the row's own version, `place` a stay's place, `reading` a media item's
+    `media_objects` version (a delete as NULL). A given column NULL means none held."""
+
+    row: Any = None
+    place: Any = None
+    reading: Any = None
+
+
+def _held_version(table: str, key: Any, at: datetime) -> sa.ScalarSelect[Any]:
+    """`table`'s version `held_at` `at` for the row `key`, or NULL."""
     history = ROW_HISTORY.alias(f"held_{table}")
     h = history.c
-    return sa.select(value(h.image)).where(
+    return sa.select(h.image).where(
         held_at(table, at, history), h.op != "delete", h.row_key == key,
     ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1).correlate_except(
         history,
     ).scalar_subquery()
 
 
-def _stay_label_at(c: Any, unit: Any, at: datetime) -> sa.ColumnElement[Any]:
+def _id_key(native: Any) -> Any:
+    return sa.func.jsonb_build_object("id", native, type_=JSONB)
+
+
+def _stay_label_at(c: Any, unit: Any, at: datetime, held: Held) -> sa.ColumnElement[Any]:
     """The stay's label at `at`: its place as held then, through the stay's link held then."""
-    place_id = _held_version(
-        "presence_stays", sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
-        lambda image: image["place_id"],
-    )
-
-    def visible_label(place: Any) -> Any:
-        return sa.case((sa.and_(
-            ~sa.func.nora_graph_revoked(unit, place.op("->>")("graph_id")),
-            place["excluded_identities"].op("<@")(sa.func.to_jsonb(c.excluded_identities)),
-            place["lineage"] == c.lineage,
-        ), sa.func.coalesce(place.op("->>")("label"), "unlabelled place")),
-            else_="unlabelled place")
-
-    return _held_version(
-        "presence_derived_places", sa.func.jsonb_build_object("id", place_id, type_=JSONB), at,
-        visible_label,
-    )
+    place = held.place
+    if place is None:
+        row = _held_version("presence_stays", _id_key(c.id), at) if held.row is None else held.row
+        place = _held_version("presence_derived_places", _id_key(row["place_id"]), at)
+    return sa.case((place.is_(None), sa.null()), (sa.and_(
+        ~sa.func.nora_graph_revoked(unit, place.op("->>")("graph_id")),
+        place["excluded_identities"].op("<@")(sa.func.to_jsonb(c.excluded_identities)),
+        place["lineage"] == c.lineage,
+    ), sa.func.coalesce(place.op("->>")("label"), "unlabelled place")),
+        else_="unlabelled place")
 
 
 def _without(image: Any, fields: Iterable[str]) -> Any:
@@ -353,38 +359,41 @@ def _without(image: Any, fields: Iterable[str]) -> Any:
     return image
 
 
-def content_image(source: str, table: Any, unit: Any, at: datetime | None) -> Any:
+def content_image(
+    source: str, table: Any, unit: Any, at: datetime | None, held: Held | None = None,
+) -> Any:
     """A row's image as a read at `at` shows it, for render and search text alike: live, with
     its reading and place label; at a replay clock, the reading and in-place fields as held
     then (else absent), and an episode still open then without its end."""
     c = table.c
+    held = held or Held()
     image: Any = sa.func.to_jsonb(table.table_valued(), type_=JSONB)
     if source == "media_item":
-        image = image.op("||")(media_reading(c.sha256, at))
+        reading = (
+            media_reading(c.sha256, at) if at is None or held.reading is None
+            else sa.func.nora_media_reading_of(held.reading, type_=JSONB)
+        )
+        image = image.op("||")(reading)
     if source == "presence_stays":
         label = (
             sa.func.coalesce(_stay_label(c, unit), "unlabelled place") if at is None
-            else _stay_label_at(c, unit, at)
+            else _stay_label_at(c, unit, at, held)
         )
         image = image.op("||")(sa.func.jsonb_strip_nulls(
             sa.func.jsonb_build_object("place_label", label, type_=JSONB),
         ))
     if at is None or source not in EPISODE_SOURCES:
         return image
+    row = _held_version(source, _id_key(c.id), at) if held.row is None else held.row
     if fields := _REVISED.get(source):
-        held = _held_version(
-            source, sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
-            lambda version: sa.func.jsonb_build_object(
-                *(part for field in fields for part in (field, version[field])), type_=JSONB,
-            ),
+        kept = sa.func.jsonb_build_object(
+            *(part for field in fields for part in (field, row[field])), type_=JSONB,
         )
-        image = _without(image, fields).op("||")(sa.func.coalesce(
-            sa.func.jsonb_strip_nulls(held), sa.cast(sa.literal("{}"), JSONB),
-        ))
+        image = _without(image, fields).op("||")(sa.func.jsonb_strip_nulls(kept))
     still_open = _without(image, _END_FIELDS[source]).op("||")(
         sa.func.jsonb_build_object("open", sa.true(), type_=JSONB),
     )
-    closed = _closed_by(source, c, at)
+    closed = _closed_by(row, at)
     return sa.case(
         (_open_now(c, at), still_open), (closed.is_(True), image), (closed.is_(False), still_open),
         # No version held then says how it stood: shown open, and the read counts it.
@@ -399,77 +408,21 @@ def _open_now(c: Any, at: datetime) -> sa.ColumnElement[bool]:
     return sa.or_(c.valid_to.is_(None), c.valid_to > at, ongoing)
 
 
-def _closed_by(source: str, c: Any, at: datetime) -> sa.ScalarSelect[Any]:
-    """Whether the version held at `at` already records the end, or NULL with none held."""
-    return _held_version(
-        source, sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
-        lambda version: sa.and_(
-            sa.cast(version.op("->>")("valid_to"), sa.DateTime(timezone=True)) <= at,
-            ~sa.func.coalesce(sa.cast(version.op("->>")("open"), sa.Boolean), sa.false()),
-        ),
+def _closed_by(row: Any, at: datetime) -> sa.ColumnElement[Any]:
+    """Whether the version `row` held at `at` records the end by then; NULL with none held."""
+    ended = sa.func.coalesce(
+        sa.cast(row.op("->>")("valid_to"), sa.DateTime(timezone=True)) <= at, sa.false(),
     )
+    still = sa.func.coalesce(sa.cast(row.op("->>")("open"), sa.Boolean), sa.false())
+    return sa.case((row.is_(None), sa.null()), else_=sa.and_(ended, ~still))
 
 
-def episode_open(source: str, c: Any, at: datetime) -> sa.ColumnElement[bool]:
+def episode_open(source: str, c: Any, at: datetime, held: Held | None = None) -> Any:
     """An episode is open at `at` unless the version held then records its end: what a live
     read at `at` showed. Without a held version it is open, failing closed."""
-    return sa.or_(_open_now(c, at), ~sa.func.coalesce(_closed_by(source, c, at), sa.false()))
-
-
-def _per_source(sources: Iterable[str], value: Callable[[str, Any], Any]) -> dict[str, Any]:
-    """`value(source, row)` for each `graph_search` row's own source row, by table."""
-    s = GRAPH_SEARCH.c
-    values = {}
-    for source in sorted(sources):
-        table = METADATA.tables[source].alias(f"clock_{source}")
-        c = table.c
-        values[source] = sa.select(value(source, table)).where(
-            c.unit == s.unit, c.graph_id == s.graph_id,
-            *((c.build_id == current_build_id(),) if "build_id" in c else ()),
-        ).limit(1).correlate(GRAPH_SEARCH).scalar_subquery()
-    return values
-
-
-def search_text(at: datetime | None) -> Any:
-    """A `graph_search` row's text at `at`: its stored text; where a clock changes the text
-    (an episode, a media reading), its `content_image` text then; for an exchange whose
-    text changed after `at`, none, so it never takes a ranking slot."""
-    s = GRAPH_SEARCH.c
-    if at is None:
-        return s.text
-
-    def text_then(source: str, table: Any) -> Any:
-        fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
-                         ARRAY(sa.Text))
-        value = sa.func.nora_graph_search_text(content_image(source, table, s.unit, at), fields)
-        return sa.func.coalesce(value, "") if source == "media_item" else value
-
-    changed = sa.and_(s.table_name == "graph_exchange", sa.or_(
-        s.asserted_at > at, _changed_after(GRAPH_SEARCH, at),
-    ))
-    stored = sa.case((changed, sa.null()), else_=s.text)
-    return sa.case(_per_source((*EPISODE_SOURCES, "media_item"), text_then), value=s.table_name,
-                   else_=stored)
-
-
-def open_at(at: datetime) -> sa.ColumnElement[bool]:
-    """A `graph_search` row is an episode still open at `at` (`episode_open`)."""
-    s = GRAPH_SEARCH.c
-    states = _per_source(EPISODE_SOURCES, lambda source, table: episode_open(
-        source, table.c, at,
-    ))
-    return sa.func.coalesce(sa.case(states, value=s.table_name, else_=sa.false()), sa.false())
-
-
-def vector_stands(at: datetime) -> sa.ColumnElement[bool]:
-    """A stored vector stands for its row at `at`: embedded from bytes, which never change
-    in place, or from text equal byte for byte to the row's text then, of a row not still
-    open then. Every other row is searched by its text at `at` only."""
-    s = GRAPH_SEARCH.c
-    return sa.or_(
-        s.embed_input.is_not_distinct_from("bytes"),
-        sa.and_(~open_at(at), search_text(at).is_not_distinct_from(s.text)),
-    )
+    given = None if held is None else held.row
+    row = _held_version(source, _id_key(c.id), at) if given is None else given
+    return sa.or_(_open_now(c, at), ~sa.func.coalesce(_closed_by(row, at), sa.false()))
 
 
 def _changed_after(table: Any, at: Any) -> sa.ColumnElement[bool]:

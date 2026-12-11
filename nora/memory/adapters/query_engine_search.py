@@ -11,12 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
-from nora.memory.adapters.query_engine_rows import (
-    GraphReadError,
-    open_at,
-    search_text,
-    vector_stands,
-)
+from nora.memory.adapters.query_engine_clock import ClockSearch, clock_search
+from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.query_engine import (
     EXACT_VECTOR_SCOPE_ROWS,
@@ -134,12 +130,15 @@ async def lexical_ids(
     query: str,
 ) -> SeedCandidates:
     scope = _lexical_key_count(unit, time, audience)
-    ranked = lexical_candidates(unit, time, audience, query, scope=scope).order_by(None)
+    clock = None if time.event_ceiling is None else clock_search(unit, time.event_ceiling)
+    ranked = lexical_candidates(
+        unit, time, audience, query, scope=scope, clock=clock,
+    ).order_by(None)
     matches = ranked.subquery("scoped_lexical_candidates")
     ids = sa.select(sa.func.array_agg(aggregate_order_by(
         matches.c.graph_id, matches.c.similarity.desc(), matches.c.graph_id,
     ))).scalar_subquery()
-    outside = _window_candidates(unit, time, audience, (), query, scope)
+    outside = _window_candidates(unit, time, audience, (), query, scope, clock)
     columns = () if outside is None else _witness_columns(outside)
     result = (await conn.execute(sa.select(scope.c.size, ids, *columns).where(sa.text("""
         EXISTS (SELECT 1 FROM pg_index
@@ -187,6 +186,7 @@ def lexical_candidates(
     query: str,
     *,
     scope: sa.CTE | None = None,
+    clock: ClockSearch | None = None,
 ) -> sa.Select[Any]:
     """Rank text after fetching only the keys in the scope's newest prefix."""
     s = GRAPH_SEARCH.c
@@ -199,13 +199,14 @@ def lexical_candidates(
     # the whole scope to find its prefix, or descending the primary key per row.
     ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
     # At a replay clock a row is matched on its text then, never on later text.
-    text = search_text(time.event_ceiling)
+    text = s.text if clock is None else clock.text
     similarity = sa.func.similarity(text, query).label("similarity")
-    return sa.select(s.graph_id, similarity).where(
+    ranked = sa.select(s.graph_id, similarity).where(
         s.unit == unit, s.graph_id == sa.any_(ids),
         sa.case((sa.and_(*_search_scope(unit, time, audience)), text.bool_op("%")(query)),
                 else_=sa.false()),
     ).order_by(similarity.desc(), s.graph_id)
+    return ranked if clock is None else ranked.select_from(clock.joined())
 
 
 def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> sa.Select[Any]:
@@ -265,6 +266,7 @@ def _outside_sides(window: SeedWindow, ceiling: datetime | None) -> tuple[Any, .
 def _window_candidates(
     unit: str, time: GraphReadTime, audience: RetrievalScope | None,
     model_rows: tuple[Any, ...], query: str | None, scope: sa.CTE,
+    clock: ClockSearch | None = None,
 ) -> sa.CTE | None:
     window = time.seed_window
     if window is None:
@@ -297,8 +299,10 @@ def _window_candidates(
     checked = sa.select(s.graph_id).where(
         s.graph_id == sa.any_(selected), *_search_scope(unit, time, audience, outside=True),
     )
-    if query is not None:
-        checked = checked.where(search_text(time.event_ceiling).bool_op("%")(query))
+    if query is not None and clock is not None:
+        checked = checked.select_from(clock.joined()).where(clock.text.bool_op("%")(query))
+    elif query is not None:
+        checked = checked.where(s.text.bool_op("%")(query))
     return sa.select(
         sa.select(sa.func.array_agg(checked.subquery().c.graph_id)).scalar_subquery().label("ids"),
         sa.select(sa.func.count() > OUTSIDE_SEED_KEYS).select_from(sampled)
@@ -333,8 +337,9 @@ async def vector_ids(
     eligibility = _search_scope(unit, time, audience)
     if time.event_ceiling is not None:
         # A vector stands for a row at the clock only when embedded from its text then.
-        eligibility = (*eligibility, vector_stands(time.event_ceiling))
-        await _note_lexical_only(conn, unit, time, audience, model_rows)
+        clock = clock_search(unit, time.event_ceiling)
+        eligibility = (*eligibility, clock.stands)
+        await _note_lexical_only(conn, unit, time, audience, model_rows, clock)
     scoped = await _exact_vector_scope(
         conn, unit, time, model_rows, eligibility, vector, audience, candidates,
     )
@@ -350,7 +355,7 @@ async def vector_ids(
 
 async def _note_lexical_only(
     conn: AsyncConnection, unit: str, time: GraphReadTime, audience: RetrievalScope | None,
-    model_rows: tuple[Any, ...],
+    model_rows: tuple[Any, ...], clock: ClockSearch,
 ) -> None:
     """Record the rows in a vector search's scope left to lexical search at the clock."""
     withheld, at = clock_projection(), time.event_ceiling
@@ -362,9 +367,12 @@ async def _note_lexical_only(
     if size is None or size > EXACT_VECTOR_SCOPE_ROWS:
         withheld.uncounted_vector_scopes += 1
         return
-    rows = (await conn.execute(sa.select(s.graph_id, open_at(at)).where(
+    state = clock.rows.c
+    rows = (await conn.execute(sa.select(s.graph_id, state.still_open).select_from(
+        GRAPH_SEARCH.join(clock.rows, state.graph_id == s.graph_id),
+    ).where(
         s.unit == unit, s.graph_id.in_(sa.select(keys.c.graph_id)),
-        *_search_scope(unit, time, audience), ~vector_stands(at),
+        *_search_scope(unit, time, audience), ~state.stands,
     ))).all()
     withheld.note("lexical_only_open", (key for key, still_open in rows if still_open))
     withheld.note("lexical_only_revised", (key for key, still_open in rows if not still_open))

@@ -1,16 +1,29 @@
-"""Admit a row at a replay clock as it stood then, and count what the clock withholds.
+"""Admit and search a row at a replay clock as it stood then; count what the clock withholds.
 
-The SQL side of the projection is `query_engine_rows.content_image`: a row's image at
-the clock, shared by render and search. This is the admission side: what is hidden or
-unavailable at the clock, recorded for the wake's receipt (`clock_projection`).
+`query_engine_rows.content_image` is the one image at the clock, for render and search.
+Search reads it once per statement, as a set (`clock_search`), never per ranked candidate.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from nora.memory.adapters.query_engine_rows import RowRoute
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+
+from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH
+from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, METADATA, ROW_HISTORY
+from nora.memory.adapters.query_engine_rows import (
+    Held,
+    RowRoute,
+    content_image,
+    episode_open,
+    held_at,
+)
 from nora.memory.domain.clock_projection import clock_projection
+from nora.memory.domain.registration import EPISODE_SOURCES, SEARCHABLE_SOURCES
 
 
 def at_clock(
@@ -49,3 +62,104 @@ def shown_assertion(asserted: datetime | None, ceiling: datetime | None) -> date
 
 def _instant(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value is not None else None
+
+
+@dataclass(frozen=True, slots=True)
+class ClockSearch:
+    """The `graph_search` rows whose text a clock changes, with their text then, computed
+    once for a statement: episodes, media items and exchanges changed after the clock."""
+
+    rows: Any
+
+    def joined(self) -> Any:
+        """`graph_search` with each row's clock state, NULL for a row the clock leaves alone."""
+        return GRAPH_SEARCH.outerjoin(self.rows, self.rows.c.graph_id == GRAPH_SEARCH.c.graph_id)
+
+    @property
+    def text(self) -> Any:
+        """A row's text at the clock, over `joined`; none for an exchange changed since."""
+        return sa.case((self.rows.c.graph_id.is_(None), GRAPH_SEARCH.c.text),
+                       else_=self.rows.c.text_at)
+
+    @property
+    def stands(self) -> sa.ColumnElement[bool]:
+        """A row's stored vector stands at the clock: embedded from bytes, or from text equal
+        byte for byte to its text then, of a row not still open then."""
+        rows = self.rows.c
+        return ~GRAPH_SEARCH.c.graph_id.in_(sa.select(rows.graph_id).where(~rows.stands))
+
+
+def clock_search(unit: str, at: datetime) -> ClockSearch:
+    """The clock state of `unit`'s `graph_search` rows at `at`, as one materialized set."""
+    parts = [_source_rows(source, unit, at) for source in sorted((*EPISODE_SOURCES, "media_item"))]
+    rows = sa.union_all(*parts, _changed_exchanges(unit, at)).cte("clock_search_rows")
+    return ClockSearch(rows.prefix_with("MATERIALIZED", dialect="postgresql"))
+
+
+def _held_join(table: str, key: Any, at: datetime, name: str, *, reading: bool = False) -> Any:
+    """`table`'s version held at `at` for `key`, as a lateral join (a reading keeps deletes)."""
+    history = ROW_HISTORY.alias(f"{name}_history")
+    h = history.c
+    image = sa.case((h.op != "delete", h.image)) if reading else h.image
+    held = sa.select(image.label("image")).where(
+        held_at(table, at, history), h.row_key == key, *(() if reading else (h.op != "delete",)),
+    ).order_by(h.recorded_at.desc(), h.id.desc()).limit(1)
+    return held.lateral(name)
+
+
+def _source_rows(source: str, unit: str, at: datetime) -> sa.Select[Any]:
+    table = METADATA.tables[source].alias(f"clock_{source}")
+    indexed = GRAPH_SEARCH.alias(f"clock_indexed_{source}")
+    c, s = table.c, indexed.c
+    joined = table.join(indexed, sa.and_(s.unit == c.unit, s.graph_id == c.graph_id))
+    if source == "media_item":
+        sha = sa.func.jsonb_build_object("sha256", c.sha256, type_=JSONB)
+        reading = _held_join("media_objects", sha, at, "clock_reading", reading=True)
+        joined, held = joined.outerjoin(reading, sa.true()), Held(reading=reading.c.image)
+    else:
+        own = _held_join(source, sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
+                         f"clock_held_{source}")
+        joined, held = joined.outerjoin(own, sa.true()), Held(row=own.c.image)
+        if source == "presence_stays":
+            key = sa.func.jsonb_build_object("id", own.c.image["place_id"], type_=JSONB)
+            place = _held_join("presence_derived_places", key, at, "clock_held_place")
+            joined, held = joined.outerjoin(place, sa.true()), Held(own.c.image, place.c.image)
+    fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
+                     ARRAY(sa.Text))
+    text = sa.func.nora_graph_search_text(content_image(source, table, c.unit, at, held), fields)
+    if source == "media_item":
+        text = sa.func.coalesce(text, "")
+    still_open = (episode_open(source, c, at, held) if source in EPISODE_SOURCES
+                  else sa.false())
+    stands = sa.or_(
+        s.embed_input.is_not_distinct_from("bytes"),
+        sa.and_(~still_open, text.is_not_distinct_from(s.text)),
+    )
+    return sa.select(
+        s.graph_id, text.label("text_at"), stands.label("stands"), still_open.label("still_open"),
+    ).select_from(joined).where(
+        c.unit == unit, s.table_name == source,
+        sa.func.coalesce(s.occurred_at, s.asserted_at) <= at,
+        *((c.build_id == current_build_id(),) if "build_id" in c else ()),
+    )
+
+
+def _changed_exchanges(unit: str, at: datetime) -> sa.Select[Any]:
+    """Exchanges asserted, or citing a message edited or deleted, after `at`: no text then."""
+    at_ms = int(at.timestamp() * 1000)
+    touched = sa.union_all(*(
+        sa.select(t.c.message_id).where(t.c.ts > at_ms) for t in (MESSAGE_DELETE, MESSAGE_EDIT)
+    )).subquery("clock_touched")
+    e, m = EDGE.c, MESSAGES.c
+    cited = sa.select(e.src_id).select_from(
+        EDGE.join(MESSAGES, sa.and_(m.unit == e.unit, m.graph_id == e.dst_id))
+        .join(touched, touched.c.message_id == m.id),
+    ).where(e.unit == unit, e.type == "cites")
+    s = GRAPH_SEARCH.alias("clock_exchanges").c
+    return sa.select(
+        s.graph_id, sa.cast(sa.null(), sa.Text).label("text_at"), sa.false().label("stands"),
+        sa.false().label("still_open"),
+    ).where(
+        s.unit == unit, s.table_name == "graph_exchange",
+        sa.or_(s.asserted_at > at, s.graph_id.in_(cited)),
+    )
