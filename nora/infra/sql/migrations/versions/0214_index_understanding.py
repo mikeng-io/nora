@@ -203,6 +203,41 @@ def _refresh_before_exchange() -> None:
     """)  # noqa: S608 -- identifiers come from frozen migration tables and fields
 
 
+def _visibility() -> None:
+    # One hold orders a bulk projection against revocation; a lock per item fills the shared
+    # lock table. Item locks take its shared side and the holder skips them. Forget eviction
+    # waits on its table, since sessions keep 0188's lock until a migration commits.
+    op.execute("""
+        CREATE OR REPLACE FUNCTION nora_graph_visibility_lock(p_unit text, p_id text)
+        RETURNS void LANGUAGE sql VOLATILE STRICT AS $$
+            SELECT pg_advisory_xact_lock(hashtextextended(
+                jsonb_build_array(p_unit, p_id)::text, 781507
+            ))
+            FROM (SELECT pg_advisory_xact_lock_shared(781507, 0)) AS every_item
+            WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
+        $$
+    """)
+    op.execute("""
+        CREATE FUNCTION nora_graph_visibility_hold() RETURNS void LANGUAGE sql VOLATILE AS $$
+            LOCK TABLE forget_request IN SHARE MODE;
+            SELECT pg_advisory_xact_lock(781507, 0);
+            SELECT set_config('nora.graph_visibility', 'held', true);
+        $$
+    """)
+
+
+def _unhold_visibility() -> None:
+    op.execute("DROP FUNCTION nora_graph_visibility_hold()")
+    op.execute("""
+        CREATE OR REPLACE FUNCTION nora_graph_visibility_lock(p_unit text, p_id text)
+        RETURNS void LANGUAGE sql VOLATILE STRICT AS $$
+            SELECT pg_advisory_xact_lock(hashtextextended(
+                jsonb_build_array(p_unit, p_id)::text, 781507
+            ))
+        $$
+    """)
+
+
 def _episode_sync() -> None:
     op.execute("""
         CREATE FUNCTION nora_episode_search_sync() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -236,6 +271,7 @@ def _episode_sync() -> None:
             source text;
             row record;
         BEGIN
+            PERFORM nora_graph_visibility_hold();
             FOR source IN SELECT unnest(ARRAY[
                 'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
             ]) LOOP
@@ -279,6 +315,7 @@ def _episode_sync() -> None:
 
 
 def upgrade() -> None:
+    _visibility()
     op.execute("DROP TRIGGER graph_search_sync ON messages")
     op.execute("DELETE FROM graph_search WHERE table_name = 'messages'")
     _episode_image()
@@ -304,7 +341,9 @@ def downgrade() -> None:
         CREATE TRIGGER graph_search_sync AFTER INSERT OR UPDATE OR DELETE ON messages
         FOR EACH ROW EXECUTE FUNCTION nora_graph_search_sync('graph_id', 'body')
     """)
+    op.execute("SELECT nora_graph_visibility_hold()")
     op.execute("""
         SELECT nora_graph_search_refresh(unit, graph_id, 'messages')
         FROM messages WHERE unit IS NOT NULL AND graph_id IS NOT NULL
     """)
+    _unhold_visibility()

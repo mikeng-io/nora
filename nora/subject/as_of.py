@@ -122,12 +122,16 @@ async def render_tag_blocks(
     not rendered — it is a Live block and compared by nobody.
     """
     if prepare_lexical_index:
+        import sqlalchemy as sa
+
         from nora import memory as memory_area
         from nora.infra.sql import create_sql_engine
 
         engine = create_sql_engine(subject.database_url)
         try:
             async with engine.begin() as conn:
+                # One visibility hold for the whole rebuild, not a lock per searchable row.
+                await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
                 await memory_area.wire.rebuild_graph_search(conn, subject.unit)
         finally:
             await engine.dispose()

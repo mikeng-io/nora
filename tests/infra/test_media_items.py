@@ -20,6 +20,8 @@ from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.media_items import derivation, derive_media_items, write_media_items
 from nora.infra.sql.schema import MESSAGES
+from nora.subject.sandbox_index import _rebuild
+from nora.subject.sandbox_trial import _refresh_graph
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -101,6 +103,27 @@ async def _migration_backfill(conn) -> None:
         await conn.execute(statement)
 
 
+async def _index_rebuild(conn) -> None:
+    await _rebuild(conn)  # the sandbox index's rebuild of every unit
+
+
+async def _trial_refresh(conn) -> None:
+    await conn.execute(sa.text(
+        "CREATE TEMP TABLE trial_graph_delta (unit text, id text, source text) ON COMMIT DROP"
+    ))
+    await conn.execute(sa.text(
+        "INSERT INTO trial_graph_delta SELECT unit, graph_id, 'media_item' FROM media_item"
+    ))
+    await _refresh_graph(conn)
+
+
+async def _advisory_locks(conn) -> int:
+    # Advisory locks last until commit; one per row filled the shared lock table.
+    return await conn.scalar(sa.text(
+        "SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
+    ))
+
+
 async def _searched_items(conn) -> list[tuple]:
     s = GRAPH_SEARCH.c
     return (await conn.execute(
@@ -109,18 +132,22 @@ async def _searched_items(conn) -> list[tuple]:
     )).all()
 
 
-@pytest.mark.parametrize("backfill", [_migration_backfill, derive_media_items])
-async def test_media_item_backfill_holds_bounded_locks(scenario, backfill):
+@pytest.mark.parametrize(("project", "derived"), [
+    (_migration_backfill, False), (derive_media_items, False),
+    (_index_rebuild, True), (_trial_refresh, True),
+])
+async def test_media_item_backfill_holds_bounded_locks(scenario, project, derived):
     items = 500
     async with scenario.engine.begin() as conn:
         for index in range(items):
             await visual_message(conn, f"bulk-photo-{index}", at=AT, stimulus=None)
+    if derived:
+        async with scenario.engine.begin() as conn:
+            await derive_media_items(conn)
+            await conn.execute(sa.delete(GRAPH_SEARCH))
     async with scenario.engine.begin() as conn:
-        await backfill(conn)
-        # Advisory locks last until commit; one per item filled the shared lock table.
-        held = await conn.scalar(sa.text(
-            "SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
-        ))
+        await project(conn)
+        held = await _advisory_locks(conn)
         searched = await _searched_items(conn)
     assert held <= 1
     assert len(searched) == items
@@ -132,3 +159,33 @@ async def test_media_item_backfill_holds_bounded_locks(scenario, backfill):
             "SELECT nora_graph_search_refresh(unit, graph_id, 'media_item') FROM media_item"
         ))
         assert await _searched_items(conn) == searched
+
+
+async def test_episode_build_switch_holds_bounded_locks(scenario):
+    stays = 500
+    async with scenario.engine.begin() as conn:
+        build = await conn.scalar(sa.text(
+            "INSERT INTO rollup_build (code_version, params_sha256, status)"
+            " VALUES ('generated', 'generated', 'building') RETURNING id"
+        ))
+        await conn.execute(sa.text(
+            "INSERT INTO registry (id, unit, kind, table_name)"
+            " SELECT 'stay:' || n, :unit, 'aggregate', 'presence_stays'"
+            " FROM generate_series(1, :stays) n"
+        ), {"unit": UNIT, "stays": stays})
+        await conn.execute(sa.text(
+            "INSERT INTO presence_stays (subject_id, person_id, circle_id, started_ts, ended_ts,"
+            " build_id, build_lineage, graph_id, unit, lat, lng, radius_m, fix_count)"
+            " SELECT :person, :person, 'generated-circle', n, n + 1, :build, '{}', 'stay:' || n,"
+            " :unit, 0, 0, 1, 1 FROM generate_series(1, :stays) n"
+        ), {"person": PERSON, "build": build, "unit": UNIT, "stays": stays})
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE rollup_build SET status = 'current' WHERE id = :build"
+        ), {"build": build})
+        held = await _advisory_locks(conn)
+        searched = await conn.scalar(sa.text(
+            "SELECT count(*) FROM graph_search WHERE table_name = 'presence_stays'"
+        ))
+    assert held <= 1
+    assert searched == stays

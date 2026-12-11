@@ -490,6 +490,8 @@ async def _adopt_worker_state(
 
 
 async def _rebuild(conn: AsyncConnection) -> None:
+    # One visibility hold for the whole rebuild, not a lock per searchable row.
+    await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
     for unit in await _units(conn):
         await memory_area.wire.rebuild_graph_search(conn, unit)
 
