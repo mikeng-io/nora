@@ -93,9 +93,16 @@ class Proposer:
 
 def _handles(raw: Mapping[str, Any], name: str, day: Day) -> list[str]:
     handles = raw[name]
-    if not isinstance(handles, list) or any(h not in day.rows for h in handles):
+    if not isinstance(handles, list):
         raise KeyRefusedError(f"handle_outside_day: {name}")
-    return handles
+    # Proposers often cite a row id without its `item:` prefix; the bare id still names one row.
+    bare = {row_id.split(":", 1)[-1]: row_id for row_id in day.rows}
+    found: list[str] = []
+    for h in handles:
+        if (row_id := h if h in day.rows else bare.get(h)) is None:
+            raise KeyRefusedError(f"handle_outside_day: {name}")
+        found.append(row_id)
+    return found
 
 
 def _fact(raw: Mapping[str, Any], alias: str, day: Day) -> dict[str, Any]:
@@ -139,16 +146,26 @@ def _days_file(run: PrivateRun) -> str:
     return data.decode()
 
 
-def parse_answer(text: str, alias: str, day: Day) -> list[dict[str, Any]]:
-    """One call's candidates; a handle from outside the day's rows refuses the whole answer."""
+def parse_answer(text: str, alias: str, day: Day) -> tuple[list[dict[str, Any]], int]:
+    """One call's readable candidates and how many it dropped; an answer with none is refused."""
     try:
         body = json.loads(text)
-        return [*(_fact(f, alias, day) for f in body["facts"]),
-                *(_identity(i, alias, day) for i in body["identities"])]
-    except (ValueError, KeyError, TypeError) as exc:
-        if isinstance(exc, KeyRefusedError):
-            raise
+        raws = [(_fact, raw) for raw in body["facts"]] + [
+            (_identity, raw) for raw in body["identities"]]
+    except (ValueError, KeyError, TypeError):
         raise KeyRefusedError("malformed_answer") from None
+    kept: list[dict[str, Any]] = []
+    causes: list[str] = []
+    for build, raw in raws:
+        try:
+            kept.append(build(raw, alias, day))
+        except KeyRefusedError as exc:
+            causes.append(str(exc))
+        except (ValueError, KeyError, TypeError):
+            causes.append("malformed_candidate")
+    if causes and not kept:
+        raise KeyRefusedError(causes[0])
+    return kept, len(causes)
 
 
 def _span(when: Mapping[str, Any]) -> tuple[datetime, datetime]:
@@ -250,13 +267,14 @@ async def propose(
             if sum(r["type"] == "call" for r in records) >= cap:
                 raise KeyCapError(f"{cap} proposal calls spent; {day.day} {p.alias} not asked")
             call: dict[str, Any] = {"type": "call", "day": day.day, "alias": p.alias,
-                                    "served_model": None, "status": "ok", "cause": None}
+                                    "served_model": None, "status": "ok", "cause": None,
+                                    "dropped": 0}
             found: list[dict[str, Any]] = []
             try:
                 text, call["served_model"] = await p.ask(SYSTEM_PROMPT, day.shown())
                 if served.setdefault(p.alias, call["served_model"]) != call["served_model"]:
                     raise KeyRefusedError("served_model_changed")
-                found = parse_answer(text, p.alias, day)
+                found, call["dropped"] = parse_answer(text, p.alias, day)
             except KeyRefusedError as exc:
                 call["status"], call["cause"] = "error", str(exc)
             except (httpx.HTTPError, OSError, TimeoutError):
@@ -364,11 +382,15 @@ def seal(run: PrivateRun, *, interactive: Callable[[], bool] = sys.stdin.isatty)
     return digest
 
 
+# Both proposers reason before they answer, and the reasoning counts against this budget.
+ANSWER_TOKENS = 64_000
+
+
 async def _chat(client: httpx.AsyncClient, url: str, key: str, model: str,
                 system: str, user: str) -> tuple[str, str]:
     response = await client.post(
         f"{url.rstrip('/')}/chat/completions", headers={"authorization": f"Bearer {key}"},
-        json={"model": model, "max_tokens": 4096,
+        json={"model": model, "max_tokens": ANSWER_TOKENS,
               "messages": [{"role": "system", "content": system},
                            {"role": "user", "content": user}]})
     served = response.headers.get("x-omniroute-model")
