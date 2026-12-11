@@ -2,9 +2,11 @@
 
 import hashlib
 import json
+from functools import partial
 
 import pytest
 
+from evals import runner_cli, templates_cli
 from evals.approvals import ApprovalError, append_approval
 from evals.plan import Plan, plan_main
 from evals.reflection_replay import verified_plan
@@ -86,6 +88,23 @@ def test_a_corpus_run_refuses_a_reflection_plan(planned, capsys):
 
     assert corpus_run(planned) == 2
     assert "runs through the reflection replay" in capsys.readouterr().err
+
+
+def test_templates_build_refuses_a_plan_without_corpora(planned, monkeypatch, capsys):
+    monkeypatch.setattr(templates_cli, "OfflineRun",
+                        partial(runner_cli.OfflineRun, corpora=planned.corpora))
+    monkeypatch.setattr(templates_cli, "build",
+                        partial(templates_cli.build, root=planned.root, read_cut=source_cut))
+
+    rc = templates_cli.templates_main([
+        "build", "--plan", str(planned.plan), "--source-url", SOURCE,
+        "--config", str(planned.config), "--identity", str(planned.identity),
+        "--policy", str(planned.policy), "--evidence-root", str(planned.evidence),
+        "--no-production-watch",
+    ])
+    assert rc == 2
+    assert "corpus plan" in capsys.readouterr().err
+    assert not list(planned.evidence.glob("templates-*"))
 
 
 def test_reflection_flags_need_the_reflection_selector(planned, capsys):

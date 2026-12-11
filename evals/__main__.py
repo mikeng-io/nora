@@ -410,6 +410,9 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "templates":
         from evals.templates_cli import templates_main
         return templates_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "reflection-sandbox":
+        from evals.templates_cli import reflection_sandbox_main
+        return reflection_sandbox_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "compare":
         from evals.compare import compare_main
         return compare_main(sys.argv[2:])

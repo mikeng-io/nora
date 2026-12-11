@@ -53,16 +53,19 @@ def test_eval_sop_reflection_commands_in_order():
     section = _eval_sop_section("Reflection replay (L1)")
     code = "\n".join(re.findall(r"```bash\n(.*?)```", section, re.DOTALL))
     commands = re.sub(r"\\\n\s*", " ", code).splitlines()
-    steps = ("graph_replay", "reflection-key days", "reflection-key propose",
-             "reflection-key confirm", "reflection-key seal", "approve reflection-key",
-             "plan reflection", "approve plan", "run reflection", "reflection-score")
+    steps = ("reflection-sandbox", "graph_replay", "reflection-key days",
+             "reflection-key propose", "reflection-key confirm", "reflection-key seal",
+             "approve reflection-key", "plan reflection", "approve plan",
+             "run reflection", "reflection-score rows", "reflection-score")
     found = []
     for command in filter(str.strip, commands):
         step = next(s for s in steps if s in command)
         found.append(step + "".join(re.findall(r" --(?:stage \w+|inspect)", command)))
     assert found == [
+        "reflection-sandbox",
         "graph_replay --inspect", "reflection-key days", "reflection-key propose",
         "reflection-key confirm", "reflection-key seal", "approve reflection-key",
         "plan reflection", "approve plan",
         "run reflection --stage spike", "run reflection --stage stage",
-        "run reflection --stage rest", "reflection-score"]
+        "run reflection --stage rest",
+        "reflection-score rows", "reflection-score"]
