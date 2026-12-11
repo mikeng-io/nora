@@ -1,8 +1,8 @@
 """What reads at a replay clock withheld, collected per wake for its receipt.
 
-A read at a past clock τ shows each row as it stood at τ or not at all; what that leaves
-out (exchanges spanning or changed since τ, spans still accruing, rows searched lexically
-only) is a fidelity loss the run states, never hides."""
+A read at a past clock τ shows each row as it stood at τ or not at all; what that costs
+(exchanges spanning or changed since τ, spans still accruing, episodes shown open for want
+of a held end, rows searched lexically only) is a loss the run states, never hides."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Literal
 
 Withheld = Literal[
     "spanning_exchanges", "changed_exchanges", "unavailable_spans",
-    "lexical_only_open", "lexical_only_revised",
+    "lexical_only_open", "lexical_only_revised", "open_unproven",
 ]
 
 
@@ -24,7 +24,7 @@ class ClockProjection:
 
     withheld: dict[Withheld, set[str]] = field(default_factory=lambda: {
         "spanning_exchanges": set(), "changed_exchanges": set(), "unavailable_spans": set(),
-        "lexical_only_open": set(), "lexical_only_revised": set(),
+        "lexical_only_open": set(), "lexical_only_revised": set(), "open_unproven": set(),
     })
     #: Vector searches whose scope was too large to count their lexical-only rows.
     uncounted_vector_scopes: int = 0

@@ -292,7 +292,11 @@ def media_reading(sha256: Any, at: datetime | None) -> sa.ColumnElement[Any]:
 #: What an episode's end determines: gone while the episode is still open at the clock.
 _END_FIELDS = {
     "presence_stays": ("valid_to", "ended_ts", "fix_count"),
-    "presence_trips": ("valid_to", "ended_ts", "fix_count", "distance_m", "avg_speed_kmh"),
+    # A trip's road sequence accrues to its end: no faithful prefix at the clock is kept.
+    "presence_trips": (
+        "valid_to", "ended_ts", "fix_count", "distance_m", "avg_speed_kmh", "sequence",
+        "corridor_id",
+    ),
     "rollup_colocation": ("valid_to", "valid_to_ms", "as_of_ms", "stay_count"),
     "rollup_outing": ("valid_to", "valid_to_ms", "as_of_ms"),
 }
@@ -380,37 +384,81 @@ def content_image(source: str, table: Any, unit: Any, at: datetime | None) -> An
     still_open = _without(image, _END_FIELDS[source]).op("||")(
         sa.func.jsonb_build_object("open", sa.true(), type_=JSONB),
     )
-    return sa.case((sa.func.coalesce(c.valid_to > at, sa.true()), still_open), else_=image)
+    closed = _closed_by(source, c, at)
+    return sa.case(
+        (_open_now(c, at), still_open), (closed.is_(True), image), (closed.is_(False), still_open),
+        # No version held then says how it stood: shown open, and the read counts it.
+        else_=still_open.op("||")(sa.func.jsonb_build_object("open_unproven", sa.true(),
+                                                             type_=JSONB)),
+    )
 
 
-def search_text(at: datetime | None) -> Any:
-    """A `graph_search` row's text at `at`: its stored text, or, where a clock changes
-    the text (an episode, a media reading), the text of its `content_image` then."""
+def _open_now(c: Any, at: datetime) -> sa.ColumnElement[bool]:
+    """Open at `at` on the row itself: no end yet, an end after `at`, or still in progress."""
+    ongoing = sa.cast(c.open, sa.Boolean).is_(True) if "open" in c else sa.false()
+    return sa.or_(c.valid_to.is_(None), c.valid_to > at, ongoing)
+
+
+def _closed_by(source: str, c: Any, at: datetime) -> sa.ScalarSelect[Any]:
+    """Whether the version held at `at` already records the end, or NULL with none held."""
+    return _held_version(
+        source, sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
+        lambda version: sa.and_(
+            sa.cast(version.op("->>")("valid_to"), sa.DateTime(timezone=True)) <= at,
+            ~sa.func.coalesce(sa.cast(version.op("->>")("open"), sa.Boolean), sa.false()),
+        ),
+    )
+
+
+def episode_open(source: str, c: Any, at: datetime) -> sa.ColumnElement[bool]:
+    """An episode is open at `at` unless the version held then records its end: what a live
+    read at `at` showed. Without a held version it is open, failing closed."""
+    return sa.or_(_open_now(c, at), ~sa.func.coalesce(_closed_by(source, c, at), sa.false()))
+
+
+def _per_source(sources: Iterable[str], value: Callable[[str, Any], Any]) -> dict[str, Any]:
+    """`value(source, row)` for each `graph_search` row's own source row, by table."""
     s = GRAPH_SEARCH.c
-    if at is None:
-        return s.text
-    texts = {}
-    for source in sorted((*EPISODE_SOURCES, "media_item")):
+    values = {}
+    for source in sorted(sources):
         table = METADATA.tables[source].alias(f"clock_{source}")
         c = table.c
-        fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
-                         ARRAY(sa.Text))
-        text = sa.func.nora_graph_search_text(content_image(source, table, s.unit, at), fields)
-        if source == "media_item":
-            text = sa.func.coalesce(text, "")
-        texts[source] = sa.select(text).where(
+        values[source] = sa.select(value(source, table)).where(
             c.unit == s.unit, c.graph_id == s.graph_id,
             *((c.build_id == current_build_id(),) if "build_id" in c else ()),
         ).limit(1).correlate(GRAPH_SEARCH).scalar_subquery()
-    return sa.case(texts, value=s.table_name, else_=s.text)
+    return values
+
+
+def search_text(at: datetime | None) -> Any:
+    """A `graph_search` row's text at `at`: its stored text; where a clock changes the text
+    (an episode, a media reading), its `content_image` text then; for an exchange whose
+    text changed after `at`, none, so it never takes a ranking slot."""
+    s = GRAPH_SEARCH.c
+    if at is None:
+        return s.text
+
+    def text_then(source: str, table: Any) -> Any:
+        fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
+                         ARRAY(sa.Text))
+        value = sa.func.nora_graph_search_text(content_image(source, table, s.unit, at), fields)
+        return sa.func.coalesce(value, "") if source == "media_item" else value
+
+    changed = sa.and_(s.table_name == "graph_exchange", sa.or_(
+        s.asserted_at > at, _changed_after(GRAPH_SEARCH, at),
+    ))
+    stored = sa.case((changed, sa.null()), else_=s.text)
+    return sa.case(_per_source((*EPISODE_SOURCES, "media_item"), text_then), value=s.table_name,
+                   else_=stored)
 
 
 def open_at(at: datetime) -> sa.ColumnElement[bool]:
-    """A `graph_search` row is an episode still open at `at`."""
+    """A `graph_search` row is an episode still open at `at` (`episode_open`)."""
     s = GRAPH_SEARCH.c
-    return sa.and_(
-        s.table_name.in_(sorted(EPISODE_SOURCES)), sa.func.coalesce(s.valid_to > at, sa.true()),
-    )
+    states = _per_source(EPISODE_SOURCES, lambda source, table: episode_open(
+        source, table.c, at,
+    ))
+    return sa.func.coalesce(sa.case(states, value=s.table_name, else_=sa.false()), sa.false())
 
 
 def vector_stands(at: datetime) -> sa.ColumnElement[bool]:

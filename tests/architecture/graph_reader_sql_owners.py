@@ -23,6 +23,7 @@ ENGINE_SQL_OWNERS = (
             # The clock projection: a row's versions, text and later touches at a replay clock.
             "_held_version",
             "search_text",
+            "_per_source",
             "_changed_after",
         )
     }

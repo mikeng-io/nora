@@ -16,6 +16,7 @@ from nora.memory.adapters.retrieval_load import (
     _instant,
     _staleness_cause,
 )
+from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.registration import ITEM_SOURCES
@@ -93,9 +94,13 @@ async def load_selected(
             ceiling,
         )
     rows = []
+    withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in selected:
         graph_id = row.graph_id
         image = row.image or {}
+        if withheld is not None and image.get("open_unproven"):
+            # Shown open because no version held at the clock records its end.
+            withheld.note("open_unproven", (graph_id,))
         unavailable = "tombstoned_since" if row.deleted_source else None
         relations, evidence = _row_relations(row, base, all_edges, citation_state)
         keys = {"claim": _VALIDITY_FIELDS, "intention": _CONDITION_FIELDS}.get(row.kind, ())

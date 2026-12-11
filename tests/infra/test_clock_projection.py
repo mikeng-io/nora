@@ -8,6 +8,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.domain.lineage import RoomFacts
 from nora.infra.sql.cognitive_graph_schema import GRAPH_EXCHANGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
@@ -17,11 +18,16 @@ from nora.infra.sql.schema import (
     MESSAGES,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_STAYS,
+    PRESENCE_TRIPS,
     ROLLUP_BUILD,
+    ROLLUP_COLOCATION,
     ROLLUP_DAYBOOK,
+    ROLLUP_OUTING,
     ROW_HISTORY,
 )
 from nora.memory import wire
+from nora.memory.adapters.graph_row_render import render_graph_rows
+from nora.memory.adapters.query_engine_matches import ranked_matches
 from nora.memory.adapters.query_engine_rows import search_text
 from nora.memory.domain.clock_projection import recording_clock_projection
 from nora.memory.domain.pass_declarations import declaration
@@ -251,7 +257,8 @@ async def test_history_projection_exchange_exception_and_rollups(scenario):
     assert (during.status, during.cause) == ("unavailable", "aggregate_after_clock")
     assert withheld.receipt() == {
         "spanning_exchanges": 1, "changed_exchanges": 2, "unavailable_spans": 1,
-        "lexical_only_open": 0, "lexical_only_revised": 0, "uncounted_vector_scopes": 0,
+        "lexical_only_open": 0, "lexical_only_revised": 0, "open_unproven": 0,
+        "uncounted_vector_scopes": 0,
     }
     # The clock is what withholds them: live, the same reads show both.
     assert live.status == "ok" and exchanges(live) == {"generated-edited"}
@@ -407,3 +414,150 @@ async def test_history_search_ignores_post_tau_text_and_vectors(scenario):
     assert a["receipt"]["lexical_only_revised"] == 0
     assert b["receipt"]["lexical_only_revised"] == 1
     assert a["receipt"]["lexical_only_open"] == b["receipt"]["lexical_only_open"] == 1
+
+
+async def _together(
+    scenario, build: int, table: sa.Table, key: str, start: datetime, end: datetime,
+    *, ongoing: bool,
+) -> int:
+    """A co-location or outing to `end`; `ongoing`: a stay in progress still reaches it."""
+    values = {
+        "build_id": build, "unit": UNIT, "build_lineage": {}, "valid_from_ms": _ms(start),
+        "valid_to_ms": _ms(end), "as_of_ms": _ms(end), "persons": [PERSON], "lat": 1.0,
+        "lng": 2.0, "place_label": "Night Market", "open": int(ongoing), "graph_id": key,
+        # Folded two minutes after its newest evidence, still before the clock.
+        "occurred_at": start, "asserted_at": end + timedelta(minutes=2), "valid_from": start,
+        "valid_to": end,
+    }
+    if table is ROLLUP_COLOCATION:
+        values |= {"radius_m": 5.0, "at_home_of": [], "homes_unknown": [], "stay_count": 2}
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=key, unit=UNIT, kind="aggregate", table_name=table.name,
+        ))
+        return await conn.scalar(sa.insert(table).values(values).returning(table.c.id))
+
+
+async def test_history_reads_open_colocation_and_outing_as_open(scenario):
+    clock = _at(9, 0)
+    build = await _build(scenario)
+    # Still together now: its newest overlap (08:40) is before the clock.
+    await _together(scenario, build, ROLLUP_COLOCATION, "generated-together", _at(8, 0),
+                    _at(8, 40), ongoing=True)
+    # Open as recorded at the clock, closed by a later fold.
+    later = await _together(scenario, build, ROLLUP_OUTING, "generated-closed-later", _at(8, 0),
+                            _at(8, 40), ongoing=True)
+    await _held_since(scenario, _at(8, 40), ("rollup_outing", later))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(ROLLUP_OUTING).where(ROLLUP_OUTING.c.id == later).values(
+            open=0,
+        ))
+    # Closed as recorded by the clock: the control.
+    ended = await _together(scenario, build, ROLLUP_COLOCATION, "generated-ended", _at(8, 0),
+                            _at(8, 30), ongoing=False)
+    await _held_since(scenario, _at(8, 35), ("rollup_colocation", ended))
+    # Closed now, with no version held at the clock to say when: shown open, and counted.
+    await _together(scenario, build, ROLLUP_OUTING, "generated-unproven", _at(8, 0),
+                    _at(8, 30), ongoing=False)
+    keys = ("generated-together", "generated-closed-later", "generated-ended",
+            "generated-unproven")
+
+    with recording_clock_projection() as withheld:
+        read = await _read(scenario, clock, *keys)
+    rows = {row.graph_id: row for row in read.rows}
+    room = RoomFacts("signal", frozenset({ROOM}), UNIT, None)
+    lines = dict(zip(keys, render_graph_rows(
+        tuple(rows[key] for key in keys), now=clock, reading_room=room, dm_rooms=frozenset(),
+    ).splitlines(), strict=True))
+    live = await _read(scenario, None, "generated-together")
+
+    for key in ("generated-together", "generated-closed-later", "generated-unproven"):
+        assert rows[key].valid_to is None and rows[key].content["open"] is True, key
+        assert "open since 2026-11-02 Mon 08:00" in lines[key], key
+        assert "08:30" not in lines[key] and "08:40" not in lines[key], key
+        text = await _text_at(scenario, clock, key)
+        assert text is not None and PERSON in text, key
+        assert "2026-11-02T00:30" not in text and "2026-11-02T00:40" not in text, key
+    # The label is an in-place field: shown only where a version held at the clock has it.
+    assert rows["generated-closed-later"].content["place_label"] == "Night Market"
+    assert "place_label" not in rows["generated-together"].content
+    assert rows["generated-ended"].valid_to == _at(8, 30)
+    assert "to 2026-11-02 Mon 08:30" in lines["generated-ended"]
+    assert "2026-11-02T00:30" in (await _text_at(scenario, clock, "generated-ended") or "")
+    assert withheld.receipt()["open_unproven"] == 1
+    assert [row.valid_to for row in live.rows if row.graph_id == "generated-together"] == [
+        _at(8, 40),
+    ]
+
+
+async def _trip(scenario, build: int, key: str, start: datetime, roads: list[str]) -> None:
+    """A trip still open, its road sequence so far."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=key, unit=UNIT, kind="aggregate", table_name="presence_trips",
+        ))
+        await conn.execute(sa.insert(PRESENCE_TRIPS).values(
+            subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
+            started_ts=_ms(start), ended_ts=_ms(start), distance_m=0.0, avg_speed_kmh=0.0,
+            fix_count=1, sequence=roads, build_id=build, build_lineage={}, graph_id=key,
+            unit=UNIT, identities=[PERSON], occurred_at=start, asserted_at=start,
+            valid_from=start, valid_to=None,
+        ))
+
+
+async def _ranked(scenario, clock: datetime | None, query: str, *, vector=None, budget=BUDGET):
+    time = GraphReadTime(_at(23, 0)) if clock is None else GraphReadTime(clock, clock)
+    async with _graph(scenario).open_audience(READ, frozenset(), time, budget) as read:
+        rows = await ranked_matches(
+            read, RetrievalAnchors(query=query), 5,
+            **({} if vector is None else {"model": MODEL, "embedding": vector}),
+        )
+    return tuple(row.graph_id for row in rows)
+
+
+async def test_history_search_ignores_a_trips_later_roads(scenario):
+    clock = _at(9, 0)
+    await _trip(scenario, await _build(scenario), "generated-trip", _at(8, 30),
+                ["Lanternway Rise"])
+    queries = ("Kumquat Avenue", "Lanternway Rise")
+    before = [await _ranked(scenario, clock, query) for query in queries]
+    # The trip goes on after the clock, onto a road seen only then, and closes.
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(PRESENCE_TRIPS).where(
+            PRESENCE_TRIPS.c.graph_id == "generated-trip",
+        ).values(sequence=["Lanternway Rise", "Kumquat Avenue"], valid_to=_at(10, 0),
+                 ended_ts=_ms(_at(10, 0))))
+    after = [await _ranked(scenario, clock, query) for query in queries]
+    stored = await _text_at(scenario, None, "generated-trip")
+
+    assert stored is not None and "Kumquat Avenue" in stored
+    assert after == before == [(), ()]
+    assert "Lanternway Rise" not in (await _text_at(scenario, clock, "generated-trip") or "")
+    assert await _ranked(scenario, None, "Kumquat Avenue") == ("generated-trip",)
+
+
+async def test_history_search_never_ranks_an_exchange_changed_after_the_clock(scenario):
+    clock = _at(9, 0)
+    query = "kumquat lantern talk"
+    await scenario.exchange("generated-provable", "kumquat lantern talks", at=_at(7, 0))
+    edited = await scenario.exchange("generated-edited", "harbour chat", at=_at(8, 0))
+    near = [0.0] * 2048
+    near[0], near[1] = 0.96, 0.28
+    await _embed(scenario, {"generated-provable": near, "generated-edited": _axis(1)})
+    tight = GraphReadBudget(20, 1, 4, 20, 1, 12)
+
+    before = (await _ranked(scenario, clock, query, budget=tight),
+              await _ranked(scenario, clock, query, vector=_axis(0), budget=tight))
+    # After the clock its message is edited into the query's words, and the exchange is
+    # refolded and re-embedded nearest the query: both would win the one candidate slot.
+    await _touched_after(scenario, edited, _at(10, 0), deleted=False)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_EXCHANGE).where(
+            GRAPH_EXCHANGE.c.graph_id == "generated-edited",
+        ).values(text=f"Unknown: {query}", asserted_at=_at(10, 0)))
+    await _embed(scenario, {"generated-edited": _axis(0)})
+    after = (await _ranked(scenario, clock, query, budget=tight),
+             await _ranked(scenario, clock, query, vector=_axis(0), budget=tight))
+
+    assert before == after == (("generated-provable",), ("generated-provable",))
+    assert await _ranked(scenario, None, query, budget=tight) == ("generated-edited",)
