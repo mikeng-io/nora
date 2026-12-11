@@ -14,7 +14,7 @@ import os
 import stat
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -28,14 +28,19 @@ from evals.plan import Plan, SourceCut, read_source_cut
 from nora.app.graph_replay import GraphReplay, ReplayReport, ReplayStore
 from nora.domain.run_budget import RunBudget, active_run_budget
 from nora.subject.reflection_sandbox import (
+    EmbedderDownError,
+    EmbedIncompleteError,
     EvidenceWindow,
     ReplayWake,
     StoppingWake,
     WakeObserver,
     WakeRecord,
     clear_prior_inferred,
+    graph_digest,
+    receipted_passes,
     require_disposable_clone,
     require_no_receipted_inputs,
+    sandbox_digest,
 )
 
 #: The most a stage's mean attempts per wake may project the whole replay to (plan §5).
@@ -67,6 +72,7 @@ class ReflectionReceipt:
 
     plan_digest: str
     starting_state: dict[str, int] | None = None
+    starting_digest: str | None = None
     apply_times: dict[str, Any] = field(
         default_factory=lambda: {"status": "unknown", "cause": "apply_times_not_recorded"})
     wakes: list[WakeRecord] = field(default_factory=list)
@@ -169,14 +175,16 @@ class GateRefusedError(ValueError):
 
 
 def spend_gate(receipt: ReflectionReceipt, stage: str, w_inspect: int) -> dict[str, Any]:
-    """W_inspect x this stage's mean attempts per closed wake against the replay's call gate."""
-    attempts = sorted(w.attempts for w in receipt.stage_wakes(stage) if w.state == "closed")
-    mean = sum(attempts) / len(attempts) if attempts else None
+    """W_inspect x the stage's attempts per closed wake, stopped wakes' spend included."""
+    wakes = receipt.stage_wakes(stage)
+    attempts = sorted(w.attempts for w in wakes if w.state == "closed")
+    spent = sum(w.attempts for w in wakes)
+    mean = spent / len(attempts) if attempts else None
     projected = None if mean is None else w_inspect * mean
     decision = "proceed" if projected is not None and projected <= CALL_GATE else "refuse"
     return {
         "after": stage, "w_inspect": w_inspect, "closed_wakes": len(attempts),
-        "attempts": sum(attempts), "a_bar": mean, "projected_calls": projected,
+        "attempts": spent, "a_bar": mean, "projected_calls": projected,
         "p95_attempts": attempts[max(0, math.ceil(0.95 * len(attempts)) - 1)] if attempts else None,
         "limit": CALL_GATE, "decision": decision,
         "reason": "no_closed_wakes" if mean is None else (
@@ -209,26 +217,6 @@ def _remaining_budget(plan: Plan, receipt: ReflectionReceipt) -> RunBudget:
     if requests <= 0 or output <= 0:
         raise GateRefusedError("the plan's call or output cap is already spent")
     return RunBudget(max_requests=requests, max_output_tokens=output, output_reserve=4000)
-
-
-class _PersistedStore:
-    """A replay store that rewrites the private receipt as each batch is receipted."""
-
-    def __init__(self, store: ReplayStore, persist: Callable[[], None]) -> None:
-        self._store = store
-        self._persist = persist
-
-    def unit_lock(self, unit: str) -> Any:
-        return self._store.unit_lock(unit)
-
-    async def coverage(self, unit: str, until: datetime, **bounds: Any) -> Any:
-        return await self._store.coverage(unit, until, **bounds)
-
-    async def record(
-        self, unit: str, pass_id: str, clock: datetime, inputs: dict[str, str],
-    ) -> None:
-        await self._store.record(unit, pass_id, clock, inputs)
-        self._persist()
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,7 +255,50 @@ async def prepare_sandbox(plan: Plan, receipt: ReflectionReceipt, world: Reflect
             conn, plan.reflection.unit, source_database=world.source_database)
         await require_no_receipted_inputs(
             conn, plan.reflection.unit, datetime.fromisoformat(plan.reflection.since))
+        receipt.starting_digest = await graph_digest(conn, plan.reflection.unit)
     receipt.take_apply_times(world.apply_times)
+
+
+class ResumeRefusedError(ValueError):
+    """A resumed run refused before any model call: the sandbox is not as the receipt says."""
+
+
+async def verify_resume(
+    plan: Plan, stage: str, receipt: ReflectionReceipt, world: ReflectionWorld,
+    persist: Callable[[], None],
+) -> None:
+    """Prove the sandbox is as the receipt left it, then embed what a closed wake still owes."""
+    assert plan.reflection is not None
+    unit = plan.reflection.unit
+
+    def refuse(cause: str, detail: str) -> ResumeRefusedError:
+        receipt.stops.append({"stage": stage, "verdict": "UNKNOWN", "cause": cause,
+                              "detail": detail, "pass_id": None, "also": ()})
+        persist()
+        return ResumeRefusedError(f"{cause}: {detail}")
+
+    async with world.engine.connect() as conn:
+        receipted = await receipted_passes(
+            conn, unit, datetime.fromisoformat(plan.reflection.since))
+        current = await graph_digest(conn, unit)
+    closed = [w for w in receipt.wakes if w.state == "closed"]
+    unreceipted = {w.pass_id for w in closed} - receipted
+    unrecorded = receipted - {w.pass_id for w in closed}
+    if unreceipted or unrecorded:
+        raise refuse("receipt_mismatch", f"{len(unreceipted)} closed wakes without a database "
+                     f"receipt, {len(unrecorded)} receipts without a closed wake")
+    last = closed[-1].graph_digest if closed else receipt.starting_digest
+    if current != last:
+        raise refuse("sandbox_has_unreceipted_writes",
+                     "inferred rows differ from the last receipted wake; start a fresh clone")
+    if any(not w.embedded for w in closed):
+        try:
+            await world.embed()
+        except (EmbedderDownError, EmbedIncompleteError) as exc:
+            raise refuse(exc.cause, str(exc)) from None
+        receipt.wakes = [replace(w, embedded=True) if w.state == "closed" else w
+                         for w in receipt.wakes]
+        persist()
 
 
 def _stage_status(
@@ -300,16 +331,21 @@ async def run_stage(
         raise ValueError("the run directory holds another plan's receipt")
     _may_start(receipt, stage)
     budget = _remaining_budget(plan, receipt)
-    if receipt.starting_state is None:  # a resumed sandbox keeps what earlier wakes wrote
+    persist = lambda: run.write(RECEIPT, receipt.canonical())  # noqa: E731
+    if receipt.starting_state is None:
         await prepare_sandbox(plan, receipt, world)
+    else:  # a resumed sandbox keeps what earlier wakes wrote, and is proved to hold only that
+        await verify_resume(plan, stage, receipt, world, persist)
     info = receipt.stages.setdefault(stage, {"first": len(receipt.wakes), "wakes": 0})
     info["status"] = "running"
-    persist = lambda: run.write(RECEIPT, receipt.canonical())  # noqa: E731
     persist()
     observed = ObservedWake(world.wake, receipt, evidence=world.evidence, monotonic=monotonic)
-    stopping = StoppingWake(observed, receipt.wakes, check=world.check, embed=world.embed)
+    unit = plan.reflection.unit
+    stopping = StoppingWake(
+        observed, receipt.wakes, check=world.check, embed=world.embed,
+        digest=lambda: sandbox_digest(world.engine, unit), persist=persist)
     replay = GraphReplay(
-        _PersistedStore(world.store, persist), world.batch_max,
+        world.store, world.batch_max,
         since=datetime.fromisoformat(plan.reflection.since), room=world.room)
     token = active_run_budget.set(budget)
     try:

@@ -1,7 +1,8 @@
 """A reflection stage stops typed, embeds between wakes, resumes once and gates its own spend.
 
-The wake dispatches through the real bounded client over a mock transport, the sandbox is a real
-disposable clone, and the replay's store is a list: no model, embedder or host is reached."""
+The wake dispatches through the real bounded client over a mock transport and writes real
+inferred claims into a real disposable clone; the embedder is the production worker against a fake
+llama server. The replay's store is a list: no model, embedder or host is reached."""
 
 import hashlib
 import os
@@ -12,9 +13,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy import insert
 from sqlalchemy.engine import make_url
 
@@ -37,15 +40,19 @@ from evals.reflection_replay import (
 )
 from evals.reflection_run import reflect
 from nora.agent import factory
-from nora.infra.sql.cognitive_graph_schema import GRAPH_REPLAY_RECEIPT
+from nora.infra.embedder import EmbedderRejectedError
+from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_REPLAY_RECEIPT, GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.memory import ReplayCoverage, ReplayItem, WakeClaim, WakeClosed, WakeFailed
 from nora.subject.environment import BoundaryEvidenceError
-from nora.subject.reflection_sandbox import EmbedderDownError, sandbox_engine
+from nora.subject.reflection_sandbox import embed_new_rows, sandbox_engine
 from tests.evals.test_reflection_receipt import Evidence, _request_event
 from tests.infra.test_cognitive_graph_admission import engine as engine
+from tests.infra.test_graph_search import MODEL_ID, _claim, llama
 from tests.integration.eval_clone_support import _eval_database
 
 pytestmark = pytest.mark.fresh_database
+__all__ = ["engine", "llama"]
 
 UNIT, ROOM = "generated-unit", "signal:generated-room"
 SINCE = "2026-10-01T00:00:00+00:00"
@@ -75,6 +82,7 @@ class Store:
 
     def __init__(self) -> None:
         self.receipted: list[str] = []
+        self.engine: Any = None
 
     @asynccontextmanager
     async def unit_lock(self, unit):
@@ -89,6 +97,9 @@ class Store:
         return ReplayCoverage(pending, {})
 
     async def record(self, unit, pass_id, clock, inputs):
+        async with self.engine.begin() as conn:  # the production receipt table
+            await conn.execute(insert(GRAPH_REPLAY_RECEIPT).values({
+                "unit": unit, "pass_id": pass_id, "clock": clock, "inputs": inputs}))
         self.receipted.extend(inputs)
 
 
@@ -98,19 +109,20 @@ class Wake:
 
     An answer is a usage pair (a 200), `"503"` (no usage) or `None` (a dropped connection)."""
 
+    engine: Any = None
     script: dict[str, list] = field(default_factory=dict)
     texts: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    claim_text: dict[str, str] = field(default_factory=dict)
+    partial: set[str] = field(default_factory=set)
     evidence: Evidence = field(default_factory=Evidence)
     ran: list[str] = field(default_factory=list)
     calls: int = 0
-    wrote: list[str] = field(default_factory=list)
     unembedded_at_start: list[list[str]] = field(default_factory=list)
-    vectors: set[str] = field(default_factory=set)
 
     async def run(self, claimed: WakeClaim):
         name = claimed.stimuli[0].graph_id
         self.ran.append(name)
-        self.unembedded_at_start.append([row for row in self.wrote if row not in self.vectors])
+        self.unembedded_at_start.append(await unembedded(self.engine))
         answers = list(self.script.get(name, [(1, 1)]))
 
         async def answer(_request: httpx.Request) -> httpx.Response:
@@ -136,42 +148,58 @@ class Wake:
             return WakeFailed("error")
         for order, text in enumerate(self.texts.get(name, ()), start=1):
             self.evidence.events.append(_request_event(order, text))
-        self.wrote.append(f"row-{name}")  # the search row this pass wrote
+        # The pass's production write: an inferred claim and, by trigger, its search row.
+        await SqlCognitiveGraph(self.engine).create(
+            CLAIM, _claim(f"claim-{name}", self.claim_text.get(name, name), unit=UNIT))
+        if name in self.partial:  # the pass wrote, then failed before it closed
+            return WakeFailed("error")
         return WakeClosed(observed=tuple((s.graph_id, s.source) for s in claimed.stimuli))
+
+
+async def unembedded(engine) -> list[str]:
+    """The ids of the replay's search rows that hold no vector yet."""
+    async with engine.connect() as conn:
+        return sorted(await conn.scalars(sa.select(GRAPH_SEARCH.c.graph_id).where(
+            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.embedding.is_(None))))
+
+
+async def claims(engine) -> list[str]:
+    async with engine.connect() as conn:
+        return sorted(await conn.scalars(sa.select(CLAIM.c.id).where(CLAIM.c.unit == UNIT)))
 
 
 @dataclass
 class Seams:
-    """The world's checks, each switchable: the egress check and the embedder."""
+    """The world's checks, each switchable: the egress check and where the embedder is."""
 
     egress_denied: bool = False
     embedder_down_at: set[str] = field(default_factory=set)
-    embedded: int = 0
+    embedder_down: bool = False
 
 
 @pytest.fixture
-async def sandbox(engine, clean_pg_url, pg_admin):
+async def sandbox(engine, clean_pg_url, pg_admin, llama):
     await engine.dispose()
     source = make_url(clean_pg_url).database
     with _eval_database(pg_admin, source, f"{source}_sb_{uuid.uuid4().hex[:12]}") as clone:
         sandbox = sandbox_engine(clone)
-        yield sandbox, source
+        yield sandbox, source, llama[1]
         await sandbox.dispose()
 
 
 def build(sandbox, wake: Wake, store: Store, seams: Seams | None = None, **changes):
-    engine, source = sandbox
+    engine, source, url = sandbox
     seams = seams or Seams()
+    wake.engine = store.engine = engine
 
     def check() -> None:
         if seams.egress_denied:
             raise BoundaryEvidenceError(("external_dependency_not_isolated",))
 
     async def embed() -> None:
-        if wake.ran[-1] in seams.embedder_down_at:
-            raise EmbedderDownError("generated: the embedder did not answer")
-        wake.vectors.update(wake.wrote)
-        seams.embedded += 1
+        # The production worker; a down embedder is a port nothing listens on.
+        down = seams.embedder_down or (wake.ran and wake.ran[-1] in seams.embedder_down_at)
+        await embed_new_rows(engine, "http://127.0.0.1:9" if down else url, MODEL_ID, UNIT)
 
     return ReflectionWorld(**{
         "engine": engine, "source_database": source, "store": store, "wake": wake,
@@ -200,19 +228,18 @@ async def test_reflection_cap_is_error_not_pass(sandbox, run):
     assert [w.state for w in load(run).wakes] == ["closed", "error"]
 
 
-async def test_an_unavailable_call_stops_with_its_cause_not_as_budget_exhaustion(sandbox, run):
-    for answer, detail in (("503", "carried no usage (status=503"),
-                           (None, "failed before its usage was read")):
-        wake, store = Wake(script={"a": [(1, 1)], "b": [answer]}), Store()
-        shared = PrivateRun(run.path.parent / f"evidence-{uuid.uuid4().hex}")
+@pytest.mark.parametrize(("answer", "detail"), [
+    ("503", "carried no usage (status=503"), (None, "failed before its usage was read")])
+async def test_an_unavailable_call_stops_with_its_cause_not_as_budget_exhaustion(
+    sandbox, run, answer, detail,
+):
+    wake, store = Wake(script={"a": [(1, 1)], "b": [answer]}), Store()
 
-        report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store),
-                                 run=shared)
+    report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store), run=run)
 
-        assert (report.verdict, report.closed) == ("UNKNOWN", 1)
-        assert report.stop["cause"] == "unavailable_call" and detail in report.stop["detail"]
-        assert load(shared).wakes[-1].state == "unknown"
-        assert store.receipted == ["a"]
+    assert (report.verdict, report.closed) == ("UNKNOWN", 1)
+    assert report.stop["cause"] == "unavailable_call" and detail in report.stop["detail"]
+    assert load(run).wakes[-1].state == "unknown" and store.receipted == ["a"]
 
 
 async def test_reflection_egress_is_error(sandbox, run):
@@ -240,23 +267,136 @@ async def test_reflection_future_leak_stops_run(sandbox, run):
 
 
 async def test_reflection_embeds_between_wakes(sandbox, run):
-    wake, store, seams = Wake(), Store(), Seams()
-
-    report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store, seams),
-                             run=run)
-
-    assert report.verdict == "complete" and seams.embedded == 2
-    assert wake.unembedded_at_start == [[], []]  # wake b began with wake a's rows embedded
-
     wake, store = Wake(), Store()
-    seams = Seams(embedder_down_at={"a"})
-    again = PrivateRun(run.path.parent / "down")
-    report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store, seams),
-                             run=again)
+
+    report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store), run=run)
+
+    assert report.verdict == "complete" and wake.ran == ["a", "b"]
+    assert wake.unembedded_at_start == [[], []]  # wake b began with wake a's rows embedded
+    assert await unembedded(sandbox[0]) == []
+    assert [w.embedded for w in load(run).wakes] == [True, True]
+
+
+async def test_a_closed_wake_whose_embed_failed_is_embedded_on_resume_and_never_rerun(
+    sandbox, run,
+):
+    store, plan = Store(), make_plan()
+    wake = Wake()
+
+    report = await run_stage(plan, "spike", world=build(
+        sandbox, wake, store, Seams(embedder_down_at={"a"})), run=run)
 
     assert (report.verdict, report.stop["cause"]) == ("UNKNOWN", "embedder_unavailable")
-    assert store.receipted == [] and wake.ran == ["a"]  # no receipt for the wake that stopped
-    assert load(again).wakes[0].state == "unknown"
+    assert wake.ran == ["a"]  # nothing ran after the failed embed
+    assert store.receipted == ["a"]  # its writes are committed, so it is receipted
+    assert [w.embedded for w in load(run).wakes] == [False]
+    assert await claims(sandbox[0]) == ["claim-a"] and await unembedded(sandbox[0]) != []
+
+    resumed = Wake()
+    report = await run_stage(plan, "spike", world=build(sandbox, resumed, store), run=run)
+
+    assert report.verdict == "complete" and resumed.ran == ["b"]  # a was not run again
+    assert resumed.unembedded_at_start == [[]]  # a's embed was drained before b began
+    assert await claims(sandbox[0]) == ["claim-a", "claim-b"]  # each written once
+    assert [w.embedded for w in load(run).wakes] == [True, True]
+
+
+async def test_a_resume_with_the_embedder_still_down_refuses_before_any_call(sandbox, run):
+    store, plan = Store(), make_plan()
+    await run_stage(plan, "spike", world=build(
+        sandbox, Wake(), store, Seams(embedder_down_at={"a"})), run=run)
+    resumed = Wake()
+
+    with pytest.raises(replay.ResumeRefusedError, match="embedder_unavailable"):
+        await run_stage(plan, "spike", world=build(
+            sandbox, resumed, store, Seams(embedder_down=True)), run=run)
+
+    assert resumed.calls == 0 and resumed.ran == []
+
+
+async def test_a_healthy_embedder_that_rejects_a_row_stops_the_run_as_embed_incomplete(
+    sandbox, run, monkeypatch,
+):
+    from nora.subject import sandbox_index
+
+    async def refuse(self, text):
+        raise EmbedderRejectedError("generated: this input")
+
+    original = sandbox_index._WatchedEmbedder.embed_document
+
+    async def embed_document(self, text):
+        return await (refuse if "Rejectme" in text else original)(self, text)
+
+    monkeypatch.setattr(sandbox_index._WatchedEmbedder, "embed_document", embed_document)
+    wake, store = Wake(claim_text={"b": "Rejectme"}), Store()
+
+    report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store), run=run)
+
+    assert (report.verdict, report.stop["cause"]) == ("UNKNOWN", "embed_incomplete")
+    assert "1 search rows" in report.stop["detail"]
+    assert wake.ran == ["a", "b"] and store.receipted == ["a", "b"]
+    assert [w.embedded for w in load(run).wakes] == [True, False]
+
+
+async def test_a_partial_write_from_a_stopped_wake_makes_resume_refuse_before_any_call(
+    sandbox, run,
+):
+    store, plan = Store(), make_plan()
+    stopped = Wake(partial={"b"})
+
+    report = await run_stage(plan, "spike", world=build(sandbox, stopped, store), run=run)
+
+    assert (report.verdict, report.stop["cause"]) == ("ERROR", "wake_failed")
+    assert await claims(sandbox[0]) == ["claim-a", "claim-b"]  # b wrote, then failed
+    resumed = Wake()
+
+    with pytest.raises(replay.ResumeRefusedError, match="sandbox_has_unreceipted_writes"):
+        await run_stage(plan, "spike", world=build(sandbox, resumed, store), run=run)
+
+    assert resumed.calls == 0 and resumed.ran == []
+    assert load(run).stops[-1]["cause"] == "sandbox_has_unreceipted_writes"
+    assert load(run).stops[-1]["verdict"] == "UNKNOWN"
+
+
+async def test_a_crash_between_the_private_and_the_database_receipt_is_a_mismatch(sandbox, run):
+    class Crashing(Store):
+        async def record(self, unit, pass_id, clock, inputs):
+            if "b" in inputs:
+                raise RuntimeError("generated: the process died here")
+            await super().record(unit, pass_id, clock, inputs)
+
+    store, plan = Crashing(), make_plan()
+    crashed = Wake(script={"b": [(1, 1)] * 2})
+
+    with pytest.raises(RuntimeError, match="died here"):
+        await run_stage(plan, "spike", world=build(sandbox, crashed, store), run=run)
+
+    assert load(run).totals()["attempts"] == 3  # b's two attempts were recorded before the crash
+    resumed = Wake()
+    with pytest.raises(replay.ResumeRefusedError, match="receipt_mismatch"):
+        await run_stage(plan, "spike", world=build(sandbox, resumed, Store()), run=run)
+
+    assert resumed.calls == 0 and resumed.ran == []
+    assert load(run).totals()["attempts"] == 3  # still counted: the cap bounds the whole run
+
+
+async def test_a_stopped_wakes_spend_counts_toward_the_remaining_budget_and_the_gate(
+    sandbox, run,
+):
+    store, plan = Store(), make_plan(wakes=10, max_requests=10)
+    await run_stage(plan, "spike", world=build(
+        sandbox, Wake(script={"b": ["503"]}), store), run=run)  # a: 1 attempt, b stopped: 1
+
+    receipt = load(run)
+    assert [w.state for w in receipt.wakes] == ["closed", "unknown"]
+    assert receipt.totals()["attempts"] == 2
+    assert replay._remaining_budget(plan, receipt).max_requests == 8
+
+    report = await run_stage(plan, "spike", world=build(sandbox, Wake(), store), run=run)
+
+    assert report.verdict == "complete" and store.receipted == ["a", "b"]
+    assert report.gate["attempts"] == 3 and report.gate["closed_wakes"] == 2  # stopped one counts
+    assert report.gate["a_bar"] == 1.5
 
 
 async def test_reflection_resume_is_exactly_once(sandbox, run, monkeypatch):
@@ -273,10 +413,10 @@ async def test_reflection_resume_is_exactly_once(sandbox, run, monkeypatch):
 
     await run_stage(plan, "spike", world=build(sandbox, first, store), run=run)
     await run_stage(plan, "stage", world=build(
-        sandbox, first, store, Seams(embedder_down_at={"d"})), run=run)
+        sandbox, first, store, Seams(embedder_down_at={"c"})), run=run)
 
-    assert store.receipted == ["a", "b", "c"]  # d's embed failed: not receipted
-    assert (first.ran, load(run).stages["stage"]["status"]) == (["a", "b", "c", "d"], "stopped")
+    assert store.receipted == ["a", "b", "c"]  # c closed, so receipted; its embed failed
+    assert (first.ran, load(run).stages["stage"]["status"]) == (["a", "b", "c"], "stopped")
 
     resumed = Wake()
     report = await run_stage(plan, "stage", world=build(sandbox, resumed, store), run=run)
@@ -284,6 +424,7 @@ async def test_reflection_resume_is_exactly_once(sandbox, run, monkeypatch):
     assert report.verdict == "complete"
     assert resumed.ran == ["d"]  # only the unreceipted batch
     assert store.receipted == ["a", "b", "c", "d"]  # every batch receipted once
+    assert await claims(sandbox[0]) == [f"claim-{n}" for n in "abcd"]  # and written once
     assert len(cleared) == 1  # the sandbox was prepared once, not again on resume
     assert [w.state for w in load(run).wakes].count("closed") == 4
 
@@ -350,7 +491,7 @@ async def test_a_database_that_is_not_a_clone_is_refused_before_any_call(
 
 
 async def test_a_receipted_sandbox_is_refused_before_any_call(sandbox, run):
-    engine, _ = sandbox
+    engine, _, _ = sandbox
     async with engine.begin() as conn:
         await conn.execute(insert(GRAPH_REPLAY_RECEIPT).values({
             "unit": UNIT, "pass_id": "wake:earlier", "clock": datetime(2026, 10, 15, tzinfo=UTC),

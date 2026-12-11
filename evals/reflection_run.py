@@ -27,6 +27,7 @@ from evals.reflection_replay import (
     GateRefusedError,
     PrivateRun,
     ReflectionWorld,
+    ResumeRefusedError,
     run_stage,
     verified_plan,
 )
@@ -36,7 +37,7 @@ from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.obtain import read_eval_credentials, read_eval_model_config
-from nora.subject.reflection_sandbox import EmbedderDownError, embed_new_rows, sandbox_engine
+from nora.subject.reflection_sandbox import embed_new_rows, sandbox_engine
 from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
 
 World = Callable[
@@ -77,7 +78,8 @@ async def live_world(
                             store=store, wake=wake, batch_max=batch, room=args.room,
                             evidence=evidence, check=environment.check,
                             embed=lambda: embed_new_rows(
-                                engine, index.embedder_url, index.embedder_model))
+                                engine, index.embedder_url, index.embedder_model,
+                                plan.reflection.unit))
                 finally:
                     await engine.dispose()
 
@@ -122,7 +124,7 @@ def run_reflection_main(argv: Sequence[str], *, world: World = live_world) -> in
     except (OSError, KeyError):
         message = "required run inputs are malformed or unavailable"
     except (ValueError, ApprovalError, LockError, EvidenceError, EvalLockHeldError,
-            GateRefusedError, CliError, EmbedderDownError) as exc:
+            GateRefusedError, ResumeRefusedError, CliError) as exc:
         message = str(exc)
     print(f"refusing to run: {message}", file=sys.stderr)
     return 2

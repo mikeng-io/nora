@@ -3,6 +3,8 @@ embedding what a wake wrote."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -15,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.agent.replay_capture import served_identities
 from nora.domain.run_budget import RunBudgetError, active_run_budget
+from nora.infra.embedder import fingerprint
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -30,6 +33,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     WATCH_RESULT,
 )
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT, GRAPH_REPLAY_RECEIPT_INPUT
+from nora.infra.sql.graph_search_embed import not_revoked
 from nora.memory import (
     WakeClaim,
     WakeFailed,
@@ -50,6 +54,31 @@ def _among(column: sa.ColumnElement[Any], ids: Iterable[str]) -> sa.ColumnElemen
 
 async def _ids(conn: AsyncConnection, statement: sa.Executable) -> set[str]:
     return set((await conn.execute(statement)).scalars())
+
+
+async def _inferred(conn: AsyncConnection, unit: str) -> dict[sa.Table, set[str]]:
+    """The ids of the unit's inferred entities, claims and edges, by table."""
+    return {table: await _ids(conn, sa.select(table.c.id).where(
+        table.c.unit == unit, table.c.basis == "inferred")) for table in (ENTITY, CLAIM, EDGE)}
+
+
+async def graph_digest(conn: AsyncConnection, unit: str) -> str:
+    """A digest of which inferred rows the unit holds: what a replay's wakes have written."""
+    inferred = await _inferred(conn, unit)
+    rows = sorted((table.name, row_id) for table, ids in inferred.items() for row_id in ids)
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+
+
+async def sandbox_digest(engine: AsyncEngine, unit: str) -> str:
+    async with engine.connect() as conn:
+        return await graph_digest(conn, unit)
+
+
+async def receipted_passes(conn: AsyncConnection, unit: str, since: datetime) -> set[str]:
+    """The pass ids the sandbox holds a replay receipt for, from the slice start."""
+    receipt = GRAPH_REPLAY_RECEIPT.c
+    return await _ids(conn, sa.select(receipt.pass_id).where(
+        receipt.unit == unit, receipt.clock >= since))
 
 
 async def _dependents(
@@ -82,8 +111,7 @@ async def clear_prior_inferred(
 ) -> dict[str, int]:
     """Delete the unit's inferred rows with their edges, dependents, search rows and registry."""
     await require_disposable_clone(conn, source_database=source_database)
-    inferred = {table: await _ids(conn, sa.select(table.c.id).where(
-        table.c.unit == unit, table.c.basis == "inferred")) for table in (ENTITY, CLAIM, EDGE)}
+    inferred = await _inferred(conn, unit)
     claims, entities, edges = inferred[CLAIM], inferred[ENTITY], inferred[EDGE]
     cleared = claims | entities | edges
     while True:  # An edge of a cleared row or dependent goes with it, whatever its basis.
@@ -140,13 +168,37 @@ def sandbox_engine(url: str) -> AsyncEngine:
 class EmbedderDownError(RuntimeError):
     """The embedder could not serve the wake's new search rows."""
 
+    cause = "embedder_unavailable"
 
-async def embed_new_rows(engine: AsyncEngine, embedder_url: str, model_id: str) -> None:
-    """Embed the rows still owed a vector with the production worker, or `EmbedderDownError`."""
+
+class EmbedIncompleteError(RuntimeError):
+    """The worker finished its pass but a search row of the replay still owes a vector."""
+
+    cause = "embed_incomplete"
+
+
+async def owed_vectors(engine: AsyncEngine, unit: str, model_id: str) -> int:
+    """The unit's inferred search rows with no vector of the configured model, errors included."""
+    ids = sa.union_all(*(
+        sa.select(table.c.id).where(table.c.unit == unit, table.c.basis == "inferred")
+        for table in (ENTITY, CLAIM, EDGE)))
+    row = GRAPH_SEARCH.c
+    async with engine.connect() as conn:
+        return int(await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_SEARCH).where(
+            row.unit == unit, row.graph_id.in_(ids), not_revoked(),
+            sa.or_(row.embedding.is_(None), row.embedding_model.is_distinct_from(
+                fingerprint(model_id)))
+        )) or 0)
+
+
+async def embed_new_rows(engine: AsyncEngine, embedder_url: str, model_id: str, unit: str) -> None:
+    """Embed the owed rows with the production worker, then read back that none is left."""
     try:
         await _embed_owed(engine, embedder_url, model_id)
     except GraphIndexRefusedError as exc:
         raise EmbedderDownError(str(exc)) from None
+    if owed := await owed_vectors(engine, unit, model_id):
+        raise EmbedIncompleteError(f"{owed} search rows of the replay still owe a vector")
 
 
 async def require_no_receipted_inputs(
@@ -184,6 +236,10 @@ class WakeRecord:
     operations: Mapping[str, int]
     leaks: Mapping[str, int]
     clock_projection: Mapping[str, int]
+    #: Whether the wake's new search rows were embedded, and the inferred rows the unit held
+    #: once it closed: a resume proves the sandbox is as the last receipted wake left it.
+    embedded: bool = False
+    graph_digest: str | None = None
 
 
 class EvidenceWindow(Protocol):
@@ -293,36 +349,47 @@ def _causes(
 
 
 class StoppingWake:
-    """Runs an observed wake, embeds what it wrote, and fails the wake, typed, on any stop.
+    """Runs an observed wake, embeds its rows and stops the run, typed, on any failure.
 
-    A stop leaves the wake unreceipted: `GraphReplay` records a batch only after a closed wake."""
+    A closed wake is persisted before `GraphReplay` receipts it, even if its embedding failed."""
 
     def __init__(
         self, observed: WakeObserver, sink: list[WakeRecord], *,
         check: Callable[[], None], embed: Callable[[], Awaitable[None]],
+        digest: Callable[[], Awaitable[str]], persist: Callable[[], None],
     ) -> None:
         self._observed = observed
         self._sink = sink
         self._check = check
         self._embed = embed
+        self._digest = digest
+        self._persist = persist
         self.stop: WakeStop | None = None
 
     async def run(self, claimed: WakeClaim) -> WakeOutcome:
+        if self.stop is not None:
+            return WakeFailed("error")
         budget = active_run_budget.get()
         if budget is None:
             raise RunBudgetError("a reflection wake runs under a run budget")
         before = budget.indeterminate_attempts
         outcome = await self._observed.run(claimed)
         causes = _causes(self._sink[-1], outcome, budget, before, self._check)
-        if not causes and outcome.state == "closed":
-            try:
-                await self._embed()
-            except EmbedderDownError as exc:
-                causes.append(("UNKNOWN", "embedder_unavailable", str(exc)))
-        if not causes:
-            return outcome
-        verdict, cause, detail = causes[0]
-        self.stop = WakeStop(verdict, cause, detail, claimed.pass_id,
-                             tuple(name for _, name, _ in causes[1:]))
-        self._sink[-1] = replace(self._sink[-1], state=verdict.lower(), cause=cause)
-        return WakeFailed("error")
+        if causes:
+            verdict, cause, detail = causes[0]
+            self.stop = WakeStop(verdict, cause, detail, claimed.pass_id,
+                                 tuple(name for _, name, _ in causes[1:]))
+            self._sink[-1] = replace(self._sink[-1], state=verdict.lower(), cause=cause)
+            self._persist()
+            return WakeFailed("error")
+        failure: EmbedderDownError | EmbedIncompleteError | None = None
+        try:
+            await self._embed()
+        except (EmbedderDownError, EmbedIncompleteError) as exc:
+            failure = exc
+        self._sink[-1] = replace(
+            self._sink[-1], embedded=failure is None, graph_digest=await self._digest())
+        self._persist()
+        if failure is not None:
+            self.stop = WakeStop("UNKNOWN", failure.cause, str(failure), claimed.pass_id)
+        return outcome
