@@ -61,6 +61,15 @@ async def _inferred(conn: AsyncConnection, unit: str) -> dict[sa.Table, set[str]
         table.c.unit == unit, table.c.basis == "inferred")) for table in (ENTITY, CLAIM, EDGE)}
 
 
+async def replay_row_ids(engine: AsyncEngine, unit: str) -> dict[str, set[str]]:
+    """The ids of the unit's inferred entities, claims and edges, by table name.
+
+    After `clear_prior_inferred` every one of them is a row the replay wrote."""
+    async with engine.connect() as conn:
+        inferred = await _inferred(conn, unit)
+    return {table.name: ids for table, ids in inferred.items()}
+
+
 async def graph_digest(conn: AsyncConnection, unit: str) -> str:
     """A digest of which inferred rows the unit holds: what a replay's wakes have written."""
     inferred = await _inferred(conn, unit)

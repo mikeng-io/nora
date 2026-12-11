@@ -36,6 +36,14 @@ _EXPOSURE = ("external", "internal", "operator")
 _OBSERVED = frozenset({"item", "aggregate"})
 METRICS = ("cites", "scope", "recall", "precision", "entity_resolution")
 Judge = Callable[[str, Projection], Awaitable[Any]]
+#: What the report says its judged numbers cannot show.
+LIMITS = (
+    "entity leftovers are judged by identity per batch of 20: two entities for one identity inside"
+    " a batch count once, so splits are a lower bound",
+    "the key is co-proposed by the judge model; the operator's confirmation is the guard",
+    "judged verdicts are checked by the operator spot-check; the lock is preflighted without"
+    " per-family calibration coverage",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -496,7 +504,7 @@ async def score(
 ) -> dict[str, Any]:
     """Score one replay: the report as a plain mapping."""
     report: dict[str, Any] = {"schema": 1, "plan_digest": receipt.plan_digest,
-                              "key_digest": key.digest}
+                              "key_digest": key.digest, "limits": list(LIMITS)}
     if (cause := validity(receipt, plan)) is not None:
         report["valid"], report["cause"] = False, cause
         report["metrics"] = [asdict(Metric(n).unknown(cause)) for n in METRICS]

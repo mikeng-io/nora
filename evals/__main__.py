@@ -391,6 +391,9 @@ def main() -> int:
     if sys.argv[1:3] == ["run", "reflection"]:
         from evals.reflection_run import run_reflection_main
         return run_reflection_main(sys.argv[3:])
+    if sys.argv[1:3] == ["reflection-score", "rows"]:
+        from evals.reflection_rows import reflection_rows_main
+        return reflection_rows_main(sys.argv[3:])
     if len(sys.argv) > 1 and sys.argv[1] == "reflection-score":
         from evals.reflection_score import reflection_score_main
         return reflection_score_main(sys.argv[2:])

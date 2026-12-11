@@ -373,6 +373,7 @@ async def test_score_a_valid_run_reports_value_interval_and_ids():
     assert metrics["recall"]["status"] == "RECORDED" and metrics["recall"]["threshold"] == 0.6
     assert metrics["precision"]["detail"]["seed"] and "seed" in metrics["precision"]["detail"]
     assert report["last_clock"] == CLOCK.isoformat() and report["valid"]
+    assert any("splits are a lower bound" in limit for limit in report["limits"])
     assert {v["metric"] for v in report["verdicts"]} <= {"recall", "precision", "entity_resolution"}
 
 
@@ -413,3 +414,24 @@ def test_reflection_score_command_writes_a_private_report_and_refuses_unapproved
     planned.key.write_text('{"schema": 2, "edited": true}\n')
     assert reflection_score_main(argv, judge=lambda args: Offline(),
                                  approvals_path=planned.approvals) == 2  # the key changed
+
+
+def test_reflection_rows_command_refuses_before_any_read(planned, tmp_path):
+    import hashlib
+
+    from evals.approvals import append_approval
+    from evals.reflection_rows import reflection_rows_main
+
+    reads = []
+
+    def reader(args):
+        reads.append(args)
+        raise AssertionError("no read before the refusals")
+
+    argv = [str(planned.plan), "--run-dir", str(tmp_path / "run"), "--clone-url", "postgresql://x/y",
+            "--source-url", "postgresql://x/source"]
+    assert reflection_rows_main(argv, reader=reader, approvals_path=planned.approvals) == 2
+    append_approval("plan", hashlib.sha256(planned.plan.read_bytes()).hexdigest(),
+                    path=planned.approvals)
+    assert reflection_rows_main(argv, reader=reader, approvals_path=planned.approvals) == 2
+    assert reads == []  # unapproved, then no receipt for the plan: refused with the reader unused
