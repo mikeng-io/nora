@@ -112,6 +112,8 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.media_items", "_raise_stimuli"),
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
+    # Clears a disposable sandbox's prior inferred rows before a replay; only counts leave.
+    ("evals.reflection_replay", "clear_prior_inferred"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
 } | {
