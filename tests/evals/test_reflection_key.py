@@ -122,10 +122,20 @@ def test_key_refuses_an_answer_merge_cannot_compare(answer):
 def test_key_reads_a_row_id_cited_without_its_prefix():
     day = load_days(json.dumps(_day("2026-10-01", [_row("item:ab12", "2026-10-01", "Ann: hi")])))[0]
     answer = {"facts": [_fact("Ann says hi", ["ab12"])], "identities": []}
-    [fact] = parse_answer(json.dumps(answer), "nora", day)
-    assert fact["evidence"] == ["item:ab12"]
+    [fact], dropped = parse_answer(json.dumps(answer), "nora", day)
+    assert fact["evidence"] == ["item:ab12"] and dropped == 0
     with pytest.raises(KeyRefusedError, match="handle_outside_day"):
         parse_answer(json.dumps({**answer, "facts": [_fact("Ann", ["cd34"])]}), "nora", day)
+
+
+def test_key_drops_only_the_candidates_it_cannot_read():
+    day = load_days("\n".join(map(json.dumps, DAYS)))[0]
+    answer = {"facts": [_fact("Ann moves to Tokyo", ["m1"]), _fact("Ann", ["m9"]),
+                        {"what": "no other field"}],
+              "identities": [TOKYO]}
+    kept, dropped = parse_answer(json.dumps(answer), "nora", day)
+    assert [c.get("what") or c.get("names") for c in kept] == ["Ann moves to Tokyo", ["Tokyo"]]
+    assert dropped == 2
 
 
 async def test_key_propose_two_proposers(run):
