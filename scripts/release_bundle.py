@@ -37,16 +37,16 @@ BUILDS = {
 # Reviewed recipes: pinned external images, locked language dependencies, no
 # inputs outside their context. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
-    'http-egress': '499549752b60398d6125992db29990b2d7a2e7171fd1b69da8187c41ffc9209a',
-    'app': '37698828ca05554c0a5454a05193e2e235eb6d5480fc5d81b7c8eb66f89ed6eb',
-    'stt': '0f909a02fd4c8d484501ecf6f5ce85dd2b5ffed5481065fcec75dbb638c53ad0',
-    'voice-sidecar': '69f0ecc9a3efc00732f6c4c364c6441014dba5355667f8b57fe60f39a71f8ba5',
-    'voice-wake': 'fd5ee73065eab7b09c4bf08805c21573bce5296cc1bbdf7b7bf5b1218fe9449b',
-    'signal-bridge': 'b5431893d60b9a2a732b7027358bb93724e7312b62904941b13c71587020a4e2',
-    'discord-bridge': '3cc65dcaa72c4aed758f0feb217cac20dff60c7f23e09a7cf62ae2486bd9f787',
-    'whatsapp-bridge': '69bd5498e547b6f01168737070db1b403b868013461fe9c82a9705c6c6b13923',
-    'instagram-bridge': '05604eae52ed58fae938b6044f0915f94369ae46e23697af53ed6dcc4c5039cf',
-    'bridge-projection': 'a462cc260c45ee373a39d1af772daa24da76b030463a79217dba5bada41a2c85',
+    'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
+    'app': '5aa537a6996d7bb0afe6be805f39b855d14f01a2df7f86bb3978a5316e02038b',
+    'stt': '27ba8cdf3a4cb82287ad406806b43dcfb648869486fe820ab8210c2b89b82258',
+    'voice-sidecar': 'b9522fffc7866c9ff3b8f8b3bbea252d81f61c70f46640d5ccdc952f4583ac87',
+    'voice-wake': 'f5b69b959ef94c4b53eaad0cf8b12bd65e75e9ae63ccb8839a2191fbe2d93635',
+    'signal-bridge': '6a3accf1747617a9894c694d9d2235ecd1dc202f54c46912d76b9492983512dd',
+    'discord-bridge': '0c7bb5990a3d21471e70b8fed628b64f20abf5df4c40b9fe0147adbe03ca6fb9',
+    'whatsapp-bridge': '076dd48027782745daec772543832fadee9c42499e14dc6a534e4c9ffeab989f',
+    'instagram-bridge': '3e43341bd6150a3764a1e36b67d0c24aafea7331ad87c3af55f1a2b571fcbf11',
+    'bridge-projection': 'f1322f859b371d8f1220012e1fd4c9acc116e6a83e4c79b0ada9bdc8984ac7d5',
 }
 
 # Python entrypoints whose images COPY the whole nora tree but execute only a
