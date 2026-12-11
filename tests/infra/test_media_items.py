@@ -4,15 +4,24 @@ import hashlib
 import json
 from datetime import timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
 from nora.domain.media import MediaBlob
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, MEDIA_ITEM, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_SEARCH,
+    GRAPH_SEARCH_PLANES,
+    GRAPH_STIMULUS,
+    MEDIA_ITEM,
+    REGISTRY,
+)
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.media_items import derive_media_items, write_media_items
+from nora.infra.sql.media_items import derivation, derive_media_items, write_media_items
 from nora.infra.sql.schema import MESSAGES
+from nora.subject.sandbox_index import _rebuild
+from nora.subject.sandbox_trial import _refresh_graph
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -87,3 +96,67 @@ async def test_media_derivation_raises_one_stimulus(scenario):
             .order_by(m.message_id),
         )).all()
     assert queued == [(live, AT, "media_item"), (restored, LATER, "media_item")]
+
+
+async def _migration_backfill(conn) -> None:
+    for statement in derivation():  # what migration 0215's backfill runs
+        await conn.execute(statement)
+
+
+async def _index_rebuild(conn) -> None:
+    await _rebuild(conn)  # the sandbox index's rebuild of every unit
+
+
+async def _trial_refresh(conn) -> None:
+    await conn.execute(sa.text(
+        "CREATE TEMP TABLE trial_graph_delta (unit text, id text, source text) ON COMMIT DROP"
+    ))
+    await conn.execute(sa.text(
+        "INSERT INTO trial_graph_delta SELECT unit, graph_id, 'media_item' FROM media_item"
+    ))
+    await _refresh_graph(conn)
+
+
+async def _advisory_locks(conn) -> int:
+    # Advisory locks last until commit; one per row filled the shared lock table.
+    return await conn.scalar(sa.text(
+        "SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
+    ))
+
+
+async def _searched_items(conn) -> list[tuple]:
+    s = GRAPH_SEARCH.c
+    return (await conn.execute(
+        sa.select(s.unit, s.graph_id, s.text, *(s[plane] for plane in GRAPH_SEARCH_PLANES))
+        .where(s.table_name == "media_item").order_by(s.graph_id),
+    )).all()
+
+
+@pytest.mark.parametrize(("project", "derived"), [
+    (_migration_backfill, False), (derive_media_items, False),
+    (_index_rebuild, True), (_trial_refresh, True),
+])
+async def test_media_item_backfill_holds_bounded_locks(scenario, project, derived):
+    items = 500
+    async with scenario.engine.begin() as conn:
+        for index in range(items):
+            await visual_message(conn, f"bulk-photo-{index}", at=AT, stimulus=None)
+    if derived:
+        async with scenario.engine.begin() as conn:
+            await derive_media_items(conn)
+            await conn.execute(sa.delete(GRAPH_SEARCH))
+    async with scenario.engine.begin() as conn:
+        await project(conn)
+        held = await _advisory_locks(conn)
+        searched = await _searched_items(conn)
+    assert held <= 1
+    assert len(searched) == items
+
+    # The item trigger's own path, one item at a time, projects the same rows.
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.table_name == "media_item"))
+        await conn.execute(sa.text(
+            "SELECT nora_graph_search_refresh(unit, graph_id, 'media_item') FROM media_item"
+        ))
+        assert await _searched_items(conn) == searched
+

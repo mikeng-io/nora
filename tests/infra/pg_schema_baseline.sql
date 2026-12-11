@@ -44,6 +44,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1350,6 +1351,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -2191,6 +2193,7 @@ CREATE FUNCTION public.nora_graph_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_graph_search_text(image jsonb, fields text[]) RETURNS text
 CREATE FUNCTION public.nora_graph_sync_claim_revocation() RETURNS trigger
 CREATE FUNCTION public.nora_graph_sync_forget_revocation() RETURNS trigger
+CREATE FUNCTION public.nora_graph_visibility_hold() RETURNS void
 CREATE FUNCTION public.nora_graph_visibility_lock(p_unit text, p_id text) RETURNS void
 CREATE FUNCTION public.nora_mark_aggregate_target(p_unit text, p_graph text, p_native_message bigint, p_at timestamp with time zone, p_restored boolean) RETURNS void
 CREATE FUNCTION public.nora_mark_message_rollups(p_unit text, p_item jsonb, p_at timestamp with time zone, p_restored boolean, p_family text) RETURNS void
@@ -3011,6 +3014,7 @@ FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOO
 FOREACH col IN ARRAY TG_ARGV LOOP
 FOREACH target IN ARRAY NEW.targets LOOP
 FROM (SELECT coalesce(lineage->'row'->0, lineage->0) AS entry) head
+FROM (SELECT pg_advisory_xact_lock_shared(781507, 0)) AS every_item
 FROM (public.forget_request f
 FROM (public.messages m
 FROM generate_series(1, length(ref) - 63) AS pos
@@ -3206,6 +3210,7 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
+LANGUAGE sql
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
@@ -3381,6 +3386,7 @@ PERFORM nora_graph_search_refresh(row.unit, row.graph_id, source);
 PERFORM nora_graph_search_refresh(target_unit, target, TG_TABLE_NAME);
 PERFORM nora_graph_search_refresh_before_exchange(p_unit, p_id, p_source);
 PERFORM nora_graph_search_refresh_before_media(p_unit, p_id, p_source);
+PERFORM nora_graph_visibility_hold();
 PERFORM nora_graph_visibility_lock(NEW.unit, target_id);
 PERFORM nora_graph_visibility_lock(p_unit, p_id);
 PERFORM nora_graph_visibility_lock(p_unit, p_id);
@@ -3493,8 +3499,10 @@ SELECT m.unit,
 SELECT nora_media_reading_of(
 SELECT p.* INTO candidate
 SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
+SELECT pg_advisory_xact_lock(781507, 0);
 SELECT pg_advisory_xact_lock(hashtextextended(
 SELECT place.label FROM presence_derived_places place
+SELECT set_config('nora.graph_visibility', 'held', true);
 SELECT string_agg(leaf #>> '{}', ' ' ORDER BY f.ord, l.ord)
 SELECT table_name INTO source FROM registry WHERE unit = p_unit AND id = p_graph;
 SELECT to_jsonb(m) INTO item FROM messages m WHERE id = p_native_message;
@@ -3704,6 +3712,7 @@ WHERE (r.unit, r.id) = (p_unit, member.id)
 WHERE btrim(leaf #>> '{}') <> ''
 WHERE c.unit = p_unit
 WHERE c.unit = p_unit AND c.replaces IS NOT NULL
+WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
 WHERE extraction_id = ANY(retired);
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets @> ARRAY[p_id]

@@ -220,6 +220,8 @@ class SqlRollupStore:
         index never sees two builds' outings at once."""
         now = sa.func.clock_timestamp()
         async with self._engine.begin() as conn:
+            # Retiring and indexing episodes refresh search per row: hold once instead.
+            await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
             previous = await conn.scalar(
                 sa.select(ROLLUP_BUILD.c.id)
                 .where(

@@ -413,6 +413,7 @@ async def _prune_exchange_edges(conn: AsyncConnection) -> None:
 
 async def _refresh_graph(conn: AsyncConnection) -> None:
     # The search writer uses an origin trigger to fill denormalized lineage.
+    await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
     await conn.execute(sa.text("""
         SELECT nora_graph_search_refresh(d.unit, d.id, d.source)
           FROM trial_graph_delta d JOIN registry r ON (r.unit, r.id) = (d.unit, d.id)
