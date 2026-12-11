@@ -3230,7 +3230,6 @@ LIMIT 1
 LIMIT 1
 LIMIT 1
 LIMIT 1
-LOCK TABLE forget_request IN SHARE MODE;
 LOOP
 LOOP
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',

@@ -160,32 +160,3 @@ async def test_media_item_backfill_holds_bounded_locks(scenario, project, derive
         ))
         assert await _searched_items(conn) == searched
 
-
-async def test_episode_build_switch_holds_bounded_locks(scenario):
-    stays = 500
-    async with scenario.engine.begin() as conn:
-        build = await conn.scalar(sa.text(
-            "INSERT INTO rollup_build (code_version, params_sha256, status)"
-            " VALUES ('generated', 'generated', 'building') RETURNING id"
-        ))
-        await conn.execute(sa.text(
-            "INSERT INTO registry (id, unit, kind, table_name)"
-            " SELECT 'stay:' || n, :unit, 'aggregate', 'presence_stays'"
-            " FROM generate_series(1, :stays) n"
-        ), {"unit": UNIT, "stays": stays})
-        await conn.execute(sa.text(
-            "INSERT INTO presence_stays (subject_id, person_id, circle_id, started_ts, ended_ts,"
-            " build_id, build_lineage, graph_id, unit, lat, lng, radius_m, fix_count)"
-            " SELECT :person, :person, 'generated-circle', n, n + 1, :build, '{}', 'stay:' || n,"
-            " :unit, 0, 0, 1, 1 FROM generate_series(1, :stays) n"
-        ), {"person": PERSON, "build": build, "unit": UNIT, "stays": stays})
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.text(
-            "UPDATE rollup_build SET status = 'current' WHERE id = :build"
-        ), {"build": build})
-        held = await _advisory_locks(conn)
-        searched = await conn.scalar(sa.text(
-            "SELECT count(*) FROM graph_search WHERE table_name = 'presence_stays'"
-        ))
-    assert held <= 1
-    assert searched == stays

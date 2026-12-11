@@ -205,8 +205,7 @@ def _refresh_before_exchange() -> None:
 
 def _visibility() -> None:
     # One hold orders a bulk projection against revocation; a lock per item fills the shared
-    # lock table. Item locks take its shared side and the holder skips them. Forget eviction
-    # waits on its table, since sessions keep 0188's lock until a migration commits.
+    # lock table. Item locks take its shared side and the holder skips them.
     op.execute("""
         CREATE OR REPLACE FUNCTION nora_graph_visibility_lock(p_unit text, p_id text)
         RETURNS void LANGUAGE sql VOLATILE STRICT AS $$
@@ -219,7 +218,6 @@ def _visibility() -> None:
     """)
     op.execute("""
         CREATE FUNCTION nora_graph_visibility_hold() RETURNS void LANGUAGE sql VOLATILE AS $$
-            LOCK TABLE forget_request IN SHARE MODE;
             SELECT pg_advisory_xact_lock(781507, 0);
             SELECT set_config('nora.graph_visibility', 'held', true);
         $$
@@ -321,6 +319,9 @@ def upgrade() -> None:
     _episode_image()
     _refresh_before_exchange()
     _episode_sync()
+    # Live sessions keep 0188's lock, which skips the hold, until this commits:
+    # a forget waits on its table instead, and evicts after the commit.
+    op.execute("LOCK TABLE forget_request IN SHARE MODE")
     op.execute("""
         SELECT nora_episode_search_sync_build(id) FROM rollup_build WHERE status = 'current'
     """)
