@@ -14,6 +14,7 @@
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
+| affected set | the tests a change can reach, computed by the selector, never chosen by hand |  | [engineering/testing.md](engineering/testing.md) |
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | aggregate | a computed row derived over items, such as an episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | alias | a nickname the operator wrote for an identity, trusted because a human authored it, which resolves a lookup target and never a sender |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -91,6 +92,7 @@
 | execution tier |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | fails closed | a guard or step that cannot decide blocks the whole delivery or leaves its input pending, and an unavailable read is unknown, never absence |  | [design/cognition/README.md](design/cognition/README.md) |
+| fast class | the unit and domain tests whose recorded hosted time is under the fast bound, plus their new tests |  | [engineering/testing.md](engineering/testing.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | fire turn | an engagement pass nobody addressed to Nora, ambient or proactive, run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
@@ -109,6 +111,7 @@
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | item | an observed row of something that happened, appended once and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| known-red ledger | the failing or flaky tests master carries, each with an owner and an expiry |  | [engineering/testing.md](engineering/testing.md) |
 | learning | revising claims and lessons from graded outcomes; never model retraining and never permission to rewrite doctrine |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lease | exclusive hold on the resource being changed, not on a room |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | lesson | a claim about how to act in a unit, induced from several verdicts or one correction and graded by its later consequences |  | [design/cognition/learning.md](design/cognition/learning.md) |
@@ -121,6 +124,7 @@
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
+| measurement | a claim about the machine (time, volume, throughput) checked outside the suite with a receipt |  | [engineering/testing.md](engineering/testing.md) |
 | media for her, not an inventory | shared media is not retold to the person who shared it |  | [design/media/presentation.md](design/media/presentation.md) |
 | media handle | the short prefix of an item's hash that a transcript cites it by |  | [design/media/custody.md](design/media/custody.md) |
 | media item | a held image, sticker, GIF, voice note, audio or video, named by the hash of its bytes |  | [design/media/README.md](design/media/README.md) |
@@ -190,6 +194,7 @@
 | roster synchronisation |  |  | [design/identity/access.md](design/identity/access.md) |
 | row renderer | the one renderer per row kind that turns a record into the same line in every block and occasion, with escaping always on |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | row style | how a row renderer writes one row: its fields in a fixed order, escaped, with no prose of its own |  | [engineering/code-standards.md](engineering/code-standards.md) |
+| run level | local, automatic, affected, named, complete; each with one trigger |  | [engineering/testing.md](engineering/testing.md) |
 | running version | the build stamp baked into the image, the only statement of what this process is |  | [design/agent/version.md](design/agent/version.md) |
 | runtime port | the one interface Nora uses to run commands, read and write files and move bytes in a computer |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | scope | the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, excluded persons, lineage and exposure |  | [design/cognition/graph.md](design/cognition/graph.md) |
