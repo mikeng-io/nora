@@ -106,7 +106,37 @@ async def test_t2i_hits_global_vertex_endpoint_and_returns_png():
     assert seen[0].headers["Authorization"] == "Bearer ya29.test"
     body = json.loads(seen[0].content)
     assert body["generationConfig"]["responseModalities"] == ["IMAGE"]
-    assert body["generationConfig"]["imageConfig"] == {"aspectRatio": "16:9"}
+    assert body["generationConfig"]["imageConfig"] == {
+        "imageSize": "1K",
+        "aspectRatio": "16:9",
+    }
+
+
+@pytest.mark.parametrize(
+    ("tier", "expected_size"),
+    [("small", "1K"), ("medium", "1K"), ("large", "2K")],
+)
+async def test_image_size_tier_maps_to_vertex_image_size(tier: str, expected_size: str):
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_ok_body())
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(
+        prompt="City skyline",
+        size=ImageSize(tier=tier, aspect_ratio="3:2"),  # type: ignore[arg-type]
+    )
+    assert res.status == "ok"
+    body = json.loads(seen[0].content)
+    assert body["generationConfig"]["imageConfig"] == {
+        "imageSize": expected_size,
+        "aspectRatio": "3:2",
+    }
 
 
 async def test_quality_tier_uses_quality_model_and_sniffs_jpeg_bytes():
@@ -428,3 +458,129 @@ async def test_org_policy_403_maps_to_unavailable_auth_and_error_text_not_logged
     assert res_bad.status == "unavailable"
     assert res_bad.reason == "bad_request"
     assert echo_marker not in caplog.text
+
+
+async def test_decompression_bomb_reference_rejected_before_http_call():
+    # A highly compressible 5000x5000 solid PNG (~100 KB compressed, >12 MP ceiling).
+    buf = io.BytesIO()
+    Image.new("RGBA", (5000, 5000), color=(0, 0, 0, 255)).save(buf, format="PNG")
+    bomb = buf.getvalue()
+    assert len(bomb) < 512 * 1024
+
+    called = False
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json=_ok_body())
+
+    async def resolver(_handle: str) -> bytes | None:
+        return bomb
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(
+        prompt="Edit",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=resolver,
+    )
+    assert res.status == "unavailable"
+    assert res.reason == "reference_too_large"
+    assert called is False
+
+
+async def test_large_rotated_reference_downscales_and_applies_exif_orientation():
+    img = Image.new("RGB", (3000, 2000), color=(20, 80, 160))
+    exif = img.getexif()
+    exif[0x0112] = 6  # Rotate 90 degrees clockwise -> height > width after transpose.
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes())
+    raw = buf.getvalue()
+    seen: list[httpx.Request] = []
+
+    async def resolver(_handle: str) -> bytes | None:
+        return raw
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_ok_body())
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(
+        prompt="Keep pose",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=resolver,
+    )
+    assert res.status == "ok"
+    uploaded_b64 = json.loads(seen[0].content)["contents"][0]["parts"][0]["inlineData"]["data"]
+    with Image.open(io.BytesIO(base64.b64decode(uploaded_b64))) as out:
+        assert max(out.size) <= 2048
+        assert out.height > out.width
+        assert not out.getexif()
+
+
+async def test_palette_transparency_preserved_and_animated_reference_rejected():
+    # Palette ('P') PNG with index 0 marked transparent.
+    pal = Image.new("P", (4, 4), color=0)
+    pal.putpalette([0, 0, 0, 255, 0, 0] + [0] * (254 * 3))
+    pal.putpixel((2, 2), 1)
+    pal_buf = io.BytesIO()
+    pal.save(pal_buf, format="PNG", transparency=0)
+    seen: list[httpx.Request] = []
+
+    async def pal_resolver(_handle: str) -> bytes | None:
+        return pal_buf.getvalue()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_ok_body())
+
+    gen = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(handler),
+    )
+    res = await gen.generate(
+        prompt="Sticker edit",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=pal_resolver,
+    )
+    assert res.status == "ok"
+    part = json.loads(seen[0].content)["contents"][0]["parts"][0]["inlineData"]
+    assert part["mimeType"] == "image/png"
+    with Image.open(io.BytesIO(base64.b64decode(part["data"]))) as out:
+        assert out.mode == "RGBA"
+        assert out.getpixel((0, 0))[3] == 0
+        assert out.getpixel((2, 2))[3] == 255
+
+    # Animated PNG (2 frames) must fail closed before HTTP.
+    anim_buf = io.BytesIO()
+    f1 = Image.new("RGBA", (4, 4), color=(10, 20, 30, 255))
+    f2 = Image.new("RGBA", (4, 4), color=(40, 50, 60, 255))
+    f1.save(anim_buf, format="PNG", save_all=True, append_images=[f2], duration=100)
+    called_anim = False
+
+    def anim_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called_anim
+        called_anim = True
+        return httpx.Response(200, json=_ok_body())
+
+    async def anim_resolver(_handle: str) -> bytes | None:
+        return anim_buf.getvalue()
+
+    gen_anim = VertexImageGenerator(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(anim_handler),
+    )
+    res_anim = await gen_anim.generate(
+        prompt="Still edit",
+        reference_images=(ImageReference(marker_code="abcdef"),),
+        reference_resolver=anim_resolver,
+    )
+    assert res_anim.status == "unavailable"
+    assert res_anim.reason == "reference_invalid"
+    assert called_anim is False

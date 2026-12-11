@@ -38,7 +38,7 @@ _JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 _EXPIRY_MARGIN = 60.0
 _MAX_TOKEN_BODY = 64 * 1024
 
-_LOCATION_RE = re.compile(r"^(?:global|[a-z]{2,16}-[a-z0-9]{2,16}\d+)$")
+_LOCATION_RE = re.compile(r"^(?:global|us|eu|[a-z]{2,16}-[a-z0-9]{2,16}\d+)$")
 _PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{1,127}$")
 _MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
@@ -90,6 +90,8 @@ def vertex_generate_content_url(
         host = base_url.rstrip("/")
     elif loc == "global":
         host = "https://aiplatform.googleapis.com"
+    elif loc in ("us", "eu"):
+        host = f"https://aiplatform.{loc}.rep.googleapis.com"
     else:
         host = f"https://{loc}-aiplatform.googleapis.com"
     return (

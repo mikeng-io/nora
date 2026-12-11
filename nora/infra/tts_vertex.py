@@ -38,8 +38,8 @@ _WAV_MEDIA_TYPE = "audio/wav"
 _RATE_RE = re.compile(r"(?:^|[;\s])rate=(\d+)", re.IGNORECASE)
 _MIN_SAMPLE_RATE = 8000
 _MAX_SAMPLE_RATE = 192000
-_MAX_TTS_RESPONSE_BYTES = 16 * 1024 * 1024
-_MAX_TTS_AUDIO_BYTES = 10 * 1024 * 1024
+_MAX_TTS_RESPONSE_BYTES = 12 * 1024 * 1024
+_MAX_TTS_AUDIO_BYTES = 8 * 1024 * 1024
 _WAV_MIMES = frozenset({"audio/wav", "audio/x-wav"})
 _PCM_MIMES = frozenset({"audio/l16", "audio/pcm"})
 

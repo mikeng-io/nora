@@ -445,32 +445,9 @@ def create_agent(
     skills_dir: str | Path | None = None, skill_variants: Mapping[str, str] | None = None,
     agent_name: str = DEFAULT_AGENT_NAME, tool_executor: ToolExecutor | None = None,
 ) -> Agent:
-    """Build the per-tag agent for a Nora turn.
-
-    `skills_dir` turns the on-demand skill layer on (DEC-50, DEC-48). When set,
-    one `AgentSkills` plugin is built over that directory. It injects an
-    `<available_skills>` block (each skill's name and when-to-load line, not its
-    body) into the system prompt before each invocation, and registers the
-    model-facing `skills(skill_name)` activation tool that loads a skill's full
-    instructions on demand. R-7 admits that tool because
-    `nora.agent.tools.NATIVE_TOOLS` carries a `skills` budget; without it
-    `ReplyGuard` would veto every activation call.
-
-    One plugin PER TAG, like the model and the guard: its per-agent skill state
-    (a `WeakKeyDictionary` keyed by agent) never spans two tags. Construction
-    does no I/O; a directory source is read through the agent's sandbox at first
-    invocation.
-
-    R-29 holds through activation. The `skills` tool resolves a name by pure
-    dict lookup against the operator-loaded set (`AgentSkills._skills_for`),
-    exactly as restrictive as `nora.skills.loader.SkillStore.resolve`: loading
-    happens only from this `skills_dir` (operator config), never from a
-    `skill_name` a message supplies, so a message naming a path, a URL or an
-    inline blob is a dict miss. `strict=False` so a malformed operator skill
-    warns and is skipped rather than crashing a tag (R-5).
-
-    `skills_dir=None` leaves the layer inert (offline/eval compositions): no
-    plugin, no `<available_skills>` block, no activation tool.
+    """Build the per-tag Strands agent with optional operator `skills_dir` and
+    `skill_variants` (resolving only configured variant skills synchronously
+    while passing unmodified sibling directories through to Strands raw).
     """
     plugins: list[Plugin] = (
         [_build_skills_plugin(skills_dir, skill_variants)] if skills_dir is not None else []
