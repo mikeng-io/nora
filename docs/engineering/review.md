@@ -41,17 +41,17 @@ designs, never a code-review member.
 
 ## Findings and return
 
-Admit a defect only with basis, reachability and consequence — the violated
-requirement, contract or trust boundary, a real entry or attacker path, concrete
-harm — and name the agreed condition left unmet or boundary regressed; a new
-capability is no repair requirement. NONE is valid. Severity — P1 material
-correctness, safety or availability failure, P2 bounded impact — is the
-reviewer's; disposition, verdicts, classes and convergence are the policy's.
+Admit a defect only with basis, reachability and consequence — the violated requirement, contract or
+trust boundary, a real entry or attacker path, concrete harm — and name the agreed condition left unmet
+or boundary regressed; a new capability is no repair requirement. NONE is valid; at most eight findings,
+one per class. Each states its certainty: **proven** (a run check, output or quoted line shows it),
+**plausible** (traced, not run; name the check that would prove it), **open** (the files cannot settle
+it; name the check) or **taste** (a preference, never a defect). Severity — P1 material correctness,
+safety or availability failure, P2 bounded impact — is harm to the agreed outcome, never confidence,
+and is the reviewer's; disposition, verdicts, classes and convergence are the policy's.
 
-Lead with APPROVE or REQUEST CHANGES for the reviewed scope, then base/head,
-type/tier and reviewer vendor/independence where required. Return only coverage
-(each condition met / unmet / unavailable with an evidence pointer), findings
-(severity and disposition, file:line, trigger → harm, failed C, evidence, smallest
-remedy, introduced / pre-existing / repair-induced) and limits (uninspected areas,
-required evidence gaps). REQUEST CHANGES names a supported blocker or a required
-evidence gap; APPROVE is not task completion, green CI, merge or deployment.
+Lead with APPROVE or REQUEST CHANGES for the reviewed scope, then base/head, type/tier and reviewer
+vendor/independence where required. Return only coverage (each condition met / unmet / unavailable with
+an evidence pointer), findings (severity, certainty and disposition, file:line, trigger → harm, failed C,
+evidence, smallest remedy, introduced / pre-existing / repair-induced) and limits (uninspected areas,
+required evidence gaps). REQUEST CHANGES names a supported blocker or a required evidence gap; APPROVE is not task completion, green CI, merge or deployment.

@@ -162,7 +162,8 @@ ones go into one PR summary comment, at most six classes, and open no round.
 
 - Severity measures consequence and is the reviewer's; the orchestrator
   chooses the disposition and never re-grades it. Recurrence alone never makes
-  a blocker; a material failure needs its scenario and impact.
+  a blocker; a material failure needs its scenario and impact. A plausible or
+  open finding blocks only once its named check proves it.
 - Verify each finding at the cited line with the right check (`nora-prove-fix`
   for production fixes); a clean review never replaces the gate or read-back,
   and a reviewer that repairs a finding never approves its own repair.
