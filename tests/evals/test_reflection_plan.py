@@ -22,7 +22,8 @@ from tests.unit.test_eval_runner_cli import run as corpus_run
 
 ROOM = "signal:generated-room"
 SLICE = ["--unit", "generated-unit", "--room", ROOM, "--wakes", "40",
-         "--since", "2026-10-01T00:00:00+08:00", "--until", "2026-11-30T23:59:59+08:00"]
+         "--since", "2026-10-01T00:00:00+08:00", "--until", "2026-11-30T23:59:59+08:00",
+         "--spike-until", "2026-10-03T00:00:00+08:00", "--stage-until", "2026-10-17T00:00:00+08:00"]
 
 
 @pytest.fixture
@@ -53,7 +54,9 @@ def test_reflection_plan_records_the_slice_and_binds_room_and_key_by_digest(plan
 
     assert plan["reflection"] == {
         "unit": "generated-unit", "room_digest": hashlib.sha256(ROOM.encode()).hexdigest(),
-        "since": "2026-10-01T00:00:00+08:00", "until": "2026-11-30T23:59:59+08:00", "wakes": 40,
+        "since": "2026-10-01T00:00:00+08:00", "until": "2026-11-30T23:59:59+08:00",
+        "spike_until": "2026-10-03T00:00:00+08:00", "stage_until": "2026-10-17T00:00:00+08:00",
+        "wakes": 40,
         "key_digest": hashlib.sha256(planned.key.read_bytes()).hexdigest()}
     assert (plan["source_cut"], plan["budget"]["max_requests"], plan["corpora"]) == (
         CUT.model_dump(), 400, [])
@@ -89,3 +92,20 @@ def test_reflection_flags_need_the_reflection_selector(planned, capsys):
     assert plan_main(argv, root=planned.root, corpora=planned.corpora,
                      lock_path=planned.lock_path, read_cut=source_cut) == 2
     assert "need the `reflection` selector" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("bounds", [
+    ("2026-10-03T00:00:00+08:00", "2026-10-03T00:00:00+08:00"),  # spike and stage end together
+    ("2026-10-17T00:00:00+08:00", "2026-10-03T00:00:00+08:00"),  # stage before spike
+    ("2026-09-30T00:00:00+08:00", "2026-10-17T00:00:00+08:00"),  # spike before the slice starts
+    ("2026-10-03T00:00:00+08:00", "2026-12-01T00:00:00+08:00"),  # stage after the slice ends
+])
+def test_reflection_plan_refuses_stage_bounds_out_of_order(planned, bounds, capsys):
+    argv = ["reflection", "--out", str(planned.plan.with_name("out-of-order.json")),
+            "--source-url", SOURCE, *SLICE, "--key", str(planned.key), "--max-requests", "400"]
+    argv[argv.index("--spike-until") + 1], argv[argv.index("--stage-until") + 1] = bounds
+
+    assert plan_main(argv, root=planned.root, corpora=planned.corpora,
+                     lock_path=planned.lock_path, read_cut=source_cut) == 2
+    assert "refusing to plan" in capsys.readouterr().err
+    assert not planned.plan.with_name("out-of-order.json").exists()

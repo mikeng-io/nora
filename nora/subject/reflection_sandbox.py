@@ -1,19 +1,21 @@
-"""The sandbox side of the L1 reflection replay: clearing prior inferred rows, observing a wake."""
+"""The sandbox side of the L1 reflection replay: clearing prior inferred rows, observing a wake,
+embedding what a wake wrote."""
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.agent.replay_capture import served_identities
 from nora.domain.run_budget import RunBudgetError, active_run_budget
+from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     CLAIM_SUPPORT,
@@ -30,10 +32,14 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT, GRAPH_REPLAY_RECEIPT_INPUT
 from nora.memory import (
     WakeClaim,
+    WakeFailed,
     WakeOutcome,
     recording_clock_projection,
     recording_operations,
 )
+from nora.subject.environment import BoundaryEvidenceError
+from nora.subject.sandbox_index import GraphIndexRefusedError, _embed_owed
+from nora.subject.sandbox_trial import is_disposable_clone
 
 SERVED_MODEL_HEADER = "x-omniroute-model"
 
@@ -62,12 +68,20 @@ async def _dependents(
     return out
 
 
+async def require_disposable_clone(conn: AsyncConnection, *, source_database: str) -> None:
+    """Refuse the source database and any database this harness did not create as a clone."""
+    database = await conn.scalar(sa.select(sa.func.current_database()))
+    if database == source_database:
+        raise ValueError("the source database is never cleared")
+    if not is_disposable_clone(database or ""):
+        raise ValueError("inferred rows are cleared only on a disposable eval clone")
+
+
 async def clear_prior_inferred(
     conn: AsyncConnection, unit: str, *, source_database: str,
 ) -> dict[str, int]:
     """Delete the unit's inferred rows with their edges, dependents, search rows and registry."""
-    if await conn.scalar(sa.select(sa.func.current_database())) == source_database:
-        raise ValueError("the source database is never cleared")
+    await require_disposable_clone(conn, source_database=source_database)
     inferred = {table: await _ids(conn, sa.select(table.c.id).where(
         table.c.unit == unit, table.c.basis == "inferred")) for table in (ENTITY, CLAIM, EDGE)}
     claims, entities, edges = inferred[CLAIM], inferred[ENTITY], inferred[EDGE]
@@ -116,6 +130,23 @@ async def clear_prior_inferred(
     counts["registry_entries"] = (await conn.execute(sa.delete(REGISTRY).where(
         REGISTRY.c.unit == unit, _among(REGISTRY.c.id, everything)))).rowcount
     return counts
+
+
+def sandbox_engine(url: str) -> AsyncEngine:
+    """A connection pool to the sandbox clone, for the replay's guards and its embedding."""
+    return create_sql_engine(url)
+
+
+class EmbedderDownError(RuntimeError):
+    """The embedder could not serve the wake's new search rows."""
+
+
+async def embed_new_rows(engine: AsyncEngine, embedder_url: str, model_id: str) -> None:
+    """Embed the rows still owed a vector with the production worker, or `EmbedderDownError`."""
+    try:
+        await _embed_owed(engine, embedder_url, model_id)
+    except GraphIndexRefusedError as exc:
+        raise EmbedderDownError(str(exc)) from None
 
 
 async def require_no_receipted_inputs(
@@ -210,3 +241,88 @@ class WakeObserver:
             clock_projection=projection.receipt(),
         ))
         return outcome
+
+
+#: The run budget's refusals that mean "the plan's cap was reached", not "a call went wrong".
+_CAP_REASONS = (
+    "run budget: model requests", "run budget: input size", "run budget: reserved output",
+    "run budget: output tokens", "run budget: input tokens", "run budget: active-time cap",
+    "run budget: measured total-token cutoff",
+)
+_LEAK_COUNTS = ("leaks", "unavailable")
+
+
+@dataclass(frozen=True, slots=True)
+class WakeStop:
+    """Why a wake stopped the run: ERROR when the run itself failed, UNKNOWN when it cannot say."""
+
+    verdict: Literal["ERROR", "UNKNOWN"]
+    cause: str
+    detail: str
+    pass_id: str
+    also: tuple[str, ...] = ()
+
+
+def _causes(
+    record: WakeRecord, outcome: WakeOutcome, budget: Any, indeterminate_before: int,
+    check: Callable[[], None],
+) -> list[tuple[Literal["ERROR", "UNKNOWN"], str, str]]:
+    """Every reason this wake invalidates the run, most decisive first."""
+    causes: list[tuple[Literal["ERROR", "UNKNOWN"], str, str]] = []
+    try:
+        check()
+    except BoundaryEvidenceError as exc:
+        causes.append(("ERROR", "egress", "; ".join(exc.boundary_causes)))
+    if record.leaks.get("leaks"):
+        causes.append(("UNKNOWN", "metadata_leak",
+                       f"{record.leaks['leaks']} metadata markers after the clock"))
+    if record.leaks.get("unavailable"):
+        causes.append(("UNKNOWN", "leak_scan_unavailable",
+                       f"{record.leaks['unavailable']} requests could not be scanned"))
+    spent = budget.spent
+    if spent is not None and spent.startswith(_CAP_REASONS):
+        causes.append(("ERROR", "cap", spent))
+    elif spent is not None:
+        causes.append(("UNKNOWN", "unavailable_call", spent))
+    elif budget.indeterminate_attempts > indeterminate_before:
+        causes.append(("UNKNOWN", "unavailable_call",
+                       "a model call failed before its usage was read"))
+    if outcome.state == "failed":
+        causes.append(("ERROR", "wake_failed", str(getattr(outcome, "cause", None))))
+    return causes
+
+
+class StoppingWake:
+    """Runs an observed wake, embeds what it wrote, and fails the wake, typed, on any stop.
+
+    A stop leaves the wake unreceipted: `GraphReplay` records a batch only after a closed wake."""
+
+    def __init__(
+        self, observed: WakeObserver, sink: list[WakeRecord], *,
+        check: Callable[[], None], embed: Callable[[], Awaitable[None]],
+    ) -> None:
+        self._observed = observed
+        self._sink = sink
+        self._check = check
+        self._embed = embed
+        self.stop: WakeStop | None = None
+
+    async def run(self, claimed: WakeClaim) -> WakeOutcome:
+        budget = active_run_budget.get()
+        if budget is None:
+            raise RunBudgetError("a reflection wake runs under a run budget")
+        before = budget.indeterminate_attempts
+        outcome = await self._observed.run(claimed)
+        causes = _causes(self._sink[-1], outcome, budget, before, self._check)
+        if not causes and outcome.state == "closed":
+            try:
+                await self._embed()
+            except EmbedderDownError as exc:
+                causes.append(("UNKNOWN", "embedder_unavailable", str(exc)))
+        if not causes:
+            return outcome
+        verdict, cause, detail = causes[0]
+        self.stop = WakeStop(verdict, cause, detail, claimed.pass_id,
+                             tuple(name for _, name, _ in causes[1:]))
+        self._sink[-1] = replace(self._sink[-1], state=verdict.lower(), cause=cause)
+        return WakeFailed("error")
