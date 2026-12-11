@@ -12,6 +12,9 @@ from tests.architecture.test_every_indexed_kind_is_projected import (
 )
 
 _WRITER = "nora/infra/sql/item_retention.py"
+# A disposable eval clone deletes the disputes and watch results of the claims and edges it
+# clears; their registry entries go in the same function, so no endpoint is left dangling.
+_CLONE_CLEAR = ("nora/subject/reflection_sandbox.py", "clear_prior_inferred")
 def _violations(path: str, source: str) -> list[int]:
     tree = ast.parse(source, filename=path)
     lines: list[int] = []
@@ -44,6 +47,8 @@ def _violations(path: str, source: str) -> list[int]:
                 path == _WRITER and isinstance(scope, ast.AsyncFunctionDef)
                 and scope.name == "tombstone_items"
             ):
+                continue
+            if (path, getattr(scope, "name", None)) == _CLONE_CLEAR:
                 continue
             if (
                 name is None and isinstance(table, ast.Subscript)

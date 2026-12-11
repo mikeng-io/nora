@@ -29,6 +29,7 @@ from nora.memory.domain.intention_operations import (
     limit_to_delivery,
     parse_intention_operation,
 )
+from nora.memory.domain.operation_tally import operation_tally
 from nora.obs.metrics import Metrics
 
 _ENTRY_NOTES = {
@@ -157,8 +158,11 @@ async def submit_operations(
     authority = active_act_authority()
     context = authority.pass_context if authority is not None else None
     shown = pass_shown()
+    tally = operation_tally()
     if admission is None or authority is None or context is None or shown is None:
         _record(metrics, name, "unavailable")
+        if tally is not None:
+            tally.note(["unavailable"] * len(operations))
         return {
             "status": "unavailable",
             "operations": [
@@ -205,6 +209,8 @@ async def submit_operations(
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
             room_busy()
         outcomes.append(result)
+    if tally is not None:
+        tally.note(entry["status"] for entry in outcomes)
     statuses = {entry["status"] for entry in outcomes}
     if "unavailable" in statuses:
         _record(metrics, name, "unavailable")
