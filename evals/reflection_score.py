@@ -310,8 +310,8 @@ def _item(prefix: str, row_id: str, text: str, fields: Mapping[str, str] | None 
 
 def _when(value: object) -> str:
     if isinstance(value, Mapping):
-        return " ".join(str(part) for part in (value.get("from"), "to", value.get("to"),
-                                               value.get("tz")) if part)
+        end = ("to", value["to"]) if value.get("to") else ()
+        return " ".join(str(part) for part in (value.get("from"), *end, value.get("tz")) if part)
     return str(value or "")
 
 
@@ -407,14 +407,16 @@ async def score_precision(
     chosen = sample((c.id for c in unmatched), PRECISION_SAMPLE, seed(run_id, key.digest))
     metric.detail["seed"] = seed(run_id, key.digest)
     by_id = {c.id: c for c in claims}
-    supported = unknown = hidden = 0
+    # A judge must see every cited row; check the whole sample before spending any call.
+    hidden = sum(1 for claim_id in chosen if not by_id[claim_id].cites
+                 or any(rows.evidence.get(cite) is None for cite in by_id[claim_id].cites))
+    if hidden:
+        return metric.unknown("cited_rows_unavailable", unknown=0, hidden=hidden)
+    supported = unknown = 0
     for claim_id in chosen:
         claim = by_id[claim_id]
-        cited = [rows.evidence.get(cite) for cite in claim.cites]
-        if not cited or None in cited:  # a judge must see every cited row to judge support
-            hidden += 1
-            continue
-        shown = [_item("db", r.id, r.text, at=r.event_time) for r in cited if r is not None]
+        cited = [rows.evidence[cite] for cite in claim.cites]
+        shown = [_item("db", r.id, r.text, at=r.event_time) for r in cited]
         answer, _, _ = await ledger.ask(
             judge, "precision", claim_id,
             "met if the cited rows support the final claim as of its clock.",
@@ -423,9 +425,8 @@ async def score_precision(
         supported += answer == "met"
         if answer == "met" and claim_id in failing:
             ledger.calls[-1]["flagged"] = "supported_but_cites_fail"
-    if hidden or unknown:
-        return metric.unknown("cited_rows_unavailable" if hidden else "judge_unavailable",
-                              unknown=unknown, hidden=hidden)
+    if unknown:
+        return metric.unknown("judge_unavailable", unknown=unknown, hidden=0)
     metric.status = "RECORDED"
     if big_n == 0:
         metric.value = metric.low = metric.high = big_m / total

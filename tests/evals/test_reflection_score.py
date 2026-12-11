@@ -19,6 +19,7 @@ from evals.reflection_score import (
     Key,
     Ledger,
     Rows,
+    _when,
     hypergeometric_interval,
     judged_facts,
     key_attempts,
@@ -551,6 +552,23 @@ async def test_precision_judge_sees_the_cited_rows_and_the_claim_clock():
                                    {"p1": CLOCK})
     assert (unseen.status, unseen.cause) == ("UNKNOWN", "cited_rows_unavailable")
     assert len(seen) == 1  # no call was made without the evidence
+
+
+async def test_precision_spends_no_call_when_any_sampled_claim_lacks_a_cited_row():
+    calls = []
+    shown = evidence(text="Mina said she moved to Osaka in May.")
+    rows_ = rows([claim("c1"), claim("c2", cites=("missing",))], items=(shown,))
+    judge = Script(lambda projection: (calls.append(projection), ("met", ()))[1])
+    metric = await score_precision(rows_.claims, set(), judge, Ledger(), KEY, RUN, set(), rows_,
+                                   {"p1": CLOCK})
+
+    assert (metric.status, metric.cause) == ("UNKNOWN", "cited_rows_unavailable")
+    assert calls == []  # the whole sample is checked before any judge call
+
+
+def test_an_open_ended_when_reads_without_a_dangling_to():
+    assert _when({"from": "2026-10-01", "to": None, "tz": "Asia/Hong_Kong"}) == (
+        "2026-10-01 Asia/Hong_Kong")
 
 
 async def test_recall_prompt_carries_the_facts_structured_fields():
