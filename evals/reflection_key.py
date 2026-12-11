@@ -364,11 +364,15 @@ def seal(run: PrivateRun, *, interactive: Callable[[], bool] = sys.stdin.isatty)
     return digest
 
 
+# Both proposers reason before they answer, and the reasoning counts against this budget.
+ANSWER_TOKENS = 32_000
+
+
 async def _chat(client: httpx.AsyncClient, url: str, key: str, model: str,
                 system: str, user: str) -> tuple[str, str]:
     response = await client.post(
         f"{url.rstrip('/')}/chat/completions", headers={"authorization": f"Bearer {key}"},
-        json={"model": model, "max_tokens": 4096,
+        json={"model": model, "max_tokens": ANSWER_TOKENS,
               "messages": [{"role": "system", "content": system},
                            {"role": "user", "content": user}]})
     served = response.headers.get("x-omniroute-model")
