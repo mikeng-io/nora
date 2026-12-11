@@ -383,7 +383,7 @@ def seal(run: PrivateRun, *, interactive: Callable[[], bool] = sys.stdin.isatty)
 
 
 # Both proposers reason before they answer, and the reasoning counts against this budget.
-ANSWER_TOKENS = 32_000
+ANSWER_TOKENS = 64_000
 
 
 async def _chat(client: httpx.AsyncClient, url: str, key: str, model: str,
