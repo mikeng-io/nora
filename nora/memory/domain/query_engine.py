@@ -122,6 +122,8 @@ class GraphRow:
     exposure: str | None = None
     possible_successor: bool | None = None
     content_hash: str | None = None
+    # Removed by a revocation: its content, origin room and time are withheld.
+    revoked: bool = False
 
 
 @dataclass(frozen=True, slots=True)

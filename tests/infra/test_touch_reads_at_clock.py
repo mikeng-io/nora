@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
@@ -111,3 +112,28 @@ async def test_replay_edge_walk_reaches_a_touch_of_a_parent_hidden_later(scenari
     assert "parent-reaction" not in {row.graph_id for row in live.rows}
     assert "touched-topic" in {row.graph_id for row in live.rows}
     assert PARENT_BODY not in str(replay) + str(live)
+
+
+async def _forget(scenario, target: str) -> None:
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="synthetic-forget", unit=UNIT, kind="item", table_name="forget_request",
+        ))
+        await conn.execute(sa.text(
+            "INSERT INTO forget_request (author, targets, delete_now, graph_id, unit)"
+            " VALUES ('fixture', ARRAY[:target], false, 'synthetic-forget', :unit)",
+        ), {"target": target, "unit": UNIT})
+
+
+@pytest.mark.parametrize("forgotten", ["parent-reaction", "plain-message"])
+async def test_an_input_forgotten_after_it_was_ready_is_reported_revoked(scenario, forgotten):
+    await _touches(scenario)
+    await scenario.item("plain-message", "Generated plain body")
+    await bootstrap_ready(scenario.engine)
+    await _forget(scenario, forgotten)
+
+    coverage = await receipts(scenario).coverage(UNIT, DELETED)
+
+    # A forget withholds the room too, so the screen must not read it as roomless.
+    assert coverage.not_observable == {forgotten: "revoked"}
+    assert forgotten not in {item.graph_id for item, _ in coverage.pending}
