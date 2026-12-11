@@ -234,20 +234,34 @@ run in this order.
      --since "$SINCE" --until "$UNTIL" --room "$ROOM" --inspect
    ```
 
-2. Propose the key. Each active day is asked once of each of two proposers: the
-   production model and the judge lock's model. A day's call sees only that
-   day's rows, and a handle from outside them refuses the call. The cap is 140
-   calls and a rerun asks only for the days still missing. The judge model also
-   judges against this key, so the operator's confirmation is the guard.
+2. Write the days' rows. For each day of the slice that holds an input in the
+   room, this reads the rows observable at that day's end through the graph
+   query engine, so a later message, a revoked row and a media reading not yet
+   available at that instant are absent. Ids are the graph ids a claim cites.
+   It reads the source read-only and writes `$KEY_ROOT/days.jsonl`, private and
+   outside every checkout.
+
+   ```bash
+   uv run --extra evals python -m evals reflection-key days \
+     --root "$KEY_ROOT" --config "$CONFIG" --unit "$UNIT" --room "$ROOM" \
+     --since "$SINCE" --until "$UNTIL"
+   ```
+
+3. Propose the key. Each day in `days.jsonl` is asked once of each of two
+   proposers: the production model and the judge lock's model. A day's call sees
+   only that day's rows, and a handle from outside them refuses the call. The
+   cap is 140 calls and a rerun asks only for the days still missing. The judge
+   model also judges against this key, so the operator's confirmation is the
+   guard.
 
    ```bash
    uv run --extra evals python -m evals reflection-key propose \
-     --root "$KEY_ROOT" --rows "$DAY_ROWS" --config "$CONFIG" --unit "$UNIT" \
+     --root "$KEY_ROOT" --config "$CONFIG" --unit "$UNIT" \
      --room "$ROOM" --since "$SINCE" --until "$UNTIL" \
      --source-cut "$SOURCE_CUT" --template-digest "$TEMPLATE_DIGEST"
    ```
 
-3. Review `$KEY_ROOT/key.jsonl` by hand, spike window first. Each line is one
+4. Review `$KEY_ROOT/key.jsonl` by hand, spike window first. Each line is one
    candidate, and you set its `status` to `confirmed` or `rejected`. A
    candidate left as `candidate` enters no denominator, and so does a rejected
    one. Then run `confirm` from a terminal. It checks the file, marks the facts
@@ -257,20 +271,20 @@ run in this order.
    uv run --extra evals python -m evals reflection-key confirm --root "$KEY_ROOT"
    ```
 
-4. Seal the key. Any edit after `confirm` is refused until you confirm again.
+5. Seal the key. Any edit after `confirm` is refused until you confirm again.
    The printed digest is the key's file digest.
 
    ```bash
    uv run --extra evals python -m evals reflection-key seal --root "$KEY_ROOT"
    ```
 
-5. Approve the key's digest for this one slice.
+6. Approve the key's digest for this one slice.
 
    ```bash
    uv run --extra evals python -m evals approve reflection-key "$KEY_DIGEST"
    ```
 
-6. Plan the replay. The plan refuses a key without an approval and records the
+7. Plan the replay. The plan refuses a key without an approval and records the
    slice, the room's digest, the caps and the key's digest.
 
    ```bash
@@ -281,13 +295,13 @@ run in this order.
      --out "$PRIVATE_PLAN"
    ```
 
-7. Approve the printed plan SHA-256.
+8. Approve the printed plan SHA-256.
 
    ```bash
    uv run --extra evals python -m evals approve plan "$PLAN_HASH"
    ```
 
-8. Run the three stages in order, each under the same plan and evidence root.
+9. Run the three stages in order, each under the same plan and evidence root.
    After the spike and after the stage, `run` refuses the next stage when the
    measured attempts per wake project the replay past 2,000 calls.
 
@@ -303,7 +317,7 @@ run in this order.
      --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
    ```
 
-9. Score the replayed graph against the sealed key.
+10. Score the replayed graph against the sealed key.
 
    ```bash
    uv run --extra evals python -m evals reflection-score "$PRIVATE_PLAN" \
@@ -314,6 +328,6 @@ run in this order.
 To resume, rerun the same stage: it runs only the batches that have no receipt.
 A run refused with `sandbox_has_unreceipted_writes`, `embed_incomplete` or
 `receipt_mismatch` cannot resume. It needs a fresh clone, and the spend counts.
-A fix between stages also restarts from a fresh clone. Step 8 refuses a plan
+A fix between stages also restarts from a fresh clone. Step 9 refuses a plan
 whose key, cut or approvals changed since they were approved. Set the source URL
-and the revocation authority privately, as for steps 6 to 8 above.
+and the revocation authority privately, as for plan, approve and run above.

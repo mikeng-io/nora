@@ -44,18 +44,16 @@ def _day(day: str, rows: list[dict]) -> dict:
     return {"day": day, "ends_at": f"{day}T23:59:59+08:00", "rows": rows}
 
 
-def _row(id_: str, day: str, text: str, *, media: bool = False, reading: dict | None = None):
+def _row(id_: str, day: str, text: str, *, media: bool = False):
     return {"id": id_, "at": f"{day}T10:00:00+08:00", "text": text, "persons": ["ann", "bob"],
-            "media": media, "reading": reading}
+            "media": media}
 
 
 DAYS = [
     _day("2026-10-01", [
         _row("m1", "2026-10-01", "Ann: I am moving to Tokyo in March"),
-        _row("m2", "2026-10-01", "Bob sent a photo", media=True,
-             reading={"text": "a ramen bowl", "available_at": "2026-10-02T09:00:00+08:00"}),
-        _row("m3", "2026-10-01", "Ann sent a map", media=True,
-             reading={"text": "a map of Shibuya", "available_at": "2026-10-01T11:00:00+08:00"}),
+        _row("m2", "2026-10-01", "Bob sent a photo", media=True),
+        _row("m3", "2026-10-01", "Ann sent a map of Shibuya", media=True),
     ]),
     _day("2026-10-02", [_row("m4", "2026-10-02", "Bob: the ramen place closes at nine")]),
 ]
@@ -116,8 +114,6 @@ async def test_key_propose_two_proposers(run):
     for fake in (nora, judge):
         assert len(fake.prompts) == 2
         assert "m4" not in fake.prompts[0] and "m1" not in fake.prompts[1]
-    # a reading is shown only where it is available by the day's end
-    assert "a map of Shibuya" in nora.prompts[0] and "a ramen bowl" not in nora.prompts[0]
     key = read_key(run.read("key.jsonl"))
     assert [p["alias"] for p in key.header["proposers"]] == ["nora", "judge"]
     assert key.header["proposers"][0]["served_model"] == "served-nora"
@@ -212,6 +208,8 @@ async def test_key_confirmation_digest_and_paths(run, capsys):
     with pytest.raises(ValueError, match="inside a checkout"):
         PrivateRun(ROOT / "evals" / "key-under-test")
     assert reflection_key_main(["confirm", "--root", str(ROOT / "key-under-test")]) == 2
+    assert "inside a checkout" in capsys.readouterr().err and not (ROOT / "key-under-test").exists()
+    assert reflection_key_main(["days", "--root", str(ROOT / "key-under-test")]) == 2
     assert "inside a checkout" in capsys.readouterr().err and not (ROOT / "key-under-test").exists()
 
     def review(key) -> None:

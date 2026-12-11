@@ -22,6 +22,7 @@ import httpx
 from evals.reflection_replay import PrivateRun
 
 CANDIDATES, KEY, SEALED = "key-candidates.jsonl", "key.jsonl", "key.sha256"
+DAYS = "days.jsonl"
 #: One call per active day per proposer: 2 x 61 days, plus retries (plan §5).
 CALL_CAP = 140
 STATUSES = ("candidate", "confirmed", "rejected")
@@ -62,18 +63,14 @@ class Day:
     rows: dict[str, dict[str, Any]]
 
     def shown(self) -> str:
-        """The day's rows as the proposer sees them; a reading only if available by day's end."""
-        lines = []
-        for row in self.rows.values():
-            lines.append(f"[{row['id']}] {row['at']} persons={row['persons']}: {row['text']}")
-            reading = row.get("reading")
-            if reading and datetime.fromisoformat(reading["available_at"]) <= self.ends_at:
-                lines.append(f"  reading of [{row['id']}]: {reading['text']}")
-        return "\n".join(lines)
+        """The day's rows as the proposer sees them."""
+        return "\n".join(
+            f"[{row['id']}] {row['at']} persons={row['persons']}: {row['text']}"
+            for row in self.rows.values())
 
 
 def load_days(data: str) -> list[Day]:
-    """Days from JSON Lines `{day, ends_at, rows:[{id, at, text, persons, media, reading}]}`."""
+    """Days from JSON Lines `{day, ends_at, rows:[{id, at, text, persons, media}]}`."""
     days = []
     for line in filter(str.strip, data.splitlines()):
         raw = json.loads(line)
@@ -375,19 +372,21 @@ async def _chat(client: httpx.AsyncClient, url: str, key: str, model: str,
 
 
 def reflection_key_main(argv: Sequence[str]) -> int:
-    """`python -m evals reflection-key propose|confirm|seal`: host only."""
+    """`python -m evals reflection-key days|propose|confirm|seal`: host only."""
     parser = argparse.ArgumentParser(prog="python -m evals reflection-key")
-    parser.add_argument("step", choices=("propose", "confirm", "seal"))
+    parser.add_argument("step", choices=("days", "propose", "confirm", "seal"))
     parser.add_argument("--root", type=Path, required=True, help="private evidence directory")
-    parser.add_argument("--rows", type=Path, help="propose: the days' rows, JSON Lines")
-    parser.add_argument("--config", type=Path, help="propose: config.toml for the model routes")
+    parser.add_argument("--rows", type=Path, help="propose: the days' rows (default: days' output)")
+    parser.add_argument("--config", type=Path, help="days, propose: the host's config.toml")
     for flag in ("--unit", "--room", "--since", "--until", "--source-cut", "--template-digest"):
-        parser.add_argument(flag, help=f"propose: header `{flag[2:]}`")
+        parser.add_argument(flag, help=f"days, propose: the slice's `{flag[2:]}`")
     args = parser.parse_args(argv)
     try:
         run = PrivateRun(args.root)
         if args.step == "confirm":
             print(json.dumps(confirm(run)))
+        elif args.step == "days":
+            print(json.dumps(asyncio.run(_write_days(args, run))))
         elif args.step == "seal":
             digest = seal(run)
             print(f"key digest: {digest}\nnext: python -m evals approve reflection-key {digest}")
@@ -402,14 +401,32 @@ def reflection_key_main(argv: Sequence[str]) -> int:
     return 0
 
 
+async def _write_days(args: argparse.Namespace, run: PrivateRun) -> dict[str, int]:
+    """Read each active day's rows at its end through the graph query engine into the root."""
+    from nora.app.cli import _config
+    from nora.app.composition_wake_history import read_key_days
+
+    needed = (args.config, args.unit, args.room, args.since, args.until)
+    if any(v is None for v in needed):
+        raise KeyRefusedError("days needs --config --unit --room --since --until")
+    since, until = datetime.fromisoformat(args.since), datetime.fromisoformat(args.until)
+    if since.utcoffset() is None or until.utcoffset() is None or since >= until:
+        raise KeyRefusedError("--since and --until are ordered instants with an offset")
+    days = await read_key_days(
+        _config(argparse.Namespace(config=args.config)),
+        unit=args.unit, room=args.room, since=since, until=until)
+    run.write(DAYS, _lines(days).encode())
+    return {"days": len(days), "rows": sum(len(d["rows"]) for d in days)}
+
+
 async def _propose_live(args: argparse.Namespace, run: PrivateRun) -> ProposeReport:
     from evals.judge_lock import load_lock
     from nora.subject.obtain import model_endpoint
 
-    needed = (args.rows, args.config, args.unit, args.room, args.since, args.until,
+    needed = (args.config, args.unit, args.room, args.since, args.until,
               args.source_cut, args.template_digest)
     if any(v is None for v in needed):
-        raise KeyRefusedError("propose needs --rows --config --unit --room --since --until "
+        raise KeyRefusedError("propose needs --config --unit --room --since --until "
                               "--source-cut --template-digest")
     lock = load_lock()
     header = {"source_cut": args.source_cut, "template_digest": args.template_digest,
@@ -422,6 +439,6 @@ async def _propose_live(args: argparse.Namespace, run: PrivateRun) -> ProposeRep
                 alias, lambda system, user: _chat(client, url, secret, model, system, user))
 
         return await propose(
-            load_days(args.rows.read_text()),
+            load_days((args.rows or run.path / DAYS).read_text()),
             [proposer("participation", lock.subject_model),
              proposer("eval_judge", lock.judge_alias)], run, header=header)
