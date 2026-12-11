@@ -108,9 +108,10 @@ def _fact(raw: Mapping[str, Any], alias: str, day: Day) -> dict[str, Any]:
     if (not isinstance(raw["what"], str) or not raw["what"] or raw["part"] not in PARTS
             or raw["reasoning"] not in REASONING or not isinstance(when["tz"], str)):
         raise KeyRefusedError("malformed_fact")
-    datetime.fromisoformat(when["from"])
-    if when["to"] is not None:
-        datetime.fromisoformat(when["to"])
+    # Merge compares instants across proposers, so every one carries its offset.
+    instants = [when["from"], *([when["to"]] if when["to"] is not None else [])]
+    if any(datetime.fromisoformat(i).utcoffset() is None for i in instants):
+        raise KeyRefusedError("malformed_fact: a when without an offset")
     rows = [day.rows[h] for h in evidence]
     return {
         "type": "fact", "status": "candidate", "proposed_by": [alias], "persons": sorted(persons),
@@ -123,11 +124,19 @@ def _fact(raw: Mapping[str, Any], alias: str, day: Day) -> dict[str, Any]:
 
 def _identity(raw: Mapping[str, Any], alias: str, day: Day) -> dict[str, Any]:
     names, aliases = raw["names"], raw["aliases"]
-    if (raw["kind"] not in KINDS or not names
+    evidence = _handles(raw, "evidence", day)
+    if (raw["kind"] not in KINDS or not isinstance(names, list) or not isinstance(aliases, list)
+            or not names or not evidence
             or not all(isinstance(n, str) for n in (*names, *aliases))):
         raise KeyRefusedError("malformed_identity")
     return {"type": "identity", "status": "candidate", "proposed_by": [alias], "kind": raw["kind"],
-            "names": names, "aliases": aliases, "evidence": sorted(_handles(raw, "evidence", day))}
+            "names": names, "aliases": aliases, "evidence": sorted(evidence)}
+
+
+def _days_file(run: PrivateRun) -> str:
+    if (data := run.read(DAYS)) is None:
+        raise KeyRefusedError("no days file: run `reflection-key days` first")
+    return data.decode()
 
 
 def parse_answer(text: str, alias: str, day: Day) -> list[dict[str, Any]]:
@@ -439,6 +448,6 @@ async def _propose_live(args: argparse.Namespace, run: PrivateRun) -> ProposeRep
                 alias, lambda system, user: _chat(client, url, secret, model, system, user))
 
         return await propose(
-            load_days((args.rows or run.path / DAYS).read_text()),
+            load_days(args.rows.read_text() if args.rows else _days_file(run)),
             [proposer("participation", lock.subject_model),
              proposer("eval_judge", lock.judge_alias)], run, header=header)

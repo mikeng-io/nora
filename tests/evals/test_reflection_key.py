@@ -20,6 +20,7 @@ from evals.reflection_key import (
     _chat,
     confirm,
     load_days,
+    parse_answer,
     propose,
     read_key,
     reflection_key_main,
@@ -105,6 +106,17 @@ async def _proposed(run, **kw):
     report = await propose(load_days("\n".join(map(json.dumps, DAYS))),
                            [f.proposer() for f in fakes], run, header=HEADER, **kw)
     return report, fakes
+
+
+@pytest.mark.parametrize("answer", [
+    {"facts": [_fact("Ann moves", ["m1"], start="2026-10-01T10:00:00")], "identities": []},
+    {"facts": [], "identities": [{**TOKYO, "names": "Tokyo"}]},
+    {"facts": [], "identities": [{**TOKYO, "evidence": []}]},
+], ids=["naive-when", "bare-name", "no-evidence"])
+def test_key_refuses_an_answer_merge_cannot_compare(answer):
+    day = load_days("\n".join(map(json.dumps, DAYS)))[0]
+    with pytest.raises(KeyRefusedError):
+        parse_answer(json.dumps(answer), "nora", day)
 
 
 async def test_key_propose_two_proposers(run):
