@@ -19,12 +19,14 @@ from evals.leak_scan import scan_requests
 from evals.plan import Plan, SourceCut, read_source_cut
 from nora.subject.reflection_sandbox import (
     EvidenceWindow,
-    MetricsReader,
     ReplayWake,
     WakeObserver,
     WakeRecord,
 )
 from nora.subject.reflection_sandbox import clear_prior_inferred as clear_prior_inferred
+from nora.subject.reflection_sandbox import (
+    require_no_receipted_inputs as require_no_receipted_inputs,
+)
 
 
 async def verified_plan(
@@ -91,8 +93,8 @@ class ObservedWake(WakeObserver):
     """A wake observed into a `ReflectionReceipt`, its leaks counted by the eval leak scan."""
 
     def __init__(
-        self, wake: ReplayWake, receipt: ReflectionReceipt, *, metrics: MetricsReader,
+        self, wake: ReplayWake, receipt: ReflectionReceipt, *,
         evidence: EvidenceWindow, monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        super().__init__(wake, receipt.wakes, metrics=metrics, evidence=evidence,
+        super().__init__(wake, receipt.wakes, evidence=evidence,
                          leaks=_leaks_at, monotonic=monotonic)

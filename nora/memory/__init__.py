@@ -55,6 +55,7 @@ from nora.memory.domain.intention_operations import limit_to_delivery as limit_t
 from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
+from nora.memory.domain.operation_tally import recording_operations as recording_operations
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AmbientInput as AmbientInput,

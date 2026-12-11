@@ -16,7 +16,6 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.wake import WakeClaim, WakeClosed, WakeGroup
-from nora.obs.metrics import Metrics
 
 CLOCK = datetime(2026, 10, 2, 0, 0, tzinfo=UTC)
 SERVED = "generated-model-served"
@@ -50,10 +49,9 @@ class Evidence:
 class ScriptedWake:
     """One HTTP attempt per scripted answer: a usage pair is a round, `None` a dropped attempt."""
 
-    def __init__(self, script, *, evidence=None, texts=(), metrics=None, calls=(), projected=()):
+    def __init__(self, script, *, evidence=None, texts=(), projected=()):
         self.script = list(script)
         self.evidence, self.texts, self.projected = evidence, texts, projected
-        self.metrics, self.calls = metrics, calls
 
     async def run(self, claimed: WakeClaim) -> WakeClosed:
         async def answer(_request: httpx.Request) -> httpx.Response:
@@ -76,21 +74,18 @@ class ScriptedWake:
                     continue  # the retry the agent's own policy would make
         for order, text in enumerate(self.texts, start=1):
             self.evidence.events.append(_request_event(order, text))
-        for status in self.calls:
-            self.metrics.inc("nora_tool_calls_total", tool="graph_propose", status=status)
         if self.projected:
             clock_projection().note("open_unproven", self.projected)
         return WakeClosed(observed=(("item-1", "x"),))
 
 
-async def observe(wake, *, evidence=None, metrics=None, monotonic=None):
+async def observe(wake, *, evidence=None, monotonic=None):
     receipt = ReflectionReceipt("0" * 64)
-    metrics = metrics or Metrics()
     budget = RunBudget(max_requests=20, max_input_bytes=10_000_000, max_output_tokens=10_000,
                        output_reserve=100)
     token = active_run_budget.set(budget)
     try:
-        observed = ObservedWake(wake, receipt, metrics=metrics, evidence=evidence or Evidence(),
+        observed = ObservedWake(wake, receipt, evidence=evidence or Evidence(),
                                 **({"monotonic": monotonic} if monotonic else {}))
         await observed.run(_claim())
     finally:
@@ -114,15 +109,11 @@ async def test_receipt_tokens_and_wall_time():
     assert (wake.input_tokens, wake.output_tokens, wake.wall_seconds) == (36, 11, 7.5)
 
 
-async def test_receipt_served_model_and_operations():
-    metrics = Metrics()
-    wake = ScriptedWake([(1, 1)], metrics=metrics, calls=("ok", "ok", "refused"))
-
-    receipt = await observe(wake, metrics=metrics)
+async def test_receipt_served_model():
+    receipt = await observe(ScriptedWake([(1, 1)]))
 
     [record] = receipt.wakes
-    assert record.served_models == (SERVED,)
-    assert record.operations == {"admitted": 2, "refused": 1, "unavailable": 0}
+    assert (record.served_models, record.unserved_rounds) == ((SERVED,), 0)
 
 
 async def test_receipt_leak_counts():
@@ -156,8 +147,7 @@ async def test_receipt_apply_times_unknown_unless_recorded_once():
 
 
 async def test_a_wake_without_a_run_budget_is_refused():
-    observed = ObservedWake(ScriptedWake([]), ReflectionReceipt("0" * 64), metrics=Metrics(),
-                            evidence=Evidence())
+    observed = ObservedWake(ScriptedWake([]), ReflectionReceipt("0" * 64), evidence=Evidence())
 
     with pytest.raises(RunBudgetError, match="run budget"):
         await observed.run(_claim())

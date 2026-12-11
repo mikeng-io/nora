@@ -403,6 +403,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                   '_web_fetch__guards c.fetched_pages.put': 1},
  'subject/eval_evidence.py': {'revision.git subprocess.check_output': 1},
  'subject/reflection_sandbox.py': {'clear_prior_inferred sa.delete CLAIM_SUPPORT': 1,
+                                   'clear_prior_inferred sa.delete DISPUTE': 1,
+                                   'clear_prior_inferred sa.delete WATCH_RESULT': 1,
                                    'clear_prior_inferred sa.delete LESSON_TALLY': 1,
                                    'clear_prior_inferred sa.delete GRAPH_STIMULUS_CLAIM': 1,
                                    'clear_prior_inferred sa.delete GRAPH_STIMULUS': 1,

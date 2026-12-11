@@ -9,19 +9,23 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from evals.reflection_replay import clear_prior_inferred
+from evals.reflection_replay import clear_prior_inferred, require_no_receipted_inputs
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     CLAIM_SUPPORT,
+    DISPUTE,
     EDGE,
     ENTITY,
+    GRAPH_REPLAY_RECEIPT,
     GRAPH_SEARCH,
     GRAPH_STIMULUS,
     REGISTRY,
+    WATCH_RESULT,
 )
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.memory.adapters.claim_support import SqlClaimSupport
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from tests.infra.test_cognitive_graph_admission import (
     CLAIM_PROPOSAL,
     PASS,
@@ -30,11 +34,13 @@ from tests.infra.test_cognitive_graph_admission import (
     _service,
 )
 from tests.infra.test_cognitive_graph_admission import engine as engine
+from tests.infra.test_item_registration import _registration
 from tests.integration.eval_clone_support import _eval_database
 
 pytestmark = pytest.mark.fresh_database
 
-_TABLES = (REGISTRY, ENTITY, CLAIM, EDGE, CLAIM_SUPPORT, GRAPH_STIMULUS, GRAPH_SEARCH)
+_TABLES = (REGISTRY, ENTITY, CLAIM, EDGE, CLAIM_SUPPORT, DISPUTE, WATCH_RESULT,
+           GRAPH_STIMULUS, GRAPH_SEARCH)
 
 
 async def _counts(url: str) -> dict[str, int]:
@@ -61,14 +67,23 @@ async def _digest(url: str) -> str:
 
 
 async def _seed(engine) -> None:
-    """A computed person who stays, and a prior topic, claim, edges, tally and stimulus."""
+    """A computed person stays; prior inferred rows, their dependents and a dispute go."""
     await _service(engine).admit(
         (TOPIC, replace(CLAIM_PROPOSAL, part="trait",
                         links=(_about(CLAIM_PROPOSAL.id, TOPIC.id),))),
         PASS, ("item-1",))
     await SqlClaimSupport(engine, SqlCognitiveGraph(engine)).rebuild(
         unit="u", claim_id=CLAIM_PROPOSAL.id, at=datetime(2026, 10, 1, tzinfo=UTC))
+    registration = _registration()
+    await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).dispute(
+        unit="u", author="fixture-person", claim_id=CLAIM_PROPOSAL.id,
+        at=datetime(2026, 10, 1, tzinfo=UTC))
     async with engine.begin() as conn:
+        watched = await conn.scalar(sa.select(EDGE.c.id).where(EDGE.c.type == "about"))
+        planes = await registration.planes(
+            conn, WATCH_RESULT, unit="u", occurred_at=datetime(2026, 10, 1, tzinfo=UTC), own=True)
+        await conn.execute(sa.insert(WATCH_RESULT).values(
+            **planes, watch_edge=watched, content_hash="generated"))
         await conn.execute(sa.insert(GRAPH_STIMULUS).values(
             unit="u", kind="verdict", graph_id=CLAIM_PROPOSAL.id,
             eligible_at=datetime(2026, 10, 1, tzinfo=UTC), source="claim"))
@@ -95,10 +110,12 @@ async def test_reflection_clears_prior_inferred_rows_and_leaves_source(
         finally:
             await sandbox.dispose()
 
-    assert cleared == {"entities": 1, "claims": 1, "edges": 2, "stimuli": 1, "derived_rows": 1,
-                       "search_rows": 2, "registry_entries": 5}
+    assert cleared == {"entities": 1, "claims": 1, "edges": 2, "stimuli": 2, "derived_rows": 1,
+                       "disputes": 1, "watch_results": 1, "search_rows": 2,
+                       "registry_entries": 7}
     assert after == {"registry": 2, "entity": 1, "claim": 0, "edge": 0, "claim_support": 0,
-                     "graph_stimulus": 0, "graph_search": 1}  # the computed person and item stay
+                     "dispute": 0, "watch_result": 0, "graph_stimulus": 0, "graph_search": 1}
+    assert after["registry"] == 2  # the computed person and the item stay
     assert (await _counts(clean_pg_url), await _digest(clean_pg_url)) == (seeded, digest)
 
 
@@ -110,3 +127,19 @@ async def test_the_source_database_is_never_cleared(engine, clean_pg_url):
         with pytest.raises(ValueError, match="never cleared"):
             await clear_prior_inferred(conn, "u", source_database=source)
     assert (await _counts(clean_pg_url))["claim"] == 1
+
+
+def _receipt(name: str, clock: datetime, member: str) -> dict:
+    return {"unit": "u", "pass_id": name, "clock": clock, "inputs": {member: "messages"}}
+
+
+async def test_a_sandbox_holding_an_in_slice_receipt_is_refused(engine):
+    receipted = datetime(2026, 10, 15, tzinfo=UTC)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(GRAPH_REPLAY_RECEIPT).values(
+            _receipt("wake:earlier", datetime(2026, 9, 1, tzinfo=UTC), "item-0")))
+        await require_no_receipted_inputs(conn, "u", datetime(2026, 10, 1, tzinfo=UTC))
+        await conn.execute(sa.insert(GRAPH_REPLAY_RECEIPT).values(
+            _receipt("wake:inside", receipted, "item-1")))
+        with pytest.raises(ValueError, match="sandbox_has_replay_receipts: 1 receipts, 1 in"):
+            await require_no_receipted_inputs(conn, "u", datetime(2026, 10, 1, tzinfo=UTC))
