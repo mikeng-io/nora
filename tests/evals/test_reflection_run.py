@@ -40,7 +40,7 @@ from evals.reflection_replay import (
 )
 from evals.reflection_run import reflect
 from nora.agent import factory
-from nora.infra.embedder import EmbedderRejectedError
+from nora.infra.embedder import EmbedderRejectedError, LlamaEmbedder
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_REPLAY_RECEIPT, GRAPH_SEARCH
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.memory import ReplayCoverage, ReplayItem, WakeClaim, WakeClosed, WakeFailed
@@ -196,10 +196,11 @@ def build(sandbox, wake: Wake, store: Store, seams: Seams | None = None, **chang
         if seams.egress_denied:
             raise BoundaryEvidenceError(("external_dependency_not_isolated",))
 
-    async def embed() -> None:
+    async def embed(after_outage: bool) -> None:
         # The production worker; a down embedder is a port nothing listens on.
         down = seams.embedder_down or (wake.ran and wake.ran[-1] in seams.embedder_down_at)
-        await embed_new_rows(engine, "http://127.0.0.1:9" if down else url, MODEL_ID, UNIT)
+        await embed_new_rows(
+            engine, "http://127.0.0.1:9" if down else url, MODEL_ID, after_outage=after_outage)
 
     return ReflectionWorld(**{
         "engine": engine, "source_database": source, "store": store, "wake": wake,
@@ -317,25 +318,43 @@ async def test_a_resume_with_the_embedder_still_down_refuses_before_any_call(san
 async def test_a_healthy_embedder_that_rejects_a_row_stops_the_run_as_embed_incomplete(
     sandbox, run, monkeypatch,
 ):
-    from nora.subject import sandbox_index
-
-    async def refuse(self, text):
-        raise EmbedderRejectedError("generated: this input")
-
-    original = sandbox_index._WatchedEmbedder.embed_document
+    original = LlamaEmbedder.embed_document
 
     async def embed_document(self, text):
-        return await (refuse if "Rejectme" in text else original)(self, text)
+        if "Rejectme" in text:
+            raise EmbedderRejectedError("generated: this input")
+        return await original(self, text)
 
-    monkeypatch.setattr(sandbox_index._WatchedEmbedder, "embed_document", embed_document)
+    monkeypatch.setattr(LlamaEmbedder, "embed_document", embed_document)
     wake, store = Wake(claim_text={"b": "Rejectme"}), Store()
 
     report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store), run=run)
 
     assert (report.verdict, report.stop["cause"]) == ("UNKNOWN", "embed_incomplete")
-    assert "1 search rows" in report.stop["detail"]
+    assert "failed 1 search rows" in report.stop["detail"]
     assert wake.ran == ["a", "b"] and store.receipted == ["a", "b"]
     assert [w.embedded for w in load(run).wakes] == [True, False]
+
+
+async def test_a_resume_after_embed_incomplete_refuses_before_any_call(
+    sandbox, run, monkeypatch,
+):
+    async def embed_document(self, text):
+        raise EmbedderRejectedError("generated: this input")
+
+    monkeypatch.setattr(LlamaEmbedder, "embed_document", embed_document)
+    store, plan = Store(), make_plan()
+    await run_stage(plan, "spike", world=build(sandbox, Wake(), store), run=run)
+    monkeypatch.undo()  # a healthy embedder now: the rejected row would be skipped by a drain
+    resumed = Wake()
+
+    with pytest.raises(replay.ResumeRefusedError, match="embed_incomplete"):
+        await run_stage(plan, "spike", world=build(sandbox, resumed, store), run=run)
+
+    assert resumed.calls == 0 and resumed.ran == []
+    assert load(run).stops[-1] | {"detail": ""} == {
+        "stage": "spike", "verdict": "UNKNOWN", "cause": "embed_incomplete", "detail": "",
+        "pass_id": None, "also": []}
 
 
 async def test_a_partial_write_from_a_stopped_wake_makes_resume_refuse_before_any_call(

@@ -77,9 +77,9 @@ async def live_world(
                             engine=engine, source_database=make_url(args.source_url).database or "",
                             store=store, wake=wake, batch_max=batch, room=args.room,
                             evidence=evidence, check=environment.check,
-                            embed=lambda: embed_new_rows(
+                            embed=lambda after_outage: embed_new_rows(
                                 engine, index.embedder_url, index.embedder_model,
-                                plan.reflection.unit))
+                                after_outage=after_outage))
                 finally:
                     await engine.dispose()
 

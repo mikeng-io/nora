@@ -507,6 +507,8 @@ class _WatchedEmbedder(LlamaEmbedder):
     """Counts this pass's outages: a custody miss never reaches the embedder."""
 
     outages = 0
+    #: Row-level failures the embedder raised: a refused input or any other error on one row.
+    rejections = 0
 
     async def served_model(self) -> str:
         try:
@@ -522,6 +524,9 @@ class _WatchedEmbedder(LlamaEmbedder):
         except EmbedderUnavailableError:
             self.outages += 1
             raise
+        except Exception:
+            self.rejections += 1
+            raise
 
     async def embed_image(self, data: bytes) -> list[float]:
         try:
@@ -534,12 +539,13 @@ class _WatchedEmbedder(LlamaEmbedder):
 async def _embed_owed(
     engine: AsyncEngine, embedder_url: str, model_id: str,
     custody: SandboxMediaCustody | None = None, decoders: PinnedDecoders | None = None,
-) -> None:
-    """Embed each row the worker's queue holds, once, with the worker itself."""
-    now = time.time()
+    *, now: float | None = None,
+) -> int:
+    """Embed each row the worker's queue holds, once; returns how many rows the embedder failed."""
+    now = time.time() if now is None else now
     async with engine.connect() as conn:
         if not await graph_search_embed.pick(conn, limit=1, now_ms=int(now * 1000)):
-            return
+            return 0
     await check_served_model(embedder_url, model_id)
     embedder = _WatchedEmbedder(embedder_url)
     # A frozen clock backs off every failed row past this pass: each is tried once.
@@ -564,6 +570,7 @@ async def _embed_owed(
             f"the media custody at {custody.url} failed other than a missing object "
             "while indexing; nothing is graded on a partial index"
         )
+    return embedder.rejections
 
 
 async def _cache_key(

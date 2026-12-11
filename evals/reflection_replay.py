@@ -31,13 +31,13 @@ from nora.subject.reflection_sandbox import (
     EmbedderDownError,
     EmbedIncompleteError,
     EvidenceWindow,
+    ReceiptCountError,
     ReplayWake,
     StoppingWake,
     WakeObserver,
     WakeRecord,
     clear_prior_inferred,
     graph_digest,
-    receipt_count,
     require_disposable_clone,
     require_no_receipted_inputs,
     sandbox_digest,
@@ -73,7 +73,6 @@ class ReflectionReceipt:
     plan_digest: str
     starting_state: dict[str, int] | None = None
     starting_digest: str | None = None
-    starting_receipts: int | None = None
     apply_times: dict[str, Any] = field(
         default_factory=lambda: {"status": "unknown", "cause": "apply_times_not_recorded"})
     wakes: list[WakeRecord] = field(default_factory=list)
@@ -232,7 +231,7 @@ class ReflectionWorld:
     room: str
     evidence: EvidenceWindow
     check: Callable[[], None]
-    embed: Callable[[], Awaitable[None]]
+    embed: Callable[[bool], Awaitable[None]]
     apply_times: Sequence[Mapping[str, Any]] = ()
 
 
@@ -257,7 +256,6 @@ async def prepare_sandbox(plan: Plan, receipt: ReflectionReceipt, world: Reflect
         await require_no_receipted_inputs(
             conn, plan.reflection.unit, datetime.fromisoformat(plan.reflection.since))
         receipt.starting_digest = await graph_digest(conn, plan.reflection.unit)
-        receipt.starting_receipts = await receipt_count(conn, plan.reflection.unit)
     receipt.take_apply_times(world.apply_times)
 
 
@@ -279,23 +277,28 @@ async def verify_resume(
         persist()
         return ResumeRefusedError(f"{cause}: {detail}")
 
-    async with world.engine.connect() as conn:
-        receipted = await receipt_count(conn, unit) - (receipt.starting_receipts or 0)
-        current = await graph_digest(conn, unit)
     closed = [w for w in receipt.wakes if w.state == "closed"]
-    if len(closed) != receipted:
-        raise refuse("receipt_mismatch", f"{len(closed)} closed wakes in the private receipt, "
-                     f"{receipted} receipts in the database")
+    async with world.engine.connect() as conn:
+        try:
+            await require_no_receipted_inputs(
+                conn, unit, datetime.fromisoformat(plan.reflection.since), allowed=len(closed))
+        except ReceiptCountError as exc:
+            raise refuse("receipt_mismatch", f"{len(closed)} closed wakes in the private "
+                         f"receipt, {exc.receipts} receipts in the database") from None
+        current = await graph_digest(conn, unit)
     last = closed[-1].graph_digest if closed else receipt.starting_digest
     if current != last:
         raise refuse("sandbox_has_unreceipted_writes",
                      "inferred rows differ from the last receipted wake; start a fresh clone")
+    if any(w.cause == EmbedIncompleteError.cause for w in closed):
+        raise refuse(EmbedIncompleteError.cause,
+                     "the embedder failed rows of a receipted wake; start a fresh clone")
     if any(not w.embedded for w in closed):
         try:
-            await world.embed()
+            await world.embed(True)
         except (EmbedderDownError, EmbedIncompleteError) as exc:
             raise refuse(exc.cause, str(exc)) from None
-        receipt.wakes = [replace(w, embedded=True) if w.state == "closed" else w
+        receipt.wakes = [replace(w, embedded=True, cause=None) if w.state == "closed" else w
                          for w in receipt.wakes]
         persist()
 

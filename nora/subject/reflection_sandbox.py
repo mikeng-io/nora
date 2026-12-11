@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.agent.replay_capture import served_identities
 from nora.domain.run_budget import RunBudgetError, active_run_budget
-from nora.infra.embedder import fingerprint
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -32,8 +31,8 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
     WATCH_RESULT,
 )
+from nora.infra.sql.embed_schedule import EMBED_BACKOFF_CAP_MS
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT, GRAPH_REPLAY_RECEIPT_INPUT
-from nora.infra.sql.graph_search_embed import not_revoked
 from nora.memory import (
     WakeClaim,
     WakeFailed,
@@ -72,12 +71,6 @@ async def graph_digest(conn: AsyncConnection, unit: str) -> str:
 async def sandbox_digest(engine: AsyncEngine, unit: str) -> str:
     async with engine.connect() as conn:
         return await graph_digest(conn, unit)
-
-
-async def receipt_count(conn: AsyncConnection, unit: str) -> int:
-    """How many replay receipts the sandbox holds for the unit."""
-    return int(await conn.scalar(sa.select(sa.func.count()).select_from(
-        GRAPH_REPLAY_RECEIPT).where(GRAPH_REPLAY_RECEIPT.c.unit == unit)) or 0)
 
 
 async def _dependents(
@@ -171,49 +164,50 @@ class EmbedderDownError(RuntimeError):
 
 
 class EmbedIncompleteError(RuntimeError):
-    """The worker finished its pass but a search row of the replay still owes a vector."""
+    """The embedder failed on a row itself: not resumable, the clone's index is incomplete."""
 
     cause = "embed_incomplete"
 
 
-async def owed_vectors(engine: AsyncEngine, unit: str, model_id: str) -> int:
-    """The unit's inferred search rows with no vector of the configured model, errors included."""
-    ids = sa.union_all(*(
-        sa.select(table.c.id).where(table.c.unit == unit, table.c.basis == "inferred")
-        for table in (ENTITY, CLAIM, EDGE)))
-    row = GRAPH_SEARCH.c
-    async with engine.connect() as conn:
-        return int(await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_SEARCH).where(
-            row.unit == unit, row.graph_id.in_(ids), not_revoked(),
-            sa.or_(row.embedding.is_(None), row.embedding_model.is_distinct_from(
-                fingerprint(model_id)))
-        )) or 0)
+async def embed_new_rows(
+    engine: AsyncEngine, embedder_url: str, model_id: str, *, after_outage: bool = False,
+) -> None:
+    """Embed the rows still owed with the production worker; the embedder's own refusals count.
 
-
-async def embed_new_rows(engine: AsyncEngine, embedder_url: str, model_id: str, unit: str) -> None:
-    """Embed the owed rows with the production worker, then read back that none is left."""
+    After an outage the clock moves past the retry back-off, so no failed row is skipped."""
+    now = time.time() + (EMBED_BACKOFF_CAP_MS / 1000 + 1 if after_outage else 0)
     try:
-        await _embed_owed(engine, embedder_url, model_id)
+        refused = await _embed_owed(engine, embedder_url, model_id, now=now)
     except GraphIndexRefusedError as exc:
         raise EmbedderDownError(str(exc)) from None
-    if owed := await owed_vectors(engine, unit, model_id):
-        raise EmbedIncompleteError(f"{owed} search rows of the replay still owe a vector")
+    if refused:
+        raise EmbedIncompleteError(f"the embedder failed {refused} search rows")
+
+
+class ReceiptCountError(ValueError):
+    """The sandbox holds another number of replay receipts than the run's own record says."""
+
+    def __init__(self, receipts: int, inputs: int) -> None:
+        super().__init__(
+            f"sandbox_has_replay_receipts: {receipts} receipts, {inputs} inputs; "
+            "a receipted input is neither pending nor unavailable")
+        self.receipts = receipts
 
 
 async def require_no_receipted_inputs(
-    conn: AsyncConnection, unit: str, since: datetime,
+    conn: AsyncConnection, unit: str, since: datetime, *, allowed: int = 0,
 ) -> None:
-    """Refuse a sandbox holding replay receipts at or after the slice start."""
+    """Refuse a sandbox with other than `allowed` replay receipts at or after the slice start.
+
+    A fresh sandbox allows none; a resumed one allows exactly its own closed wakes."""
     receipt, member = GRAPH_REPLAY_RECEIPT.c, GRAPH_REPLAY_RECEIPT_INPUT.c
     overlapping = sa.and_(receipt.unit == unit, receipt.clock >= since)
     receipts = await conn.scalar(sa.select(sa.func.count()).where(overlapping))
     inputs = await conn.scalar(sa.select(sa.func.count()).select_from(
         GRAPH_REPLAY_RECEIPT_INPUT.join(GRAPH_REPLAY_RECEIPT, sa.and_(
             member.unit == receipt.unit, member.pass_id == receipt.pass_id))).where(overlapping))
-    if receipts:
-        raise ValueError(
-            f"sandbox_has_replay_receipts: {receipts} receipts, {inputs} inputs; "
-            "a receipted input is neither pending nor unavailable")
+    if receipts != allowed:
+        raise ReceiptCountError(receipts, inputs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,7 +348,7 @@ class StoppingWake:
 
     def __init__(
         self, observed: WakeObserver, sink: list[WakeRecord], *,
-        check: Callable[[], None], embed: Callable[[], Awaitable[None]],
+        check: Callable[[], None], embed: Callable[[bool], Awaitable[None]],
         digest: Callable[[], Awaitable[str]], persist: Callable[[], None],
     ) -> None:
         self._observed = observed
@@ -383,11 +377,12 @@ class StoppingWake:
             return WakeFailed("error")
         failure: EmbedderDownError | EmbedIncompleteError | None = None
         try:
-            await self._embed()
+            await self._embed(False)
         except (EmbedderDownError, EmbedIncompleteError) as exc:
             failure = exc
         self._sink[-1] = replace(
-            self._sink[-1], embedded=failure is None, graph_digest=await self._digest())
+            self._sink[-1], embedded=failure is None,
+            cause=None if failure is None else failure.cause, graph_digest=await self._digest())
         self._persist()
         if failure is not None:
             self.stop = WakeStop("UNKNOWN", failure.cause, str(failure), claimed.pass_id)
