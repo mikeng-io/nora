@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.21.52](https://github.com/mikeng-io/nora/compare/v7.21.51...v7.21.52) (2026-12-11)
+
+
+### Maintenance
+
+* bring master into the review-certainty branch ([7f51206](https://github.com/mikeng-io/nora/commit/7f51206e99870385bd921652508d1663d5453f2f))
+
 ## [7.21.51](https://github.com/mikeng-io/nora/compare/v7.21.50...v7.21.51) (2026-12-11)
 
 
