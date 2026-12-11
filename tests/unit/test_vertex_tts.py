@@ -152,6 +152,19 @@ async def test_malformed_audio_payloads_return_unavailable_never_raise(raw_bytes
     assert res == SpeakResult(available=False, reason="error")
 
 
+async def test_pcm_boundary_that_exceeds_wav_cap_after_header_returns_error():
+    # 8 MiB - 42 bytes of raw PCM wraps to 8 MiB + 2 bytes with the 44-byte WAV header.
+    near_cap_pcm = b"\x00\x01" * ((8 * 1024 * 1024 - 42) // 2)
+    speaker = VertexTtsSpeaker(
+        credentials=_FakeCloudCreds(),
+        transport=httpx.MockTransport(
+            lambda _r: httpx.Response(200, json=_ok_payload(near_cap_pcm, "audio/L16;rate=24000")),
+        ),
+    )
+    res = await speaker.speak(text="邊界測試")
+    assert res == SpeakResult(available=False, reason="error")
+
+
 async def test_empty_text_short_circuits_without_calling_provider():
     called = False
 

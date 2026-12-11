@@ -38,8 +38,8 @@ _WAV_MEDIA_TYPE = "audio/wav"
 _RATE_RE = re.compile(r"(?:^|[;\s])rate=(\d+)", re.IGNORECASE)
 _MIN_SAMPLE_RATE = 8000
 _MAX_SAMPLE_RATE = 192000
-_MAX_TTS_RESPONSE_BYTES = 16 * 1024 * 1024
-_MAX_TTS_AUDIO_BYTES = 10 * 1024 * 1024
+_MAX_TTS_RESPONSE_BYTES = 12 * 1024 * 1024
+_MAX_TTS_AUDIO_BYTES = 8 * 1024 * 1024
 _WAV_MIMES = frozenset({"audio/wav", "audio/x-wav"})
 _PCM_MIMES = frozenset({"audio/l16", "audio/pcm"})
 
@@ -256,6 +256,9 @@ class VertexTtsSpeaker:
                 wav = _pcm16_to_wav(raw, sample_rate=rate)
             except (wave.Error, OSError, ValueError):
                 log.warning("vertex tts failed to wrap PCM as WAV")
+                return SpeakResult(available=False, reason="error")
+            if len(wav) > _MAX_TTS_AUDIO_BYTES:
+                log.warning("vertex tts wrapped WAV exceeded size cap")
                 return SpeakResult(available=False, reason="error")
             return SpeakResult(available=True, audio=wav, media_type=_WAV_MEDIA_TYPE)
         if base_mime in _WAV_MIMES:

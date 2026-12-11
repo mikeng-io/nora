@@ -141,7 +141,7 @@
  "nora/__main__.py": {
   "comment_blocks": 17,
   "functions": {
-   "App.run": 280
+   "App.run": 278
   },
   "internal_docstrings": 2
  },
@@ -178,7 +178,7 @@
  },
  "nora/agent/factory.py": {
   "comment_blocks": 12,
-  "file_lines": 921
+  "file_lines": 898
  },
  "nora/agent/fetch_watch.py": {
   "internal_docstrings": 1
@@ -591,7 +591,7 @@
  },
  "nora/config.py": {
   "comment_blocks": 104,
-  "file_lines": 4702,
+  "file_lines": 4701,
   "internal_docstrings": 23
  },
  "nora/doctrine/loader.py": {
@@ -1971,7 +1971,7 @@
  "nora/web/api.py": {
   "comment_blocks": 7,
   "functions": {
-   "register_web_routes": 452
+   "register_web_routes": 451
   },
   "internal_docstrings": 2
  },
@@ -1996,8 +1996,8 @@
   "comment_blocks": 2
  },
  "scripts/affected_tests.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 11
+  "comment_blocks": 1,
+  "internal_docstrings": 5
  },
  "scripts/backtest_presence_forecast.py": {
   "comment_blocks": 1
@@ -3185,7 +3185,7 @@
  },
  "tests/unit/test_fire_path.py": {
   "comment_blocks": 13,
-  "file_lines": 3351,
+  "file_lines": 3348,
   "internal_docstrings": 8
  },
  "tests/unit/test_generate_image_description.py": {
@@ -3408,7 +3408,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 2,
-  "file_lines": 1348
+  "file_lines": 1347
  },
  "tests/unit/test_relevance_gate.py": {
   "comment_blocks": 11,

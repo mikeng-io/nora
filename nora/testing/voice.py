@@ -55,7 +55,7 @@ from typing import Any
 
 from aiohttp import web
 
-_MAX_SPEECH_BYTES = 2 * 1024 * 1024
+_MAX_SPEECH_BYTES = 8 * 1024 * 1024
 
 
 class FakeVoiceController:
