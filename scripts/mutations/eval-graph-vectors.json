@@ -100,8 +100,8 @@
   {
     "name": "embedding: a partial outage is counted by input class, never offset by adopted misses",
     "file": "nora/subject/sandbox_index.py",
-    "old": "        except EmbedderUnavailableError:\n            self.outages += 1\n            raise\n\n    async def embed_image",
-    "new": "        except EmbedderUnavailableError:\n            raise\n\n    async def embed_image",
+    "old": "        except EmbedderUnavailableError:\n            self.outages += 1\n            raise\n        except Exception:\n            self.rejections += 1\n            raise\n\n    async def embed_image",
+    "new": "        except EmbedderUnavailableError:\n            raise\n        except Exception:\n            self.rejections += 1\n            raise\n\n    async def embed_image",
     "target": "tests/integration/test_eval_sandbox_embeds.py::test_a_partial_outage_refuses_though_adopted_media_rows_are_unreachable"
   },
   {
