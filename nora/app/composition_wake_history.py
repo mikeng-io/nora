@@ -4,6 +4,9 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.memory as memory
 from nora.access import IdentityAccess
@@ -27,6 +30,7 @@ from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.item_registration import RuntimeRevisions
 from nora.language.context_render import render_clock, render_reads
 from nora.obs.metrics import Metrics
+from nora.persons import Persons
 from nora.policy import Policy
 
 
@@ -57,7 +61,9 @@ class WakeHistoryRooms:
         )
 
 
-async def _graph_reads(stack: AsyncExitStack, cfg: Config, *, inspect: bool):
+async def _graph_reads(
+    stack: AsyncExitStack, cfg: Config, *, inspect: bool,
+) -> tuple[Policy, Persons | None, AsyncEngine, IdentityAccess, LineagePolicy]:
     """The policy, persons, engine and scoped access every replay-side read shares."""
     policy = _policy(cfg)
     persons = _persons(cfg) if cfg.identity.backend == "file" else None
@@ -73,13 +79,14 @@ async def _graph_reads(stack: AsyncExitStack, cfg: Config, *, inspect: bool):
 
 async def read_key_days(
     cfg: Config, *, unit: str, room: str, since: datetime, until: datetime,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """The reflection key's days over a read-only engine; unreadable days raise ValueError."""
     async with AsyncExitStack() as stack:
         policy, _, engine, access, lineage = await _graph_reads(stack, cfg, inspect=True)
         try:
-            return await memory.wire.key_days(engine, access, lineage, policy).days(
-                unit, room, since, until)
+            days: list[dict[str, Any]] = await memory.wire.key_days(
+                engine, access, lineage, policy).days(unit, room, since, until)
+            return days
         except memory.RetrievalUnavailableError as exc:
             raise ValueError(f"key days unavailable: {exc}") from exc
 
