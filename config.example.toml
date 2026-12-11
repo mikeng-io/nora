@@ -397,6 +397,14 @@ timeout_seconds = 180.0
 # max_reference_images = 16
 max_gif_frames = 0
 
+[image_gen.vertex]
+# Google Cloud Vertex AI Gemini/Nano Banana image generation, using [google_cloud].
+model = "gemini-3.1-flash-image"
+quality_model = "gemini-nano-banana-3"
+# location = "global"              # empty inherits [google_cloud].location
+timeout_seconds = 120.0
+# max_reference_images = 14
+
 [video_gen]
 enabled = false
 provider = "minimax_cn"
@@ -428,9 +436,9 @@ device = "cpu"                # "cpu" or explicit Radeon "vulkan"; applies to ei
 
 [speech.tts]
 enabled = false
-provider = ""                  # "" = no speaker; set "minimax_cn" to speak. The API
+provider = ""                  # "" = no speaker; set "vertex" (uses [google_cloud]) or "minimax_cn"
 sidecars = []
-# voice = "Cantonese_CuteGirl" # a native Cantonese voice
+# voice = "Aoede"              # Vertex Gemini-TTS default; MiniMax uses e.g. "Cantonese_CuteGirl"
 speed = 1.0                    # speaking rate, 0.5 to 2.0
 pitch = 0.0                    # semitones, -12 to 12
 vol = 1.0                      # volume, 0.1 to 10
@@ -439,6 +447,12 @@ text_normalization = false     # vendor digit/English normalization (slightly sl
 pronunciation = []             # entries "original/replacement", e.g. "RV/(aa1)(wai1)"; [] = off
 # duck_gain = 0.25             # music volume while she speaks (0<x<1); currently unread
 # duck_ramp_ms = 150           # ramp time for ducking, ms; currently unread
+
+[speech.tts.vertex]
+model = "gemini-3.8-flash-tts"
+# location = "global"          # empty inherits [google_cloud].location
+language_code = "yue-HK"
+timeout_seconds = 30.0
 
 [speech.tts.format]
 mode = "off"
@@ -631,6 +645,15 @@ client_secret_env = "GOOGLE_OAUTH_CLIENT_SECRET"
 refresh_token_env = "GOOGLE_OAUTH_REFRESH_TOKEN"
 # her own Google account: the NOT_SHARED note tells the owner who to share with
 account = "nora@example.org"
+
+[google_cloud]
+# Shared GCP Service Account for Vertex AI and other Google Cloud APIs (distinct
+# from [google], which is Nora's user OAuth identity for Drive). Holds either the
+# raw Service Account JSON or a path to the JSON key file; never commit real values.
+credentials_env = "GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"
+# project_id = ""                  # empty reads project_id from the Service Account JSON
+location = "global"
+timeout_seconds = 20.0
 
 [subagent]
 enabled = false

@@ -5,6 +5,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import boto3
 from openai import AsyncOpenAI
@@ -147,12 +148,47 @@ def _describe_max_bytes(cfg: Config) -> dict[str, int]:
     return resolved
 
 
+def _vertex_image_generator(
+    cfg: Config,
+    environ: Mapping[str, str],
+    *,
+    cloud_credentials: Any = None,
+) -> tuple[ImageGenerator | None, str, str]:
+    from nora.infra.google.cloud_auth import load_google_cloud_credentials
+    from nora.infra.image_gen import build_image_generator
+
+    vertex_cfg = cfg.image_gen.vertex
+    gcp_cfg = cfg.google_cloud
+    token_env = gcp_cfg.credentials_env
+    selected_token = environ.get(token_env, "")
+    cloud_creds = (
+        cloud_credentials
+        if cloud_credentials is not None
+        else load_google_cloud_credentials(gcp_cfg, environ, feature="image_gen")
+    )
+    generator = (
+        build_image_generator(
+            provider="vertex",
+            cloud_credentials=cloud_creds,
+            model=vertex_cfg.model,
+            quality_model=vertex_cfg.quality_model,
+            location=vertex_cfg.location or gcp_cfg.location,
+            timeout_seconds=vertex_cfg.timeout_seconds,
+            max_reference_images=vertex_cfg.max_reference_images,
+        )
+        if cloud_creds is not None
+        else None
+    )
+    return generator, token_env, selected_token
+
+
 def _image_gen_wiring(
     cfg: Config,
     metrics: Metrics,
     environ: Mapping[str, str],
     *,
     state_dir: Path,
+    cloud_credentials: Any = None,
 ) -> tuple[ImageGenerator | None, OAuthKeepalive | None]:
     """The `generate_image` provider and the OAuth keepalive ([image_gen])."""
     if not cfg.image_gen.enabled:
@@ -189,7 +225,11 @@ def _image_gen_wiring(
         if codex_token
         else None
     )
-    if cfg.image_gen.provider == "openai":
+    if cfg.image_gen.provider == "vertex":
+        image_generator, token_env, selected_token = _vertex_image_generator(
+            cfg, environ, cloud_credentials=cloud_credentials,
+        )
+    elif cfg.image_gen.provider == "openai":
         api_cfg = cfg.image_gen.openai
         token_env = api_cfg.api_key_env
         selected_token = environ.get(token_env, "")
