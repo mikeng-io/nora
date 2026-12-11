@@ -74,11 +74,10 @@ async def sandbox_digest(engine: AsyncEngine, unit: str) -> str:
         return await graph_digest(conn, unit)
 
 
-async def receipted_passes(conn: AsyncConnection, unit: str, since: datetime) -> set[str]:
-    """The pass ids the sandbox holds a replay receipt for, from the slice start."""
-    receipt = GRAPH_REPLAY_RECEIPT.c
-    return await _ids(conn, sa.select(receipt.pass_id).where(
-        receipt.unit == unit, receipt.clock >= since))
+async def receipt_count(conn: AsyncConnection, unit: str) -> int:
+    """How many replay receipts the sandbox holds for the unit."""
+    return int(await conn.scalar(sa.select(sa.func.count()).select_from(
+        GRAPH_REPLAY_RECEIPT).where(GRAPH_REPLAY_RECEIPT.c.unit == unit)) or 0)
 
 
 async def _dependents(

@@ -6719,6 +6719,29 @@
     "proof": "Confirms exact native ID equality of held and restored room rows before composing the subject. Transcript rendering independently loads revocation-guarded payloads."
   },
   {
+    "module": "nora.subject.reflection_sandbox",
+    "symbol": "owed_vectors",
+    "fingerprint": "325626d674a68298fc03",
+    "count": 1,
+    "tables": "graph_search, entity, claim, edge",
+    "purpose": "Count of the replay's inferred search rows with no current-model vector",
+    "guard": "guarded",
+    "reachable_from": null,
+    "proof": "Counts only rows passing the shared not_revoked() predicate and returns one integer; no row, id or text leaves the function."
+  },
+  {
+    "module": "nora.subject.reflection_sandbox",
+    "symbol": "receipt_count",
+    "fingerprint": "bed03acb25e323fb2a3e",
+    "count": 1,
+    "tables": "graph_replay_receipt",
+    "purpose": "Count of a disposable clone's replay receipts for the unit, to reconcile with the private receipt",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "operational-metadata",
+    "proof": "Returns one integer count of the clone's own receipts by unit. No pass id, input or graph row is returned."
+  },
+  {
     "module": "nora.subject.sandbox",
     "symbol": "restored_room",
     "fingerprint": "7ef752bb14cddfedd778",

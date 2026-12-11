@@ -37,7 +37,7 @@ from nora.subject.reflection_sandbox import (
     WakeRecord,
     clear_prior_inferred,
     graph_digest,
-    receipted_passes,
+    receipt_count,
     require_disposable_clone,
     require_no_receipted_inputs,
     sandbox_digest,
@@ -73,6 +73,7 @@ class ReflectionReceipt:
     plan_digest: str
     starting_state: dict[str, int] | None = None
     starting_digest: str | None = None
+    starting_receipts: int | None = None
     apply_times: dict[str, Any] = field(
         default_factory=lambda: {"status": "unknown", "cause": "apply_times_not_recorded"})
     wakes: list[WakeRecord] = field(default_factory=list)
@@ -256,6 +257,7 @@ async def prepare_sandbox(plan: Plan, receipt: ReflectionReceipt, world: Reflect
         await require_no_receipted_inputs(
             conn, plan.reflection.unit, datetime.fromisoformat(plan.reflection.since))
         receipt.starting_digest = await graph_digest(conn, plan.reflection.unit)
+        receipt.starting_receipts = await receipt_count(conn, plan.reflection.unit)
     receipt.take_apply_times(world.apply_times)
 
 
@@ -278,15 +280,12 @@ async def verify_resume(
         return ResumeRefusedError(f"{cause}: {detail}")
 
     async with world.engine.connect() as conn:
-        receipted = await receipted_passes(
-            conn, unit, datetime.fromisoformat(plan.reflection.since))
+        receipted = await receipt_count(conn, unit) - (receipt.starting_receipts or 0)
         current = await graph_digest(conn, unit)
     closed = [w for w in receipt.wakes if w.state == "closed"]
-    unreceipted = {w.pass_id for w in closed} - receipted
-    unrecorded = receipted - {w.pass_id for w in closed}
-    if unreceipted or unrecorded:
-        raise refuse("receipt_mismatch", f"{len(unreceipted)} closed wakes without a database "
-                     f"receipt, {len(unrecorded)} receipts without a closed wake")
+    if len(closed) != receipted:
+        raise refuse("receipt_mismatch", f"{len(closed)} closed wakes in the private receipt, "
+                     f"{receipted} receipts in the database")
     last = closed[-1].graph_digest if closed else receipt.starting_digest
     if current != last:
         raise refuse("sandbox_has_unreceipted_writes",
