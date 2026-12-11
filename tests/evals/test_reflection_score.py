@@ -20,7 +20,9 @@ from evals.reflection_score import (
     Ledger,
     Rows,
     hypergeometric_interval,
+    judged_facts,
     match_by_name,
+    readable_facts,
     reflection_score_main,
     sample,
     score,
@@ -435,3 +437,37 @@ def test_reflection_rows_command_refuses_before_any_read(planned, tmp_path):
                     path=planned.approvals)
     assert reflection_rows_main(argv, reader=reader, approvals_path=planned.approvals) == 2
     assert reads == []  # unapproved, then no receipt for the plan: refused with the reader unused
+
+
+def days_of(*entries: dict) -> bytes:
+    return "".join(json.dumps(e) + "\n" for e in entries).encode()
+
+
+def day(ends_at: datetime, *rows_: dict) -> dict:
+    return {"day": ends_at.date().isoformat(), "ends_at": ends_at.isoformat(), "rows": list(rows_)}
+
+
+def day_row(row_id: str, reading: str | None) -> dict:
+    return {"id": row_id, "at": CLOCK.isoformat(), "text": "", "persons": [], "media": True,
+            "reading": reading}
+
+
+def test_reading_facts_are_judged_only_with_a_reading_in_the_days_file():
+    sighting = {**fact("f-photo", reading=True), "evidence": ["media-1"]}
+    key = key_of(sighting)
+    ends = CLOCK - timedelta(hours=1)  # the day the fact's first evidence falls in
+
+    def judged(days: bytes) -> tuple[list[str], list[str]]:
+        readable = readable_facts(key, days)
+        found, unreadable = judged_facts(key, replace(rows(), readable=readable), CLOCK)
+        return [f["id"] for f in found], unreadable
+
+    assert judged(days_of(day(ends, day_row("media-1", "a cat on a sofa")))) == (["f-photo"], [])
+    assert judged(days_of(day(ends, day_row("media-1", None)))) == ([], ["f-photo"])
+    assert judged(days_of(day(ends, day_row("media-other", "a dog")))) == ([], ["f-photo"])
+    later = CLOCK + timedelta(days=1)  # a reading on a day after the first evidence's day
+    assert judged(days_of(day(ends, day_row("media-1", None)),
+                          day(later, day_row("media-1", "a cat")))) == ([], ["f-photo"])
+    assert judged(b"") == ([], ["f-photo"])  # no days file: every reading fact stays UNKNOWN
+    plain = key_of(fact("f-plain"))
+    assert readable_facts(plain, days_of(day(ends, day_row("media-1", "x")))) == frozenset()

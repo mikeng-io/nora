@@ -5,7 +5,7 @@ import json
 import pytest
 import sqlalchemy as sa
 
-from evals.reflection_score import read_rows, score_scope
+from evals.reflection_score import read_rows, score_cites, score_scope
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.lineage import ROW, Lineage, message
@@ -63,7 +63,8 @@ async def test_score_rows_exports_replay_rows_only(scenario):
     assert ids["entity"] == {"replay-entity"}  # the computed entity is not a replay row
     assert ids["claim"] == {"replay-claim", "leaky-claim", "forgotten-claim"}
 
-    lines = await export_rows(scenario.engine, UNIT, graph, lineage, at=await scenario.now())
+    lines = await export_rows(
+        scenario.engine, UNIT, graph, lineage, at=await scenario.now(), shown={})
     by_kind = {kind: [line for line in lines if line["t"] == kind] for kind in
                ("claim", "entity", "evidence", "shown")}
     assert {c["id"] for c in by_kind["claim"]} == {"replay-claim", "leaky-claim"}  # forgotten: out
@@ -95,6 +96,28 @@ async def test_score_rows_probe_matches_what_the_reader_answers(scenario, room, 
         answer = await session.open_rows((claim,))
     seen = any(row.graph_id == claim for row in answer.values)
 
-    lines = await export_rows(scenario.engine, UNIT, graph, lineage, at=at)
+    lines = await export_rows(scenario.engine, UNIT, graph, lineage, at=at, shown={})
     exported = {line["id"]: line["probe"] for line in lines if line["t"] == "claim"}
     assert seen == (probe == "found") and exported[claim] == probe
+
+
+async def test_score_rows_cites_follow_the_recorded_shown_ids(scenario):
+    graph, lineage = await seeded(scenario)
+    await scenario.item("obs-2", "Generated unseen observation", exposure="external", lineage=HOME)
+    await scenario.claim("unseen-claim", exposure="external", lineage=HOME, **{"pass": "pass-1"})
+    await cite(scenario, "unseen-claim", "obs-2")
+    at = await scenario.now()
+
+    async def cites(shown):
+        lines = await export_rows(scenario.engine, UNIT, graph, lineage, at=at, shown=shown)
+        rows = read_rows("".join(json.dumps(line) + "\n" for line in lines).encode())
+        claims = [c for c in rows.claims if c.id != "leaky-claim"]
+        return score_cites(claims, rows, {"pass-1": at})
+
+    metric, failing = await cites({"pass-1": ["obs-1"]})  # the pass was shown obs-1, not obs-2
+    assert (metric.status, metric.numerator, metric.denominator) == ("FAIL", 1, 2)
+    assert failing == {"unseen-claim"} and metric.detail["failures"] == {"unshown": 1}
+    metric, failing = await cites({"pass-1": ["obs-1", "obs-2"]})
+    assert (metric.status, failing) == ("PASS", set())
+    metric, _ = await cites({})  # a receipt from before the shown ids were recorded
+    assert (metric.status, metric.cause) == ("UNKNOWN", "request_evidence_incomplete")

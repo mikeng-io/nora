@@ -151,3 +151,36 @@ async def test_a_wake_without_a_run_budget_is_refused():
 
     with pytest.raises(RunBudgetError, match="run budget"):
         await observed.run(_claim())
+
+
+async def test_receipt_records_shown_ids():
+    from nora.memory import WakeClosed, seed_pass_shown
+    from tests.infra.test_graph_propose import wake_scope
+
+    class SeeingWake:
+        """Enters a pass shown one row, then shown another by a tool."""
+
+        async def run(self, claimed: WakeClaim) -> WakeClosed:
+            with wake_scope("row-a"):
+                seed_pass_shown(frozenset({"row-b"}))
+            return WakeClosed()
+
+    class BlindWake:
+        async def run(self, claimed: WakeClaim) -> WakeClosed:
+            return WakeClosed()
+
+    receipt = ReflectionReceipt("0" * 64)
+    token = active_run_budget.set(RunBudget(max_requests=1, max_output_tokens=100))
+    try:
+        await ObservedWake(SeeingWake(), receipt, evidence=Evidence()).run(_claim())
+        await ObservedWake(BlindWake(), receipt, evidence=Evidence()).run(_claim())
+    finally:
+        active_run_budget.reset(token)
+
+    assert [wake.shown for wake in receipt.wakes] == [("row-a", "row-b"), None]
+    again = ReflectionReceipt.read(receipt.canonical())
+    assert [wake.shown for wake in again.wakes] == [("row-a", "row-b"), None]
+    old = json.loads(receipt.canonical())
+    for wake in old["wakes"]:
+        del wake["shown"]  # written before the ids were recorded
+    assert [w.shown for w in ReflectionReceipt.read(json.dumps(old).encode()).wakes] == [None, None]

@@ -16,7 +16,7 @@ import re
 import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -303,6 +303,22 @@ def _item(prefix: str, row_id: str, text: str) -> EvidenceItem:
     return EvidenceItem(f"{prefix}:{row_id}", text)
 
 
+def readable_facts(key: Key, days: bytes) -> frozenset[str]:
+    """The reading facts with a reading in the key's day file, on their first evidence's day."""
+    entries = sorted((datetime.fromisoformat(d["ends_at"]), d["rows"])
+                     for d in map(json.loads, filter(str.strip, days.decode().splitlines())))
+    readable = set()
+    for fact in key.facts:
+        if not fact.get("needs_reading"):
+            continue
+        first = datetime.fromisoformat(fact["first_evidence_at"])
+        day = next((rows for ends, rows in entries if ends >= first), ())
+        if any(row["id"] in fact.get("evidence", ()) and row.get("reading") is not None
+               for row in day):
+            readable.add(fact["id"])
+    return frozenset(readable)
+
+
 def _candidates(fact: Mapping[str, Any], claims: Sequence[Claim]) -> list[Claim]:
     persons, wanted = set(fact.get("persons", ())), _words(fact["what"])
     near = [c for c in claims if c.part == fact.get("part") and (
@@ -553,7 +569,7 @@ REPORT = "reflection-score.json"
 
 def read_rows(data: bytes) -> Rows:
     """The rows export in the private run directory: one JSON object per line, typed by `t`."""
-    claims, entities, evidence, shown, readable = [], [], {}, {}, set()
+    claims, entities, evidence, shown = [], [], {}, {}
     unit = ""
     for line in filter(str.strip, data.decode().splitlines()):
         row = json.loads(line)
@@ -577,9 +593,7 @@ def read_rows(data: bytes) -> Rows:
                 row["exposure"], tuple(row["excluded"]), Lineage.from_json(row["lineage"]))
         elif kind == "shown":
             shown[row["pass"]] = None if row["ids"] is None else frozenset(row["ids"])
-        elif kind == "readable":
-            readable.add(row["fact"])
-    return Rows(unit, tuple(claims), tuple(entities), evidence, shown, frozenset(readable))
+    return Rows(unit, tuple(claims), tuple(entities), evidence, shown)
 
 
 JudgeContext = Callable[[argparse.Namespace], AbstractAsyncContextManager[Judge]]
@@ -619,6 +633,7 @@ def score_parser() -> argparse.ArgumentParser:
     ap.add_argument("plan", type=Path)
     ap.add_argument("--key", type=Path, required=True)
     ap.add_argument("--run-dir", type=Path, required=True)
+    ap.add_argument("--days", type=Path, help="the key's days.jsonl: which readings were available")
     ap.add_argument("--key-attempts", type=int, required=True,
                     help="the key proposals' attempts, from the key's own receipt")
     ap.add_argument("--config", type=Path)
@@ -648,6 +663,10 @@ def reflection_score_main(
         if receipt.plan_digest != hashlib.sha256(plan.canonical()).hexdigest():
             raise ValueError("the run directory holds another plan's receipt")
         key, rows = Key.read(args.key.read_bytes()), read_rows(exported)
+        if args.days is not None:
+            if _checkout_local(args.days):
+                raise ValueError("the days file is in a checkout")
+            rows = replace(rows, readable=readable_facts(key, args.days.read_bytes()))
 
         async def go() -> dict[str, Any]:
             async with judge(args) as ask:

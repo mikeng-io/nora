@@ -103,8 +103,11 @@ async def _probe(
 
 async def export_rows(
     engine: AsyncEngine, unit: str, graph: Any, lineage: LineagePolicy, *, at: datetime,
+    shown: Mapping[str, Sequence[str] | None],
 ) -> list[dict[str, Any]]:
-    """The replay's claims, entities and the rows they cite, as the scorer's export lines."""
+    """The replay's claims, entities and the rows they cite, as the scorer's export lines.
+
+    `shown` is each wake's recorded set of shown ids; a pass with none stays unrecorded."""
     ids = await replay_row_ids(engine, unit)
     lineage = replace(lineage, mode="on")
     async with graph.open_operator(unit, GraphReadTime(clock=at), _BUDGET) as session:
@@ -139,7 +142,8 @@ async def export_rows(
             "lineage": image.get("lineage") or {}, "persons": list(image.get("identities") or ()),
             "live": claim.state == "live", "probe": probe})
     for pass_id in sorted({_image(c).get("pass") for c in claims.values()} - {None}):
-        lines.append({"t": "shown", "pass": pass_id, "ids": None})  # not recorded by the replay
+        ids = shown.get(pass_id)
+        lines.append({"t": "shown", "pass": pass_id, "ids": None if ids is None else list(ids)})
     return lines
 
 

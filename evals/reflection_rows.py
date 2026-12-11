@@ -49,15 +49,16 @@ async def export(args: argparse.Namespace, reader: Reader, approvals_path: Path 
         raise ValueError("not a reflection plan")
     run = PrivateRun(args.run_dir)
     stored = run.read(RECEIPT)
-    if stored is None or ReflectionReceipt.read(stored).plan_digest != hashlib.sha256(
-            plan.canonical()).hexdigest():
+    receipt = None if stored is None else ReflectionReceipt.read(stored)
+    if receipt is None or receipt.plan_digest != hashlib.sha256(plan.canonical()).hexdigest():
         raise ValueError("the run directory holds no receipt for this plan")
     async with reader(args) as (engine, graph, lineage):
         async with engine.connect() as conn:
             await require_disposable_clone(
                 conn, source_database=make_url(args.source_url).database or "")
         lines = await export_rows(
-            engine, plan.reflection.unit, graph, lineage, at=datetime.now(UTC))
+            engine, plan.reflection.unit, graph, lineage, at=datetime.now(UTC),
+            shown={wake.pass_id: wake.shown for wake in receipt.wakes})
     run.write(ROWS, "".join(json.dumps(line, sort_keys=True) + "\n" for line in lines).encode())
     print(f"rows: {len(lines) - 1} lines in {run.path / ROWS}")
     return 0

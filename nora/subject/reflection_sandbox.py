@@ -39,6 +39,7 @@ from nora.memory import (
     WakeOutcome,
     recording_clock_projection,
     recording_operations,
+    recording_shown,
 )
 from nora.subject.environment import BoundaryEvidenceError
 from nora.subject.sandbox_index import GraphIndexRefusedError, _embed_owed
@@ -242,6 +243,8 @@ class WakeRecord:
     #: once it closed: a resume proves the sandbox is as the last receipted wake left it.
     embedded: bool = False
     graph_digest: str | None = None
+    #: The graph ids the pass had been shown when it closed; None when none was recorded.
+    shown: tuple[str, ...] | None = None
 
 
 class EvidenceWindow(Protocol):
@@ -280,7 +283,7 @@ class WakeObserver:
         spent = (budget.requests, budget.input_tokens, budget.output_tokens)
         cursor, started = self._evidence.cursor(), self._monotonic()
         with (served_identities() as served, recording_clock_projection() as projection,
-              recording_operations() as operations):
+              recording_operations() as operations, recording_shown() as shown):
             outcome = await self._wake.run(claimed)
         wall = self._monotonic() - started
         named = sorted({str(row[SERVED_MODEL_HEADER]) for row in served
@@ -297,6 +300,7 @@ class WakeObserver:
             leaks=self._leaks(
                 self._evidence.since(cursor), int(claimed.claimed.timestamp() * 1000)),
             clock_projection=projection.receipt(),
+            shown=tuple(sorted(frozenset().union(*shown))) if shown else None,
         ))
         return outcome
 
