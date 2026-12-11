@@ -8,6 +8,7 @@ import re
 from argparse import Namespace
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from itertools import count
 from types import SimpleNamespace
 
@@ -23,14 +24,21 @@ from nora.infra.embedder import fingerprint
 from nora.infra.sql import create_sql_engine, snapshot_at
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.graph_exchanges import SqlExchanges
-from nora.infra.sql.migrations_runner import alembic_config, current_revision
+from nora.infra.sql.migrations_runner import alembic_config, current_revision, head_revision
 from nora.infra.sql.schema import MESSAGES
 from nora.subject import sandbox_registration
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.obtain import SubjectSpec
-from nora.subject.sandbox import sandbox_database
+from nora.subject.reflection_sandbox import drop_disposable_clone
+from nora.subject.sandbox import _sibling, sandbox_database
 from nora.subject.sandbox_index import index_sandbox
-from nora.subject.sandbox_registration import RegisteredTemplates, drop_kept, kept_templates
+from nora.subject.sandbox_registration import (
+    RegisteredTemplates,
+    _exists,
+    drop_kept,
+    kept_templates,
+)
+from nora.subject.sandbox_trial import is_disposable_clone
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     IDENTITY,
@@ -499,3 +507,130 @@ async def test_explicit_reuse_recovers_a_kept_template_build_commit(
             assert await kept_templates(clean_pg_url) == (built,)
         finally:
             await drop_kept(clean_pg_url)
+
+
+_REPLAY_TABLES = frozenset({
+    "graph_replay_receipt",
+    "graph_replay_receipt_input",
+    "graph_replay_ready_input",
+    "graph_replay_ready_state",
+    "graph_replay_unknown_input",
+})
+
+
+def _parse_sandbox_output(stdout: str) -> dict[str, str]:
+    pairs = {}
+    for line in stdout.splitlines():
+        if ": " in line:
+            key, value = line.split(": ", 1)
+            pairs[key] = value
+    return pairs
+
+
+async def test_reflection_sandbox_builds_one_template_and_keeps_its_clone(
+    behind_source, pg_template, tmp_path, monkeypatch, capsys, example_config_path,
+):
+    identity = tmp_path / "identity.toml"
+    policy = tmp_path / "policy.toml"
+    identity.write_text(IDENTITY, encoding="utf-8")
+    policy.write_text(POLICY, encoding="utf-8")
+    evidence_root = tmp_path / "evidence"
+    monkeypatch.setattr(templates_cli, "clean_head", lambda _: "a" * 40)
+    monkeypatch.setattr(
+        templates_cli, "build_reflection_sandbox",
+        partial(templates_cli.build_reflection_sandbox, template=pg_template),
+    )
+    monkeypatch.delenv("NORA_EVAL_DISCORD_CHANNELS", raising=False)
+    argv = [
+        "--source-url", behind_source,
+        "--until", CUT.isoformat(),
+        "--config", str(example_config_path),
+        "--identity", str(identity),
+        "--policy", str(policy),
+        "--evidence-root", str(evidence_root),
+        "--revocation-authority-url", behind_source,
+        "--pause-seconds", "0",
+        "--batch-pause-seconds", "0",
+        "--no-production-watch",
+    ]
+    clones: list[str] = []
+    try:
+        assert await asyncio.to_thread(templates_cli.reflection_sandbox_main, argv) == 0
+        out = capsys.readouterr().out
+        assert _userinfo(behind_source) not in out
+        assert "postgresql" not in out
+        first = _parse_sandbox_output(out)
+        template_name, clone_name = first["template"], first["clone"]
+        clones.append(clone_name)
+
+        kept = await kept_templates(behind_source)
+        registered = [name for name in kept if name.startswith("nora_e6_kept_")]
+        moments = [name for name in kept if name.startswith("nora_e6_moment_")]
+        assert registered == [template_name]
+        assert moments == []
+        assert is_disposable_clone(clone_name)
+        assert await _exists(behind_source, clone_name)
+
+        clone_url = _sibling(behind_source, clone_name)
+        assert await asyncio.to_thread(current_revision, clone_url) == head_revision()
+        assert await asyncio.to_thread(current_revision, behind_source) == BEHIND
+        engine = create_sql_engine(clone_url)
+        try:
+            async with engine.connect() as conn:
+                tables = set(await conn.scalars(text(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                )))
+        finally:
+            await engine.dispose()
+        assert tables >= _REPLAY_TABLES
+
+        # A second run reuses the registered template and creates a second persistent clone.
+        assert await asyncio.to_thread(templates_cli.reflection_sandbox_main, argv) == 0
+        second = _parse_sandbox_output(capsys.readouterr().out)
+        assert second["template"] == template_name
+        assert second["clone"] != clone_name
+        assert is_disposable_clone(second["clone"])
+        clones.append(second["clone"])
+        assert await _exists(behind_source, second["clone"])
+
+        # Dropping a disposable clone removes only that clone.
+        assert await asyncio.to_thread(
+            templates_cli.reflection_sandbox_main,
+            ["drop", clone_name, "--source-url", behind_source],
+        ) == 0
+        assert not await _exists(behind_source, clone_name)
+        assert await _exists(behind_source, second["clone"])
+    finally:
+        for name in clones:
+            if await _exists(behind_source, name):
+                await drop_disposable_clone(behind_source, name)
+        await drop_kept(behind_source)
+
+
+@pytest.mark.parametrize("bad_name", [
+    "nora",
+    "nora_e6_eval",
+    f"nora_e6_kept_{'a' * 12}_{'b' * 24}",
+    "postgres",
+    "",
+    "nora_sb_nothex000000",
+])
+def test_reflection_sandbox_drop_refuses_a_non_clone(bad_name, capsys):
+    credential = "-".join(("generated", "secret"))
+    source = URL.create(
+        "postgresql+asyncpg", username="nora", password=credential,
+        host="127.0.0.1", database="nora_e6_eval",
+    ).render_as_string(hide_password=False)
+
+    def refuse_connect(*_):
+        pytest.fail("attempted a database connection for a non-clone drop")
+
+    event.listen(Engine, "do_connect", refuse_connect)
+    try:
+        rc = templates_cli.reflection_sandbox_main(["drop", bad_name, "--source-url", source])
+    finally:
+        event.remove(Engine, "do_connect", refuse_connect)
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "not a disposable eval clone" in err
+    assert credential not in err

@@ -225,12 +225,28 @@ key, the run directory and the receipts stay in a private directory outside
 every checkout, and an agent sees only counts and opaque ids. The commands
 run in this order.
 
-1. Inspect the slice with the bounded replay and record the planned wake count
-   W, the media-split count and any unknown inputs. See
-   `nora/app/graph_replay.py:123`.
+0. Create the reflection sandbox. This builds or reuses one registered template
+   migrated to the current head at `--until`, then creates one disposable clone
+   that stays until you drop it. It prints the template and clone names, never a
+   URL or credential; assemble `$CLONE_URL` privately with the source server's
+   credentials and that clone name.
 
    ```bash
-   uv run python -m nora.app.graph_replay --config "$CONFIG" --unit "$UNIT" \
+   uv run --extra evals python -m evals reflection-sandbox \
+     --source-url "$NORA_EVAL_SOURCE_URL" --until "$UNTIL" \
+     --config "$CONFIG" --identity "$IDENTITY" --policy "$POLICY" \
+     --evidence-root "$RUN_EVIDENCE_ROOT" \
+     --revocation-authority-url "$NORA_EVAL_REVOCATION_AUTHORITY_URL"
+   ```
+
+1. Inspect the slice with the bounded replay and record the planned wake count
+   W, the media-split count and any unknown inputs. Point the config's
+   `store.database_url_env` variable (`DATABASE_URL` by default) at the fresh
+   clone `$CLONE_URL` before any replay. See `nora/app/graph_replay.py:123`.
+
+   ```bash
+   DATABASE_URL="$CLONE_URL" uv run python -m nora.app.graph_replay \
+     --config "$CONFIG" --unit "$UNIT" \
      --since "$SINCE" --until "$UNTIL" --room "$ROOM" --inspect
    ```
 
@@ -238,11 +254,12 @@ run in this order.
    room, this reads the rows observable at that day's end through the graph
    query engine, so a later message, a revoked row and a media reading not yet
    available at that instant are absent. Ids are the graph ids a claim cites.
-   It reads the source read-only and writes `$KEY_ROOT/days.jsonl`, private and
-   outside every checkout.
+   Point the config's `store.database_url_env` variable (`DATABASE_URL` by
+   default) at the same fresh clone `$CLONE_URL` before any replay; it writes
+   `$KEY_ROOT/days.jsonl`, private and outside every checkout.
 
    ```bash
-   uv run --extra evals python -m evals reflection-key days \
+   DATABASE_URL="$CLONE_URL" uv run --extra evals python -m evals reflection-key days \
      --root "$KEY_ROOT" --config "$CONFIG" --unit "$UNIT" --room "$ROOM" \
      --since "$SINCE" --until "$UNTIL"
    ```
@@ -301,9 +318,10 @@ run in this order.
    uv run --extra evals python -m evals approve plan "$PLAN_HASH"
    ```
 
-9. Run the three stages in order, each under the same plan and evidence root.
-   After the spike and after the stage, `run` refuses the next stage when the
-   measured attempts per wake project the replay past 2,000 calls.
+9. Run the three stages in order against that same clone `$CLONE_URL`, each
+   under the same plan and evidence root. After the spike and after the stage,
+   `run` refuses the next stage when the measured attempts per wake project the
+   replay past 2,000 calls.
 
    ```bash
    uv run --extra evals python -m evals run reflection "$PRIVATE_PLAN" --stage spike \
@@ -317,17 +335,24 @@ run in this order.
      --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
    ```
 
-10. Score the replayed graph against the sealed key.
+10. Export the replayed rows from the clone, then score them against the sealed
+    key.
 
-   ```bash
-   uv run --extra evals python -m evals reflection-score "$PRIVATE_PLAN" \
-     --key "$KEY_ROOT/key.jsonl" --clone-url "$CLONE_URL" \
-     --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
-   ```
+    ```bash
+    uv run --extra evals python -m evals reflection-score rows "$PRIVATE_PLAN" \
+      --run-dir "$RUN_EVIDENCE_ROOT" --clone-url "$CLONE_URL" --config "$CONFIG"
+    uv run --extra evals python -m evals reflection-score "$PRIVATE_PLAN" \
+      --key "$KEY_ROOT/key.jsonl" --run-dir "$RUN_EVIDENCE_ROOT" \
+      --days "$KEY_ROOT/days.jsonl" --key-log "$KEY_ROOT/key-candidates.jsonl" \
+      --config "$CONFIG" --run-budget "$SCORE_BUDGET"
+    ```
 
 To resume, rerun the same stage: it runs only the batches that have no receipt.
 A run refused with `sandbox_has_unreceipted_writes`, `embed_incomplete` or
-`receipt_mismatch` cannot resume. It needs a fresh clone, and the spend counts.
-A fix between stages also restarts from a fresh clone. Step 9 refuses a plan
+`receipt_mismatch` cannot resume; it needs a fresh clone, and the spend counts.
+A later stage or fix between stages that needs a fresh clone runs
+`reflection-sandbox` again, which reuses the kept registered template and
+creates a new clone. Drop finished clones with
+`python -m evals reflection-sandbox drop "$CLONE_NAME"`. Step 9 refuses a plan
 whose key, cut or approvals changed since they were approved. Set the source URL
 and the revocation authority privately, as for plan, approve and run above.

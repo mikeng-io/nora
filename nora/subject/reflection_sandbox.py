@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -13,7 +14,9 @@ from typing import Any, Literal, Protocol
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from nora.agent.replay_capture import served_identities
 from nora.domain.run_budget import RunBudgetError, active_run_budget
@@ -42,6 +45,8 @@ from nora.memory import (
     recording_shown,
 )
 from nora.subject.environment import BoundaryEvidenceError
+from nora.subject.eval_evidence import EvidenceError
+from nora.subject.sandbox import _maintenance
 from nora.subject.sandbox_index import GraphIndexRefusedError, _embed_owed
 from nora.subject.sandbox_trial import is_disposable_clone
 
@@ -106,6 +111,56 @@ async def require_disposable_clone(conn: AsyncConnection, *, source_database: st
         raise ValueError("the source database is never cleared")
     if not is_disposable_clone(database or ""):
         raise ValueError("inferred rows are cleared only on a disposable eval clone")
+
+
+async def create_disposable_clone(source_url: str, template: str) -> str:
+    """Clone `template` into a disposable database beside `source_url` and keep it on exit."""
+    source_database = make_url(source_url).database
+    if not source_database:
+        raise ValueError("source URL must name a database")
+    name = f"{source_database[:47]}_sb_{uuid.uuid4().hex[:12]}"
+    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
+    try:
+        async with admin.connect() as conn:
+            await conn.execute(sa.text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = :t AND pid <> pg_backend_pid()"
+            ), {"t": template})
+            await conn.execute(sa.text(
+                f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)} STRATEGY = FILE_COPY"
+            ))
+    except DBAPIError as exc:
+        raise EvidenceError(f"disposable clone creation failed ({type(exc).__name__})") from None
+    finally:
+        await admin.dispose()
+    return name
+
+
+def require_disposable_clone_name(name: str, *, source_url: str | None = None) -> None:
+    """Refuse any database name that is not a disposable eval clone."""
+    if not is_disposable_clone(name):
+        raise ValueError(f"{name!r} is not a disposable eval clone")
+    if source_url is not None and name == (make_url(source_url).database or ""):
+        raise ValueError("the source database is never dropped")
+
+
+async def drop_disposable_clone(source_url: str, name: str) -> None:
+    """Drop `name` beside `source_url`, refusing anything that is not a disposable clone."""
+    require_disposable_clone_name(name, source_url=source_url)
+    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
+    try:
+        async with admin.connect() as conn:
+            await conn.execute(sa.text(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = :t AND pid <> pg_backend_pid()"
+            ), {"t": name})
+            await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
+    except DBAPIError as exc:
+        raise EvidenceError(f"disposable clone drop failed ({type(exc).__name__})") from None
+    finally:
+        await admin.dispose()
 
 
 async def clear_prior_inferred(
