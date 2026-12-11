@@ -186,6 +186,7 @@ def next_wake(
 #: neither admitted nor read as out of scope.
 NotObservable = Literal[
     "operator_exposure", "outside_reading_scope", "no_home_room", "audience_unreconstructable",
+    "revoked",
 ]
 
 

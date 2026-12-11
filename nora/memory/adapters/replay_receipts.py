@@ -137,6 +137,9 @@ class SqlReplayReceipts:
             if row.deleted_source:
                 excluded[item.graph_id] = "outside_reading_scope"
                 continue
+            if row.revoked:
+                excluded[item.graph_id] = "revoked"
+                continue
             if row.exposure == "operator":
                 excluded[item.graph_id] = "operator_exposure"
                 continue

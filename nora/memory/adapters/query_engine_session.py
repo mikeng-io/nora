@@ -761,7 +761,7 @@ class SqlGraphRead:
                 state,
                 None,
                 replaces=image.get("replaces"),
-                edge=edge,
+                edge=edge, revoked=True,
             )
         valid_to = _datetime(image.get("valid_to"))
         at = self._time.event_ceiling or self._time.system_at or self._time.clock
