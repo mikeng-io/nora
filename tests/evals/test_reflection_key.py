@@ -119,6 +119,15 @@ def test_key_refuses_an_answer_merge_cannot_compare(answer):
         parse_answer(json.dumps(answer), "nora", day)
 
 
+def test_key_reads_a_row_id_cited_without_its_prefix():
+    day = load_days(json.dumps(_day("2026-10-01", [_row("item:ab12", "2026-10-01", "Ann: hi")])))[0]
+    answer = {"facts": [_fact("Ann says hi", ["ab12"])], "identities": []}
+    [fact] = parse_answer(json.dumps(answer), "nora", day)
+    assert fact["evidence"] == ["item:ab12"]
+    with pytest.raises(KeyRefusedError, match="handle_outside_day"):
+        parse_answer(json.dumps({**answer, "facts": [_fact("Ann", ["cd34"])]}), "nora", day)
+
+
 async def test_key_propose_two_proposers(run):
     report, (nora, judge) = await _proposed(run)
 

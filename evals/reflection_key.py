@@ -93,9 +93,16 @@ class Proposer:
 
 def _handles(raw: Mapping[str, Any], name: str, day: Day) -> list[str]:
     handles = raw[name]
-    if not isinstance(handles, list) or any(h not in day.rows for h in handles):
+    if not isinstance(handles, list):
         raise KeyRefusedError(f"handle_outside_day: {name}")
-    return handles
+    # Proposers often cite a row id without its `item:` prefix; the bare id still names one row.
+    bare = {row_id.split(":", 1)[-1]: row_id for row_id in day.rows}
+    found: list[str] = []
+    for h in handles:
+        if (row_id := h if h in day.rows else bare.get(h)) is None:
+            raise KeyRefusedError(f"handle_outside_day: {name}")
+        found.append(row_id)
+    return found
 
 
 def _fact(raw: Mapping[str, Any], alias: str, day: Day) -> dict[str, Any]:
