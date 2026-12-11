@@ -7,8 +7,10 @@ description: Follows Nora's automatic patch release pipeline, or prepares an own
 
 Every ordinary master push starts `release-please.yml`. The workflow publishes
 merged pending metadata first through release-please, then plans the complete
-remaining git-reachable range. It maintains one generated release PR and enables
-GitHub auto-merge on its exact head, with an authored merge subject. Required
+remaining git-reachable range. Automatic preparation waits for the Complete
+verdict on the newest executed run at or before the release source. The workflow
+maintains one generated release PR and enables GitHub auto-merge on its exact
+head, with an authored merge subject. Required
 checks govern the merge; the App has no bypass. This standing authority covers generated metadata only, never application
 or implementation PRs. There is no daily wait, paid agent or release evaluator.
 There is no AI release evaluator: never invoke or enable Devin release automation.
@@ -20,7 +22,7 @@ build counter with named milestones:
 
 | part | means | moved by |
 |---|---|---|
-| patch | every releasable master push | the pipeline, always; nothing holds it |
+| patch | every releasable master push | automatic preparation after a green Complete verdict |
 | minor | a milestone Mike names (a cutover, a capability landing) | Mike, by owner dispatch at an exact SHA |
 | major | a product generation | Mike only, by owner dispatch |
 
@@ -55,10 +57,11 @@ Never edit the generated branch or use Update branch. When master advances,
 its push run re-prepares the whole range; strict branch checks prevent stale
 metadata from merging. Actions serializes runs and each run reads latest master,
 so coalesced pushes do not omit changes. Concurrent changes may collect into one
-pending release.
+pending release. If master advances during the Complete wait, the newer push
+checks its own source and enables auto-merge.
 
-Missing release App setup fails closed. Only its repository-scoped installation
-token is used; no personal token, admin bypass or fallback to `GITHUB_TOKEN`.
+Missing release App setup fails closed. Release writes use its repository-scoped
+installation token. The verdict command reads Actions with the job token.
 See [App setup](../../../docs/operations/github.md#automatic-releases).
 A metadata merge triggers publication and no next bump by itself. If publication
 fails, rerun that workflow: publication comes first, and manifest/tag mismatch
@@ -75,7 +78,9 @@ gh workflow run release-please.yml --ref master -f action=prepare -f bump=<patch
 ```
 
 The generated metadata follows the same required checks and exact-head
-auto-merge; its master push lets release-please publish the owner's selection. Manual prepare can also select patch for recovery. A merged but unpublished PR can be resumed without preparing again:
+auto-merge. Its master push lets release-please publish the owner's selection.
+Owner prepare skips the Complete wait and can recover a patch held by a flaky
+test. A merged but unpublished PR can be resumed without preparing again:
 
 ```bash
 gh workflow run release-please.yml --ref master -f action=publish -f candidate=<full-current-master-sha>

@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, testmon_record
+from scripts import affected_tests, ci_ledger, testmon_record
 
 JOBS = (
     "python",
@@ -31,6 +35,9 @@ JOBS = (
     "codeql-go",
     "codeql-actions",
 )
+
+
+COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
 def classify(
@@ -138,7 +145,7 @@ def classify(
 
 
 RELEASE_HEAD_REF = "release-please--branches--master--components--nora"
-_RELEASE_WAIT_SECONDS = 75 * 60
+_RELEASE_WAIT_SECONDS = 25 * 60
 
 # The release bypass applies only to a diff release-please could have written
 # (checked against the 7.16.0 merge, commit 2cb15623a): these paths only,
@@ -178,41 +185,15 @@ def _init_version_only(old: str, new: str) -> bool:
     return scrub(ot) == 1 and scrub(nt) == 1 and ast.dump(ot) == ast.dump(nt)
 
 
-def _pyproject_version_only(old: str, new: str) -> bool:
-    """Identical TOML except `project.version`, which must differ."""
+def _version_only(path: str, old: str, new: str) -> bool:
+    """Identical TOML except the project's own version, which must differ."""
     try:
         o, n = tomllib.loads(old), tomllib.loads(new)
     except tomllib.TOMLDecodeError:
         return False
-    op, np = o.get("project"), n.get("project")
-    if not isinstance(op, dict) or not isinstance(np, dict):
-        return False
-    ov, nv = op.get("version"), np.get("version")
-    if not isinstance(ov, str) or not isinstance(nv, str) or ov == nv:
-        return False
-    op["version"] = np["version"] = ov
-    return o == n
-
-
-def _uvlock_version_only(old: str, new: str) -> bool:
-    """Identical TOML except the `version` of the `[[package]]` named nora."""
-    try:
-        o, n = tomllib.loads(old), tomllib.loads(new)
-    except tomllib.TOMLDecodeError:
-        return False
-    def nora(doc):
-        for pkg in doc.get("package", []):
-            if isinstance(pkg, dict) and pkg.get("name") == "nora":
-                return pkg
-        return None
-    op, np = nora(o), nora(n)
-    if op is None or np is None:
-        return False
-    ov, nv = op.get("version"), np.get("version")
-    if not isinstance(ov, str) or not isinstance(nv, str) or ov == nv:
-        return False
-    op["version"] = np["version"] = ov
-    return o == n
+    ov = testmon_record.scrub_version(path, o)
+    nv = testmon_record.scrub_version(path, n)
+    return ov is not None and nv is not None and ov != nv and o == n
 
 
 def _manifest_version_only(old: str, new: str) -> bool:
@@ -288,10 +269,8 @@ def _release_semantic(repo: Path, range_: str, path: str, old: str, new: str) ->
         return False
     if path == "nora/__init__.py":
         return _init_version_only(old, new)
-    if path == "pyproject.toml":
-        return _pyproject_version_only(old, new)
-    if path == "uv.lock":
-        return _uvlock_version_only(old, new)
+    if path in ("pyproject.toml", "uv.lock"):
+        return _version_only(path, old, new)
     return _manifest_version_only(old, new)
 
 
@@ -320,8 +299,14 @@ def release_eligible(repo: Path, event: dict) -> bool:
         "GITHUB_REPOSITORY"
     ):
         return False
+    return _release_diff(repo, base.get("sha", ""), head.get("sha", ""))
+
+
+def _release_diff(repo: Path, base: str, head: str) -> bool:
+    if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+        return False
     try:
-        range_ = f"{base['sha']}...{head['sha']}"
+        range_ = f"{base}...{head}"
         entries = _diff_entries(repo, range_)
         if not entries or any(
             status != "M" or src_mode != "100644" or dst_mode != "100644"
@@ -331,8 +316,8 @@ def release_eligible(repo: Path, event: dict) -> bool:
         if any(path not in _RELEASE_FILES for path, *_ in entries):
             return False
         for path, *_ in entries:
-            old = _git(repo, "show", f"{base['sha']}:{path}")
-            new = _git(repo, "show", f"{head['sha']}:{path}")
+            old = _git(repo, "show", f"{base}:{path}")
+            new = _git(repo, "show", f"{head}:{path}")
             if not _release_semantic(repo, range_, path, old, new):
                 return False
     except Exception:  # noqa: BLE001 - an unreadable diff is never eligible
@@ -340,32 +325,61 @@ def release_eligible(repo: Path, event: dict) -> bool:
     return True
 
 
-def base_run_verdict(runs: list[dict]) -> str:
-    """The newest CI run on the release PR's base commit.
+def complete_on_push(
+    repo: Path, event: dict, paths: list[str], *, docs_only: bool,
+) -> bool:
+    return bool(paths) and not docs_only and not _release_diff(
+        repo, event["before"], event["after"],
+    )
 
-    `success` only when that run completed `success`; `pending` while it is
-    still running; `missing` when no run exists; `failure` for every other
-    conclusion — a release never publishes a commit the full suite has not
-    passed.
-    """
-    if not runs:
-        return "missing"
-    latest = runs[0]
-    if latest.get("status") != "completed":
+
+def base_run_verdict(runs: dict[str, dict]) -> str:
+    """Both push runs must pass, with executed complete acceptance."""
+    automatic, complete = (runs.get(workflow, {}) for workflow in ci_ledger.WORKFLOWS)
+    if any(
+        run.get("status") == "completed" and run.get("conclusion") != "success"
+        for run in (automatic, complete)
+    ):
+        return "failure"
+    if any(run.get("status") != "completed" for run in (automatic, complete)):
         return "pending"
-    return "success" if latest.get("conclusion") == "success" else "failure"
+    return "success" if complete.get("shards_requested") is True else "failure"
 
 
-def _base_run(repo: Path, sha: str) -> list[dict]:
-    listing = json.loads(testmon_record._gh(
-        repo, "api",
-        f"repos/{testmon_record._repo_name(repo)}/actions/runs"
-        f"?head_sha={sha}&event=push&branch=master&per_page=10",
-    ))
-    return [
-        run for run in listing.get("workflow_runs", [])
-        if run.get("path") == ".github/workflows/ci.yml"
-    ]
+def _base_run(repo: Path, sha: str) -> dict[str, dict]:
+    reports = ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
+    return reports.base_push_runs(sha)
+
+
+def _release_timeout(_signum, _frame):
+    raise TimeoutError(f"{_RELEASE_WAIT_SECONDS // 60}-minute wait bound reached")
+
+
+def _release_verdict(repo: Path, source: str) -> int:
+    history = _git(repo, "rev-list", "--first-parent", "--end-of-options", source, "--")
+    while True:
+        for sha in history.splitlines():
+            runs = _base_run(repo, sha)
+            complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
+            state = complete.get("state", "undecided")
+            verdict = base_run_verdict(runs) if state == "executed" else {
+                "intentional skip": "skipped", "failure": "failure", "undecided": "pending",
+            }[state]
+            automatic = runs.get(ci_ledger.CI_WORKFLOW, {})
+            print(
+                f"release verdict on {sha}: CI={automatic.get('id')} Complete={complete.get('id')} "
+                f"(CI {automatic.get('conclusion')}, Complete {complete.get('conclusion')}) "
+                f"state={state} verdict={verdict}",
+                flush=True,
+            )
+            if state != "intentional skip":
+                break
+        else:
+            print(f"release verdict on {source}: no executed Complete push run", file=sys.stderr)
+            return 1
+        if verdict != "pending":
+            return 0 if verdict == "success" else 1
+        time.sleep(60)
 
 
 def _covered(selected, node_file: str) -> bool:
@@ -418,29 +432,36 @@ def _escape(repo: Path, event: dict) -> list[str]:
     fetches the newest matching artifact (this run's upload happens later) and
     puts the fresh record back afterwards.
     """
-    fresh = repo / testmon_record.DB_NAME
-    stash = repo / (testmon_record.DB_NAME + ".recorded")
-    try:
-        if fresh.is_file():
-            fresh.rename(stash)
-        testmon_record.fetch(repo)
+    from scripts.fixture_record import RECORD_NAME
+
+    with tempfile.TemporaryDirectory(dir=repo) as directory:
+        stashed: dict[Path, Path] = {}
         try:
-            paths = changed_paths(event, repo)
-            selected = affected_tests.select(paths, repo) if paths else affected_tests.ALL
-        except Exception as exc:  # noqa: BLE001 - never report a made-up selection
-            return [
-                "### Escape report",
-                f"unavailable: could not reconstruct the merged diff's selection ({exc})",
-            ]
-        return escape_lines(_junit_failures(repo / "backend-results"), selected)
-    finally:
-        (repo / testmon_record.DB_NAME).unlink(missing_ok=True)
-        if stash.is_file():
-            stash.rename(fresh)
+            for name in (testmon_record.DB_NAME, RECORD_NAME):
+                fresh, stash = repo / name, Path(directory) / name
+                if fresh.is_file():
+                    fresh.rename(stash)
+                stashed[fresh] = stash
+            testmon_record.fetch(repo)
+            testmon_record.fetch_fixtures(repo)
+            try:
+                paths = changed_paths(event, repo)
+                selected = affected_tests.select(paths, repo) if paths else affected_tests.ALL
+            except Exception as exc:  # noqa: BLE001 - never report a made-up selection
+                return [
+                    "### Escape report",
+                    f"unavailable: could not reconstruct the merged diff's selection ({exc})",
+                ]
+            return escape_lines(_junit_failures(repo / "backend-results"), selected)
+        finally:
+            for fresh, stash in stashed.items():
+                fresh.unlink(missing_ok=True)
+                if stash.is_file():
+                    stash.rename(fresh)
 
 
-def verify(plan: dict[str, bool], needs: dict) -> bool:
-    if set(plan) != set(JOBS) or any(type(v) is not bool for v in plan.values()):
+def verify(plan: dict[str, bool], needs: dict, jobs: tuple[str, ...] = JOBS) -> bool:
+    if set(plan) != set(jobs) or any(type(v) is not bool for v in plan.values()):
         return False
     if needs.get("classify", {}).get("result") != "success":
         return False
@@ -532,27 +553,210 @@ def codeql_findings(event: dict, repo: Path, directory: Path) -> int:
     return blocked
 
 
-def main() -> int:
-    if sys.argv[1:] == ["verify"]:
-        return 0 if verify(json.loads(os.environ["PLAN"]), json.loads(os.environ["NEEDS"])) else 1
+def _ledger_at(repo: Path, sha: str) -> dict[str, ci_ledger.Entry]:
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("expected an immutable ledger commit SHA")
+    if not _git(repo, "ls-tree", sha, "--", ci_ledger.LEDGER):
+        return {}
+    return ci_ledger.parse_ledger(_git(repo, "show", f"{sha}:{ci_ledger.LEDGER}"))
+
+
+def _check_ledger(repo: Path, base: str) -> int:
+    previous = _ledger_at(repo, base)
+    proposed = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
+    paths = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0")
+    reports = ci_ledger.GitHubReports(repo, os.environ["GITHUB_REPOSITORY"])
+    errors = ci_ledger.check_ledger(
+        previous, proposed, filter(None, paths), datetime.now(UTC).date(), reports.failed_on_master,
+    )
+    for error in errors:
+        print(f"known-red ledger: {error}")
+    return int(bool(errors))
+
+
+def _change_reached(repo: Path):
+    event_name = os.environ.get("GITHUB_EVENT_NAME")
+    if event_name == "schedule":
+        return affected_tests.ALL
+    if event_name == "push":
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        paths = changed_paths(event, repo)
+    else:
+        base = ("HEAD^1" if os.environ["GITHUB_REF"] == "refs/heads/master"
+                else _git(repo, "merge-base", "origin/master", "HEAD").strip())
+        diff = _git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD")
+        paths = list(filter(None, diff.split("\0")))
+    testmon_record.fetch(repo)
+    if any(affected_tests.needs_record(path) for path in paths):
+        testmon_record.fetch_fixtures(repo)
+    return affected_tests.select(paths, repo)
+
+
+def _write_run_report(lines: list[str]) -> None:
+    report = "\n".join(lines)
+    print(report)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary).open("a") as output:
+            print(report, file=output)
+
+
+def _candidate_lines(
+    repo: Path, attempts: list[ci_ledger.Results], entries: dict[str, ci_ledger.Entry],
+) -> list[str]:
+    today = datetime.now(UTC).date()
+    reports = ci_ledger.GitHubReports(repo, os.environ["GITHUB_REPOSITORY"])
+    current = int(os.environ["GITHUB_RUN_ID"])
+    history = reports.candidate_history(
+        today, current, attempts, entries, lambda sha: _ledger_at(repo, sha),
+    )
+    flaky, removals = ci_ledger.candidates(history, entries, today)
+    return [
+        f"Flaky-entry candidates: {len(flaky)}",
+        *(f"- flaky candidate: {node!r}" for node in flaky),
+        f"Removal candidates: {len(removals)}",
+        *(f"- remove candidate: {node!r}" for node in removals),
+    ]
+
+
+def _verify_complete(
+    repo: Path, plan: dict[str, bool], needs: dict, jobs: tuple[str, ...], *, sharded: bool,
+) -> bool:
+    backend = needs.get("complete-record" if sharded else "ory", {})
+    outputs = backend.get("outputs", {})
+    if backend.get("result") != "success":
+        _write_run_report([
+            "### Backend ledger", "Unavailable: backend job had an infrastructure failure.",
+        ])
+        return False
+    attempt = int(outputs["attempt" if sharded else "acceptance_attempt"])
+    entries = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
+    attempts = ci_ledger.downloaded_attempts(repo / "backend-reports", attempt, sharded=sharded)
+    selection = functools.cache(lambda: _change_reached(repo))
+    verdict = ci_ledger.compare_attempts(
+        attempts, entries, lambda node: _covered(selection(), node.split("::", 1)[0]),
+    )
+    lines = ci_ledger.verdict_lines(verdict)
+    if sharded and os.environ["GITHUB_REF"] == "refs/heads/master":
+        try:
+            lines.extend(_candidate_lines(repo, attempts, entries))
+        except _LEDGER_ERRORS as exc:
+            lines.append(f"Candidate history unavailable: {exc}")
+        from scripts.ci_shards import costliest_files
+
+        lines.extend(costliest_files(repo / "complete-durations"))
+    _write_run_report(lines)
+    return not verdict.red and verify(plan, needs, jobs)
+
+
+_LEDGER_ERRORS = ci_ledger.EVIDENCE_ERRORS
+
+
+def _complete_cli(args: list[str]) -> int:
+    from scripts import ci_shards
+
     repo = Path.cwd()
+    command, *values = args
+    if command == "plan":
+        ci_shards.latest_durations(repo)
+        ci_shards.publish_plan(repo)
+    elif command == "shard":
+        return ci_shards.run_shard(int(values[0]))
+    elif command == "merge":
+        ci_shards.merge_shards(Path(values[0]), repo)
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            print(f"name={testmon_record.artifact_name(repo)}", file=output)
+            print(f"fixtures={testmon_record.fixture_artifact_name(repo)}", file=output)
+    elif command == "summary":
+        ci_shards.summarize(values[0])
+    else:
+        raise ValueError(f"Unexpected complete command: {command}")
+    return 0
+
+
+def _verify_workflow(repo: Path, workflow: str) -> bool:
+    needs = json.loads(os.environ["NEEDS"])
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if workflow == "complete":
+        push = os.environ["COMPLETE_PUSH"]
+        if event == "push" and push == "false":
+            return verify(dict.fromkeys(COMPLETE_JOBS, False), needs, COMPLETE_JOBS)
+        if event not in ci_ledger.MASTER_EVENTS or (event == "push" and push != "true"):
+            return False
+        return _verify_complete(
+            repo, dict.fromkeys(COMPLETE_JOBS, True), needs, COMPLETE_JOBS, sharded=True,
+        )
+    if workflow == "affected":
+        from scripts import ci_affected
+
+        return ci_affected.verify()
+    if workflow != "automatic":
+        raise ValueError(f"Unexpected verify workflow: {workflow}")
+    plan = json.loads(os.environ["PLAN"])
+    if event == "workflow_dispatch":
+        return _verify_complete(repo, plan, needs, JOBS, sharded=False)
+    return verify(plan, needs, JOBS)
+
+
+def _classify_complete(repo: Path, event: dict) -> int:
+    complete_push = False
+    if os.environ["GITHUB_EVENT_NAME"] == "push":
+        paths = changed_paths(event, repo)
+        docs_only = all(affected_tests._is_doc_or_data(path, repo) for path in paths)
+        complete_push = complete_on_push(repo, event, paths, docs_only=docs_only)
+        print(f"before={event['before']} after={event['after']} "
+              f"complete_push={str(complete_push).lower()}")
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        print(f"complete_push={str(complete_push).lower()}", file=output)
+    return 0
+
+
+def main() -> int:
+    if sys.argv[1:2] == ["complete"]:
+        return _complete_cli(sys.argv[2:])
+    if sys.argv[1:2] == ["affected"]:
+        from scripts import ci_affected
+
+        return ci_affected.cli(sys.argv[2:])
+    if sys.argv[1:2] == ["named"]:
+        from scripts import ci_named
+
+        command, plan, output = sys.argv[2:]
+        try:
+            return ci_named.cli(command, Path(plan), Path(output))
+        except _LEDGER_ERRORS as exc:
+            print(f"Named CI unavailable: {exc}", file=sys.stderr)
+            return 1
+    repo = Path.cwd()
+    if len(sys.argv) == 3 and sys.argv[1] == "release-verdict":
+        previous = signal.signal(signal.SIGALRM, _release_timeout)
+        signal.alarm(_RELEASE_WAIT_SECONDS)
+        try:
+            return _release_verdict(repo, sys.argv[2])
+        except _LEDGER_ERRORS as exc:
+            print(f"release verdict on {sys.argv[2]} unavailable: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+    if sys.argv[1:2] == ["verify"] and len(sys.argv) == 3:
+        try:
+            return 0 if _verify_workflow(repo, sys.argv[2]) else 1
+        except _LEDGER_ERRORS as exc:
+            _write_run_report(["### Backend ledger", f"Unavailable: {exc}"])
+            return 1
+    if len(sys.argv) == 4 and sys.argv[1:3] == ["ledger", "--base"]:
+        try:
+            return _check_ledger(repo, sys.argv[3])
+        except _LEDGER_ERRORS as exc:
+            print(f"known-red ledger unavailable: {exc}")
+            return 1
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    if sys.argv[1:] == ["classify-complete"]:
+        return _classify_complete(repo, event)
     if sys.argv[1:] == ["codeql"]:
         blocked = codeql_findings(event, repo, repo / ".codeql-results")
         print(f"CodeQL findings above threshold on added PR lines: {blocked}")
         return 1 if blocked else 0
-    if sys.argv[1:] == ["release"]:
-        # Legacy explicit helper, not called by automatic CI. It waits for
-        # full-suite evidence on the supplied release base.
-        sha = event["pull_request"]["base"]["sha"]
-        deadline = time.monotonic() + _RELEASE_WAIT_SECONDS
-        while True:
-            verdict = base_run_verdict(_base_run(repo, sha))
-            print(f"full run on base {sha[:12]}: {verdict}", flush=True)
-            if verdict != "pending" or time.monotonic() >= deadline:
-                break
-            time.sleep(60)
-        return 0 if verdict == "success" else 1
     if sys.argv[1:] == ["escape"]:
         print("\n".join(_escape(repo, event)))
         return 0
@@ -575,14 +779,15 @@ def main() -> int:
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
-    # Python CodeQL exceeded the automatic feedback budget in hosted CI.
-    # Keep complete analysis available through explicit manual validation.
-    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+    event_name = os.environ.get("GITHUB_EVENT_NAME")
+    docs_only = bool(paths) and len(docs) == len(paths)
+    # Python CodeQL stays on demand within the automatic workflow.
+    if event_name != "workflow_dispatch":
         plan["codeql-python"] = False
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
-        print("docs_only=" + str(bool(paths) and len(docs) == len(paths)).lower(), file=output)
+        print("docs_only=" + str(docs_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)
         print("selection_error=" + json.dumps(error), file=output)

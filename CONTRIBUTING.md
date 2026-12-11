@@ -137,12 +137,11 @@ lands an indexed decision, and these headings in order:
 - **Closes**: `Closes #N` only when the PR fully resolves it; otherwise reference
   `issue #N` in the prose. Omit when there is no issue.
 
-Select local validation by impact on the final candidate. Automatic PR and master
-checks run the fast baseline, targeting three minutes with a five-minute ceiling.
-The complete suite is on demand: dispatch **CI** at the ref being validated.
-Release PRs do not wait for a full run. Automatic green means the fast baseline
-passed, not complete backend acceptance. Do not run the full local suite before
-a PR. Timeouts fail; they never produce partial acceptance.
+Select local validation by impact on the final candidate. The five-minute
+automatic backend job runs recorded fast unit and domain tests, unrecorded
+tests at those levels, and the plumbing guards. Dispatch **CI** at the ref
+being validated for complete acceptance. Release PRs use the automatic
+baseline. Keep pre-PR local tests focused. Timeouts fail the check.
 
 `make gate` remains an explicit impact-based command against `origin/master`;
 for runtime changes it selects the full suite, so it is not a local PR prerequisite.

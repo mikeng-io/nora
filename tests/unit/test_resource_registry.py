@@ -1,0 +1,316 @@
+"""The registry's topology and complete-read discovery rules."""
+
+import pytest
+
+from nora.config_reload import ReloadFiles
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    Question,
+    RegisteredResource,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    Verdict,
+    evaluate,
+)
+from nora.domain.resource_registry import room_address, space_address
+from nora.obs.metrics import Metrics
+from nora.platform.discord.channels import StaticChannelDirectory
+from nora.policy import Conversation, Policy, PolicyError, load_policy
+from tests.unit.test_registry_keeps_policy_answers import (
+    DECLARED,
+    DISCOVERED,
+    FIRST_GUILD,
+    PEOPLE,
+    SECOND_GUILD,
+    assert_policy_answers,
+    live_channels,
+    write_policy_shape,
+)
+
+SPACE = space_address("discord", FIRST_GUILD)
+CID = f"{FIRST_GUILD}/{DISCOVERED}"
+CHANNEL = room_address("discord", CID)
+UNIT = ResourceAddress(ResourceKind.UNIT, "first")
+WORKSPACE = ResourceAddress(ResourceKind.WORKSPACE, "shared")
+
+
+@pytest.fixture
+def shape(tmp_path):
+    path = tmp_path / "policy.toml"
+    write_policy_shape(path)
+    channels = live_channels()
+    return path, channels, StaticChannelDirectory(channels, threads={})
+
+
+def test_declared_resources_have_one_parent(shape):
+    path, _, directory = shape
+    registry = load_policy(path, channels=directory).registry
+
+    assert registry.workspaces() == {
+        WORKSPACE, ResourceAddress(ResourceKind.WORKSPACE, "separate"),
+    }
+    ordinary = room_address("signal", "test-signal-a")
+    assert registry.lookup(ordinary) == RegisteredResource(ordinary, UNIT)
+    assert registry.lookup(room_address("signal", "test-signal-old")) is None
+    assert registry.lookup(UNIT) == RegisteredResource(UNIT, WORKSPACE)
+    assert registry.lookup(WORKSPACE) == RegisteredResource(WORKSPACE, None)
+    assert registry.lookup(SPACE) == RegisteredResource(SPACE, UNIT)
+
+    room = Conversation("signal", frozenset({"generated"}), frozenset(PEOPLE), unit="implicit")
+    policy = Policy((room,))
+    registry = policy.registry
+    default = ResourceAddress(ResourceKind.WORKSPACE, "default")
+    implicit = ResourceAddress(ResourceKind.UNIT, "implicit")
+    address = room_address("signal", "generated")
+    assert registry.workspaces() == {default}
+    assert registry.lookup(implicit) == RegisteredResource(implicit, default)
+    assert registry.lookup(address) == RegisteredResource(address, implicit)
+    assert policy.conversation("signal", "generated") is room
+
+
+def test_a_declared_channel_of_a_space_is_one_resource(shape):
+    path, _, directory = shape
+    policy = load_policy(path, channels=directory)
+    cid = f"{FIRST_GUILD}/{DECLARED}"
+    address = room_address("discord", cid)
+    assert policy.registry.lookup(address) == RegisteredResource(address, SPACE)
+    room = policy.conversation("discord", cid)
+    assert room is not None and not room.discovered
+    assert [item for item in policy.rooms() if cid in item.ids] == [room]
+
+    identity = Identity(PEOPLE[0])
+    question = Question(identity, False, Action.SPEAK, address)
+    assert evaluate(question, (), policy.registry) is Verdict.DENIED
+    grants = (Statement(identity, Action.SPEAK, SPACE, Effect.ALLOW),)
+    assert evaluate(question, grants, policy.registry) is Verdict.ALLOWED
+
+
+def test_a_declared_room_uses_its_alternate_ids_space(shape):
+    path, _, directory = shape
+    path.write_text(path.read_text() + f"""
+[[conversations]]
+platform = "discord"
+id = "unqualified"
+also_ids = ["{FIRST_GUILD}/alternate"]
+label = "Alternate channel"
+unit = "first"
+persons = ["person-a", "person-b"]
+""")
+    policy = load_policy(path, channels=directory)
+
+    address = room_address("discord", "unqualified")
+    assert policy.registry.lookup(address) == RegisteredResource(address, SPACE)
+
+
+def test_a_declared_channel_in_another_unit_fails_to_load(shape):
+    path, _, directory = shape
+    path.write_text(path.read_text().replace(
+        'label = "Voice desk"\nunit = "first"', 'label = "Voice desk"\nunit = "second"',
+    ))
+    with pytest.raises(PolicyError, match=f"{FIRST_GUILD}/{DECLARED}.*second.*first"):
+        load_policy(path, channels=directory)
+
+
+@pytest.mark.parametrize(("primary", "alternate", "unit", "reason"), [
+    ("unqualified", f"{SECOND_GUILD}/{DECLARED}", "second", "names unit 'second'"),
+    (f"{SECOND_GUILD}/{DECLARED}", f"{FIRST_GUILD}/alternate", "third", "multiple servers"),
+    (f"{SECOND_GUILD}/{DECLARED}", "undeclared/alternate", "third", "multiple servers"),
+])
+def test_a_declared_room_other_ids_stay_in_one_space_and_unit(
+    shape, primary, alternate, unit, reason,
+):
+    path, _, directory = shape
+    original = f'id = "{SECOND_GUILD}/{DECLARED}"\nlabel = "Help desk"\nunit = "third"'
+    prefix, room = path.read_text().split(original, 1)
+    settings, suffix = room.split("also_ids = []", 1)
+    entry = f'id = "{primary}"\nlabel = "Help desk"\nunit = "{unit}"'
+    path.write_text(f'{prefix}{entry}{settings}also_ids = ["{alternate}"]{suffix}')
+    with pytest.raises(PolicyError, match=f"Help desk.*{reason}"):
+        load_policy(path, channels=directory)
+
+
+def test_discovery_changes_only_on_a_complete_read(shape):
+    path, channels, directory = shape
+    policy = load_policy(path, channels=directory)
+    live = RegisteredResource(CHANNEL, SPACE)
+    assert policy.registry.lookup(CHANNEL) == live
+
+    del channels[FIRST_GUILD]
+
+    assert policy.registry.lookup(CHANNEL) == live
+    assert policy.is_allowed(platform="discord", conversation_id=CID, person_id=PEOPLE[0])
+
+
+@pytest.mark.parametrize("unavailable", [FIRST_GUILD, SECOND_GUILD])
+def test_a_directory_exception_keeps_known_rooms_and_other_servers_refresh(
+    shape, unavailable, caplog,
+):
+    path, channels, _ = shape
+    failing = set()
+
+    class FaultyDirectory(StaticChannelDirectory):
+        def guild_channels(self, *, guild_id):
+            if guild_id in failing:
+                raise OSError("directory unavailable")
+            return super().guild_channels(guild_id=guild_id)
+
+    policy = load_policy(path, channels=FaultyDirectory(channels))
+    healthy = SECOND_GUILD if unavailable == FIRST_GUILD else FIRST_GUILD
+    registered = policy.conversation("discord", f"{unavailable}/{DISCOVERED}")
+    assert registered is not None
+
+    failing.add(unavailable)
+    channels[unavailable].clear()
+    channels[healthy][DISCOVERED] = "Renamed"
+
+    rooms = {room.primary_id: room for room in policy.rooms()}
+    assert rooms.get(f"{unavailable}/{DISCOVERED}") == registered
+    assert rooms[f"{healthy}/{DISCOVERED}"].label == "Renamed"
+    assert f"channel directory read unavailable for server {unavailable} (OSError)" in caplog.text
+
+
+def test_discovery_never_registers_an_empty_id_or_blank_name(shape):
+    path, channels, directory = shape
+    channels[FIRST_GUILD].update({"": "Missing id", " \t ": "Blank id", "blank": " \t "})
+    policy = load_policy(path, channels=directory)
+
+    assert {room.primary_id for room in policy.rooms() if room.discovered} == {
+        CID, f"{SECOND_GUILD}/{DISCOVERED}",
+    }
+    assert policy.registry.lookup(room_address("discord", f"{FIRST_GUILD}/blank")) is None
+    assert policy.registry.lookup(room_address("discord", f"{FIRST_GUILD}/ \t ")) is None
+
+
+def test_a_complete_read_retires_and_revives(shape):
+    path, channels, directory = shape
+    policy = load_policy(path, channels=directory)
+    question = Question(Identity(PEOPLE[0]), False, Action.VIEW, CHANNEL)
+    grants = (Statement(Identity(PEOPLE[0]), Action.VIEW, CHANNEL, Effect.ALLOW),)
+    assert evaluate(question, grants, policy.registry) is Verdict.ALLOWED
+
+    channels[FIRST_GUILD].clear()
+
+    assert policy.registry.lookup(CHANNEL) == RegisteredResource(CHANNEL, SPACE, retired=True)
+    assert policy.conversation("discord", CID) is None
+    assert evaluate(question, grants, policy.registry) is Verdict.DENIED
+
+    channels[FIRST_GUILD][DISCOVERED] = "Projects renamed"
+    assert policy.registry.lookup(CHANNEL) == RegisteredResource(CHANNEL, SPACE)
+    assert evaluate(question, grants, policy.registry) is Verdict.ALLOWED
+    assert policy.conversation("discord", CID).label == "Projects renamed"
+
+
+def _reload_files(path, directory):
+    identity = path.with_name("identity.toml")
+    identity.write_text('[persons.person-a]\nname = "Test Person"\n')
+    return ReloadFiles(
+        policy_path=path, identity_path=identity, ai_peer="nora",
+        default_workspace="default", metrics=Metrics(), policy_channels=directory,
+    )
+
+
+def test_the_current_file_filters_registered_rooms_during_an_outage(shape):
+    path, channels, directory = shape
+    files = _reload_files(path, directory)
+    sketch = room_address("discord", f"{SECOND_GUILD}/{DISCOVERED}")
+    assert files.policy.registry.lookup(CHANNEL) == RegisteredResource(CHANNEL, SPACE)
+    assert files.policy.registry.lookup(sketch) is not None
+
+    channels.clear()
+    path.write_text(path.read_text().replace(
+        'ignore = ["Now playing"]', 'ignore = ["Now playing", " Projects "]',
+    ).replace('label = "Gallery"', 'label = "Sketches"'))
+    files.poll()
+
+    assert files.policy.registry.lookup(CHANNEL) is None
+    assert files.policy.registry.lookup(sketch) is None
+    assert files.policy.conversation("discord", CID) is None
+    assert files.policy.conversation("signal", "test-signal-a") is not None
+
+
+@pytest.mark.parametrize(("original", "excluded"), [
+    pytest.param('ignore = ["Now playing"]', 'ignore = ["Now playing", "Projects"]', id="ignore"),
+    pytest.param('label = "Workshop"', 'label = "Projects"', id="name-collision"),
+])
+def test_removing_an_exclusion_during_an_outage_registers_nothing(shape, original, excluded):
+    path, channels, directory = shape
+    policy_text = path.read_text()
+    path.write_text(policy_text.replace(original, excluded))
+    files = _reload_files(path, directory)
+    assert files.policy.registry.lookup(CHANNEL) is None
+
+    first_listing = channels.pop(FIRST_GUILD)
+    path.write_text(policy_text)
+    files.poll()
+
+    assert files.policy.registry.lookup(CHANNEL) is None
+    assert files.policy.conversation("discord", CID) is None
+    assert files.policy.conversation("discord", f"{SECOND_GUILD}/{DISCOVERED}") is not None
+
+    channels[FIRST_GUILD] = first_listing
+    assert files.policy.registry.lookup(CHANNEL) == RegisteredResource(CHANNEL, SPACE)
+
+
+def test_a_reload_keeps_discovered_rooms(shape):
+    path, channels, directory = shape
+    files = _reload_files(path, directory)
+    assert files.policy.conversation("discord", CID).relevance_gate
+    old_policy = files.policy.current
+
+    channels.clear()
+    path.write_text(path.read_text().replace('ambient = ["Projects"]', "ambient = []"))
+    files.poll()
+
+    assert files.policy.current is not old_policy
+    room = files.policy.conversation("discord", CID)
+    assert room is not None and room.discovered and not room.relevance_gate
+    assert old_policy.conversation("discord", CID).relevance_gate
+
+
+async def test_settings_are_read_from_the_registry(shape):
+    path, _, directory = shape
+    policy = load_policy(path, channels=directory)
+
+    await assert_policy_answers(policy)
+    discovered = policy.registry.conversation("discord", CID)
+    assert discovered is not None
+    assert discovered.tools == {"demo"}
+    assert discovered.relevance_gate and discovered.location
+    assert policy.conversation("discord", CID) == discovered
+
+
+async def test_the_primary_key_loads_and_changes_no_answer(shape):
+    path, _, directory = shape
+    write_policy_shape(path, primary=(), dm=False)
+    policy = load_policy(path, channels=directory)
+    assert policy.registry.primary_unit() is None
+    await assert_policy_answers(policy, dm=False)
+
+    write_policy_shape(path, primary=("first",))
+    policy = load_policy(path, channels=directory)
+    assert policy.registry.primary_unit() == UNIT
+    await assert_policy_answers(policy)
+
+    write_policy_shape(path, primary=("first", "third"))
+    with pytest.raises(PolicyError, match=r"first.*third"):
+        load_policy(path, channels=directory)
+
+
+def test_direct_rooms_are_registered_for_identities_allowed_direct(shape):
+    path, _, directory = shape
+    registry = load_policy(path, channels=directory).registry
+    listed = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-c")
+    absent = ResourceAddress(ResourceKind.DIRECT_ROOM, "person-a")
+    assert registry.lookup(listed) == RegisteredResource(listed, UNIT)
+    assert registry.direct_room_identity(listed) == Identity("person-c")
+    assert registry.lookup(absent) is None
+    assert registry.direct_room_identity(absent) is None
+
+    write_policy_shape(path, dm=False)
+    registry = load_policy(path, channels=directory).registry
+    assert registry.primary_unit() == UNIT
+    assert registry.lookup(listed) is None
+    assert registry.direct_room_identity(listed) is None

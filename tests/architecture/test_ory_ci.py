@@ -10,7 +10,7 @@ from scripts import ci_plan
 
 
 @pytest.mark.parametrize("path", [
-    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/person.schema.json",
+    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
     "tests/contract/test_authority_backend_contract.py",
@@ -68,6 +68,7 @@ EXPECTED_ORY_MODULES = frozenset({
     "tests/contract/test_admission_probe_contract.py",
     "tests/infra/test_managed_admission_sql.py",
     "tests/integration/test_managed_admission_ory.py",
+    "tests/integration/test_managed_operator_bootstrap_ory.py",
     "tests/integration/test_managed_export_ory.py",
     "tests/integration/test_managed_identity_journey.py",
     "tests/integration/test_managed_identity_restore.py",

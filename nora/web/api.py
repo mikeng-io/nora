@@ -13,7 +13,7 @@ already serves on :9100 — a second app would mean a second port.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -205,19 +205,16 @@ def register_web_routes(
     profile: ProfilePortal | None = None,
     profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None = None,
     profile_cited: CitedMessages | None = None,
+    skill_variants: Mapping[str, str] | None = None,
 ) -> None:
-    app["web_store"] = store
-    app["web_artifacts"] = artifacts
+    app["web_store"], app["web_artifacts"] = store, artifacts
     app["web_workspaces_of"] = workspaces_of
     app["web_profile"] = profile
     app["web_profile_scopes_of"] = profile_scopes_of
     app["web_profile_cited"] = profile_cited
-    app["web_documents"] = documents
-    app["web_rooms_of"] = rooms_of
-    app["web_room_event_shown"] = room_event_shown
-    app["web_room_label"] = room_label
-    app["web_blobs"] = blobs
-    app["web_honcho"] = honcho
+    app["web_documents"], app["web_rooms_of"] = documents, rooms_of
+    app["web_room_event_shown"], app["web_room_label"] = room_event_shown, room_label
+    app["web_blobs"], app["web_honcho"] = blobs, honcho
     app["web_reminders"] = reminders
     app["web_persons"] = persons
     app["web_ai_peer"] = ai_peer
@@ -225,7 +222,7 @@ def register_web_routes(
     app["web_presence"] = presence
     app["web_presence_circles"] = presence_circles
     app["web_mobility"] = mobility
-    app["web_skills_dir"] = skills_dir
+    app["web_skills_dir"], app["web_skill_variants"] = skills_dir, skill_variants
     app["web_events"] = events
     app["web_doctrine_store"] = doctrine_store
 
@@ -412,7 +409,9 @@ def register_web_routes(
         return web.json_response(body)
 
     async def skills(request: web.Request) -> web.Response:
-        body = await build_skills_payload(skills_dir=_ctx(request)["web_skills_dir"])
+        a = _ctx(request)
+        body = await build_skills_payload(
+            skills_dir=a["web_skills_dir"], variants=a.get("web_skill_variants"))
         return web.json_response(body)
 
     async def doctrine(request: web.Request) -> web.Response:

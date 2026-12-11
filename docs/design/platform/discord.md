@@ -32,14 +32,16 @@ is present only where policy admits her.
   default across platforms: a channel is ambient only when explicitly admitted,
   however much the bot's role can see.
 - A sender is a Discord user id, resolved to a person through
-  [identity](../people/identity.md). A Discord account with no
-  identity binding is not admitted, in a room or at any login that relies on
-  identity.
-- A direct message is a room like any other, with the scope rules in
+  [identity](../identity/identity.md). A Discord account with no
+  identity binding stays unresolved: in a group room it matches only what
+  [access](../identity/access.md) allows *anyone*, and it is refused a direct room
+  and any login that relies on identity.
+- A direct message happens in the identity's
+  [direct room](../identity/direct-messages.md), with the scope rules in
   [boundaries](../cognition/boundaries.md).
 - Inside an admitted channel Nora behaves as on every platform: everything is
-  recorded, she replies when addressed, and the same disclosure and egress
-  rules apply.
+  recorded, she replies when addressed by a sender **speak** reaches, and the same
+  disclosure and egress rules apply.
 
 ## Inbound events and durable capture
 

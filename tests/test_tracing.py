@@ -45,36 +45,28 @@ def test_trace_attributes_never_carry_message_content(tmp_path):
 # build-failure test asserts the RAISE this module's caller depends on catching.
 
 
-def test_file_exporter_writes_to_a_path(tmp_path, monkeypatch):
+def test_file_exporter_writes_to_a_path(tmp_path, registered_trace_providers):
     from opentelemetry.sdk.trace import TracerProvider
 
-    import nora.agent.telemetry as telemetry
-
-    # Like the registration test below, leave OTel's one-shot global untouched.
-    registered = []
-    monkeypatch.setattr(telemetry.trace, "set_tracer_provider", registered.append)
     cfg = make_tracing_config(enabled=True, endpoint=str(tmp_path / "traces.jsonl"))
     setup_agent_tracing(
         sampler=build_sampler(), service_name="nora",
         exporter=cfg.exporter, endpoint=cfg.endpoint, headers_env=cfg.headers_env,
     )
-    assert len(registered) == 1
-    provider = registered[0]
+    assert len(registered_trace_providers) == 1
+    provider = registered_trace_providers[0]
     assert isinstance(provider, TracerProvider)
-    try:
-        with provider.get_tracer("file-export-test").start_as_current_span("file-export-probe"):
-            pass
-        assert provider.force_flush()
-        serialized = (tmp_path / "traces.jsonl").read_text(encoding="utf-8")
-        assert serialized.strip(), "the file exporter emitted no span"
-        exported = json.loads(serialized)
-        assert exported["name"] == "file-export-probe"
-        assert exported["resource"]["attributes"]["service.name"] == "nora"
-    finally:
-        provider.shutdown()
+    with provider.get_tracer("file-export-test").start_as_current_span("file-export-probe"):
+        pass
+    assert provider.force_flush()
+    serialized = (tmp_path / "traces.jsonl").read_text(encoding="utf-8")
+    assert serialized.strip(), "the file exporter emitted no span"
+    exported = json.loads(serialized)
+    assert exported["name"] == "file-export-probe"
+    assert exported["resource"]["attributes"]["service.name"] == "nora"
 
 
-def test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint():
+def test_otlp_http_setup_does_not_crash_on_an_unreachable_endpoint(registered_trace_providers):
     """PROBE: tracing is never load-bearing. Building the OTLP/HTTP exporter is network-free
     (it only configures a `requests.Session`); later, async export failures never
     propagate either — they are retried and logged on BatchSpanProcessor's own background
@@ -116,7 +108,7 @@ def test_resolve_headers_parses_the_otel_header_env_shape(monkeypatch):
     assert resolve_otlp_headers("NORA_TEST_OTLP_HEADERS") == {"authorization": "Basic abc123"}
 
 
-def test_setup_agent_tracing_registers_the_provider_globally(monkeypatch):
+def test_setup_agent_tracing_registers_the_provider_globally(registered_trace_providers):
     """THE MISSING LINE: registering the provider.
 
     `StrandsTelemetry.__init__` does NOT register a provider it is handed:
@@ -141,23 +133,16 @@ def test_setup_agent_tracing_registers_the_provider_globally(monkeypatch):
     """
     from opentelemetry.sdk.trace import TracerProvider
 
-    import nora.agent.telemetry as telemetry
-
-    registered: list[object] = []
-    monkeypatch.setattr(
-        telemetry.trace, "set_tracer_provider", registered.append, raising=True,
-    )
-
     setup_agent_tracing(
         sampler=build_sampler(), service_name="nora", exporter="otlp_http",
         endpoint="http://127.0.0.1:1/v1/traces", headers_env="",
     )
 
-    assert len(registered) == 1, (
+    assert len(registered_trace_providers) == 1, (
         "setup_agent_tracing did not register a tracer provider; the global "
         "stays ProxyTracerProvider and every nora span becomes a silent no-op"
     )
-    provider = registered[0]
+    provider = registered_trace_providers[0]
     assert isinstance(provider, TracerProvider), (
         f"registered {type(provider).__name__}, want the SDK TracerProvider"
     )

@@ -89,7 +89,7 @@ def test_no_module_spells_a_generation_attribute_by_hand() -> None:
 
 
 def test_start_and_end_raw_model_span_actually_emit_strands_telemetry(
-    monkeypatch,
+    monkeypatch, request,
 ) -> None:
     """The POSITIVE CONTROL for the test above, and it is not optional
     (docs/engineering/code-standards.md: pair every zero-assertion with one; assert something only a
@@ -124,6 +124,7 @@ def test_start_and_end_raw_model_span_actually_emit_strands_telemetry(
     provider = TracerProvider(
         resource=Resource.create({"service.name": "test"}), sampler=ALWAYS_ON,
     )
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(_tracer_module.trace_api, "get_tracer_provider", lambda: provider)
     monkeypatch.setattr(_tracer_module, "_tracer_instance", None)

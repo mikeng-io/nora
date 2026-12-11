@@ -1,5 +1,293 @@
 # Changelog
 
+## [7.21.50](https://github.com/mikeng-io/nora/compare/v7.21.49...v7.21.50) (2026-12-10)
+
+
+### Features
+
+* **media:** add Vertex AI image generation, Gemini TTS, and adaptive image skill ([e7674b6](https://github.com/mikeng-io/nora/commit/e7674b61d8ff19cf4197d98c01b1a0573bafc950))
+
+
+### Bug Fixes
+
+* **config:** register config_google_cloud in import contracts and code map ([bdd5bdd](https://github.com/mikeng-io/nora/commit/bdd5bdd2d65f5cb1624864e0474c0ca540097887))
+* **media:** address Vertex review blockers, disclosure guards, and CI baselines ([e74610f](https://github.com/mikeng-io/nora/commit/e74610f15f89d9ac4347777db1fa77125cc3a01b))
+
+## [7.21.49](https://github.com/mikeng-io/nora/compare/v7.21.48...v7.21.49) (2026-12-08)
+
+
+### Maintenance
+
+* **obs:** move the SigNoz backend to the nora-observability repo ([330426d](https://github.com/mikeng-io/nora/commit/330426d4dd1fe7fa4435a2347c5d0038cd550dd2))
+* **obs:** move the backend cutover and alert docs out; ignore non-file drop-ins ([6c38ded](https://github.com/mikeng-io/nora/commit/6c38ded1319c93888dda2f3573247ba36c4ae401))
+* **obs:** replace the SigNoz overlay hook with a generic compose.d ([c8dc511](https://github.com/mikeng-io/nora/commit/c8dc511252db48436befe239edaca5aa4eaf8782))
+
+## [7.21.48](https://github.com/mikeng-io/nora/compare/v7.21.47...v7.21.48) (2026-12-08)
+
+
+### Bug Fixes
+
+* **subject:** fake Signal bridges serve the roster read the client now makes ([a0dc40a](https://github.com/mikeng-io/nora/commit/a0dc40ad544b7d6174a5ded8bca456bf0c3ced64))
+
+## [7.21.47](https://github.com/mikeng-io/nora/compare/v7.21.46...v7.21.47) (2026-12-07)
+
+
+### Maintenance
+
+* **release:** wait for a green verdict before preparing a patch ([9ea9965](https://github.com/mikeng-io/nora/commit/9ea9965573f33e3355c17aa6d897f127feb40af3))
+
+## [7.21.46](https://github.com/mikeng-io/nora/compare/v7.21.45...v7.21.46) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** reject fast-class records without fast unit or domain tests ([3b04de1](https://github.com/mikeng-io/nora/commit/3b04de164936d538a7dc6effd99268534c720703))
+
+## [7.21.45](https://github.com/mikeng-io/nora/compare/v7.21.44...v7.21.45) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ci:** classify tests by their collected node path ([612ffd2](https://github.com/mikeng-io/nora/commit/612ffd2e4001aecfb97e31fd793e0a1bbb0190d5))
+
+## [7.21.44](https://github.com/mikeng-io/nora/compare/v7.21.43...v7.21.44) (2026-12-07)
+
+
+### Maintenance
+
+* **ci:** remove the cost and mutation-row gates ([7844cc8](https://github.com/mikeng-io/nora/commit/7844cc86a52ee691a4c20dc1d4e9068ef4507014))
+
+## [7.21.43](https://github.com/mikeng-io/nora/compare/v7.21.42...v7.21.43) (2026-12-07)
+
+
+### Features
+
+* **identity:** evaluate file access from role listings ([4c5ba14](https://github.com/mikeng-io/nora/commit/4c5ba14cfb8abae2572822ef5af5ba10be8b3911))
+
+## [7.21.42](https://github.com/mikeng-io/nora/compare/v7.21.41...v7.21.42) (2026-12-07)
+
+
+### Maintenance
+
+* **ci:** keep the issue number out of the argument-read comment ([3a9b80c](https://github.com/mikeng-io/nora/commit/3a9b80c4f5226cbc2e321d4860e48d5142c0854e))
+* **ci:** record file arguments for three named programs ([86e2fd9](https://github.com/mikeng-io/nora/commit/86e2fd9bcd61c98ec31f9ad7fd9772c686602979))
+
+## [7.21.41](https://github.com/mikeng-io/nora/compare/v7.21.40...v7.21.41) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** require a margin for repeated test cost violations ([62d448f](https://github.com/mikeng-io/nora/commit/62d448fe60858436f79b5b15afe65ad9fc3418ac))
+
+## [7.21.40](https://github.com/mikeng-io/nora/compare/v7.21.39...v7.21.40) (2026-12-06)
+
+
+### Maintenance
+
+* **tracing:** shut down exporters before the next test ([4c185af](https://github.com/mikeng-io/nora/commit/4c185af26cea05d9810afd715d7c4ee6acc9bafc))
+
+## [7.21.39](https://github.com/mikeng-io/nora/compare/v7.21.38...v7.21.39) (2026-12-06)
+
+
+### Features
+
+* **policy:** register resources and retain discovered rooms ([a0d2de3](https://github.com/mikeng-io/nora/commit/a0d2de3fbcac29752207b1b6824f67dc11904fff))
+
+
+### Bug Fixes
+
+* **policy:** reconcile discovery after an unread registry startup ([358134e](https://github.com/mikeng-io/nora/commit/358134ecbccc679a8472c6dbc745a88a3658a66f))
+* **policy:** require a fresh listing before registering a channel ([baa6b27](https://github.com/mikeng-io/nora/commit/baa6b2716c84963900bdd3d8a1b4cac14d3c3524))
+
+## [7.21.38](https://github.com/mikeng-io/nora/compare/v7.21.37...v7.21.38) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** keep the complete test cost verdict accurate ([f563369](https://github.com/mikeng-io/nora/commit/f563369b9c189d99a2be457a0cb98a6416502f24))
+
+## [7.21.37](https://github.com/mikeng-io/nora/compare/v7.21.36...v7.21.37) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** count only positional pytest arguments as a row's named files ([61b396b](https://github.com/mikeng-io/nora/commit/61b396b1d8932393a3b61b43a653e74b15f410f7))
+
+## [7.21.36](https://github.com/mikeng-io/nora/compare/v7.21.35...v7.21.36) (2026-12-06)
+
+
+### Features
+
+* **ci:** run the affected tests of a ready pull request as one acceptance check ([c9f0d25](https://github.com/mikeng-io/nora/commit/c9f0d250935cc06e973362023addd1a16bae4cfc))
+
+
+### Bug Fixes
+
+* **ci:** keep the shard inventory plugin out of pytest runs a test starts ([9dad704](https://github.com/mikeng-io/nora/commit/9dad704e16962ab542d4a4b622c7f95f5fc255c6))
+
+## [7.21.35](https://github.com/mikeng-io/nora/compare/v7.21.34...v7.21.35) (2026-12-06)
+
+
+### Features
+
+* **people:** state the access contract once, in the domain ([898974b](https://github.com/mikeng-io/nora/commit/898974badacb47c48bbd565c03f297f3917d6bd1))
+
+
+### Bug Fixes
+
+* **people:** fail closed on a broken access lineage and an unregistered export ([80483e7](https://github.com/mikeng-io/nora/commit/80483e79250b8fbade81673a9d1a67857692ba4e))
+
+## [7.21.34](https://github.com/mikeng-io/nora/compare/v7.21.33...v7.21.34) (2026-12-06)
+
+
+### Maintenance
+
+* **design:** close the access model's review gaps ([1cac744](https://github.com/mikeng-io/nora/commit/1cac74466b6b44277640f0612c356cfb4f396fb4))
+* **design:** one access model over a resource registry ([a9fbbdb](https://github.com/mikeng-io/nora/commit/a9fbbdb54944e19516edb78a0fdf750399c68199))
+
+## [7.21.33](https://github.com/mikeng-io/nora/compare/v7.21.32...v7.21.33) (2026-12-06)
+
+
+### Maintenance
+
+* **ci:** record why tests rerun on every change ([79a27d5](https://github.com/mikeng-io/nora/commit/79a27d540b1acbdc57d6c3147bfc110b4f174c59))
+
+## [7.21.32](https://github.com/mikeng-io/nora/compare/v7.21.31...v7.21.32) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** keep the test record key across release commits ([735a0ca](https://github.com/mikeng-io/nora/commit/735a0ca8b7f69f2d487309b928d9d2292bc1a2a2))
+
+## [7.21.31](https://github.com/mikeng-io/nora/compare/v7.21.30...v7.21.31) (2026-12-06)
+
+
+### Maintenance
+
+* share pinned Python setup across workflows ([143f531](https://github.com/mikeng-io/nora/commit/143f53117d5781d83e958ed33f1cefb5a8fb1635))
+
+## [7.21.30](https://github.com/mikeng-io/nora/compare/v7.21.29...v7.21.30) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** carry recorded owners into test threads and submissions ([ae2f04d](https://github.com/mikeng-io/nora/commit/ae2f04d307e62c3c8c5cdb525b1069a42db493ae))
+* **ci:** charge listings for changed directory entries ([bc85e58](https://github.com/mikeng-io/nora/commit/bc85e5861bb1d8574273a28a83134bb9769f444f))
+* **ci:** count fully deselected files as zero in reports ([9938b90](https://github.com/mikeng-io/nora/commit/9938b903f280067601539255975f807b29cb3634))
+* **ci:** record repository reads during pytest execution ([e0a68b1](https://github.com/mikeng-io/nora/commit/e0a68b108a90b5262a8a613650f7c4b976ec3dbb))
+* **ci:** reject selection reports with missing test durations ([486cfeb](https://github.com/mikeng-io/nora/commit/486cfeb26749fb4adcf8246a200d5de0797bfbb8))
+* **ci:** select tests from recorded repository reads ([bf5e300](https://github.com/mikeng-io/nora/commit/bf5e300daacb97cf774f6ecdbe8cfb4cf8c4b5b8))
+
+## [7.21.29](https://github.com/mikeng-io/nora/compare/v7.21.28...v7.21.29) (2026-12-05)
+
+
+### Features
+
+* **identity:** install Ory in the Nora release ([97ce301](https://github.com/mikeng-io/nora/commit/97ce3010c781558e3b215110e13ee95a6919be2e))
+
+## [7.21.28](https://github.com/mikeng-io/nora/compare/v7.21.27...v7.21.28) (2026-12-05)
+
+
+### Maintenance
+
+* **ory:** rename person-owned identity names ([e2f4da7](https://github.com/mikeng-io/nora/commit/e2f4da7d9fd986d69febc49cbff657a444a46cb8))
+
+## [7.21.27](https://github.com/mikeng-io/nora/compare/v7.21.26...v7.21.27) (2026-12-05)
+
+
+### Features
+
+* **identity:** bootstrap the first managed admin locally ([7aad389](https://github.com/mikeng-io/nora/commit/7aad3896c0b58103731507f3cf4b5baf32b68a62))
+
+## [7.21.26](https://github.com/mikeng-io/nora/compare/v7.21.25...v7.21.26) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** preserve generated shard fixture capture ([bd0e514](https://github.com/mikeng-io/nora/commit/bd0e5147dd24d68d8769d4404e5f8e4a7933047c))
+* **ci:** select fixture consumers from complete-run evidence ([b85ae37](https://github.com/mikeng-io/nora/commit/b85ae37cf52f4d3e8e7b0a1bf5617237b963a33f))
+
+## [7.21.25](https://github.com/mikeng-io/nora/compare/v7.21.24...v7.21.25) (2026-12-05)
+
+
+### Maintenance
+
+* **infra:** run disposable Postgres in memory and admit three jobs ([40fbe0d](https://github.com/mikeng-io/nora/commit/40fbe0d6cd48a9171a1c674cd97474f94951a44f))
+
+## [7.21.24](https://github.com/mikeng-io/nora/compare/v7.21.23...v7.21.24) (2026-12-05)
+
+
+### Bug Fixes
+
+* **gate:** keep setup-plan placeholders out of cost capture ([7c1f75a](https://github.com/mikeng-io/nora/commit/7c1f75ab8ed4238e66dd38d45cb2dcfbe703c0f9))
+
+## [7.21.23](https://github.com/mikeng-io/nora/compare/v7.21.22...v7.21.23) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** skip unnecessary complete history lookups ([962a96b](https://github.com/mikeng-io/nora/commit/962a96b22bd8390c3583b77364b7a5d829d8e49e))
+
+## [7.21.22](https://github.com/mikeng-io/nora/compare/v7.21.21...v7.21.22) (2026-12-05)
+
+
+### Maintenance
+
+* **selection:** decouple the root conftest imports ([419cbe5](https://github.com/mikeng-io/nora/commit/419cbe543855f41471f42c3665169e6526223ca3))
+* Merge branch 'master' into test/root-conftest-decoupling ([1854864](https://github.com/mikeng-io/nora/commit/1854864e09ddc87a27a59896bf835802b7507bfc))
+
+## [7.21.21](https://github.com/mikeng-io/nora/compare/v7.21.20...v7.21.21) (2026-12-05)
+
+
+### Maintenance
+
+* Merge branch 'master' into test/ledger-sdk-journey-signatures ([2eebaf0](https://github.com/mikeng-io/nora/commit/2eebaf0975a48458f7056acf535263dcd1160cb3))
+
+## [7.21.20](https://github.com/mikeng-io/nora/compare/v7.21.19...v7.21.20) (2026-12-05)
+
+
+### Bug Fixes
+
+* **conventions:** bound comment checks and carry merge-side text ([d7ec68e](https://github.com/mikeng-io/nora/commit/d7ec68ec8010e70ef1f8960fc79a5098abfd6d8b))
+* **conventions:** make comment checks safe on stacked pull requests ([4c5efe4](https://github.com/mikeng-io/nora/commit/4c5efe4fc2c13981727da983cffcf7a3a63a5f61))
+* **conventions:** refuse a blank target branch and enforce on a qualified master ([f3ee92b](https://github.com/mikeng-io/nora/commit/f3ee92b4b18a65d4dd51036787306e042178014a))
+
+## [7.21.19](https://github.com/mikeng-io/nora/compare/v7.21.18...v7.21.19) (2026-12-05)
+
+
+### Bug Fixes
+
+* **release:** admit the reviewed WhatsApp bridge recipe ([d8ce344](https://github.com/mikeng-io/nora/commit/d8ce344e42cd3fd5158bf2a805d6961d97dac6d5))
+
+## [7.21.18](https://github.com/mikeng-io/nora/compare/v7.21.17...v7.21.18) (2026-12-05)
+
+
+### Features
+
+* **ci:** replay named hosted test failures ([cd660ea](https://github.com/mikeng-io/nora/commit/cd660eadff82574c9d2bc4df246f30e8dd64957e))
+
+
+### Bug Fixes
+
+* **ci:** bind ledger signatures to their source runs ([a2dea72](https://github.com/mikeng-io/nora/commit/a2dea727bf502f7a9b5d0f04d4a88b967da6221a))
+* **ci:** preserve pytest fixture scopes within shards ([945dc25](https://github.com/mikeng-io/nora/commit/945dc2563a3d7255f43f72b02f885d7c7aa4e4ce))
+* **ci:** require ledger provenance for master failures ([ea78a7d](https://github.com/mikeng-io/nora/commit/ea78a7d2fdd616930a3c80fce7b2cd7998268414))
+
+## [7.21.17](https://github.com/mikeng-io/nora/compare/v7.21.16...v7.21.17) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ci:** retain imported fixtures and migration readers ([37d0296](https://github.com/mikeng-io/nora/commit/37d0296f17bd0d1be00e614ccf11aaf1c01c69af))
+* **ci:** scope affected tests by helper and fixture dependencies ([d4ea74a](https://github.com/mikeng-io/nora/commit/d4ea74a20ef12f1f717ef8e95542aaa433ab6338))
+
+## [7.21.16](https://github.com/mikeng-io/nora/compare/v7.21.15...v7.21.16) (2026-12-05)
+
+
+### Maintenance
+
+* verify complete backend failures against a known-red ledger ([3a318d7](https://github.com/mikeng-io/nora/commit/3a318d751f4495e4351530e55acb9654bb45a7bb))
+
 ## [7.21.15](https://github.com/mikeng-io/nora/compare/v7.21.14...v7.21.15) (2026-12-05)
 
 

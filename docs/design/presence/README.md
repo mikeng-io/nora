@@ -39,7 +39,7 @@ else, so either can be down without the other.
   never collecting" look different.
 - **Circles are selected explicitly** in deployment configuration. Each fix resolves
   its provider account to an identity under the active backend, and managed
-  collection does so under the mutation boundary ([identity](../people/identity.md)).
+  collection does so under the mutation boundary ([identity](../identity/identity.md)).
   An account that does not resolve is uncollected. A provider observation never
   registers an identity or grants access.
 - **Current roster observations are volatile.** They expire and vanish on a source

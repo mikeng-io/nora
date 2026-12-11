@@ -113,6 +113,7 @@ class SubagentRunner:
         tools: SubagentToolSource, system_prompt: str, skills_dir: Path,
         budget: AdaptorBudget, clock: Callable[[], datetime], tz: str,
         result_caps: Mapping[str, int] | None = None,
+        skill_variants: Mapping[str, str] | None = None,
     ) -> None:
         self._models = models
         self._retry = retry
@@ -120,6 +121,7 @@ class SubagentRunner:
         self._tools = tools
         self._system_prompt = system_prompt
         self._skills_dir = skills_dir
+        self._skill_variants: dict[str, str] = dict(skill_variants or {})
         self._budget = budget
         self._clock = clock
         self._tz = tz
@@ -261,6 +263,7 @@ class SubagentRunner:
         agent = factory.create_subagent(
             model=self._models.create(), system_prompt=self._system_prompt, tools=tools,
             guard=guard, progress=progress, skills_dir=self._skills_dir,
+            skill_variants=self._skill_variants,
             reasoning_watch=ReasoningStripWatch(
                 path=dreamer_path("subagent"), metrics=self._metrics,
             ),

@@ -11,7 +11,7 @@ transition, never the transition's approval.
 | tier | panel | when |
 |---|---|---|
 | 0 | the standing panel triage records: the code review `docs/engineering/orchestration.md` gives the change (none, or one independent reviewer), a security reviewer when a security trigger fires, and the devil's advocate on a standard or full brief review | the default |
-| 1 | several reviewers of one vendor, one lens each (application, data/concurrency, measurement/operations, beyond the standing panel) | a named lens one reviewer cannot cover |
+| 1 | several reviewers of one vendor, one lens each (application, data/concurrency, measurement/operations, conformance, beyond the standing panel) | a named lens one reviewer cannot cover |
 | 2 | reviewers of different vendors on the same question | a named question needing a second vendor: an irreversible decision, a phase-end drift audit, an architecture verdict |
 | 3 | tier 2, then one debate round where members answer each other's findings | an irreversible or high-stakes design decision |
 

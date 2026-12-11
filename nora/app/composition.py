@@ -631,13 +631,15 @@ async def _compose_dependencies(
     _voice_speech = _voice_wire.speech(
         _discord_bridge=_discord_bridge, allowlist=allowlist, cfg=cfg,
         engine=engine, metrics=metrics)
-    discord_token = _voice_speech.discord_token
-    music_manager = _voice_speech.music_manager
-    voice_hub = _voice_speech.voice_hub
+    discord_token, music_manager, voice_hub = (
+        _voice_speech.discord_token, _voice_speech.music_manager, _voice_speech.voice_hub)
     _stores_doctrine = build_doctrine(cfg=cfg, content_checks=content_checks, metrics=metrics)
     doctrine = _stores_doctrine.doctrine
     doctrine_store: DoctrineStore = _stores_doctrine.doctrine_store
-    _voice_speaker = _voice_wire.speaker(cfg=cfg, doctrine_store=doctrine_store, metrics=metrics)
+    from nora.infra.google.cloud_auth import shared_google_cloud_credentials
+    _cloud_creds = shared_google_cloud_credentials(cfg)
+    _voice_speaker = _voice_wire.speaker(
+        cfg=cfg, doctrine_store=doctrine_store, metrics=metrics, cloud_credentials=_cloud_creds)
     speaker = _voice_speaker.speaker
     _voice_rooms = _voice_wire.rooms(
         _discord_bridge=_discord_bridge, allowlist=allowlist, music_manager=music_manager,
@@ -857,15 +859,13 @@ async def _compose_dependencies(
     _people_steam = _people_wire.steam(cfg=cfg)
     steam_client = _people_steam.steam_client
     _location_presence = _location_wire.presence(
-        cfg=cfg, engine=engine, metrics=metrics, persons=persons, access=access
-    )
+        cfg=cfg, engine=engine, metrics=metrics, persons=persons, access=access)
     presence_circles = _location_presence.presence_circles
     presence_store = _location_presence.presence_store
-    _media_images = _media_wire.images(cfg=cfg, metrics=metrics)
-    image_generator = _media_images.image_generator
-    image_refs_allowed = _media_images.image_refs_allowed
-    oauth_keepalive = _media_images.oauth_keepalive
-    preview_source = _media_images.preview_source
+    _media_images = _media_wire.images(cfg=cfg, metrics=metrics, cloud_credentials=_cloud_creds)
+    image_generator, image_refs_allowed = (
+        _media_images.image_generator, _media_images.image_refs_allowed)
+    oauth_keepalive, preview_source = _media_images.oauth_keepalive, _media_images.preview_source
     _location_refresh = _location_wire.refresh(cfg=cfg, presence_store=presence_store)
     refresher = _location_refresh.refresher
     _location_geocoder = _location_wire.geocoder(cfg=cfg, engine=engine)

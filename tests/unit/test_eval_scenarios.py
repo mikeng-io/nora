@@ -652,7 +652,7 @@ def test_the_spec_carries_the_arm_and_a_disagreeing_subject_is_refused(monkeypat
         refuse_a_memory_surface_mismatch("graph", False)
 
 
-def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch):
+def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch, request):
     """A FAIL is read from its saved model calls, never re-drawn; off by default."""
     import json
     import stat
@@ -665,6 +665,7 @@ def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch):
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     with provider.get_tracer("t").start_as_current_span("chat") as span:
         span.set_attribute("gen_ai.output.messages", "generated output")
@@ -685,7 +686,7 @@ def test_exchanges_are_written_privately_only_when_asked(tmp_path, monkeypatch):
 
 
 def test_a_case_name_with_a_namespace_dumps_under_it_inside_the_root(
-    tmp_path, monkeypatch,
+    tmp_path, monkeypatch, request,
 ):
     """Corpus names carry a namespace (`probe/standing`): the dump made only the
     root, so the namespaced file's write raised FileNotFoundError. The
@@ -702,6 +703,7 @@ def test_a_case_name_with_a_namespace_dumps_under_it_inside_the_root(
 
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     with provider.get_tracer("t").start_as_current_span("chat") as span:
         span.set_attribute("gen_ai.output.messages", "generated output")
