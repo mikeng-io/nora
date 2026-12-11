@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -29,6 +30,7 @@ from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.item_registration import RuntimeRevisions
 from nora.language.context_render import render_clock, render_reads
 from nora.obs.metrics import Metrics
+from nora.persons import Persons
 from nora.policy import Policy
 
 
@@ -59,22 +61,44 @@ class WakeHistoryRooms:
         )
 
 
+async def _graph_reads(
+    stack: AsyncExitStack, cfg: Config, *, inspect: bool,
+) -> tuple[Policy, Persons | None, AsyncEngine, IdentityAccess, LineagePolicy]:
+    """The policy, persons, engine and scoped access every replay-side read shares."""
+    policy = _policy(cfg)
+    persons = _persons(cfg) if cfg.identity.backend == "file" else None
+    engine = (create_readonly_sql_engine if inspect else create_sql_engine)(_database_url(cfg))
+    stack.push_async_callback(engine.dispose)
+    managed = await managed_identity(cfg, persons, policy, engine)
+    if managed.session is not None:
+        stack.push_async_callback(managed.session.close)
+    access: IdentityAccess = managed.services.access
+    await access.refresh_aliases(ttl_seconds=0)
+    return policy, persons, engine, access, LineagePolicy.from_policy(policy, access=access)
+
+
+async def read_key_days(
+    cfg: Config, *, unit: str, room: str, since: datetime, until: datetime,
+) -> list[dict[str, Any]]:
+    """The reflection key's days over a read-only engine; unreadable days raise ValueError."""
+    async with AsyncExitStack() as stack:
+        policy, _, engine, access, lineage = await _graph_reads(stack, cfg, inspect=True)
+        try:
+            days: list[dict[str, Any]] = await memory.wire.key_days(
+                engine, access, lineage, policy).days(unit, room, since, until)
+            return days
+        except memory.RetrievalUnavailableError as exc:
+            raise ValueError(f"key days unavailable: {exc}") from exc
+
+
 @asynccontextmanager
 async def replay_dependencies(
     cfg: Config, *, inspect: bool,
 ) -> AsyncIterator[tuple[memory.wire.SqlReplayReceipts, WakePassRunner | None, int]]:
     async with AsyncExitStack() as stack:
         metrics = Metrics()
-        policy = _policy(cfg)
-        persons = _persons(cfg) if cfg.identity.backend == "file" else None
-        engine = (create_readonly_sql_engine if inspect else create_sql_engine)(_database_url(cfg))
-        stack.push_async_callback(engine.dispose)
-        managed = await managed_identity(cfg, persons, policy, engine)
-        if managed.session is not None:
-            stack.push_async_callback(managed.session.close)
-        access: IdentityAccess = managed.services.access
-        await access.refresh_aliases(ttl_seconds=0)
-        lineage = LineagePolicy.from_policy(policy, access=access)
+        policy, persons, engine, access, lineage = await _graph_reads(
+            stack, cfg, inspect=inspect)
         store = memory.wire.replay_receipts(engine, access, lineage, policy)
         if inspect:
             yield store, None, cfg.cognition.batch_max

@@ -216,3 +216,118 @@ account. Agents sharing that account must leave approval to the operator.
    ```
 
 The legacy corpus-name entry produces no phase-8 measurement.
+
+## Reflection replay (L1)
+
+The L1 replay scores the graph a replayed reflection pass writes against a
+known-answer key. Everything runs on the eval host over a disposable clone. The
+key, the run directory and the receipts stay in a private directory outside
+every checkout, and an agent sees only counts and opaque ids. The commands
+run in this order.
+
+1. Inspect the slice with the bounded replay and record the planned wake count
+   W, the media-split count and any unknown inputs. See
+   `nora/app/graph_replay.py:123`.
+
+   ```bash
+   uv run python -m nora.app.graph_replay --config "$CONFIG" --unit "$UNIT" \
+     --since "$SINCE" --until "$UNTIL" --room "$ROOM" --inspect
+   ```
+
+2. Write the days' rows. For each day of the slice that holds an input in the
+   room, this reads the rows observable at that day's end through the graph
+   query engine, so a later message, a revoked row and a media reading not yet
+   available at that instant are absent. Ids are the graph ids a claim cites.
+   It reads the source read-only and writes `$KEY_ROOT/days.jsonl`, private and
+   outside every checkout.
+
+   ```bash
+   uv run --extra evals python -m evals reflection-key days \
+     --root "$KEY_ROOT" --config "$CONFIG" --unit "$UNIT" --room "$ROOM" \
+     --since "$SINCE" --until "$UNTIL"
+   ```
+
+3. Propose the key. Each day in `days.jsonl` is asked once of each of two
+   proposers: the production model and the judge lock's model. A day's call sees
+   only that day's rows, and a handle from outside them refuses the call. The
+   cap is 140 calls and a rerun asks only for the days still missing. The judge
+   model also judges against this key, so the operator's confirmation is the
+   guard.
+
+   ```bash
+   uv run --extra evals python -m evals reflection-key propose \
+     --root "$KEY_ROOT" --config "$CONFIG" --unit "$UNIT" \
+     --room "$ROOM" --since "$SINCE" --until "$UNTIL" \
+     --source-cut "$SOURCE_CUT" --template-digest "$TEMPLATE_DIGEST"
+   ```
+
+4. Review `$KEY_ROOT/key.jsonl` by hand, spike window first. Each line is one
+   candidate, and you set its `status` to `confirmed` or `rejected`. A
+   candidate left as `candidate` enters no denominator, and so does a rejected
+   one. Then run `confirm` from a terminal. It checks the file, marks the facts
+   you edited and stamps what you reviewed.
+
+   ```bash
+   uv run --extra evals python -m evals reflection-key confirm --root "$KEY_ROOT"
+   ```
+
+5. Seal the key. Any edit after `confirm` is refused until you confirm again.
+   The printed digest is the key's file digest.
+
+   ```bash
+   uv run --extra evals python -m evals reflection-key seal --root "$KEY_ROOT"
+   ```
+
+6. Approve the key's digest for this one slice.
+
+   ```bash
+   uv run --extra evals python -m evals approve reflection-key "$KEY_DIGEST"
+   ```
+
+7. Plan the replay. The plan refuses a key without an approval and records the
+   slice, the room's digest, the caps and the key's digest.
+
+   ```bash
+   uv run --extra evals python -m evals plan reflection --config "$CONFIG" \
+     --unit "$UNIT" --room "$ROOM" --since "$SINCE" --until "$UNTIL" \
+     --spike-until "$SPIKE_UNTIL" --stage-until "$STAGE_UNTIL" \
+     --key "$KEY_ROOT/key.jsonl" --wakes "$W" --max-requests "$MAX_REQUESTS" \
+     --out "$PRIVATE_PLAN"
+   ```
+
+8. Approve the printed plan SHA-256.
+
+   ```bash
+   uv run --extra evals python -m evals approve plan "$PLAN_HASH"
+   ```
+
+9. Run the three stages in order, each under the same plan and evidence root.
+   After the spike and after the stage, `run` refuses the next stage when the
+   measured attempts per wake project the replay past 2,000 calls.
+
+   ```bash
+   uv run --extra evals python -m evals run reflection "$PRIVATE_PLAN" --stage spike \
+     --room "$ROOM" --key "$KEY_ROOT/key.jsonl" --clone-url "$CLONE_URL" \
+     --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
+   uv run --extra evals python -m evals run reflection "$PRIVATE_PLAN" --stage stage \
+     --room "$ROOM" --key "$KEY_ROOT/key.jsonl" --clone-url "$CLONE_URL" \
+     --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
+   uv run --extra evals python -m evals run reflection "$PRIVATE_PLAN" --stage rest \
+     --room "$ROOM" --key "$KEY_ROOT/key.jsonl" --clone-url "$CLONE_URL" \
+     --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
+   ```
+
+10. Score the replayed graph against the sealed key.
+
+   ```bash
+   uv run --extra evals python -m evals reflection-score "$PRIVATE_PLAN" \
+     --key "$KEY_ROOT/key.jsonl" --clone-url "$CLONE_URL" \
+     --evidence-root "$RUN_EVIDENCE_ROOT" --config "$CONFIG"
+   ```
+
+To resume, rerun the same stage: it runs only the batches that have no receipt.
+A run refused with `sandbox_has_unreceipted_writes`, `embed_incomplete` or
+`receipt_mismatch` cannot resume. It needs a fresh clone, and the spend counts.
+A fix between stages also restarts from a fresh clone. Step 9 refuses a plan
+whose key, cut or approvals changed since they were approved. Set the source URL
+and the revocation authority privately, as for plan, approve and run above.

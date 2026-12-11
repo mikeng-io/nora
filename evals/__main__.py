@@ -388,6 +388,9 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "plan":
         from evals.plan import plan_main
         return plan_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "reflection-key":
+        from evals.reflection_key import reflection_key_main
+        return reflection_key_main(sys.argv[2:])
     if sys.argv[1:3] == ["run", "reflection"]:
         from evals.reflection_run import run_reflection_main
         return run_reflection_main(sys.argv[3:])

@@ -33,8 +33,10 @@ def planned(tmp_path, inputs_for):
     key.write_text('{"schema": 2}\n')
     argv = ["reflection", "--out", str(inputs.plan), "--source-url", SOURCE, *SLICE,
             "--key", str(key), "--max-requests", "400"]
+    append_approval("reflection-key", hashlib.sha256(key.read_bytes()).hexdigest(),
+                    path=inputs.approvals)
     assert plan_main(argv, root=inputs.root, corpora=inputs.corpora, lock_path=inputs.lock_path,
-                     read_cut=source_cut) == 0
+                     read_cut=source_cut, approvals_path=inputs.approvals) == 0
     inputs.key = key
     return inputs
 
@@ -106,6 +108,8 @@ def test_reflection_plan_refuses_stage_bounds_out_of_order(planned, bounds, caps
     argv[argv.index("--spike-until") + 1], argv[argv.index("--stage-until") + 1] = bounds
 
     assert plan_main(argv, root=planned.root, corpora=planned.corpora,
-                     lock_path=planned.lock_path, read_cut=source_cut) == 2
-    assert "refusing to plan" in capsys.readouterr().err
+                     lock_path=planned.lock_path, read_cut=source_cut,
+                     approvals_path=planned.approvals) == 2
+    err = capsys.readouterr().err
+    assert "refusing to plan" in err and "approval" not in err
     assert not planned.plan.with_name("out-of-order.json").exists()
