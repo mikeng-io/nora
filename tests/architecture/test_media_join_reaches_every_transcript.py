@@ -98,7 +98,9 @@ _NOT_A_BUILDER = {
     # Its `.since` is an event cursor, not a transcript read; the canonical
     # effects it holds reach the model only through `Judge.bind_evidence`,
     # which renders file links as handles (`HAND_BUILT` in the gate).
-    "nora/subject/reflection_sandbox.py": "its `.since` is the evidence event cursor; reads no rows",
+    "nora/subject/reflection_sandbox.py": (
+        "its `.since` is the evidence event cursor; reads no rows"
+    ),
     "nora/subject/effect_capture.py": (
         "custody of the raw canonical effects bound for the judge; its one "
         "model-bound projection renders through grading.bind_evidence"
