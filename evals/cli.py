@@ -204,7 +204,7 @@ def _run_args(ap: argparse.ArgumentParser) -> None:
 def approve_parser() -> argparse.ArgumentParser:
     """`python -m evals approve`: record one operator decision out-of-band."""
     ap = argparse.ArgumentParser(prog="python -m evals approve")
-    ap.add_argument("kind", choices=sorted(["plan", "lock", "calibration-set"]))
+    ap.add_argument("kind", choices=sorted(["plan", "lock", "calibration-set", "reflection-key"]))
     ap.add_argument("hash", help="lowercase sha256 hex digest being approved")
     return ap
 

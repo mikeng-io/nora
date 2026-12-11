@@ -18,6 +18,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.engine import make_url
 
+from evals.approvals import ApprovalError, require_approval
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
 from nora.app.composition_media import _describe_models
@@ -333,7 +334,9 @@ def _selection(
     return planned, estimate
 
 
-def reflection_slice(args: argparse.Namespace) -> ReflectionSlice | None:
+def reflection_slice(
+    args: argparse.Namespace, approvals_path: Path | None = None,
+) -> ReflectionSlice | None:
     """The slice a `reflection` selector plans; refuses these flags on any other selector."""
     flags = (args.unit, args.room, args.since, args.until, args.spike_until, args.stage_until,
              args.key, args.wakes)
@@ -346,11 +349,13 @@ def reflection_slice(args: argparse.Namespace) -> ReflectionSlice | None:
                          "--stage-until --key --wakes only")
     if args.max_requests is None:
         raise ValueError("reflection requires an explicit --max-requests")
+    key_digest = file_digest(Path(args.key))
+    require_approval("reflection-key", key_digest, path=approvals_path)
     return ReflectionSlice(
         unit=args.unit, room_digest=hashlib.sha256(args.room.encode()).hexdigest(),
         since=args.since, until=args.until, spike_until=args.spike_until,
         stage_until=args.stage_until, wakes=args.wakes,
-        key_digest=file_digest(Path(args.key)))
+        key_digest=key_digest)
 
 
 def source_option(parser: argparse.ArgumentParser) -> None:
@@ -367,6 +372,7 @@ def plan_main(
     argv: Sequence[str], *, root: Path = REPO, corpora: Path = CORPORA,
     lock_path: Path | None = None,
     read_cut: Callable[[str], Awaitable[SourceCut]] = read_source_cut,
+    approvals_path: Path | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals plan")
     parser.add_argument("selector")
@@ -390,7 +396,7 @@ def plan_main(
         if args.live and args.max_requests is None:
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
-        slice_ = reflection_slice(args)
+        slice_ = reflection_slice(args, approvals_path)
         planned, estimate = (
             ([], args.wakes * REPLAY_ATTEMPTS_PER_WAKE) if slice_ is not None
             else _selection(args.selector, discover_corpora(corpora), args.exclude))
@@ -425,7 +431,7 @@ def plan_main(
     except (OSError, ValidationError, yaml.YAMLError):
         print("refusing to plan: invalid plan input or unavailable file", file=sys.stderr)
         return 2
-    except (ValueError, LockError, EvidenceError) as exc:
+    except (ValueError, LockError, EvidenceError, ApprovalError) as exc:
         print(f"refusing to plan: {exc}", file=sys.stderr)
         return 2
     print(data.decode(), end="")
