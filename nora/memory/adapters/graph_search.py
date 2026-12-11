@@ -7,11 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH_PLANES
 from nora.infra.sql.schema import METADATA
 from nora.memory.adapters.query_engine_rows import media_reading
-from nora.memory.domain.registration import SEARCHABLE_SOURCES
-
-EPISODE_SOURCES = frozenset({
-    "presence_stays", "presence_trips", "rollup_colocation", "rollup_outing",
-})
+from nora.memory.domain.registration import EPISODE_SOURCES, SEARCHABLE_SOURCES
 
 
 def _media_projection() -> str:

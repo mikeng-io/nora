@@ -6,13 +6,14 @@ from collections.abc import Mapping, Sequence, Set
 from datetime import datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
-from nora.agent.toolkit.clock import _HKT
 from nora.domain.blocks import RowStyle, render_rows
 from nora.domain.lineage import RoomFacts
+from nora.domain.prompt import HKT as _HKT
 from nora.domain.prompt import age, stamp
 from nora.memory.app.act_scope import graph_handles, remember_internal
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
+from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow
 
 
@@ -89,12 +90,19 @@ def _entity(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
     return (render_graph_content(row.content),)
 
 
+def _still_open(row: RetrievedRow) -> bool:
+    """An episode read at a clock before its end, so shown without one."""
+    return row.source in EPISODE_SOURCES and row.valid_from is not None and row.valid_to is None
+
+
 def _aggregate(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
     if row.valid_from is not None and row.valid_to is not None:
         return (
             f"{_when(row.valid_from, _now)} to {_when(row.valid_to, _now)}",
             render_graph_content(row.content),
         )
+    if _still_open(row):
+        return (f"open since {_when(row.valid_from, _now)}", render_graph_content(row.content))
     return (render_graph_content(row.content),)
 
 
@@ -151,7 +159,8 @@ def _line(
     line = " | ".join(field for field in (
         handles[row.graph_id],
         f"basis={basis}" if basis else "",
-        event if row.kind != "aggregate" or row.valid_from is None or row.valid_to is None else "",
+        event if row.kind != "aggregate" or row.valid_from is None
+        or (row.valid_to is None and not _still_open(row)) else "",
         f"asserted={assertion}" if assertion != event else "",
         f"state={row.state}" if row.state != "live" else "",
         "exposure=internal" if row.exposure == "internal" else "",

@@ -27,8 +27,11 @@ same `str.splitlines` authority, pinned equal to this one by a named test.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape as _escape
+
+#: The zone a prompt's stamps and clock line render in.
+HKT = timezone(timedelta(hours=8), "HKT")
 
 #: The C0 control characters XML 1.0 forbids OUTRIGHT — everything below 0x20
 #: except tab, newline and carriage return, plus the lone 0x7F. There is no

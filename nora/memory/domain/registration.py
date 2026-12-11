@@ -88,6 +88,11 @@ ROLLUP_CONTENT_FIELDS = MappingProxyType({
                    "reactions_ab", "reactions_ba", "colocation_ms"),
 })
 
+#: Intervals that are episodes: each a moment of a life, open until its end.
+EPISODE_SOURCES = frozenset({
+    "presence_stays", "presence_trips", "rollup_colocation", "rollup_outing",
+})
+
 SEARCHABLE_SOURCES = MappingProxyType({
     "graph_exchange": ("text",),
     "media_item": ("title", "description"),

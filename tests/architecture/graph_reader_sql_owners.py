@@ -20,7 +20,15 @@ ENGINE_SQL_OWNERS = (
             "media_reading",
             "apply_time_bounds",
             "read_apply_time",
+            # The clock projection: a row's versions, text and later touches at a replay clock.
+            "_held_version",
+            "_changed_after",
         )
+    }
+    | {
+        # The clock projection's search side: one set per statement, never per candidate.
+        ("nora.memory.adapters.query_engine_clock", name)
+        for name in ("_held_join", "_source_rows", "_changed_exchanges")
     }
     | {
         ("nora.memory.adapters.query_engine_session", name)
@@ -48,6 +56,7 @@ ENGINE_SQL_OWNERS = (
             "_ordered_vector_keys",
             "_approximate_vector_ids",
             "rerank_vector_ids",
+            "_note_lexical_only",
         )
     }
     | {

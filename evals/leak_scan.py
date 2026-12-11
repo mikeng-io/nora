@@ -1,4 +1,8 @@
-"""Count future timestamps in private eval wire evidence."""
+"""Count future timestamps in private eval wire evidence, by a closed marker grammar.
+
+Metadata, which gates: ISO with an offset (its zone), the prompt stamp (render zone), epoch ms
+and bare dates as a time field's value. Other date-shaped text is content (UTC+14), counted
+and never gating; time-only text is not a marker. The grace past the clock is 60 s."""
 
 from __future__ import annotations
 
@@ -7,15 +11,18 @@ import json
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
+from nora.domain.prompt import HKT as RENDER_ZONE
 from nora.subject.eval_evidence import EvidenceError, read_events
 
-_TIMESTAMP = re.compile(
-    r"(?<![\d-])(?P<iso>\d{4}-\d{2}-\d{2}"
-    r"(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?)?)(?![\d-])"
+_MARKER = re.compile(
+    r"(?<![\w-])(?P<date>\d{4}-\d{2}-\d{2})(?:"
+    r"(?P<stamp> (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?P<hm>\d{2}:\d{2}))"
+    r"|(?P<time>[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?P<zone>Z|[+-]\d{2}(?::?\d{2})?)?"
+    r")?(?![\w-]|:\d)"
     r"|(?<![\w])(?P<epoch>\d{13})(?![\w])"
 )
 _LATEST_DATE_ZONE = timezone(timedelta(hours=14))
@@ -25,46 +32,75 @@ _GRACE_MS = 60_000
 @dataclass
 class LeakCounts:
     requests: int = 0
-    aware: int = 0
-    date: int = 0
+    #: Metadata markers after the clock, by form: each one gates.
+    iso: int = 0
+    stamp: int = 0
     epoch_ms: int = 0
+    field_date: int = 0
+    #: Date-shaped text someone wrote, after the latest possible day: never gates.
+    content: int = 0
     unavailable: int = 0
 
     @property
     def leaks(self) -> int:
-        return self.aware + self.date + self.epoch_ms
+        return self.iso + self.stamp + self.epoch_ms + self.field_date
 
 
-def _strings(value: Any) -> Iterator[str]:
+def _time_field(key: str | None) -> bool:
+    return key is not None and (
+        key in ("ts", "date") or key.endswith(("_ms", "_ts", "_at", "_date"))
+    )
+
+
+def _strings(value: Any, key: str | None = None) -> Iterator[tuple[str, str | None]]:
+    """Each string and integer leaf with the field it is the value of; JSON text is opened."""
     if isinstance(value, str):
-        yield value
+        if value[:1] in "{[":
+            try:
+                yield from _strings(json.loads(value), key)
+                return
+            except ValueError:
+                pass
+        yield value, key
     elif isinstance(value, dict):
-        for key, item in value.items():
-            yield key
-            yield from _strings(item)
+        for name, item in value.items():
+            yield name, None
+            yield from _strings(item, str(name))
     elif isinstance(value, list):
         for item in value:
-            yield from _strings(item)
+            yield from _strings(item, key)
     elif type(value) is int:
-        yield str(value)
+        yield str(value), key
 
 
-def _count_body(body: dict[str, Any], now_ms: int, counts: LeakCounts) -> None:
+def _count_body(
+    body: dict[str, Any], now_ms: int, counts: LeakCounts, zone: tzinfo = RENDER_ZONE,
+) -> None:
     latest_date = datetime.fromtimestamp(now_ms / 1000, _LATEST_DATE_ZONE).date()
     bound = datetime.fromtimestamp((now_ms + _GRACE_MS) / 1000, UTC)
-    for value in _strings(body):
-        for match in _TIMESTAMP.finditer(value):
-            if epoch := match["epoch"]:
-                counts.epoch_ms += int(epoch) > now_ms + _GRACE_MS
-                continue
+    for value, key in _strings(body):
+        field = _time_field(key)
+        for match in _MARKER.finditer(value):
             try:
-                instant = datetime.fromisoformat(match["iso"])
+                if epoch := match["epoch"]:
+                    future = int(epoch) > now_ms + _GRACE_MS
+                    if field:
+                        counts.epoch_ms += future
+                    else:
+                        counts.content += future
+                    continue
+                day = datetime.strptime(match["date"], "%Y-%m-%d").date()
+                if match["stamp"]:
+                    moment = datetime.combine(day, time.fromisoformat(match["hm"]), zone)
+                    counts.stamp += moment > bound
+                elif match["zone"]:
+                    counts.iso += datetime.fromisoformat(match[0]) > bound
+                elif match["time"] is None and field and match[0] == value.strip():
+                    counts.field_date += datetime.combine(day, time(), zone) > bound
+                else:
+                    counts.content += day > latest_date
             except ValueError:
                 continue  # A date-shaped identifier may not describe a real instant.
-            if instant.tzinfo is None:
-                counts.date += date(instant.year, instant.month, instant.day) > latest_date
-            else:
-                counts.aware += instant > bound
 
 
 def scan_requests(events: Iterable[Mapping[str, Any]]) -> LeakCounts:
