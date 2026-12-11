@@ -296,8 +296,15 @@ async def verify_resume(
     if any(not w.embedded for w in closed):
         try:
             await world.embed(True)
-        except (EmbedderDownError, EmbedIncompleteError) as exc:
-            raise refuse(exc.cause, str(exc)) from None
+        except Exception as exc:
+            # Each wake gets one resume drain: a second failure leaves the embed state unknown.
+            receipt.wakes = [
+                replace(w, cause=EmbedIncompleteError.cause)
+                if w.state == "closed" and not w.embedded else w for w in receipt.wakes]
+            persist()
+            if not isinstance(exc, (EmbedderDownError, EmbedIncompleteError)):
+                raise
+            raise refuse(exc.cause, f"{exc}; a wake gets one resume drain") from None
         receipt.wakes = [replace(w, embedded=True, cause=None) if w.state == "closed" else w
                          for w in receipt.wakes]
         persist()

@@ -507,8 +507,6 @@ class _WatchedEmbedder(LlamaEmbedder):
     """Counts this pass's outages: a custody miss never reaches the embedder."""
 
     outages = 0
-    #: Row-level failures the embedder raised: a refused input or any other error on one row.
-    rejections = 0
 
     async def served_model(self) -> str:
         try:
@@ -524,9 +522,6 @@ class _WatchedEmbedder(LlamaEmbedder):
         except EmbedderUnavailableError:
             self.outages += 1
             raise
-        except Exception:
-            self.rejections += 1
-            raise
 
     async def embed_image(self, data: bytes) -> list[float]:
         try:
@@ -536,22 +531,33 @@ class _WatchedEmbedder(LlamaEmbedder):
             raise
 
 
+class _RowFailures:
+    """The worker's metrics sink: counts the rows it recorded as rejected or errored."""
+
+    failed = 0
+
+    def inc(self, name: str, **labels: str) -> None:
+        if name == "nora_memory_embed_total" and labels.get("outcome") in ("rejected", "error"):
+            self.failed += 1
+
+
 async def _embed_owed(
     engine: AsyncEngine, embedder_url: str, model_id: str,
     custody: SandboxMediaCustody | None = None, decoders: PinnedDecoders | None = None,
     *, now: float | None = None,
 ) -> int:
-    """Embed each row the worker's queue holds, once; returns how many rows the embedder failed."""
+    """Embed each row the worker's queue holds, once; returns how many rows it failed."""
     now = time.time() if now is None else now
     async with engine.connect() as conn:
         if not await graph_search_embed.pick(conn, limit=1, now_ms=int(now * 1000)):
             return 0
     await check_served_model(embedder_url, model_id)
     embedder = _WatchedEmbedder(embedder_url)
+    rows = _RowFailures()
     # A frozen clock backs off every failed row past this pass: each is tried once.
     worker = MemoryEmbedWorker(
         engine, embedder, model=fingerprint(model_id),
-        model_file=model_file(model_id), batch=_EMBED_BATCH, clock=lambda: now,
+        model_file=model_file(model_id), batch=_EMBED_BATCH, clock=lambda: now, metrics=rows,
         blobs=custody, media_inputs=memory_area.wire.read_media_inputs if custody else None,
     )
     # The worker reads its outage before preparation as nothing tried: check after the loop.
@@ -570,7 +576,7 @@ async def _embed_owed(
             f"the media custody at {custody.url} failed other than a missing object "
             "while indexing; nothing is graded on a partial index"
         )
-    return embedder.rejections
+    return rows.failed
 
 
 async def _cache_key(

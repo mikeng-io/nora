@@ -41,6 +41,7 @@ from evals.reflection_replay import (
 from evals.reflection_run import reflect
 from nora.agent import factory
 from nora.infra.embedder import EmbedderRejectedError, LlamaEmbedder
+from nora.infra.sql import graph_search_embed
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_REPLAY_RECEIPT, GRAPH_SEARCH
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.memory import ReplayCoverage, ReplayItem, WakeClaim, WakeClosed, WakeFailed
@@ -355,6 +356,74 @@ async def test_a_resume_after_embed_incomplete_refuses_before_any_call(
     assert load(run).stops[-1] | {"detail": ""} == {
         "stage": "spike", "verdict": "UNKNOWN", "cause": "embed_incomplete", "detail": "",
         "pass_id": None, "also": []}
+
+
+async def test_a_store_error_after_a_successful_embed_stops_the_run_as_embed_incomplete(
+    sandbox, run, monkeypatch,
+):
+    async def broken(*args, **kwargs):
+        raise RuntimeError("generated: the vector could not be stored")
+
+    monkeypatch.setattr(graph_search_embed, "store", broken)
+    wake, store = Wake(), Store()
+
+    report = await run_stage(make_plan(), "spike", world=build(sandbox, wake, store), run=run)
+
+    assert (report.verdict, report.stop["cause"]) == ("UNKNOWN", "embed_incomplete")
+    assert wake.ran == ["a"] and store.receipted == ["a"]  # a closed; nothing ran after it
+    assert [w.embedded for w in load(run).wakes] == [False]
+
+
+async def _outage_then(sandbox, run, plan, store, llama):
+    """A wake closed with its embed failed by an outage, and the embedder back up for a resume."""
+    await run_stage(plan, "spike", world=build(
+        sandbox, Wake(), store, Seams(embedder_down_at={"a"})), run=run)
+    assert load(run).wakes[0].cause == "embedder_unavailable"
+    return llama[0]
+
+
+async def test_a_resume_drain_that_hits_an_outage_is_the_wakes_only_one(sandbox, run, llama):
+    store, plan = Store(), make_plan()
+    fake = await _outage_then(sandbox, run, plan, store, llama)
+    fake.status, fake.healthy = 503, False  # /props answers; the rows then fail as an outage
+    first = Wake()
+
+    with pytest.raises(replay.ResumeRefusedError, match="one resume drain"):
+        await run_stage(plan, "spike", world=build(sandbox, first, store), run=run)
+
+    assert load(run).wakes[0].cause == "embed_incomplete"
+    fake.status, fake.healthy = 200, True
+    props, rows = fake.props_calls, fake.calls
+    second = Wake()
+
+    with pytest.raises(replay.ResumeRefusedError, match="embed_incomplete"):
+        await run_stage(plan, "spike", world=build(sandbox, second, store), run=run)
+
+    assert (fake.props_calls, fake.calls) == (props, rows)  # the embedder was not asked
+    assert first.calls == second.calls == 0 and second.ran == []
+
+
+async def test_a_resume_drain_that_hits_a_rejection_is_the_wakes_only_one(
+    sandbox, run, llama, monkeypatch,
+):
+    store, plan = Store(), make_plan()
+    fake = await _outage_then(sandbox, run, plan, store, llama)
+
+    async def refuse(self, text):
+        raise EmbedderRejectedError("generated: this input")
+
+    monkeypatch.setattr(LlamaEmbedder, "embed_document", refuse)
+    with pytest.raises(replay.ResumeRefusedError, match="one resume drain"):
+        await run_stage(plan, "spike", world=build(sandbox, Wake(), store), run=run)
+    monkeypatch.undo()
+    props, rows = fake.props_calls, fake.calls
+    second = Wake()
+
+    with pytest.raises(replay.ResumeRefusedError, match="embed_incomplete"):
+        await run_stage(plan, "spike", world=build(sandbox, second, store), run=run)
+
+    assert (fake.props_calls, fake.calls) == (props, rows) and second.calls == 0
+    assert [w.embedded for w in load(run).wakes] == [False]
 
 
 async def test_a_partial_write_from_a_stopped_wake_makes_resume_refuse_before_any_call(
