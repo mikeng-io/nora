@@ -1,4 +1,4 @@
-"""Private operator approvals for plans, locks and calibration sets.
+"""Private operator approvals for plans, locks, calibration sets and reflection keys.
 
 Ceiling: these rows prove only that this host account appended them; they cannot
 distinguish the operator from a same-account agent.
@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-KINDS = {"plan", "lock", "calibration-set"}
+KINDS = {"plan", "lock", "calibration-set", "reflection-key"}
 
 
 class ApprovalError(RuntimeError):
