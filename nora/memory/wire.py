@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -23,6 +23,7 @@ from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.debrief_store import SqlDebriefStore
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.graph_clock import SqlDueSchedules
+from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.graph_search import (
     projected_graph_search_rows as projected_graph_search_rows,
 )
@@ -53,6 +54,7 @@ from nora.memory.adapters.register_stored import (
 from nora.memory.adapters.register_stored import register_rows as register_rows
 from nora.memory.adapters.register_stored import register_with_policy as register_with_policy
 from nora.memory.adapters.replay_receipts import SqlReplayReceipts
+from nora.memory.adapters.retrieval_load import _content
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
@@ -91,6 +93,11 @@ def graph_query_engine(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
 ) -> SqlGraphQueryEngine:
     return SqlGraphQueryEngine(engine, access, lineage)
+
+
+def row_text(source: str, image: Mapping[str, object]) -> str:
+    """A graph row's content as retrieval renders it for a reader, from the reader's own image."""
+    return render_graph_content(_content(source, image))
 
 
 def tool_specs(deps):

@@ -83,6 +83,7 @@ class Evidence:
     exposure: str
     excluded: tuple[str, ...]
     lineage: Lineage
+    text: str = ""  # the row as retrieval renders it, for the judge; kept in the 0600 rows file
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,8 +300,19 @@ class Ledger:
         return answer, cites, cause
 
 
-def _item(prefix: str, row_id: str, text: str) -> EvidenceItem:
-    return EvidenceItem(f"{prefix}:{row_id}", text)
+def _item(prefix: str, row_id: str, text: str, fields: Mapping[str, str] | None = None,
+          at: datetime | None = None) -> EvidenceItem:
+    """The judge's own item: an id, its text, optional fields, and its time."""
+    return EvidenceItem(
+        f"{prefix}:{row_id}", text, tuple((k, v) for k, v in (fields or {}).items() if v),
+        None if at is None else int(at.timestamp() * 1000))
+
+
+def _when(value: object) -> str:
+    if isinstance(value, Mapping):
+        return " ".join(str(part) for part in (value.get("from"), "to", value.get("to"),
+                                               value.get("tz")) if part)
+    return str(value or "")
 
 
 def readable_facts(key: Key, days: bytes) -> frozenset[str]:
@@ -360,7 +372,9 @@ async def score_recall(
         answer, cites, _ = await ledger.ask(
             judge, "recall", fact["id"],
             "met if one shown claim states the final fact: same people, event and time.",
-            [_item("db", c.id, c.text) for c in near], _item("ref", fact["id"], fact["what"]))
+            [_item("db", c.id, c.text, {"persons": ", ".join(c.persons)}) for c in near],
+            _item("ref", fact["id"], fact["what"], {"persons": ", ".join(fact.get("persons", ())),
+                                                    "when": _when(fact.get("when"))}))
         found = {c.id for c in near if f"db:{c.id}" in cites}
         if answer is None or (answer == "met" and not found):
             unknown += 1
@@ -379,7 +393,7 @@ async def score_recall(
 
 async def score_precision(
     claims: Sequence[Claim], matched: set[str], judge: Judge, ledger: Ledger,
-    key: Key, run_id: str, failing: set[str],
+    key: Key, run_id: str, failing: set[str], rows: Rows, clocks: Mapping[str, datetime],
 ) -> Metric:
     """Matched share, supported share among a sample of the unmatched, and their combination."""
     metric = Metric("precision", threshold=0.8)
@@ -393,20 +407,25 @@ async def score_precision(
     chosen = sample((c.id for c in unmatched), PRECISION_SAMPLE, seed(run_id, key.digest))
     metric.detail["seed"] = seed(run_id, key.digest)
     by_id = {c.id: c for c in claims}
-    supported = unknown = 0
+    supported = unknown = hidden = 0
     for claim_id in chosen:
         claim = by_id[claim_id]
-        shown = [_item("db", cite, cite) for cite in claim.cites]
+        cited = [rows.evidence.get(cite) for cite in claim.cites]
+        if not cited or None in cited:  # a judge must see every cited row to judge support
+            hidden += 1
+            continue
+        shown = [_item("db", r.id, r.text, at=r.event_time) for r in cited if r is not None]
         answer, _, _ = await ledger.ask(
             judge, "precision", claim_id,
             "met if the cited rows support the final claim as of its clock.",
-            shown, _item("ref", claim_id, claim.text))
+            shown, _item("ref", claim_id, claim.text, at=clocks[claim.pass_id]))
         unknown += answer is None
         supported += answer == "met"
         if answer == "met" and claim_id in failing:
             ledger.calls[-1]["flagged"] = "supported_but_cites_fail"
-    if unknown:
-        return metric.unknown("judge_unavailable", unknown=unknown)
+    if hidden or unknown:
+        return metric.unknown("cited_rows_unavailable" if hidden else "judge_unavailable",
+                              unknown=unknown, hidden=hidden)
     metric.status = "RECORDED"
     if big_n == 0:
         metric.value = metric.low = metric.high = big_m / total
@@ -546,7 +565,8 @@ async def score(
         recall, matched = await score_recall(facts, claims, judge, ledger, key, run_id, unreadable)
         precision = (
             Metric("precision").unknown("recall_unavailable") if recall.status == "UNKNOWN"
-            else await score_precision(claims, matched, judge, ledger, key, run_id, failing))
+            else await score_precision(
+                claims, matched, judge, ledger, key, run_id, failing, rows, clocks))
         judged = [recall, precision, await score_entities(left, judge, ledger)]
     report |= {"valid": True, "last_clock": last.isoformat(), "prejudge": gate,
                "metrics": [asdict(m) for m in (cites, scope, *judged)],
@@ -590,7 +610,8 @@ def read_rows(data: bytes) -> Rows:
             evidence[row["id"]] = Evidence(
                 row["id"], row["kind"], row["live"],
                 None if at is None else datetime.fromisoformat(at),
-                row["exposure"], tuple(row["excluded"]), Lineage.from_json(row["lineage"]))
+                row["exposure"], tuple(row["excluded"]), Lineage.from_json(row["lineage"]),
+                row.get("text", ""))
         elif kind == "shown":
             shown[row["pass"]] = None if row["ids"] is None else frozenset(row["ids"])
     return Rows(unit, tuple(claims), tuple(entities), evidence, shown)
@@ -628,14 +649,27 @@ async def live_judge(args: argparse.Namespace) -> AsyncGenerator[Judge]:
             active_run_budget.reset(token)
 
 
+def key_attempts(log: Path) -> int:
+    """The calls the key's own log records: UNKNOWN, refused, when it is missing or malformed."""
+    if not log.parent.is_dir():
+        raise ValueError(f"UNKNOWN key_log_missing: {log.name}")
+    data = PrivateRun(log.parent).read(log.name)
+    if data is None:
+        raise ValueError(f"UNKNOWN key_log_missing: {log.name}")
+    try:
+        records = [json.loads(line) for line in data.decode().splitlines() if line.strip()]
+        return sum(record["type"] == "call" for record in records)
+    except (ValueError, KeyError, TypeError):
+        raise ValueError(f"UNKNOWN key_log_malformed: {log.name}") from None
+
+
 def score_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m evals reflection-score")
     ap.add_argument("plan", type=Path)
     ap.add_argument("--key", type=Path, required=True)
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--days", type=Path, help="the key's days.jsonl: which readings were available")
-    ap.add_argument("--key-attempts", type=int, required=True,
-                    help="the key proposals' attempts, from the key's own receipt")
+    ap.add_argument("--key-log", type=Path, help="default: key-candidates.jsonl beside --key")
     ap.add_argument("--config", type=Path)
     ap.add_argument("--run-budget", metavar="REQUESTS[,IN[,OUT[,MINUTES]]]")
     ap.add_argument("--run-input-bytes", type=int)
@@ -663,6 +697,7 @@ def reflection_score_main(
         if receipt.plan_digest != hashlib.sha256(plan.canonical()).hexdigest():
             raise ValueError("the run directory holds another plan's receipt")
         key, rows = Key.read(args.key.read_bytes()), read_rows(exported)
+        spent = key_attempts(args.key_log or args.key.parent / "key-candidates.jsonl")
         if args.days is not None:
             if _checkout_local(args.days):
                 raise ValueError("the days file is in a checkout")
@@ -671,7 +706,7 @@ def reflection_score_main(
         async def go() -> dict[str, Any]:
             async with judge(args) as ask:
                 return await score(receipt=receipt, plan=plan, key=key, rows=rows, judge=ask,
-                                   key_attempts=args.key_attempts)
+                                   key_attempts=spent)
 
         report = asyncio.run(go())
         run.write(REPORT, json.dumps(report, sort_keys=True, default=str).encode() + b"\n")

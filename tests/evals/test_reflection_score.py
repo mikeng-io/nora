@@ -21,6 +21,7 @@ from evals.reflection_score import (
     Rows,
     hypergeometric_interval,
     judged_facts,
+    key_attempts,
     match_by_name,
     readable_facts,
     reflection_score_main,
@@ -51,6 +52,7 @@ KEY = Key((), (), "k" * 64)
 
 def evidence(row_id="item-1", kind="item", **over) -> Evidence:
     fields = {"id": row_id, "kind": kind, "live": True, "event_time": CLOCK - timedelta(hours=1),
+              "text": "Mina said she moved to Osaka in May.",
               "exposure": "external", "excluded": (), "lineage": Lineage()} | over
     return Evidence(**fields)
 
@@ -198,7 +200,8 @@ async def _precision(claims, matched, supported_of):
         seen.append(projection.final.citation)
         return ("met" if supported_of(len(seen)) else "not_met", ())
 
-    metric = await score_precision(claims, matched, Script(decide), Ledger(), KEY, RUN, set())
+    metric = await score_precision(claims, matched, Script(decide), Ledger(), KEY, RUN, set(),
+                                   rows(), {"p1": CLOCK})
     return metric, seen
 
 
@@ -224,7 +227,7 @@ async def test_score_precision_interval_combines_by_the_affine_map():
     assert (all_matched.value, all_matched.low, all_matched.high, asked) == (1.0, 1.0, 1.0, [])
     assert (await _precision([], set(), lambda call: True))[0].cause == "no_claims"
     broken = await score_precision(claims[:3], set(), Script(lambda p: ("error", ())), Ledger(),
-                                   KEY, RUN, set())
+                                   KEY, RUN, set(), rows(), {"p1": CLOCK})
     assert (broken.status, broken.cause) == ("UNKNOWN", "judge_unavailable")
 
 
@@ -382,7 +385,7 @@ async def test_score_a_valid_run_reports_value_interval_and_ids():
 def test_reflection_score_command_writes_a_private_report_and_refuses_unapproved(planned, tmp_path):
     run_dir, plan = tmp_path / "run", planned.plan
     argv = [str(plan), "--key", str(planned.key), "--run-dir", str(run_dir),
-            "--key-attempts", "0", "--run-budget", "10"]
+            "--run-budget", "10"]
     assert reflection_score_main(argv, approvals_path=planned.approvals) == 2  # no approval
 
     import hashlib
@@ -408,6 +411,17 @@ def test_reflection_score_command_writes_a_private_report_and_refuses_unapproved
         async def __aexit__(self, *exc):
             return False
 
+    asked = []
+
+    def judging(args):
+        asked.append(args)
+        return Offline()
+
+    assert reflection_score_main(argv, judge=judging, approvals_path=planned.approvals) == 2
+    assert asked == []  # no key log beside the key: UNKNOWN, refused before any judge call
+    log = planned.key.parent / "key-candidates.jsonl"
+    log.write_text('{"type": "call"}\n{"type": "fact"}\n')
+    log.chmod(0o600)
     assert reflection_score_main(argv, judge=lambda args: Offline(),
                                  approvals_path=planned.approvals) == 1
     report = json.loads((run_dir / REPORT).read_text())
@@ -471,3 +485,83 @@ def test_reading_facts_are_judged_only_with_a_reading_in_the_days_file():
     assert judged(b"") == ([], ["f-photo"])  # no days file: every reading fact stays UNKNOWN
     plain = key_of(fact("f-plain"))
     assert readable_facts(plain, days_of(day(ends, day_row("media-1", "x")))) == frozenset()
+
+
+def test_key_log_calls_are_the_key_spend(tmp_path):
+    root = tmp_path / "key"
+    root.mkdir(mode=0o700)
+    log = root / "key-candidates.jsonl"
+    with pytest.raises(ValueError, match="UNKNOWN key_log_missing"):
+        key_attempts(log)
+    log.write_text('{"type": "call", "day": "d"}\n{"type": "fact"}\n{"type": "call"}\n\n')
+    with pytest.raises(ValueError, match="not a private regular file"):
+        key_attempts(log)  # 0644: not read as a private run file
+    log.chmod(0o600)
+    assert key_attempts(log) == 2  # the calls only, never every record
+    log.write_text('{"type": "call"}\nnot json\n')
+    with pytest.raises(ValueError, match="UNKNOWN key_log_malformed"):
+        key_attempts(log)
+    log.write_text('{"day": "d"}\n')
+    with pytest.raises(ValueError, match="UNKNOWN key_log_malformed"):
+        key_attempts(log)
+    with pytest.raises(ValueError, match="UNKNOWN key_log_missing"):
+        key_attempts(tmp_path / "absent" / "key-candidates.jsonl")
+    assert not (tmp_path / "absent").exists()  # reading never creates the key directory
+
+
+async def test_key_log_spend_decides_the_prejudge_gate(tmp_path):
+    root = tmp_path / "key"
+    root.mkdir(mode=0o700)
+    log = root / "key-candidates.jsonl"
+    key = key_of(fact("f1"))
+    rows_ = rows([claim("c1")])
+
+    async def gate(calls: int) -> str:
+        records = [{"type": "call"}] * calls + [{"type": "fact"}] * 200
+        log.write_text("".join(json.dumps(r) + "\n" for r in records))
+        log.chmod(0o600)
+        report = await _score(finished(wake(attempts=10)), rows_, key, Script(),
+                              key_attempts=key_attempts(log))
+        return report["prejudge"]["decision"]
+
+    assert await gate(2_488) == "judge"  # 2,488 + 10 + 2 judged = 2,500
+    assert await gate(2_489) == "stop"
+
+
+async def test_precision_judge_sees_the_cited_rows_and_the_claim_clock():
+    from evals.judge import render_user_input
+
+    seen = []
+    cited = evidence(text="Mina said she moved to Osaka in May.")
+    rows_ = rows([claim("c1", text="Mina lives in Osaka")], items=(cited,))
+    judge = Script(lambda projection: (seen.append(render_user_input("x", projection).message),
+                                       ("met", ()))[1])
+    metric = await score_precision(rows_.claims, set(), judge, Ledger(), KEY, RUN, set(), rows_,
+                                   {"p1": CLOCK})
+
+    assert metric.status == "RECORDED" and len(seen) == 1
+    message = seen[0]
+    assert "Mina said she moved to Osaka in May." in message  # the cited row's text, not its id
+    assert f'at_ms="{int((CLOCK - timedelta(hours=1)).timestamp() * 1000)}"' in message
+    assert "Mina lives in Osaka" in message
+    assert f'at_ms="{int(CLOCK.timestamp() * 1000)}"' in message  # the claim's clock
+
+    gone = replace(rows_, evidence={})  # a cited row the judge cannot be shown
+    unseen = await score_precision(rows_.claims, set(), judge, Ledger(), KEY, RUN, set(), gone,
+                                   {"p1": CLOCK})
+    assert (unseen.status, unseen.cause) == ("UNKNOWN", "cited_rows_unavailable")
+    assert len(seen) == 1  # no call was made without the evidence
+
+
+async def test_recall_prompt_carries_the_facts_structured_fields():
+    from evals.judge import render_user_input
+
+    seen = []
+    judge = Script(lambda p: (seen.append(render_user_input("x", p).message), ("not_met", ()))[1])
+    asked = {**fact("f1"), "when": {"from": "2026-05-01", "to": "2026-05-31", "tz": "HKT"}}
+    await score_recall([asked], [claim("c1", persons=("alice", "bob"))], judge, Ledger(), KEY,
+                       RUN, [])
+
+    [message] = seen
+    assert 'persons="alice"' in message and 'when="2026-05-01 to 2026-05-31 HKT"' in message
+    assert 'persons="alice, bob"' in message  # the candidate claim's people

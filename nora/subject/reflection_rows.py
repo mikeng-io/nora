@@ -64,7 +64,8 @@ def _evidence(row: GraphRow) -> dict[str, Any]:
             "event_time": row.event_time.isoformat() if row.event_time else None,
             "exposure": image.get("exposure", "operator"),
             "excluded": list(image.get("excluded_identities") or ()),
-            "lineage": image.get("lineage") or {}}
+            "lineage": image.get("lineage") or {},
+            "text": memory_area.wire.row_text(row.source, image)}
 
 
 def _expected(cited: Sequence[GraphRow]) -> InputScope:
@@ -145,8 +146,3 @@ async def export_rows(
         ids = shown.get(pass_id)
         lines.append({"t": "shown", "pass": pass_id, "ids": None if ids is None else list(ids)})
     return lines
-
-
-def reader(engine: AsyncEngine, access: Any, lineage: LineagePolicy) -> Any:
-    """The graph query engine the export reads through: the area's own composition."""
-    return memory_area.wire.graph_query_engine(engine, access, lineage)

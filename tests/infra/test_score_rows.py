@@ -71,6 +71,8 @@ async def test_score_rows_exports_replay_rows_only(scenario):
     assert [e["id"] for e in by_kind["entity"]] == ["replay-entity"]
     assert by_kind["entity"][0]["names"] == ["Osaka", "Ōsaka"]
     assert [e["id"] for e in by_kind["evidence"]] == ["obs-1"]  # cited, not a replay row
+    assert "Generated observation" in by_kind["evidence"][0]["text"]  # what the judge will read
+    assert by_kind["evidence"][0]["event_time"] is not None
     assert {c["id"]: c["cites"] for c in by_kind["claim"]} == {
         "replay-claim": ["obs-1"], "leaky-claim": ["obs-1"]}
     assert by_kind["shown"] == [{"t": "shown", "pass": "pass-1", "ids": None}]
