@@ -140,8 +140,11 @@ Return only:
 
 1. **Coverage:** each completion condition met / unmet / unavailable, with a
    compact evidence pointer; group conditions only when their results match.
-2. **Findings:** severity and disposition, file:line, trigger → harm, failed C,
-   evidence, smallest remedy, and introduced / pre-existing / repair-induced.
+2. **Findings:** at most eight, each with severity, certainty (proven /
+   plausible / open / taste, per docs/engineering/review.md) and disposition,
+   file:line, trigger → harm, failed C, evidence, smallest remedy, and
+   introduced / pre-existing / repair-induced. Run the discriminating check
+   before calling a finding proven when the review may run it.
 3. **Limits:** what was not inspected or executed and any required evidence gap.
    An incomplete review lists the specific unanswered conditions and why; its
    completion answers those questions, not a restarted broad audit.
