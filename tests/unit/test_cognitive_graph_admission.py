@@ -467,21 +467,27 @@ def test_a_unit_pass_row_names_its_source(case: str) -> None:
         origin_room="dm", room_is_dm=True,
     )
     if case in ("no-source", "pointer", "unlimited-base"):
+        missing = Refusal("missing_evidence", "citations")
         citations = (pointer.id,) if case == "pointer" else ()
+        extra = (pointer,) if citations else ()
         for proposal, base in (
             (NEW_CLAIM, CLAIM), (NEW_ENTITY, ENTITY), (NEW_INTENTION, INTENTION),
         ):
             row = replace(proposal, citations=citations)
             change = Revise(base=base.id, replacement=row) if case == "unlimited-base" else row
-            assert _one(change, context=context, extra=(pointer,) if citations else ()) == Refusal(
-                "missing_evidence", "citations",
-            ), proposal.kind
-        about = replace(NEW_CLAIM, citations=(), links=(
-            replace(ENTITY_LINK, source=NEW_CLAIM.id, target=pointer.id),
-        ))
-        assert _one(about, context=context, extra=(pointer,)) == Refusal(
-            "missing_evidence", "citations",
-        )
+            assert _one(change, context=context, extra=extra) == missing, proposal.kind
+        if case == "pointer":
+            about = replace(NEW_CLAIM, citations=(), links=(
+                replace(ENTITY_LINK, source=NEW_CLAIM.id, target=pointer.id),
+            ))
+            assert _one(about, context=context, extra=extra) == missing
+        if case == "no-source":
+            told = replace(NEW_CLAIM, citations=(), reasoning="told")
+            assert _one(told, context=context) == missing
+        if case == "unlimited-base":
+            prior = replace(INTENTION, trigger={"kind": "time"}, delivery_mode="choose_moment")
+            changed = Revise(base=prior.id, replacement=NEW_INTENTION)
+            assert _one(changed, context=context, extra=(prior,)) == missing
         return
 
     if case == "edge":

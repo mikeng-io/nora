@@ -291,6 +291,7 @@ class _Admission:
             raise _RefusalError("occasion_part", "part")
         evidence = self._citations(data, base.kind if survivor and base else kind)
         unit_pass = self.context.room is None
+        sourced_row = unit_pass and isinstance(data, (CreateClaim, CreateEntity, CreateIntention))
         if isinstance(data, CreateClaim) and (not unit_pass or data.part == "grade") and (
             claim_refusal := claim_evidence_refusal(data, self.context, self.rows, self.shown,
                                                    evidence)
@@ -298,15 +299,8 @@ class _Admission:
             raise _RefusalError(*claim_refusal)
         if isinstance(data, MergeEntities) and not evidence:
             raise _RefusalError("invalid_merge", "citations")
-        if (
-            isinstance(data, CreateIntention)
-            and base
-            and base.trigger != data.trigger
-            and not evidence
-        ):
-            raise _RefusalError("trigger_without_evidence", "citations")
         grounding = (*evidence, *topic_evidence)
-        if not isinstance(data, AddEdge):
+        if not sourced_row and not isinstance(data, AddEdge):
             self._reasoning(data.basis, data.reasoning, data.confidence, grounding)
         owner, owed_to = self._shape(data)
         state = self._state(proposal, kind)
@@ -316,7 +310,6 @@ class _Admission:
             form=data.form if isinstance(data, CreateIntention) else None,
         )
         links, endpoints = self._relations(data, candidate, evidence, base, survivor)
-        sourced_row = unit_pass and isinstance(data, (CreateClaim, CreateEntity, CreateIntention))
         base_is_source = base is not None and (
             base.origin_room is not None or bool(base.lineage.sections)
         )
@@ -326,8 +319,14 @@ class _Admission:
               if link.type in _SOURCE_LINKS and link.source == data.id and link.target != data.id),
             *((base,) if base is not None and base_is_source else ()),
         ) if source.pointer_kind is None)
-        if sourced_row and not sources:
-            raise _RefusalError("missing_evidence", "citations")
+        if sourced_row:
+            if not sources:
+                raise _RefusalError("missing_evidence", "citations")
+            self._reasoning(data.basis, data.reasoning, data.confidence, grounding)
+        if isinstance(data, CreateIntention) and base and base.trigger != data.trigger and (
+            not evidence
+        ):
+            raise _RefusalError("trigger_without_evidence", "citations")
         if isinstance(data, CreateEntity) and not (
             topic_evidence or (sourced_row and base_is_source)
         ) and (
