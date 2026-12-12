@@ -10,8 +10,20 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
+from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, message
+from nora.doctrine.loader import Doctrine
+from nora.domain.lineage import (
+    PERCEPTION,
+    PRESENCE,
+    ROW,
+    SOCIAL,
+    Lineage,
+    LineageEntry,
+    LiveRoom,
+    message,
+    unresolved,
+)
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -19,18 +31,22 @@ from nora.infra.sql.cognitive_graph_schema import (
     ENTITY,
     FORGET_REQUEST,
     GRAPH_EXCHANGE,
+    PRESENCE_EVENT,
     REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
+from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Scope
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors, RetrievalBounds
-from nora.memory.wire import retrieval
-from nora.persons import Persons
+from nora.memory.wire import admission, retrieval
+from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
 from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.room_slots import FakeRoomSlots
 
 UNIT = "retrieval-unit"
 ROOM = "retrieval-room"
@@ -59,7 +75,11 @@ class Scenario:
         model: str | None = None,
     ) -> RetrievalService:
         chosen = access or IdentityAccess(file_persons=self.persons, file_policy=self.policy)
-        lineage = LineagePolicy.from_policy(self.policy, access=chosen)
+        from nora.agent.whereis import circles_from_persons
+
+        lineage = LineagePolicy.from_policy(
+            self.policy, access=chosen, circles=circles_from_persons(self.persons),
+        )
         return retrieval(self.engine, chosen, lineage, FakeQueryEmbedder(fail=fail), model)
 
     async def item(
@@ -72,7 +92,8 @@ class Scenario:
             await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=unit, kind="item"))
             await conn.execute(sa.insert(MESSAGES).values(
                 graph_id=graph_id, unit=unit, platform="signal", conversation_id=room,
-                conversation_type="dm" if dm else "group", origin_room=room,
+                conversation_type="dm" if dm else "group",
+                origin_room=fields.pop("origin_room", room),
                 sender_id=token, ts=int(at.timestamp() * 1000), occurred_at=at,
                 asserted_at=at, valid_from=at, person_id=person, identities=[person], body=body,
                 **fields,
@@ -121,6 +142,23 @@ class Scenario:
 
     async def claim(self, graph_id: str, **fields) -> None:
         await self.graph.create(CLAIM, claim_values(graph_id, **fields))
+
+    async def inferred_claim(self, graph_id: str, citation: str) -> None:
+        guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
+        service = admission(
+            self.engine, self.persons, self.policy, guard,
+            room_slots=FakeRoomSlots({}), content_checks=False,
+        )
+        context = PassContext(
+            UNIT, None, False, "wake", "fixture", "pass", "trace", "model",
+            "code", "instruction", "skill", "config", "identity", "policy", clock=AT,
+        )
+        proposal = CreateClaim(
+            id=graph_id, basis="inferred", reasoning="deduced", confidence="high",
+            scope=Scope(UNIT, exposure=None), citations=(citation,), content={"text": graph_id},
+        )
+        result = await service.admit((proposal,), context, (citation,))
+        assert result.outcomes == (Stored(graph_id),)
 
     async def entity(self, graph_id: str, **fields) -> None:
         await self.graph.create(ENTITY, {
@@ -218,14 +256,22 @@ async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(s
     await scenario.item("dm-evidence", room=DM, dm=True, person=OTHER)
     await scenario.claim(
         "dm-claim", origin_room=f"signal:{DM}",
-        lineage=Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json(),
+        lineage=Lineage.of({ROW: (unresolved(f"signal:{DM}"),)}).to_json(),
+    )
+    await scenario.claim(
+        "mixed-dm-claim", origin_room=f"signal:{DM}",
+        lineage=Lineage.of({ROW: (unresolved(f"signal:{DM}"), unresolved(ROOM))}).to_json(),
     )
     await write_edge(scenario, "dm-claim", "dm-evidence", "cites")
     result = await scenario.service().retrieve(
-        READ, references("dm-claim", "dm-evidence"), BOUNDS,
+        READ, references("dm-claim", "mixed-dm-claim", "dm-evidence"), BOUNDS,
     )
     assert [row.graph_id for row in result.rows] == ["dm-claim"]
     assert result.rows[0].origin_room == f"signal:{DM}"
+    direct = await scenario.service().retrieve(
+        ReadingRoom("signal", DM), references("dm-claim", "mixed-dm-claim"), BOUNDS,
+    )
+    assert [row.graph_id for row in direct.rows if row.kind == "claim"] == ["dm-claim"]
 
 
 @pytest.mark.parametrize("with_lineage", [True, False], ids=["with-lineage", "without-lineage"])
@@ -272,6 +318,137 @@ async def test_lineage_follows_existing_room_and_nested_entry_permits(scenario) 
         READ, references("other-room-lineage", "same-room-lineage"), BOUNDS,
     )
     assert [row.graph_id for row in result.rows] == ["same-room-lineage"]
+
+
+@pytest.mark.parametrize("source", ["message", "exchange"])
+async def test_a_claim_shows_where_the_speech_it_cites_may_show(scenario, source) -> None:
+    subset = Conversation("signal", frozenset({"subset-room"}), frozenset({PERSON}),
+                          primary_id="subset-room", unit=UNIT)
+    scenario.policy = Policy((*scenario.policy.rooms(), subset))
+    if source == "exchange":
+        await scenario.exchange("spoken", lineage={})
+    else:
+        await scenario.item("spoken")
+    await scenario.inferred_claim("from-speech", "spoken")
+    await scenario.claim("control")
+    request = references("from-speech", "control")
+    service = scenario.service()
+    for room, live, allowed in (
+        (ROOM, {PERSON}, True),
+        (subset.primary_id, {PERSON}, True),
+        (subset.primary_id, {PERSON, OTHER}, False),
+        (OTHER_ROOM, {OTHER}, False),
+    ):
+        result = await service.retrieve(
+            ReadingRoom("signal", room, LiveRoom(frozenset(live))), request,
+            replace(BOUNDS, depth=0),
+        )
+        assert result.status in ("ok", "partial") and result.cause is None, result
+        assert {row.graph_id for row in result.rows} == (
+            {"from-speech", "control"} if allowed else {"control"}
+        )
+
+
+@pytest.mark.parametrize("source", ["post", "nested-post", "place-change", "built-aggregate"])
+async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source) -> None:
+    from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD
+
+    is_location = source in ("place-change", "built-aggregate")
+    rooms = tuple(
+        replace(
+            room, location=room.primary_id == ROOM,
+            persons=frozenset({PERSON})
+            if is_location and room.primary_id == OTHER_ROOM else room.persons,
+        )
+        for room in scenario.policy.rooms()
+    )
+    scenario.policy = Policy(rooms)
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),
+    ))
+    key = "limited-source"
+    if source == "post":
+        await scenario.social(key, PERSON)
+    elif source == "nested-post":
+        entry = LineageEntry(PERCEPTION, reads=(
+            LineageEntry(PERCEPTION, reads=(LineageEntry(SOCIAL, PERSON),)),
+        ))
+        await scenario.exchange(key, lineage=Lineage.of({ROW: (entry,)}).to_json())
+    else:
+        at_ms = int(AT.timestamp() * 1000)
+        scope = {"unit": UNIT, "graph_id": key, "occurred_at": AT, "asserted_at": AT,
+                 "identities": [PERSON]}
+        subject = {"subject_id": PERSON, "person_id": PERSON, "circle_id": "generated-circle"}
+        async with scenario.engine.begin() as conn:
+            if source == "place-change":
+                await conn.execute(sa.insert(REGISTRY).values(
+                    id=key, unit=UNIT, kind="item", table_name=PRESENCE_EVENT.name,
+                ))
+                await conn.execute(sa.insert(PRESENCE_EVENT).values(
+                    **scope, **subject, event="stay_began", episode_ts=at_ms, at_ts=at_ms,
+                    source_healthy=True, proof_from_ts=at_ms - 1000, proof_to_ts=at_ms,
+                ))
+            else:
+                await conn.execute(sa.insert(REGISTRY).values(id=key, unit=UNIT, kind="aggregate"))
+                build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+                    code_version="generated", params_sha256="generated", status="current",
+                    through_ms=at_ms, detail={},
+                ).returning(ROLLUP_BUILD.c.id))
+                await conn.execute(sa.insert(PRESENCE_STAYS).values(
+                    **scope, **subject, started_ts=at_ms - 1000, ended_ts=at_ms,
+                    lat=1.0, lng=2.0, radius_m=5.0, fix_count=2, build_id=build,
+                    build_lineage=Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json(),
+                    valid_from=AT, valid_to=AT,
+                ))
+    await scenario.inferred_claim("limited-claim", key)
+    await scenario.claim("control")
+    request = references("limited-claim", "control")
+    service = scenario.service()
+    bounds = replace(BOUNDS, depth=0)
+    allowed = await service.retrieve(READ, request, bounds)
+    assert allowed.status in ("ok", "partial") and allowed.cause is None, allowed.cause
+    assert {row.graph_id for row in allowed.rows} == {"limited-claim", "control"}
+    other_live = LiveRoom(frozenset({PERSON if is_location else OTHER}))
+    denied = await service.retrieve(ReadingRoom("signal", OTHER_ROOM, other_live), request, bounds)
+    assert denied.status == "ok" and [row.graph_id for row in denied.rows] == ["control"]
+    if source in ("post", "nested-post"):
+        scenario.persons = replace(scenario.persons, _social_off=frozenset({PERSON}))
+        opted_out = await scenario.service().retrieve(READ, request, bounds)
+        assert opted_out.status == "ok" and [row.graph_id for row in opted_out.rows] == ["control"]
+
+
+async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:
+    from tests.infra.test_situation_staleness import intention
+
+    outside = Conversation("signal", frozenset({"outside"}), frozenset({PERSON}),
+                           primary_id="outside", unit="affiliate")
+    scenario.policy = Policy((*scenario.policy.rooms(), outside))
+    visible = {"unit-claim", "unit-intention", "unit-entity"}
+    await scenario.claim("unit-claim", origin_room=None)
+    await intention(scenario, "unit-intention", origin_room=None)
+    await scenario.entity("unit-entity", origin_room=None, basis="inferred",
+                          reasoning="deduced", confidence="high")
+    limited = {
+        "unresolved-room": unresolved(f"signal:{ROOM}"),
+        "unresolved-no-room": unresolved(None),
+        "legacy-room": LineageEntry("legacy", None, f"signal:{ROOM}"),
+        "legacy-no-room": LineageEntry("legacy", None, None),
+    }
+    for key, entry in limited.items():
+        await scenario.claim(key, origin_room=None, lineage=Lineage.of({ROW: (entry,)}).to_json())
+    anchors = references(*sorted(visible | limited.keys()))
+    other = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
+    direct = ReadingRoom("signal", DM)
+    svc = scenario.service()
+    for reading, expected in (
+        (READ, visible | {"unresolved-room", "legacy-room"}),
+        (other, visible),
+        (direct, visible),
+        (ReadingRoom("signal", "outside"), set()),
+    ):
+        result = await svc.retrieve(reading, anchors, BOUNDS)
+        assert result.status != "unavailable"
+        assert {row.graph_id for row in result.rows} == expected
 
 
 class _UnavailableRoomMembership(IdentityAccess):

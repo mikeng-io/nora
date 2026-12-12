@@ -6,7 +6,9 @@ from typing import cast, get_args
 
 import pytest
 
-from nora.domain.lineage import ROW, Lineage, message
+from nora.agent.lineage import section_permits
+from nora.domain.lineage import ROW, Lineage, LiveRoom, RenderRoom, message, unresolved
+from nora.domain.lineage import RoomFacts as ReadingRoomFacts
 from nora.memory.domain.admission import (
     Admitted,
     FormRefusal,
@@ -34,6 +36,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
     SourceReference,
 )
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 PASS = PassContext(
     "primary",
@@ -331,6 +334,201 @@ def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:
         extra=(item,),
         context=replace(PASS, unit="affiliate"),
     ) == Refusal("wrong_unit", "citations")
+
+
+@pytest.mark.parametrize(
+    ("origins", "context_room", "revision", "expected"),
+    [
+        (("group",), None, False, "group"),
+        (("group", None), None, False, "group"),
+        (("group", "other"), None, False, None),
+        ((None,), None, False, None),
+        (("group", "dm"), None, False, "dm"),
+        (("other",), "group", False, "group"),
+        (("other",), None, True, None),
+        ((None,), None, True, "group"),
+        (("group", "other"), None, True, None),
+    ],
+)
+def test_origin_room_follows_the_evidence(origins, context_room, revision, expected) -> None:
+    evidence = tuple(
+        replace(ITEM, id=f"source-{index}", origin_room=origin, room_is_dm=origin == "dm")
+        for index, origin in enumerate(origins)
+    )
+    room_topic = replace(
+        ENTITY, basis="computed", pointer_kind="room", pointer_ref="topic-room",
+        origin_room="topic-room", room_is_dm=True,
+    )
+    data = replace(NEW_CLAIM, citations=tuple(row.id for row in evidence), links=(
+        replace(ENTITY_LINK, source=NEW_CLAIM.id, target=room_topic.id),
+    ))
+    proposal = Revise(base=CLAIM.id, replacement=data) if revision else data
+    decision = _one(
+        proposal, extra=(*evidence, room_topic, replace(CLAIM, origin_room="group")),
+        context=replace(PASS, room=context_room),
+    )
+    assert isinstance(decision, Admitted)
+    assert (decision.row.origin_room, decision.row.room_is_dm) == (expected, expected == "dm")
+
+
+def test_revision_keeps_the_rooms_of_its_roomless_base() -> None:
+    base = replace(CLAIM, lineage=Lineage.of({ROW: (message("group"), message("other"))}))
+    decision = _one(
+        Revise(base=base.id, replacement=NEW_CLAIM),
+        extra=(base, replace(ITEM, origin_room="other")),
+        context=replace(PASS, room=None),
+    )
+    assert isinstance(decision, Admitted)
+    assert decision.row.origin_room is None
+
+
+@pytest.mark.parametrize("is_dm", [False, True])
+def test_a_written_intention_and_topic_keep_the_pass_room(is_dm: bool) -> None:
+    place = "dm" if is_dm else "small"
+    context = replace(PASS, room=place, room_is_dm=is_dm)
+    decision = _one(replace(NEW_INTENTION, citations=(ITEM.id,)), context=context)
+    assert isinstance(decision, Admitted)
+    claim = _one(TOPIC_CLAIM, context=context, topics=(NEW_ENTITY,))
+    assert isinstance(claim, Admitted)
+    [topic] = claim.topics
+    large = ReadingRoomFacts("signal", frozenset({"group"}), PASS.unit,
+                             frozenset({"person-a", "person-b"}))
+    small = ReadingRoomFacts("signal", frozenset({place}), PASS.unit, frozenset({"person-a"}))
+    for row in (decision.row, topic.row):
+        assert row.origin_room == place
+        for room, allowed in ((small, True), (large, False)):
+            live = LiveRoom(room.persons or frozenset())
+            target = RenderRoom(room, rooms=(large, small), live=live)
+            passes = section_permits(row.lineage.section(ROW), target, origin=row.origin_room)
+            assert passes == allowed
+
+
+def test_a_roomless_exchange_cannot_give_its_claim_a_room() -> None:
+    exchange = replace(AGG, table="graph_exchange")
+    decision = _one(
+        replace(NEW_CLAIM, citations=(exchange.id,)),
+        extra=(exchange,), context=replace(PASS, room=None),
+    )
+    assert isinstance(decision, Admitted)
+    assert decision.row.origin_room is None
+    assert decision.row.lineage.section(ROW) == (unresolved(None),)
+
+
+_ROOMLESS_ITEMS = {
+    "messages", "message_edit", "message_reaction", "message_delete", "fetched_pages",
+    "social_item", "social_item_count", "social_item_state", "social_poll",
+    "platform_observation", "media_item", "nora_act", "nora_act_outcome",
+    "nora_pass_output", "computer_events", "tool_call_log", "watch_result",
+    "presence_event", "forget_request", "dispute",
+}
+_ROOMLESS_AGGREGATES = {
+    "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
+    "presence_place_rhythm", "presence_corridors", "rollup_colocation", "rollup_outing",
+    "rollup_response", "rollup_tie", "rollup_daybook", "presence_places",
+    "platform_object_state", "graph_exchange",
+}
+
+
+def test_every_source_without_a_room_has_a_known_answer() -> None:
+    assert set(ITEM_SOURCES) == _ROOMLESS_ITEMS | {"source_health"}
+    assert set(AGGREGATE_FAMILIES) == _ROOMLESS_AGGREGATES | {
+        "claim_support", "lesson_tally", "intention_verdict",
+    }
+
+    for table in sorted(ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()):
+        source = (
+            replace(ITEM, origin_room=None, source=table, table=table)
+            if table in ITEM_SOURCES
+            else replace(AGG, source=AGGREGATE_FAMILIES[table], table=table)
+        )
+        proposal = replace(NEW_CLAIM, citations=(source.id,))
+        result = _one(proposal, extra=(source,), context=replace(PASS, room=None))
+        assert isinstance(result, Admitted), (table, result)
+        entries = (unresolved(None),) if table in _ROOMLESS_ITEMS | _ROOMLESS_AGGREGATES else ()
+        assert result.row.lineage.section(ROW) == entries, table
+
+    watch = replace(ITEM, origin_room=None, source="watch_result", table="watch_result")
+    in_room = _one(NEW_CLAIM, extra=(watch,))
+    assert isinstance(in_room, Admitted)
+    room = ReadingRoomFacts("signal", frozenset({"group"}), PASS.unit, frozenset({"person-a"}))
+    assert in_room.row.origin_room == "group"
+    assert section_permits(
+        in_room.row.lineage.section(ROW), RenderRoom(room), origin="group",
+    )
+
+
+@pytest.mark.parametrize(
+    "case", ["no-source", "pointer", "unlimited-base", "serves", "rests-on", "draws-on", "edge"],
+)
+def test_a_unit_pass_row_names_its_source(case: str) -> None:
+    context = replace(PASS, room=None)
+    pointer = replace(
+        ENTITY, basis="computed", pointer_kind="room", pointer_ref="dm",
+        origin_room="dm", room_is_dm=True,
+    )
+    if case in ("no-source", "pointer", "unlimited-base"):
+        missing = Refusal("missing_evidence", "citations")
+        citations = (pointer.id,) if case == "pointer" else ()
+        extra = (pointer,) if citations else ()
+        for proposal, base in (
+            (NEW_CLAIM, CLAIM), (NEW_ENTITY, ENTITY), (NEW_INTENTION, INTENTION),
+        ):
+            row = replace(proposal, citations=citations)
+            change = Revise(base=base.id, replacement=row) if case == "unlimited-base" else row
+            assert _one(change, context=context, extra=extra) == missing, proposal.kind
+        if case == "pointer":
+            about = replace(NEW_CLAIM, citations=(), links=(
+                replace(ENTITY_LINK, source=NEW_CLAIM.id, target=pointer.id),
+            ))
+            assert _one(about, context=context, extra=extra) == missing
+        if case == "no-source":
+            told = replace(NEW_CLAIM, citations=(), reasoning="told")
+            assert _one(told, context=context) == missing
+        if case == "unlimited-base":
+            prior = replace(INTENTION, trigger={"kind": "time"}, delivery_mode="choose_moment")
+            changed = Revise(base=prior.id, replacement=NEW_INTENTION)
+            assert _one(changed, context=context, extra=(prior,)) == missing
+        return
+
+    if case == "edge":
+        assert isinstance(_one(NEW_EDGE, context=context), Admitted)
+        return
+
+    limited = Lineage.of({ROW: (message("hall"),)})
+    if case == "serves":
+        source = replace(INTENTION, origin_room="hall", lineage=limited)
+        proposal = replace(NEW_INTENTION, links=(
+            Link(type="serves", source=NEW_INTENTION.id, target=source.id, basis="committed"),
+        ))
+    elif case == "rests-on":
+        source = replace(CLAIM, origin_room="hall", lineage=limited)
+        proposal = replace(NEW_INTENTION, links=(
+            Link(type="rests_on", source=NEW_INTENTION.id, target=source.id, basis="committed"),
+        ))
+    else:
+        source = replace(CLAIM, origin_room="hall", lineage=limited)
+        proposal = replace(NEW_CLAIM, citations=(), links=(
+            replace(ENTITY_LINK, type="draws_on", source=NEW_CLAIM.id, target=source.id),
+        ))
+
+    decision = _one(proposal, context=context, extra=(source, pointer))
+    assert isinstance(decision, Admitted)
+    assert (decision.row.origin_room, decision.row.lineage) == ("hall", limited)
+
+
+@pytest.mark.parametrize("kind", ["claim", "entity", "intention"])
+def test_a_unit_revision_can_use_its_limited_base(kind: str) -> None:
+    base, proposal = {
+        "claim": (CLAIM, NEW_CLAIM), "entity": (ENTITY, NEW_ENTITY),
+        "intention": (INTENTION, NEW_INTENTION),
+    }[kind]
+    base = replace(base, origin_room="group", lineage=Lineage.of({ROW: (message("group"),)}))
+    decision = _one(
+        Revise(base=base.id, replacement=replace(proposal, citations=())),
+        context=replace(PASS, room=None), extra=(base,),
+    )
+    assert isinstance(decision, Admitted)
+    assert (decision.row.origin_room, decision.row.lineage) == (base.origin_room, base.lineage)
 
 
 def test_named_origin_must_resolve_and_unknown_person_stays_unresolved() -> None:

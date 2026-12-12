@@ -36,8 +36,10 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
+    REGISTRY,
 )
 from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.schema import FETCHED_PAGES
 from nora.memory import ActAuthority, ActEnvelope, DebriefObligation, act_pass, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
@@ -701,7 +703,13 @@ async def test_an_uncertain_proactive_send_cannot_be_repeated(scenario):
 
 async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_first(scenario):
     source = "generated-room-request"
-    await scenario.item(source)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(id=source, unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(FETCHED_PAGES).values(
+            conversation_id=ROOM, url="https://example.test/fixture", blob_key="fixture",
+            fetched_at=AT, expires_at=AT + timedelta(days=1), graph_id=source, unit=UNIT,
+            origin_room=None, occurred_at=AT, asserted_at=AT,
+        ))
     await intention(scenario, "shared-subject", origin_room=None)
     room_slots = slots()
     second_key = ("signal", OTHER_ROOM)

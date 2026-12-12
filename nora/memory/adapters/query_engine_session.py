@@ -42,7 +42,7 @@ from nora.memory.adapters.query_engine_search import (
     vector_ids,
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
-from nora.memory.adapters.retrieval_scope import _permits
+from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
@@ -619,7 +619,7 @@ class SqlGraphRead:
         routes: Mapping[str, RowRoute],
         versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> _Admitted:
-        await self._load_social_preferences(versions)
+        blocked_social = await self._load_social_preferences(versions)
         admitted: _Admitted = {}
         for key, route in routes.items():
             version = versions.get(key)
@@ -632,7 +632,7 @@ class SqlGraphRead:
             )
             if route.source == "graph_exchange":
                 time = _datetime(image.get("asserted_at")) or time
-            if not self._permits(route, image, removed):
+            if not self._permits(route, image, removed, social_blocked=key in blocked_social):
                 continue
             if (shown := at_clock(key, route, image, time, self._time.event_ceiling)) is None:
                 continue
@@ -683,24 +683,17 @@ class SqlGraphRead:
     async def _load_social_preferences(
         self,
         versions: Mapping[str, tuple[Mapping[str, Any], bool]],
-    ) -> None:
+    ) -> set[str]:
         if self._audience is None:
-            return
-        subjects = {
-            person
-            for image, revoked in versions.values()
-            if not revoked
-            and isinstance(person := image.get("person"), str)
-            and person not in self._social
-        }
-        if subjects:
-            try:
-                opted_out = await self._audience.access.social_off_ids(subjects)
-            except Exception as exc:
-                raise GraphReadError("access_view_unavailable") from exc
-            self._social.update((person, person in opted_out) for person in subjects)
+            return set()
+        try:
+            return await opted_out_rows(self._audience.access, versions, self._social)
+        except Exception as exc:
+            raise GraphReadError("access_view_unavailable") from exc
 
-    def _permits(self, route: RowRoute, image: Mapping[str, Any], removed: bool) -> bool:
+    def _permits(
+        self, route: RowRoute, image: Mapping[str, Any], removed: bool, *, social_blocked: bool,
+    ) -> bool:
         if removed and self._authority in ("audience", "subject"):
             return False
         if route.tombstoned:
@@ -721,7 +714,7 @@ class SqlGraphRead:
         raw_room_text = route.kind == "item" or route.source == "graph_exchange"
         if raw_room_text and dm and (not scope.is_dm or origin not in audience.aliases):
             return False
-        if isinstance(person := image.get("person"), str) and self._social.get(person, False):
+        if social_blocked:
             return False
         return _permits(
             image.get("lineage"),

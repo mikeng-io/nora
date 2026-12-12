@@ -101,13 +101,15 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
   primary unit.
 - **origin room** — where the row was established, which governs where it may
   render and where an act about it lands. A row reflection writes
-  takes the room its evidence came from; evidence without a room does not change
-  that. Evidence from several rooms, or only from none, gives it no origin room:
-  it belongs to the unit and renders through its lineage. Evidence from a DM
-  always gives it that DM. An intention that delivers names its destination room.
+  takes its room and limits from everything it cites, rests on, draws on or
+  serves, and names at least one source. A person, room, unit, Nora or source
+  pointer entity identifies what a row is about and supplies no evidence.
+  Evidence from multiple rooms, or only from roomless sources, gives the row
+  no origin room. DM evidence keeps its DM. An intention that delivers names
+  its destination room.
 - **persons** — the people it concerns, by id.
 - **excluded persons** — people it must not be revealed to or through.
-- **lineage** — the source restrictions inherited from what it cites: what a
+- **lineage** — the restrictions inherited from its sources: what a
   row may be rendered as, where, and to whom. Exclusions and exposure always
   inherit. For DM-origin evidence the raw items stay in the DM, while a claim
   citing them may be shown to the model in any room of the primary unit, marked

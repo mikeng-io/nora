@@ -1,44 +1,7 @@
-"""Lineage: the `(kind, subject, origin room)` set a derived row's citations
-reach down to.
-
-This module is the DATA half: the entry and the per-section set, how they
-serialise to the `lineage` JSONB column, and the closed vocabularies the
-schema's CHECKs are frozen from. The per-room predicates that decide whether a
-room may be shown a section are the other half and live in
-`nora.agent.lineage`, beside the live `DisclosureGuard` the `presence`
-predicate re-runs (DEC-222).
-
-**The column's shape** is the one written on every Rollup row
-(`nora.domain.rollup.lineage_json`), so there is one lineage format in the
-store. An entry is the triple `[kind, subject, origin]`; a set is a JSON array
-of them, sorted and de-duplicated. A row with lineage per ROW (a Register row,
-a Rollup row) stores the array itself:
-
-    [["message", null, "signal:<conversation_id>"]]
-
-A row with lineage per SECTION stores an object, section name to array: a
-Standing row has `body`, `working_set`, `hold_open` and `i_owe`; a culture row
-(Character · room) has `body`, being prose with no sections (DEC-184).
-
-**An entry.** `kind` names the predicate. `subject` is the person it is about
-(`presence`, `face`, `social`, `play`) and null for `message`. `origin` is a
-room, keyed `platform:conversation_id` (`room_key`): for `message` the room the
-words were said in, for `face` the media's room, for `unresolved` the row's own
-room. An optional fourth element holds the entries of the item a `perception`
-or `face` entry reads (the lineage of the item it reads); Rollup rows write
-none. A room reference without a known platform prefix is a bare
-conversation id (a note's `established_in` carries no platform) and is matched
-within the unit.
-
-**Unknown is deny.** A section whose list is missing or empty, an
-entry of a kind no predicate is written for, and a malformed entry all render
-only in the row's origin room, and nowhere when it has none. `UNRESOLVED` is
-the one such kind this code writes on purpose: a citation that could not be
-resolved (a message pruned since, a note index a fold was shown and did not
-record) is stated rather than dropped, so such a row gets origin-room-only
-lineage.
-
-Framework-free, per `nora/domain/`'s rule: stdlib and dataclasses only.
+"""Source restrictions inherited by derived rows.
+Graph rows store a set of `[kind, subject, origin]` entries, while per-section
+records store a mapping of section names to sets. An entry may also hold the
+lineage of an item it reads. Per-room predicates live in `nora.agent.lineage`.
 """
 
 from __future__ import annotations
@@ -77,6 +40,7 @@ __all__ = [
     "note_revision_lineage",
     "own_room_lineage",
     "room_key",
+    "social_subjects",
     "split_room",
     "unresolved",
 ]
@@ -93,7 +57,7 @@ PERCEPTION = "perception"
 KINDS: frozenset[str] = frozenset({MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION})
 
 #: A citation code could not resolve. Deliberately NOT in `KINDS`: it is an
-#: unknown kind, so it is shown only in the row's origin room.
+#: unknown kind, and requires an origin room on the entry.
 UNRESOLVED = "unresolved"
 
 #: The section names today's schemas have (module docstring).
@@ -179,13 +143,8 @@ def _canonical(entries: Iterable[LineageEntry]) -> tuple[LineageEntry, ...]:
 
 @dataclass(frozen=True, slots=True)
 class Lineage:
-    """A row's lineage: section name to its entries. Hashable on purpose (a
-    tuple of pairs, not a dict), because the frozen domain rows that carry it
-    (`Note`, `Standing`, `CultureRevision`) hash their fields.
-
-    The empty `Lineage()` is every section unknown, which renders only in the
-    row's origin room: the default for a row built without one, so a harness
-    that constructs a row by hand is on the fail-closed side.
+    """Hashable lineage by section. For graph rows, an empty set carries no
+    source restrictions. For sectioned records, a missing section is unknown.
     """
 
     sections: tuple[tuple[str, tuple[LineageEntry, ...]], ...] = ()
@@ -202,6 +161,14 @@ class Lineage:
             if section == name:
                 return entries
         return ()
+
+    def entries(self) -> Iterable[LineageEntry]:
+        """Visit each entry and the evidence it reads."""
+        pending = [entry for _, entries in self.sections for entry in entries]
+        while pending:
+            entry = pending.pop()
+            yield entry
+            pending.extend(entry.reads)
 
     def union(self, other: Lineage) -> Lineage:
         """Every entry of both, section by section: what a row that rests on
@@ -255,6 +222,14 @@ def split_room(ref: str) -> tuple[str | None, str]:
     if sep and platform in PLATFORMS and conversation_id:
         return platform, conversation_id
     return None, ref
+
+
+def social_subjects(lineage: Lineage) -> frozenset[str]:
+    """Every post author reached by the row, including nested reads."""
+    return frozenset(
+        entry.subject for entry in lineage.entries()
+        if entry.kind == SOCIAL and entry.subject is not None
+    )
 
 
 def message(room: str) -> LineageEntry:

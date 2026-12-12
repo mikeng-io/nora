@@ -61,10 +61,14 @@ _TRIGGER = {"kind": "time", "at": "2026-01-01T12:00:00Z", "zone": "UTC"}
 
 def _policy(*, enabled=True, second_unit=PASS.unit):
     _, base, _ = _authority()
+    people = frozenset({PERSON.person_id, _RECIPIENT.person_id})
     rooms = (
-        *(replace(room, proactive=enabled) for room in base.conversations),
+        *(replace(
+            room, proactive=enabled,
+            persons=people if room.primary_id == "room-1" else room.persons,
+        ) for room in base.conversations),
         Conversation(
-            "signal", frozenset({"room-b"}), None, primary_id="room-b",
+            "signal", frozenset({"room-b"}), people, primary_id="room-b",
             unit=second_unit, proactive=enabled,
         ),
     )
@@ -217,14 +221,16 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
 
 
 class _ConcurrentGraph(SqlCognitiveGraph):
-    def __init__(self, engine, barrier, locked):
+    def __init__(self, engine, barrier, joined, locked):
         super().__init__(engine)
         self._barrier = barrier
+        self._joined = joined
         self._locked = locked
 
     async def write_admission(self, *args, after_write=None, **kwargs):
         async def coordinated(conn):
             await self._barrier.wait()
+            self._joined.set()
             await after_write(conn)
             self._locked.append(await conn.scalar(sa.text(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
@@ -238,16 +244,25 @@ async def test_two_connections_admit_one_delivery(engine, clean_pg_url):
     parent = await _opened(_tool(engine))
     other_engine = create_sql_engine(clean_pg_url)
     barrier, locked = asyncio.Barrier(2), []
-    try:
-        first, second = await asyncio.gather(*(
-            _commit(
-                _tool(db, _ConcurrentGraph(db, barrier, locked)),
+    joined = asyncio.Event()
+
+    async def compete(db, room):
+        try:
+            return await _commit(
+                _tool(db, _ConcurrentGraph(db, barrier, joined, locked)),
                 _scheduled(parent), room=room, shown=(parent,),
             )
-            for db, room in ((engine, _A), (other_engine, _B))
-        ))
+        finally:
+            if not joined.is_set():
+                await barrier.abort()
+
+    try:
+        first, second = await asyncio.gather(
+            compete(engine, _A), compete(other_engine, _B), return_exceptions=True,
+        )
     finally:
         await other_engine.dispose()
+    assert isinstance(first, list) and isinstance(second, list), (first, second)
     winner, loser = sorted([*first, *second], key=lambda entry: entry["status"])
     assert winner["status"] == "admitted"
     _duplicate(loser, winner["id"])

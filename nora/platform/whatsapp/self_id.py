@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import aiohttp
 
+from nora.domain.whatsapp_jid import lid_form, phone_form
+
 from ...domain.identity import Identifier
 from ...infra.service_auth import service_auth_headers
-from .jid import lid_form, phone_form
 
 
 class WhatsAppIdentityError(Exception):

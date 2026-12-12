@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Literal, cast
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
 
@@ -187,7 +188,16 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
                   else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
     if table.name in AGGREGATE_FAMILIES and "build_id" in table.c:
         visibility &= ~aggregate_unavailable(table)
-    needed = [table.c[id_column].label("id"), *(table.c[name] for name in _PLANES)]
+    lineage: sa.ColumnElement = table.c.lineage
+    if table.name in AGGREGATE_FAMILIES and "build_lineage" in table.c:
+        lineage = sa.case(
+            (lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
+            else_=lineage,
+        )
+    needed = [
+        table.c[id_column].label("id"), lineage.label("lineage"),
+        *(table.c[name] for name in _PLANES if name != "lineage"),
+    ]
     needed.append(table.c[identities_column(table.name)].label("identities"))
     needed.append(sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).label(
         "evidence_at",
@@ -201,6 +211,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     )
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
+    if table.name == "graph_exchange":
+        needed.append(table.c.platform.label("source_platform"))
     source: FromClause = table
     if table.name in ITEM_SOURCES:
         stimulus = GRAPH_STIMULUS.c
@@ -210,6 +222,12 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
             stimulus.cues.contains(["addresses_nora"]),
         ))
         needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
+    if table.name == "message_delete":
+        source = source.join(MESSAGES, MESSAGES.c.id == table.c.message_id)
+        needed.extend((
+            MESSAGES.c.platform.label("source_platform"),
+            MESSAGES.c.conversation_type.label("source_room_type"),
+        ))
     if table.name not in _SPEECH:
         stmt = sa.select(*needed).select_from(source)
         return stmt.where(visibility)

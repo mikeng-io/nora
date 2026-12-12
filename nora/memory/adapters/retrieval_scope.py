@@ -1,5 +1,6 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -15,6 +16,7 @@ from nora.domain.lineage import (
     RoomFacts,
     message,
     room_key,
+    social_subjects,
 )
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
@@ -85,13 +87,41 @@ class RetrievalAccess:
         except Exception as exc:
             raise RetrievalUnavailableError("access_view_unavailable") from exc
 
+
+async def opted_out_rows(
+    access: IdentityAccess,
+    versions: Mapping[str, tuple[Mapping[str, Any], bool]],
+    preferences: dict[str, bool],
+) -> set[str]:
+    """Resolve post authors in one batch and reuse preferences within this read."""
+    by_row: dict[str, frozenset[str]] = {}
+    for key, (image, revoked) in versions.items():
+        if revoked:
+            continue
+        lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+        authors = social_subjects(lineage)
+        if isinstance(person := image.get("person"), str):
+            authors |= {person}
+        if authors:
+            by_row[key] = authors
+    subjects = {
+        person for authors in by_row.values() for person in authors if person not in preferences
+    }
+    if subjects:
+        opted_out = await access.social_off_ids(subjects)
+        preferences.update((person, person in opted_out) for person in subjects)
+    return {
+        key for key, authors in by_row.items() if any(preferences[author] for author in authors)
+    }
+
+
 def _permits(
     raw: Any, target: RenderRoom, *, origin: str | None, source: str,
     dm_rooms: frozenset[str], reading_room: str,
 ) -> bool:
-    lineage = Lineage.from_json(raw, origin=origin)
     if raw in ({}, []):
         return True
+    lineage = Lineage.from_json(raw, origin=origin)
     if not lineage.sections:
         return section_permits((), target, origin=origin)
     if source != "claim" or origin not in dm_rooms:

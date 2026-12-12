@@ -135,7 +135,10 @@ class SqlIntentionBatch:
             unit, self._sources.act_source(row),
         ):
             return Evaluation("unknown")
-        return Evaluation("true" if done else "false", _witness(row, row["asserted_at"]))
+        return Evaluation(
+            "true" if done else "false",
+            _witness(row, row["asserted_at"], source=NORA_ACT_OUTCOME.name),
+        )
 
     async def _series_pending(self, intention: Mapping[str, Any]) -> bool:
         schedule = decode_time_trigger(intention["trigger"])
@@ -200,7 +203,7 @@ class SqlIntentionBatch:
         stamp = await self._revision_time(table, row)
         if stamp is None:
             return Evaluation("unknown")
-        return Evaluation(condition.measure(dict(row)), _witness(row, stamp))
+        return Evaluation(condition.measure(dict(row)), _witness(row, stamp, source=table.name))
 
     async def _has_expired_inputs(self, table: sa.Table, row: RowData) -> bool:
         at = row["occurred_at"] or row["asserted_at"]
@@ -238,7 +241,7 @@ class SqlIntentionBatch:
         await self._graph.end_intention_in(
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
-            witness_scope=witness.scope,
+            witness_scope=witness.scope, witness_source=witness.source,
         )
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:
@@ -249,5 +252,5 @@ class SqlIntentionBatch:
         ))
 
 
-def _witness(row: RowData, recorded_at: datetime) -> Witness:
-    return Witness(row["graph_id"], recorded_at, dict(row))
+def _witness(row: RowData, recorded_at: datetime, *, source: str = MESSAGES.name) -> Witness:
+    return Witness(row["graph_id"], recorded_at, dict(row), source)

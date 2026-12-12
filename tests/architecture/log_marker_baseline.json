@@ -114,7 +114,7 @@
  "nora/domain/identity.py": 2,
  "nora/domain/instagram_links.py": 1,
  "nora/domain/lessons.py": 1,
- "nora/domain/lineage.py": 4,
+ "nora/domain/lineage.py": 2,
  "nora/domain/media.py": 4,
  "nora/domain/media_join.py": 1,
  "nora/domain/memory_graph.py": 1,

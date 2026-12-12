@@ -95,3 +95,22 @@ def test_presentations_leave_grade_claims_out_of_profile_standing_and_lessons() 
         situation,
     )
     assert lessons(result) == (lesson,)
+
+
+def test_standing_includes_a_recently_ended_unit_owned_intention() -> None:
+    local = replace(
+        ITEM, graph_id="local", kind="intention", state="ended", origin_room="room",
+        close_when={"ended_at": NOW.isoformat(), "ending": "achieved"},
+    )
+    shared = replace(local, graph_id="shared", origin_room=None)
+    old = replace(shared, graph_id="old", close_when={
+        "ended_at": (NOW - timedelta(days=2)).isoformat(), "ending": "achieved",
+    })
+    other = replace(local, graph_id="other", origin_room="other")
+    result = RetrievalResult(
+        "ok", RetrievalBounds(1, 4, 10, NOW - timedelta(hours=1), NOW),
+        (local, shared, old, other),
+    )
+    assert tuple(entry.row for entry in standing(result, "room", "entity", NOW).settled) == (
+        local, shared,
+    )

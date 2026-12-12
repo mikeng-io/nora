@@ -1,10 +1,10 @@
 [
  {
-  "name": "an unknown lineage kind is shown only in the row's origin room",
+  "name": "an unknown lineage kind requires the row's room and the entry's own, or the entry's room for a unit row",
   "file": "nora/agent/lineage.py",
-  "old": "        return target.room is not None and target.room.is_room(origin)\n    return predicate(entry, target)",
+  "old": "        room = target.room\n        return room is not None and (origin is None or room.is_room(origin)) and (\n            room.is_room(entry.origin)\n            if entry.origin is not None\n            else origin is not None and entry.kind != UNRESOLVED\n        )\n    return predicate(entry, target)",
   "new": "        return True\n    return predicate(entry, target)",
-  "target": "tests/unit/test_lineage.py::test_an_unknown_kind_shows_only_in_the_rows_origin_room"
+  "target": "tests/unit/test_lineage.py::test_an_unknown_kind_respects_row_and_entry_rooms"
  },
  {
   "name": "exclude_persons refuses a room listing an excluded person",
