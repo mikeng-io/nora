@@ -25,8 +25,9 @@ from nora.domain.graph_registration import (
     aggregate_graph_id,
     identities_column,
     inherited_scope,
+    source_lineage,
 )
-from nora.domain.lineage import Lineage
+from nora.domain.lineage import Lineage, room_key, split_room
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -489,10 +490,30 @@ class SqlCognitiveGraph:
     async def end_intention_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *,
         witness_id: str, witness_at: datetime, witness_scope: Mapping[str, Any],
+        witness_source: str,
     ) -> None:
+        raw = witness_scope["lineage"]
+        if intention["origin_room"] is None:
+            origin = witness_scope.get("origin_room")
+            platform = witness_scope.get("platform")
+            if origin and platform and split_room(origin)[0] is None:
+                origin = room_key(platform, origin)
+            lineage = Lineage.from_json(raw, origin=origin)
+            if not lineage.sections:
+                lineage = Lineage.from_json(witness_scope.get("build_lineage"), origin=origin)
+            lineage = source_lineage(
+                witness_source, origin=origin, lineage=lineage, unit_pass=True,
+                is_dm=witness_scope.get("conversation_type") == "dm",
+            )
+        else:
+            lineage = Lineage.from_json(raw)
         scope = inherited_scope(
-            (InputScope(tuple(row["excluded_identities"]), row["exposure"],
-                        Lineage.from_json(row["lineage"])) for row in (intention, witness_scope)),
+            (
+                InputScope(tuple(intention["excluded_identities"]), intention["exposure"],
+                           Lineage.from_json(intention["lineage"])),
+                InputScope(tuple(witness_scope["excluded_identities"]),
+                           witness_scope["exposure"], lineage),
+            ),
             build_lineage=Lineage(), minimum="internal",
         )
         unit, intention_id = intention["unit"], intention["id"]

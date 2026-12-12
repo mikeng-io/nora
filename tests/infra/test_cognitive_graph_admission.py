@@ -51,6 +51,7 @@ from nora.memory.wire import admission
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.room_slots import FakeRoomSlots
+from tests.infra.test_retrieval_scope import scenario as scenario
 
 PASS = PassContext(
     "u",
@@ -653,3 +654,50 @@ async def test_reads_registered_edit_and_reaction_authors_and_preserves_dm_origi
         ("edit",),
     )
     assert result.outcomes == (Refusal("citation_not_shown", "citations"),)
+
+
+
+async def test_a_verdict_keeps_the_limits_of_what_closed_it(scenario):
+    from nora.memory.domain.retrieval import ReadingRoom
+    from nora.memory.wire import condition_matcher, intention_verifier
+    from tests.infra.test_condition_matcher import _health, _intention
+    from tests.infra.test_intention_verdict import _verdicts
+    from tests.infra.test_retrieval_scope import (
+        AT,
+        BOUNDS,
+        OTHER_ROOM,
+        PERSON,
+        READ,
+        ROOM,
+        UNIT,
+        references,
+    )
+
+    body = "Generated closing message"
+    condition = {"identity_id": PERSON, "platform": "signal", "room": ROOM, "text": body}
+    await _intention(
+        scenario.engine, "shared", "identity_event", condition,
+        unit=UNIT, origin_room=None, asserted_at=AT,
+    )
+    await _health(scenario.engine, "signal", "up", unit=UNIT, at=AT)
+    await scenario.item("closing-message", body)
+    await scenario.claim("public-control", origin_room=None)
+    await condition_matcher(scenario.engine).run_once()
+    now = await scenario.now()
+    await intention_verifier(
+        scenario.engine, lambda: now, max_poll_gap_seconds=900, room_slots=FakeRoomSlots({}),
+    ).run_once()
+
+    [verdict] = (await _verdicts(scenario.engine)).values()
+    assert (verdict["origin_room"], verdict["ending"], verdict["witness_id"]) == (
+        None, "achieved", "closing-message",
+    )
+    request = references(verdict["graph_id"], "public-control")
+    svc = scenario.service()
+    for reading, expected in (
+        (READ, {"public-control", verdict["graph_id"]}),
+        (ReadingRoom("signal", OTHER_ROOM), {"public-control"}),
+    ):
+        result = await svc.retrieve(reading, request, replace(BOUNDS, depth=0))
+        assert result.status == "ok"
+        assert {row.graph_id for row in result.rows} == expected

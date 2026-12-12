@@ -21,6 +21,7 @@ class Witness:
     graph_id: str
     recorded_at: datetime
     scope: Mapping[str, object]
+    source: str
 
 
 @dataclass(frozen=True, slots=True)

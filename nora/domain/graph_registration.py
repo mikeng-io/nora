@@ -34,8 +34,8 @@ def source_lineage(
     subject: str | None = None, is_dm: bool = False,
 ) -> Lineage:
     """Resolve the limits carried by a graph source."""
-    if source in _SPEECH and not is_dm:
-        entry = message(origin) if origin else unresolved(None)
+    if source in _SPEECH and (not is_dm or unit_pass):
+        entry = unresolved(origin) if is_dm or origin is None else message(origin)
     elif (source in _POSTS or source == "presence_event") and (
         not unit_pass or subject is not None or origin is not None or lineage.sections
     ):
