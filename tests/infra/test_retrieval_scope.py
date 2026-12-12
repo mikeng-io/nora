@@ -865,3 +865,22 @@ async def test_a_unit_read_never_opens_a_direct_room(scenario):
         ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
         references(*(f"fixture-{ref}" for ref in refs.split())), BOUNDS)
     assert {row.graph_id for row in result.rows} == {"fixture-group", "fixture-derived"}
+
+
+async def test_a_settled_intention_keeps_its_scope(scenario):
+    from nora.memory.domain.pass_inputs import AnchorItem, CalledInput
+    from tests.infra.test_pass_anchors import NOW, SCOPE
+    from tests.infra.test_pass_assembly import _assembler
+    from tests.infra.test_situation_staleness import intention
+
+    for key, fields in (
+        ("settled-visible", {}),
+        ("settled-excluded", {"excluded_identities": [PERSON]}),
+        ("settled-private", {"origin_room": DM, "exposure": "operator"}),
+    ):
+        await intention(scenario, key, state="ended", ending="dropped", ended_at=AT, **fields)
+    result = await _assembler(scenario).assemble(
+        "called", CalledInput(AnchorItem(None, "")), (), SCOPE, NOW,
+    )
+    assert "settled-visible" in result.shown
+    assert not result.shown & {"settled-excluded", "settled-private"}

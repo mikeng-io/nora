@@ -66,6 +66,7 @@ _CONTENT: dict[sa.Table, tuple[str, ...]] = {
     ),
     CLAIM: ("content", "prediction", "window_end", "grade"),
     INTENTION: (
+        "content",
         "done_when_form",
         "done_when",
         "holds_while_form",

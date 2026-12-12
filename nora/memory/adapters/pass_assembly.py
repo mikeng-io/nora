@@ -207,7 +207,9 @@ class PassAssembler:
 def _render_anchors(
     choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
 ) -> RetrievalAnchors:
-    anchors = seeds.anchors
+    anchors = replace(seeds.anchors, include_settled=(
+        "standing" in choice.presentations and not isinstance(data, DebriefInput)
+    ))
     if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
     if (
@@ -242,19 +244,22 @@ def _presentation_order(
             shown.update(ids)
             if subject.pointer_ref == "nora":
                 lesson_slot = 1
-                if choice.input_type is WakeInput and subject.graph_id:
-                    shown.add(subject.graph_id)
+            if claims.status != "unavailable" and subject.graph_id:
+                shown.add(subject.graph_id)
         for subject in seeds.people:
             block, ids = builder.profile_block(claims, subject, seeds.names)
             late.append(block)
             shown.update(ids)
+            if claims.status != "unavailable" and subject.graph_id:
+                shown.add(subject.graph_id)
     if "lessons" in chosen:
         rows = lessons(claims)
         early.insert(lesson_slot, builder.lessons_block(claims, rows))
         shown.update(row.graph_id for row in rows)
     if "standing" in chosen:
         standing = replace(result, rows=(
-            *(row for row in result.rows if row.kind != "claim"), *claims.rows,
+            *(row for row in result.rows if row.kind != "claim"),
+            *(row for row in claims.rows if row.kind == "claim"),
         ))
         if claims.status in ("partial", "unavailable") and result.status != "unavailable":
             standing = replace(standing, status=claims.status, cause=claims.cause)
@@ -267,7 +272,7 @@ def _presentation_order(
     if "related" in chosen:
         rows = related(result, shown | hidden)
         late.append(builder.related_block(result, rows))
-        shown.update(row.graph_id for row in rows)
+        shown.update(key for row in rows for key in row.shown_ids())
         shown.update(
             cite.graph_id for row in rows if row.source == "graph_exchange"
             for cite in row.evidence if not cite.deleted_source

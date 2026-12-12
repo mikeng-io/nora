@@ -94,13 +94,14 @@ NEW_CLAIM = CreateClaim(
     content={"text": "a fact"},
 )
 NEW_INTENTION = CreateIntention(
+    content="Follow up on the generated commitment.",
     id="new",
     basis="committed",
     scope=SCOPE,
     owner="nora",
     owed_to="author",
     form="achieve",
-    condition=Condition("identity_event", {"test": "a response"}),
+    condition=Condition("act_event", {"own_delivery": True}),
 )
 NEW_ENTITY = CreateEntity(
     id="new",

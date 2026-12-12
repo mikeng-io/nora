@@ -21,6 +21,7 @@ from nora.memory.adapters.query_engine_matches import (
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.domain.presentations import SETTLED_LIMIT
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
     GraphReadResult,
@@ -143,6 +144,12 @@ class _EngineRetrieval:
             filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,
         )
+
+    async def recent_settled(self) -> Candidates:
+        try:
+            return Candidates(await self._read.recent_settled(SETTLED_LIMIT))
+        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
+            return Candidates(cause="settled_read_unavailable")
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
         try:

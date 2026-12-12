@@ -18,11 +18,12 @@ RETRIEVAL_TIMEOUT_SECONDS = 12.0
 
 
 SearchKind = Literal[
-    "claim", "entity", "item", "message", "aggregate", "exchange", "stay", "trip",
+    "claim", "intention", "entity", "item", "message", "aggregate", "exchange", "stay", "trip",
     "daybook", "colocation", "outing", "tie",
 ]
 SEARCH_KINDS: Mapping[SearchKind, tuple[str, ...]] = {
     "claim": ("claim",),
+    "intention": ("intention",),
     "entity": ("entity",),
     "item": tuple(ITEM_SOURCES),
     "message": ("messages",),
@@ -90,6 +91,7 @@ class RetrievalAnchors:
     kind: SearchKind | None = None
     person_ids: tuple[str, ...] = ()
     sender_ids: tuple[str, ...] = ()
+    include_settled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +130,15 @@ class RetrievedLessonTally:
 
 
 @dataclass(frozen=True, slots=True)
+class RetrievedReference:
+    label: str
+    graph_id: str | None = None
+    content: object = None
+    withheld: bool = False
+    internal: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class RetrievedRow:
     graph_id: str
     kind: Kind
@@ -160,6 +171,10 @@ class RetrievedRow:
     grade: str | None = None
     prediction: str | None = None
     excluded_identities: tuple[str, ...] = ()
+    references: tuple[RetrievedReference, ...] = ()
+
+    def shown_ids(self) -> tuple[str, ...]:
+        return (self.graph_id, *(ref.graph_id for ref in self.references if ref.graph_id))
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +225,8 @@ class ScopedGraph(Protocol):
     async def search_matches(
         self, request: RetrievalAnchors, embedding: list[float] | None,
     ) -> SearchMatches: ...
+
+    async def recent_settled(self) -> Candidates: ...
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates: ...
 

@@ -34,7 +34,7 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     SourceReference,
 )
-from nora.memory.domain.conditions import decode_condition_trigger
+from nora.memory.domain.conditions import IdentityEvent, decode_condition, decode_condition_trigger
 from nora.memory.domain.lesson_admission import (
     LessonFormRefusal,
     LessonInventoryRefusal,
@@ -501,6 +501,8 @@ class _Admission:
 
     @staticmethod
     def _intention_shape(data: CreateIntention) -> None:
+        if not isinstance(data.content, str) or not data.content.strip():
+            raise _RefusalError("invalid_field", "content")
         if data.form not in get_args(graph.IntentionForm):
             raise _RefusalError("invalid_field", "form")
         forms = graph.DoneWhenForm if data.form == "achieve" else graph.ConditionForm
@@ -509,6 +511,16 @@ class _Admission:
         if data.drop_when and (
             data.drop_when.form not in get_args(graph.ConditionForm) or data.drop_when.value is None
         ):
+            raise _RefusalError("invalid_field", "drop_when")
+        if data.condition.form == "identity_event":
+            event = decode_condition(data.condition.form, data.condition.value)
+            if not isinstance(event, IdentityEvent) or data.form != "achieve":
+                raise _RefusalError("invalid_field", "condition")
+            if event.text is not None:
+                raise _RefusalError("invalid_field", "condition.value.text")
+            if data.deadline is None:
+                raise _RefusalError("invalid_field", "deadline")
+        if data.drop_when and data.drop_when.form == "identity_event":
             raise _RefusalError("invalid_field", "drop_when")
         if data.condition.form == "untyped":
             if data.form == "achieve" and data.deadline is None:

@@ -41,13 +41,15 @@ _TRIGGER = {
 
 def _open(*, form: IntentionForm = "achieve", **changes) -> dict:
     return {
+        "content": "Follow up on the generated commitment.",
         "op": "open", "form": form, "delivery": "when_it_comes_up",
+        "deadline": "2099-01-01T00:00:00Z",
         "owner": "nora", "owed_to": PERSON.person_id, "citations": ["item-1"],
         "condition": {
             "form": "identity_event",
             "value": {
                 "identity_id": PERSON.person_id, "platform": "signal",
-                "room": "room-1", "text": _TEXT,
+                "room": "room-1",
             },
         },
         **changes,
@@ -435,3 +437,87 @@ async def test_a_called_pass_refuses_the_valid_wake_about_shape(engine):
         result = await _tool(engine)([operation])
     [refusal] = result["operations"]
     assert (refusal.get("reason"), refusal.get("field")) == ("invalid_field", "about")
+
+
+@pytest.mark.parametrize("content", [None, "   "])
+async def test_an_intention_without_content_is_refused(engine, content):
+    from nora.engagement.stages import graph_debrief
+
+    operation = _open()
+    del operation["content"]
+    if content is not None:
+        operation["content"] = content
+    with _pass("item-1"):
+        result = await _tool(engine)([operation])
+    refusal = result["operations"][0]
+    assert (refusal.get("reason"), refusal.get("field")) == ("invalid_field", "content")
+    decision = graph_debrief.operation(
+        operation, replace(_CONTEXT, occasion="debrief"), frozenset({"item-1"}), frozenset(), None,
+    )
+    assert (decision.reason, decision.field) == ("invalid_field", "content")
+
+
+async def test_an_intention_shows_what_it_is_for(engine):
+    sentence = "Check whether the generated room needs a spare projector."
+    tool = _tool(engine)
+    base = await _opened(tool, content=sentence)
+    revised_sentence = "Bring the spare projector to the generated room."
+    with _pass(base, "item-1"):
+        revised = await tool([_open(op="revise", base=base, content=revised_sentence)])
+    assert revised["status"] == "ok", revised
+    rows = await _rows(engine, INTENTION)
+    assert rows[base]["content"] == sentence
+    head = revised["operations"][0]["id"]
+    assert rows[head]["content"] == revised_sentence
+    await SqlCognitiveGraph(engine).tombstone(
+        INTENTION, row_id=head, unit=PASS.unit, content_hash="generated-digest",
+    )
+    assert (await _rows(engine, INTENTION))[head]["content"] is None
+
+
+@pytest.mark.parametrize("op", ["close", "drop", "revise"])
+async def test_an_intention_stored_without_content_can_still_end(engine, op):
+    tool = _tool(engine)
+    base = await _opened(tool)
+    await _witness(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == base).values(content=None))
+    raw = {
+        "close": {"op": "close", "base": base, "witness": _WITNESS},
+        "drop": {"op": "drop", "base": base, "citations": ["item-1"]},
+        "revise": _open(op="revise", base=base, content="Return the updated lantern."),
+    }[op]
+    with _pass(base, _WITNESS, "item-1"):
+        result = await tool([raw])
+    assert result["status"] == "ok", result
+    rows = await _rows(engine, INTENTION)
+    assert rows[base]["content"] is None
+    stored = rows[result["operations"][0]["id"]]
+    if op == "revise":
+        assert (stored["state"], stored["content"]) == ("open", raw["content"])
+    else:
+        assert (stored["ending"], stored["content"]) == (
+            "achieved" if op == "close" else "dropped", None,
+        )
+
+
+
+@pytest.mark.parametrize(("case", "field"), [
+    ("text", "condition.value.text"), ("deadline", "deadline"),
+    ("maintain", "condition"), ("drop_when", "drop_when"),
+])
+async def test_an_answer_requires_an_achieve_condition_and_deadline(engine, case, field):
+    raw = _open()
+    if case == "text":
+        raw["condition"]["value"]["text"] = _TEXT
+    elif case == "deadline":
+        del raw["deadline"]
+    elif case == "maintain":
+        raw["form"] = "maintain"
+    else:
+        raw["drop_when"] = raw["condition"]
+        raw["condition"] = {"form": "act_event", "value": {"own_delivery": True}}
+    with _pass("item-1"):
+        result = await _tool(engine)([raw])
+    verdict, = result["operations"]
+    assert (verdict.get("reason"), verdict.get("field")) == ("invalid_field", field)

@@ -81,5 +81,6 @@ def wake_blocks(
         ),
     )
     shown = {s.graph_id for s in stimuli} | {row.graph_id for row in open_intentions}
-    shown.update(row.graph_id for row in previous)
+    shown.update(key for s in stimuli for key in rows[s.graph_id].shown_ids())
+    shown.update(key for row in previous for key in row.shown_ids())
     return blocks, frozenset(shown), tuple(s.graph_id for s in stimuli)

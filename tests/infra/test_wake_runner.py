@@ -37,6 +37,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
+    INTENTION_VERDICT,
     LESSON_TALLY,
     MEDIA_ITEM,
     REGISTRY,
@@ -479,7 +480,7 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
     assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
     assert verdict.graph_id not in evidence and 'kind="verdict"' in evidence
-    assert '"intention_id": "claimed-deadline"' in evidence
+    assert "intention=claimed-deadline" in evidence
     assert '"ending": "unknown"' in evidence
     assert f'"ended_at": "{deadline.isoformat()}"' in evidence
     assert f"owed_to={scenario.persons.by_person[PERSON].name}" in evidence
@@ -794,3 +795,109 @@ async def test_the_unit_tools_search_other_rooms_and_mark_direct_claims(scenario
     assert scenario.persons.by_person[OTHER].name in transcript
     assert "origin=DM" in transcript
     assert "Private fixture conversation." not in transcript
+
+
+async def test_a_wake_shows_what_was_just_settled(scenario):
+    sentence = "Return the copper lantern to its owner."
+    await intention(scenario, "recent-settlement", origin_room=ORIGIN, content=sentence,
+                    state="ended", ending="achieved", ended_at=AT)
+    await scenario.claim(
+        "settlement-basis", content="The owner loaned the lantern.", state="retired",
+    )
+    await write_edge(scenario, "recent-settlement", "settlement-basis", "rests_on")
+    await _stored_message(scenario, "settlement-witness", "A generated response.")
+    await write_edge(scenario, "recent-settlement", "settlement-witness", "closed_by")
+    model = WakeModel([])
+    outcome = await runner(scenario, model).run(claim(observation("settlement-witness")))
+    assert outcome == WakeClosed()
+    standing = _block(model.prompt(), "standing")
+    assert "Recently settled" in standing
+    assert "recent-settlement" in standing and "settlement-witness" in standing
+    assert "achieved" in standing and f"room={ORIGIN}" in standing
+    assert sentence in standing and "The owner loaned the lantern." in standing
+    assert not await SqlGraphStimuli(scenario.engine).read(UNIT)
+
+
+@pytest.mark.parametrize("case", ["deadline", "withheld", "with-witness"])
+async def test_a_verdict_names_the_intention_it_settled(scenario, case):
+    id_ = "intention:" + "e7" * 16
+    deadline = AT + timedelta(minutes=1)
+    sentence = "Return the copper lantern after the exhibition."
+    witness = "item:" + "b4" * 32
+    await _stored_message(scenario, "next-write-source", "The room is ready.")
+    if case == "with-witness":
+        await intention(scenario, id_, origin_room=ORIGIN, content=sentence, state="ended",
+                        ending="achieved", ended_at=deadline)
+        await _stored_message(scenario, witness, "The lantern is back.", at=deadline)
+        await write_edge(scenario, id_, witness, "closed_by")
+    else:
+        await intention(scenario, id_, origin_room=ORIGIN, content=sentence, deadline=deadline)
+    await wire.intention_verifier(
+        scenario.engine, lambda: deadline, max_poll_gap_seconds=900,
+        room_slots=WakeRoomSlots(scenario.policy, slots(scenario)),
+    ).run_once()
+    verdict, = (s for s in await SqlGraphStimuli(scenario.engine).read(UNIT) if s.kind == "verdict")
+    async with scenario.engine.begin() as conn:
+        # Keep the verdict as recorded. The references must carry their current scope
+        # even when their rows changed after verification.
+        if case == "withheld":
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == id_).values(
+                exposure="operator",
+            ))
+        if case == "with-witness":
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == id_).values(
+                excluded_identities=["fixture-excluded-intention"],
+            ))
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == witness).values(
+                excluded_identities=["fixture-excluded-answer"],
+            ))
+            assert await conn.scalar(sa.select(INTENTION_VERDICT.c.excluded_identities)) == []
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", {
+        "operations": [opening(citations=["next-write-source"])],
+    })])]) if case == "with-witness" else WakeModel([])
+    assert await runner(scenario, model).run(
+        WakeClaim(GROUP, (verdict, observation("next-write-source")), await scenario.now(),
+                  "settled"),
+    ) == WakeClosed()
+    evidence = _block(model.prompt(), "lesson_evidence")
+    assert "[reference]" not in evidence
+    if case == "withheld":
+        assert "intention=withheld" in evidence
+        assert sentence not in evidence and id_ not in evidence
+    else:
+        assert re.search(r"intention=e[0-9a-f]* \(", evidence)
+        assert sentence in evidence
+    if case == "with-witness":
+        assert re.search(r"witness=b[0-9a-f]*", evidence)
+        async with scenario.engine.connect() as conn:
+            stored = await conn.scalar(sa.select(INTENTION.c.excluded_identities).where(
+                INTENTION.c.id != id_,
+            ))
+        assert set(stored) == {"fixture-excluded-intention", "fixture-excluded-answer"}
+    else:
+        assert "no witness closed it" in evidence
+
+
+async def test_a_first_claim_links_to_the_person_it_is_about(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "first-about-source", "I prefer the copper lantern.")
+    def proposal(subject):
+        return {
+            "op": "create_claim", "part": "trait",
+            "content": "The speaker prefers copper lanterns.",
+            "reasoning": "deduced", "confidence": "high", "citations": ["first-about-source"],
+            "about": [{"target": subject, "reasoning": "deduced", "confidence": "high"}],
+        }
+
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_propose", {
+        "operations": [proposal("person-here"), proposal("person-other")],
+    })])])
+    outcome = await runner(scenario, model).run(claim(observation("first-about-source")))
+    assert outcome == WakeClosed()
+    assert 'of="person-here"' in model.prompt() and 'of="person-other"' not in model.prompt()
+    assert "illegal_endpoints" in json.dumps(model.seen[-1])
+    async with scenario.engine.connect() as conn:
+        subjects = (await conn.scalars(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.type == "about",
+        ))).all()
+    assert subjects == ["person-here"]

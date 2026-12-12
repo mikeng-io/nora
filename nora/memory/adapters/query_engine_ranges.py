@@ -160,6 +160,27 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
     ).order_by(c.id).limit(cap)
 
 
+async def settled_candidates(
+    conn: AsyncConnection, unit: str, rooms: tuple[str, ...], at: datetime, cap: int,
+    *, after: tuple[str, datetime] | None,
+) -> tuple[tuple[str, datetime], ...]:
+    c = INTENTION.c
+    statement = sa.select(c.id, c.ended_at).where(
+        c.unit == unit, c.state == "ended", c.ended_at <= at,
+        c.origin_room.is_(None) | c.origin_room.in_(rooms),
+    )
+    if after is not None:
+        key, ended_at = after
+        statement = statement.where(
+            (c.ended_at < ended_at) | ((c.ended_at == ended_at) & (c.id > key)),
+        )
+    return tuple(
+        (key, ended_at) for key, ended_at in await conn.execute(
+            statement.order_by(c.ended_at.desc(), c.id).limit(cap),
+        )
+    )
+
+
 async def preceding_verdict_ids(
     conn: AsyncConnection, unit: str, claimed: tuple[str, ...], cap: int,
 ) -> tuple[str, ...]:

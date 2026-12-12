@@ -2273,6 +2273,7 @@ CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text p
 CREATE INDEX idx_graph_search_vector_room_time ON public.graph_search USING btree (unit, embedding_model, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at) WHERE (embedding IS NOT NULL);
 CREATE INDEX idx_graph_stimulus_eligible ON public.graph_stimulus USING btree (unit, eligible_at);
 CREATE INDEX idx_instagram_summons_state ON public.instagram_summons USING btree (state, mode);
+CREATE INDEX idx_intention_settled ON public.intention USING btree (unit, ended_at DESC, id) WHERE (state = 'ended'::text);
 CREATE INDEX idx_intention_verdict_unit_ended ON public.intention_verdict USING btree (unit, ended_at);
 CREATE INDEX idx_language_observation_scope ON public.language_observation USING btree (scope_id);
 CREATE INDEX idx_lesson_unit ON public.lesson USING btree (unit);
@@ -3646,7 +3647,7 @@ THEN graph_search.embedding_model END,
 THEN graph_search.embedding_model END,
 THEN jsonb_array_length(entry) = 3 ELSE false END
 THEN left(p_object->>'content', 1000) || '…'
-THEN nora_graph_search_text(p_image, p_fields)
+THEN nora_graph_search_text(p_image, CASE WHEN p_source = 'intention' AND NOT 'content' = ANY(p_fields) THEN array_prepend('content', p_fields) ELSE p_fields END)
 THEN p_media::jsonb END AS data
 UNION
 UNION
@@ -4130,6 +4131,7 @@ content jsonb,
 content jsonb,
 content text DEFAULT ''::text NOT NULL
 content text NOT NULL,
+content text,
 content_hash text NOT NULL,
 content_hash text NOT NULL,
 content_hash text,

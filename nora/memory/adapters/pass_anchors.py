@@ -178,7 +178,7 @@ class SqlPassAnchors:
                     standing_limit = declaration.window[2] + 1
                 elif isinstance(data, DebriefInput):
                     standing_limit = _ANCHOR_BUDGET.rows
-                elif isinstance(data, WakeInput) and authority.whole_unit:
+                elif isinstance(data, WakeInput):
                     standing_limit = declaration.window[2]
                 pointers, standing = await queries.pass_keys(rooms, tuple(people), standing_limit)
                 wake_anchors = seeds.ids

@@ -164,7 +164,7 @@ class GraphReadTools:
             if scan_identifiers(rows, content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}
             seed_pass_shown(
-                (row.graph_id for row in result.rows),
+                (key for row in result.rows for key in row.shown_ids()),
                 (identity for row in result.rows for identity in row.excluded_identities),
             )
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
