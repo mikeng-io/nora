@@ -314,7 +314,7 @@ SHAPES = {
 <clock as_of description fields>
 <presence description>
 <transcript description fields window>
-  <m age at author_id from n>""",
+  <m at author_id from n>""",
     "skills": """
 <available_skills description fields>
   <skill name when_to_load>""",

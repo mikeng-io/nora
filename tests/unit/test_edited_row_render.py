@@ -54,7 +54,7 @@ def test_an_edited_message_says_when_and_what_it_first_said():
         "dinner at 8?", ts=NOW_MS - 9 * MINUTE,
         edit=RowEdit(ts=NOW_MS - 2 * MINUTE, was="dinner at 7?"),
     )])
-    assert 'age="9m ago"' in out
+    assert '(9m ago)"' in out
     assert 'edited="2m ago"' in out
     assert 'was="dinner at 7?"' in out
     assert out.endswith(">dinner at 8?</m>")

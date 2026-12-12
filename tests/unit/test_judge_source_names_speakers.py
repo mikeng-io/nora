@@ -199,7 +199,7 @@ def test_an_attribution_is_linked_by_the_source_only_when_it_is_true(
     source = _source(ROOM)
     asked = [e for e in source if "幾點開始？" in e and _speaker(e) == claimed]
     assert (len(asked) == 2) is linked
-    # «琴日» is checkable too: the age rides on the same element as the speaker.
-    assert re.findall(r' age="([^"]*)"[^>]*>幾點開始？<', "\n".join(source)) == [
+    # «琴日» is checkable too: the time rides on the same element as the speaker.
+    assert re.findall(r' at="[^"]*\(([^"]*)\)"[^>]*>幾點開始？<', "\n".join(source)) == [
         "26h ago", "24h ago",
     ]
