@@ -13,7 +13,8 @@ rather than added because a caller needed it.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -246,9 +247,21 @@ class SemanticClock:
     def __init__(self, start: datetime) -> None:
         self._start = start
         self._started = monotonic()
+        self._held: datetime | None = None
 
     def __call__(self) -> datetime:
+        if self._held is not None:
+            return self._held
         return self._start + timedelta(seconds=monotonic() - self._started)
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """Stand still while the harness does work production had finished by now."""
+        self._held = at = self()
+        try:
+            yield
+        finally:
+            self._start, self._started, self._held = at, monotonic(), None
 
     def advance(self, target: datetime | timedelta) -> datetime:
         return self._move(target, allow_elapsed=False)[0]
