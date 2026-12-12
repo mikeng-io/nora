@@ -106,7 +106,9 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
 
 - **called, ambient, proactive, wake**: the input, its room, its people, the
   open intentions they touch and the entities the presentations need; a wake
-  on a verdict adds the earlier verdicts of the same class.
+  on a verdict adds the earlier verdicts of the same class. A claimed post,
+  place change or chat picture or video also anchors the stays and co-locations
+  that began nearest before it, and the co-locations' members.
 - **debrief**: the pass's items, its room and the open intentions for the room
   and unit ([loop](loop.md#the-debrief)).
 - **review**: the rows due for verification or grading and a bounded window

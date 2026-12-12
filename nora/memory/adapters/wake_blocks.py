@@ -33,12 +33,20 @@ def wake_blocks(
             ("room", builder.room_label(stimulus.room or rows[stimulus.graph_id].origin_room)),
         )
 
-    remaining = tuple(
+    remaining = (
         s for s in stimuli if not (
             s.source == "messages" and s.kind in ("new_item", "strong_cue")
             and s.graph_id in data.transcript_claims
         )
     )
+    agenda_items = []
+    posts_seen = set()
+    for stimulus in remaining:
+        if rows[stimulus.graph_id].source == "social_item":
+            if stimulus.graph_id in posts_seen:
+                continue
+            posts_seen.add(stimulus.graph_id)
+        agenda_items.append(stimulus)
     count = len(data.transcript_claims)
     agenda = []
     if count:
@@ -46,9 +54,9 @@ def wake_blocks(
         agenda.append(
             f"The transcript has {count} new {messages} marked with `item` as the graph ID to cite."
         )
-    if remaining:
+    if agenda_items:
         agenda.append(render_elements(
-            remaining, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+            agenda_items, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
         ))
     if open_intentions:
         agenda.append(

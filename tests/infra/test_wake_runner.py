@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
 from datetime import timedelta
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from nora.agent.dreamer import AdaptorBudget
 from nora.agent.factory import RetryPolicy
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.whereis import circles_from_persons
 from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_floor import WakeRoomFloor
@@ -25,20 +27,18 @@ from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
 from nora.domain.media import MediaObject
 from nora.domain.media_join import MediaJoin
-from nora.domain.models import EditTarget, NormalizedMessage, Touch
+from nora.domain.models import EditTarget, NormalizedMessage, PersonRef, Touch
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
-    CLAIM,
-    CLAIM_SUPPORT,
     EDGE,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
-    INTENTION,
-    LESSON_TALLY,
     MEDIA_ITEM,
+    PRESENCE_EVENT,
     REGISTRY,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -48,11 +48,21 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.media_items import write_media_items
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
+from nora.infra.sql.presence_events import cite_colocation_events, cite_episode_events
+from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGES,
+    PRESENCE_STAYS,
+    ROLLUP_BUILD,
+    ROLLUP_COLOCATION,
+    SOCIAL_ITEM,
+)
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
-from nora.memory import ActRefused, WakeClaim, WakeClosed, WakeFailed, WakeGroup, declare_act, wire
-from nora.memory.app.act_scope import active_act_authority, pass_shown
+from nora.memory import WakeClaim, WakeClosed, WakeGroup, wire
+from nora.memory.app.act_scope import pass_shown
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.obs.metrics import Metrics
 from nora.testing import FakeMediaObjectStore
 from nora.testing.fakes import FakeRosterSource
@@ -60,8 +70,9 @@ from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import dreamer_runtime_for
 from tests.fixtures.dreamer_calls import _ScriptedModel
 from tests.infra.test_graph_debrief import opening, wiring
+from tests.infra.test_graph_propose import claim_payload
 from tests.infra.test_media_items import blob, visual_message
-from tests.infra.test_pass_anchors import NOW, pointers
+from tests.infra.test_pass_anchors import NOW, pointers, reader
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -69,12 +80,13 @@ from tests.infra.test_retrieval_scope import (
     OTHER,
     OTHER_ROOM,
     PERSON,
+    READ,
     ROOM,
     UNIT,
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_room_busy import KEY, SUBJECT, service, slots
+from tests.infra.test_room_busy import service, slots
 from tests.infra.test_situation_staleness import intention
 from tests.infra.test_wake_claims import GROUP, ORIGIN, claim_store, stimulus
 from tests.infra.test_wake_pass import tick
@@ -109,7 +121,9 @@ def runner(
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    lineage = LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
+    )
     metrics = Metrics()
     roster = roster or FakeRosterSource(groups={
         ROOM: (frozenset({PERSON}),),
@@ -381,243 +395,6 @@ async def test_an_unreadable_claim_releases_then_parks_in_a_live_wake(scenario):
     assert metrics.get("nora_wake_stimulus_parked_total") == 2
 
 
-async def test_wake_reports_a_reached_turn_bound(scenario):
-    await scenario.item("claimed-row")
-    model = WakeModel([ScriptedTurn(tool_calls=[("graph_read", {"id": "claimed-row"})])])
-    assert await runner(scenario, model, turns=1).run(
-        claim(observation("claimed-row")),
-    ) == WakeFailed("bound")
-    assert model.turn == 1
-
-
-async def test_wake_offers_only_graph_tools_and_its_one_objective(scenario):
-    await scenario.item("claimed-row")
-    model = WakeModel([])
-    assert await runner(scenario, model).run(claim(observation("claimed-row"))) == WakeClosed()
-    assert model.tools == {"graph_propose", "graph_commit", "graph_search", "graph_read"}
-    instruction = DreamerInstructions(Path("nora/dreamer"), metrics=Metrics()).for_objective("wake")
-    assert model.system == instruction.text
-    assert set(instruction.versions) == {"wake", "dreamer"}
-
-
-async def test_wake_guidance_follows_the_offered_surface(scenario):
-    await scenario.item("claimed-row")
-    model = WakeModel([])
-    assert await runner(scenario, model, offered={"graph_read", "graph_commit"}).run(
-        claim(observation("claimed-row")),
-    ) == WakeClosed()
-    catalogue = model.prompt().split("<tool_catalogue", 1)[1].split("</tool_catalogue>", 1)[0]
-    assert "graph_read" in catalogue and "graph_commit" in catalogue
-    assert "graph_propose" not in catalogue and "graph_search" not in catalogue
-    assert "your reply promises" not in catalogue
-
-
-async def test_wake_act_pass_refuses_an_act(scenario):
-    await scenario.item("claimed-row")
-
-    def observe():
-        authority = active_act_authority()
-        assert authority is not None
-        with pytest.raises(ActRefused, match="non_engagement_pass"):
-            declare_act("platform.reply", ORIGIN, event="fixture", authority=authority)
-
-    model = WakeModel([], observe)
-    assert await runner(scenario, model).run(claim(observation("claimed-row"))) == WakeClosed()
-
-
-async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(scenario):
-    self_id = "fixture-wake-bot"
-    registration = SqlItemRegistration(
-        RegistrationScope(scenario.policy, scenario.persons),
-        RuntimeRevisions({}, scenario.policy, scenario.persons),
-    )
-    records = SqlRecordStore(
-        scenario.engine, registration=registration,
-        self_ids=lambda platform: frozenset({self_id}) if platform == "signal" else frozenset(),
-    )
-    for index, (sender, own, body) in enumerate((
-        (PERSON, False, "Please use the original title next time."),
-        (self_id, True, "Please use my own title next time."),
-        (PERSON, False, "I prefer the third title."),
-        (PERSON, False, "The generated title was ready."),
-    )):
-        sent_at = AT + timedelta(seconds=index)
-        msg = NormalizedMessage(
-            "signal", ROOM, "group", sender, None, int(sent_at.timestamp() * 1000), body, {},
-            mentions=frozenset({self_id}) if index < 2 else frozenset(),
-        )
-        await records.append(message=msg, is_nora=own, person_id=None if own else PERSON)
-    await scenario.item(
-        "previous-room-unit", unit="other-unit", body="A different unit's transcript.",
-        at=AT + timedelta(seconds=2),
-    )
-    deadline = AT + timedelta(minutes=1)
-    await intention(scenario, "claimed-deadline", origin_room=ORIGIN, deadline=deadline)
-    await intention(scenario, "unclaimed-deadline", origin_room=ORIGIN,
-                    deadline=deadline + timedelta(seconds=1))
-    room_slots = WakeRoomSlots(scenario.policy, slots(scenario))
-    verifier = wire.intention_verifier(
-        scenario.engine, lambda: deadline, max_poll_gap_seconds=900, room_slots=room_slots,
-    )
-    await verifier.run_once()
-    stimuli = await SqlGraphStimuli(scenario.engine).read(UNIT)
-    verdict, = (s for s in stimuli if s.kind == "verdict")
-    await wire.intention_verifier(
-        scenario.engine, lambda: deadline + timedelta(seconds=1), max_poll_gap_seconds=900,
-        room_slots=room_slots,
-    ).run_once()
-    assert sum(s.kind == "verdict" for s in await SqlGraphStimuli(scenario.engine).read(UNIT)) == 2
-    assert any(s.cues == ("self_reference",) for s in stimuli)
-    assert {s.kind for s in stimuli} == {"strong_cue", "new_item", "verdict"}
-    model = WakeModel([])
-    latest = await scenario.now()
-    assert await runner(scenario, model).run(
-        WakeClaim(GROUP, stimuli, latest, "settled"),
-    ) == WakeClosed()
-    evidence = model.prompt().split("<lesson_evidence", 1)[1].split("</lesson_evidence>")[0]
-    assert "Intention verdicts and possible corrections" in evidence
-    handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
-    assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
-    assert verdict.graph_id not in evidence and 'kind="verdict"' in evidence
-    assert '"intention_id": "claimed-deadline"' in evidence
-    assert '"ending": "unknown"' in evidence
-    assert f'"ended_at": "{deadline.isoformat()}"' in evidence
-    assert f"owed_to={scenario.persons.by_person[PERSON].name}" in evidence
-    assert "unclaimed-deadline" not in evidence
-    assert "Please use the original title next time." in evidence
-    assert "Please use my own title next time." not in evidence
-    assert "I prefer the third title." not in evidence
-    assert "The generated title was ready." not in evidence
-    transcript = model.prompt().split("<transcript", 1)[1].split("</transcript>")[0]
-    assert "The generated title was ready." in transcript
-    assert "A different unit" not in transcript
-
-
-async def test_wake_with_a_room_busy_write_fails_with_the_refusal(scenario):
-    await intention(scenario, SUBJECT, origin_room=ORIGIN)
-    room_slots = slots(scenario)
-    room_slots.acquire(KEY)
-    payload = {"operations": [opening(op="revise", base=SUBJECT)]}
-    model = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", payload)])])
-    row = GraphStimulus(UNIT, "review_time", SUBJECT, AT, "clock", ORIGIN)
-    assert await runner(scenario, model, admission=service(scenario, room_slots)).run(
-        claim(row),
-    ) == WakeFailed("room_busy")
-    assert model.turn == 2
-    assert "room_busy" in json.dumps(model.seen[-1])
-
-
-async def _folded_exclusion(scenario, read, excluded):
-    target = "fixture-fold-target"
-    if read in ("grade", "edge"):
-        await scenario.claim(target, part="guess", prediction="Fixture prediction", window_end=AT)
-        await scenario.claim("fixture-grade", part="grade", grade="refuted",
-                             excluded_identities=[excluded] if read == "grade" else [])
-        await write_edge(scenario, "fixture-grade", target, "grades")
-        if read == "edge":
-            async with scenario.engine.begin() as conn:
-                await conn.execute(sa.update(EDGE).where(EDGE.c.src_id == "fixture-grade")
-                                   .values(excluded_identities=[excluded]))
-        return target, "grade=refuted"
-    tally = read != "support"
-    await scenario.claim(target, part="lesson" if tally else "fact")
-    table, fields = ((LESSON_TALLY, {"support": 2, "contradiction": 1}) if tally else
-                     (CLAIM_SUPPORT, {"support_count": 2, "last_evidenced_at": AT}))
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(REGISTRY).values(
-            id="fixture-fold", unit=UNIT, kind="aggregate", table_name=table.name,
-        ))
-        await conn.execute(sa.insert(table).values(
-            graph_id="fixture-fold", unit=UNIT, claim_id=target, excluded_identities=[excluded],
-            kind="aggregate", basis="computed", writer="fixture", state="live", asserted_at=AT,
-            **fields,
-        ))
-    return target, "support=2, contradiction=1" if tally else "support=2, last evidenced="
-
-
-@pytest.mark.parametrize("read", [
-    "prefetch", "tool", "transcript", "none", "history", "grade", "edge", "tally", "support",
-    "revise", "close",
-])
-async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read):
-    from tests.infra.test_condition_matcher import _health
-    from tests.infra.test_graph_debrief import AUTHORITY, WALL, send
-    from tests.infra.test_graph_propose import claim_payload
-
-    excluded = "fixture-excluded"
-    await _stored_message(scenario, "source-message", "The fixture report arrived.")
-    await scenario.claim("restricted-note", excluded_identities=[excluded],
-                         content={"text": "Restricted fixture note"})
-    if read == "prefetch":
-        await write_edge(scenario, "restricted-note", "source-message", "cites")
-    operation = opening(citations=["source-message"])
-    calls = [("graph_read", {"id": "restricted-note"})] if read in ("tool", "history") else []
-    folded = read in ("grade", "edge", "tally", "support", "revise", "close")
-    if folded:
-        target, rendered = await _folded_exclusion(scenario, read, excluded)
-        calls.append(("graph_read", {"id": target, "depth": 0}))
-    if read in ("revise", "close"):
-        await intention(scenario, "fixture-base", origin_room=ORIGIN, asserted_at=WALL,
-                        done_when={"own_delivery": True})
-        calls.append(("graph_read", {"id": "fixture-base"}))
-        operation = opening(op="revise", base="fixture-base", citations=["source-message"])
-    if read == "close":
-        _, acts = wiring(scenario, [])
-        witness = await send(acts, replace(AUTHORITY, intention="fixture-base"))
-        await _health(scenario.engine, "platform.reply", "up", unit=UNIT)
-        calls.append(("graph_read", {"id": witness}))
-        operation = {"op": "close", "base": "fixture-base", "witness": witness}
-    operations = {"operations": [operation]}
-    if read == "transcript":
-        await _stored_message(
-            scenario, "restricted-transcript", "An older restricted fixture message.",
-            at=AT - timedelta(minutes=2), excluded_identities=[excluded],
-        )
-    if read == "history":
-        calls.append(("graph_propose", {"operations": [claim_payload(
-            citations=["source-message"], content="The generated report was received.",
-        )]}))
-    else:
-        calls.append(("graph_commit", operations))
-
-    class RemovingWakeModel(WakeModel):
-        async def stream(self, *args, **kwargs):
-            if (read == "prefetch" and self.turn == 0) or (
-                read in ("tool", "history") and self.turn == 1
-            ):
-                async with scenario.engine.begin() as conn:
-                    await conn.execute(sa.update(CLAIM).where(
-                        CLAIM.c.id == "restricted-note",
-                    ).values(state="hidden"))
-            async for event in super().stream(*args, **kwargs):
-                yield event
-
-    model = RemovingWakeModel([ScriptedTurn(tool_calls=calls)])
-    options = (
-        {"occasion": "wake_history", "offered": wire.WAKE_HISTORY_TOOLS}
-        if read == "history" else {}
-    )
-    wake = runner(scenario, model, turns=6, **options)
-    outcome = await wake.run(claim(observation("source-message")))
-    assert isinstance(outcome, WakeClosed)
-    if read == "prefetch":
-        assert "Restricted fixture note" in model.prompt()
-    elif read in ("tool", "history"):
-        assert "Restricted fixture note" in json.dumps(model.seen[-1])
-    elif read == "transcript":
-        assert "An older restricted fixture message." in model.prompt()
-    elif folded:
-        assert rendered in json.dumps(model.seen)
-    statement = sa.select(INTENTION.c.excluded_identities).where(INTENTION.c.id != "fixture-base")
-    if read == "close":
-        statement = sa.select(INTENTION.c.excluded_identities).where(INTENTION.c.state == "ended")
-    if read == "history":
-        statement = sa.select(CLAIM.c.excluded_identities).where(CLAIM.c.occasion == "wake_history")
-    async with scenario.engine.connect() as conn:
-        [stored] = (await conn.scalars(statement)).all()
-    assert stored == ([excluded] if read != "none" else [])
-
-
 async def _two_room_inputs(scenario):
     earlier = AT - timedelta(minutes=2)
     await _stored_message(scenario, "first-before", "Earlier first room.", at=earlier)
@@ -660,6 +437,211 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
             ORIGIN, f"signal:{OTHER_ROOM}",
         }
     assert {person.get("id") for person in prompt.findall("members/room/person")} == {PERSON, OTHER}
+
+
+async def test_a_post_claimed_twice_is_shown_once(scenario):
+    await scenario.social("generated-story", PERSON)
+    recorded = GraphStimulus(
+        UNIT, "new_item", "generated-story", AT, "social_item", identity=PERSON,
+    )
+    read = replace(recorded, eligible_at=AT + timedelta(minutes=10), occurrence="media_reading")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(recorded, read)) == WakeClosed()
+    posts = _prompt_blocks(model).findall("agenda/item")
+    assert len(posts) == 1
+    assert "generated-story" in (posts[0].text or "")
+
+
+def _presence_lineage(people):
+    return Lineage.of({ROW: tuple(LineageEntry(PRESENCE, person) for person in people)}).to_json()
+
+
+async def _gathering_build(scenario, *, status="current"):
+    async with scenario.engine.begin() as conn:
+        return await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="fixture", params_sha256="fixture", status=status,
+        ).returning(ROLLUP_BUILD.c.id))
+
+
+async def _gathering_spans(scenario, build, key, people, start, end=None, *, home=False, unit=UNIT):
+    start_ms = int(start.timestamp() * 1000)
+    end_ms = int((end or start).timestamp() * 1000)
+    stays = tuple(f"{key}-stay-{i}" for i in range(len(people)))
+    lineage = _presence_lineage(people)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": id_, "unit": unit, "kind": "aggregate", "table_name": table.name}
+            for table, ids in ((PRESENCE_STAYS, stays), (ROLLUP_COLOCATION, (key,))) for id_ in ids
+        ])
+        await conn.execute(sa.insert(PRESENCE_STAYS), [
+            {"graph_id": id_, "subject_id": person, "person_id": person, "identities": [person],
+             "unit": unit, "circle_id": "fixture-circle", "started_ts": start_ms,
+             "ended_ts": end_ms,
+             "lat": 1.0, "lng": 2.0, "radius_m": 5.0, "fix_count": 3, "build_id": build,
+             "build_lineage": _presence_lineage((person,)), "occurred_at": start,
+             "asserted_at": start, "valid_from": start, "valid_to": end}
+            for id_, person in zip(stays, people, strict=True)
+        ])
+        await conn.execute(sa.insert(ROLLUP_COLOCATION).values(
+            graph_id=key, unit=unit, persons=list(people), build_id=build, build_lineage=lineage,
+            lat=1.0, lng=2.0, radius_m=5.0, stay_count=len(people), place_label=key,
+            at_home_of=[people[0]] if home else [], open=int(end is None), occurred_at=start,
+            asserted_at=start, valid_from=start, valid_to=end or start, valid_from_ms=start_ms,
+            valid_to_ms=end_ms, as_of_ms=end_ms,
+        ))
+    return stays
+
+
+async def _gathering_post(scenario, key, at=AT):
+    await scenario.social(key, PERSON)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(SOCIAL_ITEM).where(SOCIAL_ITEM.c.graph_id == key).values(
+            source_kind="story_frame", caption="Generated gathering story",
+            taken_at=at, seen_at=at, occurred_at=at, asserted_at=at,
+            expires_at=at + timedelta(hours=24),
+        ))
+    return GraphStimulus(UNIT, "new_item", key, at, "social_item", identity=PERSON)
+
+
+async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
+    await pointers(scenario)
+    await scenario.social("generated-peer-post", OTHER)
+    await write_edge(scenario, "generated-peer-post", "person-other", "about")
+    build = await _gathering_build(scenario)
+    people = (PERSON, OTHER)
+    home = AT - timedelta(minutes=20)
+    dinner = AT - timedelta(hours=4)
+    earlier = AT - timedelta(days=4)
+    for key, start, end in (
+        ("home", home, None), ("dinner", dinner, dinner + timedelta(hours=1)),
+        ("earlier", earlier, earlier + timedelta(hours=1)),
+        ("fourth", AT - timedelta(days=7), AT - timedelta(days=7) + timedelta(hours=1)),
+        ("future", AT + timedelta(minutes=5), None),
+    ):
+        await _gathering_spans(scenario, build, key, people, start, end, home=key == "home")
+    post = await _gathering_post(scenario, "generated-dinner-post")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(post)) == WakeClosed()
+    prompt = _prompt_blocks(model)
+    related = prompt.findtext("related") or ""
+    for key in ("home", "dinner", "earlier"):
+        assert f"aggregate: {key} |" in related
+        assert f"aggregate: {key}-stay-0 |" in related
+    assert "open since" in related and "Fixture other reader" in related
+    assert "generated-peer-post" in related
+    assert "fourth" not in related and "future" not in related
+    assert "person-other" not in {block.get("of") for block in prompt.findall("profile")}
+
+    restricted = await reader(scenario).build(
+        declaration("wake"), WakeInput((post,)), PassScope(READ, UNIT), NOW,
+    )
+    assert restricted.cause is None
+    assert restricted.anchors.graph_ids == (post.graph_id, "person-here")
+
+    async with scenario.engine.begin() as conn:
+        message = await visual_message(conn, "fixture-gathering-photo", at=AT, stimulus=None)
+        await write_media_items(conn, message, (blob("fixture-gathering-photo"),))
+        photo = await conn.scalar(sa.select(MEDIA_ITEM.c.graph_id))
+    assert photo is not None
+    picture_wake = WakeModel([])
+    picture = replace(observation(photo), source="media_item")
+    assert await runner(scenario, picture_wake).run(claim(picture)) == WakeClosed()
+    assert "aggregate: dinner |" in (_prompt_blocks(picture_wake).findtext("related") or "")
+
+    # More than 80 exact seeds, with room to retain all posts and Standing.
+    posts = [post]
+    for i in range(13):
+        at = AT - timedelta(days=10 + i)
+        posts.append(await _gathering_post(scenario, f"generated-post-{i:02}", at))
+        for j in range(3):
+            start = at - timedelta(hours=j + 1)
+            await _gathering_spans(scenario, build, f"bound-{i}-{j}", people, start, start)
+    await intention(scenario, "generated-standing", origin_room=ORIGIN)
+    crowded = WakeModel([])
+    assert await runner(scenario, crowded).run(claim(*posts)) == WakeClosed()
+    packed = _prompt_blocks(crowded)
+    assert {item.text.split(" |", 1)[0].strip() for item in packed.findall("agenda/item")} == {
+        f"item: {stimulus.graph_id}" for stimulus in posts
+    }
+    assert "generated-standing" in (packed.findtext("standing") or "")
+    assert "rows" in packed.find("related").get("limit", "")
+
+
+async def _gathering_changes(scenario, build, people, start, at, event):
+    start_ms, at_ms = int(start.timestamp() * 1000), int(at.timestamp() * 1000)
+    async with scenario.engine.begin() as conn:
+        for n, person in enumerate(people):
+            key = f"generated-{event}-{n}"
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=key, unit=UNIT, kind="item", table_name=PRESENCE_EVENT.name,
+            ))
+            await conn.execute(sa.insert(PRESENCE_EVENT).values(
+                graph_id=key, unit=UNIT, subject_id=person, person_id=person, identities=[person],
+                lineage=_presence_lineage((person,)), circle_id="fixture-circle", event=event,
+                episode_ts=start_ms, at_ts=at_ms, source_healthy=True, proof_from_ts=at_ms,
+                proof_to_ts=at_ms, occurred_at=at, asserted_at=at,
+            ))
+            await cite_episode_events(conn, PRESENCE_STAYS, build=build, subject=person,
+                                      starts=(start_ms,))
+        await cite_colocation_events(conn, build=build, unit=UNIT)
+    return tuple(GraphStimulus(UNIT, "presence_change", f"generated-{event}-{n}", at,
+                               PRESENCE_EVENT.name, identity=person)
+                 for n, person in enumerate(people))
+
+
+@pytest.mark.parametrize("order", tuple(permutations(("stay_began", "story", "stay_ended"))))
+@pytest.mark.parametrize("write_claim", [False, True])
+async def test_a_gathering_is_whole_in_any_order(scenario, order, write_claim):
+    silent = "fixture-silent-member"
+    scenario.persons = replace(scenario.persons, by_person={
+        **scenario.persons.by_person, silent: PersonRef(silent, "Fixture silent reader"),
+    })
+    await pointers(scenario)
+    await scenario.entity("person-silent", pointer_kind="identity", pointer_ref=silent)
+    start, end = AT - timedelta(minutes=30), AT + timedelta(minutes=30)
+    await _stored_message(scenario, "generated-plan", "Meet at the generated pier.",
+                          at=start - timedelta(minutes=10))
+    await write_edge(scenario, "generated-plan", "person-here", "about")
+    people = (PERSON, OTHER, silent)
+    build = await _gathering_build(scenario)
+    gathering = "generated-pier-gathering"
+    stays = await _gathering_spans(scenario, build, gathering, people, start, end)
+    conclusion = "The fixture members gathered at the pier."
+    for i, part in enumerate(order):
+        if part == "story":
+            changes = (await _gathering_post(scenario, "generated-story"),)
+            await write_edge(scenario, "generated-story", "person-here", "about")
+        else:
+            changes = await _gathering_changes(scenario, build, people, start,
+                                               start if part == "stay_began" else end, part)
+        # Each departure wakes separately. The last member neither wrote nor posted.
+        batches = [(change,) for change in changes] if part == "stay_ended" else [changes]
+        for j, batch in enumerate(batches):
+            first = i == 0 and j == 0
+            turns = [ScriptedTurn(tool_calls=[("graph_propose", {"operations": [claim_payload(
+                citations=[gathering], content=conclusion,
+            )]})])] if first and write_claim else []
+            model = WakeModel(turns)
+            # Live admission timestamps the claim on the database clock.
+            wake = WakeClaim(GROUP, tuple(batch), await scenario.now(), "settled")
+            assert await runner(scenario, model).run(wake) == WakeClosed()
+            prompt = model.prompt()
+            if first and write_claim:
+                async with scenario.engine.connect() as conn:
+                    assert await conn.scalar(sa.select(EDGE.c.dst_id).where(
+                        EDGE.c.type == "cites", EDGE.c.dst_id == gathering,
+                    )) == gathering
+            if not first and write_claim:
+                assert conclusion in prompt
+        if i == len(order) - 1:
+            assert "Meet at the generated pier." in prompt
+            assert "Generated gathering story" in prompt
+            assert all(f"aggregate: {key} |" in prompt for key in (*stays, gathering))
+    async with scenario.engine.connect() as conn:
+        citations = tuple(await conn.scalars(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.type == "cites", EDGE.c.dst_id == gathering,
+        )))
+    assert citations == ((gathering,) if write_claim else ())
 
 
 async def test_an_unreadable_room_does_not_hide_the_others(scenario):

@@ -2,26 +2,183 @@
 
 import re
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_STIMULUS, MEDIA_ITEM
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.agent.whereis import circles_from_persons
+from nora.domain.lineage import LiveRoom
+from nora.domain.models import PersonRef
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    FORGET_REQUEST,
+    GRAPH_STIMULUS,
+    MEDIA_ITEM,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
-from nora.memory import ActRefused, Refusal, WakeClosed, declare_act, parse_intention_operation
+from nora.infra.sql.schema import ROLLUP_COLOCATION
+from nora.memory import (
+    ActRefused,
+    Refusal,
+    WakeClaim,
+    WakeClosed,
+    WakeGroup,
+    declare_act,
+    parse_intention_operation,
+)
+from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.app.act_scope import active_act_authority
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import Revise
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.pass_inputs import PassScope, WakeInput
+from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.wire import WAKE_HISTORY_TOOLS
+from nora.persons import Life360Membership
+from nora.policy import Policy
+from nora.testing.fakes import FakeRosterSource
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS, PERSON, _rows, _service
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_graph_debrief import opening
+from tests.infra.test_pass_anchors import NOW, pointers
+from tests.infra.test_retrieval_scope import AT, DM, OTHER, UNIT, write_edge
+from tests.infra.test_retrieval_scope import PERSON as AUTHOR
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
+from tests.infra.test_wake_claims import GROUP
+from tests.infra.test_wake_runner import (
+    WakeModel,
+    _gathering_build,
+    _gathering_post,
+    _gathering_spans,
+    _prompt_blocks,
+    claim,
+    observation,
+    runner,
+)
 
 HISTORICAL = replace(PASS, occasion="wake_history", clock=datetime(2024, 5, 2, tzinfo=UTC))
+_COMPANION = "fixture-gathering-companion"
+_COMPANION_NAME = "Fixture gathering companion"
+
+
+async def _gathering_with_peer(scenario):
+    scenario.persons = replace(
+        scenario.persons,
+        by_person={
+            **scenario.persons.by_person, _COMPANION: PersonRef(_COMPANION, _COMPANION_NAME),
+        },
+        life360=tuple(Life360Membership(person, f"member-{person}", "fixture-circle")
+                      for person in (AUTHOR, OTHER, _COMPANION)),
+    )
+    rooms = tuple(replace(room, location=True) for room in scenario.policy.rooms())
+    scenario.policy = Policy(rooms)
+    await pointers(scenario)
+    await scenario.entity("gathering-peer-pointer", pointer_kind="identity", pointer_ref=_COMPANION)
+    await scenario.social("gathering-peer-post", _COMPANION)
+    await write_edge(scenario, "gathering-peer-post", "gathering-peer-pointer", "about")
+    return await _gathering_post(scenario, "gathering-author-post")
+
+
+async def _gathering_wake(scenario, post, *, direct, historical):
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    lineage = LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
+    )
+    reading = (ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))) if direct else
+               ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
+    group = WakeGroup(UNIT, f"signal:{DM}") if direct else GROUP
+    occasion = "wake_history" if historical else "wake"
+    anchors = await SqlPassAnchors(scenario.engine, access, lineage).build(
+        declaration(occasion), WakeInput((post,)), PassScope(reading, UNIT), NOW,
+        ceiling=NOW if historical else None,
+    )
+    assert anchors.cause is None
+    model = WakeModel([])
+    roster = FakeRosterSource(groups={DM: (frozenset({DM}),)}) if direct else None
+    run = runner(scenario, model, occasion=occasion, roster=roster)
+    assert isinstance(await run.run(WakeClaim(group, (post,), NOW, "settled")), WakeClosed)
+    related = _prompt_blocks(model).findtext("related") or ""
+    assert post.graph_id in model.prompt()
+    return anchors, related
+
+
+@pytest.mark.parametrize("reason", ["old", "forgotten", "foreign", "excluded"])
+@pytest.mark.parametrize("historical", [False, True], ids=["live", "at-clock"])
+@pytest.mark.parametrize("direct", [False, True], ids=["unit", "direct"])
+async def test_only_a_visible_gathering_brings_its_companion(scenario, reason, historical, direct):
+    post = await _gathering_with_peer(scenario)
+    build = await _gathering_build(scenario)
+    recent = AT - timedelta(minutes=10)
+    await _gathering_spans(scenario, build, "visible-gathering", (AUTHOR, OTHER), recent)
+    start = AT - (timedelta(days=370) if reason == "old" else timedelta(hours=3))
+    key = f"{reason}-gathering"
+    stays = await _gathering_spans(
+        scenario, build, key, (AUTHOR, _COMPANION), start,
+        unit="fixture-other-unit" if reason == "foreign" else UNIT,
+    )
+    if reason == "forgotten":
+        before, related = await _gathering_wake(
+            scenario, post, historical=historical, direct=direct,
+        )
+        assert key in before.anchors.graph_ids and stays[0] in before.anchors.graph_ids
+        assert "gathering-peer-post" in related
+    async with scenario.engine.begin() as conn:
+        if reason == "forgotten":
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="gathering-forget", unit=UNIT, kind="item",
+            ))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                graph_id="gathering-forget", unit=UNIT, author=AUTHOR, targets=[key, *stays],
+                delete_now=False, asserted_at=NOW + timedelta(minutes=1),
+            ))
+        if reason == "excluded":
+            await conn.execute(sa.update(ROLLUP_COLOCATION).where(
+                ROLLUP_COLOCATION.c.graph_id == key,
+            ).values(excluded_identities=[AUTHOR]))
+
+    anchors, related = await _gathering_wake(scenario, post, historical=historical, direct=direct)
+    if reason != "forgotten":
+        assert "aggregate: visible-gathering |" in related, anchors.anchors.graph_ids
+    allowed = reason == "excluded" and not direct
+    assert ("gathering-peer-post" in related) is allowed
+    assert (key in anchors.anchors.graph_ids) is allowed
+    assert (f"aggregate: {key} |" in related) is allowed
+    assert ("gathering-peer-pointer" in anchors.anchors.graph_ids) is allowed
+    assert (_COMPANION in anchors.names) is allowed
+    assert (_COMPANION_NAME in related) is allowed
+    if reason != "excluded":
+        assert not set(stays).intersection(anchors.anchors.graph_ids)
+        assert all(f"aggregate: {stay} |" not in related for stay in stays)
+
+
+async def test_a_gathering_uses_the_episodes_open_at_the_wake_clock(scenario):
+    post = await _gathering_with_peer(scenario)
+    build = await _gathering_build(scenario)
+    retired = await _gathering_build(scenario, status="superseded")
+    start, end = AT - timedelta(minutes=10), NOW + timedelta(minutes=10)
+    people = (AUTHOR, _COMPANION)
+    await _gathering_spans(scenario, build, "unfinished-then", people, start, end)
+    await _gathering_spans(scenario, build, "future-gathering", people, end)
+    await _gathering_spans(scenario, retired, "retired-gathering", people, start)
+
+    _, live = await _gathering_wake(scenario, post, historical=False, direct=False)
+    anchors, history = await _gathering_wake(scenario, post, historical=True, direct=False)
+    for key in ("unfinished-then", "unfinished-then-stay-0"):
+        [closed] = [line for line in live.splitlines() if line.startswith(f"aggregate: {key} |")]
+        [opened] = [line for line in history.splitlines() if line.startswith(f"aggregate: {key} |")]
+        assert "open since" not in closed
+        assert "open since" in opened
+    assert _COMPANION_NAME in history and "gathering-peer-post" in history
+    assert "future-gathering" not in history and "retired-gathering" not in history
+    assert not any(key.startswith(("future-gathering", "retired-gathering"))
+                   for key in anchors.anchors.graph_ids)
 
 
 async def test_history_admits_understanding_and_stamps_its_evidence_clock(engine):

@@ -1,5 +1,8 @@
 """Compile each pass's prefetch seeds with scoped, lookup-only graph reads."""
 
+from __future__ import annotations
+
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -15,9 +18,9 @@ from nora.domain.lineage import RoomFacts, room_key, split_room
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
-from nora.memory.adapters.query_engine_ranges import preceding_verdict_ids
+from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.retrieval_scope import RetrievalAccess
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, exclusions
 from nora.memory.adapters.review_anchors import review_anchors
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
@@ -33,10 +36,17 @@ from nora.memory.domain.pass_inputs import (
     WakeInput,
 )
 from nora.memory.domain.presentations import EntityAnchor
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadResult, GraphReadTime
+from nora.memory.domain.query_engine import (
+    GraphReadBudget,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+    SeedWindow,
+)
 from nora.memory.domain.retrieval import (
     ReadingRoom,
     RetrievalAnchors,
+    RetrievalBounds,
     RetrievalScope,
     RetrievalUnavailableError,
 )
@@ -76,6 +86,7 @@ class _Seeds:
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
     partial: str | None = None
+    gathering_triggers: tuple[tuple[str, int], ...] = ()
 
 
 class SqlPassAnchors:
@@ -127,7 +138,7 @@ class SqlPassAnchors:
     ) -> AnchorRead:
         if not isinstance(data, declaration.input_type):
             raise TypeError(f"expected {declaration.input_type.__name__}")
-        reading = scope.room
+        reading = replace(scope.room, expected_unit=scope.unit)
         room = RoomFacts(reading.platform, frozenset(), scope.unit, None)
         room_ref = "room"
         names = {"nora": scope.nora_name}
@@ -139,10 +150,7 @@ class SqlPassAnchors:
                 ceiling or scope.as_of or now, ceiling, scope.as_of if ceiling is None else None
             )
             async with self._engine.open_audience(
-                replace(reading, expected_unit=scope.unit),
-                scope.concerns,
-                time,
-                _ANCHOR_BUDGET,
+                reading, scope.concerns, time, _ANCHOR_BUDGET,
             ) as read:
                 audience = read._audience
                 if audience is None or (target_room := audience.target.room) is None:
@@ -166,6 +174,12 @@ class SqlPassAnchors:
                 queries = _AnchorQueries(read, authority)
                 seeds = await queries.build(data, now)
                 people = await self._identity_people(seeds.people, authority)
+                concerns = scope.concerns | frozenset(people)
+                gathering, companions = await self._gathering_seeds(
+                    queries, seeds.gathering_triggers,
+                    declaration.bounds(scope.as_of or now, clock=ceiling, data=data),
+                    audience.reading, concerns, people,
+                )
                 rooms = tuple(
                     dict.fromkeys(
                         authority.room_keys[ref]
@@ -180,10 +194,13 @@ class SqlPassAnchors:
                     standing_limit = _ANCHOR_BUDGET.rows
                 elif isinstance(data, WakeInput) and authority.whole_unit:
                     standing_limit = declaration.window[2]
-                pointers, standing = await queries.pass_keys(rooms, tuple(people), standing_limit)
+                pointers, standing = await queries.pass_keys(
+                    rooms, (*people, *companions), standing_limit,
+                )
                 wake_anchors = seeds.ids
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
             names.update(people)
+            names.update(companions)
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError) as exc:
             return AnchorRead(
                 RetrievalAnchors(),
@@ -208,14 +225,18 @@ class SqlPassAnchors:
             *(id_for(("room", ref)) for ref in rooms),
             *(subject.graph_id for subject in people_subjects),
         )
-        ids = tuple(dict.fromkeys((*seeds.ids, *(key for key in pointer_seeds if key))))
+        companion_seeds = (id_for(("identity", ref)) for ref in companions)
+        ids = tuple(dict.fromkeys((
+            *seeds.ids, *(key for key in pointer_seeds if key), *gathering,
+            *(key for key in companion_seeds if key),
+        )))
         return AnchorRead(
             RetrievalAnchors(graph_ids=ids, query=seeds.query),
             room,
             room_ref,
             id_for(("room", room_ref), ""),
             dm_rooms,
-            scope.concerns | frozenset(people),
+            concerns,
             _collective(room_ref, room.unit, pointers),
             people_subjects,
             names,
@@ -225,6 +246,27 @@ class SqlPassAnchors:
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
         )
+
+    async def _gathering_seeds(
+        self, queries: _AnchorQueries, triggers: tuple[tuple[str, int], ...],
+        bounds: RetrievalBounds, reading: ReadingRoom, concerns: frozenset[str],
+        people: Mapping[str, str],
+    ) -> tuple[tuple[str, ...], dict[str, str]]:
+        if not triggers:
+            return (), {}
+        read, scope = queries._read, queries._scope
+        time = replace(read._time, seed_window=SeedWindow(bounds.since, bounds.until))
+        rows = await queries.gathering(triggers, time)
+        if rows and not scope.whole_unit:
+            _, named, _ = await self._authority.authority(reading, concerns, time.system_at)
+            rows = tuple(
+                row for row in rows if named.audience.isdisjoint(exclusions(row.image or {}))
+            )
+        companions = await self._identity_people(tuple(dict.fromkeys(
+            person for row in rows if row.source == "rollup_colocation"
+            for person in _identities(row.image or {}, row.source) if person not in people
+        )), scope)
+        return tuple(row.graph_id for row in rows), companions
 
     async def _identity_people(
         self,
@@ -346,6 +388,13 @@ class _AnchorQueries:
             tuple(stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict")
         )
         images = tuple(visible[key].image or {} for key in ids)
+        triggers = tuple(dict.fromkeys(
+            (person, int(row.event_time.timestamp() * 1000))
+            for key, row in visible.items()
+            if key in claimed and row.event_time is not None
+            and row.source in ("social_item", "presence_event", "media_item")
+            for person in _identities(row.image or {}, row.source)
+        ))
         return _Seeds(
             tuple(dict.fromkeys((*ids, *earlier, *links))),
             (
@@ -360,7 +409,22 @@ class _AnchorQueries:
                     for identity in _identities(image, visible[key].source)
                 ),
             ),
+            gathering_triggers=triggers,
         )
+
+    async def gathering(
+        self, triggers: tuple[tuple[str, int], ...], time: GraphReadTime,
+    ) -> tuple[GraphRow, ...]:
+        async with asyncio.timeout_at(self._read._deadline):
+            keys = await preceding_gathering_ids(
+                self._read._conn, self._scope.unit, triggers, _ANCHOR_BUDGET.candidates,
+            )
+        result = await self._read.open_rows(keys)
+        # These per-row outcomes omit the payload. Other read failures stop the pass.
+        row_unavailable = result.cause in ("aggregate_after_clock", "aggregate_input_revoked")
+        rows = result.values if row_unavailable else _records(result)
+        return tuple(row for row in rows if row.state == "live" and row.image is not None
+                     and time.admits_seed(row.event_time))
 
     async def _earlier_verdicts(self, claimed: tuple[str, ...]) -> tuple[str, ...]:
         admitted = _records(await self._read.open_rows(claimed, projection="structure"))

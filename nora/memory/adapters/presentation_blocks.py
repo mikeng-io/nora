@@ -130,6 +130,7 @@ class GraphPresentationBlocks:
         return _graph_block(
             result, render_related_rows(
                 rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+                names=self._names,
             ), name="related",
         )
 
