@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -9,9 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import identities_column
-from nora.domain.models import NormalizedMessage, PersonRef
+from nora.domain.media import MediaBlob
+from nora.domain.models import NormalizedMessage, PersonRef, Quote
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
+from nora.domain.presence_events import PresenceEvent
 from nora.domain.social_stream import ItemCounts, SocialItem
 from nora.domain.tool_call_log import ToolCallLogEntry
 from nora.infra.sql.audit import SqlRecordStore
@@ -24,7 +26,8 @@ from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistrat
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.presence_events import record_presence_events
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
@@ -82,11 +85,14 @@ _MS = 1_795_000_000_127
 _AT = datetime.fromtimestamp(_MS / 1000, tz=UTC)
 _REVISIONS = {f"rev_{key}": f"test-{key}" for key in ("code", "config", "policy", "identity")}
 _ROOM_SOURCES = frozenset({
-    "messages", "message_edit", "message_reaction", "message_delete",
+    "messages", "media_item", "message_edit", "message_reaction", "message_delete",
     "fetched_pages", "platform_observation",
 })
 _FANOUT_SOURCES = tuple(source for source in BACKFILL_ITEM_SOURCES if source not in _ROOM_SOURCES)
-_NON_PASS_SOURCES = (*BACKFILL_ITEM_SOURCES, "watch_result", "forget_request", "dispute")
+_NON_PASS_SOURCES = (
+    *BACKFILL_ITEM_SOURCES, "media_item", "watch_result", "forget_request", "dispute",
+    "presence_event",
+)
 _FORWARD_SOURCES = tuple(source for source in ITEM_SOURCES if source not in _NON_PASS_SOURCES)
 _PASS = PassContext(
     _UNIT, _ROOM, False, "called", "engagement", "test-pass", "test-trace", "test-model",
@@ -99,7 +105,7 @@ class _FixedRevisions:
         return _REVISIONS.copy()
 
 
-def _registration(*, multiple: bool = False) -> SqlItemRegistration:
+def _registration(*, multiple: bool = False, clock=None) -> SqlItemRegistration:
     owner = PersonRef(_PERSON, "Generated")
     people = Persons(
         {_PERSON: owner}, {("signal", _AUTHOR): _PERSON},
@@ -114,7 +120,7 @@ def _registration(*, multiple: bool = False) -> SqlItemRegistration:
     policy = Policy(
         rooms, _by_id={(c.platform, key): c for c in rooms for key in c.ids},
     )
-    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions())
+    return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions(), clock=clock)
 
 
 @pytest.fixture
@@ -223,7 +229,13 @@ class _Writer:
             await attempt.record("fixture-hash", _AT)
 
     async def write(self, table: str) -> None:
-        if table == "messages" or table.startswith("message_"):
+        if table == "media_item":
+            store = SqlRecordStore(self.engine, registration=self.registration)
+            message = replace(self._message(), media_blobs=(MediaBlob(
+                "0" * 64, "image/png", 8, "generated.png",
+            ),))
+            await store.append(message=message, person_id=_PERSON)
+        elif table == "messages" or table.startswith("message_"):
             await self._message_event(table)
         elif table.startswith("social_"):
             await self._social(table)
@@ -255,6 +267,12 @@ class _Writer:
             )
         elif table == "watch_result":
             await self._watch_result()
+        elif table == "presence_event":
+            event = PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", _MS, _MS)
+            async with self.engine.begin() as conn:
+                await record_presence_events(
+                    conn, self.registration, (event,), observed_ms=_MS, gap_ms=1, stimulate=True,
+                )
         elif table in {"forget_request", "dispute"}:
             intake = memory_intake(self.engine, self.registration)
             if table == "forget_request":
@@ -273,6 +291,28 @@ class _Writer:
             raise AssertionError(f"Missing writer fixture for {table}")
 
 
+async def test_a_forgotten_own_message_does_not_make_a_reply_a_strong_cue(engine):
+    registration = _registration()
+    store = SqlRecordStore(engine, registration=registration)
+    message = _Writer(engine, registration)._message()
+    own_id = await store.append(message=message, is_nora=True)
+    reply = replace(message, timestamp=_MS + 1, quote=Quote("nora", "", _MS))
+    visible_reply = await store.append(message=reply, person_id=_PERSON)
+
+    async def stimulus_kind(message_id):
+        async with engine.connect() as conn:
+            return await conn.scalar(sa.select(GRAPH_STIMULUS.c.kind).where(
+                GRAPH_STIMULUS.c.graph_id == sa.select(MESSAGES.c.graph_id).where(
+                    MESSAGES.c.id == message_id,
+                ).scalar_subquery(),
+            ))
+
+    assert await stimulus_kind(visible_reply) == "strong_cue"
+    assert await store.hide_message(message_id=own_id, now_ms=_MS + 2)
+    hidden_reply = await store.append(message=replace(reply, timestamp=_MS + 3), person_id=_PERSON)
+    assert await stimulus_kind(hidden_reply) == "new_item"
+
+
 @pytest.mark.parametrize("name", _NON_PASS_SOURCES)
 async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: str) -> None:
     before = datetime.now(UTC)
@@ -287,6 +327,7 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     source = ITEM_SOURCES[name]
     assert row["unit"] == _UNIT
     assert registered["kind"] == row["kind"] == "item"
+    assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"
     assert row["basis"] == "observed"
     assert (row["exposure"], row["writer"]) == (source.exposure, source.writer)
@@ -298,7 +339,11 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     assert row["identities"] == ([_PERSON] if source.identity_columns else [])
     assert before <= row["asserted_at"] <= datetime.now(UTC)
     assert row["excluded_identities"] == []
-    assert row["lineage"] == {}
+    # A media item names its room and a presence event its person; the rest keep the default.
+    assert row["lineage"] == {
+        "media_item": [["message", None, "signal:test-room"]],
+        "presence_event": [["presence", _PERSON, None]],
+    }.get(name, {})
     assert {key: row[key] for key in _REVISIONS} == _REVISIONS
     for null in (
         "valid_to", "replaces", "occasion", "pass", "trace", "model",
@@ -322,6 +367,7 @@ async def test_executor_writer_registers_with_its_pass_planes(
 
     assert (row["unit"], row["origin_room"], row["identities"]) == (_UNIT, _ROOM, [_PERSON])
     assert registered["kind"] == row["kind"] == "item"
+    assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"
     assert row["basis"] == "observed"
     assert row["valid_from"] == row["occurred_at"]
@@ -360,12 +406,13 @@ async def test_item_writer_rolls_back_after_registry_insert(
     async with engine.connect() as conn:
         count = (await conn.execute(sa.select(sa.func.count()).select_from(table))).scalar_one()
         registered = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY))
-    prerequisites = 3 if name == "watch_result" else int(name in {
-        "message_edit", "message_reaction", "message_delete",
-        "social_item_count", "social_item_state", "nora_act_outcome", "dispute",
-    })
+    prerequisites = {
+        "message_edit": 9, "message_reaction": 9, "message_delete": 9,
+        "social_item_count": 3, "social_item_state": 3,
+        "nora_act_outcome": 5, "watch_result": 3, "dispute": 1,
+    }
     assert count == 0
-    assert registered == prerequisites
+    assert registered == prerequisites.get(name, 0)
 
 
 @pytest.mark.parametrize("name", ITEM_SOURCES)
@@ -394,7 +441,7 @@ async def test_item_insert_with_unit_and_no_registry_is_refused(
                 await conn.execute(sa.insert(table).values(row))
 
 
-@pytest.mark.parametrize("name", sorted(_ROOM_SOURCES))
+@pytest.mark.parametrize("name", sorted(_ROOM_SOURCES - {"media_item"}))
 async def test_item_from_room_outside_a_unit_keeps_its_record(
     engine: AsyncEngine, name: str,
 ) -> None:
@@ -478,6 +525,22 @@ async def test_one_item_per_observing_unit(engine: AsyncEngine, name: str) -> No
         assert len(calls) == 1
 
 
+async def test_a_source_health_row_is_a_graph_item_that_raises_no_stimulus(
+    engine: AsyncEngine,
+) -> None:
+    await _Writer(engine, _registration()).write("source_health")
+    await _Writer(engine, _registration()).write("social_item")
+    table = METADATA.tables["source_health"]
+    async with engine.connect() as conn:
+        graph_id = (await conn.execute(sa.select(table.c.graph_id))).scalar_one()
+        registered = (await conn.execute(
+            sa.select(REGISTRY.c.id).where(REGISTRY.c.id == graph_id),
+        )).scalar_one_or_none()
+        sources = (await conn.execute(sa.select(GRAPH_STIMULUS.c.source))).scalars().all()
+    assert graph_id is not None and registered == graph_id
+    assert sources == ["social_item"]
+
+
 async def test_a_person_item_raises_a_stimulus_and_nora_s_own_item_raises_none(
     engine: AsyncEngine,
 ) -> None:
@@ -498,3 +561,28 @@ async def test_a_person_item_raises_a_stimulus_and_nora_s_own_item_raises_none(
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(GRAPH_STIMULUS))).mappings().all()
     assert [(row["kind"], row["source"]) for row in rows] == [("new_item", "social_item")]
+
+
+async def test_observe_resolves_repeated_stable_source_keys_to_one_entity(engine):
+    import json
+
+    from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY
+    from nora.infra.sql.schema import FETCHED_PAGES
+
+    registration = _registration()
+    key = ("generated-catalogue", "catalogue-object")
+    async with engine.begin() as conn:
+        items = [
+            await registration.planes(
+                conn, FETCHED_PAGES, unit=_UNIT, occurred_at=_AT, source_key=key,
+            )
+            for _ in range(2)
+        ]
+        entity = (await conn.execute(sa.select(ENTITY.c.id).where(
+            ENTITY.c.unit == _UNIT, ENTITY.c.pointer_kind == "source",
+            ENTITY.c.pointer_ref == json.dumps(key),
+        ))).scalar_one()
+        targets = set((await conn.execute(sa.select(EDGE.c.src_id, EDGE.c.dst_id).where(
+            EDGE.c.unit == _UNIT, EDGE.c.type == "about", EDGE.c.dst_id == entity,
+        ))).tuples())
+        assert targets == {(item["graph_id"], entity) for item in items}

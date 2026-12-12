@@ -17,6 +17,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.item_retention import expired_between
@@ -96,6 +97,7 @@ class SqlIntentionBatch:
             stmt = sa.select(h.outcome).where(
                 h.unit == unit, h.state == "live", h.source == source[0], h.scope == source[1],
                 h.at_ms <= sa.extract("epoch", sa.func.clock_timestamp()) * 1000,
+                graph_visible(SOURCE_HEALTH),
             ).order_by(h.at_ms.desc(), h.id.desc()).limit(1)
             self._health[key] = await self._conn.scalar(stmt) in {"up", "ok"}
         return self._health[key]
@@ -119,6 +121,7 @@ class SqlIntentionBatch:
                 _OUTCOME.unit == unit, self._sources.act_match(intention, condition),
                 _OUTCOME.graph_id.is_not(None), _OUTCOME.state == "live",
                 _ACT.state == "live",
+                graph_visible(NORA_ACT), graph_visible(NORA_ACT_OUTCOME),
             )
             .order_by(_OUTCOME.id.desc()).limit(1)
         )
@@ -132,7 +135,10 @@ class SqlIntentionBatch:
             unit, self._sources.act_source(row),
         ):
             return Evaluation("unknown")
-        return Evaluation("true" if done else "false", _witness(row, row["asserted_at"]))
+        return Evaluation(
+            "true" if done else "false",
+            _witness(row, row["asserted_at"], source=NORA_ACT_OUTCOME.name),
+        )
 
     async def _series_pending(self, intention: Mapping[str, Any]) -> bool:
         schedule = decode_time_trigger(intention["trigger"])
@@ -160,7 +166,7 @@ class SqlIntentionBatch:
         m = MESSAGES.c
         stmt = sa.select(MESSAGES).where(
             m.unit == unit, m.person_id == condition.identity_id, m.platform == condition.platform,
-            m.conversation_id == condition.room, m.is_nora == 0, m.state == "live",
+            m.conversation_id == condition.room, m.is_nora == 0, visible_message_parent(),
             m.graph_id.is_not(None), m.asserted_at >= intention["asserted_at"],
             m.body == condition.text,
         )
@@ -173,8 +179,10 @@ class SqlIntentionBatch:
         stmt = stmt.order_by(m.asserted_at, m.id).limit(1).with_for_update(read=True)
         row = (await self._conn.execute(stmt)).mappings().one_or_none()
         if row is None:
+            clock = self._conn.sync_connection.get_execution_options().get("semantic_clock")
             expired = await self._conn.scalar(sa.select(expired_between(
-                unit, intention["asserted_at"], sa.func.clock_timestamp(),
+                unit, intention["asserted_at"],
+                clock() if clock is not None else sa.func.clock_timestamp(),
                 sources=("messages",), identities=(condition.identity_id,),
             )))
             return Evaluation("unknown" if expired else "false")
@@ -195,7 +203,7 @@ class SqlIntentionBatch:
         stamp = await self._revision_time(table, row)
         if stamp is None:
             return Evaluation("unknown")
-        return Evaluation(condition.measure(dict(row)), _witness(row, stamp))
+        return Evaluation(condition.measure(dict(row)), _witness(row, stamp, source=table.name))
 
     async def _has_expired_inputs(self, table: sa.Table, row: RowData) -> bool:
         at = row["occurred_at"] or row["asserted_at"]
@@ -233,7 +241,7 @@ class SqlIntentionBatch:
         await self._graph.end_intention_in(
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
-            witness_scope=witness.scope,
+            witness_scope=witness.scope, witness_source=witness.source,
         )
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:
@@ -244,5 +252,5 @@ class SqlIntentionBatch:
         ))
 
 
-def _witness(row: RowData, recorded_at: datetime) -> Witness:
-    return Witness(row["graph_id"], recorded_at, dict(row))
+def _witness(row: RowData, recorded_at: datetime, *, source: str = MESSAGES.name) -> Witness:
+    return Witness(row["graph_id"], recorded_at, dict(row), source)

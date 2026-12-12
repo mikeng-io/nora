@@ -6,7 +6,7 @@ owns:
   - scope: "the second axis of every row and edge, who it concerns and where it may be read or go: unit, origin room, persons, excluded persons, lineage and exposure"
   - entity: "an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged"
   - item: "an observed row of something that happened, appended once and never edited"
-  - aggregate: "a computed row derived over items, such as an episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
+  - aggregate: "a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited"
   - claim: "an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites"
   - intention: "a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped"
   - reasoning: "how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence"
@@ -75,10 +75,12 @@ Three edge families never stand in for each other:
 | **about** | a row → the entities it concerns | no: an index for retrieval |
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
 
-An `about` edge is a retrieval index written with the row it indexes, computed
-when code derives it from that row's identity pointers and inferred when the
-model declares its subject, while each stage's basis rule governs the row and
-its evidential and premise edges (`cites`, `draws on`, `rests on`, `serves`).
+An `about` edge is a retrieval index. It is computed with the row it indexes
+when code derives it from that row's identity pointers, and inferred when the
+model declares a subject: with a new row, or later in orient's link from an
+existing item or exchange to an entity that already exists. Each stage's basis
+rule governs the row and its evidential and premise edges (`cites`, `draws on`,
+`rests on`, `serves`).
 
 **Support and dependency stay apart.** `cites` is evidential support: it gives
 a claim its strength and must trace to observed or computed rows. `draws on` is
@@ -95,12 +97,19 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
 - **unit** — the read boundary. A row is read only inside its unit. Each Nora
   has one **primary** unit, her home circle; other units are **affiliates**,
   helper or ad hoc circles, each still its own boundary. A person's DM with
-  Nora is a room of her primary unit.
+  Nora happens in their sealed [direct room](../identity/direct-messages.md) of her
+  primary unit.
 - **origin room** — where the row was established, which governs where it may
-  render and where an act about it lands.
+  render and where an act about it lands. A row reflection writes
+  takes its room and limits from everything it cites, rests on, draws on or
+  serves, and names at least one source. A person, room, unit, Nora or source
+  pointer entity identifies what a row is about and supplies no evidence.
+  Evidence from multiple rooms, or only from roomless sources, gives the row
+  no origin room. DM evidence keeps its DM. An intention that delivers names
+  its destination room.
 - **persons** — the people it concerns, by id.
 - **excluded persons** — people it must not be revealed to or through.
-- **lineage** — the source restrictions inherited from what it cites: what a
+- **lineage** — the restrictions inherited from its sources: what a
   row may be rendered as, where, and to whom. Exclusions and exposure always
   inherit. For DM-origin evidence the raw items stay in the DM, while a claim
   citing them may be shown to the model in any room of the primary unit, marked
@@ -133,18 +142,24 @@ row inspectable.
 | kind | basis | is | lifecycle |
 |---|---|---|---|
 | **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit, Nora, a game, a place, a topic | admitted, merged, retired |
-| **item** | observed | something that happened: a message, link, reaction, online-status change, presence episode, fetched page, watch result, tool outcome, Nora's own send | append-only |
-| **aggregate** | computed | a derivation over items: episodes, rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
+| **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
+| **aggregate** | computed | a derivation over items: computed episodes (exchanges, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
-Registered [identities](../people/README.md),
-rooms, units and Nora have code-resolved pointers to authored identity and policy;
+Registered [identities](../identity/README.md),
+rooms, units and Nora have code-resolved pointers to their identity and
+[resource](../identity/resources.md) records;
 no model proposes, merges or retires those canonical records. Each unit has its
 own graph pointer to a canonical identity, preserving that unit's disclosure
 boundary. A sender code cannot resolve stays unresolved on the item. Other
-entities are inferred and exist only as endpoints of admitted, evidenced edges;
-a graph entity or inferred same-as claim never establishes account ownership.
+entities are inferred and exist only as endpoints of admitted, evidenced edges:
+a new inferred entity is admitted with a claim about it that cites the items or
+exchanges naming it, and only then can `about` edges reach it. The exception is a thing a platform names by a stable key (a game's or a track's id),
+which code resolves when an item carries that key. A chat mention links to that
+entity by an inferred `about` edge; a judged sameness is a claim, never a merge
+of the code-resolved entity. A graph entity or inferred same-as claim never
+establishes account ownership.
 
 ### Intentions
 
@@ -237,7 +252,7 @@ presentation.
 | name | is |
 |---|---|
 | Record | items |
-| Rollup, episode | aggregates |
+| Rollup, computed episode | aggregates |
 | memory-graph entity and relation | entity; claim, or an observed or computed edge |
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |

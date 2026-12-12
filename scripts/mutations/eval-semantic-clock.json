@@ -1,0 +1,79 @@
+[
+  {
+    "name": "moving semantic clock frozen",
+    "file": "nora/subject/obtain.py",
+    "old": "return self._start + timedelta(seconds=monotonic() - self._started)",
+    "new": "return self._start",
+    "target": "tests/unit/test_semantic_time_production_parity.py::test_the_moving_semantic_clock_starts_at_the_anchor_and_advances_at_wall_rate"
+  },
+  {
+    "name": "graph due clock returns to wall time",
+    "file": "nora/memory/app/graph_clock.py",
+    "old": "        await self._store.publish_due(tick_of_at(self._clock()))",
+    "new": "        await self._store.publish_due(tick_of_at(datetime.now().astimezone()))",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "wake recovery cutoff returns to wall time",
+    "file": "nora/memory/adapters/wake_claims.py",
+    "old": "                C.claimant == \"wake\", C.state == \"claimed\", C.claimed <= now - bound,",
+    "new": "                C.claimant == \"wake\", C.state == \"claimed\", C.claimed <= datetime.now().astimezone() - bound,",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_wake_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "proactive recovery cutoff returns to wall time",
+    "file": "nora/memory/adapters/proactive_claims.py",
+    "old": "                C.claimant == \"proactive\", C.state == \"claimed\", C.claimed <= now - bound,",
+    "new": "                C.claimant == \"proactive\", C.state == \"claimed\", C.claimed <= datetime.now().astimezone() - bound,",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "turn actions borrow another owner's action",
+    "file": "nora/subject/journey.py",
+    "old": "                BRIDGE_ACTION.c.owner_id == owner,",
+    "new": "                BRIDGE_ACTION.c.owner_generation >= 0,",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_turn_actions_are_bound_to_their_own_work_owner"
+  },
+  {
+    "name": "turn zero actions shortcut settles a send",
+    "file": "nora/subject/journey.py",
+    "old": "                        if (work[\"state\"] == \"intentional_skip\"\n                                or disposition in {\"silent\", \"vetoed\"}):\n                            return []",
+    "new": "                        if work[\"state\"] in {\"done\", \"intentional_skip\"}:\n                            return []",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_terminal_send_without_owned_action_is_an_error"
+  },
+  {
+    "name": "wake closure ignores the input message identity",
+    "file": "nora/subject/journey.py",
+    "old": "        message_identity = (MESSAGES.c.platform_message_id == platform_message_id\n                            if platform_message_id is not None\n                            else MESSAGES.c.ts == sent_ms)",
+    "new": "        message_identity = MESSAGES.c.body.is_not(None)",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim"
+  },
+  {
+    "name": "the proactive poller recovers on wall time",
+    "file": "nora/app/proactive_poller.py",
+    "old": "        await self._store.recover(now, self._bound)",
+    "new": "        await self._store.recover(datetime.now().astimezone(), self._bound)",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "the proactive poller recovers on frozen time",
+    "file": "nora/app/proactive_poller.py",
+    "old": "        await self._store.recover(now, self._bound)",
+    "new": "        await self._store.recover(datetime(2020, 1, 1, tzinfo=now.tzinfo), self._bound)",
+    "target": "tests/integration/subject/test_semantic_clock.py::test_proactive_lifecycle_uses_semantic_time"
+  },
+  {
+    "name": "the wake caller depends again on legacy rows",
+    "file": "evals/rebuilt/journey_wakes.py",
+    "old": "    census, projections = await wake_census_read(engine)",
+    "new": "    from nora.infra.sql.schema import COGNITION_WAKE\n    census, projections = await driver.rows(COGNITION_WAKE), {}",
+    "target": "tests/integration/subject/test_front_door_settlement.py::test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim"
+  },
+  {
+    "name": "watch attempt timing follows the semantic clock",
+    "file": "nora/app/graph_observe.py",
+    "old": "memory.wire.watch_poller(engine, operational_clock or clock, provider)",
+    "new": "memory.wire.watch_poller(engine, clock, provider)",
+    "target": "tests/infra/test_watches.py::test_observe_extracts_only_the_admitted_url_via_the_local_provider"
+  }
+]

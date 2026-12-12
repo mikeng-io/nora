@@ -37,7 +37,6 @@ from nora.domain.models import (
     RowReactions,
     TranscriptRow,
     UnattributedRow,
-    mentions_json,
     parse_mentions_json,
 )
 from nora.domain.observations import (
@@ -47,6 +46,8 @@ from nora.domain.observations import (
     to_row_reactions,
 )
 from nora.domain.ports import RoomActivity
+from nora.infra.sql.graph_exchanges import SqlExchanges
+from nora.infra.sql.graph_revocations import graph_visible, visible_media, visible_message_parent
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
@@ -54,8 +55,13 @@ from nora.infra.sql.item_registration import (
     touch_planes,
 )
 from nora.infra.sql.item_retention import prune_sources
+from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
-from nora.infra.sql.record_insert import record_insert_values
+from nora.infra.sql.record_insert import (
+    edit_mentions_json,
+    record_insert_values,
+    resolve_mention_people,
+)
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
@@ -78,7 +84,11 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     stmt = sa.select(
         MESSAGE_EDIT.c.ts, MESSAGE_EDIT.c.body, MESSAGE_EDIT.c.raw_json,
         MESSAGE_EDIT.c.mentions_json, MESSAGE_EDIT.c.mention_persons_json,
-    ).where(MESSAGE_EDIT.c.message_id == MESSAGES.c.id)
+        MESSAGE_EDIT.c.lineage, MESSAGE_EDIT.c.exposure, MESSAGE_EDIT.c.excluded_identities,
+    ).where(
+        MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
+        graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
+    )
     if edits_before is not None:
         stmt = stmt.where(MESSAGE_EDIT.c.ts <= edits_before)
     if known_before is not None:
@@ -110,16 +120,17 @@ def turn_id_for_message(messages: Any = MESSAGES) -> Any:
 
 def transcript_select(
     *, edits_before: int | None = None, known_before: int | None = None,
-    kind: TranscriptKind = "all",
+    kind: TranscriptKind = "all", latest: Any = None,
 ) -> Any:
     """Select visible transcript rows with the latest edit at the requested instant.
 
     Withdrawal is current even for historical production reads. A sandbox
     snapshot carries its own historical row image and uses this same select.
     """
-    latest = _latest_edit(edits_before=edits_before, known_before=known_before)
+    if latest is None:
+        latest = _latest_edit(edits_before=edits_before, known_before=known_before)
     turn_id = turn_id_for_message()
-    hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)
+    hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     if known_before is not None:
         hidden = sa.and_(hidden, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
                          <= datetime.fromtimestamp(known_before / 1000, UTC))
@@ -129,7 +140,7 @@ def transcript_select(
             MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.is_nora,
             MESSAGES.c.delivery_status, MESSAGES.c.raw_json,
             MESSAGES.c.quoted_ts, MESSAGES.c.media_json, MESSAGES.c.person_id,
-            MESSAGES.c.external_files_json,
+            MESSAGES.c.external_files_json, MESSAGES.c.unit,
             turn_id.label("turn_id"),
             latest.c.ts.label("edit_ts"), latest.c.body.label("edit_body"),
             latest.c.raw_json.label("edit_raw_json"),
@@ -150,20 +161,15 @@ def transcript_select(
         return stmt
     attachments = sa.func.jsonb_array_elements(sa.cast(MESSAGES.c.media_json, pg.JSONB))
     blob = attachments.column_valued("attachment")
-    held = sa.select(1).where(sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string")
+    held = sa.select(1).where(
+        sa.func.jsonb_typeof(blob.op("->")("sha256")) == "string",
+        visible_media(blob.op("->>")("sha256"), unit=MESSAGES.c.unit),
+    )
     if kind != "media":
         essence = sa.func.split_part(blob.op("->>")("media_type"), ";", 1)
         mime = sa.func.lower(sa.func.btrim(essence))
         held = held.where(mime.op("~")(f"^{kind}/[^/]+$"))
     return stmt.where(held.exists())
-
-
-def _edit_mentions_json(message: NormalizedMessage) -> str | None:
-    """NULL — «unknown» — when the platform's edit could not carry mentions
-    and none were carried forward (`EditTarget.mentions_known`)."""
-    if message.edit_of is not None and not message.edit_of.mentions_known:
-        return None
-    return mentions_json(message.mentions)
 
 
 #: The most (target, actor, emoji) STANDING tuples one batched read hands
@@ -206,18 +212,17 @@ async def reaction_states(
     withheld rather than folded from a truncated set. All inputs share
     the statement's snapshot, so a concurrent append cannot pair newer
     counts with older provenance or invalidate a cap's completeness
-    check. A target with no recorded rows — on either table — stays
-    absent, so `reactions=None` keeps meaning "nothing recorded".
+    check. A target with no recorded rows keeps `reactions=None`.
 
-    `before_ms` bounds the fold by each row's own event time — the
-    as-of read a historical session makes (`record_query.by_refs`'s
-    `as_of_ms`): a reaction recorded later than T simply was not there
-    at T, on either table. Unbounded (None) is every live caller."""
+    `before_ms` bounds each input's event time for historical callers.
+    Live callers use `None`."""
     if not message_ids:
         return {}
     obs = PLATFORM_OBSERVATION
-    in_targets: sa.ColumnElement[bool] = MESSAGE_REACTION.c.message_id.in_(message_ids)
-    in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids))
+    in_targets = sa.and_(MESSAGE_REACTION.c.message_id.in_(message_ids),
+                         graph_visible(MESSAGE_REACTION))
+    in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
+                     graph_visible(obs))
     if before_ms is not None:
         in_targets = sa.and_(in_targets, MESSAGE_REACTION.c.ts <= before_ms)
         in_obs = sa.and_(
@@ -404,6 +409,7 @@ def transcript_row(r: Any) -> TranscriptRow:
         raw_json=r.raw_json,
         quoted_ts=r.quoted_ts,
         media_json=r.media_json,
+        unit=getattr(r, "unit", None),
         external_files_json=r.external_files_json,
         person_id=r.person_id,
         turn_id=r.turn_id,
@@ -433,20 +439,9 @@ class SqlRecordStore:
         self._metrics = metrics
         self._mention_persons = mention_persons
         self._registration = registration
+        self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
-
-    def _resolved_mentions_json(self, message: NormalizedMessage) -> str | None:
-        """Sorted mention identities, or None when the platform or resolver cannot say."""
-        if self._mention_persons is None:
-            return None
-        if message.edit_of is not None and not message.edit_of.mentions_known:
-            return None
-        resolved = {
-            pid for raw in message.mentions
-            if (pid := self._mention_persons(message.platform, raw)) is not None
-        }
-        return json.dumps(sorted(resolved))
 
     async def append(
         self,
@@ -458,23 +453,34 @@ class SqlRecordStore:
         tx_hook: Any = None,
     ) -> int:
         registration = self._registration
+        if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
+                and (at := registration.semantic_now()) is not None):
+            message = dataclasses.replace(message, timestamp=int(at.timestamp() * 1000))
+        unit = registration.scope.message_unit(message) if registration is not None else None
+        author = person_id
+        if registration is not None and unit is not None and author is None and not is_nora:
+            author = await registration.scope.person_id(message.platform, message.sender_id)
+        mentions = resolve_mention_people(message, self._mention_persons)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
-            message, is_nora, delivery_status, person_id, self._resolved_mentions_json(message),
+            message, is_nora, delivery_status, person_id, mentions,
         )).returning(MESSAGES.c.id)
         async with self._engine.begin() as conn:
+            if unit is not None and self._exchanges is not None:
+                await self._exchanges.lock(conn, (unit, message.platform, message.conversation_id))
             if registration is not None:
                 stmt = stmt.values(**await registration.planes(
                     conn, MESSAGES,
-                    unit=registration.scope.message_unit(message),
-                    room=message.conversation_id, occurred_at=epoch_ms(message.timestamp),
-                    identities=(person_id,), own=is_nora,
+                    unit=unit, room=message.conversation_id,
+                    occurred_at=epoch_ms(message.timestamp), identities=(author,), own=is_nora,
+                    mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
-            # `tx_hook(conn, row_id)` runs INSIDE this transaction: source mapping,
-            # message and projection commit atomically
-            # (docs/design/platform/README.md).
+            if unit is not None and self._exchanges is not None:
+                await write_media_items(conn, row_id, message.media_blobs)
+                await self._exchanges.refresh_message(conn, row_id)
+            # Commit the source mapping and projection with the message.
             if tx_hook is not None:
                 await tx_hook(conn, row_id)
         return row_id
@@ -578,6 +584,7 @@ class SqlRecordStore:
                         sa.select(MESSAGE_DELETE.c.message_id)
                         .where(
                             MESSAGE_DELETE.c.message_id.in_([r.id for r in rows]),
+                            graph_visible(MESSAGE_DELETE),
                             *([] if as_of_ms is None
                               else [MESSAGE_DELETE.c.ts <= as_of_ms]),
                         )
@@ -638,8 +645,8 @@ class SqlRecordStore:
         """See `nora.domain.ports.RecordStore.depth_to`.
 
         One indexed query, `idx_messages_conv_ts (conversation_id, ts DESC)` —
-        the same index `recent` already seeks. `count(*) FILTER (WHERE ts >=
-        :ts)` is `recent`'s own `ts DESC, id DESC` depth to the OLDEST row
+        the same index `recent` already seeks. Count visible rows at or after
+        `ts` to match `recent`'s `ts DESC, id DESC` depth to the OLDEST row
         carrying this timestamp (a duplicated `ts` sorts its lowest-`id` row
         last within the tie, which is also `nora.agent.prefill._by_ts`'s
         tie-break — the two must agree, or this would size a window that
@@ -649,9 +656,10 @@ class SqlRecordStore:
         must not be handed back as though it does.
         """
         stmt = sa.select(
-            sa.func.count().filter(MESSAGES.c.ts >= ts).label("depth"),
+            sa.func.count().label("depth"),
             sa.func.count().filter(MESSAGES.c.ts == ts).label("matches"),
-        ).where(MESSAGES.c.conversation_id == conversation_id)
+        ).where(MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts >= ts,
+                MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return int(row.depth) if row.matches else None
@@ -721,20 +729,12 @@ class SqlRecordStore:
     async def find_edited(
         self, *, conversation_id: str, target: EditTarget, sender_id: str,
     ) -> EditedMessage | None:
-        """See `nora.domain.ports.RecordStore.find_edited`.
+        """Keep the native identity of a hidden target for deletion and authorship.
 
-        A HIDDEN row is found too, and says so (`EditedMessage.hidden`): a
-        second delete of it is `already_hidden`, not unknown, and an edit of it
-        must be refused rather than orphaned silently. This is the one read of
-        `messages` that is not a transcript read.
-
-        The handle is an index read on `idx_messages_conv_platform_message_id`.
-        Signal's timestamp is matched against the message AND its edits, which
-        is a scan of one conversation — it runs once per Signal edit, never per message. A
-        target naming neither answers None without a query. Should two rows
-        match — a platform re-delivering a message, a duplicated millisecond —
-        the EARLIEST wins, `prefill._by_ts`'s rule:
-        an edit changes something that already existed."""
+        A current revocation withholds its content and marks the target hidden.
+        Signal's timestamp can identify an earlier edit of the same message.
+        When a platform repeats a handle, the earliest matching message wins.
+        """
         prefer: Any = sa.literal(0)
         if target.message_id:
             match = sa.or_(
@@ -763,22 +763,25 @@ class SqlRecordStore:
         else:
             return None
         latest = _latest_edit()
+        visible = (MESSAGES.c.hidden_at.is_(None) & graph_visible(MESSAGES))
         quoted = MESSAGES.alias("quoted")
         replies_to_nora = sa.exists().where(
             quoted.c.conversation_id == MESSAGES.c.conversation_id,
             quoted.c.ts == MESSAGES.c.quoted_ts,
-            quoted.c.is_nora == 1,
+            quoted.c.is_nora == 1, graph_visible(quoted),
         )
         stmt = (
             sa.select(
                 MESSAGES.c.id, MESSAGES.c.ts, MESSAGES.c.sender_id,
-                MESSAGES.c.person_id, MESSAGES.c.is_nora, MESSAGES.c.body,
-                MESSAGES.c.mentions_json, MESSAGES.c.platform_message_id,
-                MESSAGES.c.media_json,
-                MESSAGES.c.hidden_at.is_not(None).label("hidden"),
-                latest.c.ts.label("edit_ts"), latest.c.body.label("edit_body"),
-                latest.c.mentions_json.label("edit_mentions_json"),
-                replies_to_nora.label("replies_to_nora"),
+                MESSAGES.c.person_id, MESSAGES.c.is_nora, MESSAGES.c.platform_message_id,
+                sa.case((visible, MESSAGES.c.body)).label("body"),
+                sa.case((visible, MESSAGES.c.mentions_json)).label("mentions_json"),
+                sa.case((visible, MESSAGES.c.media_json)).label("media_json"),
+                (~visible).label("hidden"),
+                sa.case((visible, latest.c.ts)).label("edit_ts"),
+                sa.case((visible, latest.c.body)).label("edit_body"),
+                sa.case((visible, latest.c.mentions_json)).label("edit_mentions_json"),
+                (visible & replies_to_nora).label("replies_to_nora"),
                 sa.select(sa.func.array_agg(MESSAGE_EDIT.c.ts))
                 .where(MESSAGE_EDIT.c.message_id == MESSAGES.c.id)
                 .scalar_subquery().label("edit_timestamps"),
@@ -810,12 +813,12 @@ class SqlRecordStore:
         )
 
     async def quoted_ts_of(self, *, conversation_id: str, ts: int) -> int:
-        """See `nora.domain.ports.RecordStore.quoted_ts_of`."""
         exact = sa.select(MESSAGES.c.ts).where(
             MESSAGES.c.conversation_id == conversation_id, MESSAGES.c.ts == ts,
         ).limit(1)
         via_edit = (
-            sa.select(MESSAGES.c.ts)
+            sa.select(sa.case((visible_message_parent() & graph_visible(MESSAGE_EDIT),
+                               MESSAGES.c.ts)).label("ts"))
             .select_from(MESSAGES.join(MESSAGE_EDIT, MESSAGE_EDIT.c.message_id == MESSAGES.c.id))
             .where(MESSAGES.c.conversation_id == conversation_id, MESSAGE_EDIT.c.ts == ts)
             .order_by(MESSAGES.c.id.asc())
@@ -825,18 +828,19 @@ class SqlRecordStore:
             if (await conn.execute(exact)).first() is not None:
                 return ts
             row = (await conn.execute(via_edit)).first()
-        return int(row.ts) if row is not None else ts
+        return int(row.ts) if row is not None and row.ts is not None else ts
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
         edited row is never touched."""
+        mentions = resolve_mention_people(message, self._mention_persons)
         stmt = sa.insert(MESSAGE_EDIT).values(
             message_id=message_id,
             ts=message.timestamp,
             body=message.body,
             raw_json=json.dumps(message.raw),
-            mentions_json=_edit_mentions_json(message),
-            mention_persons_json=self._resolved_mentions_json(message),
+            mentions_json=edit_mentions_json(message),
+            mention_persons_json=mentions,
         )
         async with self._engine.begin() as conn:
             from nora.infra.sql.observations import relink_arriving_targets
@@ -852,10 +856,15 @@ class SqlRecordStore:
                     unit=registration.scope.message_unit(message),
                     room=original.conversation_id, occurred_at=epoch_ms(message.timestamp),
                     identities=(original.person_id,), own=bool(original.is_nora),
+                    mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if original.is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
                 ))
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)
             await conn.execute(stmt)
+            if self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, message_id)
             await relink_arriving_targets(
                 conn, scope=SourceScope(
                     platform=original.platform, account_key="",
@@ -912,22 +921,30 @@ class SqlRecordStore:
             raw_json=json.dumps(message.raw),
         ).returning(MESSAGE_DELETE.c.id)
         async with self._engine.begin() as conn:
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)
             stmt = stmt.values(**await touch_planes(
                 self._registration, conn, MESSAGE_DELETE, message_id, message, person_id,
                 own=message.sender_id in self._self_ids(message.platform),
             ))
             result = await conn.execute(stmt)
+            if self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, message_id)
         return int(result.scalar_one())
 
     async def hide_message(self, *, message_id: int, now_ms: int) -> bool:
         """See `nora.domain.ports.RecordStore.hide_message`: one conditional UPDATE, so a
         second delete of the same message keeps the first hide's timestamp."""
         async with self._engine.begin() as conn:
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)
             result = await conn.execute(
                 sa.update(MESSAGES)
                 .where(MESSAGES.c.id == message_id, MESSAGES.c.hidden_at.is_(None))
                 .values(hidden_at=now_ms)
             )
+            if result.rowcount and self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, message_id)
         return bool(result.rowcount)
 
     async def aclose(self) -> None:
@@ -938,36 +955,7 @@ class SqlRecordStore:
         platform_message_id: str | None = None,
         platform_message_ids: tuple[str, ...] | None = None,
     ) -> None:
-        """Close out one recorded send: its status, and the PLATFORM's own
-        timestamp for it.
-
-        `ts` is here — rather than on a write of its own — because there is no
-        second write to be had. `Deliverer` records the row before it sends
-        (A9), stamping `int(time.time() * 1000)` from the local clock; Signal
-        then assigns its OWN sent-timestamp, and that is what a later reply's
-        `dataMessage.quote.id` points at. They differ by a few ms:
-        close enough to look right, never equal, so a join by `ts` silently
-        resolved every sender in the room except Nora herself — and a reply to
-        Nora is the most common reply in a group where Nora is tagged. Riding
-        the post-send update that already existed keeps the reply path a single
-        statement — one write for the outcome and the corrected timestamp
-        together, not two.
-
-        `platform_message_id` rides that same write: the platform's own handle
-        (`mid.$…`, a wamid, a snowflake) exists only after the send answers,
-        and it is what `find_edited` matches an inbound reaction's, edit's or
-        quote's `target.message_id` against. An absent one leaves the column
-        untouched — `None` never blanks a known handle.
-
-        `ts=None` leaves the timestamp alone. A platform that answered without
-        one is a thinner transcript; a row stamped 0 or NULL is a corrupt one,
-        and `recent` orders on that column.
-
-        An unknown `row_id` is a deliberate silent no-op, matching the legacy
-        `nora/store/db.py::set_delivery_status`: `Deliverer` calls this after a
-        send it cannot un-send, and raising here would convert a harmless race
-        into a failure under R-5.
-        """
+        """Record delivery and the platform's actual timestamp for later target resolution."""
         values: dict[str, Any] = {"delivery_status": status.value}
         if ts is not None:
             values["ts"] = ts
@@ -980,7 +968,12 @@ class SqlRecordStore:
                 str(i) for i in platform_message_ids if i))
         stmt = sa.update(MESSAGES).where(MESSAGES.c.id == row_id).values(**values)
         async with self._engine.begin() as conn:
+            old_ts = None
+            if self._exchanges is not None:
+                old_ts = await self._exchanges.lock_message(conn, row_id)
             await conn.execute(stmt)
+            if old_ts is not None and self._exchanges is not None:
+                await self._exchanges.refresh_message(conn, row_id, old_ts=old_ts)
 
     async def unattributed(self, *, limit: int) -> list[UnattributedRow]:
         """Audited rows still attributed to nobody, OLDEST FIRST.
@@ -1006,12 +999,11 @@ class SqlRecordStore:
                 MESSAGES.c.ts, MESSAGES.c.body, MESSAGES.c.conversation_id,
                 MESSAGES.c.raw_json,
                 # The custody index a reader joins what a photo showed on.
-                MESSAGES.c.media_json,
+                MESSAGES.c.media_json, MESSAGES.c.unit,
             )
             .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0)
-            # A withdrawn message is never attributed: it would otherwise reach
-            # a person's memory the day its sender is first mapped.
-            .where(MESSAGES.c.hidden_at.is_(None))
+            # A withdrawn message stays out when its sender is first mapped.
+            .where(visible_message_parent())
             .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
             .limit(limit)
         )
@@ -1021,7 +1013,7 @@ class SqlRecordStore:
             UnattributedRow(
                 id=r.id, platform=r.platform, sender_id=r.sender_id, ts=r.ts,
                 body=r.body, conversation_id=r.conversation_id, raw_json=r.raw_json,
-                media_json=r.media_json,
+                media_json=r.media_json, unit=r.unit,
             )
             for r in rows
         ]
@@ -1064,6 +1056,7 @@ class SqlRecordStore:
         ).where(
             MESSAGES.c.conversation_id == conversation_id,
             MESSAGES.c.is_nora == 0,
+            visible_message_parent(),
         )
         if platform is not None:
             stmt = stmt.where(MESSAGES.c.platform == platform)
@@ -1101,15 +1094,13 @@ class SqlRecordStore:
             sa.func.count(),
             sa.func.count(sa.distinct(MESSAGES.c.conversation_id)),
             sa.func.coalesce(sa.func.sum(MESSAGES.c.is_nora), 0),
-            sa.func.coalesce(sa.func.max(MESSAGES.c.ts), 0),
         ).select_from(MESSAGES)
         async with self._engine.connect() as conn:
-            total, conversations, nora, latest = (await conn.execute(stmt)).one()
+            total, conversations, nora = (await conn.execute(stmt)).one()
         return {
             "messages": int(total),
             "conversations": int(conversations),
             "nora_messages": int(nora),
-            "latest_ts": int(latest),
             "schema_revision": head_revision(),
         }
 

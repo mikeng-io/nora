@@ -4,16 +4,20 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
 from nora.domain.lineage import RoomFacts
 from nora.domain.ticks import tick_of_at
+from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST, REGISTRY
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_row_render import render_open_intention
+from nora.memory.adapters.query_engine_ranges import occurrence_counts
 from nora.memory.domain.presentations import standing
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
     OTHER_ROOM,
+    PERSON,
     READ,
     ROOM,
     UNIT,
@@ -157,3 +161,35 @@ async def test_a_lesson_about_the_room_does_not_appear_in_standing(scenario) -> 
         await write_edge(scenario, part, ROOM_ENTITY, "about")
     view = await _standing(scenario, "lesson", "situation")
     assert [entry.row.graph_id for entry in view.situation] == ["situation"]
+
+
+async def test_a_forgotten_intention_contributes_no_published_occurrences(scenario) -> None:
+    # A stimulus has no identity of its own: graph_stimulus is keyed by its
+    # intention, so a forget reaches the count through the intention's identity.
+    rule = {"every": "hourly", "count": 3}
+    await intention(scenario, "recurring", trigger=_time_trigger(AT, rule),
+                    delivery_mode="choose_moment")
+    await SqlDueSchedules(scenario.engine).publish_due(tick_of_at(NOW))
+
+    async def counted() -> dict[str, int]:
+        async with scenario.engine.connect() as conn:
+            counts, partial = await occurrence_counts(conn, UNIT, ("recurring",), None)
+        assert not partial
+        return counts
+
+    assert await counted() == {"recurring": 3}
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="generated-forget", unit=UNIT, kind="item",
+        ))
+        await conn.execute(sa.insert(FORGET_REQUEST).values(
+            graph_id="generated-forget", unit=UNIT, author=PERSON, targets=["recurring"],
+            delete_now=False, asserted_at=AT,
+        ))
+    assert await counted() == {}
+    assert not (await _standing(scenario, "recurring")).open
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(FORGET_REQUEST).values(state="tombstoned"))
+    assert await counted() == {"recurring": 3}
+    (entry,) = (await _standing(scenario, "recurring")).open
+    assert (entry.row.close_when["published_occurrences"], entry.due) == (3, False)

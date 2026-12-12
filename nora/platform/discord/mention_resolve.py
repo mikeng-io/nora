@@ -10,7 +10,7 @@ to, so this function does the one thing Signal's own JSON-RPC layer does for
 free: splices the id INTO the text, at the exact span the composer measured.
 
 **`resolve_outbound_mentions` is the SECOND path, a fallback.** The model only ever writes text —
-`send_reply(text: str)` has no structured mention parameter, and the
+`reply_send(text: str)` has no structured mention parameter, and the
 transcript it reads never carries a snowflake
 (`nora.platform.discord.parser._resolve_inbound_mentions` is the inbound half
 of this same problem, and the reason: the model has no id to write even if it

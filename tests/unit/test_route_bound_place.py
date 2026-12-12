@@ -1,4 +1,4 @@
-"""`route` takes back a place a presence read NAMED this turn: «a home of
+"""`route_search` takes back a place a presence read NAMED this turn: «a home of
 theirs» becomes routable with no handle in any result, resolved server side
 behind the SAME R-31 guard as the read that named it, and its
 coordinate never reaches the model, the reply or a link."""
@@ -14,7 +14,7 @@ from nora.agent.whereis import Circle
 from nora.domain.mobility import DerivedPlace
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from tests.test_where_been import GRANT, IDENTITY, MILES, _circle, _room
+from tests.test_location_query import GRANT, IDENTITY, MILES, _circle, _room
 from tests.unit.test_routine_read import _AT, NOW, PLACES, SECOND, _FakeMobility, _history
 
 TUESDAY = "2026-09-08"  # the fixture's second-home night
@@ -48,7 +48,7 @@ class _Routes:
 
 
 def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT)):
-    """One turn's tools, built once, so a read's names reach `route`."""
+    """One turn's tools, built once, so a read's names reach `route_search`."""
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
@@ -57,7 +57,7 @@ def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT)):
         mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
     )
     by = {s.name: s.call for s in specs}
-    return by["routine_read"], by["route"]
+    return by["routine_read"], by["route_search"]
 
 
 async def test_a_place_the_routine_named_is_routable_by_that_name(persons):
@@ -103,7 +103,7 @@ def _circle_of(persons, circle_id, ids):
 
 async def test_route_rechecks_that_the_places_person_is_in_a_passing_circle(persons):
     """Miles and Grant pass circle A; the place behind the name belongs to
-    Pat, who is only in circle B, which this room is not inside. `route`
+    Pat, who is only in circle B, which this room is not inside. `route_search`
     re-checks the owner, not only the room."""
     pats = DerivedPlace(SECOND, "pat_ho", "c2", *_AT[SECOND], 100.0, "home", 1.0, None, None)
     routes = _Routes()
@@ -188,7 +188,7 @@ async def test_the_words_are_matched_without_case_and_echoed_as_she_gave_them(pe
     assert (routes.calls[0]["local_places"]["a home of theirs"].lat,) == (_AT[SECOND][0],)
 
 
-def _where_been_turn(persons, routes, mobility):
+def _location_query_turn(persons, routes, mobility):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
@@ -197,10 +197,10 @@ def _where_been_turn(persons, routes, mobility):
         mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
     )
     by = {s.name: s.call for s in specs}
-    return by["where_been"], by["route"]
+    return by["location_query"], by["route_search"]
 
 
-async def test_a_place_where_been_named_is_routable_by_that_name(persons):
+async def test_a_place_location_query_named_is_routable_by_that_name(persons):
     class _Places(_Mobility):
         async def places_with_aggregates(self, *, subject_id):
             return [{
@@ -210,7 +210,7 @@ async def test_a_place_where_been_named_is_routable_by_that_name(persons):
             }]
 
     routes = _Routes()
-    been, route = _where_been_turn(persons, routes, _Places())
+    been, route = _location_query_turn(persons, routes, _Places())
     out = await been("places", name="Chi")
     assert out["people"][0]["places"][0]["name"] == "a home of theirs"
     assert (await route(origin="a home of theirs", destination="Olympian City"))["status"] == "ok"
@@ -223,7 +223,7 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
     from nora.domain.presence import SavedPlace
 
     class _Presence:
-        async def places_for(self, *, circle_id):
+        async def places_for(self, *, circle_id, unit=None):
             return [SavedPlace(circle_id=circle_id, place_id="h", name="Home",
                                lat=22.11, lng=114.22, updated_ms=0, radius_m=50.0)]
 
@@ -244,7 +244,7 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
     )
     by = {s.name: s.call for s in specs}
     await by["routine_read"](TUESDAY, 19, 23, name="Chi")
-    out = await by["route"](origin="Home", destination="Olympian City")
+    out = await by["route_search"](origin="Home", destination="Olympian City")
     assert out["status"] == "ok"
     home = routes.calls[0]["local_places"]["home"]
     assert (home.lat, home.lng) == (22.11, 114.22)

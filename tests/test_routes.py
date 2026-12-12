@@ -1,4 +1,4 @@
-"""`route` — Google routing + place resolution (DEC-46, R-28).
+"""`route_search` — Google routing + place resolution (DEC-46, R-28).
 
 Every scenario here is offline, against a local `aiohttp` server that behaves
 like the two real Google endpoints — INCLUDING the shapes they return for the
@@ -445,7 +445,7 @@ def _tool_wiring(route_source):
         question="點去 Yoho", context_window=40,
     )
     by_name = {t.tool_name: t for t in tools}
-    return {"route": by_name["route"], "place_info": by_name["place_info"],
+    return {"route_search": by_name["route_search"], "place_read": by_name["place_read"],
             "metrics": metrics}
 
 
@@ -469,7 +469,7 @@ class _RecordingClient:
                 "legs": [], "note": "ok"}
 
 
-async def test_a_route_naming_a_person_is_refused_before_egress():
+async def test_route_search_refuses_a_person_before_egress():
     """R-28. A route query with a person's name or nickname in origin/
     destination is refused BEFORE any HTTP call — 「由陳生屋企去我公司」 must
     never resolve a person to a home address and send it to Google.
@@ -481,7 +481,7 @@ async def test_a_route_naming_a_person_is_refused_before_egress():
     wiring = _tool_wiring(client)
 
     # 陳生 is Tyler's alias; the origin is phrased AROUND it, as a home address is.
-    out = await _call(wiring["route"], origin="陳生屋企", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="陳生屋企", destination="Yoho Mall")
     assert out["status"] == "refused"
     assert client.calls == []                       # it reached NOTHING
     # The refusal names neither the person nor which argument it was.
@@ -489,21 +489,21 @@ async def test_a_route_naming_a_person_is_refused_before_egress():
 
     # And a route between two PLACES does reach the client — the block is not a
     # blanket refusal of routing.
-    ok = await _call(wiring["route"], origin="天水圍站", destination="Yoho Mall")
+    ok = await _call(wiring["route_search"], origin="天水圍站", destination="Yoho Mall")
     assert ok["status"] == "ok"
     assert client.calls == [("天水圍站", "Yoho Mall")]
 
 
-async def test_an_identifier_in_a_route_argument_is_refused_before_egress():
+async def test_route_search_refuses_an_identifier_before_egress():
     """The shared floor: a phone number in origin/destination never leaves."""
     client = _RecordingClient()
     wiring = _tool_wiring(client)
-    out = await _call(wiring["route"], origin="+85290000101", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="+85290000101", destination="Yoho Mall")
     assert out["status"] == "refused"
     assert client.calls == []
 
 
-async def test_a_raw_coordinate_in_a_route_argument_is_refused_before_egress():
+async def test_route_search_refuses_a_raw_coordinate_before_egress():
     """R-28: a raw lat,lng — the shape a stored Life360
     position has — must never leave in a route argument. Refused before any HTTP
     call; revert `_looks_like_coordinate` in `nora.location.adapters.tools.routes.route` and the
@@ -511,15 +511,15 @@ async def test_a_raw_coordinate_in_a_route_argument_is_refused_before_egress():
     place name with no decimal pair still routes."""
     client = _RecordingClient()
     wiring = _tool_wiring(client)
-    out = await _call(wiring["route"], origin="22.4106,114.0289", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="22.4106,114.0289", destination="Yoho Mall")
     assert out["status"] == "refused"
     assert client.calls == []                       # it reached NOTHING
     # a spaced pair is caught too
-    out2 = await _call(wiring["route"], origin="天水圍站", destination="22.4106, 114.1245")
+    out2 = await _call(wiring["route_search"], origin="天水圍站", destination="22.4106, 114.1245")
     assert out2["status"] == "refused"
     assert client.calls == []
     # a street address (integers, not a decimal pair) is a real place and routes
-    ok = await _call(wiring["route"], origin="12 Larkspur Rd", destination="Yoho Mall")
+    ok = await _call(wiring["route_search"], origin="12 Larkspur Rd", destination="Yoho Mall")
     assert ok["status"] == "ok"
     assert client.calls == [("12 Larkspur Rd", "Yoho Mall")]
 
@@ -532,7 +532,7 @@ async def test_the_tool_forwards_the_transit_preferences_to_the_client():
     client = _RecordingClient()
     wiring = _tool_wiring(client)
     await _call(
-        wiring["route"], origin="天水圍站", destination="Yoho Mall",
+        wiring["route_search"], origin="天水圍站", destination="Yoho Mall",
         by="mtr", prefer="less_walking", depart_after="2026-08-07T18:00:00+08:00",
     )
     assert client.kwargs[-1] == {
@@ -548,7 +548,7 @@ async def test_the_tool_counts_the_states_apart(google):
     wiring = _tool_wiring(google.client)
 
     async def _status(**kw):
-        return (await _call(wiring["route"], **kw))["status"]
+        return (await _call(wiring["route_search"], **kw))["status"]
 
     assert await _status(origin="天水圍站", destination="Yoho Mall") == "ok"
     google.no_route = True
@@ -558,7 +558,7 @@ async def test_the_tool_counts_the_states_apart(google):
     assert await _status(origin="天水圍站", destination="Yoho Mall") == "unavailable"
     for status in ("ok", "no_route", "unavailable"):
         assert wiring["metrics"].get(
-            "nora_tool_calls_total", tool="route", status=status,
+            "nora_tool_calls_total", tool="route_search", status=status,
         ) == 1, status
 
 
@@ -567,10 +567,10 @@ async def test_the_tool_is_unavailable_when_no_client_is_wired():
     leaves `route_source=None`; the tool answers `unavailable`, never a silent
     empty (R-5) — and never leaks, since the R-28 screen runs first."""
     wiring = _tool_wiring(None)
-    out = await _call(wiring["route"], origin="天水圍站", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="天水圍站", destination="Yoho Mall")
     assert out["status"] == "unavailable"
     # A person is still refused even with no client — the guard is first.
-    refused = await _call(wiring["route"], origin="阿豹", destination="Yoho Mall")
+    refused = await _call(wiring["route_search"], origin="阿豹", destination="Yoho Mall")
     assert refused["status"] == "refused"
 
 
@@ -580,13 +580,13 @@ async def test_the_tool_never_raises_into_the_agent_loop():
             raise RuntimeError("route is on fire")
 
     wiring = _tool_wiring(_Exploding())
-    out = await _call(wiring["route"], origin="天水圍站", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="天水圍站", destination="Yoho Mall")
     assert out["status"] == "unavailable"
 
 
 async def test_the_tool_screens_an_identifier_out_of_a_candidate_list():
     """Candidates are Google-authored place names rendered on their way to a
-    reply; an identifier among them is dropped, the same screen `transit`
+    reply; an identifier among them is dropped, the same screen `transit_read`
     applies to `near.could_be`."""
     class _Candidates:
         async def route(self, origin, destination, mode="TRANSIT", arrive_by="", **_kw):
@@ -594,7 +594,7 @@ async def test_the_tool_screens_an_identifier_out_of_a_candidate_list():
                     "destination_could_be": ["元朗打邊爐", "+85290000101"], "note": "n"}
 
     wiring = _tool_wiring(_Candidates())
-    out = await _call(wiring["route"], origin="天水圍站", destination="打邊爐")
+    out = await _call(wiring["route_search"], origin="天水圍站", destination="打邊爐")
     assert out["destination_could_be"] == ["元朗打邊爐"]
 
 
@@ -639,7 +639,7 @@ async def test_an_ok_route_carries_a_maps_link_built_from_the_asked_words(google
     out = await google.client.route("天水圍站", "Yoho Mall")
     # The client itself adds nothing; the TOOL does. Exercise through the tool:
     wiring = _tool_wiring(google.client)
-    out = await _call(wiring["route"], origin="天水圍站", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="天水圍站", destination="Yoho Mall")
     assert out["status"] == "ok"
     url = out["maps_url"]
     assert url.startswith("https://www.google.com/maps/dir/?api=1&origin=")
@@ -660,7 +660,7 @@ async def test_the_maps_link_never_carries_a_resolved_coordinate(google):
     assert "maps_url" not in out
     # … and the tool's link for a plain call contains no digits of any coordinate.
     wiring = _tool_wiring(google.client)
-    out = await _call(wiring["route"], origin="天水圍站", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="天水圍站", destination="Yoho Mall")
     assert "22.4471" not in out["maps_url"] and "114.0228" not in out["maps_url"]
 
 
@@ -668,22 +668,22 @@ async def test_the_maps_link_never_carries_a_resolved_coordinate(google):
 
 async def test_the_maps_link_is_the_full_google_url(google):
     wiring = _tool_wiring(google.client)
-    out = await _call(wiring["route"], origin="天水圍站", destination="Yoho Mall")
+    out = await _call(wiring["route_search"], origin="天水圍站", destination="Yoho Mall")
     assert out["maps_url"].startswith("https://www.google.com/maps/dir/")
 
 
-async def test_place_info_maps_link_is_the_full_google_url(google):
+async def test_place_read_maps_link_is_the_full_google_url(google):
     wiring = _tool_wiring(google.client)
-    out = await _call(wiring["place_info"], name="Yoho Mall")
+    out = await _call(wiring["place_read"], name="Yoho Mall")
     assert out["maps_url"].startswith("https://www.google.com/maps/search/")
 
 
-# ── place_info: Google's structured rating, no scrape ────────────
+# ── place_read: Google's structured rating, no scrape ────────────
 
-async def test_place_info_returns_the_google_rating(google):
+async def test_place_read_returns_the_google_rating(google):
     """The reliable «好唔好味» answer: Google's own rating/price/open-now for a
     resolved place, and the COORDINATE never in the payload (DEC-24)."""
-    out = await google.client.place_info("Yoho Mall")
+    out = await google.client.place_read("Yoho Mall")
     assert out["status"] == "ok"
     assert out["name"] == "YOHO Mall"
     assert out["rating"] == 4.2
@@ -692,26 +692,26 @@ async def test_place_info_returns_the_google_rating(google):
     assert "lat" not in json.dumps(out) and "22.44" not in json.dumps(out)
 
 
-async def test_place_info_ambiguous_asks_which(google):
+async def test_place_read_ambiguous_asks_which(google):
     """A category name (several distinct places) is `ambiguous` with candidates —
     never a guessed pick."""
-    out = await google.client.place_info("打邊爐")
+    out = await google.client.place_read("打邊爐")
     assert out["status"] == "ambiguous"
     assert len(out["could_be"]) >= 2
 
 
-async def test_place_info_not_found_is_distinct_from_unavailable(google):
-    out = await google.client.place_info("no-such-place-anywhere-xyz")
+async def test_place_read_not_found_is_distinct_from_unavailable(google):
+    out = await google.client.place_read("no-such-place-anywhere-xyz")
     assert out["status"] == "not_found"
 
 
-async def test_locate_returns_the_coordinate_for_a_service_and_place_info_still_does_not(google):
+async def test_locate_returns_the_coordinate_for_a_service_and_place_read_still_does_not(google):
     """`locate` is the ONE method that returns a coordinate, for
-    `DocumentService`, and `place_info` (the tool's) is unchanged (DEC-24)."""
+    `DocumentService`, and `place_read` (the tool's) is unchanged (DEC-24)."""
     located = await google.client.locate("Yoho Mall")
     assert located["status"] == "ok" and located["name"] == "YOHO Mall"
     assert isinstance(located["lat"], float) and isinstance(located["lng"], float)
-    assert "lat" not in json.dumps(await google.client.place_info("Yoho Mall"))
+    assert "lat" not in json.dumps(await google.client.place_read("Yoho Mall"))
 
 
 async def test_locate_keeps_the_resolvers_three_other_statuses(google):
@@ -721,24 +721,24 @@ async def test_locate_keeps_the_resolvers_three_other_statuses(google):
     assert (await google.client.locate("Yoho Mall"))["status"] == "unavailable"
 
 
-async def test_place_info_unavailable_when_places_is_down(google):
+async def test_place_read_unavailable_when_places_is_down(google):
     google.places_status = 500
-    out = await google.client.place_info("Yoho Mall")
+    out = await google.client.place_read("Yoho Mall")
     assert out["status"] == "unavailable"
 
 
-async def test_place_info_tool_refuses_a_person(google):
-    """R-28 at place_info's egress: a person's name must not go to Google as a
+async def test_place_read_tool_refuses_a_person(google):
+    """R-28 at place_read's egress: a person's name must not go to Google as a
     place. `陳生` (alias of the wired Tyler) is refused before any call."""
     wiring = _tool_wiring(google.client)
-    out = await _call(wiring["place_info"], name="陳生")
+    out = await _call(wiring["place_read"], name="陳生")
     assert out["status"] == "refused"
     assert google.calls == []
 
 
-async def test_place_info_tool_answers_a_real_place(google):
+async def test_place_read_tool_answers_a_real_place(google):
     wiring = _tool_wiring(google.client)
-    out = await _call(wiring["place_info"], name="Yoho Mall")
+    out = await _call(wiring["place_read"], name="Yoho Mall")
     assert out["status"] == "ok"
     assert out["rating"] == 4.2
 
@@ -754,7 +754,7 @@ def _assert_noted(case: str, out: dict) -> None:
     assert not any(d in out["note"] for d in _DASHES), case
 
 
-async def test_every_non_ok_route_carries_a_dash_free_note(google):
+async def test_every_non_ok_route_search_carries_a_dash_free_note(google):
     """The description only NAMES route's statuses; what to say for each is
     the result's `note`. Every non-ok branch, the tool's own and the client's,
     is driven here, so one that loses its sentence goes red."""
@@ -762,14 +762,14 @@ async def test_every_non_ok_route_carries_a_dash_free_note(google):
         async def route(self, origin, destination, mode="TRANSIT", arrive_by="", **_kw):
             raise RuntimeError("route is on fire")
 
-    live = _tool_wiring(google.client)["route"]
+    live = _tool_wiring(google.client)["route_search"]
     cases = {
         "refused/identifier": (live, {"origin": "+85290000101", "destination": "Yoho Mall"}),
         "refused/coordinate": (live, {"origin": "22.4471,114.0228", "destination": "Yoho Mall"}),
         "refused/person": (live, {"origin": "阿豹", "destination": "Yoho Mall"}),
-        "unavailable/unwired": (_tool_wiring(None)["route"],
+        "unavailable/unwired": (_tool_wiring(None)["route_search"],
                                 {"origin": "天水圍站", "destination": "Yoho Mall"}),
-        "unavailable/raised": (_tool_wiring(_Exploding())["route"],
+        "unavailable/raised": (_tool_wiring(_Exploding())["route_search"],
                                {"origin": "天水圍站", "destination": "Yoho Mall"}),
         "no_route/not_found": (live, {"origin": "天水圍站", "destination": "nowhere-at-all"}),
         "no_route/ambiguous": (live, {"origin": "天水圍站", "destination": "打邊爐"}),
@@ -791,10 +791,10 @@ async def test_every_non_ok_route_carries_a_dash_free_note(google):
                   await _call(live, origin="天水圍站", destination="Yoho Mall"))
 
 
-async def test_an_ok_route_note_carries_the_link_rule_with_the_link(google):
+async def test_an_ok_route_search_note_carries_the_link_rule_with_the_link(google):
     """«Paste maps_url exactly» is not in the description; it arrives with the
     link it is about, beside the client's own leg-reading note."""
-    out = await _call(_tool_wiring(google.client)["route"],
+    out = await _call(_tool_wiring(google.client)["route_search"],
                       origin="天水圍站", destination="Yoho Mall")
     assert out["status"] == "ok" and "maps_url" in out
     assert "maps_url" in out["note"] and "exactly" in out["note"]
@@ -802,31 +802,31 @@ async def test_an_ok_route_note_carries_the_link_rule_with_the_link(google):
     assert not any(d in out["note"] for d in _DASHES)
 
 
-async def test_every_non_ok_place_info_carries_a_dash_free_note(google):
+async def test_every_non_ok_place_read_carries_a_dash_free_note(google):
     """The client answers `ambiguous`, `not_found` and `unavailable` bare; the
     tool adds how to report each, and the refusals keep theirs."""
-    live = _tool_wiring(google.client)["place_info"]
+    live = _tool_wiring(google.client)["place_read"]
     _assert_noted("refused/person", await _call(live, name="陳生"))
     _assert_noted("refused/identifier", await _call(live, name="+85290000101"))
     _assert_noted("ambiguous", await _call(live, name="打邊爐"))
     _assert_noted("not_found", await _call(live, name="no-such-place-anywhere-xyz"))
-    _assert_noted("unavailable/unwired", await _call(_tool_wiring(None)["place_info"],
+    _assert_noted("unavailable/unwired", await _call(_tool_wiring(None)["place_read"],
                                                      name="Yoho Mall"))
     google.places_status = 500
     _assert_noted("unavailable/google", await _call(live, name="Yoho Mall"))
 
 
-async def test_a_place_info_ok_note_follows_whether_there_is_a_rating(google):
+async def test_a_place_read_ok_note_follows_whether_there_is_a_rating(google):
     """«Quote it as Google's» only when there is a rating; «it has no score
     yet, never invent one» only when there is not."""
-    rated = await _call(_tool_wiring(google.client)["place_info"], name="Yoho Mall")
+    rated = await _call(_tool_wiring(google.client)["place_read"], name="Yoho Mall")
     assert rated["status"] == "ok" and rated["rating"] == 4.2
     assert "Google gives" in rated["note"] and "no score" not in rated["note"]
     assert "maps_url" in rated["note"]
 
     class _Unrated:
-        async def place_info(self, name: str) -> dict:
+        async def place_read(self, name: str) -> dict:
             return {"status": "ok", "name": "K73 Tin Heng", "place_id": "p1"}
 
-    unrated = await _call(_tool_wiring(_Unrated())["place_info"], name="天恆")
+    unrated = await _call(_tool_wiring(_Unrated())["place_read"], name="天恆")
     assert "no score" in unrated["note"] and "Google gives" not in unrated["note"]

@@ -6,6 +6,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH, INTENTION
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.domain.retrieval import (
@@ -91,12 +92,18 @@ async def test_rows_explain_their_identity_scope_time_people_evidence_and_ending
     await write_edge(scenario, "recorded-claim", "deleted-item", "cites")
     await write_edge(scenario, "held-intention", "cited-item", "cites")
     async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
         await tombstone_items(conn, MESSAGES, MESSAGES.c.graph_id == "deleted-item")
     result = await scenario.service().retrieve(
         READ, references("recorded-claim", "held-intention"), BOUNDS,
     )
     assert result.status == "ok"
-    claim, intention, item = result.rows
+    by_id = {row.graph_id: row for row in result.rows}
+    claim = by_id["recorded-claim"]
+    intention = by_id["held-intention"]
+    item = by_id["cited-item"]
+    (exchange,) = [row for row in result.rows if row.source == "graph_exchange"]
+    assert exchange.evidence == (EvidenceHandle("cited-item"),)
     assert (item.graph_id, item.kind, item.source, item.state, item.basis) == (
         "cited-item", "item", "messages", "live", "observed",
     )
@@ -107,7 +114,9 @@ async def test_rows_explain_their_identity_scope_time_people_evidence_and_ending
         ROOM, "external", 1, False,
     )
     assert item.identities == (RetrievedIdentity(PERSON, "author"),)
-    assert item.content == {"body": "Generated observation"}
+    assert item.content == {
+        "body": "Generated observation", "is_nora": False, "sender_name": None,
+    }
     assert (claim.kind, claim.basis, claim.reasoning, claim.confidence) == (
         "claim", "inferred", "deduced", "high",
     )
@@ -178,7 +187,7 @@ async def test_statement_error_is_unavailable(scenario) -> None:
     assert good.status == "ok"
 
     def refuse_seed(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith("WITH RECURSIVE"):
+        if statement.startswith("SELECT registry.id, registry.table_name"):
             raise sa.exc.OperationalError(statement, parameters, RuntimeError("fixture statement"))
 
     sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", refuse_seed)

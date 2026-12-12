@@ -2,8 +2,17 @@ from __future__ import annotations
 
 from nora.agent.catalog.model import NativeTool
 
+# The text cap remains configurable through the catalog. The other delivery
+# modes keep their own allowances, so relaying cannot spend the reply budget.
+MESSAGE_MODE_BUDGETS = {
+    "message_send.room": 2,
+    "message_send.media": 2,
+    "message_send.reaction": 1,
+}
+
+
 TOOLS = {
-    "who_said": NativeTool(
+    "transcript_search": NativeTool(
         4,
         source_tier="remembered",
         read_only=True,
@@ -13,7 +22,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "load_transcript": NativeTool(
+    "transcript_read": NativeTool(
         4,
         source_tier="remembered",
         read_only=True,
@@ -21,7 +30,7 @@ TOOLS = {
         idempotency="idempotent",
         retry="safe",
         output_contract="messages",
-        level=1,
+        level=2,
     ),
     "room_list": NativeTool(
         2,
@@ -33,27 +42,6 @@ TOOLS = {
         retry="safe",
         output_contract="three_state",
         level=1,
-    ),
-    "room_read": NativeTool(
-        3,
-        time_shiftable=False,
-        source_tier="remembered",
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
-    "record_query": NativeTool(
-        3,
-        source_tier="remembered",
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
     ),
     "poll_list": NativeTool(
         1,
@@ -75,7 +63,7 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "room_state_read": NativeTool(
+    "observation_query": NativeTool(
         1,
         source_tier="remembered",
         read_only=True,
@@ -85,47 +73,22 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
-    "reaction_send": NativeTool(
-        1,
-        terminal=True,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
-        output_contract="three_state",
-        level=3,
-    ),
-    "send_reply": NativeTool(
+    "message_send": NativeTool(
         3,
         terminal=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
-        level=3,
-    ),
-    "send_to": NativeTool(
-        2,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
         output_contract="three_state",
-        level=3,
+        level=2,
     ),
-    "search_gifs": NativeTool(
+    "gif_search": NativeTool(
         1,
         outside=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
         retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
-    "send_gif": NativeTool(
-        1,
-        terminal=True,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
         output_contract="three_state",
         level=2,
     ),

@@ -18,7 +18,6 @@ from unittest import mock
 import pytest
 
 from nora.app.fire import (
-    participation_occasion,
     proactive_occasion,
     relay_occasion,
 )
@@ -49,14 +48,6 @@ def test_a_relay_with_no_requester_is_refused_not_rendered_nameless():
         )
     with pytest.raises(AttributeError):
         framing.RelayHeader(None, "discord").render()  # type: ignore[arg-type]
-
-
-def test_a_score_that_is_not_a_number_is_refused_as_before():
-    header = participation_occasion(
-        platform="signal", conversation_id="c", relevance_score="0.5",  # type: ignore[arg-type]
-    ).header
-    with pytest.raises(ValueError):
-        header(None, None)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("value", ["1", b"1", None, [1]], ids=["str", "bytes", "none", "list"])

@@ -9,7 +9,6 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION_VERDICT, LESSO
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import ROW_HISTORY
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
-from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
@@ -23,7 +22,7 @@ from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_retrieval_scope import AT, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention, serves
-from tests.infra.test_wake_claims import GROUP, ORIGIN, POLICY
+from tests.infra.test_wake_claims import GROUP, POLICY, claim_store
 
 
 async def resting(scenario, source, target):
@@ -74,6 +73,22 @@ async def rebuild(scenario, lesson):
         await rebuild_lesson_tally(conn, scenario.graph, unit=UNIT, claim_id=lesson, at=NOW)
 
 
+async def test_historical_lesson_tally_is_asserted_on_the_semantic_clock(scenario, lesson_setup):
+    svc, _ = lesson_setup
+    now = AT
+    scenario.engine.update_execution_options(semantic_clock=lambda: now)
+    await correction(scenario)
+    admitted = await admit(svc, ("correction",))
+    assert isinstance(admitted, Stored)
+    assert (await tally_rows(scenario))[admitted.id]["asserted_at"] == AT
+
+    await ended(scenario, "semantic-success", "achieved", lesson=admitted.id)
+    now = AT + timedelta(minutes=1)
+    await _tick(scenario.engine, now)
+    row = (await tally_rows(scenario))[admitted.id]
+    assert (row["support"], row["contradiction"], row["asserted_at"]) == (1, 0, now)
+
+
 async def test_lesson_tallies_resting_verdicts_and_renders_counts(scenario, held_lesson):
     _, lesson = held_lesson
     assert await tallies(scenario) == {lesson: (0, 0)}
@@ -114,8 +129,8 @@ async def test_tally_publishes_the_overtaken_lesson_once_per_counts_and_wake_cla
     await rebuild(scenario, lesson)
     assert await dependencies(scenario) == ((lesson, "0:1"),)
 
-    claim = await SqlWakeClaims(scenario.engine).claim(
-        GROUP, ORIGIN, now + timedelta(seconds=5), POLICY,
+    claim = await claim_store(scenario).claim(
+        GROUP, now + timedelta(seconds=5), POLICY,
     )
     assert claim is not None
     assert any(s.graph_id == lesson and s.occurrence == "0:1" for s in claim.stimuli)

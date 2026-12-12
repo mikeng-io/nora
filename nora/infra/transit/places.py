@@ -3,7 +3,7 @@
 The model names WHAT — 「天恆」, because somebody said it — and Nora resolves
 WHERE, the same division `Room` draws for people: there is no `resolve_person`
 tool, the tools that need one are scoped through it, and there is likewise no
-`place_lookup` tool. `transit`'s optional `near` argument is the only doorway,
+`place_lookup` tool. `transit_read`'s optional `near` argument is the only doorway,
 and everything below it — stop ids, coordinates, sequence numbers — is Nora's
 and never appears in a schema (DEC-24).
 
@@ -112,7 +112,7 @@ def normalise_place(text: str) -> str:
 
 @dataclass(frozen=True)
 class Stop:
-    """One row of one operator's stop dataset. `route` is empty for KMB rows
+    """One row of one operator's stop dataset. `route_search` is empty for KMB rows
     (the global stop list knows no routes) and set for MTR rows (the CSV is
     route-scoped by construction)."""
 

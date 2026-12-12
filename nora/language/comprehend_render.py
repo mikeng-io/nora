@@ -131,7 +131,7 @@ MEMORY_CRITERIA = (
 
 # Tool-gated stage guidance belongs to this declared context occasion.
 _ORIENT_GUIDANCE = (
-    (frozenset({"memory_search", "memory_read"}),
+    (frozenset({"graph_search", "graph_read"}),
      "Use {tools} to find and inspect held memory before forming a new entity or relation."),
     (frozenset({"memory_propose"}), MEMORY_CRITERIA),
     (frozenset({"memory_propose"}),

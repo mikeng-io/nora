@@ -51,7 +51,7 @@ async def read_shared(
     now_ms: int,
     room: tuple[str, str] | None = None,
     ledger: Any = None,
-    record_query: Any = None,
+    transcript_history: Any = None,
     standing: Any = None,
     traces: Any = None,
     wakes: Sequence[Any] | None = None,
@@ -64,7 +64,7 @@ async def read_shared(
     """One view, assembled per source so a failed read is named, not absent.
 
     `permit`, when given, is the destination's ledger-disclosure predicate —
-    the same `ledger_permits` the ledger read applies. For a `room` read, an
+    the same caller-supplied permit the ledger read applies. For a `room` read, an
     entry scoped to a DIFFERENT room is `permitted=False` (withheld); the
     ledger predicate can further withhold unit/other-room ledger entries the
     lineage rules refuse. `wakes` are passed in by the caller that owns them.
@@ -82,8 +82,8 @@ async def read_shared(
             return True
         # DEC-231: the unit is the read boundary — a destination inside it
         # sees the unit's whole internal state. The ONE kind with a narrower
-        # canonical rule is the ledger, whose `permit` (lineage's own
-        # `ledger_permits`) decides entry by entry; every other kind is unit
+        # canonical rule is the ledger, whose `permit` decides entry by entry;
+        # every other kind is unit
         # knowledge the room already shares.
         if ledger_entry is not None:
             return True if permit is None else permit(ledger_entry)
@@ -122,10 +122,10 @@ async def read_shared(
             sources.append(("ledger", "unavailable"))
 
     sends: dict[tuple[str, str], tuple[Any, ...]] = {}
-    if record_query is not None:
+    if transcript_history is not None:
         try:
             for platform, conversation_id in rooms:
-                sends[(platform, conversation_id)] = tuple(await record_query.own_sends(
+                sends[(platform, conversation_id)] = tuple(await transcript_history.own_sends(
                     [(platform, conversation_id)],
                     start_ms=now_ms - _SEND_LOOKBACK_MS,
                     end_ms=now_ms, limit=send_limit,
@@ -303,7 +303,7 @@ async def read_shared(
 def shared_reader(
     *,
     ledger: Any = None,
-    record_query: Any = None,
+    transcript_history: Any = None,
     standing: Any = None,
     traces: Any = None,
     ai_peer: str,
@@ -325,7 +325,7 @@ def shared_reader(
         return await read_shared(
             unit=unit, rooms=rooms_of_unit(unit), ai_peer=ai_peer,
             now_ms=now_ms, room=room, ledger=ledger,
-            record_query=record_query,
+            transcript_history=transcript_history,
             standing=standing, traces=traces, wakes=wakes,
             permit=permit, permit_req=permit_req,
             standing_permits=standing_permits,

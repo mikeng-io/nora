@@ -6,9 +6,7 @@ own copy, because two sources for «which network am I on» is the drift the
 context-assembly registry exists to prevent.
 
 **Situation, never ability.** Every line says where she is or what is around
-her; none says what she can do. Telling a model what it is READING cut the
-Relevance Gate's errors, and telling it what it CAN DO made them measurably
-worse. Abilities are the tool catalogue's.
+her. Abilities are described by the tool catalogue.
 """
 
 from __future__ import annotations
@@ -41,7 +39,7 @@ _STATE_PHRASE: dict[TransportState, str] = {
 def state_phrase(network: str, state: TransportState) -> str:
     """What a non-`up` `state` says about `network`, in `<presence>`'s words.
 
-    Public so `send_to`'s refusal (`nora.agent.relay`) names a down network in
+    Public so `room_send`'s refusal (`nora.agent.relay`) names a down network in
     the same sentence the block showed her, rather than a second wording of it.
     """
     return _STATE_PHRASE[state].format(net=platform_name(network))

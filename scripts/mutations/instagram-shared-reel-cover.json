@@ -133,31 +133,31 @@
   "target": "tests/integration/test_media_fetch_covers.py::test_a_cover_served_from_a_fresh_look_says_it_is_only_the_cover"
  },
  {
-  "name": "a send_gif caption is not stripped of media markers",
-  "file": "nora/conversation/adapters/tools/replies.py",
-  "old": "        caption = _strip_media_markers(caption)\n",
-  "new": "",
+  "name": "a message_send caption is not stripped of media markers",
+  "file": "nora/media/adapters/tools/search.py",
+  "old": "    caption = _strip_media_markers(caption)\n    record_text =",
+  "new": "    record_text =",
   "target": "tests/test_tools.py::test_a_gif_caption_is_stripped_of_media_markers_like_a_reply"
  },
  {
   "name": "the route grader ignores the order criterion",
-  "file": "evals/route_grader.py",
-  "old": "            if early:\n",
-  "new": "            if False:\n",
+  "file": "evals/checks.py",
+  "old": "        if early:\n",
+  "new": "        if False:\n",
   "target": "tests/unit/test_tool_route_grader.py::test_the_forbidden_tool_before_the_right_one_is_a_fail"
  },
  {
   "name": "the route grader reads the order against the whole run, not the first right call",
-  "file": "evals/route_grader.py",
-  "old": "            early = sorted(set(ran[:ran.index(first)]) & set(not_before))\n",
-  "new": "            early = sorted(set(ran) & set(not_before))\n",
+  "file": "evals/checks.py",
+  "old": "        early = sorted(set(ran[:ran.index(first)]) & set(not_before))\n",
+  "new": "        early = sorted(set(ran) & set(not_before))\n",
   "target": "tests/unit/test_tool_route_grader.py::test_the_forbidden_tool_after_the_right_one_is_still_a_pass"
  },
  {
   "name": "the route grader accepts a before it cannot read",
-  "file": "evals/route_grader.py",
-  "old": "        if not isinstance(before, dict) or not all(\n",
-  "new": "        if False and not all(\n",
+  "file": "evals/checks.py",
+  "old": "        return CheckResult(ERROR, \"before must map a tool to a list\"), ran\n",
+  "new": "        before = {}\n",
   "target": "tests/unit/test_tool_route_grader.py::test_a_before_the_grader_cannot_read_is_an_error"
  }
 ]

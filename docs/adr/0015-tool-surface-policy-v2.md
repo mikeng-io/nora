@@ -7,6 +7,7 @@ owns: []
 # 0015 — Tool names, descriptions and content: the policy, and which rule is checked how
 
 - **Status:** accepted (operator, 2026-09-24)
+- **Superseded in part by:** [ADR 0042](0042-every-tool-name-is-canonical.md), for names
 - **Correction 2026-09-25:** the 2026-09-24 governance audit (PR #481, issue
   #482) found §6 naming six tests that did not match the tree: five existed
   under a different name, and one (`test_every_listed_status_returns_a_note`)

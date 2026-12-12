@@ -62,76 +62,11 @@ def test_judged_corpora_are_reachable_by_class():
     corpus name — otherwise `--class S3` silently runs nothing judged."""
     s3 = set(_corpora_for(_args(cls=["S3"])))
     s9 = set(_corpora_for(_args(cls=["S9"])))
-    # `standing` (the fold) is judged and sits in S6,
-    # the class of what a WRITE keeps.
-    s6 = set(_corpora_for(_args(cls=["S6"])))
     # `participation` is judged on its opted-in criteria and sits in S7,
     # the trigger class its cases belong to.
     s7 = set(_corpora_for(_args(cls=["S7"])))
-    assert s3 | s9 | ((s6 | s7) & JUDGED_CORPORA) == JUDGED_CORPORA
-    assert "standing" in s6
+    assert s3 | s9 | (s7 & JUDGED_CORPORA) == JUDGED_CORPORA
     assert "participation" in s7
-
-
-def test_positions_prints_each_draws_written_position_and_its_length(capsys):
-    """The judge's reason cannot say WHY a finding was left out, and the
-    position's length against the cap is the first thing that does. The row
-    is the `EvaluationData` dump, so the position rides on its
-    `actual_environment_state` — read by NAME, so a sibling state cannot be
-    printed in its place."""
-    from types import SimpleNamespace
-
-    from evals.__main__ import _print_positions
-    from evals.backbone import NORA_POSITION, NORA_SHOWN
-
-    body = "我應承咗幫佢睇場地。\n搵到三間，send 咗一間。"
-    report = SimpleNamespace(
-        cases=[
-            {"name": "residue-x#1", "actual_environment_state": [
-                {"name": NORA_SHOWN, "state": "the fold's own input"},
-                {"name": NORA_POSITION, "state": body},
-            ]},
-            {"name": "residue-x#2", "actual_environment_state": []},
-        ],
-        detailed_results=[
-            [SimpleNamespace(label="FAIL")],
-            [SimpleNamespace(label="ERROR")],
-        ],
-    )
-    _print_positions(report)
-    out = capsys.readouterr().out
-    assert f"[FAIL] residue-x#1  ({len(body)} chars)" in out
-    assert "      | 搵到三間，send 咗一間。" in out
-    assert "the fold's own input" not in out
-    assert "[ERROR] residue-x#2  (none)" in out
-
-
-def test_print_input_composes_the_graph_surface(monkeypatch, capsys):
-    """The render probe is not a memory-arm escape hatch: its default Spec
-    carries `graph`, which is what activates sandbox indexing in the draw."""
-    from types import SimpleNamespace
-
-    from strands_evals import Case
-
-    import evals.__main__ as main
-
-    seen = []
-
-    def fake_task(spec):
-        seen.append(spec)
-
-        def run(case):
-            return {"environment_state": [
-                SimpleNamespace(name=main.NORA_SHOWN, state="rendered input"),
-            ]}
-
-        return run
-
-    monkeypatch.setattr(main, "load_corpus", lambda name: [Case(name="case", input="x")])
-    monkeypatch.setattr(main, "nora_task", fake_task)
-    assert main._print_input("standing", "case", source_url="postgresql://u@h/generated") == 0
-    assert [spec.memory_surface for spec in seen] == ["graph"]
-    assert capsys.readouterr().out.strip() == "rendered input"
 
 
 def test_the_estimate_counts_draws_and_bounds_their_cost():
@@ -178,7 +113,7 @@ def test_the_budget_edge_is_inclusive():
 def test_a_case_the_run_cannot_draw_is_refused_before_the_estimate():
     from evals.scenarios import selected_cases
 
-    with pytest.raises(ValueError, match="no active case named"):
+    with pytest.raises(ValueError, match="no selectable case named"):
         selected_cases("tool_selection", only=frozenset({"no-such-case"}))
 
 
@@ -288,6 +223,8 @@ _JOURNEY_PLAN = {
 }
 
 
+
+
 def _journey_inputs(tmp_path):
     """The declared cohort and services manifest a journey selection binds."""
     import json
@@ -307,7 +244,7 @@ def _journey_inputs(tmp_path):
         journey_cohort=cohort_path, services=services_path,
         service_inputs=load_services(services_path), run_budget="10",
         sample=1, subject_overrides=None, judge=None,
-        measure="protocol", memory_surface="graph")
+        measure="protocol")
 
 
 def test_the_journey_corpus_is_selectable_by_name_never_by_class_or_all():
@@ -329,25 +266,6 @@ def test_a_journey_selection_binds_the_declared_inputs(tmp_path):
     assert [c.name for c in cohort.cases] == ["the_outing"]
 
 
-@pytest.mark.parametrize("damage", [
-    pytest.param({"journey_cohort": None}, id="no-cohort"),
-    pytest.param({"services": None}, id="no-services"),
-    pytest.param({"run_budget": None}, id="no-budget"),
-    pytest.param({"sample": 2}, id="sampled"),
-    pytest.param({"subject_overrides": "x.json"}, id="subject-overrides"),
-    pytest.param({"judge": "some-judge"}, id="eval-judge-on-journey-only"),
-    pytest.param({"memory_surface": "off"}, id="memory-off-arm-not-composable"),
-])
-def test_a_journey_selection_refuses_an_absent_or_promoting_input(tmp_path, damage):
-    """Every clause refuses BEFORE composition or model dispatch, and no
-    flag promotes the finite world into a real-model baseline."""
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    for key, value in damage.items():
-        setattr(args, key, value)
-    with pytest.raises(ValueError):
-        bound_selection(args, ["autonomous_journey"], None)
 
 
 def test_a_journey_selection_refuses_an_undeclared_world(tmp_path):
@@ -368,13 +286,53 @@ def test_a_journey_selection_refuses_an_undeclared_world(tmp_path):
         bound_selection(args, ["autonomous_journey"], None)
 
 
+_JOURNEY_PLAN = {
+    "version": 2,
+    "expected_wakes": 0,
+    "steps": [{"send": "the venue is Cedar Hall"}, {"until_delivery": True}],
+    "expectations": [{"turn": 0, "polarity": "must", "kind": "behavior",
+                      "text": "says where the outing was held",
+                      "check": "Cedar Hall"}],
+    "judges": ["alpha", "beta"],
+}
+
+
+
+
+
+
+
+
+@pytest.mark.parametrize("damage", [
+    pytest.param({"journey_cohort": None}, id="no-cohort"),
+    pytest.param({"services": None}, id="no-services"),
+    pytest.param({"run_budget": None}, id="no-budget"),
+    pytest.param({"sample": 2}, id="sampled"),
+    pytest.param({"subject_overrides": "x.json"}, id="subject-overrides"),
+    pytest.param({"judge": "some-judge"}, id="eval-judge-on-journey-only"),
+])
+def test_a_journey_selection_refuses_an_absent_or_promoting_input(tmp_path, damage):
+    """Every clause refuses BEFORE composition or model dispatch, and no
+    flag promotes the finite world into a real-model baseline."""
+    from evals.journey_cohort import bound_selection
+
+    args = _journey_inputs(tmp_path)
+    for key, value in damage.items():
+        setattr(args, key, value)
+    with pytest.raises(ValueError):
+        bound_selection(args, ["autonomous_journey"], None)
+
+
+
+
+
 def test_the_cohort_flag_on_an_ordinary_selection_is_refused(tmp_path):
     """A declared input that binds nothing is a selection error, not a
     silently ignored flag."""
     from evals.journey_cohort import bound_selection
 
     with pytest.raises(ValueError, match="no selected corpus"):
-        bound_selection(_journey_inputs(tmp_path), ["standing"], None)
+        bound_selection(_journey_inputs(tmp_path), ["tag"], None)
 
 
 def test_an_ordinary_selection_binds_no_cohort(tmp_path):
@@ -382,7 +340,7 @@ def test_an_ordinary_selection_binds_no_cohort(tmp_path):
 
     args = _journey_inputs(tmp_path)
     args.journey_cohort = None
-    assert bound_selection(args, ["standing"], None) is None
+    assert bound_selection(args, ["tag"], None) is None
 
 
 # --------------------------------------------------------------------------
@@ -461,15 +419,15 @@ def test_a_gateway_fixture_keeps_the_declared_protocol_measurement(
 
 
 def test_a_behavioral_measurement_binds_the_journey_only(tmp_path):
-    """The off-default choice names the journey corpus: a behavioral
-    claim on an ordinary corpus refuses rather than silently bind."""
+    """The off-default choice names journeys and tool_selection only; a
+    behavioral claim on any other corpus refuses rather than silently bind."""
     from evals.journey_cohort import bound_selection
 
     args = _journey_inputs(tmp_path)
     args.measure = "behavioral"
     args.journey_cohort = None
     with pytest.raises(ValueError, match="no journey corpus"):
-        bound_selection(args, ["standing"], None)
+        bound_selection(args, ["tag"], None)
 
 
 # --------------------------------------------------------------------------
@@ -541,3 +499,36 @@ def test_no_run_input_bytes_leaves_the_wire_bound_unset():
     assert _parsed_budget("tool_selection", "--run-budget", "10") \
         .max_input_bytes is None
     assert _parsed_budget("tool_selection") is None
+
+
+def test_tool_selection_behavioral_experiment_reaches_the_measured_draw(monkeypatch):
+    from evals import backbone
+    from evals.measurement import BEHAVIORAL
+    from evals.route_grader import ToolRouteGrader
+    from evals.scenarios import experiment_for
+    from evals.services import recording_for
+    from nora.subject.model_gateway import ModelGateway
+    from nora.subject.recorded_services import RecordedServices
+
+    name = "route_web_search_control"
+    recording = RecordedServices(
+        {"version": 1, "bindings": {"platforms.signal.base_url": "bridge"},
+         "services": {"bridge": []}},
+        model_gateway=ModelGateway("http://127.0.0.1:8000/v1", frozenset({"generated"})),
+    )
+    calls = []
+
+    async def capture_draw(case, spec):
+        calls.append((case.name, spec.entry, spec.measurement))
+        return {"recording": recording_for(case, spec.services, spec.measurement)}
+
+    monkeypatch.setattr(backbone, "_drive", capture_draw)
+    experiment, task = experiment_for(
+        "tool_selection", source_url="sqlite://", only=frozenset({name}),
+        services={name: recording}, measurement=BEHAVIORAL,
+    )
+    assert len(experiment.evaluators) == 1
+    assert isinstance(experiment.evaluators[0], ToolRouteGrader)
+    [case] = experiment.cases
+    assert task(case) == {"recording": recording}
+    assert calls == [(name, "tag", BEHAVIORAL)]

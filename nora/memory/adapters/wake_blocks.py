@@ -30,14 +30,38 @@ def wake_blocks(
     def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
         return (
             ("kind", stimulus.kind), ("time", stimulus.eligible_at.isoformat()),
+            ("room", builder.room_label(stimulus.room or rows[stimulus.graph_id].origin_room)),
         )
 
-    agenda = render_elements(
-        stimuli, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+    remaining = (
+        s for s in stimuli if not (
+            s.source == "messages" and s.kind in ("new_item", "strong_cue")
+            and s.graph_id in data.transcript_claims
+        )
     )
+    agenda_items = []
+    posts_seen = set()
+    for stimulus in remaining:
+        if rows[stimulus.graph_id].source == "social_item":
+            if stimulus.graph_id in posts_seen:
+                continue
+            posts_seen.add(stimulus.graph_id)
+        agenda_items.append(stimulus)
+    count = len(data.transcript_claims)
+    agenda = []
+    if count:
+        messages = "message" if count == 1 else "messages"
+        agenda.append(
+            f"The transcript has {count} new {messages} marked with `item` as the graph ID to cite."
+        )
+    if agenda_items:
+        agenda.append(render_elements(
+            agenda_items, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+        ))
     if open_intentions:
-        agenda += "\nOpen intentions touched by these changes:\n"
-        agenda += builder.graph_rows(open_intentions)
+        agenda.append(
+            "Open intentions touched by these changes:\n" + builder.graph_rows(open_intentions)
+        )
     corrections = tuple(
         s for s in stimuli
         if s.kind == "strong_cue" and s.occurrence == "" and "addresses_nora" in s.cues
@@ -58,7 +82,7 @@ def wake_blocks(
         evidence += "\nEarlier verdicts in the same classes:\n" + builder.graph_rows(previous)
     blocks = (
         ContextBlock(
-            name="agenda", body=compose_body(agenda), when_empty="self_close",
+            name="agenda", body=compose_body("\n".join(agenda)), when_empty="self_close",
         ),
         ContextBlock(
             name="lesson_evidence", body=compose_body(evidence), when_empty="self_close",

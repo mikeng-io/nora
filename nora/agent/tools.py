@@ -48,7 +48,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from nora.agent.catalog.groups import GRAPH_MEMORY_TOOLS
+from nora.agent.catalog.groups import GRAPH_TOOLS
 from nora.agent.catalog.surface import _apply_link_owners
 from nora.agent.lineage import LineagePolicy
 from nora.agent.links import LinkCarry
@@ -63,8 +63,6 @@ from nora.agent.surface import ToolShelf
 from nora.agent.tool_deps import ToolDeps
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
-    RecordQuerySource,
-    RollupReadSource,
     RoomDirectory,
     SocialItemsSource,
 )
@@ -112,39 +110,34 @@ _AREAS = (
     "nora.subagents",
 )
 _ORDER = [
-    "now",
-    "calculate",
-    "transit",
-    "route",
-    "place_info",
-    "saved_places",
-    "where_is",
-    "reverse_geocode",
-    "where_been",
+    "clock_read",
+    "math_run",
+    "transit_read",
+    "route_search",
+    "place_read",
+    "place_list",
+    "location_read",
+    "location_query",
     "routine_read",
-    "online_now",
-    "who_said",
-    "load_transcript",
+    "activity_read",
+    "transcript_search",
+    "transcript_read",
     "room_list",
-    "room_read",
-    "record_query",
     "poll_list",
     "poll_read",
-    "room_state_read",
-    "rollup_read",
+    "observation_query",
     "social_read",
-    "group_members",
-    "lookup_person",
+    "member_list",
+    "member_search",
     "member_update",
-    "memory_search",
-    "memory_read",
-    "intention_commit",
+    "graph_search",
+    "graph_read",
+    "graph_commit",
     "media_fetch",
     "file_fetch",
-    "generate_image",
+    "image_create",
     "video_create",
     "media_search",
-    "media_send",
     "document_publish",
     "document_read",
     "document_list",
@@ -158,16 +151,14 @@ _ORDER = [
     "linkedin_search",
     "instagram_read",
     "instagram_search",
-    "weather",
-    "parking_status",
-    "find_parking",
-    "play_music",
-    "skip_music",
-    "top_music",
-    "stop_music",
-    "music_status",
-    "set_music_volume",
-    "profile_dispute",
+    "weather_read",
+    "parking_read",
+    "parking_search",
+    "music_play",
+    "music_cancel",
+    "music_update",
+    "music_read",
+    "graph_dispute",
     "computer_run",
     "computer_read",
     "computer_write",
@@ -180,17 +171,14 @@ _ORDER = [
     "computer_cancel",
     "version_list",
     "version_read",
-    "send_reply",
-    "reaction_send",
-    "send_to",
-    "search_gifs",
-    "send_gif",
+    "message_send",
+    "gif_search",
     "subagent_create",
     "subagent_list",
     "subagent_read",
     "subagent_cancel",
     "checkpoint_update",
-    "load_tools",
+    "tool_load",
 ]
 _ORDER_SET = frozenset(_ORDER)
 
@@ -219,7 +207,7 @@ def build_tool_specs(
     # same ceiling and cannot disagree about how much of a clip was seen.
     video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
     video_max_chunks: int = VIDEO_MAX_CHUNKS,
-    # The SHARED media join. `load_transcript` is a transcript builder and the
+    # The SHARED media join. `transcript_read` is a transcript builder and the
     # only one inside a tool: it hands the model
     # rows the prefill has already rendered WITH their comprehensions, so it
     # must render them the same way or one prompt carries two answers about
@@ -250,8 +238,7 @@ def build_tool_specs(
     ai_peer: str = "nora",
     display_name: str = "",
     fire_turn: bool = False,
-    # THIS turn is a relay: another room's words arrived through `Relay`, so `send_to` is
-    # refused here as well as left off the surface (8765_44837).
+    # A relayed turn may answer here but cannot send onward to another room.
     relay_turn: bool = False,
     dream_adaptor: str = "",
     # The caller's tool ceiling (`surface(grant=...)`), kept here
@@ -302,12 +289,8 @@ def build_tool_specs(
     # `computer_capture`/`computer_cancel` `unavailable`.
     computer_admission: Any = None,
     browser_manager: Any = None,
-    # The canonical-DM scope resolver (`docs/design/people/direct-messages.md`):
-    # `(platform, conversation_id)` → the DM scope id (the `(person, anchor
-    # unit)` binding), hashed here to the workspace key. `None` — DM admission
-    # is not wired — leaves DM-turn computer calls `unavailable`; never a
-    # group unit, never a person-only key, never a shared fallback.
-    computer_dm_scope_for: Callable[[str, str], str | None] | None = None,
+    # Scoped mode binds tools to the same workspace as the queue and context.
+    computer_scope_for: Callable[..., str] | None = None,
     # Called with the scope after a mutating segment lands, so the context
     # block's cache cannot serve the turn a stale workspace/browser view.
     computer_context_invalidate: Callable[[str], None] | None = None,
@@ -330,7 +313,7 @@ def build_tool_specs(
     documents: DocumentPublisher | None = None,
     shelf: ToolShelf | None = None,
     # WHAT A DREAMER PASS LOADED. Called
-    # with the rows `load_transcript` and `room_read` return, so the pass's
+    # with the rows `transcript_read` returns, so the pass's
     # grounding (`Shown`) can admit a citation of a row the model read through
     # a tool, not only one rendered in its prompt. Set only by
     # `RegistryToolSource.build` for a session that asks for it, and then the
@@ -340,23 +323,14 @@ def build_tool_specs(
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
     # The room tools' one collaborator: the
     # presence reader, seen through `RoomDirectory`. `None` (offline, eval,
-    # every test that does not care) makes `room_list` and `room_read` answer
+    # every test that does not care) makes `room_list` and named transcript reads answer
     # `unavailable`, never an empty list of rooms.
     rooms: RoomDirectory | None = None,
-    # `record_query`'s two collaborators:
-    # the Record read, and the process's one `LineagePolicy` (who each room of
-    # the policy is, `nora.app.assembler.lineage_policy`). `None` for either
     # (offline, eval, every test that does not care) answers `unavailable`.
-    record: RecordQuerySource | None = None,
-    # The typed platform-observation Record (`ObservationStore`), for
-    # `record_query`'s `kind` branch: `None` answers it `unavailable`,
-    # never an empty list that reads as «no such objects».
+    # Typed platform observations for poll and observation reads.
+    # `None` answers `unavailable`, never «no such objects».
     observations: Any = None,
     lineage: LineagePolicy | None = None,
-    # Current Rollup rows.
-    # `None` (offline, eval, every tag
-    # path) answers `unavailable`; both tools are Dreamer-only besides.
-    rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
     # `social_read`'s read of the social stream's Record. `None` answers
     # `unavailable`; the registry withholds the tool before that matters.
@@ -385,7 +359,7 @@ def build_tool_specs(
     graph_retrieval: Any = None,
     pass_scope: PassScope | None = None,
     intention_admission: Any = None,
-    # The graph's dispute and forget verbs; `None` withholds `profile_dispute`.
+    # The graph's dispute and forget verbs; `None` withholds `graph_dispute`.
     memory_intake: Any = None,
     all_memory_surfaces: bool = False,
     # Management requires both the shared invocation and verified trigger message.
@@ -395,23 +369,8 @@ def build_tool_specs(
 ) -> tuple[ToolSpec, ...]:
     """Build native specs closed over one turn's collaborators.
 
-    fire_turn marks fire-path provenance.
-    dream_adaptor identifies the Dreamer source so tools can enforce occasion scope.
-    clock belongs to the registry; a missing clock uses utc_now.
-    versions is the immutable build/release snapshot shared by both version tools.
-    Missing recall logs, mobility or other read sources report unavailable, never
-    nothing_found. Mobility shares the where_is room/circle/disclosure boundary.
-    notes and note_unit are paired: the resolver takes platform/conversation_id,
-    never a global unit, and an unknown room or missing store reports unavailable.
-    transcript is the exact numbered prefill window for replies and note citations;
-    lookup_window is who_said's deeper window, falling back to transcript. Neither
-    is re-read. Missing or empty windows report unavailable because a failed Record
-    read can also produce an empty tuple.
-    Music reads require Discord. online_now reports which Steam/Discord/voice arms
-    were wired; Discord presence and voice membership remain distinct observations.
-    supplied_unit is an explicit unit key. When present it overrides room
-    resolution; ordinary tag callers derive their unit from the
-    actual room. Management remains unavailable without its verified message."""
+    transcript and lookup_window are the shown and quote-read windows; transcript_search
+    instead reads recorded history through the scoped graph reader."""
     deps = ToolDeps(
         store=store,
         conversation_id=conversation_id,
@@ -473,7 +432,7 @@ def build_tool_specs(
         browser=browser,
         computer_admission=computer_admission,
         browser_manager=browser_manager,
-        computer_dm_scope_for=computer_dm_scope_for,
+        computer_scope_for=computer_scope_for,
         computer_context_invalidate=computer_context_invalidate,
         artifact_link_base=artifact_link_base,
         relay=relay,
@@ -490,10 +449,8 @@ def build_tool_specs(
         shelf=shelf,
         on_rows=on_rows,
         rooms=rooms,
-        record=record,
         observations=observations,
         lineage=lineage,
-        rollup=rollup,
         profile_reader=profile_reader,
         social_items=social_items,
         subagent=subagent,
@@ -540,10 +497,10 @@ def build_tool_specs(
 
 
 def _on_surface(name: str, deps: ToolDeps) -> bool:
-    if name == "intention_commit":
+    if name == "graph_commit":
         return deps.all_memory_surfaces or deps.intention_admission is not None
     return (deps.all_memory_surfaces or deps.graph_retrieval is not None
-            or name not in GRAPH_MEMORY_TOOLS)
+            or name not in GRAPH_TOOLS)
 
 
 def build_tools(
@@ -570,7 +527,7 @@ def build_tools(
     # same ceiling and cannot disagree about how much of a clip was seen.
     video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
     video_max_chunks: int = VIDEO_MAX_CHUNKS,
-    # The SHARED media join. `load_transcript` is the only transcript
+    # The SHARED media join. `transcript_read` is the only transcript
     # builder inside a tool: it hands the model
     # rows the prefill has already rendered WITH their comprehensions, so it
     # must render them the same way or one prompt carries two answers about
@@ -614,13 +571,10 @@ def build_tools(
     rooms: RoomDirectory | None = None,
     clock: Callable[[], datetime] | None = None,
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
-    record: RecordQuerySource | None = None,
     lineage: LineagePolicy | None = None,
-    rollup: RollupReadSource | None = None,
     profile_reader: GraphProfileReader | None = None,
-    # The typed platform-observation Record: `record_query`'s `kind` branch,
-    # `poll_list`/`poll_read`/`room_state_read` and the source events a
-    # transcript read carries. `None` answers those `unavailable`.
+    # Source state for `poll_list`, `poll_read` and `observation_query`, plus
+    # the source events a transcript read carries.
     observations: Any = None,
     # `social_read`'s read of the social stream's Record. `None` answers
     # `unavailable`; the registry withholds the tool before that matters.
@@ -660,7 +614,7 @@ def build_tools(
         voice_source=voice_source, presence=presence, on_rows=on_rows,
         describe_max_bytes=describe_max_bytes, video_chunk_seconds=video_chunk_seconds,
         video_max_chunks=video_max_chunks, media_join=media_join, rooms=rooms, clock=clock,
-        record=record, lineage=lineage, rollup=rollup,
+        lineage=lineage,
         profile_reader=profile_reader, observations=observations, social_items=social_items,
         subagent=subagent, video=video, video_ref_kinds=video_ref_kinds,
         graph_retrieval=graph_retrieval, pass_scope=pass_scope,

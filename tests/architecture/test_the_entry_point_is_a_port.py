@@ -1,14 +1,4 @@
-"""The entry point is a port: one runner drives both a component and a whole turn.
-
-> If driving `RelevanceGate.decide` and `FirePath.speak` through one runner
-> needs different lifecycles, different setup order, or different outcome
-> shapes, then the boundary is drawn wrong.
-
-Two entry points chosen for being maximally unalike: one drives a component and no turn,
-the other a whole turn and no gate. These are the mechanical halves of that reading;
-`tests/integration/test_two_entry_points_one_runner.py` is the half that actually drives
-both.
-"""
+"""Eval entry points share one runner and use composed dependencies."""
 from __future__ import annotations
 
 import ast
@@ -22,7 +12,6 @@ RUNNER = ROOT / "evals" / "backbone.py"
 #: Stated so it can be checked: the eval layer never composes a subject. These are the
 #: call names an eval-side assembly would use.
 FORBIDDEN_CALLS = {
-    "RelevanceGate",
     "FirePath",
     "DreamerRuntime",
     "RegistryToolSource",
@@ -45,8 +34,8 @@ def test_the_eval_layer_composes_nothing() -> None:
 
     Matching the call's own name against a denylist is defeated by two lines:
 
-        from nora.app.composition import RelevanceGate as _RG
-        _PROBE = _RG(model=None)
+        from nora.app.fire import FirePath as _Fire
+        _PROBE = _Fire(runner=None)
 
     — because `_RG` is not on the list and `nora.app.composition` is on the IMPORT
     allowlist. So every local name bound to a forbidden symbol is resolved back through

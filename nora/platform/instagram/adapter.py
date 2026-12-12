@@ -61,6 +61,7 @@ from ...domain.ports import (
     TextStyle,
 )
 from ...domain.summons import SummonsSink
+from ..bridge.adapter_helpers import forward_parsed_event, resolve_cached_identity
 from .listener import InstagramListener
 from .parser import parse_event
 from .react import InstagramReactor
@@ -121,11 +122,10 @@ class InstagramAdapter(DegradeLatch):
         `self_id.derive_identity` refuses any session that is not
         `authenticated` and the failure is raised and retried, never cached.
         """
-        if self._identity is None:
-            primary, identifiers = await derive_identity(self._base_url)
-            self._identity = PlatformIdentity(
-                platform=self.platform, primary=primary, identifiers=identifiers,
-            )
+        self._identity = await resolve_cached_identity(
+            self._identity, platform=self.platform, base_url=self._base_url,
+            derive=derive_identity,
+        )
         return self._identity
 
     async def listen(
@@ -163,9 +163,7 @@ class InstagramAdapter(DegradeLatch):
             if isinstance(raw_event, dict) and raw_event.get("kind") == SUMMONS_KIND:
                 self._hand_off_summons(raw_event)
                 return
-            message = parse_event(raw_event)
-            if message is not None:
-                await on_message(message)
+            await forward_parsed_event(raw_event, on_message, parse_event)
 
         await self._listener.listen(_on_event)
 

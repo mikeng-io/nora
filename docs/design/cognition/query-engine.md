@@ -1,0 +1,161 @@
+---
+class: design
+subject: "the query engine every graph read goes through, and what every read may cost"
+owns:
+  - query engine: "the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place"
+  - read context: "what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer"
+area: cognition
+links:
+  - {to: docs/design/cognition/README.md, rel: uses}
+---
+
+# Query engine
+
+Every read of the Cognitive Graph goes through one **query engine**: Nora's
+passes and read tools, code's own operational and evidence reads, and services
+outside the loops such as the portal, the service API and the evals. No other
+code reads a graph table. [Retrieval](retrieval.md) is the engine's read for
+prefetch and the graph read tools; the transcript tools read the message tables
+through the engine without retrieval.
+
+## Requests
+
+A request names a **read context** and may compose more than one **read**.
+A read is one engine session whose operations share one snapshot.
+
+| part | holds |
+|---|---|
+| **read context** | the authority, the scope it allows, the time domain and the work budget |
+| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
+| **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), partial (naming the operation and bound that stopped it) or unavailable |
+
+Each operation runs on its own indexed path ([storage](storage.md#access)).
+
+## Authority
+
+Code mints the read context from where the read comes from; a consumer never
+chooses or widens its authority.
+
+| authority | reads | for |
+|---|---|---|
+| **audience** | what one room may see | engagement passes, the debrief and their read tools |
+| **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
+| **subject** | what is held about one person, for that person | the portal and the service API |
+| **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
+| **operator** | what the operator may inspect | operator tooling and evals |
+
+- Every context is inside one unit, the read boundary
+  ([graph](graph.md)). Work that spans units opens one context per unit.
+- The unit authority is not a room's view: nobody reads what reflection reads.
+  What may reach a room is decided when a row is shown there, from the lineage
+  it inherited ([boundaries](boundaries.md#scope)). It admits items and
+  exchanges only from rooms known not to be direct; a room it cannot place is
+  refused. A wake of a direct room's own changes, or a review of its own rows,
+  reads that room as its holder would.
+- No authority receives content that a forget request, a hide or retention
+  removed. A retention tombstone keeps its identity and its citations for
+  every authority, so a citation of it reads as a deleted source
+  ([storage](storage.md#retention-and-forgetting)).
+- A row a forget request or a hide removed is absent for audience, unit and
+  subject reads. Mechanical and operator reads still see its identity, lifecycle and
+  structural edges (closed-by, cites, replaces, merged-into), so a closure, a
+  uniqueness check or a lineage proof still holds; where they need more, the
+  answer is unavailable, never false.
+- A read that seeks the current state resolves each row forward to its
+  current revision. A read may instead open an exact revision or trace a
+  row's lineage.
+
+## Cost
+
+A read's work is bounded by its anchors and its budget (anchors, candidates
+examined, revision hops, frontier edges, evidence rows, returned rows and
+time), never by the size of the unit, the depth of its history, the number of
+revisions or sources unrelated to the request.
+
+- **Generate, confirm, admit.** An operation generates candidates through its
+  path, narrowed by the planes that path carries, and confirms full scope on
+  each (lineage, exclusions, social opt-outs, forget requests and hides)
+  before admitting it to a ranked slot, a frontier or a load. A search score
+  orders candidates; it is not admission. A set of everything visible is never
+  built first. One snapshot of policy and authority may be reused within a
+  request. Rows are read under one read's snapshot and are never carried
+  into another read.
+
+  A seed's event window narrows the scope before lexical or vector ranking.
+  Search reports the time-window limit if a bounded probe finds an admitted
+  match outside that window or cannot finish checking for one. The replay
+  ceiling also bounds that probe.
+
+  Lexical search ranks a scope exactly when it can examine the scope within
+  the read's budget. Otherwise it ranks the newest part of the scope it can
+  examine and answers partial. An exact-term scan is the lexical search over
+  the whole scope that decides a read's [coverage](retrieval.md#rules).
+
+  Vector search orders a scope exactly by the indexed vector prefix when it
+  can examine the scope within the read's budget. The engine answers the
+  scope count from index keys. A larger scope uses an
+  approximate index with the scope applied inside the search. The engine
+  re-orders its shortlist by exact full-vector distance and confirms full scope
+  on each candidate. Approximate search does not claim the nearest match in
+  the unit. When scope, exclusions or forget requests reject candidates and
+  the search's breadth is reached before the request's slots are filled, the
+  answer says how many slots stayed empty; vector ranking never decides
+  coverage.
+
+- Every operation runs under its own work bound. Except for vector ranking's
+  unfilled slots (above), candidates left unexamined when a bound is reached
+  make the answer partial, never a silent omission and
+  never a scan of the unit. A count stopped by its bound is partial and a lower
+  bound, never an exact-looking number.
+- A read's content is serialised only for the rows it selects.
+
+## Past time
+
+- A **restored cut** is materialised beforehand as a declared job, then read
+  under its own clock. The forget requests and hides made since travel with it
+  as a revocation the engine applies, never as rows of the restored moment.
+- A **replay** reads the live store behind an event-time ceiling that hides
+  later rows as not yet existing, without marking the answer partial, and
+  never revives a row hidden or forgotten since; missing required evidence
+  makes it unavailable.
+- A read **as of a system time** opens the versions held then through recorded
+  history, and is unavailable where a version or its index is missing.
+- **The audience is recorded state.** What disclosure is decided through, a
+  room's settings, its roster as seen and the location-sharing circles, is
+  recorded with system time like any other row. A past-time read decides
+  disclosure through the audience in effect at τ; where no audience is
+  recorded at or before τ that input is unavailable, never approximated by the
+  current one.
+
+Every past-time read applies the forget requests and hides in force today;
+they only narrow what the audience at τ admits.
+
+## Boundaries
+
+- The engine is read-only. Writes go through admission and the source stores;
+  their in-transaction row locks and base checks are write-side concurrency
+  control, never a read surface. A mechanical worker may run engine operations
+  inside its own write transaction.
+- A read of a graph table is a graph read, operational metadata included,
+  with two exceptions: intake reading its own inputs before they are
+  registered (raw location fixes, unplaced messages), and a write path's lock
+  and base check on the row it is about to write. Anything such a path reads
+  beyond that row goes through the engine.
+- The engine is not a view that unions every table and not a query language.
+
+## Why
+
+Authority, scope, forget requests and cost bounds held right in one place hold
+for every consumer. A pass has a fixed time bound; a read that grows with
+history misses it as the graph grows, and Nora then answers without her
+memory. Rejected: SQL per consumer, which re-implements those rules or skips
+them; a generic view over every table, which made every read cost the unit's
+history; a visible set cached per pass, which still costs the whole history
+once and goes stale across audiences and forget requests; a second maintained
+graph table, which is a second truth to keep in step; and a query language,
+which no consumer needs.
+
+**The reading that would reopen this**: a consumer whose read cannot be
+composed from these operations within its budget, or an interactive read whose
+correctness needs an unbounded slice of unit history that no indexed path or
+maintained aggregate answers.

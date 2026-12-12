@@ -70,6 +70,7 @@ _BLOCK = re.compile(
 _PRESENTATION = re.compile(r"^<([a-z_]+)([^\n>]*?)\s*/>$", re.MULTILINE)
 _OF = re.compile(r'\sof="([^"]+)"')
 _UNAVAILABLE = re.compile(r'\bstatus="unavailable"')
+_CAUSE = re.compile(r'\bcause="([^"]+)"')
 
 
 def blocks_of(prefill_text: str) -> dict[str, str]:
@@ -107,7 +108,7 @@ def _opening_tag(block_text: str) -> str:
 
 async def render_tag_blocks(
     subject: Subject, *, message: NormalizedMessage, now: datetime,
-    row_id: int | None = None,
+    row_id: int | None = None, prepare_lexical_index: bool = False,
 ) -> dict[str, str]:
     """The blocks a tag turn answering `message` would be handed, rendered by
     the production assembler and renderer from `subject`'s stores at `now`.
@@ -120,6 +121,20 @@ async def render_tag_blocks(
     equivalent of the platform's live membership list. The tool catalogue is
     not rendered — it is a Live block and compared by nobody.
     """
+    if prepare_lexical_index:
+        import sqlalchemy as sa
+
+        from nora import memory as memory_area
+        from nora.infra.sql import create_sql_engine
+
+        engine = create_sql_engine(subject.database_url)
+        try:
+            async with engine.begin() as conn:
+                # One visibility hold for the whole rebuild, not a lock per searchable row.
+                await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
+                await memory_area.wire.rebuild_graph_search(conn, subject.unit)
+        finally:
+            await engine.dispose()
     ctx = await subject.deps.assembler.assemble(request=EngagementRequest(
         message=message, decision=EngageDecision(engage=True, reason="tag"),
         tag_id=f"as-of-{uuid.uuid4().hex[:12]}",
@@ -166,13 +181,36 @@ class BlockDiff:
     missing: tuple[str, ...]
     #: rendered from the restore, absent from the turn
     extra: tuple[str, ...]
-    #: blocks that report `status="unavailable"` on either side
+    #: blocks that report `status="unavailable"` on either side, with the
+    #: side and the read's stated cause
     unavailable: tuple[str, ...]
 
     @property
     def equal(self) -> bool:
         return (bool(self.compared)
                 and not (self.differs or self.missing or self.extra or self.unavailable))
+
+
+def _unavailable_cause(block_text: str) -> str | None:
+    opening = _opening_tag(block_text)
+    if not _UNAVAILABLE.search(opening):
+        return None
+    cause = _CAUSE.search(opening)
+    return cause.group(1) if cause else "cause_unstated"
+
+
+def _unavailable_labels(
+    names: set[str], recorded: Mapping[str, str], restored: Mapping[str, str],
+) -> tuple[str, ...]:
+    labels = []
+    for name in sorted(names):
+        sides = []
+        for side, blocks in (("recorded", recorded), ("restore", restored)):
+            if name in blocks and (cause := _unavailable_cause(blocks[name])) is not None:
+                sides.append(f"{side}: {cause}")
+        if sides:
+            labels.append(f"{name}({', '.join(sides)})")
+    return tuple(labels)
 
 
 def compare_blocks(recorded: Mapping[str, str], restored: Mapping[str, str]) -> BlockDiff:
@@ -188,8 +226,5 @@ def compare_blocks(recorded: Mapping[str, str], restored: Mapping[str, str]) -> 
         )),
         missing=tuple(sorted(n for n in names if n in recorded and n not in restored)),
         extra=tuple(sorted(n for n in names if n in restored and n not in recorded)),
-        unavailable=tuple(sorted(
-            n for n in names
-            if (n in recorded and _UNAVAILABLE.search(_opening_tag(recorded[n])))
-            or (n in restored and _UNAVAILABLE.search(_opening_tag(restored[n]))))),
+        unavailable=_unavailable_labels(names, recorded, restored),
     )

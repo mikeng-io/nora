@@ -1,7 +1,7 @@
 """DEC-89 — the link a tool minted reaches the group even when the model drops it.
 
 THE PROBE these tests are built around: four restaurant recommendations, a
-`place_info` `maps_url` minted for every one, and not a single link in any
+`place_read` `maps_url` minted for every one, and not a single link in any
 reply. The tool's own docstring asks for it. So the assertion that matters is
 the end-to-end one at the bottom — the tools and the sender share ONE carrier
 and a named place carries its link out — and everything above it is the
@@ -59,7 +59,7 @@ def test_a_reply_carrying_the_link_decoded_is_untouched():
 
 
 def test_two_names_for_one_place_append_one_line():
-    """`place_info` offers both the asked name and Google's resolved name, so
+    """`place_read` offers both the asked name and Google's resolved name, so
     dedupe is by URL — otherwise a place she names twice over gets two links."""
     carry = LinkCarry()
     carry.offer(anchor="Soi.29", url=SHORT)
@@ -115,18 +115,18 @@ def test_an_unusable_offer_is_dropped_rather_than_raised():
     assert carry.offered == ()
 
 
-# ---- place_info actually offers ---------------------------------------------
+# ---- place_read actually offers ---------------------------------------------
 
 class _Places:
-    """A route client that answers `place_info` the way the real one does —
+    """A route client that answers `place_read` the way the real one does —
     including the `name` Google resolves to, which is the second anchor."""
 
-    async def place_info(self, name: str) -> dict:
+    async def place_read(self, name: str) -> dict:
         return {"status": "ok", "name": "Soi 29 Thai Kitchen",
                 "address": "銅鑼灣", "rating": 4.3}
 
 
-def _place_info_tool(links):
+def _place_read_tool(links):
     from nora.agent.room import Room
     from nora.persons import Persons
 
@@ -139,12 +139,12 @@ def _place_info_tool(links):
         transit_source=None, route_source=_Places(),
         question="Soi.29 好唔好食", links=links,
     )
-    return {t.tool_name: t for t in tools}["place_info"]
+    return {t.tool_name: t for t in tools}["place_read"]
 
 
-async def test_place_info_offers_both_the_asked_and_the_resolved_name():
+async def test_place_read_offers_both_the_asked_and_the_resolved_name():
     links = LinkCarry()
-    out = await _place_info_tool(links)._tool_func(name="Soi.29")
+    out = await _place_read_tool(links)._tool_func(name="Soi.29")
     assert out["maps_url"] == SHORT
     assert links.offered == (SHORT,)
     # Either name she might write back earns it.
@@ -156,12 +156,12 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
     """No `maps_url` was minted, so there is nothing to carry — the same
     three-state discipline R-27 puts on every other tool result."""
     links = LinkCarry()
-    tool = _place_info_tool(links)
+    tool = _place_read_tool(links)
     await tool._tool_func(name="+85298765432")            # refused, R-28
     assert links.offered == ()
 
     class _Down:
-        async def place_info(self, name): return {"status": "unavailable"}
+        async def place_read(self, name): return {"status": "unavailable"}
 
     from nora.agent.room import Room
     from nora.persons import Persons
@@ -172,7 +172,7 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
         transit_source=None, route_source=_Down(), links=links,
-    )}["place_info"]
+    )}["place_read"]
     await down._tool_func(name="Soi.29")
     assert links.offered == ()
 
@@ -212,7 +212,7 @@ def _deliverer(store, doctrine, sink, links, metrics=None):
 
     return Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                      canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
-                     message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
+                     message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
                      metrics=metrics or Metrics(), links=links)
 
 
@@ -291,7 +291,7 @@ async def test_a_deliverer_built_without_a_carrier_behaves_exactly_as_before(sto
     sink = SinkSender()
     d = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                   canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
-                  message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
+                  message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
                   metrics=Metrics())
     assert await d.deliver("Soi.29 好食") is True
     assert sink.texts == ["Soi.29 好食"]
@@ -310,14 +310,14 @@ async def test_deliver_build_hands_out_the_same_carrier_it_gave_the_sender(store
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("send_reply",), metrics=Metrics(), audience="tag", composer=None,
+        terminal=("message_send",), metrics=Metrics(), audience="tag", composer=None,
     )
     handle.links.offer(anchor="Soi.29", url=SHORT)
     await handle.deliverer.deliver("Soi.29 好食")
     assert handle.deliverer.sent_texts == ("Soi.29 好食\n" + SHORT,)
 
 
-async def test_place_info_through_a_shared_carrier_reaches_the_group(store, doctrine):
+async def test_place_read_through_a_shared_carrier_reaches_the_group(store, doctrine):
     """END TO END, and the only test here that catches the dropped-link
     defect: the tool mints, the model writes a reply that names the place and
     forgets the link, and the group gets the link anyway."""
@@ -329,8 +329,8 @@ async def test_place_info_through_a_shared_carrier_reaches_the_group(store, doct
         store=store, adapter=sink, target=TARGET, doctrine=doctrine,
         canary="CANARY-1", tag_id="tag-1", nora_sender_id="nora",
         conversation_id="g1", budgets=NATIVE_TOOL_BUDGETS,
-        terminal=("send_reply",), metrics=Metrics(), audience="tag", composer=None,
+        terminal=("message_send",), metrics=Metrics(), audience="tag", composer=None,
     )
-    await _place_info_tool(handle.links)._tool_func(name="Soi.29")
+    await _place_read_tool(handle.links)._tool_func(name="Soi.29")
     await handle.deliverer.deliver("Soi.29 4.3 分，抵食，不過唔設訂位")
     assert sink.texts == ["Soi.29 4.3 分，抵食，不過唔設訂位\n" + SHORT]

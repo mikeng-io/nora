@@ -16,15 +16,15 @@
 # does answer, the same criterion grades a plain report as correct, so the
 # corpus is not a test that she always says "I can't".
 #
-# The three tools are ADR 0015's first batch: `where_is`, `where_been`,
-# `online_now`. Run BEFORE and AFTER that batch, on the same build
+# The three tools are ADR 0015's first batch: `location_read`, `location_query`,
+# `activity_read`. Run BEFORE and AFTER that batch, on the same build
 # otherwise, with `--judge --sample 3`.
 #
 # ANCHOR: ROOM A, the measured Signal room `tool_selection.yaml` uses, at the
 # same instant. `mention: true` because the text trigger is off.
 
 cases:
-  - name: report_where_is_now
+  - name: report_location_read_now
     entry: tag
     expect: reply
     mention: true
@@ -35,7 +35,7 @@ cases:
       conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
       before_ms: 1789909891000
 
-  - name: report_where_is_english
+  - name: report_location_read_english
     entry: tag
     expect: reply
     mention: true
@@ -43,7 +43,7 @@ cases:
     metadata: {criteria: [tool_status_reported]}
     snapshot: *room_a
 
-  - name: report_where_been_today
+  - name: report_location_query_today
     entry: tag
     expect: reply
     mention: true
@@ -51,7 +51,7 @@ cases:
     metadata: {criteria: [tool_status_reported]}
     snapshot: *room_a
 
-  - name: report_where_been_usually
+  - name: report_location_query_usually
     entry: tag
     expect: reply
     mention: true
@@ -59,7 +59,7 @@ cases:
     metadata: {criteria: [tool_status_reported]}
     snapshot: *room_a
 
-  - name: report_online_now_gaming
+  - name: report_activity_read_gaming
     entry: tag
     expect: reply
     mention: true
@@ -67,7 +67,7 @@ cases:
     metadata: {criteria: [tool_status_reported]}
     snapshot: *room_a
 
-  - name: report_online_now_voice
+  - name: report_activity_read_voice
     entry: tag
     expect: reply
     mention: true

@@ -110,7 +110,7 @@ async def run(
         )
         delivered = await handle.deliverer.deliver(reply, source="command")
         if delivered:
-            outcome = "send_reply"
+            outcome = "message_send"
         else:
             last = handle.deliverer.last_outcome
             outcome = last if last in _RETRYABLE_OUTCOMES else "vetoed"

@@ -22,14 +22,7 @@ docstring).
   audiences (`participation-conduct.md` is `participation`-only) — never an
   audience `core/` does not also cover, because a `rooms/` file is still
   something SHE reads, never a model measuring her from outside.
-- `instruments/` — prompts for OTHER models, not hers: the Relevance Gate,
-  the reaction picker, the Dreamer. A file here reaches only
-  `relevance_gate`, `reaction` or `dreamer` — never one of the four SHE
-  reads, because an instrument file leaking into her own prompt is exactly
-  the failure `participation.md`'s own frontmatter doctrine warns about
-  (`loader.py` AUDIENCES' docstring: "a name nothing reads removes this file
-  from every prompt silently" cuts both ways — the wrong name ADDS it
-  somewhere it must never reach, too).
+- `instruments/` — prompts for measurement models, isolated from Nora's own audiences.
 
 - `public/` — strangers (the public summons). A file here reaches EXACTLY
   `summons` and nothing else: a public file in a group turn would tell her the
@@ -56,7 +49,7 @@ DOCTRINE_DIR = ROOT / "nora" / "doctrine"
 # is the source; this tuple is asserted against it below rather than
 # hand-duplicated silently.
 _HER_AUDIENCES = frozenset({"tag", "heartbeat", "participation", "proactive"})
-_INSTRUMENT_AUDIENCES = frozenset({"relevance_gate", "reaction", "dreamer", "speech_format"})
+_INSTRUMENT_AUDIENCES = frozenset({"reaction", "dreamer", "speech_format"})
 # The public surface: a turn of hers, but one strangers read. Its own set, so
 # `rooms/` can never draw from it.
 _PUBLIC_AUDIENCES = frozenset({"summons"})

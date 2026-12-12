@@ -57,8 +57,8 @@
  },
  {
   "name": "link validation loosened to a suffix host match",
-  "file": "nora/domain/instagram_links.py",
-  "old": "            and parts.hostname in INSTAGRAM_HOSTS",
+  "file": "nora/domain/url_origin.py",
+  "old": "            and parts.hostname in allowed_hosts",
   "new": "            and (parts.hostname or \"\").endswith(\"instagram.com\")",
   "target": "tests/unit/test_instagram_read_links.py::test_a_hostile_link_never_reaches_the_bridge"
  },
@@ -85,8 +85,8 @@
  },
  {
   "name": "the parser's shared-link host check, now in the shared module, is loosened",
-  "file": "nora/domain/instagram_links.py",
-  "old": "            and parts.hostname in INSTAGRAM_HOSTS",
+  "file": "nora/domain/url_origin.py",
+  "old": "            and parts.hostname in allowed_hosts",
   "new": "            and (parts.hostname or \"\").endswith(\"instagram.com\")",
   "target": "tests/unit/test_instagram_parser.py::test_a_url_that_fails_validation_leaves_no_link_at_all"
  },

@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from nora.infra.sql.migrations_runner import revision_is_known
 from nora.subject import sandbox
@@ -88,6 +89,9 @@ class _FakeEngine:
     `close_private_blank_templates` makes — mirroring the real functions,
     which open and dispose a fresh admin engine per statement group rather
     than holding one open."""
+
+    # The real admin engine's dialect: the functions quote names with it.
+    dialect = postgresql.dialect()
 
     def __init__(self, calls: list[tuple[str, dict]], existing: set[str]) -> None:
         self.calls = calls
@@ -443,6 +447,8 @@ class _SweepConn:
 
 
 class _SweepEngine:
+    dialect = postgresql.dialect()
+
     def __init__(self, candidates: list[str], active: set[str]) -> None:
         self.candidates = candidates
         self.active = active

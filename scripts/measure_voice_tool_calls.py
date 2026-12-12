@@ -1,7 +1,7 @@
 """Count the tools Nora calls on VOICE turns, against text turns in the same rooms.
 
 The measurement behind `NativeTool.hot_on` (DEC-256): which tools a spoken
-turn reaches for often enough that a `load_tools` hop on every one of them
+turn reaches for often enough that a `tool_load` hop on every one of them
 costs more than keeping their schemas resident on voice turns. It is the
 measured half of that convention; the declared half is the `hot_on` field
 beside each tool's entry in `nora.agent.tools.NATIVE_TOOLS`. Re-run it before
@@ -92,13 +92,13 @@ def _report(label: str, turns: list[list[tuple[str, dict]]], group: frozenset[st
         per_tool.update({name for name, _ in uses})
         fetched: set[str] = set()
         for name, args in uses:
-            if name == "load_tools":
+            if name == "tool_load":
                 loaded.update(args.get("names") or [])
                 fetched.update(args.get("names") or [])
         called = {name for name, _ in uses} & group
         if called:
             in_group += 1
-            # A `load_tools` hop for the group, or a group tool called with no
+            # A `tool_load` hop for the group, or a group tool called with no
             # hop at all (resident before deferral, or `ShelfLoader` loading it
             # on the spot). The two together are every turn that called one.
             if fetched & group:
@@ -107,12 +107,12 @@ def _report(label: str, turns: list[list[tuple[str, dict]]], group: frozenset[st
                 direct += 1
     print(f"\n{label}: n={n} turns")
     print(f"  calling any of the group: {in_group}/{n} "
-          f"(paid a load_tools hop for it: {hopped}; called it without one: {direct})")
+          f"(paid a tool_load hop for it: {hopped}; called it without one: {direct})")
     print("  tool                      turns calling it")
     for name, count in per_tool.most_common():
         print(f"  {name:<25} {count:>3}/{n}")
     if loaded:
-        print("  load_tools fetched        times")
+        print("  tool_load fetched        times")
         for name, count in loaded.most_common():
             print(f"  {name:<25} {count:>3}")
 

@@ -33,6 +33,19 @@ it, one per separate day.
 
 ## Open lessons
 
+### Measure SQL statements inside each backfill page
+
+Count database statements for a populated page of each expensive family. A page
+limit and transaction pacing bound when writes run, while a live writer called
+inside the page can still issue a query for every row.
+
+**Evidence:** the persisted rollup path from `9af884060` fetched stays and home
+places once per rollup. The E6 template build surfaced the repeated reads after
+PR #1188. The regression test counts one read per input table for five rollups
+on the same page and checks that each still inherits the input restrictions.
+
+**Seen:** 2026-12-09.
+
 ### Search every lane before filing or building
 
 Before opening an issue, a brief or a PR, search the open PRs, every Linear
@@ -60,23 +73,6 @@ a branch chain. PR #827 added the `gh api` commands and the stack field.
 
 **Seen:** 2026-11-19.
 
-### A brief's pre-flight names tests by full id and finds its write set by search
-
-Confirm every existing test a Done-when item names with an exact `def <name>(`
-search, never a prefix, and build a unit's write set from `git grep` for the
-names it removes or renames, run against the unit's own list. For each hosted
-acceptance test, check that the named workflow job exists and runs that test.
-The reviewer repeats the pre-flight; a gap there is the author's miss.
-
-**Evidence:** the first brief review of the browser replacement (NOR-21,
-PR #806) returned three blockers that the author's own searches would have
-caught: two revocation tests named by prefix did not exist, ten files naming the
-removed tool sat outside every unit's write set, and one clause of an item had no
-check. The first WhatsApp reconnect brief (NOR-117) named three Node tests
-without checking that hosted CI had a job that ran them.
-
-**Seen:** 2026-11-19, 2026-12-02.
-
 ### A design names a tool-result status only after reading its declaration
 
 Before a design, brief or note names a tool-result status, read its entry in
@@ -91,3 +87,19 @@ and excludes running work by name. The hand-over is `started`. The phase 6
 owner caught it before the build, and PR #922 fixed the wording.
 
 **Seen:** 2026-11-25.
+
+### A PR merges only after its CodeQL check is read
+
+Before merging, read the PR's CodeQL check, not only the test results. A merge
+state of `UNSTABLE` means the PR is mergeable but a status check is not
+passing.
+
+**Evidence:** #1010's CodeQL check flagged a `py/polynomial-redos` in
+`tests/integration/subject/eval_runner_support.py` before merge; its first fix
+was still quadratic until timed. #1028 merged while `UNSTABLE`, with its CodeQL
+check failed on a `py/polynomial-redos` in
+`tests/integration/subject/test_eval_seed.py`. #1030 fixed it by excluding the
+delimiters from the character classes: 150 ms to 0.2 ms on 4,000 repeated
+prefixes.
+
+**Seen:** 2026-11-30, 2026-12-02.

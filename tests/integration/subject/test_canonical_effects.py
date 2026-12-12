@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 import sqlalchemy as sa
 
+from evals.rebuilt.autonomous_journey import _receipts, read_messages
+from nora.app.adoption import backfill
+from nora.domain.models import PersonRef
 from nora.domain.notes import NoteSupersedeReason
 from nora.domain.stimuli import NewStimulus
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.memo import SqlMemoStore
 from nora.infra.sql.notes import SqlNoteStore
-from nora.infra.sql.schema import LEGACY_ENTITY
+from nora.infra.sql.schema import BRIDGE_ACTION, LEGACY_ENTITY, MESSAGES
 from nora.infra.sql.stimuli import SqlStimulusStore
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.obs.metrics import Metrics
+from nora.persons import Persons
+from nora.subject import sandbox_as_of
 from nora.subject.effects import effect_boundary, prepare_effect_reads, read_effects
 from nora.subject.environment import IsolatedServices
+from tests.infra.test_item_registration import _registration
+from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
 
 NOW = 2_000_000_000_000
 
@@ -35,6 +48,105 @@ async def note(store):
 async def effects(engine, boundary, events=()):
     return await read_effects(engine, since=boundary, unit="generated-unit",
         rooms=(("signal", "generated-room"),), profile_keys=(), events=list(events))
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+@pytest.mark.parametrize("reader", ["delivery_receipts", "effect_history", "journey_receipts"])
+async def test_journey_evidence_omits_forgotten_delivery(
+    scenario, clean_pg_url, pg_template, mode, reader,
+):
+    sentinel = "Generated delivery content to forget."
+    control = "Unrelated generated delivery content."
+    boundary = await effect_boundary(scenario.engine)
+    await scenario.item("forgotten-delivery", sentinel, is_nora=1, delivery_status="sent")
+    await scenario.item("retained-delivery", control, is_nora=1, delivery_status="sent")
+    async with scenario.engine.begin() as conn:
+        native = await conn.scalar(sa.select(MESSAGES.c.id).where(
+            MESSAGES.c.graph_id == "forgotten-delivery", MESSAGES.c.unit == UNIT,
+        ))
+        await conn.execute(sa.insert(BRIDGE_ACTION).values(
+            action_id="receipt-of-forgotten-delivery", platform="signal", account_key="fixture",
+            owner_kind="live_invocation", owner_id="fixture", op="send",
+            request={"target": {"id": ROOM}, "body": sentinel}, request_hash="synthetic",
+            state="confirmed", message_id=native,
+        ))
+    cut = await scenario.now()
+
+    async def evidence(url):
+        if reader == "delivery_receipts":
+            return await read_messages(SimpleNamespace(database_url=url))
+        if reader == "journey_receipts":
+            return await _receipts(SimpleNamespace(database_url=url))
+        engine = create_sql_engine(url)
+        try:
+            return await read_effects(
+                engine, since=boundary, unit=UNIT,
+                rooms=(("signal", ROOM),), profile_keys=(), events=[],
+            )
+        finally:
+            await engine.dispose()
+
+    before = str(await evidence(clean_pg_url))
+    assert sentinel in before and control in before
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+        unit=UNIT, author=PERSON, targets=("forgotten-delivery",), at=AT,
+    )
+    if mode == "restored":
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
+            after = str(await evidence(url))
+    else:
+        after = str(await evidence(clean_pg_url))
+    assert sentinel not in after and control in after
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+async def test_journey_startup_does_not_adopt_forgotten_messages(
+    scenario, clean_pg_url, pg_template, mode,
+):
+    keys = ("forgotten-adoption", "retained-adoption")
+    for key in keys:
+        await scenario.item(key)
+    account = "generated-adoption-account"
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id.in_(keys)).values(
+            sender_id=account, person_id=None,
+        ))
+    cut = await scenario.now()
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+        unit=UNIT, author=PERSON, targets=(keys[0],), at=AT,
+    )
+
+    async def adopt(engine):
+        person = PersonRef("fixture-adoption-person", "Generated Stranger")
+        persons = Persons({person.person_id: person}, {("signal", account): person.person_id})
+        counts = await backfill(audit=SqlRecordStore(engine), persons=persons, metrics=Metrics(),
+                                start_delay_seconds=0)
+        assert (counts.scanned, counts.marked) == (1, 1)
+        async with engine.connect() as conn:
+            rows = await conn.execute(sa.select(MESSAGES.c.graph_id, MESSAGES.c.person_id).where(
+                MESSAGES.c.graph_id.in_(keys),
+            ))
+            assert dict(rows.all()) == {keys[0]: None, keys[1]: person.person_id}
+
+    if mode == "restored":
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
+            restored = create_sql_engine(url)
+            try:
+                await adopt(restored)
+            finally:
+                await restored.dispose()
+    else:
+        await adopt(scenario.engine)
 
 
 @pytest.mark.asyncio

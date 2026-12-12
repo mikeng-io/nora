@@ -1,12 +1,30 @@
+import asyncio
 import shutil
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
+import anyio
 import pytest
+import sqlalchemy as sa
 import tomli_w
 from aiohttp import web
 
 from nora.__main__ import StartupError, build_app
+from nora.agent.room import Room
+from nora.domain.models import TagContext
+from nora.engagement.graph_context import EngagementGraph
+from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, fingerprint, model_file
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.memory import AmbientInput, AnchorItem, CalledInput, DebriefInput, ProactiveInput, wire
+from nora.memory.adapters import retrieval_store
+from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
+from tests.infra.test_pass_anchors import NOW, SCOPE
+from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
+from tests.unit.test_engagement_pipeline import _msg
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +85,196 @@ async def test_build_app_wires_everything(env):
         assert app.adapter.platform == "signal"
         assert app.account == "+85290000100"
         assert app.doctrine.sha256
+    finally:
+        await app.shutdown()
+
+
+@pytest.fixture
+async def embedder_env(env, scenario):
+    cfg = tomllib.loads(env.read_text())
+    cfg["memory"]["index"]["embed"] = True
+    cfg["participation"]["enabled"] = True
+    env.write_text(tomli_w.dumps(cfg))
+    await anyio.Path(cfg["policy_file"]).write_text(
+        'default = "deny"\n[[conversations]]\nplatform = "signal"\n'
+        f'id = "{ROOM}"\nunit = "{UNIT}"\nlabel = "Fixture room"\npersons = "*"\n'
+        'ambient = true\n'
+    )
+    await anyio.Path(cfg["identity_file"]).write_text(
+        f'[persons.{PERSON}]\nname = "Fixture reader"\n'
+        f'[[persons.{PERSON}.signal]]\nphone = "+852111"\n'
+    )
+    await scenario.exchange("exact-fixture", "Quasars")
+    await scenario.exchange("vector-fixture", "Lantern celebrations")
+    model = cfg["memory"]["index"]["embedder_model"]
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == "vector-fixture",
+        ).values(embedding=bag_of_words("Quasars"), embedding_model=fingerprint(model)))
+    return env
+
+
+@pytest.mark.parametrize("site", ("called", "ambient", "proactive", "live-wake"))
+async def test_live_pass_wiring_contributes_a_vector_only_row(embedder_env, monkeypatch, site):
+    embedder = FakeQueryEmbedder()
+    clients = []
+
+    def client(url, *, timeout_seconds, query_model_file):
+        clients.append((url, timeout_seconds, query_model_file))
+        return embedder
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", client)
+    app = await build_app(embedder_env)
+    try:
+        deps = app.deps
+        item = AnchorItem("exact-fixture", "Quasars")
+        if site == "ambient":
+            assembler = deps.fire_path._ambient.graph._assembler
+            occasion, data = "ambient", AmbientInput((item,))
+        elif site == "proactive":
+            assembler = deps.proactive_poller._proactive._assembler
+            occasion, data = "proactive", ProactiveInput(None, item)
+        else:
+            assembler = (deps.wake_poller._runner._assembler if site == "live-wake"
+                         else deps.engagement._graph._assembler)
+            # Wake uses graph IDs today. Run a query on its wired assembler.
+            occasion, data = "called", CalledInput(item)
+        context = await assembler.assemble(occasion, data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("ok", None)
+        assert {"exact-fixture", "vector-fixture"} <= context.shown
+        assert embedder.calls == ["Quasars"]
+        index = app.cfg.memory.index
+        assert clients == [(
+            index.embedder_url, QUERY_TIMEOUT_SECONDS, model_file(index.embedder_model),
+        )]
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize("failure", (OSError("offline"), TimeoutError()),
+                         ids=("unavailable", "timeout"))
+async def test_called_pass_keeps_its_context_when_query_embedding_fails(
+    embedder_env, monkeypatch, failure,
+):
+    embedder = FakeQueryEmbedder(fail=failure)
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    app = await build_app(embedder_env)
+    try:
+        assembler = app.deps.engagement._graph._assembler
+        data = CalledInput(AnchorItem("exact-fixture", "Quasars"))
+        context = await assembler.assemble("called", data, (), SCOPE, NOW)
+        assert (context.status, context.cause) == ("partial", "query_embedding_failed")
+        assert 'cause="query_embedding_failed"' in context.render()
+        assert "exact-fixture" in context.shown and "vector-fixture" not in context.shown
+        assert embedder.calls == ["Quasars"]
+    finally:
+        await app.shutdown()
+
+
+async def test_disabled_embedding_reports_the_same_partial_read_in_a_pass_and_tool(
+    embedder_env, monkeypatch,
+):
+    cfg = tomllib.loads(embedder_env.read_text())
+    cfg["memory"]["index"]["embed"] = False
+    embedder_env.write_text(tomli_w.dumps(cfg))
+
+    def unexpected_client(*args, **kwargs):
+        pytest.fail("A disabled embedder must not be constructed")
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", unexpected_client)
+    app = await build_app(embedder_env)
+    try:
+        engagement = app.deps.engagement
+        assembler = engagement._graph._assembler
+        query = "Quasars"
+        data = CalledInput(AnchorItem(None, query))
+        context = await assembler.assemble("called", data, (), SCOPE, NOW)
+        tool = engagement._tool_registry._engagement_graph_retrieval
+        room = Room(platform="signal", conversation_id=ROOM, roster_source=None,
+                    access=app.deps.access)
+        result = await tool.read(room, ROOM, SCOPE, NOW, anchors=RetrievalAnchors(query=query),
+                                 depth=2)
+        assert context.status == result["status"] == "partial"
+        assert context.cause == "query_embedding_failed"
+        assert result["note"].startswith(f"Graph read is partial: {context.cause}. ")
+        assert context.shown == {"exact-fixture", "exact-fixture-message"}
+        assert result["keys"] == [
+            ["aggregate", "exact-fixture"], ["item", "exact-fixture-message"],
+        ]
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize("read_budget", (12.0, 8.0))
+async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
+    embedder_env, scenario, monkeypatch, read_budget,
+):
+    loop = asyncio.get_running_loop()
+    started_at = loop.time()
+    elapsed = 0.0
+
+    async def spend(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        reached = asyncio.Event()
+        loop.call_at(loop.time(), reached.set)
+        await reached.wait()
+
+    class SlowEmbedder(FakeQueryEmbedder):
+        async def embed_query(self, query):
+            self.calls.append(query)
+            first = read_budget / 2 + 0.5
+            await spend(first)
+            await spend(QUERY_TIMEOUT_SECONDS - first)
+            raise TimeoutError
+
+    embedder = SlowEmbedder()
+    original_load = retrieval_store.load_selected
+
+    async def load_after_work(*args, **kwargs):
+        await spend(3.0)
+        return await original_load(*args, **kwargs)
+
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    monkeypatch.setattr(retrieval_store, "load_selected", load_after_work)
+    await scenario.item("anchor-fixture", "A separate anchor", id=9001)
+    await scenario.claim("linked-fixture", content={"text": "A separate claim"})
+    await write_edge(scenario, "linked-fixture", "anchor-fixture", "cites")
+
+    app = await build_app(embedder_env)
+    try:
+        live_graph = app.deps.engagement._graph
+        graph = EngagementGraph(app.deps.access, live_graph._ids, live_graph._assembler,
+                                timeout_seconds=read_budget)
+        ctx = TagContext("generated-budget-test", replace(_msg(ROOM), body="Quasars"), None, (), 0)
+        with monkeypatch.context() as clock_patch:
+            clock_patch.setattr(loop, "time", lambda: started_at + elapsed)
+            result = await graph._assemble("called", ctx, (), SCOPE, NOW, 9001, None)
+
+        assert (result.status, result.cause) == ("partial", "query_embedding_failed")
+        assert {"anchor-fixture", "exact-fixture", "linked-fixture"} <= result.shown
+        assert "vector-fixture" not in result.shown
+        assert embedder.calls == ["Quasars"]
+        assert elapsed == read_budget / 2 + 0.5 + 3.0 < read_budget
+    finally:
+        await app.shutdown()
+
+
+async def test_debrief_assembles_standing_without_a_query_embedding(
+    embedder_env, scenario, monkeypatch,
+):
+    embedder = FakeQueryEmbedder(fail=TimeoutError())
+    monkeypatch.setattr(wire, "LlamaEmbedder", lambda *args, **kwargs: embedder)
+    await intention(scenario, "fixture-open-intention")
+    app = await build_app(embedder_env)
+    try:
+        debrief = app.deps.fire_path._ambient.debrief
+        context = await debrief.assembler.assemble(
+            "debrief", DebriefInput(("exact-fixture",)), (), SCOPE, NOW,
+        )
+        assert (context.status, context.cause) == ("ok", None)
+        assert "fixture-open-intention" in context.render()
+        assert embedder.calls == []
     finally:
         await app.shutdown()
 
@@ -408,9 +616,18 @@ async def test_app_run_starts_a_listener_for_every_adapter_not_just_signal(env, 
             self.listened = True
             await asyncio.sleep(3600)
 
+        def promote(self) -> None:
+            pass
+
+    from nora.domain.ports import PlatformIdentity
+
     app = await build_app(env)
     second = _SecondAdapter()
     app.deps.registry.adapters["discord"] = second
+    app.deps.registry.promote(
+        "discord",
+        PlatformIdentity(platform="discord", primary="generated-bot", aliases=frozenset()),
+    )
 
     started: list[str] = []
     real_start = runtime_module.start_adapters
@@ -449,20 +666,12 @@ async def _run_briefly(app, *, until, polls: int = 100) -> None:
     try:
         for _ in range(polls):
             await asyncio.sleep(0.02)
-            if until():
+            if await until():
                 break
     finally:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-
-
-async def test_no_wake_poller_when_cognition_is_off(env):
-    app = await build_app(env)
-    try:
-        assert app.deps.wake_poller is None
-    finally:
-        await app.shutdown()
 
 
 async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
@@ -491,25 +700,31 @@ async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
     policy.write_text(policy.read_text() + 'unit = "friends"\nhome_room = true\n')
     app = await build_app(env)
     engine = create_sql_engine(clean_pg_url)
+    graph_query = sa.select(GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model).where(
+        GRAPH_SEARCH.c.text.endswith(": Generated graph vector input."),
+    )
+
+    async def target_is_indexed():
+        async with engine.connect() as conn:
+            row = (await conn.execute(graph_query)).one_or_none()
+        return row is not None and row.embedding is not None
+
     try:
         record_id = await app.store.append(message=NormalizedMessage(
             "signal", "Z3JvdXA=", "group", "+852111", None, 1_800_000_000_000,
             "Generated graph vector input.", {},
         ), person_id="miles")
-        await _run_briefly(
-            app, until=lambda: app.deps.metrics.get("nora_memory_embed_total", outcome="ok") > 0,
-        )
-    finally:
-        await app.shutdown()
-    try:
+        await _run_briefly(app, until=target_is_indexed)
         async with engine.connect() as conn:
-            graph = (await conn.execute(sa.select(
-                GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model,
-            ).where(GRAPH_SEARCH.c.text == "Generated graph vector input."))).one()
+            graph = (await conn.execute(graph_query)).one()
             legacy = await conn.scalar(sa.select(MEMORY_NODE.c.id).where(
                 MEMORY_NODE.c.kind == "message", MEMORY_NODE.c.source_id == str(record_id),
             ))
+        assert graph.embedding is not None
         assert len(graph.embedding) == 2048 and graph.embedding_model == model
         assert legacy is None
     finally:
-        await engine.dispose()
+        try:
+            await app.shutdown()
+        finally:
+            await engine.dispose()

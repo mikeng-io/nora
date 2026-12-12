@@ -4,7 +4,7 @@
 catalogued; `test_tool_surface.py` pins the loader's dispatch for the generic
 set. This file pins the scoped-path specifics no other suite exercises
 together: a deferred Signal tag surface exposes the browser/capture/cancel/
-export verbs only when every scoped collaborator is wired, `load_tools` hands
+export verbs only when every scoped collaborator is wired, `tool_load` hands
 them over by name, a write lands on the turn's own scope (group unit for a
 group, the canonical `(person, anchor)` binding for a DM), and a file written
 through `computer_write` is the bytes `computer_export` delivers — while a
@@ -87,7 +87,9 @@ class _Rig:
             browser=FakeBrowserRunner(),
             computer_admission=self.admission,
             browser_manager=object(),
-            computer_dm_scope_for=lambda platform, cid: "dm-anchor-1",
+            computer_scope_for=lambda platform, cid, kind, **kwargs: (
+                computer_unit_scope(UNIT) if kind == "group" else computer_dm_scope("dm-anchor-1")
+            ),
             artifact_link_base="https://portal.test/",
         )
 
@@ -117,7 +119,7 @@ class _Agent:
 
 
 def test_scoped_surface_defers_and_loads_the_computer_verbs(persons):
-    """Everything on the shelf, nothing resident, and `load_tools` delivers
+    """Everything on the shelf, nothing resident, and `tool_load` delivers
     the named schemas — an invented name is `nothing_found`, not a load."""
     rig = _Rig()
     surface = rig.registry.surface(defer=True, **rig.surface_kwargs(persons, _room(persons)))

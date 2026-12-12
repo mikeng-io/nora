@@ -11,15 +11,17 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Protocol, TypeVar
 
+from nora.domain.config_reload import record_reload
 from nora.domain.ports import ChannelDirectory
+from nora.domain.resource_registry import DiscoveredRooms
 from nora.obs.metrics import Metrics
-from nora.persons import Persons, load_persons
-from nora.policy import Policy, load_policy
+from nora.persons import Persons, PersonsError, load_persons
+from nora.policy import Policy, PolicyError, load_policy
 
 T = TypeVar("T")
 
@@ -27,6 +29,9 @@ log = logging.getLogger("nora.config_reload")
 # ponytail: small local files, synchronously hashed every 3s; use a worker only
 # if measured file size or event-loop latency makes this read material.
 POLL_SECONDS = 3.0
+#: The boot revision write's first retry and its backoff ceiling.
+BOOT_RETRY_SECONDS = 1.0
+BOOT_RETRY_MAX_SECONDS = 30.0
 
 
 class _Live(Generic[T]):
@@ -60,32 +65,55 @@ class RestartRequiredError(ValueError):
     """A field's consumer is built at boot; refuse this entire candidate."""
 
 
+#: The agent's config.toml: its path and the bytes it was parsed from.
+BootConfig = tuple[Path, bytes]
+
+
+class Recorder(Protocol):
+    """Awaited before a reload that changes the text goes live; raising
+    refuses the reload, so live state never runs ahead of its record."""
+
+    async def record_reload(self, file: str, path: Path, content: str) -> None: ...
+
+
 class FileReload(Generic[T]):
     def __init__(
         self, path: Path, holder: _Live[T], loader: Callable[[Path], T],
-        validate: Callable[[T], None], metrics: Metrics,
+        validate: Callable[[T], None], metrics: Metrics, *, name: str | None = None,
+        boot: bytes | None = None,
     ) -> None:
         self.path, self.holder, self.loader = path, holder, loader
         self.validate, self.metrics = validate, metrics
-        self._seen = self._fingerprint()
+        self.name = name or path.name
+        self.recorder: Recorder | None = None
+        # `boot`: the bytes the holder was parsed from, never a second read
+        self._seen, data = (self._read() if boot is None else (
+            (self.path.stat().st_mtime_ns, hashlib.sha256(boot).digest()), boot))
         self._applied = self._seen
+        #: the text this holder booted with: what its boot revision records
+        self.boot_text = data.decode("utf-8", "replace")
 
     def _fingerprint(self) -> tuple[int, bytes]:
-        return (self.path.stat().st_mtime_ns, hashlib.sha256(self.path.read_bytes()).digest())
+        return self._read()[0]
 
-    def poll(self) -> None:
-        from nora.domain.config_reload import record_reload
+    def _read(self) -> tuple[tuple[int, bytes], bytes]:
+        mtime = self.path.stat().st_mtime_ns
+        data = self.path.read_bytes()
+        return (mtime, hashlib.sha256(data).digest()), data
 
+    def _candidate(self) -> tuple[T, tuple[int, bytes], bytes] | None:
+        # A changed file that loaded and validated; None if unchanged or refused.
+        data = b""
         try:
-            signature = self._fingerprint()
+            signature, data = self._read()
         except OSError as exc:
             signature = (-1, type(exc).__name__.encode())
         if signature == self._seen:
-            return
+            return None
         unchanged = signature[1] == self._seen[1]
         self._seen = signature
         if unchanged:
-            return
+            return None
         try:
             candidate = self.loader(self.path)
             if self._fingerprint() != signature:
@@ -100,9 +128,38 @@ class FileReload(Generic[T]):
             log.warning("%s reload refused: %s", self.path.name, type(exc).__name__)
             record_reload(self.metrics, self.path.name, "refused")
         else:
-            self.holder.swap(candidate)
-            self._applied = signature
-            record_reload(self.metrics, self.path.name, "applied")
+            return candidate, signature, data
+        return None
+
+    def _swap(self, candidate: T, signature: tuple[int, bytes]) -> None:
+        self.holder.swap(candidate)
+        self._applied = signature
+        record_reload(self.metrics, self.path.name, "applied")
+
+    def poll(self) -> None:
+        """Reload now. Only for a holder with no recorder: a recorded one
+        reloads through `apoll`, which writes the record first."""
+        if self.recorder is not None:
+            raise RuntimeError(f"{self.name} is recorded; reload it through apoll")
+        if (found := self._candidate()) is not None:
+            self._swap(found[0], found[1])
+
+    async def apoll(self) -> None:
+        """Reload now, recording a changed text before it goes live. A failed
+        record refuses the reload (counted `unrecorded`); the next poll retries."""
+        if (found := self._candidate()) is None:
+            return
+        candidate, signature, data = found
+        if self.recorder is not None and signature[1] != self._applied[1]:
+            try:
+                await self.recorder.record_reload(
+                    self.name, self.path, data.decode("utf-8", "replace"))
+            except Exception:  # the old state stays live and the next poll retries
+                log.exception("%s reload not recorded; refused", self.name)
+                record_reload(self.metrics, self.path.name, "unrecorded")
+                self._seen = self._applied
+                return
+        self._swap(candidate, signature)  # no await between the record and the swap
 
     def status(self) -> dict[str, object]:
         try:
@@ -114,7 +171,20 @@ class FileReload(Generic[T]):
     async def run(self) -> None:
         while True:
             await asyncio.sleep(POLL_SECONDS)
-            self.poll()
+            await self.apoll()
+
+
+def _read_once(path: Path, error: type[Exception], name: str, *, strict: bool) -> bytes | None:
+    # Strict (the agent's boot record): read once or refuse, never a later re-read.
+    # Otherwise None leaves the loader to read again and name the failure.
+    try:
+        return Path(path).expanduser().read_bytes()
+    except OSError as exc:
+        if not strict:
+            return None
+        reason = ("not found" if isinstance(exc, FileNotFoundError)
+                  else f"not readable ({exc.strerror})")
+        raise error(f"{name} file {reason}: {path}") from None
 
 
 def validate_pair(persons: Persons, ai_peer: str) -> None:
@@ -126,22 +196,26 @@ class ReloadFiles:
     def __init__(
         self, *, policy_path: Path, identity_path: Path, ai_peer: str, metrics: Metrics,
         validate_persons: Callable[[Persons], object] = lambda _: None,
-        policy_channels: ChannelDirectory | None = None,
+        policy_channels: ChannelDirectory | None = None, strict_boot: bool = False,
     ) -> None:
-        self.persons = LivePersons(load_persons(identity_path))
-        # The ONE channel directory follows every swap: a server entry's rooms
-        # are runtime discovery, not file content, so each candidate — boot
-        # and every reload — expands through the same live source.
-        policy_loader = (
-            load_policy if policy_channels is None
-            else lambda p: load_policy(p, channels=policy_channels)
-        )
-        self.policy = LivePolicy(policy_loader(policy_path))
+        # Each file read once: the bytes parsed are the bytes the boot records.
+        identity_bytes = _read_once(identity_path, PersonsError, "persons", strict=strict_boot)
+        policy_bytes = _read_once(policy_path, PolicyError, "policy", strict=strict_boot)
+        self.persons = LivePersons(load_persons(identity_path, source=identity_bytes))
+        self.discovered_rooms = DiscoveredRooms() if policy_channels is not None else None
+
+        def policy_loader(path: Path, source: bytes | None = None) -> Policy:
+            return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms,
+                               source=source)
+
+        self.policy = LivePolicy(policy_loader(policy_path, policy_bytes))
         validate_pair(self.persons, ai_peer)
         validate_persons(self.persons)
         boot_policy = self.policy.current
 
         def check_policy(candidate: Policy) -> None:
+            if candidate.registry.primary_unit() != boot_policy.registry.primary_unit():
+                raise RestartRequiredError("policy.units primary unit")
             if (candidate.units_declared, candidate._unit_workspace) != (
                 boot_policy.units_declared, boot_policy._unit_workspace,
             ):
@@ -152,13 +226,45 @@ class ReloadFiles:
             validate_persons(candidate)
 
         self.files = (
-            FileReload(policy_path, self.policy, policy_loader, check_policy, metrics),
-            FileReload(identity_path, self.persons, load_persons, check_persons, metrics),
+            FileReload(policy_path, self.policy, policy_loader, check_policy, metrics,
+                       name="policy.toml", boot=policy_bytes),
+            FileReload(identity_path, self.persons, load_persons, check_persons, metrics,
+                       name="identity.toml", boot=identity_bytes),
         )
+
+    async def record_with(
+        self, recorder: Recorder, *, boot_config: BootConfig | None = None,
+        sleep: Callable[[float], Awaitable[object]] = asyncio.sleep,
+    ) -> None:
+        """Record every reload that changes either file before it goes live.
+        With `boot_config` (the agent's path and the bytes it parsed), first
+        record what it booted with, retrying until durable; nothing serves before."""
+        if boot_config is not None:
+            path, data = boot_config
+            boot = [("config.toml", path, data.decode("utf-8", "replace")),
+                    *((f.name, f.path, f.boot_text) for f in self.files)]
+            delay = BOOT_RETRY_SECONDS
+            while boot:
+                try:
+                    await recorder.record_reload(*boot[0])
+                except Exception:  # retried: the agent serves nothing unrecorded
+                    log.exception("boot revision of %s not recorded; retrying", boot[0][0])
+                    self.files[0].metrics.inc("nora_revision_record_failures_total",
+                                              kind="config")
+                    await sleep(delay)
+                    delay = min(delay * 2, BOOT_RETRY_MAX_SECONDS)
+                    continue
+                boot.pop(0)
+        for file in self.files:
+            file.recorder = recorder
 
     def poll(self) -> None:
         for file in self.files:
             file.poll()
+
+    async def apoll(self) -> None:
+        for file in self.files:
+            await file.apoll()
 
     def status(self) -> dict[str, dict[str, object]]:
         return {file.path.stem: file.status() for file in self.files}
@@ -166,4 +272,4 @@ class ReloadFiles:
     async def run(self) -> None:
         while True:
             await asyncio.sleep(POLL_SECONDS)
-            self.poll()
+            await self.apoll()

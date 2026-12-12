@@ -103,6 +103,7 @@ class _PersonEntry(BaseModel):
     # this person's accounts on any network. On by default: a member is
     # anyone listed in a room, and this is how one is taken back out.
     social: bool = True
+    suspended: bool = Field(default=False, strict=True)
     # One dict per ACCOUNT (the baseline case, not an edge case); the keys
     # inside are that account's id KINDS plus the never-matched `label`.
     #

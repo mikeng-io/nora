@@ -3,12 +3,13 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+PriorDelivery = Literal["already_delivered", "uncertain_prior"]
 
 @dataclass(frozen=True, slots=True)
 class DeliveryEvidence:
     current: bool
     origin_room: str | None
-    prior: Literal["already_delivered", "uncertain_prior"] | None = None
+    prior: PriorDelivery | None = None
 
 
 class DeliveryHistory(Protocol):

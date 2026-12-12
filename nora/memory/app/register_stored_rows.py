@@ -14,6 +14,7 @@ class TableRegistration:
 
 
 class StoredRows(Protocol):
+    async def register_pointers(self) -> None: ...
     async def register_table(self, name: str, *, batch_size: int) -> TableRegistration: ...
     async def backfill_presence_fix_units(self, *, batch_size: int) -> TableRegistration: ...
     async def validate_pairs(self) -> None: ...
@@ -44,6 +45,7 @@ class RegisterStoredRows:
             or set(aggregates) != set(BACKFILL_AGGREGATE_FAMILIES)
         ):
             raise RuntimeError("stored-row registration order does not cover its declared tables")
+        await self._store.register_pointers()
         counts = {
             name: await self._store.register_table(name, batch_size=self._batch_size)
             for name in (*items, *aggregates)

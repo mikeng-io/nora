@@ -40,7 +40,7 @@ log = logging.getLogger("nora.analytics.runner")
 
 #: The version of what a run computes. Build 1 is `legacy` (the rows the
 #: wall-clock rollup wrote).
-CODE_VERSION = "rollup-2e.1"
+CODE_VERSION = "rollup-2e.2"
 
 #: RollupConfig fields that pace or bound the work and cannot change a row.
 _PACING = frozenset({
@@ -101,13 +101,17 @@ class RollupRunner:
         return self._params
 
     async def projection_time(self) -> int | None:
-        return await self._units.projection_time()
+        through = await self._units.projection_time()
+        current = await self._rollups.current_build()
+        if current is not None and current.needs_rebuild:
+            return max(current.through_ms, through or 0)
+        return through
 
     async def run(
         self, *, build_id: int, through_ms: int, raise_stimuli: bool = True,
     ) -> RunReport:
         rollup = MobilityRollup(
-            store=self._mobility.scoped(build_id), config=self._cfg,
+            store=self._mobility.scoped(build_id, raise_stimuli=raise_stimuli), config=self._cfg,
             metrics=self._metrics, geocode_cache=self._geocode_cache,
         )
         folds: dict[str, FoldRun] = {}
@@ -176,6 +180,7 @@ class RollupRunner:
             current is not None and current.code_version == CODE_VERSION
             and current.params_sha256 == self._params
             and current.through_ms <= through_ms
+            and not current.needs_rebuild
         ):
             return current.id
         log.info(

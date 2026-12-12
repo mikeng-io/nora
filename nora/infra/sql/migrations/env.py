@@ -37,10 +37,13 @@ away from whatever `sqlalchemy.url` the Config carries.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
+from sqlalchemy.engine import Connection
 
 from nora.infra.sql import schema  # module, not the METADATA object
 
@@ -66,6 +69,7 @@ _DESC_EXPRESSION_INDEXES = frozenset({
     # The embedding worker's pick index, `(embed_attempts, id DESC)` (0106),
     # with its row in `EXPECTED_DESC_INDEXES`.
     "idx_memory_node_unembedded",
+    "idx_q_history_graph_at",
 })
 
 
@@ -108,11 +112,32 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+@contextmanager
+def _index_maintenance(connection: Connection) -> Iterator[None]:
+    if not config.attributes.get("serial_index_maintenance"):
+        yield
+        return
+
+    previous = connection.exec_driver_sql("SHOW max_parallel_maintenance_workers").scalar_one()
+    # The preparation session's setting survives Alembic's autocommit blocks.
+    connection.exec_driver_sql("SET max_parallel_maintenance_workers = 0")
+    connection.commit()
+    try:
+        yield
+    finally:
+        if not connection.invalidated:
+            connection.rollback()
+            connection.execute(text("""
+                SELECT set_config('max_parallel_maintenance_workers', :previous, false)
+            """), {"previous": previous})
+            connection.commit()
+
+
 def run_migrations_online() -> None:
     section = config.get_section(config.config_ini_section, {})
     section["sqlalchemy.url"] = _url()
     connectable = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)
-    with connectable.connect() as connection:
+    with connectable.connect() as connection, _index_maintenance(connection):
         _configure(connection=connection)
         with context.begin_transaction():
             context.run_migrations()

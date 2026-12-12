@@ -83,7 +83,7 @@ def joined(zh: Geocoded | None, en: Geocoded | None) -> tuple[str, PlaceArea] | 
 
 
 #: What may be kept of a geocoder's areas: the composition root passes
-#: `nora.app.gatherings.screened_area` (R-28: a name carrying an identifier or a
+#: `nora.app.area_screen.screened_area` (R-28: a name carrying an identifier or a
 #: coordinate is dropped). This layer cannot import that screen, so it is
 #: handed in; a geocoder built without one keeps no areas at all.
 AreaScreen = Callable[[PlaceArea], PlaceArea | None]
@@ -125,7 +125,7 @@ class CachingBilingualGeocoder:
         # not pin a coordinate to "no address" for the life of the process.
         self._cache: dict[tuple[float, float], str] = {}
         # The durable half: survives a restart, where the dict above does not.
-        # Optional — `where_is` wires it; without it the cache is in-memory only.
+        # Optional — `location_read` wires it; without it the cache is in-memory only.
         self._store = cache_store
         self._area_screen = area_screen
 
@@ -211,12 +211,13 @@ class GoogleGeocoder(CachingBilingualGeocoder):
     """
 
     def __init__(
-        self, *, api_key: str, timeout_seconds: float = 5.0,
+        self, *, api_key: str, url: str = GEOCODE_URL, timeout_seconds: float = 5.0,
         cache_store: GeocodeCacheStore | None = None,
         area_screen: AreaScreen | None = None,
     ) -> None:
         super().__init__(cache_store=cache_store, area_screen=area_screen)
         self._api_key = api_key
+        self._url = url
         self._timeout_seconds = timeout_seconds
 
     async def _fetch(self, lat: float, lng: float, language: str) -> Geocoded | None:
@@ -241,7 +242,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
 
     async def area_of_place(self, place_id: str) -> PlaceArea | None:
         """The areas of the place Google knows by `place_id` (a venue
-        `place_info` resolved), from the Geocoding API's place-id lookup in
+        `place_read` resolved), from the Geocoding API's place-id lookup in
         both languages, joined «中文 / English». NEVER raises; None when
         neither answer names an area. No coordinate goes out: the id is
         Google's own."""
@@ -268,7 +269,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
             timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
             async with (
                 aiohttp.ClientSession(timeout=timeout) as session,
-                session.get(GEOCODE_URL, params=params) as response,
+                session.get(self._url, params=params) as response,
             ):
                 if response.status != 200:
                     # The key rides in the query; never log the URL or params.

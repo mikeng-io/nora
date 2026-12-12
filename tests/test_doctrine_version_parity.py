@@ -78,7 +78,7 @@ DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 # `applies_to` and the authority fields are not rendered, so editing them moves
 # no sha.
 PINNED: dict[str, tuple[int, str]] = {
-    "engagement": (1, "7577efbc09d7e21efce79488199505e4a22d8d797e69c51a2c64ec7987d61d80"),
+    "engagement": (2, "b51c636b7880ef148292515263194f9acfaedc706d50842e262352de78b2fd63"),
     "identity": (20, "74efcb8b98b64802dab7106fa781c7f1983b4da5247c06e63b68b39b15c7a139"),
     # Her place in a group; loaded for room occasions only.
     "belonging": (4, "ce33bf2fedccf4f18b88dc3cf7e7069704febabe2a7bd4995501802b6406f3f4"),
@@ -88,21 +88,16 @@ PINNED: dict[str, tuple[int, str]] = {
     # describes what she does; `voice.md` and quoted speech stay Cantonese.
     # Dashes are removed at the transport (`nora.agent.punctuation`), not by a
     # doctrine rule.
-    "conduct": (52, "6f6652c3cb79eb45609fc6148d13ab79aa85d561fcae5b7b94e3cc95470205a2"),
-    # NOT Nora's: the Relevance Gate's instruction, pinned here like any other
-    # authored file so a silent edit to what the gate is told is impossible.
-    # An edit to it needs the gate's 40-case eval suite.
-    "participation": (11, "5cd1424945e0e6b89cecd2a16ec63785698727a1ccb42fe8ec4c18fb8d7d281a",
-    ),
+    "conduct": (55, "8acab84b14b899b0a39cc0ba5dcb0dedb8966441467da331b769f6784f2931fb"),
     # The reaction picker's instruction (`nora.agent.reaction`).
     "reaction": (7, "34b87ba59346fa4c99b76bf6348647153b9114171476c629474b6c612c34a836",
     ),
     # The speech formatter's instruction.
     "speech-format": (3, "103e7e6c28572f48cc372fec47164ee9ff8cb8491167443134088a0e6db4d2de",
     ),
-    "participation-conduct": (6, "19c2c4e5f0d97b5f7c3ecaf6908eb2dfb957e1f4356897a349a6b78bf3e91dbe",
+    "participation-conduct": (7, "dcca7cb6b880d452d9d05e01334035189948bcfc33dbeb45ced154b7c53ebb98",
     ),
-    "constraints": (16, "c83c1597f192fdcb931e12046e8e1271ba8496b92cc5bd87585b08a608b3f753"),
+    "constraints": (17, "2759c5f576e050c63ba95b5e7bdd2fac8fa8df8d1ed238c94c228898fedae700"),
     # The constraints for room occasions, ordered right after `constraints`.
     "room-constraints": (4, "3cf97670e2fc376bdcf27badad486519c4266a3256a252163f3548c9e691658c"),
     # What she already knows about a picture and when to look again; loaded for room

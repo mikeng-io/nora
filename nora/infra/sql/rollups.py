@@ -62,12 +62,19 @@ from nora.domain.rollup import (
     stay_from_json,
     unquoted_follows,
 )
+from nora.infra.sql.aggregate_revocations import (
+    build_needs_rebuild,
+    lock_aggregate_inputs,
+    require_build_current,
+)
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import expired_between
 from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.presence_events import cite_colocation_events
 from nora.infra.sql.projection_time import ProjectionInputs, projection_time
 from nora.infra.sql.rollup_writes import (
     colocation_values,
@@ -108,6 +115,7 @@ class BuildRow:
     params_sha256: str
     status: str
     through_ms: int
+    needs_rebuild: bool = False
 
 
 @dataclass(frozen=True)
@@ -177,16 +185,18 @@ class SqlRollupStore:
     # -- builds --------------------------------------------------------------
 
     async def current_build(self) -> BuildRow | None:
-        stmt = sa.select(ROLLUP_BUILD).where(ROLLUP_BUILD.c.status == "current")
+        rebuild = build_needs_rebuild(ROLLUP_BUILD.c.id).label("needs_rebuild")
+        stmt = sa.select(ROLLUP_BUILD, rebuild).where(ROLLUP_BUILD.c.status == "current")
         async with self._engine.connect() as conn:
             r = (await conn.execute(stmt)).first()
         return None if r is None else BuildRow(
             id=r.id, code_version=r.code_version, params_sha256=r.params_sha256,
-            status=r.status, through_ms=r.through_ms,
+            status=r.status, through_ms=r.through_ms, needs_rebuild=r.needs_rebuild,
         )
 
     async def create_build(self, *, code_version: str, params_sha256: str) -> int:
         async with self._engine.begin() as conn:
+            await lock_aggregate_inputs(conn)
             result = await conn.execute(
                 sa.insert(ROLLUP_BUILD).values(
                     code_version=code_version, params_sha256=params_sha256,
@@ -210,6 +220,8 @@ class SqlRollupStore:
         index never sees two builds' outings at once."""
         now = sa.func.clock_timestamp()
         async with self._engine.begin() as conn:
+            # Retiring and indexing episodes refresh search per row: hold once instead.
+            await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
             previous = await conn.scalar(
                 sa.select(ROLLUP_BUILD.c.id)
                 .where(
@@ -230,6 +242,7 @@ class SqlRollupStore:
                 .where(ROLLUP_BUILD.c.id == build_id)
                 .values(status="current", switched_at=now)
             )
+            await require_build_current(conn, build_id)
 
     async def abandon_build(self, *, build_id: int) -> None:
         async with self._engine.begin() as conn:
@@ -283,7 +296,6 @@ class SqlRollupStore:
                 PRESENCE_STAYS.c.lat,
                 PRESENCE_STAYS.c.lng,
                 PRESENCE_STAYS.c.radius_m,
-                PRESENCE_STAYS.c.place_id,
                 PRESENCE_DERIVED_PLACES.c.source_kind,
                 PRESENCE_DERIVED_PLACES.c.label,
                 PRESENCE_DERIVED_PLACES.c.saved_place_id,
@@ -291,7 +303,8 @@ class SqlRollupStore:
             .select_from(
                 PRESENCE_STAYS.outerjoin(
                     PRESENCE_DERIVED_PLACES,
-                    PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id,
+                    (PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id)
+                    & graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
                 )
             )
             .where(
@@ -299,6 +312,7 @@ class SqlRollupStore:
                 PRESENCE_STAYS.c.state == "live",
                 _unit_input(PRESENCE_STAYS, unit),
                 PRESENCE_STAYS.c.subject_id.in_(list(subjects)),
+                graph_visible(PRESENCE_STAYS, unit=unit),
             )
             .order_by(PRESENCE_STAYS.c.subject_id, PRESENCE_STAYS.c.started_ts)
         )
@@ -317,7 +331,6 @@ class SqlRollupStore:
                 lat=r.lat,
                 lng=r.lng,
                 radius_m=r.radius_m,
-                place_id=r.place_id,
                 place_kind=r.source_kind,
                 place_label=r.label,
                 saved_place_id=r.saved_place_id,
@@ -356,6 +369,7 @@ class SqlRollupStore:
                 PRESENCE_DERIVED_PLACES.c.source_kind == "home",
                 PRESENCE_DERIVED_PLACES.c.state == "live",
                 _unit_input(PRESENCE_DERIVED_PLACES, unit),
+                graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
             )
             .order_by(PRESENCE_DERIVED_PLACES.c.subject_id, PRESENCE_DERIVED_PLACES.c.id)
         )
@@ -394,62 +408,7 @@ class SqlRollupStore:
         it can read them from; a mention of her under an id form that never
         wrote a row (a Signal ACI alone) does not resolve here, and the
         message is then read by what it says."""
-        quoted = MESSAGES.alias("quoted")
-        stmt = (
-            sa.select(
-                MESSAGES.c.id, MESSAGES.c.platform, MESSAGES.c.conversation_id,
-                MESSAGES.c.ts, MESSAGES.c.person_id, MESSAGES.c.is_nora,
-                MESSAGES.c.mentions_json, MESSAGES.c.quoted_ts,
-                quoted.c.person_id.label("quoted_person"),
-                quoted.c.is_nora.label("quoted_is_nora"),
-                quoted.c.id.label("quoted_id"),
-                MESSAGES.c.sender_id, MESSAGES.c.body,
-                # Only Nora's own rows: the raw envelope of a person's message is not read here.
-                sa.case((MESSAGES.c.is_nora == 1, MESSAGES.c.raw_json)).label("send_raw"),
-            )
-            .select_from(MESSAGES.outerjoin(quoted, sa.and_(
-                quoted.c.conversation_id == MESSAGES.c.conversation_id,
-                quoted.c.platform == MESSAGES.c.platform,
-                quoted.c.ts == MESSAGES.c.quoted_ts,
-                quoted.c.id <= mark.message_id,
-                quoted.c.hidden_at.is_(None),
-            )))
-            .where(
-                self._in_rooms(unit.rooms),
-                MESSAGES.c.id <= mark.message_id,
-                MESSAGES.c.hidden_at.is_(None),
-            )
-            .order_by(MESSAGES.c.id, quoted.c.id)
-        )
-        target = MESSAGES.alias("target")
-        reactions_stmt = (
-            sa.select(
-                MESSAGE_REACTION.c.id, MESSAGE_REACTION.c.person_id,
-                MESSAGE_REACTION.c.ts, MESSAGE_REACTION.c.message_id,
-                target.c.person_id.label("target_person"),
-                target.c.is_nora.label("target_is_nora"),
-                target.c.platform, target.c.conversation_id,
-            )
-            .select_from(
-                MESSAGE_REACTION.join(target, target.c.id == MESSAGE_REACTION.c.message_id)
-            )
-            .where(
-                MESSAGE_REACTION.c.id <= mark.reaction_id,
-                MESSAGE_REACTION.c.removed == 0,
-                MESSAGE_REACTION.c.person_id.is_not(None),
-                target.c.hidden_at.is_(None),
-                sa.or_(*(
-                    sa.and_(target.c.platform == p, target.c.conversation_id == c)
-                    for p, c in unit.rooms
-                )) if unit.rooms else sa.false(),
-            )
-            .order_by(MESSAGE_REACTION.c.id)
-        )
-        edits_stmt = (
-            sa.select(MESSAGE_EDIT.c.message_id, MESSAGE_EDIT.c.ts)
-            .where(MESSAGE_EDIT.c.id <= mark.edit_id)
-            .order_by(MESSAGE_EDIT.c.id)
-        )
+        stmt, reactions_stmt, edits_stmt = self._message_fact_queries(unit, mark)
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
             reaction_rows = (await conn.execute(reactions_stmt)).all()
@@ -556,6 +515,75 @@ class SqlRollupStore:
                     sends[earlier] = replace(sends[earlier], intent=None)
         return messages, reactions, list(sends.values()), evidence
 
+    def _message_fact_queries(
+        self, unit: UnitRooms, mark: RecordMark,
+    ) -> tuple[sa.Select[Any], sa.Select[Any], sa.Select[Any]]:
+        quoted = MESSAGES.alias("quoted")
+        stmt = (
+            sa.select(
+                MESSAGES.c.id, MESSAGES.c.platform, MESSAGES.c.conversation_id,
+                MESSAGES.c.ts, MESSAGES.c.person_id, MESSAGES.c.is_nora,
+                MESSAGES.c.mentions_json, MESSAGES.c.quoted_ts,
+                quoted.c.person_id.label("quoted_person"),
+                quoted.c.is_nora.label("quoted_is_nora"),
+                quoted.c.id.label("quoted_id"),
+                MESSAGES.c.sender_id, MESSAGES.c.body,
+                # Only Nora's own rows: the raw envelope of a person's message is not read here.
+                sa.case((MESSAGES.c.is_nora == 1, MESSAGES.c.raw_json)).label("send_raw"),
+            )
+            .select_from(MESSAGES.outerjoin(quoted, sa.and_(
+                quoted.c.conversation_id == MESSAGES.c.conversation_id,
+                quoted.c.platform == MESSAGES.c.platform,
+                quoted.c.ts == MESSAGES.c.quoted_ts,
+                quoted.c.id <= mark.message_id,
+                quoted.c.hidden_at.is_(None),
+                graph_visible(quoted, unit=unit.unit),
+            )))
+            .where(
+                self._in_rooms(unit.rooms),
+                MESSAGES.c.id <= mark.message_id,
+                MESSAGES.c.hidden_at.is_(None),
+                graph_visible(MESSAGES, unit=unit.unit),
+            )
+            .order_by(MESSAGES.c.id, quoted.c.id)
+        )
+        target = MESSAGES.alias("target")
+        reactions_stmt = (
+            sa.select(
+                MESSAGE_REACTION.c.id, MESSAGE_REACTION.c.person_id,
+                MESSAGE_REACTION.c.ts, MESSAGE_REACTION.c.message_id,
+                target.c.person_id.label("target_person"),
+                target.c.is_nora.label("target_is_nora"),
+                target.c.platform, target.c.conversation_id,
+            )
+            .select_from(
+                MESSAGE_REACTION.join(target, target.c.id == MESSAGE_REACTION.c.message_id)
+            )
+            .where(
+                MESSAGE_REACTION.c.id <= mark.reaction_id,
+                MESSAGE_REACTION.c.removed == 0,
+                MESSAGE_REACTION.c.person_id.is_not(None),
+                target.c.hidden_at.is_(None),
+                graph_visible(MESSAGE_REACTION, unit=unit.unit),
+                graph_visible(target, unit=unit.unit),
+                sa.or_(*(
+                    sa.and_(target.c.platform == p, target.c.conversation_id == c)
+                    for p, c in unit.rooms
+                )) if unit.rooms else sa.false(),
+            )
+            .order_by(MESSAGE_REACTION.c.id)
+        )
+        edits_stmt = (
+            sa.select(MESSAGE_EDIT.c.message_id, MESSAGE_EDIT.c.ts)
+            .join(MESSAGES, MESSAGES.c.id == MESSAGE_EDIT.c.message_id)
+            .where(
+                MESSAGE_EDIT.c.id <= mark.edit_id, self._in_rooms(unit.rooms),
+                visible_message_parent(), graph_visible(MESSAGE_EDIT, unit=unit.unit),
+            )
+            .order_by(MESSAGE_EDIT.c.id)
+        )
+        return stmt, reactions_stmt, edits_stmt
+
     async def health_rows(
         self, *, sources: Sequence[str], start_ms: int, through_ms: int,
         graph_unit: str | None = None, require_preceding: bool | None = None,
@@ -566,7 +594,7 @@ class SqlRollupStore:
         if not sources:
             return []
         h = SOURCE_HEALTH.c
-        filters = [h.recorded_at <= _at(through_ms)]
+        filters = [h.recorded_at <= _at(through_ms), graph_visible(SOURCE_HEALTH, unit=graph_unit)]
         if graph_unit is None:
             filters.append(sa.or_(h.source == "presence", h.event == "transition"))
         else:
@@ -649,6 +677,9 @@ class SqlRollupStore:
                     key=key,
                     rows=rows,
                 )
+            if self._computed.registration is not None:
+                await cite_colocation_events(conn, build=build_id, unit=unit)
+            await require_build_current(conn, build_id)
         return changes
 
     async def rows(self, *, table: sa.Table, build_id: int) -> list[dict[str, Any]]:

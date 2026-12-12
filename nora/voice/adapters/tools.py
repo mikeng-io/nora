@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from typing import Literal
 
 from nora.agent.egress import scan_outside
 from nora.agent.toolkit.results import _record
@@ -66,7 +67,7 @@ def _make__music_sender_ids(deps):
     return _music_sender_ids
 
 
-def _make_play_music(deps):
+def _make_music_play(deps):
     conversation_id = deps.conversation_id
     metrics = deps.metrics
     music = deps.music
@@ -75,7 +76,7 @@ def _make_play_music(deps):
 
     content_checks = deps.content_checks
 
-    async def play_music(query: str) -> dict:
+    async def music_play(query: str) -> dict:
         """Play a search term or a YouTube link in the asker's Discord voice
         channel. Call this when someone asks you to play music.
 
@@ -93,17 +94,17 @@ def _make_play_music(deps):
             query: What to play: a search term, a video URL or a playlist URL.
         """
         if room.platform != "discord":
-            _record(metrics, "play_music", "unavailable")
+            _record(metrics, "music_play", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "play_music", "unavailable")
+            _record(metrics, "music_play", "unavailable")
             return dict(_MUSIC_OFF)
         sender_ids = _music_sender_ids()
         if not sender_ids:
-            _record(metrics, "play_music", "unavailable")
+            _record(metrics, "music_play", "unavailable")
             return dict(_MUSIC_NO_TAGGER)
         if kind := scan_outside(query, content_checks=content_checks):
-            _record(metrics, "play_music", "unavailable", reason=kind)
+            _record(metrics, "music_play", "unavailable", reason=kind)
             return {"status": "unavailable", "note": "Give a public song name or link."}
         try:
             outcome = await music.play(
@@ -112,12 +113,12 @@ def _make_play_music(deps):
                 query_or_url=query,
             )
         except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("play_music failed")
+            log.exception("music_play failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "play_music", "unavailable")
+            _record(metrics, "music_play", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "play_music", outcome.status)
+        _record(metrics, "music_play", outcome.status)
         result = _music_result(outcome)
         if outcome.status == "ok":
             # How to report a start (ADR 0015 §3), per `queued`: the system posts
@@ -131,122 +132,16 @@ def _make_play_music(deps):
             )
         return result
 
-    return play_music
+    return music_play
 
 
-def _make_skip_music(deps):
+def _make_music_read(deps):
     conversation_id = deps.conversation_id
     metrics = deps.metrics
     music = deps.music
     room = deps.room
 
-    async def skip_music() -> dict:
-        """Skip the track playing in this Discord voice channel. Call this when
-        somebody wants the current song moved on.
-
-        Returns `status`: ok (`title` is what was skipped), nothing_found or
-        unavailable, with a `note` when it is not ok.
-        """
-        if room.platform != "discord":
-            _record(metrics, "skip_music", "unavailable")
-            return dict(_MUSIC_NOT_DISCORD)
-        if music is None:
-            _record(metrics, "skip_music", "unavailable")
-            return dict(_MUSIC_OFF)
-        try:
-            outcome = await music.skip(conversation_id=conversation_id)
-        except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("skip_music failed")
-            outcome = None
-        if outcome is None:
-            _record(metrics, "skip_music", "unavailable")
-            return dict(_MUSIC_OFF)
-        _record(metrics, "skip_music", outcome.status)
-        return _music_result(outcome)
-
-    return skip_music
-
-
-def _make_top_music(deps):
-    conversation_id = deps.conversation_id
-    metrics = deps.metrics
-    music = deps.music
-    room = deps.room
-
-    async def top_music(position: int) -> dict:
-        """Move a track queued in this Discord voice channel to play next. Call
-        this when somebody wants a queued song sooner.
-
-        `position` is the number the queue shows beside the track (1 already
-        plays next). Use only a number someone named or that was shown in this
-        conversation; never guess one.
-
-        Returns `status`: ok (`title` is the track now next), nothing_found or
-        unavailable, with a `note` when it is not ok.
-
-        Args:
-            position: The 1-based queue position to move to the front.
-        """
-        if room.platform != "discord":
-            _record(metrics, "top_music", "unavailable")
-            return dict(_MUSIC_NOT_DISCORD)
-        if music is None:
-            _record(metrics, "top_music", "unavailable")
-            return dict(_MUSIC_OFF)
-        try:
-            outcome = await music.top(conversation_id=conversation_id, position=position)
-        except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("top_music failed")
-            outcome = None
-        if outcome is None:
-            _record(metrics, "top_music", "unavailable")
-            return dict(_MUSIC_OFF)
-        _record(metrics, "top_music", outcome.status)
-        return _music_result(outcome)
-
-    return top_music
-
-
-def _make_stop_music(deps):
-    conversation_id = deps.conversation_id
-    metrics = deps.metrics
-    music = deps.music
-    room = deps.room
-
-    async def stop_music() -> dict:
-        """Stop the music and leave this Discord voice channel. Call this when
-        somebody wants the music off.
-
-        Returns `status`: ok, nothing_found (nothing was playing) or unavailable,
-        with a `note` when it is not ok.
-        """
-        if room.platform != "discord":
-            _record(metrics, "stop_music", "unavailable")
-            return dict(_MUSIC_NOT_DISCORD)
-        if music is None:
-            _record(metrics, "stop_music", "unavailable")
-            return dict(_MUSIC_OFF)
-        try:
-            outcome = await music.stop(conversation_id=conversation_id)
-        except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("stop_music failed")
-            outcome = None
-        if outcome is None:
-            _record(metrics, "stop_music", "unavailable")
-            return dict(_MUSIC_OFF)
-        _record(metrics, "stop_music", outcome.status)
-        return _music_result(outcome)
-
-    return stop_music
-
-
-def _make_music_status(deps):
-    conversation_id = deps.conversation_id
-    metrics = deps.metrics
-    music = deps.music
-    room = deps.room
-
-    async def music_status() -> dict:
+    async def music_read() -> dict:
         """Read what is playing in this Discord voice channel. Call this when
         somebody asks what song is on.
 
@@ -254,86 +149,123 @@ def _make_music_status(deps):
         or unavailable, with a `note` when it is not ok.
         """
         if room.platform != "discord":
-            _record(metrics, "music_status", "unavailable")
+            _record(metrics, "music_read", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "music_status", "unavailable")
+            _record(metrics, "music_read", "unavailable")
             return dict(_MUSIC_OFF)
         try:
             outcome = await music.status(conversation_id=conversation_id)
         except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("music_status failed")
+            log.exception("music_read failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "music_status", "unavailable")
+            _record(metrics, "music_read", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "music_status", outcome.status)
+        _record(metrics, "music_read", outcome.status)
         return _music_result(outcome)
 
-    return music_status
+    return music_read
 
 
-def _make_set_music_volume(deps):
+def _make_music_update(deps):
     conversation_id = deps.conversation_id
     metrics = deps.metrics
     music = deps.music
     room = deps.room
 
-    async def set_music_volume(percent: int) -> dict:
-        """Set the music volume in this Discord voice channel, up or down. Call
-        this when someone asks for it louder or quieter.
+    async def music_update(position: int | None = None, volume: int | None = None) -> dict:
+        """Move a queued track to play next or change the volume. Call this when
+        somebody asks to reorder a track or make the music louder or quieter.
 
-        Returns `status`: ok, nothing_found (nothing is playing) or unavailable,
-        with a `note`.
+        Use a position someone named or that was shown in this conversation.
+        Returns status: ok, nothing_found or unavailable, with a note when needed.
 
         Args:
-            percent: The volume, a whole number from 0 to 200 (100 is normal).
+            position: The 1-based queue position to move to the front.
+            volume: New volume from 0 to 200 (100 is normal).
         """
-        # `percent` is bounded HERE (0-200, same as the slash command's
-        # app_commands.Range) because the model is the only gate otherwise: a
-        # hallucinated `percent=500` would fall through to the manager's out-of-range
-        if not 0 <= percent <= 200:
-            _record(metrics, "set_music_volume", "unavailable")
+        if (position is None) == (volume is None):
+            _record(metrics, "music_update", "unavailable")
+            return {"status": "unavailable", "note": "Give either a queue position or a volume."}
+        if volume is not None and not 0 <= volume <= 200:
+            _record(metrics, "music_update", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Volume must be between 0 and 200. Pick a number in that "
                 "range, or ask what they want.",
             }
         if room.platform != "discord":
-            _record(metrics, "set_music_volume", "unavailable")
+            _record(metrics, "music_update", "unavailable")
             return dict(_MUSIC_NOT_DISCORD)
         if music is None:
-            _record(metrics, "set_music_volume", "unavailable")
+            _record(metrics, "music_update", "unavailable")
             return dict(_MUSIC_OFF)
         try:
-            outcome = await music.set_volume(
-                conversation_id=conversation_id,
-                percent=percent,
-            )
-        except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("set_music_volume failed")
+            if volume is not None:
+                outcome = await music.set_volume(conversation_id=conversation_id, percent=volume)
+            else:
+                outcome = await music.top(conversation_id=conversation_id, position=position)
+        except Exception:
+            log.exception("music_update failed")
             outcome = None
         if outcome is None:
-            _record(metrics, "set_music_volume", "unavailable")
+            _record(metrics, "music_update", "unavailable")
             return dict(_MUSIC_OFF)
-        _record(metrics, "set_music_volume", outcome.status)
+        _record(metrics, "music_update", outcome.status)
         return _music_result(outcome)
 
-    return set_music_volume
+    return music_update
+
+
+def _make_music_cancel(deps):
+    conversation_id = deps.conversation_id
+    metrics = deps.metrics
+    music = deps.music
+    room = deps.room
+
+    async def music_cancel(scope: Literal["track", "queue"]) -> dict:
+        """Skip the current track or stop the music and leave voice. Call this
+        when somebody wants to skip the song or turn the music off.
+
+        Returns status: ok, nothing_found or unavailable, with a note when needed.
+
+        Args:
+            scope: Which part to cancel. Track skips the current song, queue
+                stops playback and leaves the Discord voice channel.
+        """
+        if scope not in ("track", "queue"):
+            _record(metrics, "music_cancel", "unavailable")
+            return {"status": "unavailable", "note": "Choose track or queue."}
+        if room.platform != "discord":
+            _record(metrics, "music_cancel", "unavailable")
+            return dict(_MUSIC_NOT_DISCORD)
+        if music is None:
+            _record(metrics, "music_cancel", "unavailable")
+            return dict(_MUSIC_OFF)
+        try:
+            cancel = music.skip if scope == "track" else music.stop
+            outcome = await cancel(conversation_id=conversation_id)
+        except Exception:
+            log.exception("music_cancel failed")
+            outcome = None
+        if outcome is None:
+            _record(metrics, "music_cancel", "unavailable")
+            return dict(_MUSIC_OFF)
+        _record(metrics, "music_cancel", outcome.status)
+        return _music_result(outcome)
+
+    return music_cancel
 
 
 def build(deps):
-    play_music = _make_play_music(deps)
-    skip_music = _make_skip_music(deps)
-    top_music = _make_top_music(deps)
-    stop_music = _make_stop_music(deps)
-    music_status = _make_music_status(deps)
-    set_music_volume = _make_set_music_volume(deps)
+    music_play = _make_music_play(deps)
+    music_read = _make_music_read(deps)
+    music_update = _make_music_update(deps)
+    music_cancel = _make_music_cancel(deps)
     return (
-        _spec("play_music", play_music),
-        _spec("skip_music", skip_music),
-        _spec("top_music", top_music),
-        _spec("stop_music", stop_music),
-        _spec("music_status", music_status),
-        _spec("set_music_volume", set_music_volume),
+        _spec("music_play", music_play),
+        _spec("music_read", music_read),
+        _spec("music_update", music_update),
+        _spec("music_cancel", music_cancel),
     )

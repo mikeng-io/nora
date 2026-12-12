@@ -339,7 +339,7 @@ async def test_a_post_preserving_redirect_creates_no_second_attempt(
             services.check()
 
 
-async def test_a_cancelled_dispatch_latches_the_budget(upstream, environment):
+async def test_a_cancelled_dispatch_charges_its_reservation(upstream, environment):
     url, seen = upstream
     async with environment() as services:
         async def hang(request, body):
@@ -353,10 +353,14 @@ async def test_a_cancelled_dispatch_latches_the_budget(upstream, environment):
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(
                         client.chat.completions.create(**_body()), 1.0)
-            # the admitted dispatch reached upstream; its indeterminate
-            # completion is terminal for the budget, never silent
-            assert len(seen["requests"]) == 1
-            assert budget.spent is not None
+                assert budget.output_tokens == 16
+                assert budget.as_metadata()["indeterminate_attempts"] == 1
+                seen["respond"] = None
+                await client.chat.completions.create(**_body())
+            assert len(seen["requests"]) == 2
+            assert budget.output_tokens == 18
+            assert budget.spent is None
+            budget.finished()
         services.check()
 
 
@@ -395,6 +399,23 @@ async def test_other_external_effects_stay_refused(upstream, environment):
             services.check()
 
 
+async def test_a_denied_http_request_retains_only_host_and_component(upstream, environment):
+    async with environment() as services:
+        async with httpx.AsyncClient() as client:
+            with pytest.raises(PermissionError):
+                await client.get("http://generated-denied.invalid:9/private-path?secret=generated")
+        with pytest.raises(EvidenceError) as raised:
+            services.check()
+    text = str(raised.value)
+    assert "external_dependency_not_isolated" in text
+    assert "generated-denied.invalid" in text and "httpx" in text
+    denied, = services.denied
+    assert denied["host"] == "generated-denied.invalid"
+    assert denied["component"] == "httpx"
+    assert all(value not in text + json.dumps(denied)
+               for value in ("private-path", "secret=generated"))
+
+
 async def test_a_refusal_never_retains_credentials(upstream, environment):
     url, _ = upstream
     async with environment() as services:
@@ -404,8 +425,10 @@ async def test_a_refusal_never_retains_credentials(upstream, environment):
                     url + "/chat/completions",
                     headers={"Authorization": "Bearer generated-key"})
         denied = json.dumps(services.denied)
-        assert "generated-key" not in denied
-        assert all(set(row) == {"operation", "cause"} for row in services.denied)
+        assert "generated-key" not in denied and "/chat/completions" not in denied
+        row, = services.denied
+        assert set(row) == {"operation", "cause", "method", "host", "component"}
+        assert row["host"] == urlsplit(url).hostname
 
 
 async def test_bind_config_admits_the_declared_endpoint_only(

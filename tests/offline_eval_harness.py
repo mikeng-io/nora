@@ -119,7 +119,7 @@ TRIGGER_TEXT = _configured_trigger()
 # the same production person id `--seed-production` reads Honcho under. The
 # live-mode roster below names that one member so the room resolves to {miles_novak},
 # a verified subset of the eval circle (`tests.offline_eval_support`), which is what lets
-# `saved_places`/`where_is` disclose instead of degrading (F4). If `group_event`'s
+# `place_list`/`location_read` disclose instead of degrading (F4). If `group_event`'s
 # defaults change, these must change with them.
 _EVAL_GROUP_ID = "g1"
 _EVAL_MEMBER_ID = "+852111"
@@ -148,7 +148,7 @@ class Trajectory:
     #:
     #: READ WHAT THIS CAN SEE. On the PARTICIPATION path it carries budget cuts
     #: ONLY. `nora/app/fire.py` routes a completed participation turn that never
-    #: called `send_reply` to `nora_participation_silence_total` — the declined
+    #: called `reply_send` to `nora_participation_silence_total` — the declined
     #: floor is the healthy default there, deliberately not a failure — so an
     #: empty dict here means "no cap bound", never "she chose the silence".
     #: `participation_silence` below is the one that says she reached the
@@ -165,7 +165,7 @@ class Trajectory:
     #: `decline` verb: today a declined floor is counted, but the reason for it
     #: is not observable anywhere.
     participation_silence: int = 0
-    #: The prose she wrote and never routed through `send_reply`, when the turn
+    #: The prose she wrote and never routed through `reply_send`, when the turn
     #: declined the floor holding one.
     #:
     #: THE number that partitions a missed speak. Production collapses "nothing
@@ -256,7 +256,7 @@ async def _drain(background) -> None:
 # The counters that carry a per-tool `tool` label, so a live call's tool NAME can
 # be read back. `nora.agent.tools` does NOT record every tool through one series:
 # native tools use `nora_tool_calls_total{tool,status}` (`_record`), but the
-# room tools — group_members, lookup_person — use
+# room tools — member_list, member_search — use
 # `nora_room_lookups_total{tool,status}` (`_record_room`), a
 # SEPARATE series (`tests/test_tools.py::test_the_new_counter_never_double_counts_a
 # _room_scoped_tool` pins the split, asserting `nora_tool_calls_total == 0` and
@@ -365,13 +365,13 @@ def _tool_calls_from_metrics(metrics: Metrics) -> list[str]:
     not an ordered trace: Prometheus counters carry a value per label set, not an
     event log, so a tool called twice appears as two list entries but the
     interleaving with other tools is lost. That is enough for the tool-CHOICE
-    evaluators D2 grades ("did she reach for weather or where_is?"), which is the
+    evaluators D2 grades ("did she reach for weather or location_read?"), which is the
     "same same but different" signal; a strict path-order evaluator would need a
     separate ordered trace and is out of scope here.
 
     `status` ("ok"/"refused"/"unavailable") is summed over on purpose: a call the
-    tool BODY saw is a routing choice whether or not it succeeded — a `place_info`
-    that refused a person name still reached for place_info. But this counts only
+    tool BODY saw is a routing choice whether or not it succeeded — a `place_read`
+    that refused a person name still reached for place_read. But this counts only
     calls that reached the tool body: a call `ReplyGuard` VETOES first (R-7 budget,
     an unknown/hallucinated name) records `nora_guard_vetoes_total{rule}` — NO
     `tool` label — and is invisible here. So the reconstructed count is a LOWER
@@ -400,19 +400,6 @@ def _build_body(case: Case) -> str:
     if TRIGGER_TEXT.lower() in case.input.lower():
         return case.input
     return f"{TRIGGER_TEXT} {case.input}"
-
-
-class _MutableClock:
-    """The participation trigger's clock: the harness advances it past
-    `settle_seconds` between noting the message and closing the window, so a
-    case runs in milliseconds rather than wall-clock seconds. Monotonic-shaped
-    (`float` seconds), matching `ParticipationTrigger`'s `clock` type."""
-
-    def __init__(self, start: float = 1_000_000.0) -> None:
-        self.now = start
-
-    def __call__(self) -> float:
-        return self.now
 
 
 async def run_case(
@@ -452,10 +439,6 @@ async def run_case(
     """
     turns = script or []
     tool_calls = [name for turn in turns for name, _ in turn.tool_calls]
-    # A participation case: the incoming message is UNTAGGED, noted
-    # by the real `RelevanceGatePolicy`/`ParticipationTrigger`, and exactly one
-    # determination runs through the real `FirePath.speak` once the harness
-    # clock settles the window. The verdict is read off `Trajectory.sent`.
     participation = case.expect is not None
     # ONE read of the wall clock for the whole case, the same
     # "interpret once" discipline the engagement floor uses for its own clock: the
@@ -541,7 +524,6 @@ async def run_case(
                 build_live_participation_runner(cfg, effort=effort, skills_dir=skills_dir)
                 if live else FakeAgentRunner(turns)
             )
-        participation_clock = _MutableClock() if participation else None
         # Live mode wires the canned backends so the routing gate's siblings
         # answer `ok` and a leak is a real choice, not a fallback artifact. Scripted
         # mode keeps the bare registry — its tool_calls come from the script.
@@ -566,7 +548,7 @@ async def run_case(
             if live or named_room else None
         )
         try:
-            dispatcher, _engagement, background, trigger = build_offline_pipeline(
+            dispatcher, _engagement, background, fire_path = build_offline_pipeline(
                 cfg, adapter=adapter, audit=audit,
                 access=IdentityAccess.for_files(persons, permissive_policy()),
                 doctrine_store=doctrine_store, runner=runner, metrics=metrics,
@@ -576,8 +558,6 @@ async def run_case(
                 # tools, so the prompt and the tool answers never disagree.
                 observations=obs_store,
                 participation_runner=participation_runner,
-                participation_clock=participation_clock,
-                participation_opt_in=participation,
             )
             body = _build_body(case)
             # Mirrors tests/integration/harness.py::_HandlerView.on_event: parse the
@@ -599,13 +579,13 @@ async def run_case(
             )
             if message is not None:
                 await dispatcher.on_message(message)
-            if participation and trigger is not None:
-                # The quiescence window: noting the message opened it;
-                # advance past the settle window and close it, which runs the
-                # ONE determination for the whole window through FirePath.speak.
-                assert participation_clock is not None
-                participation_clock.now += cfg.participation.settle_seconds + 1.0
-                await trigger.close_due_windows()
+            if participation:
+                assert fire_path is not None
+                from nora.app.fire import participation_occasion
+
+                await fire_path.speak(participation_occasion(
+                    platform="signal", conversation_id=_EVAL_GROUP_ID,
+                ))
             await _drain(background)
         finally:
             await audit.aclose()
@@ -626,7 +606,7 @@ async def run_case(
         participation_silence = _participation_silence_from_metrics(metrics)
         # WHAT ACTUALLY RAN, on both paths. Falling back to the names in the
         # SCRIPT would make every offline evaluator grade the script rather
-        # than the run: `NoSendWithoutTrigger` would assert «send_reply called
+        # than the run: `NoSendWithoutTrigger` would assert «reply_send called
         # 0 times» about a list the harness had been handed, and mutating
         # `nora.tag.is_tagged` to return True for every message would leave
         # `--suite no_trigger` green.

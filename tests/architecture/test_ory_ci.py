@@ -10,7 +10,7 @@ from scripts import ci_plan
 
 
 @pytest.mark.parametrize("path", [
-    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/person.schema.json",
+    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
     "tests/contract/test_authority_backend_contract.py",
@@ -67,6 +67,7 @@ EXPECTED_ORY_MODULES = frozenset({
     "tests/contract/test_admission_probe_contract.py",
     "tests/infra/test_managed_admission_sql.py",
     "tests/integration/test_managed_admission_ory.py",
+    "tests/integration/test_managed_operator_bootstrap_ory.py",
     "tests/integration/test_managed_export_ory.py",
     "tests/integration/test_managed_identity_journey.py",
     "tests/integration/test_managed_identity_restore.py",
@@ -163,13 +164,48 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     startup = next(s for s in steps if s.get("name") == "Start disposable pinned Ory services")
     redis = next(s for s in steps if s.get("name") == "Install Redis for isolated eval subjects")
     portal = next(s for s in steps if s.get("name") == "Install portal browser test dependencies")
+    baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
     assert "docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up" in startup["run"]
     assert names.index(startup["name"]) < names.index(full["name"])
     assert names.index(full["name"]) < names.index("Remove disposable services and data")
     assert full["if"] == "github.event_name == 'workflow_dispatch'"
     assert redis["if"] == full["if"]
     assert names.index(redis["name"]) < names.index(full["name"])
-    assert "apt-get install -y redis-server" in redis["run"]
+    assert redis["run"].strip() == "bash scripts/install-redis.sh"
+    assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
+    assert baseline["if"] == full["if"]
+    assert names.index(baseline["name"]) < names.index(redis["name"])
+    assert names.index(baseline["name"]) < names.index(portal["name"])
+    installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()
+    baseline_script = (
+        Path(__file__).resolve().parents[2] / "scripts/ci-apt-baseline.sh"
+    ).read_text()
+    assert 'APT::Architecture-Variants "";' in baseline_script
+    assert "/etc/apt/apt.conf.d/" in baseline_script
+    assert "#clear APT::Architecture-Variants;" in baseline_script
+    assert "/etc/apt/apt.conf" in baseline_script
+    assert "run_logged sudo apt-get update" in baseline_script
+    assert "apt_variants_configured" in baseline_script
+    assert "apt-cache policy redis-server" in installer
+    assert "apt-cache policy redis-server | awk" not in installer
+    assert "apt-cache policy redis-server exited" in installer
+    assert "redis-server apt candidate" in installer
+    assert "APT_BASELINE_OPTIONS" not in installer
+    assert "APT::Architecture-Variants=" not in installer
+    assert "log_command apt-cache" in installer
+    assert "run_logged sudo apt-get" in installer
+    assert "add-apt-repository -y universe" in installer
+    assert "/etc/apt/sources.list.d/ubuntu.sources" in installer
+    assert "/etc/apt/sources.list" in installer
+    assert "archive.ubuntu.com" in installer
+    assert "VERSION_CODENAME" in installer
+    assert "Components: main universe" in installer
+    assert re.search(r"redis:7\.4-bookworm@sha256:[0-9a-f]{64}", installer)
+    assert "docker create" in installer and "docker cp" in installer
+    assert "redis-server --version" in installer
+    assert "install path succeeded" in installer
+    assert "for attempt in 1 2 3" in installer
+    assert "apt-get install -y redis-server" in installer
     assert portal["if"] == full["if"]
     assert names.index(portal["name"]) < names.index(full["name"])
     assert "npm ci --prefix app" in portal["run"]

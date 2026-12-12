@@ -1,25 +1,184 @@
 """Replay uses the shared wake runner with historical read and write bounds."""
 
+import re
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_STIMULUS
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.agent.whereis import circles_from_persons
+from nora.domain.lineage import LiveRoom
+from nora.domain.models import PersonRef
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    FORGET_REQUEST,
+    GRAPH_STIMULUS,
+    MEDIA_ITEM,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.memory import ActRefused, Refusal, WakeClosed, declare_act, parse_intention_operation
+from nora.infra.sql.graph_replay_prepare import bootstrap_ready
+from nora.infra.sql.schema import ROLLUP_COLOCATION
+from nora.memory import (
+    ActRefused,
+    Refusal,
+    WakeClaim,
+    WakeClosed,
+    WakeGroup,
+    declare_act,
+    parse_intention_operation,
+)
+from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.app.act_scope import active_act_authority
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import Revise
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.pass_inputs import PassScope, WakeInput
+from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.wire import WAKE_HISTORY_TOOLS
+from nora.persons import Life360Membership
+from nora.policy import Policy
+from nora.testing.fakes import FakeRosterSource
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS, PERSON, _rows, _service
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_graph_debrief import opening
+from tests.infra.test_pass_anchors import NOW, pointers
+from tests.infra.test_retrieval_scope import AT, DM, OTHER, UNIT, write_edge
+from tests.infra.test_retrieval_scope import PERSON as AUTHOR
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
+from tests.infra.test_wake_claims import GROUP
+from tests.infra.test_wake_runner import (
+    WakeModel,
+    _gathering_build,
+    _gathering_post,
+    _gathering_spans,
+    _prompt_blocks,
+    claim,
+    observation,
+    runner,
+)
 
 HISTORICAL = replace(PASS, occasion="wake_history", clock=datetime(2024, 5, 2, tzinfo=UTC))
+_COMPANION = "fixture-gathering-companion"
+_COMPANION_NAME = "Fixture gathering companion"
+
+
+async def _gathering_with_peer(scenario):
+    scenario.persons = replace(
+        scenario.persons,
+        by_person={
+            **scenario.persons.by_person, _COMPANION: PersonRef(_COMPANION, _COMPANION_NAME),
+        },
+        life360=tuple(Life360Membership(person, f"member-{person}", "fixture-circle")
+                      for person in (AUTHOR, OTHER, _COMPANION)),
+    )
+    rooms = tuple(replace(room, location=True) for room in scenario.policy.rooms())
+    scenario.policy = Policy(rooms)
+    await pointers(scenario)
+    await scenario.entity("gathering-peer-pointer", pointer_kind="identity", pointer_ref=_COMPANION)
+    await scenario.social("gathering-peer-post", _COMPANION)
+    await write_edge(scenario, "gathering-peer-post", "gathering-peer-pointer", "about")
+    return await _gathering_post(scenario, "gathering-author-post")
+
+
+async def _gathering_wake(scenario, post, *, direct, historical):
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    lineage = LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
+    )
+    reading = (ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))) if direct else
+               ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
+    group = WakeGroup(UNIT, f"signal:{DM}") if direct else GROUP
+    occasion = "wake_history" if historical else "wake"
+    anchors = await SqlPassAnchors(scenario.engine, access, lineage).build(
+        declaration(occasion), WakeInput((post,)), PassScope(reading, UNIT), NOW,
+        ceiling=NOW if historical else None,
+    )
+    assert anchors.cause is None
+    model = WakeModel([])
+    roster = FakeRosterSource(groups={DM: (frozenset({DM}),)}) if direct else None
+    run = runner(scenario, model, occasion=occasion, roster=roster)
+    assert isinstance(await run.run(WakeClaim(group, (post,), NOW, "settled")), WakeClosed)
+    related = _prompt_blocks(model).findtext("related") or ""
+    assert post.graph_id in model.prompt()
+    return anchors, related
+
+
+@pytest.mark.parametrize("reason", ["old", "forgotten", "foreign", "excluded"])
+@pytest.mark.parametrize("historical", [False, True], ids=["live", "at-clock"])
+@pytest.mark.parametrize("direct", [False, True], ids=["unit", "direct"])
+async def test_only_a_visible_gathering_brings_its_companion(scenario, reason, historical, direct):
+    post = await _gathering_with_peer(scenario)
+    build = await _gathering_build(scenario)
+    recent = AT - timedelta(minutes=10)
+    await _gathering_spans(scenario, build, "visible-gathering", (AUTHOR, OTHER), recent)
+    start = AT - (timedelta(days=370) if reason == "old" else timedelta(hours=3))
+    key = f"{reason}-gathering"
+    stays = await _gathering_spans(
+        scenario, build, key, (AUTHOR, _COMPANION), start,
+        unit="fixture-other-unit" if reason == "foreign" else UNIT,
+    )
+    if reason == "forgotten":
+        before, related = await _gathering_wake(
+            scenario, post, historical=historical, direct=direct,
+        )
+        assert key in before.anchors.graph_ids and stays[0] in before.anchors.graph_ids
+        assert "gathering-peer-post" in related
+    async with scenario.engine.begin() as conn:
+        if reason == "forgotten":
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="gathering-forget", unit=UNIT, kind="item",
+            ))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                graph_id="gathering-forget", unit=UNIT, author=AUTHOR, targets=[key, *stays],
+                delete_now=False, asserted_at=NOW + timedelta(minutes=1),
+            ))
+        if reason == "excluded":
+            await conn.execute(sa.update(ROLLUP_COLOCATION).where(
+                ROLLUP_COLOCATION.c.graph_id == key,
+            ).values(excluded_identities=[AUTHOR]))
+
+    anchors, related = await _gathering_wake(scenario, post, historical=historical, direct=direct)
+    if reason != "forgotten":
+        assert "aggregate: visible-gathering |" in related, anchors.anchors.graph_ids
+    allowed = reason == "excluded" and not direct
+    assert ("gathering-peer-post" in related) is allowed
+    assert (key in anchors.anchors.graph_ids) is allowed
+    assert (f"aggregate: {key} |" in related) is allowed
+    assert ("gathering-peer-pointer" in anchors.anchors.graph_ids) is allowed
+    assert (_COMPANION in anchors.names) is allowed
+    assert (_COMPANION_NAME in related) is allowed
+    if reason != "excluded":
+        assert not set(stays).intersection(anchors.anchors.graph_ids)
+        assert all(f"aggregate: {stay} |" not in related for stay in stays)
+
+
+async def test_a_gathering_uses_the_episodes_open_at_the_wake_clock(scenario):
+    post = await _gathering_with_peer(scenario)
+    build = await _gathering_build(scenario)
+    retired = await _gathering_build(scenario, status="superseded")
+    start, end = AT - timedelta(minutes=10), NOW + timedelta(minutes=10)
+    people = (AUTHOR, _COMPANION)
+    await _gathering_spans(scenario, build, "unfinished-then", people, start, end)
+    await _gathering_spans(scenario, build, "future-gathering", people, end)
+    await _gathering_spans(scenario, retired, "retired-gathering", people, start)
+
+    _, live = await _gathering_wake(scenario, post, historical=False, direct=False)
+    anchors, history = await _gathering_wake(scenario, post, historical=True, direct=False)
+    for key in ("unfinished-then", "unfinished-then-stay-0"):
+        [closed] = [line for line in live.splitlines() if line.startswith(f"aggregate: {key} |")]
+        [opened] = [line for line in history.splitlines() if line.startswith(f"aggregate: {key} |")]
+        assert "open since" not in closed
+        assert "open since" in opened
+    assert _COMPANION_NAME in history and "gathering-peer-post" in history
+    assert "future-gathering" not in history and "retired-gathering" not in history
+    assert not any(key.startswith(("future-gathering", "retired-gathering"))
+                   for key in anchors.anchors.graph_ids)
 
 
 async def test_history_admits_understanding_and_stamps_its_evidence_clock(engine):
@@ -98,7 +257,7 @@ async def test_history_surface_refuses_acts_and_offers_only_reads_and_proposal(s
     model = WakeModel([], observe)
     replay = runner(scenario, model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS)
     assert isinstance(await replay.run(claim(observation("observed"))), WakeClosed)
-    assert model.tools == {"graph_propose", "memory_read", "memory_search"}
+    assert model.tools == {"graph_propose", "graph_read", "graph_search"}
 
 
 async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenario):
@@ -106,22 +265,33 @@ async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenari
 
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.retrieval import RetrievalAnchors
+    from tests.infra.test_clock_projection import _build, _stay
     from tests.infra.test_retrieval_scope import AT, READ
 
     await scenario.item("before", at=AT - timedelta(seconds=1))
     await scenario.item("at")
     await scenario.item("after", at=AT + timedelta(seconds=1))
+    # Open at AT, labelled with no version held then: only a clock changes how it reads.
+    end = AT + timedelta(hours=1)
+    await _stay(scenario, await _build(scenario), "stay", AT - timedelta(minutes=5), end, "Pier")
     service = scenario.service()
     anchors = RetrievalAnchors(graph_ids=("before", "at", "after"))
     live = await service.retrieve(READ, anchors, declaration("wake").bounds(AT))
     replay = await service.retrieve(
         READ, anchors, declaration("wake_history").bounds(AT, clock=AT),
     )
+    stays = [
+        [(row.valid_to, row.content) for row in result.rows]
+        for result in [await service.retrieve(READ, RetrievalAnchors(graph_ids=("stay",)), bounds)
+                       for bounds in (declaration("wake").bounds(AT),
+                                      declaration("wake_history").bounds(AT, clock=AT))]
+    ]
 
     assert tuple(row.graph_id for row in live.rows) == ("before", "at")
     assert (live.status, live.limits) == ("partial", ("time_window",))
     assert tuple(row.graph_id for row in replay.rows) == ("before", "at")
     assert (replay.status, replay.limits) == ("ok", ())
+    assert stays == [[(end, {"kind": "stay", "place_label": "Pier"})], [(None, {"kind": "stay"})]]
 
 
 async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(scenario):
@@ -142,10 +312,11 @@ async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(s
         ("graph_propose", {"operations": [claim_payload()]}),
     ])
     check = ScriptedTurn(tool_calls=[
-        ("memory_read", {"id": "observed-source"}),
-        ("memory_read", {"id": "future"}),
+        ("graph_read", {"id": "observed-source"}),
+        ("graph_read", {"id": "future"}),
     ])
     model = ScriptedReplay(scenario, [([proposal], 4), ([check], 5)])
+    await bootstrap_ready(scenario.engine)
     report = await GraphReplay(receipts(scenario), 1).run(UNIT, later, model)
     assert report.closed == 2 and report.failed is None
     assert [batch.claimed for batch in model.calls] == [AT, later]
@@ -163,7 +334,8 @@ async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(s
         for part in message["content"] if "toolResult" in part
     ]
     assert len(results) == 2
-    assert claim_id in str(results[0])
+    assert "Generated fact" in str(results[0])
+    assert claim_id not in str(results[0])
     assert "nothing_found" in str(results[1])
 
 
@@ -174,6 +346,7 @@ async def test_replay_ties_batch_by_id_and_a_complete_rerun_is_empty(scenario):
 
     for id_ in ("c", "a", "b"):
         await scenario.item(f"tied-{id_}")
+    await bootstrap_ready(scenario.engine)
     replay = GraphReplay(receipts(scenario), 2)
     scripted = ScriptedReplay(scenario, [([], 4), ([], 4)])
     report = await replay.run(UNIT, AT, scripted)
@@ -200,6 +373,7 @@ async def test_inspect_lists_batches_without_building_a_model(scenario, monkeypa
     from tests.infra.test_retrieval_scope import AT, UNIT
 
     await scenario.item("queued")
+    await bootstrap_ready(scenario.engine)
 
     @asynccontextmanager
     async def dependencies(cfg, *, inspect):
@@ -214,3 +388,187 @@ async def test_inspect_lists_batches_without_building_a_model(scenario, monkeypa
     assert result["batches"] == [{"clock": AT.isoformat(), "items": 1}]
     assert result["pending"] == 1
     assert not await receipt_rows(scenario)
+
+
+async def test_message_and_media_coalesce_in_one_wake(scenario):
+    from nora.app.graph_replay import GraphReplay
+    from nora.infra.sql.media_items import write_media_items
+    from tests.infra.test_media_items import blob, visual_message
+    from tests.infra.test_replay_receipt import ScriptedReplay, receipt_rows, receipts
+    from tests.infra.test_retrieval_scope import AT, UNIT
+
+    async with scenario.engine.begin() as conn:
+        message = await visual_message(conn, "photo-message", at=AT)
+        await write_media_items(conn, message, (blob("photo-message"),))
+        [media] = await conn.scalars(sa.select(MEDIA_ITEM.c.graph_id))
+    await bootstrap_ready(scenario.engine)
+    model = ScriptedReplay(scenario, [([], 4)])
+    report = await GraphReplay(receipts(scenario), 80).run(UNIT, AT, model)
+    assert (report.closed, report.failed) == (1, None)
+    [wake] = model.calls
+    expected = sorted(("photo-message", media))
+    assert [stimulus.graph_id for stimulus in wake.stimuli] == expected
+    [saved] = await receipt_rows(scenario)
+    assert set(saved["inputs"]) == set(expected)
+
+
+async def test_replay_wake_renders_the_live_blocks(scenario):
+    import re
+
+    from nora.access import IdentityAccess
+    from nora.app.composition_wake_history import (
+        REPLAY_PRESENCE_UNAVAILABLE_CAUSE,
+        replay_wake_rooms,
+    )
+    from nora.memory import WakeClaim
+    from tests.infra.test_retrieval_scope import AT
+    from tests.infra.test_wake_claims import GROUP
+
+    await scenario.item("floor-item", body="Recorded floor message", created_at=AT.isoformat())
+    batch = WakeClaim(GROUP, (observation("floor-item"),), AT, "settled")
+
+    live_model = WakeModel([])
+    assert await runner(scenario, live_model).run(batch) == WakeClosed()
+
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    replay_model = WakeModel([])
+    replay_rooms = replay_wake_rooms(
+        scenario.policy, access, scenario.engine, display_name="Nora",
+    )
+    assert isinstance(await runner(
+        scenario, replay_model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS,
+        rooms=replay_rooms,
+    ).run(batch), WakeClosed)
+
+    floor_names = ("clock", "members", "presence", "transcript", "rooms", "reads", "documents")
+    live_prompt = live_model.prompt()
+    replay_prompt = replay_model.prompt()
+    live_order = [
+        name for name in re.findall(r"<([a-z_]+)(?:\s|>|/>)", live_prompt) if name in floor_names
+    ]
+    replay_order = [
+        name for name in re.findall(r"<([a-z_]+)(?:\s|>|/>)", replay_prompt) if name in floor_names
+    ]
+    assert live_order == list(floor_names)
+    assert replay_order == live_order
+    presence_tag = re.search(r"<presence\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
+    assert presence_tag is not None
+    assert 'status="unavailable"' in presence_tag.group(1)
+    assert f'cause="{REPLAY_PRESENCE_UNAVAILABLE_CAUSE}"' in presence_tag.group(1)
+    documents_tag = re.search(r"<documents\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
+    assert documents_tag is not None and 'status="unavailable"' in documents_tag.group(1)
+    # No roster snapshot covers AT: <members> fails closed as unavailable and the wake still runs.
+    members_tag = re.search(r"<members\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
+    assert members_tag is not None and 'status="unavailable"' in members_tag.group(1)
+    transcript = replay_prompt.split("<transcript", 1)[1].split("</transcript>", 1)[0]
+    assert 'item="floor-item"' in transcript and "Recorded floor message" in transcript
+
+
+async def test_replay_wake_shows_nothing_after_its_clock(scenario):
+    from datetime import timedelta
+
+    from nora.access import IdentityAccess
+    from nora.app.composition_wake_history import replay_wake_rooms
+    from nora.domain.ports import Roster
+    from nora.infra.sql.room_roster import SqlRoomRosterStore
+    from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES
+    from nora.memory import WakeClaim
+    from nora.persons import Persons
+    from tests.infra.test_retrieval_scope import AT, OTHER, ROOM
+    from tests.infra.test_retrieval_scope import PERSON as READER
+    from tests.infra.test_wake_claims import GROUP
+
+    later = AT + timedelta(seconds=10)
+    earlier = AT - timedelta(days=1)
+    await scenario.item(
+        "before-clock", body="Recorded earlier message", at=earlier,
+        created_at=earlier.isoformat(),
+    )
+    await scenario.item("at-clock", body="Message at wake clock", created_at=AT.isoformat())
+    await scenario.item(
+        "after-clock", body="Future message body", at=later, created_at=later.isoformat(),
+    )
+    async with scenario.engine.begin() as conn:
+        msg_id = await conn.scalar(
+            sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == "at-clock"),
+        )
+        await conn.execute(sa.insert(MESSAGE_EDIT).values(
+            message_id=msg_id, ts=int(later.timestamp() * 1000),
+            body="Future edit body", recorded_at=later,
+        ))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=msg_id, sender_id="sender-del", ts=int(later.timestamp() * 1000),
+        ))
+
+    roster_store = SqlRoomRosterStore(scenario.engine)
+    await roster_store.record(
+        platform="signal", conversation_id=ROOM,
+        roster=Roster(available=True, members=(frozenset({READER}),)),
+        observed_at=AT - timedelta(minutes=1),
+    )
+    await roster_store.record(
+        platform="signal", conversation_id=ROOM,
+        roster=Roster(available=True, members=(frozenset({READER}), frozenset({OTHER}))),
+        observed_at=later,
+    )
+
+    persons = Persons(
+        scenario.persons.by_person,
+        {**scenario.persons.index, ("signal", READER): READER, ("signal", OTHER): OTHER},
+    )
+    access = IdentityAccess(file_persons=persons, file_policy=scenario.policy)
+    replay_model = WakeModel([])
+    replay_rooms = replay_wake_rooms(
+        scenario.policy, access, scenario.engine, display_name="Nora",
+    )
+    batch = WakeClaim(GROUP, (observation("at-clock"),), AT, "settled")
+    assert isinstance(await runner(
+        scenario, replay_model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS,
+        rooms=replay_rooms,
+    ).run(batch), WakeClosed)
+
+    prompt = replay_model.prompt()
+    members = prompt.split("<members", 1)[1].split("</members>", 1)[0]
+    transcript = prompt.split("<transcript", 1)[1].split("</transcript>", 1)[0]
+    assert scenario.persons.by_person[READER].name in members
+    assert scenario.persons.by_person[OTHER].name not in members
+    earlier_row, at_clock_row = re.findall(r"<m [^>]*>[^<]+</m>", transcript)
+    assert "Recorded earlier message" in earlier_row and ' item="' not in earlier_row
+    assert "Message at wake clock" in at_clock_row and 'item="at-clock"' in at_clock_row
+    assert "Future edit body" not in transcript
+    assert "Future message body" not in transcript
+
+
+async def test_replay_batches_the_unit_not_the_room(scenario):
+    from datetime import timedelta
+
+    from nora.app.graph_replay import GraphReplay
+    from nora.infra.sql.cognitive_graph_schema import PRESENCE_EVENT, REGISTRY
+    from tests.infra.test_replay_receipt import receipts
+    from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, PERSON, UNIT
+
+    await scenario.item("first-room", at=AT - timedelta(seconds=4))
+    await scenario.item("sealed-room", room=DM, dm=True, person=OTHER,
+                        at=AT - timedelta(seconds=3))
+    await scenario.item("second-room", room=OTHER_ROOM, at=AT - timedelta(seconds=2))
+    at = AT - timedelta(seconds=1)
+    ms = int(at.timestamp() * 1000)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="place-change", unit=UNIT, kind="item", table_name=PRESENCE_EVENT.name,
+        ))
+        await conn.execute(sa.insert(PRESENCE_EVENT).values(
+            graph_id="place-change", unit=UNIT, subject_id=PERSON, person_id=PERSON,
+            circle_id="fixture-circle", event="stay_began", episode_ts=ms, at_ts=ms,
+            source_healthy=True, proof_from_ts=ms - 1000, proof_to_ts=ms,
+            occurred_at=at, asserted_at=at, exposure="internal",
+        ))
+    await bootstrap_ready(scenario.engine)
+    plan = await GraphReplay(receipts(scenario), 4).inspect(UNIT, AT)
+    batches = [(b.group.room, tuple(s.graph_id for s in b.stimuli)) for b in plan.batches]
+    assert batches == [
+        (f"signal:{DM}", ("sealed-room",)),
+        (None, ("first-room", "second-room", "place-change")),
+    ]
+    [unit] = [batch for batch in plan.batches if batch.group.room is None]
+    assert unit.stimuli[-1].kind == "presence_change"

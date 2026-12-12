@@ -14,7 +14,7 @@ from nora.domain.tool_call_log import (
 def _entry(**overrides):
     defaults = {
         "id": uuid4(), "conversation_id": "conv-1", "conversation_type": "group",
-        "tag_id": "tag-1", "tool_name": "place_info",
+        "tag_id": "tag-1", "tool_name": "place_read",
         "tool_input": {"name": "Yoho Mall"},
         "tool_result": {"status": "ok", "rating": 4.2},
         "created_at": datetime.now(UTC),
@@ -25,7 +25,7 @@ def _entry(**overrides):
 
 def test_a_tool_call_log_entry_constructs():
     entry = _entry()
-    assert entry.tool_name == "place_info"
+    assert entry.tool_name == "place_read"
     assert entry.tool_result == {"status": "ok", "rating": 4.2}
 
 

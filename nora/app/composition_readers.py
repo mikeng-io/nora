@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from nora.agent.dreamer import HomeRoom
-from nora.app.gatherings import screened_area
+from nora.app.area_screen import screened_area
 from nora.app.startup import StartupError
 from nora.config import Config
 from nora.domain.ports import ExternalFilesSource, ReverseGeocoder, SearchProvider
@@ -147,6 +147,7 @@ def google_credentials(cfg: Config, *, metrics: Any)-> GoogleCredentials | None:
         return None
     client_id, client_secret, refresh_token = values
     return GoogleCredentials(
+        token_url=cfg.google.token_url,
         client_id=client_id,
         client_secret=client_secret,
         refresh_token=refresh_token,
@@ -164,7 +165,10 @@ def external_files_source(
         return None
     from nora.infra.external_files.google_drive import GoogleDriveSource
 
-    return GoogleDriveSource(credentials=google)
+    return GoogleDriveSource(
+        credentials=google, drive_url=cfg.external_files.drive_url,
+        sheets_url=cfg.external_files.sheets_url,
+    )
 
 
 def scope_home_rooms(allowlist: Any)-> dict[str, HomeRoom]:
@@ -241,7 +245,7 @@ def reverse_geocoder(
     """The on-demand reverse-geocoder `[presence] geocode_provider` names, or
     `None` when that backend's credential (read from `environ` under the env
     var the config names) or endpoint is absent. Independent of `[presence]
-    enabled`: `reverse_geocode` holds it whatever the reader's state. A name of
+    enabled`: `place_read` holds it whatever the reader's state. A name of
     its own so a composition's geocoder can be checked without driving a turn
     (`tests/unit/test_eval_full_restore.py`)."""
     if cfg.presence.geocode_provider == "hkgov":
@@ -266,6 +270,7 @@ def reverse_geocoder(
 
         return GoogleGeocoder(
             api_key=maps_key,
+            url=cfg.presence.google_geocode_url,
             cache_store=cache_store,
             area_screen=functools.partial(screened_area, content_checks=cfg.content_checks.enabled),
         )

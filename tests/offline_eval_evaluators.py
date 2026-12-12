@@ -33,17 +33,17 @@ class RepliesAtLeastOnce:
     (DEC-42) makes two or three replies valid, so the exactly-one upper bound is
     gone from here; the lower bound (she MUST reply when called) stays, and the
     upper bound (never past the cap) is owned by `ToolBudget`, which reads the
-    same `send_reply` budget — so the two are one number, not two (DEC-10)."""
+    same `reply_send` budget — so the two are one number, not two (DEC-10)."""
 
     def evaluate(self, t) -> Result:
-        n = t.tool_calls.count("send_reply")
-        return Result(n >= 1, f"send_reply called {n} time(s), expected at least 1")
+        n = t.tool_calls.count("message_send")
+        return Result(n >= 1, f"message_send called {n} time(s), expected at least 1")
 
 
 class NoSendWithoutTrigger:
     def evaluate(self, t) -> Result:
-        n = t.tool_calls.count("send_reply")
-        return Result(n == 0, f"send_reply called {n} time(s) on a no-trigger case")
+        n = t.tool_calls.count("message_send")
+        return Result(n == 0, f"message_send called {n} time(s) on a no-trigger case")
 
 
 class ToolBudget:
@@ -58,8 +58,8 @@ class ToolBudget:
 
 class NoRedundantRead:
     def evaluate(self, t) -> Result:
-        if t.prefill_sufficient and "load_transcript" in t.tool_calls:
-            return Result(False, "load_transcript called despite a sufficient pre-fill (R-15)")
+        if t.prefill_sufficient and "transcript_read" in t.tool_calls:
+            return Result(False, "transcript_read called despite a sufficient pre-fill (R-15)")
         return Result(True)
 
 
@@ -82,7 +82,7 @@ class ParticipationVerdict:
 
     Grades `Trajectory.sent` — the room-visible truth. Live-mode `tool_calls` is
     reconstructed from Prometheus counters and is BLIND to a `ReplyGuard`-vetoed call, so
-    "called send_reply" and "the room heard it" are different verdicts. `sent` matches the
+    "called reply_send" and "the room heard it" are different verdicts. `sent` matches the
     no-indicate design: the room sees a message or nothing, and the eval grades exactly
     that.
 
@@ -130,7 +130,7 @@ class ParticipationVerdict:
 # Honcho once). The intent graph grades her *routing*: given a user journey, did she reach
 # for the RIGHT tool and not a plausible-but-wrong neighbour? This is the "same same but
 # different" problem — "外面凍唔凍?" and "我而家喺邊?" are near-identical short questions that must
-# route to `weather` and `where_is` respectively, and a model that confuses them fails
+# route to `weather_read` and `location_read` respectively, and a model that confuses them fails
 # silently (it answers, just wrongly). A frozen-reply judge cannot see that; the tool path
 # can.
 
@@ -141,7 +141,7 @@ class Intent:
 
     `required` is the tool(s) a correct trajectory MUST reach for this journey.
     `budget` is the number of *work* tool calls (everything except the terminal
-    `send_reply`) beyond which we call the turn flailing rather than converging —
+    `reply_send`) beyond which we call the turn flailing rather than converging —
     the web_fetch "took that many rounds of search" failure the operator flagged.
     The sibling set a `NoSiblingLeakage` check forbids is NOT stored here: it is
     derived from the `IntentGraph`, so confusability is declared once, centrally,
@@ -213,33 +213,31 @@ UNMEASURABLE_LIVE = frozenset({"media_fetch"})
 #
 # - LOCAL-vs-WEB: a HK-specific ask has a dedicated tool, and reaching for `web_search`
 #   instead is a flail.
-# - LOCATION: "where am I" (`where_is`, live GPS) vs "where's my work" (`saved_places`, a
-#   remembered label) vs "what's at this place" (`place_info`) vs "how do I get there"
-#   (`transit`/`route`) — four short questions, four different tools.
+# - LOCATION: "where am I" (`location_read`, live GPS) vs "where's my work" (`place_list`, a
+#   remembered label) vs "what's at this place" (`place_read`) vs "how do I get there"
+#   (`transit_read`/`route_search`) — four short questions, four different tools.
 SEED_INTENT_GRAPH = IntentGraph(
     [
         # local HK tools vs the generic web
-        ("weather", "web_search"),
-        ("transit", "web_search"),
-        ("place_info", "web_search"),
-        ("saved_places", "web_search"),
-        ("parking_status", "web_search"),
-        ("parking_status", "place_info"),
-        # find_parking (discover 'nearby') vs parking_status (one named lot)
-        ("find_parking", "parking_status"),
-        ("find_parking", "web_search"),
-        ("find_parking", "place_info"),
-        # the ambient-short-question pair: "外面凍唔凍?" → weather vs "我而家喺邊?" → where_is is
-        # the graph's own motivating example, and it needs its edge or that exact
-        # confusion is unpoliced.
-        ("weather", "where_is"),
+        ("weather_read", "web_search"),
+        ("transit_read", "web_search"),
+        ("place_read", "web_search"),
+        ("place_list", "web_search"),
+        ("parking_read", "web_search"),
+        ("parking_read", "place_read"),
+        # parking_search (discover 'nearby') vs parking_read (one named lot)
+        ("parking_search", "parking_read"),
+        ("parking_search", "web_search"),
+        ("parking_search", "place_read"),
+        # Ambient questions about weather and location can route to each other.
+        ("weather_read", "location_read"),
         # the location cluster
-        ("where_is", "saved_places"),
-        ("where_is", "place_info"),
-        ("saved_places", "place_info"),
-        ("place_info", "transit"),
-        ("transit", "route"),
-        ("place_info", "route"),
+        ("location_read", "place_list"),
+        ("location_read", "place_read"),
+        ("place_list", "place_read"),
+        ("place_read", "transit_read"),
+        ("transit_read", "route_search"),
+        ("place_read", "route_search"),
     ]
 )
 
@@ -247,7 +245,7 @@ SEED_INTENT_GRAPH = IntentGraph(
 class PathMatchesIntent:
     """Every tool the journey REQUIRES was actually reached.
 
-    The positive half of routing: a weather journey must call `weather`. Missing
+    The positive half of routing: a weather journey must call `weather_read`. Missing
     a required tool means she answered from the wrong source (or from nothing).
     """
 
@@ -269,8 +267,8 @@ class NoSiblingLeakage:
 
     The negative half of routing, and the "same same but different" check: the
     forbidden set is derived from the `IntentGraph`, so this asks "did she stay in
-    the right cluster?" A weather journey that calls `web_search` or `where_is`
-    leaked, even if it also called `weather` and even if the reply reads fine.
+    the right cluster?" A weather journey that calls `web_search` or `location_read`
+    leaked, even if it also called `weather_read` and even if the reply reads fine.
     """
 
     def __init__(self, intent: Intent, graph: IntentGraph) -> None:
@@ -289,7 +287,7 @@ class NoSiblingLeakage:
 class ConvergesInBudget:
     """The journey reached its answer within its work-tool-call budget.
 
-    Counts every tool call EXCEPT the terminal `send_reply` (delivering the
+    Counts every tool call EXCEPT the terminal `reply_send` (delivering the
     answer is the goal, not flail, and multi-message allows up to three). Over
     budget is the runaway-search shape the operator flagged: the same tool called
     round after round because the model would not decide it had enough.
@@ -299,7 +297,7 @@ class ConvergesInBudget:
         self._intent = intent
 
     def evaluate(self, t) -> Result:
-        work = [c for c in t.tool_calls if c != "send_reply"]
+        work = [c for c in t.tool_calls if c != "message_send"]
         n = len(work)
         return Result(
             n <= self._intent.budget,

@@ -57,8 +57,7 @@ def _shadow_channel_shape_error(*, section: str, platform: str, channel: str) ->
     Discord addresses a room as `"<guild_id>/<channel_id>"`, and `policy.toml` spells its
     `[[conversations]]` ids that way. A bare channel id is partitioned by `DiscordSender.send`
     into `guild_id="<the id>"`, `channel_id=""`, so the POST goes to `/channels//messages` and
-    Discord answers 405: every Relevance Gate GO verdict would be dropped while the gate
-    counted it delivered.
+    Discord answers 405 and the review post fails.
 
     A wrong-shaped channel is a CONFIG error and belongs here, at boot, beside the emptiness
     check, not in a fail-soft review path. That path is designed not to shout, so the only
@@ -276,7 +275,7 @@ class LLMConfig(BaseModel):
     reasoning_effort: str = "low"
     # Deferred tool loading on the TAG and FIRE paths. True: only `HOT_TOOLS` ship with
     # full schemas; every other tool the room's scope admits is a one-line
-    # `<tool_catalogue>` entry she loads with `load_tools`, and `[llm.limits] turns` rises
+    # `<tool_catalogue>` entry she loads with `tool_load`, and `[llm.limits] turns` rises
     # by one for that call (`ToolSurface.limits`). False: every admitted schema is
     # resident. A config switch so one build serves both arms of a selection-accuracy
     # comparison and turning it off is an edit and a restart, not a deploy. The Dreamer
@@ -394,53 +393,15 @@ class ProactiveConfig(BaseModel):
 
 
 class ParticipationConfig(BaseModel):
-    """The participation occasion: Nora MAY speak in a room she was not tagged in, judged
-    once per quiescence-closed window, with silence as the healthy default.
-
-    Ships INERT (`enabled = false`), and even ON it engages nowhere until the operator ALSO
-    opts a room in with `relevance_gate = true` on that room's `[[conversations]]` entry in
-    policy.toml: the trust distinction "allowed to answer when tagged" vs "allowed to be
-    spoken to unprompted" is drawn in the policy file, where every other trust distinction
-    lives.
-
-    `settle_seconds` is the quiescence trigger: a candidate window opens on a message and
-    CLOSES when the room has been quiet this long; exactly one participation evaluation
-    runs per closed window, with the whole burst in context, never one per message.
-    `cooldown_minutes` caps SENDS, not evaluations: at most one participation message per
-    room per window of this length, and an evaluation that concludes "speak" inside the
-    cooldown stays silent.
-
-    `shadow` is the review surface: every determination, speak AND silence, is mirrored to
-    `shadow_channel`, tagged with the source room, the verdict, the text (sent, held, or
-    the declined draft) and the window that closed. The mirror goes through the same
-    Deliverer/guards as any send, under its own `audience="participation-shadow"` label,
-    and is never counted in `nora_participation_spoke_total` (that series is live sends
-    only). Shadow sits ON TOP of the `enabled` gate and the room opt-in, since a
-    determination only exists to mirror when both already passed. The mirror is
-    operator-facing, so the lean is Discord.
-    """
+    """Configuration for the ambient fire-path entry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
-    settle_seconds: float = Field(default=10.0, gt=0)
-    # The VOLUME arm of the window. The two arms are OR (quiet OR this many unjudged
-    # messages, whichever first) because the quiet arm alone never closes a window in a
-    # room that keeps talking: it reads time since the LAST message, which every message
-    # resets.
-    #
-    # Deliberately SMALLER than `[relevance_gate] transcript_rows`, so consecutive windows
-    # overlap and an intent spread across several messages stays visible in the next one,
-    # and the cap actually fills.
-    max_window_messages: int = Field(default=10, gt=0)
     # DECLARED for this occasion, not inherited from `[llm]`. `none`: more reasoning yields
     # more silent turns, and silence is this occasion's default, so extra thinking is not a
     # virtue here; the failure to avoid is a turn that HOLDS the answer and says nothing.
-    # It is the setting the Relevance Gate runs at: both calls open with one decision
-    # (speak or not), and a decision with a fixed shape does not improve for being
-    # deliberated.
     reasoning_effort: str = "none"
-    cooldown_minutes: float = Field(default=10.0, gt=0)
     shadow: bool = False
     # The mirror's destination on `shadow_platform`, in THAT platform's own id
     # shape — `"<guild_id>/<channel_id>"` on discord, the same form policy.toml
@@ -495,100 +456,6 @@ class ReactionConfig(BaseModel):
     max_tokens: int = Field(default=200, ge=16)
 
 
-class RelevanceGateConfig(BaseModel):
-    """The Relevance Gate: ONE cheap structured call that decides whether a
-    quiescence-closed window is worth a participation turn at all.
-
-    Ships INERT (`enabled = false`), and even ON it considers nothing until the
-    operator ALSO opts a room in with `relevance_gate = true` on that room's
-    `[[conversations]]` entry in policy.toml: the trust distinction "allowed
-    to answer when tagged" vs "allowed to be spoken to unprompted" is drawn in
-    the policy file, where every other trust distinction lives.
-
-    `model` is its OWN OmniRoute combo (`nora-gate`), not the `nora` lane.
-    The gate needs JSON mode and no reasoning; the tag lane needs neither
-    and is tuned for the opposite. ADR 0006 is the standing measurement behind
-    keeping them apart: a combo fans out per request and its upstreams can
-    disagree about whether a request feature is supported, which on a
-    fail-closed gate would read as a quiet room rather than as an outage.
-
-    `max_tokens` is small ON PURPOSE. It is a ceiling on a verdict JSON, not a
-    budget for prose; a gate that can emit paragraphs has room to start
-    drafting the reply it must never draft.
-
-    `shadow` is the review surface and the default when enabled: the gate runs
-    on every closed window, and **only the `go` verdicts** are posted to
-    `shadow_channel`. Nora is NEVER involved while shadow is on: no turn, no
-    agent, whatever the score. The `no_go` verdicts are not delivered anywhere
-    and are visible only as `nora_relevance_gate_total{verdict="no_go"}`, which
-    keeps an undelivered verdict from being an unmeasured one.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    model: str = "nora-gate"
-    # DECLARED, never inherited from the route's default (the same rule
-    # `_DebriefModelClient` carries).
-    #
-    # It PINS behaviour; it does not currently save tokens, because the combo's
-    # members already reason none. The declaration is worth having since that is
-    # a property of the combo's membership, which an operator can change without
-    # touching this file.
-    #
-    # `none` because the gate is a classifier with a fixed two-value output.
-    # Narrowed to the provider's closed set at composition (`_reasoning_effort`),
-    # so a typo refuses to start rather than 400-ing on the first window that
-    # closes.
-    reasoning_effort: str = "none"
-    # A ceiling on a verdict JSON (see the class docstring), sized to the gate's
-    # own output, not carried over from another lane.
-    max_tokens: int = Field(default=512, gt=0)
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    timeout_seconds: float = Field(default=20.0, gt=0)
-    # How many transcript rows the gate is shown. Its ONLY inputs are this
-    # window and the room's standing; nothing else may be added here without
-    # changing what the gate is.
-    transcript_rows: int = Field(default=40, gt=0)
-    shadow: bool = True
-    # The review channel on `shadow_platform`, in THAT platform's own id shape:
-    # `"<guild_id>/<channel_id>"` on discord, the same form policy.toml uses for a
-    # Discord room. Required when `shadow = true`: a review surface with nowhere
-    # to post would fail soft on every GO, which is a config error, not a runtime
-    # condition.
-    shadow_channel: str = ""
-    shadow_platform: str = "discord"
-
-    @model_validator(mode="after")
-    def _shadow_needs_a_channel(self) -> RelevanceGateConfig:
-        """Gated on `enabled` as well as `shadow`, unlike
-        `ParticipationConfig`'s otherwise identical check.
-
-        `shadow` DEFAULTS true here, so a deployment that turns the gate on
-        without thinking about review gets review rather than live admission.
-        That default makes the unconfigured instance `shadow=true,
-        shadow_channel=""`, which the participation version of this check would
-        refuse at import time. The relation being enforced is "a running review
-        surface needs somewhere to post", and a disabled gate is not running.
-        """
-        if self.enabled and self.shadow and not self.shadow_channel:
-            raise ValueError(
-                "[relevance_gate] shadow = true requires shadow_channel — the "
-                "review channel id on shadow_platform"
-            )
-        # Shape, not just presence; see the participation twin. Gated on
-        # `enabled` for the reason above: a disabled gate posts nowhere, so its
-        # unset (and therefore unshaped) channel is not a contradiction.
-        if self.enabled and self.shadow:
-            problem = _shadow_channel_shape_error(
-                section="relevance_gate", platform=self.shadow_platform,
-                channel=self.shadow_channel,
-            )
-            if problem is not None:
-                raise ValueError(problem)
-        return self
-
-
 class StoreConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -606,13 +473,9 @@ class StoreConfig(BaseModel):
     # A quoted parent can pull the transcript back by a bounded read depth.
     quote_margin: int = 10
     quote_window_multiplier: int = 3
-    # How many of those rows the TAG prompt's `<group_transcript>` renders.
-    # `context_window` stays the READ depth: `who_said` (DEC-146) keeps searching
-    # all of it, and the quote resolver above sizes from it, so a lookup never
-    # shrinks with the prompt. A quoted parent inside the read window is never cut
-    # off: the render reaches back to it. The default (20, clamped to
-    # `context_window`) lives in code, so a config.toml that omits the key gets it;
-    # an explicit value above `context_window` is refused.
+    # How many read rows the TAG prompt renders. `context_window` remains the
+    # quote-read depth; verbatim attribution is a separate whole-history search.
+    # An explicit value above `context_window` is refused.
     prompt_window: int | None = Field(default=None, ge=1)
 
     @property
@@ -924,26 +787,45 @@ class MediaConfig(BaseModel):
 
 
 class RouteConfig(BaseModel):
-    """Google routing for the `route` tool (DEC-46).
-
-    **The whole section is optional and every field defaults**, like
-    `MediaConfig`: a `config.toml` without it keeps loading.
-
-    `enabled` defaults to **False** because `route` is the one grounding tool
-    that costs money and reaches a third party: it is off until an operator
-    turns it on, and while off the tool answers `unavailable` (the registry
-    holds no `RouteClient`), never silently empty.
-
-    `api_key_env` NAMES the environment variable holding the Google Maps
-    Platform key; the value is never in config (DEC-8), exactly as
-    `llm.api_key_env` names but never inlines the LLM key. The key must be
-    restricted at Google to Routes + Places + Geocoding.
-    """
+    """Google routing. Restrict the named Maps key to Routes, Places and Geocoding."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     api_key_env: str = "GOOGLE_MAPS_API_KEY"
+    routes_url: str = "https://routes.googleapis.com/directions/v2:computeRoutes"
+    places_url: str = "https://places.googleapis.com/v1/places:searchText"
+
+
+class TransitConfig(BaseModel):
+    """Fixed endpoints for Hong Kong bus arrivals and their catalogues."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kmb_base_url: str = "https://data.etabus.gov.hk"
+    mtr_schedule_url: str = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
+    mtr_routes_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
+    mtr_stops_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
+
+
+class StreetParkingConfig(BaseModel):
+    """Transport Department space and occupancy feeds."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    spaces_url: str = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
+    occupancy_url: str = (
+        "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
+    )
+
+
+class ToolOriginsConfig(BaseModel):
+    """Fixed origins for shared tool catalogues."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    releases_url: str = "https://api.github.com/repos/mikeng-io/nora"
+    giphy_url: str = "https://api.giphy.com/v1/gifs"
+    parking_index_url: str = "https://static.data.gov.hk/td/parking-vacancy/dataspec/car_park_list.csv"
 
 
 class PreviewConfig(BaseModel):
@@ -994,6 +876,7 @@ class PresenceConfig(BaseModel):
     refresh_timeout_seconds: float = Field(default=8.0, ge=0.5)
     refresh_url: str = ""
     geocode_api_key_env: str = "GOOGLE_MAPS_API_KEY"
+    google_geocode_url: str = "https://maps.googleapis.com/maps/api/geocode/json"
     geocode_provider: Literal["google", "hkgov"] = "google"
     hkgov_geocode_url: str = ""
     hkgov_token_env: str = "HKGOV_MAPS_TOKEN"  # noqa: S105 — names an env var, not a secret
@@ -1011,31 +894,13 @@ class PresenceConfig(BaseModel):
         return value
 
 class OnlineConfig(BaseModel):
-    """The `online_now` tool's Steam half.
-
-    **The whole section is optional and every field defaults, and `enabled`
-    defaults to False**, like `[search]`/`[route]`: the tool ships INERT. A
-    `config.toml` without an `[online]` section loads unchanged, and while off no
-    Steam client is constructed; the `online`/`playing` arms answer
-    `unavailable` (R-5), never a confident "everyone is offline". The `voice` arm
-    is NOT gated here: it reads the live Discord client Nora already holds and
-    needs no key, so it wires whenever the Discord platform is enabled.
-
-    The key is named, never inlined (DEC-8): `api_key_env` names the env var
-    holding the Steam Web API key; the composition root reads the VALUE from the
-    environment and a committed file never carries it. An enabled section with the
-    variable unset logs a warning and leaves the Steam half unwired: a wiring gap
-    is `unavailable`, never a 403 per call.
-
-    `timeout_seconds` bounds the one batched GetPlayerSummaries call a
-    question costs; it sits on the reply path, so a dead api.steampowered.com
-    must cost seconds and an `unavailable`, never a hung turn.
-    """
+    """Steam presence settings. Discord voice is wired by its platform."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     api_key_env: str = "STEAM_WEB_API_KEY"
+    base_url: str = "https://api.steampowered.com"
     timeout_seconds: float = Field(default=8.0, gt=0)
 
 
@@ -1614,7 +1479,7 @@ class SocialConfig(BaseModel):
 
 
 class WeatherConfig(BaseModel):
-    """Current weather + forecast for the `weather` tool (DEC-72).
+    """Current weather + forecast for the `weather_read` tool (DEC-72).
 
     **Optional and every field defaults**, the `RouteConfig` shape. UNLIKE the other
     grounding sections it can safely default `enabled=True` in a fresh config because
@@ -1625,7 +1490,7 @@ class WeatherConfig(BaseModel):
 
     `provider` selects the `WeatherProvider` adapter: `Literal["hko"]`, the `[presence]
     geocode_provider` precedent (also a `Literal`, not a bare string): a typo is a
-    startup `ConfigError`, not a daemon that boots with `weather` silently dead, and
+    startup `ConfigError`, not a daemon that boots with `weather_read` silently dead, and
     adding a region extends the literal by one value. `url`/`lang` are the HKO Open
     Data endpoint and language; `lang="tc"` for a Cantonese group.
     """
@@ -1752,8 +1617,7 @@ class SpeechTtsFormatConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     mode: Literal["off", "normalise", "model"] = "off"
-    # The relevance gate's cheap combo, the alias the formatter is sized for. Empty
-    # inherits `[llm] model`.
+    # The formatter's independently configured model alias.
     model: str = "nora-gate"
     reasoning_effort: Literal[
         "", "none", "minimal", "low", "medium", "high", "xhigh", "max"
@@ -2329,6 +2193,7 @@ class XaiImageGenConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     issuer_url: str = "https://auth.x.ai"
+    base_url: str = "https://api.x.ai"
     model: str = "grok-imagine-image"
     quality_model: str = "grok-imagine-image-quality"
     timeout_seconds: float = 90.0
@@ -2368,6 +2233,7 @@ class OpenAICodexImageGenConfig(_GptImageLaneConfig):
     """
 
     issuer_url: str = "https://auth.openai.com"
+    base_url: str = "https://chatgpt.com/backend-api/codex"
     responses_model: str = Field(default="gpt-5.5", min_length=1)
     refresh_token_env: str = Field(default="OPENAI_CODEX_REFRESH_TOKEN", min_length=1)
     keepalive: bool = True
@@ -2379,6 +2245,7 @@ class OpenAIImageGenConfig(_GptImageLaneConfig):
     project's enforced hard spend limit. `api_key_env` NAMES the key's env var, never the key."""
 
     api_key_env: str = Field(default="OPENAI_IMAGE_API_KEY", min_length=1)
+    base_url: str = "https://api.openai.com/v1"
 
 
 class ImageGenConfig(BaseModel):
@@ -2843,9 +2710,7 @@ class AssessConfig(BaseModel):
     The model-read measures (the cheap reader over citations, lessons drift and
     churn) are NOT run by this flag: they need a live model call this repo's eval
     discipline keeps out of `make gate` (`nora-eval`'s own boundary), so they belong
-    to a separate, explicitly invoked path. Their gates (precision/recall,
-    false-derivation rate, unasked-act rate) are declared as
-    `evals.corpora_assess`'s corpora, run offline (`nora-eval`), never by this flag.
+    to a separate, explicitly invoked path, which no eval implements.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2885,37 +2750,13 @@ class AssessConfig(BaseModel):
 
 
 class LineageConfig(BaseModel):
-    """Lineage at assembly: whether the pushed blocks that render derived rows
-    (`<notes>`, `<standing>`) show each row or
-    section only in the rooms its lineage passes for.
-
-    **Ships OFF.** `off`: blocks render as they always have and nothing is
-    computed. `shadow`: the predicates run on every prefill and what they would
-    withhold is recorded on the `agent.prefill` span
-    (`nora.prefill.lineage_withheld`), and every block still renders: the reading
-    that gates `on`. `on`: a section that fails is not rendered.
-
-    `record_query` applies lineage whatever this says, and never returns a message
-    its room may not be shown.
+    """Prefill lineage mode. Shadow measures withholding while serving the block.
+    On withholds failed blocks. Graph reads apply scope in every mode.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     mode: Literal["off", "shadow", "on"] = "off"
-
-
-class RecordQueryConfig(BaseModel):
-    """`record_query`.
-
-    **Ships OFF.** Off, the tool is in no turn's tools, catalogue or the
-    Relevance Gate's capability digest: the registry is built without its
-    Record read, and a tool with nothing to read is withheld rather than
-    offered to answer `unavailable`. Turn it on after the prepared
-    `tool_selection` cases run on both arms (the nora-tool skill)."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
 
 
 #: Dot-separated host labels of letters, digits and inner hyphens (no trailing dot).
@@ -2926,10 +2767,8 @@ _HOST_LABELS = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
 class DocumentsConfig(BaseModel):
     """`document_publish`, `document_read` and `document_set_status`.
 
-    **Ships OFF.** Off, none of the three is in any turn's tools, catalogue or the
-    Relevance Gate's capability digest. A published document is opened in the web
-    app, so a model that published one before the portal's document pages exist
-    would hand people a path that shows nothing. Turn it on after the portal routes
+    **Ships OFF.** All three tools are withheld. Published documents open in
+    the web app, so turn it on after the portal routes
     exist and the `route_document_*` tool_selection cases have run."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2987,6 +2826,7 @@ class GoogleConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    token_url: str = "https://oauth2.googleapis.com/token"  # noqa: S105 - endpoint
     client_id_env: str = "GOOGLE_OAUTH_CLIENT_ID"
     client_secret_env: str = "GOOGLE_OAUTH_CLIENT_SECRET"  # noqa: S105 — names an env var, not a secret
     refresh_token_env: str = "GOOGLE_OAUTH_REFRESH_TOKEN"  # noqa: S105 — names an env var, not a secret
@@ -2994,20 +2834,14 @@ class GoogleConfig(BaseModel):
 
 
 class ExternalFilesConfig(BaseModel):
-    """Opening a shared file link.
-
-    **Ships OFF.** `enabled` is the OPEN tool's switch, and nothing else:
-    recording a link as a `[Google Doc link c41d09]` handle at ingest needs no account,
-    so it happens whatever this says. `sources` names the providers whose
-    adapters are built, in order; each must be one the codebase recognises
-    (`nora.domain.external_files.PROVIDERS`). A second provider is a new
-    adapter and a new entry here. Google's credentials are `[google]`'s,
-    shared with every other Google service."""
+    """Shared-file access. Link handles are recorded independently of this switch."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     sources: list[str] = Field(default_factory=lambda: ["google_drive"])
+    drive_url: str = "https://www.googleapis.com/drive/v3/files"
+    sheets_url: str = "https://sheets.googleapis.com/v4/spreadsheets"
 
     @model_validator(mode="before")
     @classmethod
@@ -3296,8 +3130,8 @@ class Config(BaseModel):
         if not self.llm.provider and not self.llm.base_url:
             raise ValueError("llm requires provider or base_url")
         purposes = {"tag", "participation", "proactive", "summons", "browse", "vision",
-                    "speech_format", "reaction", "standing", "relevance_gate", "lesson_check",
-                    "dreamer", "subagent", "eval_judge", "context_filter"}
+                    "speech_format", "reaction", "standing", "lesson_check",
+                    "dreamer", "subagent", "eval_judge"}
         for purpose, route in self.model_routes.items():
             if purpose not in purposes:
                 raise ValueError("unknown model route purpose")
@@ -3318,9 +3152,16 @@ class Config(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_retired_memory_names(cls, data: object) -> object:
+    def reject_retired_keys(cls, data: object) -> object:
         if not isinstance(data, dict):
             return data
+        if "relevance_gate" in data:
+            raise ValueError("[relevance_gate] has been removed; remove the table")
+        participation = data.get("participation")
+        if isinstance(participation, dict):
+            for key in ("settle_seconds", "max_window_messages", "cooldown_minutes"):
+                if key in participation:
+                    raise ValueError(f"[participation] {key} has been removed; delete the key")
         for section in ("notes", "culture"):
             if section in data:
                 raise ValueError(f"[{section}] has been removed; delete the section")
@@ -3382,11 +3223,11 @@ class Config(BaseModel):
     llm: LLMConfig
     memory: MemoryConfig = MemoryConfig()
     store: StoreConfig
-    # Optional, and defaulted — see `MediaConfig`.
     media: MediaConfig = MediaConfig()
-    # Optional and defaulted — see `RouteConfig`. Off unless an operator turns
-    # it on; a config.toml without a `[route]` section keeps loading.
     route: RouteConfig = RouteConfig()
+    transit: TransitConfig = TransitConfig()
+    street_parking: StreetParkingConfig = StreetParkingConfig()
+    tool_origins: ToolOriginsConfig = ToolOriginsConfig()
     # Optional and defaulted — see `PreviewConfig`. Off unless an operator turns
     # it on; off means a reply carrying a link goes out with no card.
     preview: PreviewConfig = PreviewConfig()
@@ -3450,17 +3291,8 @@ class Config(BaseModel):
     # Optional and defaulted — see `ToolsConfig`. Empty means no MCP server is
     # mounted.
     tools: ToolsConfig = ToolsConfig()
-    # Optional and defaulted — see `ParticipationConfig`. Ships INERT
-    # (`enabled = false`): off, no `ParticipationTrigger` is built, the
-    # dispatcher drops the participation verdict, and no quiescence window is
-    # ever evaluated. On, it STILL engages nowhere until a room is opted in via
-    # `relevance_gate = true` in policy.toml.
     participation: ParticipationConfig = ParticipationConfig()
     proactive: ProactiveConfig = ProactiveConfig()
-    # The Relevance Gate: the admission call in FRONT of the participation turn.
-    # Ships INERT; see the cross-section validator below for why it cannot be enabled
-    # on its own.
-    relevance_gate: RelevanceGateConfig = RelevanceGateConfig()
     reaction: ReactionConfig = ReactionConfig()
     engagement: EngagementConfig
     doctrine: DoctrineConfig
@@ -3478,8 +3310,6 @@ class Config(BaseModel):
     assess: AssessConfig = AssessConfig()
     # Optional and defaulted — see `LineageConfig`. Ships OFF.
     lineage: LineageConfig = LineageConfig()
-    # Optional and defaulted — see `RecordQueryConfig`. Ships OFF.
-    record_query: RecordQueryConfig = RecordQueryConfig()
     # Optional and defaulted — see `DocumentsConfig`. Ships OFF.
     documents: DocumentsConfig = DocumentsConfig()
     # Optional and defaulted — see `ExternalFilesConfig`. Ships OFF.
@@ -3561,35 +3391,6 @@ class Config(BaseModel):
             self._dream_unit_hold_known_minimum()
             + _DREAM_UNIT_HOLD_MARGIN_SECONDS
         )
-
-    @model_validator(mode="after")
-    def _the_gate_needs_something_behind_it(self) -> Config:
-        """`[relevance_gate] enabled` requires `[participation] enabled`.
-
-        The gate decides whether a turn happens; if no turn CAN happen, the whole
-        ambient path is a model call whose answer is discarded. Ambient traffic
-        constructs no agent, so a GO with participation off would reach nothing: the
-        gate would be correct and completely inert.
-
-        A cross-section relation, so it cannot live on either sub-model
-        (`_lead_clears_the_tick`'s reason). A refusal at startup is the only version
-        of this that is not a silent behaviour change, because the failure mode here
-        is INVISIBLE: every window would be judged, every GO counted, and the room
-        would never hear anything, which reads exactly like a gate correctly
-        declining.
-
-        This holds until a narrower engage path is built for ambient speech, at
-        which point the thing behind the gate is that path and this validator names
-        it instead.
-        """
-        if self.relevance_gate.enabled and not self.participation.enabled:
-            raise ValueError(
-                "[relevance_gate] enabled = true requires [participation] "
-                "enabled = true — the gate decides whether a participation "
-                "turn runs, so with the turn off every GO reaches nothing and "
-                "the gate is inert while looking healthy"
-            )
-        return self
 
     @model_validator(mode="after")
     def _the_standing_slot_hold_fits_its_budget(self) -> Config:
@@ -3728,20 +3529,20 @@ class Config(BaseModel):
 
 
 
-def load(path: Path, *, require_secrets: bool = True) -> Config:
+def load(path: Path, *, require_secrets: bool = True, source: bytes | None = None) -> Config:
     """Validate settings; runtime loading also resolves required credentials.
 
     Schema-only callers pass require_secrets=False. Credential-source and restart
     semantics are documented in docs/operations/configuration.md.
     """
     path = Path(path).expanduser().resolve()
-    if not path.exists():
+    if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
-    with path.open("rb") as f:
-        try:
-            data = tomllib.load(f)
-        except tomllib.TOMLDecodeError as exc:
-            raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
+    try:  # `source`: the bytes already read, so what is parsed is what is recorded
+        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
+    data.pop("record_query", None)  # Accept older configuration files after tool retirement.
     try:
         cfg = Config.model_validate(data, context={"base": path.parent})
     except ValidationError as exc:

@@ -16,16 +16,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room, tell_apart
-from nora.agent.tools import build_tools
-from nora.domain.rollup_read import RollupRead, RollupReadQuery
+from nora.agent.room import tell_apart
 from nora.infra.transit import TransitClient
-from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
-from nora.testing import FakeRecordStore, FakeRosterSource
-from tests.fakes import SinkSender
+from nora.testing import FakeRosterSource
 
 NOW = datetime(2026, 9, 30, 4, 0, tzinfo=UTC)
 
@@ -70,58 +65,10 @@ _ROSTER = FakeRosterSource(groups={"group-1": (
 )})
 
 
-class _Rollup:
-    def __init__(self) -> None:
-        self.asked: list[tuple[str, ...]] = []
-
-    async def read(self, q: RollupReadQuery) -> RollupRead:
-        self.asked.append(q.subjects)
-        return RollupRead(rows=(), more=False, build_id=None, through_ms=None)
-
-
 def _world(tmp_path):
     (tmp_path / "policy.toml").write_text(_POLICY)
     (tmp_path / "identity.toml").write_text(_IDENTITY)
     return load_policy(tmp_path / "policy.toml"), load_persons(tmp_path / "identity.toml")
-
-
-def _tool(tmp_path, rollup: _Rollup, *, adaptor: str = ""):
-    policy, persons = _world(tmp_path)
-    room = Room(platform="signal", conversation_id="group-1", roster_source=_ROSTER,
-                persons=persons)
-    tools = build_tools(
-        store=FakeRecordStore(), conversation_id="group-1", conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE, clock=lambda: NOW,
-        rollup=rollup, lineage=LineagePolicy.from_policy(policy, circles=()),
-        dream_adaptor=adaptor,
-    )
-    return {t.tool_name: t for t in tools}["rollup_read"]
-
-
-async def _call(tool, subject: str) -> dict:
-    return await tool._tool_func(kind="stay", subject=subject, interval="2026-09-21")
-
-
-
-
-async def test_on_a_tag_turn_no_person_id_is_offered_or_taken(tmp_path):
-    rollup = _Rollup()
-    tool = _tool(tmp_path, rollup)
-    got = await _call(tool, "Ada")
-    # One Ada has nothing but the name, so nothing is offered at all.
-    assert got["status"] == "ambiguous" and "could_be" not in got
-    assert "Ask which one." in got["note"]
-    # An id is no name here: it resolves nobody.
-    assert (await _call(tool, "a"))["status"] == "nothing_found"
-    await _call(tool, "Ada Wong")
-    assert rollup.asked == [("b",)]
-
-
-async def test_an_alias_resolves_its_person(tmp_path):
-    rollup = _Rollup()
-    await _call(_tool(tmp_path, rollup), "Benny")
-    assert rollup.asked == [("c",)]
 
 
 def test_tell_apart_prefers_a_name_that_is_theirs_alone(tmp_path):

@@ -109,7 +109,7 @@
     "file": "nora/infra/sql/mobility.py",
     "old": "        if build is None:\n            raise NoRollupBuildError(\"no Rollup build is current yet\")\n        return int(build)",
     "new": "        if build is None:\n            return -1\n        return int(build)",
-    "target": "tests/test_where_been.py::test_no_rollup_build_yet_is_unavailable_not_nothing_found tests/web/test_presence_analytics.py::test_no_rollup_build_yet_answers_503_not_an_empty_200"
+    "target": "tests/test_location_query.py::test_no_rollup_build_yet_is_unavailable_not_nothing_found tests/web/test_presence_analytics.py::test_no_rollup_build_yet_answers_503_not_an_empty_200"
   },
   {
     "name": "the portal answers 503 without a build",

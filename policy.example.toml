@@ -3,8 +3,8 @@
 
 # Who and where Nora answers. Copy to `policy.toml` (gitignored). Valid edits
 # hot-reload within three seconds; invalid edits keep the last good version.
-# Changes to [units] workspace bindings require process recreation.
-#
+# Workspace bindings and the effective primary unit change on restart.
+
 # People are named by person_id from identity.toml, never by phone number. A
 # person_id covers EVERY account that person holds, so allowlisting `miles`
 # admits his work number too.
@@ -14,37 +14,27 @@
 default = "deny"
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 1. DMs. Optional. A direct message has no stable conversation id; its identity
-#    is the person, so it has its own list.
-#
-#    Not yet reachable: the Signal parser drops every non-group message. The
-#    section is validated, and Nora warns at startup if it is non-empty.
+# 1. Private conversation and installation admins. Use named person ids.
 [dm]
-persons = ["miles"]        # person_ids. [] means no DMs.
+persons = ["miles"]          # Allows direct in the primary unit.
+
+[admin]
+persons = []                 # Speak, view and manage across workspaces, plus direct.
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 2. CONVERSATIONS. Which rooms she participates in, and who within them.
-#    Anything not listed is denied.
-#
-#    `id` is the canonical conversation_id as it appears in the audit DB:
-#
-#      signal    groupId, base64
-#      telegram  chat.id, stringified int (negative for groups)
-#      discord   "<guild_id>/<channel_id>"
-#      whatsapp  group JID, ...@g.us
-#
-#    `nora groups` prints each Signal group's name beside its id, and each
-#    Discord guild the bot is in with the channels a server entry expands
-#    into. For a per-channel Discord entry, enable Developer Mode and use
-#    Copy Server ID / Copy Channel ID. An unmapped Discord sender appears in
-#    `nora persons pending` as a bare snowflake once they have spoken.
-#
-#    `unit` (default "nora") is the social unit a room belongs to: the same
-#    people reachable in more than one place (DEC-105). `send_to` never crosses
-#    a unit. Address a room by its unique label; a network resolves only when
-#    the unit has one room on it, otherwise Nora asks which room. Several rooms
-#    on one platform are allowed. A single-group deployment needs no `unit`.
-#    Units map to workspaces, see section 3.
+# 2. CONVERSATIONS. Register the rooms she participates in and list their users.
+
+# The audit database's conversation_id is the canonical id. Use the Signal
+# groupId (base64), Telegram chat.id (a string), Discord <guild_id>/<channel_id>,
+# or WhatsApp group JID (ending in @g.us).
+
+# `nora groups` lists Signal group ids and Discord servers with their channels.
+# For a Discord channel, Developer Mode exposes Copy Server ID and Copy Channel ID.
+# `nora persons pending` shows unresolved Discord senders as snowflakes.
+
+# A room's unit (default "nora") groups the same people across rooms and
+# bounds room_send. Use its unique label when a unit has several rooms on the
+# same network. The [units] table binds each unit to a workspace.
 
 [[conversations]]
 platform  = "signal"
@@ -57,51 +47,29 @@ persons  = ["miles", "ada"]   # Only these may trigger Nora here. A new group
                              # member is ignored until added.
 tools    = []                # MCP servers this room may use, by configured server name.
                              # Empty means none.
-# location = true            # (default false) Relax where_is's disclosure gate
-                             # for this room. Normally Nora will not say where
-                             # someone is unless the room is a subset of their
-                             # Life360 circle. Set true when you trust the
-                             # mapped people here with the circle's positions.
-                             # Applies to the whole room (DEC-79), including
-                             # accounts with no identity.toml entry. It never
-                             # overrides a roster Nora cannot read: then she
-                             # still refuses.
-# home_room = true             # (default false) The room Nora acts from when she
-                             # acts for the unit unprompted. The proactive
-                             # pass's roster-gated reads (`where_is`, `about`,
-                             # `ask_memory`, `group_members`) resolve through
-                             # it, its `location` flag applies as on a tag, and
-                             # proactive rows fire into it. Exactly one per
-                             # unit; a second is a startup error. Without a
-                             # home room there is no proactive pass.
-# proactive = true             # (default false) Allow proactive rows to fire
-                             # in this room. Those rows belong to Nora's own
-                             # peer id, which is nobody in identity.toml, so
-                             # `persons` cannot admit them. Only meaningful on
-                             # the home room.
-# relevance_gate = true        # (default false) Opt this room into the Relevance
-                             # Gate: an untagged message may be judged, once
-                             # per quiet-closed window, on whether it deserves
-                             # Nora's attention. Separate from answering when
-                             # tagged. Also needs `[relevance_gate] enabled =
-                             # true` in config.toml (off by default, and shadow
-                             # mode even when on).
 
-# Discord, whole server: `guild` names the ONE server id (Copy Server ID in
-# Developer Mode) and every text/announcement/forum channel of it becomes a
-# room of this entry's `unit`, labelled by the channel's own name — the file
-# never carries a channel id. Channels are MENTION-ONLY unless `ambient`
-# names them by name; `ignore` names channels never admitted. A thread or
-# forum post belongs to its parent channel's room, never a room of its own.
-# `persons`/`tools`/`location`/`unit`/`relevance_gate`/`description` apply to
-# every channel it expands into. Adding, removing or editing this entry and
-# its name lists hot-reloads like any other room edit.
-#
-# Channel names are collision-checked within this entry's own guild and
-# against the unit's static room labels (a colliding channel is simply not
-# admitted). Two server entries in one unit can still hold same-named
-# channels — both are admitted, and addressing that name then asks which
-# room rather than guessing.
+# location = true        # Allow `location_read` to disclose a circle's positions here.
+# Applies to the entire room, including unmapped accounts.
+# Nora still needs a readable roster.
+
+# home_room = true       # Set one room per unit for proactive work.
+# Reads such as `location_read` and `member_list` use this room's access.
+# Without a home room the proactive pass is disabled.
+
+# proactive = true       # Let Nora's own proactive rows fire in the home room.
+# ambient = true         # Grant ambient offers for this room.
+
+# For a whole Discord server, set `guild` to its server ID. Each text,
+# announcement or forum channel becomes a room labelled by the channel name.
+# Threads and forum posts belong to their parent channel's room.
+
+# `ambient` lists channels where Nora can respond without a mention.
+# `ignore` excludes channels. Each expanded room inherits this entry's
+# `persons`, `tools`, `location`, `unit` and `description`. Edits hot-reload.
+
+# Channel labels must be unique within the guild and distinct from static room
+# labels in the unit. Same-named channels across guilds can both be admitted.
+# Nora asks which room when the address matches both channels.
 [[conversations]]
 platform  = "discord"
 guild     = "100000000000000203"
@@ -109,7 +77,7 @@ unit      = "family"
 label     = "Zone 42"
 persons   = ["miles", "ada"]
 ignore    = ["admin-log"]       # never admitted
-ambient   = ["general"]         # fully ambient, like a `relevance_gate` room
+ambient   = ["general"]         # named channels; true grants every admitted channel
 
 # Discord, one channel: guild and channel flattened into one id. A channel
 # covered by both an explicit entry and a server entry takes THIS one.
@@ -189,3 +157,20 @@ persons  = "*"               # Anyone in this chat, including senders Nora canno
 # Not supported: granting by role (`roles = [...]`) or by admin status
 # (`admins = true`). Policy grants only on person_id, so this file stays a
 # complete description of who has access.
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. UNITS -> WORKSPACES. Hierarchy: workspace > unit > room.
+
+# Units in one workspace share person models. Recall is scoped to rooms in a unit.
+# Use separate workspaces for groups that need separate person models.
+
+# Without [units], rooms share the implicit workspace.
+# An explicit table must cover every room's unit. A declared unit may have no rooms.
+
+[units.family]
+workspace = "default"
+primary = true              # Required with several units and a [dm] or [admin] listing.
+direct_tools = []           # Tool servers available to direct rooms in this unit.
+
+[units.nora]
+workspace = "default"

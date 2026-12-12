@@ -1,4 +1,4 @@
-"""Which operator runs a route number — the lookup `transit` must own (DEC-24).
+"""Which operator runs a route number — the lookup `transit_read` must own (DEC-24).
 
 WHY THIS MODULE EXISTS, and why it is not optional. A Hong Kong route number
 does not say who runs it: `68X` is KMB, `K73` is MTR, and both are four
@@ -203,7 +203,7 @@ class RouteCatalogue:
         self._fetched_at = 0.0
 
     async def lookup(self, route: str) -> RouteFacts:
-        """What is known about `route`, refreshing both catalogues if stale."""
+        """What is known about `route_search`, refreshing both catalogues if stale."""
         async with self._lock:
             if self._stale():
                 await self._refresh()

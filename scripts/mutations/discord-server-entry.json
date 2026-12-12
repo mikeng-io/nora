@@ -22,36 +22,36 @@
   },
   {
     "name": "a guild entry admits a discovered channel",
-    "file": "nora/policy.py",
-    "old": "        entry = self._by_guild.get((platform, guild_id))\n        if entry is None:\n            return None\n        return self._admit_channel(entry, channel_id)",
-    "new": "        entry = self._by_guild.get((platform, guild_id))\n        if entry is None:\n            return None\n        return None",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        return room if resource is not None and not resource.retired else None",
+    "new": "        return None",
     "target": "tests/unit/test_discord_guild_entry.py::test_a_server_entry_admits_a_discovered_channel_by_guild_id"
   },
   {
     "name": "ignored channel names are never admitted",
-    "file": "nora/policy.py",
-    "old": "        if _fold(name) in {_fold(n) for n in entry.ignore}:\n            return None                     # the operator named it `ignore`\n        if self._collides(entry, channel_id, name, channels):",
-    "new": "        if self._collides(entry, channel_id, name, channels):",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        if name in {fold_room_name(excluded) for excluded in entry.ignore}:\n            return False",
+    "new": "",
     "target": "tests/unit/test_discord_guild_entry.py::test_an_ignored_named_channel_is_never_admitted"
   },
   {
-    "name": "ambient names opt the channel into relevance",
-    "file": "nora/policy.py",
-    "old": "        ambient = entry.relevance_gate or _fold(name) in {_fold(n) for n in entry.ambient}",
-    "new": "        ambient = entry.relevance_gate",
+    "name": "named channels receive ambient grants",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        ambient = entry.ambient or fold_room_name(name) in {\n            fold_room_name(channel) for channel in entry.ambient_channels\n        }",
+    "new": "        ambient = entry.ambient",
     "target": "tests/unit/test_discord_guild_entry.py::test_an_ambient_named_channel_is_a_full_ambient_room"
   },
   {
     "name": "colliding channel names fail closed",
-    "file": "nora/policy.py",
-    "old": "        if self._collides(entry, channel_id, name, channels):\n            self._log_once(entry, channel_id, \"label-collision\")\n            return None",
-    "new": "        if False:  # collision check removed\n            self._log_once(entry, channel_id, \"label-collision\")\n            return None",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        if counts[key] > 1 or key in self._names or name in self._network_names:",
+    "new": "        if False:",
     "target": "tests/unit/test_discord_guild_entry.py::test_two_channels_with_the_same_name_fail_closed"
   },
   {
     "name": "mention-only rooms are not absorbed",
-    "file": "nora/policy.py",
-    "old": "        return not (self.discovered and not self.relevance_gate)",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        return not self.discovered or self.ambient",
     "new": "        return True",
     "target": "tests/unit/test_discord_guild_entry.py::test_a_discovered_channel_is_mention_only_by_default"
   },
@@ -60,13 +60,13 @@
     "file": "nora/platform/discord/send.py",
     "old": "        post_channel = target.thread or channel_id",
     "new": "        post_channel = channel_id",
-    "target": "tests/test_discord_send.py::test_send_to_a_thread_posts_to_the_threads_channel_id"
+    "target": "tests/test_discord_send.py::test_room_send_a_thread_posts_to_the_threads_channel_id"
   },
   {
     "name": "rooms() yields the discovered channels",
-    "file": "nora/policy.py",
-    "old": "                convo = self._admit_channel(entry, channel_id, channels=channels)\n                if convo is not None:\n                    out.append(convo)",
-    "new": "                convo = self._admit_channel(entry, channel_id, channels=channels)\n                if False:\n                    out.append(convo)",
+    "file": "nora/domain/resource_registry.py",
+    "old": "        return (*self._declared, *(room for held, room in self._read_rooms() if not held.retired))",
+    "new": "        return self._declared",
     "target": "tests/unit/test_discord_guild_entry.py::test_an_ambient_named_channel_is_a_full_ambient_room"
   },
   {

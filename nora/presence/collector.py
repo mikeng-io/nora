@@ -117,6 +117,9 @@ class PresenceCollector:
         # grows while the circle sits, and `sleep_seconds` reads it to ramp the
         # interval from the moving floor toward the still ceiling.
         self._still_cycles: dict[str, int] = {}
+        #: Persons each circle's last read listed, so one it drops is recorded unlocatable.
+        self._seen: dict[str, set[str]] = {}
+        self._seeded: set[str] = set()
 
     def _fresh_members(self, now_ms: int) -> dict[str, tuple[str, ...]]:
         ttl_ms = int(max(self._cadence_seconds, self._cadence_still_seconds) * 2000)
@@ -187,6 +190,15 @@ class PresenceCollector:
 
         moving = False
         owners: set[str] | None = set() if self._managed_accounts is not None else None
+        if circle.circle_id not in self._seeded:
+            # A restart must not forget who was locatable: the first read after it
+            # records anyone it no longer lists as unavailable.
+            self._seen.setdefault(circle.circle_id, set()).update(
+                await self._store.locatable_members(circle_id=circle.circle_id),
+            )
+            self._seeded.add(circle.circle_id)
+        expected = self._seen.get(circle.circle_id, set()) | set(circle.members.values())
+        self._seen[circle.circle_id] = set()
         for member in read.members:
             self._count("nora_presence_member_states_total", wire_state=member.wire_state.value)
             if member.is_driving:
@@ -195,6 +207,7 @@ class PresenceCollector:
                 await self._record(circle, member, now_ms=now_ms, owners=owners)
             except Exception:  # noqa: BLE001 — bounded source failure, no identifiers in logs
                 self._observed_members.pop(circle.circle_id, None)
+                self._seen[circle.circle_id] = expected
                 await self._record_poll(circle.circle_id, "unavailable", now_ms)
                 return CircleRead(ReadStatus.UNAVAILABLE, detail="identity unavailable")
         # Adaptive cadence signal: a circle with any driver polls at the
@@ -205,6 +218,13 @@ class PresenceCollector:
         self._still_cycles[circle.circle_id] = (
             0 if moving else self._still_cycles.get(circle.circle_id, 0) + 1
         )
+
+        # A member the read no longer lists cannot be located: never "still there".
+        for person_id in sorted(expected - self._seen[circle.circle_id]):
+            await self._store.record_member_state(
+                circle_id=circle.circle_id, person_id=person_id, state="unavailable",
+                at_ms=now_ms,
+            )
 
         # Places refresh AFTER a clean member read on purpose: a cycle that
         # could not even read members has no business spending a second call on
@@ -308,6 +328,11 @@ class PresenceCollector:
     ) -> bool:
         if person_id is None:
             return False
+        self._seen.setdefault(circle.circle_id, set()).add(person_id)
+        await self._store.record_member_state(
+            circle_id=circle.circle_id, person_id=person_id, state=member.wire_state.value,
+            at_ms=now_ms,
+        )
         if not member.has_fix:
             # sharing_off / disconnected / no_fix: a KNOWN state, already counted.
             # No row — its state rides the metric and its last stored fix, never
@@ -321,7 +346,7 @@ class PresenceCollector:
         # Life360's own label, stored as-is. The collector talks to Life360
         # ALONE. It does not reverse-geocode:
         # that would bill a Google Geocoding call per tracked person every tick
-        # for addresses nobody reads. `where_is`
+        # for addresses nobody reads. `location_read`
         # (`nora.agent.whereis.Whereis.locate`) does it on demand, only for a
         # fix someone actually asked about and only when Life360 gave no
         # address of its own.
@@ -400,7 +425,7 @@ class PresenceCollector:
         background loop is in a ban-safe back-off (the client reports auth
         failures — a 429 or a fresh-token 403), an on-demand ping+poll would fire
         UNPACED reads exactly when the account is most rate-sensitive, so it is
-        skipped — `where_is` falls back to the stored fix (never load-bearing) and
+        skipped — `location_read` falls back to the stored fix (never load-bearing) and
         the loop's back-off does the waiting."""
         if self._client.auth_failures > 0:
             return False
@@ -416,7 +441,7 @@ class PresenceCollector:
             if read.status is not ReadStatus.OK:
                 # A ban/challenge that began DURING the refresh: stop polling
                 # immediately rather than fire more unpaced reads at a refusing
-                # account (the entry gate only saw a clean state). where_is
+                # account (the entry gate only saw a clean state). location_read
                 # falls back to the stored fix.
                 return False
             member = next(

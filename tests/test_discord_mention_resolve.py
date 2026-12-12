@@ -1,7 +1,7 @@
 """`nora.platform.discord.mention_resolve` — turning the model's plaintext
 '@Name' into a real Discord `<@id>` ping, server-side.
 
-The model only ever writes text (`send_reply(text: str)` has no structured
+The model only ever writes text (`reply_send(text: str)` has no structured
 mention parameter, and the transcript it reads never carries a snowflake —
 `tests/test_discord_parser.py`'s inbound-resolution tests are the other half
 of that). So the ONLY place that can turn '@Miles Novak' into something Discord

@@ -9,53 +9,168 @@ links:
 
 # Retrieval
 
-Retrieval is the one read semantics behind prefetch and every read tool: scope
-first, resolve what is asked once, find seeds, walk edges, load current rows.
+Retrieval is the [query engine](query-engine.md)'s read behind prefetch and
+every graph read tool: scope first, resolve what is asked once, find seeds, walk
+edges, load current rows.
+A read starts at its anchors and grows outward; it never starts from
+everything it may see.
 
 ## Steps
 
 | step | actor | does |
 |---|---|---|
-| **scope** | code | fixes the unit, room, persons, exclusions and exposure the read may see, before any search |
+| **scope** | code | fixes, once for the read's snapshot, the unit, room, persons, exclusions and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
-| **seed** | code | exact references first, then keyword and vector search inside the scope |
-| **walk** | code | follows edges from the seeds, bounded in depth, fan-out, rows and time |
-| **load** | code | reads each row's current revision from its table |
-| **return** | code | a subgraph: rows with kind, identity, time, lifecycle state, basis and evidence handles |
+| **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the [search index](storage.md#access), and scans the scope for the terms the read names as exact; each hit is resolved along its revision chain to its current revision, inside the scope |
+| **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
+| **load** | code | reads each selected row's content and evidence handles from its table |
+| **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
 Prefetch is retrieval with code-chosen anchors; a read tool is retrieval with
 model-chosen anchors. Both return the same shape.
 
+## What the index holds
+
+A read searches what Nora can answer from, never the raw record row by row.
+
+| indexed | by text | by vector |
+|---|---|---|
+| claims, entities, intentions | their content and names | their content |
+| conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
+| other computed episodes: stays, trips, co-locations, outings | who, where and when | that text |
+| visual media items: images, stickers, GIFs, video | the [shared reading summary](../media/comprehension.md#one-read-three-levels-of-detail), including any coverage caveat | the bytes, in the same space as text; a GIF or video by frames sampled from it |
+| other items that are not conversation: social posts, fetched pages, her outputs | their text | their text |
+
+- A single message is evidence, not a search row: a read reaches it through
+  the `cites` edge of the exchange or claim that answered, for a quote or its
+  author. A voice note's words reach search inside its exchange; audio has no
+  vector of its own.
+- A text query and a picture land in one vector space, so "the noodles photo"
+  can find an image nobody described.
+- An index entry belongs to one graph row and carries that row's scope. The
+  same bytes seen in two rooms are two media items with two entries; the vector
+  may be computed once, but each entry is admitted only under its own row's
+  scope. Forget, hide and retention remove a row's text and vector entries with
+  the row.
+- A graph read's exact-term coverage is over the conversation's exchanges,
+  which hold every message confirmed to have reached the room ([observation](observation.md#aggregates)),
+  and over the understood rows. The words as written and who wrote them are the
+  transcript tools' read ([surface](surface.md#tools)): a query-engine read of
+  the message tables, not retrieval.
+
+## Worked example
+
+A room of two, made up for illustration. The raw input arrives as items:
+
+| item | content |
+|---|---|
+| m1 | Ana, Fri 19:02: 「聽日行山？」 |
+| m2 | Ana, Fri 19:02: 「獅子山」 |
+| m3 | Ben, Fri 19:20: 「ok 8點」 |
+
+On Friday, observe derives an exchange and a wake reads it:
+
+| row | basis | content | edges |
+|---|---|---|---|
+| x1 exchange | computed | m1–m3, Ana and Ben, Fri 19:02–19:20 | cites m1, m2, m3; about Ana, Ben |
+| e1 entity | inferred | place: Lion Rock (獅子山) | |
+| c1 claim | inferred, told, high | Ana and Ben plan to hike Lion Rock on Saturday at 08:00 | cites x1; about Ana, Ben, e1 |
+
+On Saturday nobody writes in the room. Each wake sees what was recorded by
+then and what earlier wakes wrote:
+
+| time | recorded | the wake writes |
+|---|---|---|
+| 08:02 | presence events a1 (Ben's stay began, 07:55) and a2 (Ana's stay began, 08:02) at Lion Rock Park, emitted from the collector's fixes; Ana's arrival a2 is a [stimulus](observation.md#stimuli). Computed from them: stays s1 and s2, and co-location k1 (Ana and Ben, since 08:02), which cites a1 and a2 and rides as context. | links s1, s2 and k1 to e1; c3, inferred, abduced, high: Ana and Ben are at Lion Rock together, as planned; cites k1; draws on c1 |
+| 09:10 | Ana's story i1, tagged Lion Rock, from the social collector: a new stimulus | prefetch from Ana reaches c1, k1 and c3; links i1 to e1; revises c3 to cite i1 too |
+| 10:40 | Ben's photo, media item p1, in the room | c2, inferred, abduced, high: p1 shows a summit trig point with the harbour behind; cites p1. Revises c3 to "they reached the summit", drawing on c2 as well |
+| 11:30 | presence events for both stays ending wake a pass; s1, s2 and k1 close | revises c3: they hiked Lion Rock on Saturday, 07:55–11:30 |
+
+Presence carries the claim; the photo's reading is a premise c3 draws on, not
+evidence, since a claim never cites a claim. The wakes never talk to each
+other: the graph is where their work meets, and "search before creating" keeps
+one Lion Rock and one hike. Without presence, c3 would rest on the story and
+the photo's reading alone, at lower confidence.
+
+The index then holds x1, e1, c1, c2, c3, s1, s2, k1, i1 and p1 (by its bytes),
+never m1–m3 or a raw location fix. Asked 「上個月行咗邊座山？」 ("which hill did
+we hike last month?"), a read seeds c3, c1 and e1 by text and vector, and p1 by
+vector, then walks one hop. It returns, derived first: c3 citing k1 and i1, c1,
+e1, then p1 as the photo's handle. Without reflection, the same read could only
+return x1: a transcript, not an answer.
+
 ## Prefetch anchors
 
-| pass | anchors |
-|---|---|
-| called | the addressing item, its room, its people |
-| ambient | the room's recent window and its people |
-| proactive | the due intention, what it rests on and serves, its room and people |
-| wake | the claimed stimuli's items, rooms, people and the intentions they touch |
-| debrief | the pass's own items, its room, and the open intentions for the room and unit |
-| review | the intentions closing or past due, and the claims and lessons due for grading |
+Each occasion declares its anchors and bounds ([context](context.md)). The
+anchors follow from the pass's input ([loop](loop.md#passes)):
+
+- **called, ambient, proactive, wake**: the input, its room, its people, the
+  open intentions they touch and the entities the presentations need; a wake
+  on a verdict adds the earlier verdicts of the same class. A claimed post,
+  place change or chat picture or video also anchors the stays and co-locations
+  that began nearest before it, and the co-locations' members.
+- **debrief**: the pass's items, its room and the open intentions for the room
+  and unit ([loop](loop.md#the-debrief)).
+- **review**: the rows due for verification or grading and a bounded window
+  of later evidence about each.
+
+Declared bounds are ceilings, never targets: a read may stop short of them.
+
+## Cost
+
+Retrieval runs on the engine's cost and past-time rules
+([query engine](query-engine.md#cost)): its anchors, candidates, revision
+hops, frontier edges, evidence rows, returned rows and time are its budget,
+and a step that stops at a bound before it has seen every matching row makes
+the read partial.
 
 ## Rules
 
 - A boundary is applied before the search; filtering after a global search is
   not a boundary.
-- A search score orders candidates. It is not the probability that something
-  is true, and never outranks a row's current revision.
-- A claim is returned with any items about the same subject recorded after it
-  was asserted, so a fresh direct statement beats stale understanding before
-  reflection has revised it.
-- Raw location fixes are never indexed; only computed episodes such as stays
-  and trips are a read surface.
+- A search score is not the probability that something is true, and never
+  outranks a row's current revision.
+- A claim is returned with the newest items about its subject recorded after
+  it was asserted, inside the read's time window and bounded in total across
+  the read, so a fresh direct statement beats stale understanding before
+  reflection has revised it. Newer items left unexamined mark the read
+  partial.
+- Raw location fixes are never indexed; presence events and computed episodes
+  such as stays and trips are the read surface.
 - Structural edges support evidence lookup; a person is never a fan-out to
   everything they wrote.
 - Current content comes from the row's table, so stale index text cannot
   revive a retired claim.
-- Hitting a bound returns partial; a failed read returns unavailable, never
-  nothing found.
+- A failed read returns unavailable, never nothing found.
 - A read marks rows the pass was already shown and states how many were new;
   repeats are metadata, never a status.
-- A returned row explains itself: when it occurred and was asserted, who it
-  concerns and how (author, depicted, participant), its basis, and what would
-  close or end it.
+- **Derived before raw.** Claims, entities and aggregates come before the
+  items they cite. When a read names a query or exact terms, a derived row
+  answers only by matching them; being linked to a scoping anchor answers only
+  a read that names nothing else, and a vector neighbour alone answers
+  nothing. Items stand in only when no derived row answers, and the read says
+  so. Rows containing an exact term are never suppressed: they are returned or
+  counted after the derived rows. Newer items about a returned claim's subject
+  still come with it (above).
+- **A row carries what its judgement turns on, and nothing else:** its
+  content, who it concerns and how (author, depicted, participant), when it
+  happened as a calendar time, and one short handle that every graph read and
+  write tool resolves inside the pass. An open intention also carries what
+  would close or end it, and a situation claim its staleness. Basis,
+  confidence, assertion time, state and edges appear only when they differ
+  from an observed, live item's defaults: an inferred claim shows its
+  reasoning and confidence, a retired row its state. A full row id or a store
+  name is never shown.
+- **Coverage is measured, not assumed.** A read that names exact terms scans
+  its whole scope for them. It is complete when the scan finished within its
+  budget and every row containing a term was returned or counted, so "nothing
+  in scope says X" is a result the model can report. It is partial when the
+  scan stopped at a bound or a matching row was dropped. Ranked text and
+  vector candidates that fill the returned slots decide what is shown, never
+  coverage. A read that names no exact terms claims no coverage: finding
+  nothing close is not "nothing says X". The read states the window it
+  searched.
+- **A profile reads the claims about its entity**, never every item about it,
+  so an entity with no claims has an empty, complete profile. Reading an
+  entity's neighbourhood, such as the exchanges and play sessions about a
+  game, walks its `about` edges under the read's bounds.

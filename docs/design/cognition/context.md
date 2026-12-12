@@ -32,15 +32,17 @@ bounds. Passes differ only in those.
 | **profile**, one per subject among the anchors | the claims about that entity — a person present, the room, the unit, Nora — in its [parts](claims.md) |
 | **Standing** | Nora's current position in the room: open intentions with their children, recently settled ones with their outcomes, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
-| **related** | what the walk reached from the anchors' seeds: items and claims, by distance |
+| **related** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
-**Rows, not a graph dump.** Each row carries its id, kind, basis, time and
-state, and its edges as references to other rows' ids. The model reads meaning
-by block and can follow any id with a read tool. One renderer per kind renders
-a row the same way in every block and occasion.
+**Rows, not a graph dump.** Each row carries what [retrieval](retrieval.md#rules)
+returns for it, and conversation reached by retrieval arrives as exchanges;
+the floor's transcript stays a message window. The model reads meaning by
+block, and one renderer per kind renders a row the same way in every block,
+occasion and read tool result.
 
-**Order within a block** is computed, never a model-made score: distance from
-the anchor, then state (due, then open, then closed), then recency.
+**Order within a block** is computed, never a model-made score: derived rows
+before the items they cite ([retrieval](retrieval.md#rules)), then distance
+from the anchor, then state (due, then open, then closed), then recency.
 
 **Order between blocks** follows how often they change: steady blocks (Nora's
 profile, lessons, members, the room's profile) first, so the cached prefix
@@ -50,10 +52,43 @@ holds; Standing and related last.
 
 | | called, ambient | proactive | debrief | wake | review |
 |---|---|---|---|---|---|
-| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence | the pass's items and recorded outcome; the room's messages since the last debrief | doctrine; the agenda; clock; members and their presence; transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
+| floor | doctrine; the message and what it quotes, or the room window; transcript; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; transcript; members; clock and presence | the pass's items and recorded outcome; the room's messages since the last debrief | doctrine; the agenda; clock; the members and presence of each room with a claimed change; the transcript; rooms; read scope; the agenda rooms' document index; lesson evidence: corrections and closed response episodes past the lessons cursor | the rows due for verification or grading, their current revisions, later evidence and source health |
 | presentations | profile per subject, Standing, lessons, related | profile per subject, Standing, lessons, related | Standing | profile per subject, Standing, lessons with their handles, related | none |
 | pull | read tools | read tools | none | read tools | read tools |
 | settles on | its reply outcome; then the debrief | its reply outcome; then the debrief | its admitted operations | its own commits | its grades and verdicts |
+
+**A wake shows each changed message once.** A message that woke the pass is
+shown in the transcript or in the agenda, never in both: two copies of one
+message read as two pieces of evidence.
+
+- **The transcript is the conversation, room by room.** It holds each room with
+  a claimed message as one named run, never interleaved with another room's. A
+  run opens with a fixed number of messages before that room's oldest claimed
+  change, as many as a called pass is shown, and ends at the pass instant. A
+  room that cannot be read says so and never hides the others. A claimed message carries the graph ID
+  to cite. A message without one is context: earlier, Nora's own, or not
+  claimed by this wake.
+- **The agenda is every claimed change the transcript did not render** — an
+  attachment, a reaction, an edit, a post, an arrival or departure, a clock or
+  verdict stimulus — each naming its room when it has one, and the open
+  intentions the claims touch. It also says how many claimed messages the
+  transcript holds, so an agenda with no rows
+  never reads as nothing new.
+- What the transcript actually rendered decides which of the two holds a
+  claim, so a claim the transcript withheld or could not reach stays in the
+  agenda. A claim the scoped read cannot return still ends the pass before
+  the model is called.
+- Lesson evidence repeats the corrections it is about, and an attachment's
+  agenda row repeats the reading its message shows, because each is cited by
+  its own ID.
+
+**A wake's Standing is the unit's**: the open intentions of every room it may
+read, each naming its room, so a wake never commits what another room already
+holds.
+
+**An ID to cite never looks like a message number.** The transcript numbers
+its messages for replies, and a graph handle is never digits alone, so one
+cannot be taken for the other.
 
 ## Choosing what is shown
 

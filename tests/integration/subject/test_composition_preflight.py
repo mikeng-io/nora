@@ -62,8 +62,10 @@ def boundary_apps(cfg, received, payloads):
             received.append(f"discord:{body['op']}")
             return web.json_response({"available": True, "value": []})
 
-        for path in ("/v1/self", "/v1/health", "/v1/groups"):
+        for path in ("/v1/self", "/v1/health"):
             app.router.add_get(path, read)
+        if name == "discord":
+            app.router.add_get("/v1/groups", read)
         app.router.add_post("/v1/reads", reads)
         apps[f"platforms.{name}.base_url"] = app
     s3 = web.Application()
@@ -215,15 +217,16 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
     assert len(deps.blobs._s3._endpoint.http_session._manager.pools) == 1
     async with deps.audit._engine.connect() as connection:
         assert (await connection.execute(text("select 1"))).scalar() == 1
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
-        endpoint=env.urls["obs.tracing.endpoint"] + "/v1/traces")))
-
     def emit():
-        tracer = provider.get_tracer("generated-preflight")
-        with tracer.start_as_current_span("composition"):
-            pass
-        provider.shutdown()
+        provider = TracerProvider()
+        try:
+            provider.add_span_processor(SimpleSpanProcessor(OTLPSpanExporter(
+                endpoint=env.urls["obs.tracing.endpoint"] + "/v1/traces")))
+            tracer = provider.get_tracer("generated-preflight")
+            with tracer.start_as_current_span("composition"):
+                pass
+        finally:
+            provider.shutdown()
 
     await asyncio.to_thread(emit)
     assert [span.name for payload in payloads for resource in payload.resource_spans
@@ -250,6 +253,8 @@ def preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode)
             "media.encryption_key_env": "MEDIA_ENCRYPTION_KEY",
             "obs.tracing.endpoint": "http://127.0.0.1:14318/v1/traces",
             "media.rustfs.endpoint": "http://rustfs.generated:9000",
+            # The world owns these issuers, so the lanes may keep their logins alive.
+            "image_gen.xai.keepalive": True, "image_gen.openai_codex.keepalive": True,
             **{f"platforms.{name}.enabled": True for name in
                ("signal", "discord", "whatsapp", "instagram")},
             **{f"platforms.{name}.mode": "bridge" for name in

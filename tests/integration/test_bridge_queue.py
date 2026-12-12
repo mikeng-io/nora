@@ -101,7 +101,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement,
         slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
-        adapters={PLATFORM: harness.sink}, gate=None,
+        adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, **kw)
 
 
@@ -426,7 +426,7 @@ async def test_turn_runs_admission_persisted_before_effects(
     """run_durable persists the admission verdict inside the work row BEFORE
     any send — a reclaimed attempt reuses it instead of re-debouncing."""
     h = await harness_factory(script=[ScriptedTurn(
-        tool_calls=[("send_reply", {"text": "bridge reply"})],
+        tool_calls=[("message_send", {"text": "bridge reply"})],
         final_text="bridge reply")])
     store, _, stream = bridge
     env = _envelope("nora say something", 1006)
@@ -703,7 +703,7 @@ async def test_a_bare_room_command_is_bridged_as_command_work_and_replies(
         row = (await conn.execute(sa.select(BRIDGE_WORK).where(
             BRIDGE_WORK.c.id == turn.id))).mappings().one()
     assert row["state"] == "done"
-    assert row["result"]["disposition"] == "send_reply"
+    assert row["result"]["disposition"] == "message_send"
     assert [text for _, text in harness.sink.sent] == [
         "registered — they're a member of this room now"]
     # The explicit occasion is model-free, and the effect really applied.

@@ -116,7 +116,7 @@ async def wiring(tmp_path, record_pg_url):
     doctrine = DoctrineStore(pdir, canary="C", metrics=Metrics()).get()
     deliverer = Deliverer(store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
                           canary="C", tag_id="t1", nora_sender_id="nora",
-                          message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
+                          message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
                           metrics=Metrics())
     metrics = Metrics()
     persons = load_persons(persons_file)
@@ -151,7 +151,7 @@ async def wiring(tmp_path, record_pg_url):
         return {t.tool_name: t for t in tools}["media_fetch"]
 
     def build_all(**kw):
-        """Every tool, not just `media_fetch` — `load_transcript` is the
+        """Every tool, not just `media_fetch` — `transcript_read` is the
         EIGHTH transcript builder and lives in this same closure, so its media
         join is only reachable through the full registry. `conversation_id`
         builds them for another room."""
@@ -274,7 +274,7 @@ async def test_a_kept_picture_is_found_and_sent_only_in_the_room_that_kept_it(
 
     other = wiring["build_all"](media_store=index, conversation_id="g2")
     assert (await _call(other["media_search"], query=""))["results"] == []
-    sent = await _call(other["media_send"], handle=PNG_SHA[:6])
+    sent = await _call(other["message_send"], media=PNG_SHA[:6])
     assert sent["status"] == "nothing_found"
 
 
@@ -1717,7 +1717,7 @@ async def test_layer_1_carries_the_caveat_too(wiring):
     assert wiring["vision"].calls == 0
 
 
-async def test_load_transcript_renders_media_the_way_the_prefill_does(wiring):
+async def test_transcript_read_renders_media_the_way_the_prefill_does(wiring):
     """**The transcript this tool builds carries the description.** The prefill
     joins media custody, so the identical blob renders
     `[image a3f2c1: a plate of noodles - …]` inside `<transcript>`; a path
@@ -1731,17 +1731,17 @@ async def test_load_transcript_renders_media_the_way_the_prefill_does(wiring):
     join = MediaJoin(store=index, screen=scan_identifiers, metrics=Metrics())
     tools = wiring["build_all"](media_join=join)
 
-    out = await tools["load_transcript"]._tool_func(limit=10)
+    out = await tools["transcript_read"]._tool_func(limit=10)
 
     bodies = [m["body"] for m in out["messages"]]
     assert bodies, "the window must actually hold the row"
     assert any("a red square" in (b or "") for b in bodies), (
-        f"load_transcript handed back a bare handle the prefill had just "
+        f"transcript_read handed back a bare handle the prefill had just "
         f"rendered with its comprehension: {bodies}"
     )
 
 
-async def test_load_transcript_with_no_join_wired_renders_the_stored_body(
+async def test_transcript_read_with_no_join_wired_renders_the_stored_body(
     wiring,
 ):
     """The inert control — and the proof that the assertion above is about the
@@ -1749,7 +1749,7 @@ async def test_load_transcript_with_no_join_wired_renders_the_stored_body(
     await _append_image(wiring["store"], conversation_id="g1", sha256=PNG_SHA)
     tools = wiring["build_all"](media_join=None)
 
-    out = await tools["load_transcript"]._tool_func(limit=10)
+    out = await tools["transcript_read"]._tool_func(limit=10)
 
     bodies = [m["body"] for m in out["messages"]]
     assert any(f"[image {PNG_SHA[:6]}]" == (b or "") for b in bodies)

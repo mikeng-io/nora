@@ -32,8 +32,8 @@ _TOOL_RESULT_CAPS: Mapping[str, int] = {
     "web_fetch": MAX_TOOL_RESULT_CHARS,
     "web_search": MAX_TOOL_RESULT_CHARS,
     # The memory graph's search and read verbs (DEC-316): the tighter number.
-    "memory_search": MAX_MEMORY_RESULT_CHARS,
-    "memory_read": MAX_MEMORY_RESULT_CHARS,
+    "graph_search": MAX_MEMORY_RESULT_CHARS,
+    "graph_read": MAX_MEMORY_RESULT_CHARS,
 }
 
 #: The same table under a public name, for the wake and review guards: one table,
@@ -160,7 +160,7 @@ class RegistryToolSource:
                 persons=self._persons, access=self._access,
                 # No tagger: the run is owed to nobody. `Room.scope()`'s degraded
                 # branch therefore narrows to nothing when the roster cannot be
-                # read, and `where_is` answers `unavailable` there.
+                # read, and `location_read` answers `unavailable` there.
                 self_ids=self._self_ids,
             )
         else:

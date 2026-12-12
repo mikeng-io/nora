@@ -56,7 +56,7 @@ async def test_putting_the_same_coordinate_twice_is_not_an_error(store):
 
 async def test_nearest_within_finds_a_cached_point_close_by(store):
     """`nora.analytics` queries by a derived place's CENTROID, which rarely
-    matches the exact rounded key someone's `where_is` question resolved —
+    matches the exact rounded key someone's `location_read` question resolved —
     this is a radius search, not an exact-key lookup."""
     await store.put(lat_rounded=22.4106, lng_rounded=114.1245, address="Yoho Mall")
     got = await store.nearest_within(lat=22.4106, lng=114.1245, radius_m=100.0)

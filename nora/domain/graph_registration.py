@@ -9,16 +9,47 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-from nora.domain.lineage import ROW, Lineage, LineageEntry
+from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
 
 Exposure = Literal["external", "internal", "operator"]
 SourceKind = Literal["page", "account", "place"]
 _EXPOSURE = ("external", "internal", "operator")
 DEPLOYED_ROLLUP_PERSONS = frozenset({"rollup_colocation", "rollup_outing"})
+_SPEECH = frozenset({
+    "messages", "message_edit", "message_reaction", "message_delete", "graph_exchange",
+})
+_POSTS = frozenset({"social_item", "social_item_count", "social_item_state", "social_poll"})
+_ROOMLESS_WITHOUT_LIMITS = frozenset({
+    "claim", "entity", "intention", "source_health", "claim_support", "lesson_tally",
+    "intention_verdict",
+})
 
 
 def identities_column(table: str) -> str:
     return "persons" if table in DEPLOYED_ROLLUP_PERSONS else "identities"
+
+
+def source_lineage(
+    source: str, *, origin: str | None, lineage: Lineage, unit_pass: bool,
+    subject: str | None = None, is_dm: bool = False, has_place_tag: bool = False,
+) -> Lineage:
+    """Resolve the limits carried by a graph source."""
+    if source in _SPEECH and (not is_dm or unit_pass):
+        entry = unresolved(origin) if is_dm or origin is None else message(origin)
+    elif (source in _POSTS or source == "presence_event") and (
+        not unit_pass or subject is not None or origin is not None or lineage.sections
+    ):
+        entry = LineageEntry(PRESENCE if source == "presence_event" else SOCIAL, subject, origin)
+    elif not lineage.sections and (
+        origin is not None or (unit_pass and source not in _ROOMLESS_WITHOUT_LIMITS)
+    ):
+        entry = unresolved(origin)
+    else:
+        return lineage
+    entries: tuple[LineageEntry, ...] = (entry,)
+    if source == "social_item" and has_place_tag:
+        entries += (LineageEntry(PRESENCE, subject, origin),)
+    return lineage.union(Lineage.of({ROW: entries}))
 
 
 class StaleBaseError(Exception):

@@ -63,7 +63,7 @@ class WakeRooms(Protocol):
 
     async def floor(
         self, claim: WakeClaim, scope: PassScope, now: datetime,
-    ) -> Sequence[ContextBlock]: ...
+    ) -> tuple[Sequence[ContextBlock], frozenset[str]]: ...
 
 
 class WakeSurface(Protocol):
@@ -100,11 +100,14 @@ class WakePassRunner:
             return WakeFailed("error")
 
     async def _run(self, claimed: WakeClaim) -> WakeOutcome:
-        now = self._clock() if self._clock is not None else claimed.claimed
+        now = claimed.claimed
+        if self._clock is not None:
+            now = now.astimezone(self._clock().tzinfo)
         scope, direct = await self._rooms.scope(claimed)
         instruction = self._instructions.for_objective(self._occasion.replace("_", "-"))
         revs = self._revisions()
-        room = room_key(scope.room.platform, scope.room.conversation_id)
+        reading = scope.room
+        room = None if reading.whole_unit else room_key(reading.platform, reading.conversation_id)
         context = PassContext(
             scope.unit, room, direct, self._occasion, "reflection", claimed.pass_id,
             current_trace_id() or "", self._model, revs.get("rev_code") or "",
@@ -120,11 +123,11 @@ class WakePassRunner:
             busy = True
 
         with act_pass(authority):
-            room_inputs = {block.name: block for block in
-                           await self._rooms.floor(claimed, scope, now)}
+            room_blocks, transcript_claims = await self._rooms.floor(claimed, scope, now)
+            room_inputs = {block.name: block for block in room_blocks}
             floor = tuple(room_inputs[spec.name] for spec in _BLOCKS if spec.name in room_inputs)
             assembled = await self._assembler.assemble(
-                self._occasion, WakeInput(claimed.stimuli), floor, scope, now,
+                self._occasion, WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
             )
             if assembled.status == "unavailable":
                 return WakeFailed("error")
@@ -135,7 +138,7 @@ class WakePassRunner:
                 observed_ids = tuple(id_ for id_, _ in assembled.observed)
                 if observed_ids != claimed_ids:
                     return WakeFailed("error")
-            seed_pass_shown(assembled.shown)
+            seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
             surface = deferred_surface(tools, resident=(tool.tool_name for tool in tools))
             blocks = (*assembled.blocks, render_tool_catalogue(surface.catalogue))

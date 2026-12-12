@@ -107,7 +107,7 @@ def otel_stack():
 
 
 @pytest.fixture
-def otlp(otel_stack, monkeypatch):
+def otlp(otel_stack, monkeypatch, request):
     """A provider exporting to the fixture under `build_sampler()` — the
     production rule, never AlwaysOn (tests/conftest.py's exported_spans
     docstring is why)."""
@@ -123,11 +123,11 @@ def otlp(otel_stack, monkeypatch):
     provider = TracerProvider(
         sampler=_tracing.build_sampler(),
         resource=Resource.create({"service.name": SERVICE}))
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(
         OTLPSpanExporter(endpoint="http://localhost:4318/v1/traces")))
     monkeypatch.setattr(_tracing.trace, "get_tracer", provider.get_tracer)
-    yield provider
-    provider.shutdown()
+    return provider
 
 
 def _jaeger_trace(trace_id: str, timeout: float = 15.0) -> dict:
@@ -508,7 +508,7 @@ class TestLinkedLifecycle:
                 bt.lifecycle(metrics, "delivery_confirmed", platform=PLATFORM,
                              event_id="ev-t1", action_id="act-t1")
                 bt.action_metrics(metrics, platform=PLATFORM,
-                                  op="send_reply", outcome="confirmed")
+                                  op="message_send", outcome="confirmed")
             # the durable finish carries the completed attempt record in the
             # same fenced write
             finished = bt.attempt_finished_fields(
@@ -879,7 +879,7 @@ class TestInspection:
                 "INSERT INTO bridge_action (action_id, platform, account_key,"
                 " owner_kind, owner_id, op, request, request_hash, state)"
                 " VALUES ('act-u1', :p, 'synthetic', 'work', 'w-x',"
-                " 'send_reply', '{}'::jsonb, 'h-u1', 'uncertain')"),
+                " 'message_send', '{}'::jsonb, 'h-u1', 'uncertain')"),
                 {"p": PLATFORM})
         metrics = Metrics()
         insp = QueueInspector(redis_client, engine=engine, metrics=metrics)
@@ -943,7 +943,7 @@ class TestInspection:
                 "INSERT INTO bridge_action (action_id, platform, account_key,"
                 " owner_kind, owner_id, op, request, request_hash, state)"
                 " VALUES ('act-nf', :p, 'synthetic', 'work', 'w-x',"
-                " 'send_reply', '{}'::jsonb, 'h-nf', 'uncertain')"),
+                " 'message_send', '{}'::jsonb, 'h-nf', 'uncertain')"),
                 {"p": PLATFORM})
         snap = await insp.inspect(["nq:in:signal:empty"], platform=PLATFORM)
         assert snap.status == "ok"

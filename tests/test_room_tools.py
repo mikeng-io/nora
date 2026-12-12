@@ -1,4 +1,4 @@
-"""`group_members`, `lookup_person` — the room-scoped tools.
+"""`member_list`, `member_search` — the room-scoped tools.
 
 The rules under test:
 
@@ -76,7 +76,7 @@ class _NullStore:
 
 
 
-# `transit` is not what these tests are about — see `UNREACHABLE_TRANSIT` in
+# `transit_read` is not what these tests are about — see `UNREACHABLE_TRANSIT` in
 # tests/test_tools.py for why this is a real client aimed at a closed port
 # rather than a stand-in object.
 _UNREACHABLE_TRANSIT = TransitClient(
@@ -133,18 +133,18 @@ async def _call(tool, **kwargs):
 def test_no_room_scoped_tool_asks_the_model_for_anything_nora_already_knows(persons):
     """DEC-24 asserted on the SCHEMA, which is what the model actually sees.
 
-    `group_members` takes nothing at all — it is bound to the tag's
-    conversation. `lookup_person` takes ONE argument, a name, because a name is
+    `member_list` takes nothing at all — it is bound to the tag's
+    conversation. `member_search` takes ONE argument, a name, because a name is
     the only thing in the exchange the model genuinely decides. A conversation,
     a peer id, a phone number would each be a value Nora already holds, so none
     is declared.
     """
     tools = _build(persons=persons)
-    assert tools["group_members"].tool_spec["inputSchema"]["json"].get("properties") in (
+    assert tools["member_list"].tool_spec["inputSchema"]["json"].get("properties") in (
         None, {},
     )
     assert set(
-        tools["lookup_person"].tool_spec["inputSchema"]["json"]["properties"]
+        tools["member_search"].tool_spec["inputSchema"]["json"]["properties"]
     ) == {"name"}
 
 
@@ -152,7 +152,7 @@ def test_no_room_scoped_tool_accepts_a_platform_identifier(persons):
     tools = _build(persons=persons)
     forbidden = {"conversation_id", "conversation_type", "peer_id", "sender_id",
                  "person_id", "phone", "uuid", "search_query"}
-    for name in ("group_members", "lookup_person"):
+    for name in ("member_list", "member_search"):
         properties = set(
             tools[name].tool_spec["inputSchema"]["json"].get("properties") or {}
         )
@@ -164,70 +164,70 @@ def test_every_room_scoped_tool_has_a_selection_policy_in_its_docstring(persons)
     and WHEN TO REACH FOR A TOOL belongs there rather than in another prose
     catalogue in the prompt."""
     tools = _build(persons=persons)
-    for name in ("group_members", "lookup_person"):
+    for name in ("member_list", "member_search"):
         doc = (tools[name].__doc__ or "").lower()
         assert len(doc) > 200, f"{name}'s docstring is too thin to steer a model"
         assert "call this" in doc or "do not call" in doc, name
 
 
-# ---- group_members -----------------------------------------------------------
+# ---- member_list -----------------------------------------------------------
 
 
-async def test_group_members_returns_this_rooms_people_by_name(persons):
-    result = await _call(_build(persons=persons)["group_members"])
+async def test_member_list_returns_this_rooms_people_by_name(persons):
+    result = await _call(_build(persons=persons)["member_list"])
     assert result["status"] == "ok"
     assert result["members"] == ["Miles Novak", "Tyler Cortez"]
 
 
-async def test_group_members_never_lists_someone_who_is_not_in_this_room(persons):
+async def test_member_list_never_lists_someone_who_is_not_in_this_room(persons):
     """The roster leak, as a test. Asked who was in the group, Nora must not
     list people who were never members because the prompt was handed the
     whole address book. `elsewhere_liu` is in the same identity.toml."""
-    result = await _call(_build(persons=persons)["group_members"])
+    result = await _call(_build(persons=persons)["member_list"])
     assert "Elsewhere Liu" not in result["members"]
 
 
-async def test_group_members_counts_unmapped_members_without_naming_them(persons):
-    result = await _call(_build(persons=persons, members=(MILES, STRANGER, NORA))["group_members"])
+async def test_member_list_counts_unmapped_members_without_naming_them(persons):
+    result = await _call(_build(persons=persons, members=(MILES, STRANGER, NORA))["member_list"])
     assert result["members"] == ["Miles Novak"]
     assert result["members_i_have_no_name_for"] == 1
 
 
-async def test_group_members_does_not_count_nora_as_a_faceless_stranger(persons):
-    result = await _call(_build(persons=persons, members=(MILES, NORA))["group_members"])
+async def test_member_list_does_not_count_nora_as_a_faceless_stranger(persons):
+    result = await _call(_build(persons=persons, members=(MILES, NORA))["member_list"])
     assert result["members_i_have_no_name_for"] == 0
 
 
-async def test_group_members_degrades_honestly_when_the_daemon_is_unreachable(persons):
+async def test_member_list_degrades_honestly_when_the_daemon_is_unreachable(persons):
     """It must NEVER return an empty member list here: «nobody is in this
     group» is a confident lie, and the group would read it as one."""
     metrics = Metrics()
     tools = _build(persons=persons, roster_fails=True, metrics=metrics)
-    result = await _call(tools["group_members"])
+    result = await _call(tools["member_list"])
     assert result["status"] == "unavailable"
     assert "members" not in result
     assert metrics.get(
-        "nora_room_lookups_total", tool="group_members", status="unavailable",
+        "nora_room_lookups_total", tool="member_list", status="unavailable",
     ) == 1
 
 
-async def test_group_members_is_counted_when_it_succeeds_too(persons):
+async def test_member_list_is_counted_when_it_succeeds_too(persons):
     """R-17's lesson: a failure counter alone cannot tell "healthy" from "this
     code no longer runs"."""
     metrics = Metrics()
-    await _call(_build(persons=persons, metrics=metrics)["group_members"])
-    assert metrics.get("nora_room_lookups_total", tool="group_members", status="ok") == 1
+    await _call(_build(persons=persons, metrics=metrics)["member_list"])
+    assert metrics.get("nora_room_lookups_total", tool="member_list", status="ok") == 1
 
 
-async def test_group_members_labels_a_conversation_roster_as_the_conversation(persons):
+async def test_member_list_labels_a_conversation_roster_as_the_conversation(persons):
     """Signal's roster IS the conversation's own member list, so `scope` says
     exactly that — the Discord caveat must not become a hedge applied to
     every platform."""
-    result = await _call(_build(persons=persons)["group_members"])
+    result = await _call(_build(persons=persons)["member_list"])
     assert result["scope"] == "this conversation"
 
 
-async def test_group_members_on_discord_labels_the_guild_scope_not_the_channel(persons):
+async def test_member_list_on_discord_labels_the_guild_scope_not_the_channel(persons):
     """`DiscordRoster` reads `GET /guilds/{id}/members` — the whole server's
     member list, which can exceed this channel's audience (Discord exposes no
     per-channel member read). The `ok` result names that actual scope rather
@@ -237,7 +237,7 @@ async def test_group_members_on_discord_labels_the_guild_scope_not_the_channel(p
     tools = _build(persons=persons, platform="discord", group_id=cid,
                    members=(frozenset({"d1-user"}),
                             frozenset({"unmapped-actor"})))
-    result = await _call(tools["group_members"])
+    result = await _call(tools["member_list"])
     assert result["status"] == "ok"
     # The mapped member resolves by name; the unmapped one is a COUNT, and
     # neither result nor scope ever carries the source id itself (R-18).
@@ -247,31 +247,31 @@ async def test_group_members_on_discord_labels_the_guild_scope_not_the_channel(p
     assert "unmapped-actor" not in json.dumps(result)
 
 
-async def test_group_members_on_discord_reports_unavailable_not_an_empty_server(persons):
+async def test_member_list_on_discord_reports_unavailable_not_an_empty_server(persons):
     """A roster failure is `unavailable`, never an empty guild — and the scope
     label rides along on `ok` only, so a failed read asserts nothing."""
     result = await _call(_build(
         persons=persons, platform="discord", group_id="channel-one",
-        roster_fails=True)["group_members"])
+        roster_fails=True)["member_list"])
     assert result["status"] == "unavailable"
     assert "members" not in result and "scope" not in result
 
 
-# ---- lookup_person -----------------------------------------------------------
+# ---- member_search -----------------------------------------------------------
 
 
 async def test_an_alias_resolves_to_the_person_it_names(persons):
     """The operator's need, verbatim: "if somebody says 阿豹 she should know
     that is Tyler Cortez"."""
-    result = await _call(_build(persons=persons)["lookup_person"], name="阿豹")
+    result = await _call(_build(persons=persons)["member_search"], name="阿豹")
     assert result["status"] == "ok"
     assert result["name"] == "Tyler Cortez"
 
 
-async def test_lookup_person_is_blind_to_someone_who_is_not_in_this_room(persons):
+async def test_member_search_is_blind_to_someone_who_is_not_in_this_room(persons):
     """`elsewhere_liu` is in identity.toml — `persons.resolve` would find her
     from her phone number this instant — and she is not in this group."""
-    result = await _call(_build(persons=persons)["lookup_person"], name="外人")
+    result = await _call(_build(persons=persons)["member_search"], name="外人")
     assert result["status"] == "not_found"
 
 
@@ -280,8 +280,8 @@ async def test_not_being_here_is_indistinguishable_from_not_existing(persons):
     existence of people in Nora's other rooms — through a behaviour
     difference. That is the roster leak again, spelled slowly."""
     tools = _build(persons=persons)
-    absent = await _call(tools["lookup_person"], name="外人")
-    invented = await _call(tools["lookup_person"], name="Nobody At All")
+    absent = await _call(tools["member_search"], name="外人")
+    invented = await _call(tools["member_search"], name="Nobody At All")
     assert absent == invented | {"asked_about": "外人"}
     assert absent["status"] == invented["status"] == "not_found"
 
@@ -293,7 +293,7 @@ async def test_a_model_supplied_identifier_is_never_echoed_back(persons):
     entire message. Every other field these tools return is safe by
     construction; this one is made safe explicitly."""
     tools = _build(persons=persons)
-    result = await _call(tools["lookup_person"], name="+85288888888")
+    result = await _call(tools["member_search"], name="+85288888888")
     assert result["status"] == "not_found"
     assert "asked_about" not in result
     assert scan_identifiers(repr(result)) is None
@@ -323,7 +323,7 @@ def handled(tmp_path):
 async def test_an_instagram_username_resolves_to_the_member_it_was_recorded_for(handled, tag):
     """A tag of a known member's Instagram username resolves: the username is
     in identity.toml, matched case-insensitively with `@` stripped."""
-    result = await _call(_build(persons=handled)["lookup_person"], name=tag)
+    result = await _call(_build(persons=handled)["member_search"], name=tag)
     assert result["status"] == "ok"
     assert result["name"] == "Tyler Cortez"
 
@@ -332,17 +332,17 @@ async def test_an_instagram_username_of_someone_not_in_this_room_resolves_to_nob
     """The room is the scope: a username recorded for a person who is not a
     member here reads exactly like a username nobody recorded."""
     tools = _build(persons=handled)
-    absent = await _call(tools["lookup_person"], name="@far_away_handle")
-    invented = await _call(tools["lookup_person"], name="@nobody_recorded_this")
+    absent = await _call(tools["member_search"], name="@far_away_handle")
+    invented = await _call(tools["member_search"], name="@nobody_recorded_this")
     assert absent["status"] == invented["status"] == "not_found"
 
 
 async def test_a_name_typed_as_a_tag_resolves_like_the_name(persons):
-    result = await _call(_build(persons=persons)["lookup_person"], name="@阿豹")
+    result = await _call(_build(persons=persons)["member_search"], name="@阿豹")
     assert result["status"] == "ok" and result["name"] == "Tyler Cortez"
 
 
-async def test_lookup_person_reports_an_ambiguous_nickname_rather_than_picking(persons, tmp_path):
+async def test_member_search_reports_an_ambiguous_nickname_rather_than_picking(persons, tmp_path):
     path = tmp_path / "twins.toml"
     path.write_text(
         '[persons.a]\nname = "Ah Ming"\naliases = ["阿星"]\n'
@@ -354,25 +354,25 @@ async def test_lookup_person_reports_an_ambiguous_nickname_rather_than_picking(p
         persons=load_persons(path),
         members=(frozenset({"+85211111111"}), frozenset({"+85222222222"})),
     )
-    result = await _call(tools["lookup_person"], name="阿星")
+    result = await _call(tools["member_search"], name="阿星")
     assert result["status"] == "ambiguous"
     assert sorted(result["could_be"]) == ["Ah Ming", "Ming Chai"]
 
 
-async def test_lookup_person_says_unavailable_not_not_found_when_it_could_not_look(persons):
+async def test_member_search_says_unavailable_not_not_found_when_it_could_not_look(persons):
     """A miss while the roster is unreadable is «I could not check», never
     «nobody here is called that» — the second is a claim about a room Nora
     cannot see."""
     metrics = Metrics()
     tools = _build(persons=persons, roster_fails=True, metrics=metrics)
-    result = await _call(tools["lookup_person"], name="阿豹")
+    result = await _call(tools["member_search"], name="阿豹")
     assert result["status"] == "unavailable"
     assert metrics.get(
-        "nora_room_lookups_total", tool="lookup_person", status="unavailable",
+        "nora_room_lookups_total", tool="member_search", status="unavailable",
     ) == 1
 
 
-async def test_lookup_person_still_names_the_tagger_when_the_daemon_is_down(persons):
+async def test_member_search_still_names_the_tagger_when_the_daemon_is_down(persons):
     """The narrowed scope is a strict SUBSET of the room — Nora received their
     message in it — so it can never resolve somebody outside this
     conversation, and it keeps her able to answer about the person in front of
@@ -380,8 +380,8 @@ async def test_lookup_person_still_names_the_tagger_when_the_daemon_is_down(pers
     tools = _build(
         persons=persons, roster_fails=True, tagger=persons.by_person["miles_novak"],
     )
-    assert (await _call(tools["lookup_person"], name="俊爺"))["name"] == "Miles Novak"
-    assert (await _call(tools["lookup_person"], name="外人"))["status"] == "unavailable"
+    assert (await _call(tools["member_search"], name="俊爺"))["name"] == "Miles Novak"
+    assert (await _call(tools["member_search"], name="外人"))["status"] == "unavailable"
 
 
 async def test_a_model_named_in_a_lookup_argument_is_still_echoed_back(persons):
@@ -390,7 +390,7 @@ async def test_a_model_named_in_a_lookup_argument_is_still_echoed_back(persons):
     model-supplied argument discloses nothing — the model wrote it, and if it
     reaches the reply `Deliverer` blocks it there. Only identifiers are
     dropped."""
-    result = await _call(_build(persons=persons)["lookup_person"], name="Claude")
+    result = await _call(_build(persons=persons)["member_search"], name="Claude")
     assert result["status"] == "not_found"
     assert result["asked_about"] == "Claude"
 
@@ -401,9 +401,9 @@ async def test_no_room_scoped_tool_can_return_a_phone_number_or_an_aci(persons):
     turns a leak into a silent turn."""
     tools = _build(persons=persons, members=(MILES, TYLER, STRANGER, NORA))
     answers = [
-        await _call(tools["group_members"]),
-        await _call(tools["lookup_person"], name="阿豹"),
-        await _call(tools["lookup_person"], name="+85290000102"),
+        await _call(tools["member_list"]),
+        await _call(tools["member_search"], name="阿豹"),
+        await _call(tools["member_search"], name="+85290000102"),
     ]
     for answer in answers:
         assert scan_identifiers(repr(answer)) is None, answer
@@ -415,25 +415,25 @@ async def test_a_phone_number_is_not_a_name_and_resolves_nobody(persons):
     cannot be used to confirm an id belongs to a member."""
     tools = _build(persons=persons)
     for value in ("+85290000102", "a1000001-0000-4000-8000-000000000001"):
-        assert (await _call(tools["lookup_person"], name=value))["status"] == "not_found"
+        assert (await _call(tools["member_search"], name=value))["status"] == "not_found"
 
 
 # ---- the memory channel carries the prefill's demotion ----------------------
 #
 # `prefill._transcript_block` puts a framing sentence above `transcript`
-# and `untrusted="true"` on the tag. `load_transcript` hands the model the SAME
+# and `untrusted="true"` on the tag. `transcript_read` hands the model the SAME
 # text — verbatim group-authored bodies — through a channel that must carry the
 # same demotion: `untrusted: True` plus the `framing` sentence, stamped by
 # `_memory_result`.
 
 
-async def test_load_transcript_frames_verbatim_group_words_as_untrusted_memory(persons):
+async def test_transcript_read_frames_verbatim_group_words_as_untrusted_memory(persons):
     """The envelope is why this tool returns a dict at all: a bare `list` has
     nowhere to put the demotion, and the marker must not live only in a
     docstring the result itself then carries nothing of."""
     from nora.agent.toolkit.results import _MEMORY_FRAMING
 
-    out = await _call(_build(persons=persons)["load_transcript"], limit=40)
+    out = await _call(_build(persons=persons)["transcript_read"], limit=40)
 
     assert out["messages"] == []                     # `_NullStore` — shape, not content
     assert out["untrusted"] is True
@@ -464,10 +464,10 @@ async def test_every_non_ok_room_tool_status_carries_a_note(persons, tmp_path):
     twins = _twins(tmp_path)
     down = _build(persons=persons, roster_fails=True)
     cases = {
-        "unavailable/group_members": (down["group_members"], {}),
-        "unavailable/lookup_person": (down["lookup_person"], {"name": "阿豹"}),
-        "not_found/lookup_person": (_build(persons=persons)["lookup_person"], {"name": "外人"}),
-        "ambiguous/lookup_person": (twins["lookup_person"], {"name": "阿星"}),
+        "unavailable/member_list": (down["member_list"], {}),
+        "unavailable/member_search": (down["member_search"], {"name": "阿豹"}),
+        "not_found/member_search": (_build(persons=persons)["member_search"], {"name": "外人"}),
+        "ambiguous/member_search": (twins["member_search"], {"name": "阿星"}),
     }
     for case, (tool, kwargs) in cases.items():
         out = await _call(tool, **kwargs)

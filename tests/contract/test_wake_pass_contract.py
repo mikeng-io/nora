@@ -16,7 +16,7 @@ async def test_wake_pass_returns_the_outcome_of_each_claimed_set(scenario, imple
     await scenario.item(second)
     port: WakePass
     if implementation == "runner":
-        script = [ScriptedTurn(tool_calls=[("memory_read", {"id": first})])]
+        script = [ScriptedTurn(tool_calls=[("graph_read", {"id": first})])]
         port = runner(scenario, WakeModel(script), turns=1)
     else:
         port = ScriptedWakePass({(first,): WakeFailed("bound"), (second,): WakeClosed()})

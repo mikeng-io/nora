@@ -20,6 +20,7 @@ no-op.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -36,12 +37,17 @@ from nora.domain.observations import (
     SourceScope,
     target_key,
 )
-from nora.domain.record_query import RecordQuery
+from nora.domain.transcript_history import RecordQuery
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.observations import SqlObservationStore
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
 
@@ -141,6 +147,34 @@ async def _annotation(records: Any, message_id: int):
     rows = await records.recent(conversation_id=SCOPE.conversation_id,
                                 limit=10)
     return next(r.reactions for r in rows if r.id == message_id)
+
+
+async def test_a_fold_with_only_revoked_inputs_is_absent(_union_db):
+    engine = create_sql_engine(_union_db)
+    records, obs = SqlRecordStore(engine), SqlObservationStore(engine)
+    first = await _message(records, "hidden-parent")
+    second = await _message(records, "unrelated-parent")
+    hidden = await _obs(obs, _rx("add", obj="msg:hidden-parent", actor="synthetic-hidden"),
+                        "hidden-probe", first)
+    await _obs(obs, _rx("add", obj="msg:unrelated-parent", actor="synthetic-unrelated"),
+               "unrelated-probe", second)
+    before = await obs.current(scope=SCOPE, kind="reaction", object_ref="msg:hidden-parent")
+    assert before is not None and "synthetic-hidden" in str(before.state)
+    now = datetime.now(UTC)
+    overlay = RestoreRevocations(RevocationMark("synthetic", 1, now), (
+        ("", "platform_observation", str(hidden)),
+    ))
+    try:
+        async with engine.begin() as conn:
+            await install_revocations_in(conn, overlay)
+        after = await obs.current(scope=SCOPE, kind="reaction", object_ref="msg:hidden-parent")
+        assert after is None
+        heads = await obs.heads(scope=SCOPE, kind="reaction")
+        assert {row.object_ref for row in heads} == {"msg:unrelated-parent"}
+    finally:
+        async with engine.begin() as conn:
+            await conn.exec_driver_sql("DELETE FROM graph_restore_revocation")
+        await engine.dispose()
 
 
 # ---- the union fold itself --------------------------------------------------
@@ -321,7 +355,7 @@ async def test_record_query_matches_the_annotation(stores, request):
     await records.append_reaction(
         message_id=mid, message=_touch(emoji="👍", sender="u2"),
         person_id=None)
-    hits, _more, _near = await SqlRecordQuery(engine).query(
+    hits, _more, _near = await SqlTranscriptHistory(engine).query(
         RecordQuery(
             rooms=((SCOPE.platform, SCOPE.conversation_id),),
             start_ms=0, end_ms=NOW * 2))

@@ -54,7 +54,7 @@ def test_obligation_3_hook_events_expose_cancel_tool_and_retry():
     # Load-bearing (DEC-32): this hook fires for a call `_before_tool`
     # CANCELLED as well as for one that ran (`exception` stays None for a
     # cancellation), and `cancel_message` is the only thing that tells them
-    # apart. Without it a `send_reply` vetoed for empty text would set
+    # apart. Without it a `reply_send` vetoed for empty text would set
     # `ReplyGuard._turn_is_over` and end the turn in silence.
     assert "cancel_message" in after, (
         "DRIFT: AfterToolCallEvent.cancel_message is gone — ReplyGuard can no "

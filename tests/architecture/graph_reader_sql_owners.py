@@ -1,0 +1,140 @@
+"""SQL owners for graph data reads and transaction inputs."""
+
+ENGINE_SQL_OWNERS = (
+    {
+        ("nora.memory.adapters.query_engine_rows", name)
+        for name in (
+            "_as_of",
+            "read_routes",
+            "read_versions",
+            "_row_revoked",
+            "_stay_label",
+            "_live_rows",
+            "_entity_has_successor",
+            "_history_rows",
+            "_structure_at_route",
+            "read_live_structure",
+            "live_route_statement",
+            "read_known_live_rows",
+            "read_media_inputs",
+            "media_reading",
+            "_held_media",
+            "_social_content",
+            "apply_time_bounds",
+            "read_apply_time",
+            # The clock projection: a row's versions, text and later touches at a replay clock.
+            "_held_version",
+            "_changed_after",
+        )
+    }
+    | {
+        # The clock projection's search side: one set per statement, never per candidate.
+        ("nora.memory.adapters.query_engine_clock", name)
+        for name in ("_held_join", "_source_rows", "_changed_exchanges")
+    }
+    | {
+        ("nora.memory.adapters.query_engine_session", name)
+        for name in (
+            "SqlGraphRead.entity_keys",
+            "SqlGraphRead.message_keys",
+            "SqlGraphRead.anchor_keys",
+            "SqlGraphRead._anchor_rows",
+        )
+    }
+    | {("nora.memory.adapters.query_engine_edges", name)
+       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
+    | {
+        ("nora.memory.adapters.query_engine_search", name)
+        for name in (
+            "lexical_candidates",
+            "lexical_ids",
+            "_lexical_key_count",
+            "_lexical_range",
+            "_newest_lexical_scope",
+            "_merge_room_keys",
+            "_window_candidates",
+            "vector_ids",
+            "_exact_vector_scope",
+            "_ordered_vector_keys",
+            "_approximate_vector_ids",
+            "rerank_vector_ids",
+            "_note_lexical_only",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_ranges", name)
+        for name in (
+            "_about_items",
+            "about_items",
+            "enrichment_keys",
+            "occurrence_counts",
+            "room_item_ids",
+            "standing_candidates",
+            "preceding_verdict_ids",
+            "preceding_gathering_ids",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_matches", name)
+        for name in (
+            "_indexed", "_messages", "_exchange_citations", "_kind_statement",
+            "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_review", name)
+        for name in (
+            "due_guesses",
+            "_due_lessons",
+            "lesson_evidence_ids",
+            "audience_guess_ids",
+        )
+    }
+    | {
+        ("nora.memory.adapters.query_engine_replay", name)
+        for name in (
+            "ready_page",
+            "ready_page_statement",
+            "unavailable_inputs",
+        )
+    }
+)
+
+
+# These readers supply transaction inputs for observation, registry repair, or admission.
+# Their payloads do not go to a model. Graph reads enter the engine above.
+WRITE_SQL_OWNERS = {
+    ("nora.infra.sql.audit", "_latest_edit"),
+    ("nora.infra.sql.registry_routes", "_stage_page"),
+    ("nora.infra.sql.item_retention", "_lock_message_rooms"),
+    ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
+    # Derives media items from their registered messages; returns only a row count.
+    ("nora.infra.sql.media_items", "derivation"),
+    ("nora.infra.sql.media_items", "derive_media_items"),
+    # Copies a message's stimulus keys and instant to its new media items.
+    ("nora.infra.sql.media_items", "_raise_stimuli"),
+    # Resolves the visible post placements for recording its first reading stimulus.
+    ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
+    ("nora.infra.sql.social_item_writes", "social_item_hidden"),
+    # Whether a cited post was ever place-tagged; one boolean limits the citing row.
+    ("nora.infra.sql.social_item_writes", "held_place"),
+    # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
+    ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
+    ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+} | {
+    # The presence fold's own commit: appends each event once, proves source health from
+    # presence polls, and cites events from the visible episodes it wrote; never a read surface.
+    ("nora.infra.sql.presence_events", name)
+    for name in (
+        "_proof", "record_presence_events", "cite_episode_events", "cite_colocation_events",
+    )
+} | {
+    ("nora.infra.sql.graph_exchanges", name)
+    for name in (
+        "SqlExchanges.lock_message", "SqlExchanges.refresh_message",
+        "SqlExchanges.rebuild_exchanges",
+        "SqlExchanges._refresh_room", "SqlExchanges._refold", "SqlExchanges._retire",
+        "SqlExchanges._messages", "_write_edges",
+    )
+}

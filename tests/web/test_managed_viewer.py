@@ -27,7 +27,7 @@ from nora.web.api import register_web_routes
 from nora.web.managed_viewer import register_managed_viewer
 from nora.web.management_auth import AuthenticationVerifier
 from nora.web.management_sessions import register_session_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 from tests.unit.test_management_authentication import ISSUER, claims, signed
 from tests.web.test_api import NO_SKILLS_DIR
 from tests.web.test_documents_api import JO, KEN, MEI, _seed, _World

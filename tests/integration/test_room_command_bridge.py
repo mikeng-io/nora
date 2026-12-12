@@ -3,7 +3,7 @@ import asyncio
 
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagementRequest
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.testing import FakeAgentRunner
 from tests.integration.test_bridge_queue import (
     CONV,
@@ -27,7 +27,7 @@ async def test_a_durable_room_command_dispatches_exactly_one_queued_turn(
     parked, release_first = asyncio.Event(), asyncio.Event()
 
     class _GatedEcho(FakeAgentRunner):
-        """Replies `reply-to-<body>` through the real send_reply per tag —
+        """Replies `reply-to-<body>` through the real reply_send per tag —
         distinct per invoke — and parks the FIRST queued tag mid-turn so a
         second dispatched under it would be observed."""
         async def invoke(self, *, tools, guard, ctx, **_kwargs):
@@ -36,15 +36,15 @@ async def test_a_durable_room_command_dispatches_exactly_one_queued_turn(
                 await release_first.wait()
             tools_by_name = {t.tool_name: t for t in tools}
             args = {"text": f"reply-to-{ctx.message.body}"}
-            if guard.evaluate("send_reply", args) is None:
-                result = tools_by_name["send_reply"](**args)
+            if guard.evaluate("message_send", args) is None:
+                result = tools_by_name["message_send"](**args)
                 if hasattr(result, "__await__"):
                     await result
-                guard.record("send_reply")
+                guard.record("message_send")
             return "end_turn", "", TagTrace(
                 tag_id=ctx.tag_id,
                 conversation_id=ctx.message.conversation_id,
-                messages=(), transcript=(), outcome="send_reply",
+                messages=(), transcript=(), outcome=TOOL_DELIVERY_OUTCOME,
                 created_at=0)
 
     management, _bindings = await _managed_room()

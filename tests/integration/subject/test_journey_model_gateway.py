@@ -74,7 +74,7 @@ def _foreground_declarations(cfg, request, tool_spec):
                     cfg.llm.model,
                     "<due_intention>Generated intention</due_intention>"
                     "<why_now>intention_due at 2099-01-01T12:00:00+00:00</why_now>",
-                    tools=(tool_spec("send_reply", "text", "string"),),
+                    tools=(tool_spec("message_send", "text", "string"),),
                 ),
                 "proactive",
                 "",
@@ -91,40 +91,11 @@ def _foreground_declarations(cfg, request, tool_spec):
                 "",
             ),
         ],
-        "nora/engagement/debrief_render.py": [
-            (
-                request("standing", cfg.standing.model, "<standing_prior/>"),
-                "fold_room",
-                {"standing": "Generated protocol acknowledgement.", "working_set": []},
-            ),
-            (
-                request(
-                    "standing",
-                    cfg.standing.model,
-                    "<standing_prior/>",
-                    system="Scope of this call: UNIT",
-                ),
-                "fold_unit",
-                {"items": []},
-            ),
-        ],
         "nora/engagement/stages/graph_debrief.py": [
             (
                 request("standing", cfg.standing.model, '<debrief_items occasion="called"/>'),
                 "debrief",
                 {"operations": []},
-            ),
-        ],
-        "nora/ingest/relevance_gate.py": [
-            (
-                request(
-                    "relevance_gate",
-                    cfg.relevance_gate.model,
-                    '<transcript window="1"/>\n{"verdict": "go" | "no_go", "relevance_score": 0.0}',
-                    raw=True,
-                ),
-                "relevance_gate",
-                {"verdict": "no_go", "relevance_score": 0},
             ),
         ],
     }
@@ -219,11 +190,8 @@ def test_generated_subject_answers_every_production_declaration(tmp_path, evalua
         "nora/agent/prefill.py",
         "nora/language/comprehend_render.py",
     }
-    # These declarations are reached by an offline diagnostic or an eval arm.
-    offline = {
-        "nora/subject/context_selector_render.py",
-        "scripts/memory_graph_spike.py",
-    }
+    # This declaration is reached by an offline diagnostic.
+    offline = {"scripts/memory_graph_spike.py", "evals/judge.py"}
     modules = _modules()
     declared = {path for path, tree in modules.items() if declares_blocks(tree)}
     # test_registered_web_browse_journey exercises both retrieval model requests.

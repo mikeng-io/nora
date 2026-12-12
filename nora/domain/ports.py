@@ -185,6 +185,7 @@ from nora.domain.social_stream import Page as Page
 from nora.domain.social_stream import Probe as Probe
 from nora.domain.social_stream import SocialItem as SocialItem
 from nora.domain.social_stream import StorySnapshot as StorySnapshot
+from nora.domain.source_health import HealthTransition as HealthTransition
 from nora.domain.standing import Standing as Standing
 from nora.domain.stimuli import NewStimulus, NewWake, UnitView, WakeGuard, WakeRow
 from nora.domain.utf16 import utf16_len
@@ -496,12 +497,9 @@ class EngageDecision:
     """See module docstring for why `rationale` and `threshold` ride along
     with `confidence` instead of a bare bool or a bare number.
 
-    `relevance_gate` is the Relevance Gate's verdict, deliberately NOT a third value of
-    `engage`: `engage=True` means "a tag admitted, route to the engagement
-    pipeline" and nothing else may mean that. A `relevance_gate=True` decision
-    always has `engage=False`; it marks an untagged message in an opted-in
-    room as a candidate for the quiescence trigger, and the dispatcher routes
-    it there rather than to the tag path."""
+    `ambient` records the room's ambient grant for an untagged message.
+    Only `engage` admits the explicit engagement path.
+    """
 
     engage: bool
     reason: str
@@ -509,7 +507,7 @@ class EngageDecision:
     confidence: float | None = None
     threshold: float | None = None
     allow_episode: bool = False
-    relevance_gate: bool = False
+    ambient: bool = False
 
 
 @dataclass(frozen=True)
@@ -848,8 +846,8 @@ class RecordStore(Protocol):
         message by the timestamp of the REVISION the replier saw, while the
         transcript keeps the message at its original `ts`; so a `ts` no
         message carries but one of its edits does resolves to that message's
-        own `ts`. Any other `ts` comes back unchanged — an exact message match
-        always wins."""
+        own `ts` when both are visible. Any other `ts` comes back unchanged.
+        An exact message match always wins."""
         ...
 
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
@@ -899,7 +897,7 @@ class RecordStore(Protocol):
         size and report a busy room as exactly as busy as the limit."""
         ...
 
-    async def stats(self) -> dict[str, Any]: ...
+    async def stats(self) -> dict[str, Any]: ...  # Physical counts and schema revision.
 
     async def aclose(self) -> None: ...
 
@@ -1212,7 +1210,7 @@ class SourceHealthLog(Protocol):
 
     async def transitions(
         self, *, source: str, since_ms: int,
-    ) -> tuple[HealthRow, ...] | None:
+    ) -> tuple[HealthTransition, ...] | None:
         """`source`'s `transition` rows at or after `since_ms`, oldest first:
         what a poller that has just started rebuilds its halt and back-off
         from. `None` when they could not be read (logged)."""
@@ -1272,14 +1270,14 @@ class MediaLookup:
     batches (an adoption scan, a Dreamer batch), and a sequential `get` per
     distinct blob is an unbounded number of round trips with no timeout.
 
-    `objects` holds only the rows that EXIST; a sha with no row is simply
-    absent, which is `nothing_found` for that blob and not a failure of the
-    lookup.
+    `objects` holds visible rows. `revoked` contains only requested keys and
+    distinguishes private custody withdrawal from ordinary absence.
     """
 
     available: bool
     objects: Mapping[str, MediaObject] = field(default_factory=dict)
     reason: str = ""
+    revoked: frozenset[str] = frozenset()
 
 
 @runtime_checkable
@@ -1793,7 +1791,7 @@ class GeocodeCacheStore(Protocol):
     costs a re-geocode next time, never the caller's answer.
 
     `Whereis.locate` is the only writer: a row is created only when a real
-    `where_is` question reaches `ReverseGeocoder.address_for` (no saved place,
+    `location_read` question reaches `ReverseGeocoder.address_for` (no saved place,
     no Life360 address). `nora.analytics` reads this table READ-ONLY to label
     a derived place — it never calls `ReverseGeocoder` itself — so a place
     nobody has ever asked about stays unlabeled rather than triggering a
@@ -1823,23 +1821,23 @@ class GeocodeCacheStore(Protocol):
 @runtime_checkable
 class WeatherProvider(Protocol):
     """Current weather for a place, as a `WeatherObservation`, or None. NEVER
-    raises — a failure is a missing reading, and the `weather` tool says so
+    raises — a failure is a missing reading, and the `weather_read` tool says so
     rather than the loop paying for an exception (R-5, the grounding discipline).
 
     HK-only today (`HkoWeatherProvider`, the keyless HK Observatory open data),
     but a PORT because the region set will grow: another provider (a global
     weather API for somewhere the HKO does not cover) plugs in behind the same
-    `weather` tool with no tool change. A second implementation means a shared
+    `weather_read` tool with no tool change. A second implementation means a shared
     contract suite both pass (tests/contract/, CLAUDE.md). `place` is what the
     model asked about; a provider that reports the whole region (HKO returns all
     26 stations) may ignore it and let the model pick the nearest — the DEC-24
     division — while a point provider uses it to locate.
 
     SCREENING OBLIGATION: `HkoWeatherProvider` never
-    TRANSMITS `place` (HKO reports the whole territory), so the `weather` tool does
+    TRANSMITS `place` (HKO reports the whole territory), so the `weather_read` tool does
     not screen it. Any future provider that DOES send `place` upstream (a geocoding
     weather API) MUST identifier/coordinate-screen it at the tool layer first — the
-    same egress guard `web_search`/`route` apply — or a model-invented identifier
+    same egress guard `web_search`/`route_search` apply — or a model-invented identifier
     in `place` would leak. Pinned here so that provider inherits the obligation."""
 
     async def current(
@@ -1850,7 +1848,7 @@ class WeatherProvider(Protocol):
 @runtime_checkable
 class ParkingProvider(Protocol):
     """Real-time parking vacancy for a named HK car park, or None. NEVER
-    raises — a failure is a missing reading, and the `parking_status` tool
+    raises — a failure is a missing reading, and the `parking_read` tool
     reports `unavailable` rather than the loop paying for an exception (R-5,
     the same grounding discipline as `WeatherProvider`).
 
@@ -1858,14 +1856,14 @@ class ParkingProvider(Protocol):
     hk-td-tis_5): a per-car-park vacancy JSON (~179 bytes) plus basic-info
     JSON (~500 bytes), reached through the car_park_list.csv index. HK-only
     today, but a PORT because the region set will grow — another parking
-    source plugs in behind the same `parking_status` tool with no tool
+    source plugs in behind the same `parking_read` tool with no tool
     change. `name` is what the model asked about (a venue or car park name);
     matching it to a parking id is the provider's job, so the 105KB index
     never enters model context.
 
-    `strict=True` is `find_parking`'s cross-ref mode: an EXACT name match
+    `strict=True` is `parking_search`'s cross-ref mode: an EXACT name match
     only, so a Google-named lot never attaches another car park's vacancy
-    through a substring fallback. `parking_status` (a user naming a spot)
+    through a substring fallback. `parking_read` (a user naming a spot)
     keeps the fallback, where a distinctive substring is the experience.
 
     RETURN SHAPE: `{"parking_id", "name", "vacancy", "lastupdate"}` on
@@ -1874,7 +1872,7 @@ class ParkingProvider(Protocol):
     failure or an unmatched name. `vacancy` is an INT of spaces free, never
     fabricated; `lastupdate` is the feed's own timestamp string. The opening
     status rides `opening_status`, NOT `status` — the R-27 axis owns the
-    `status` key and `parking_status` spreads this dict under its own
+    `status` key and `parking_read` spreads this dict under its own
     `{"status": "ok", **data}`, so a provider value written into `status`
     would overwrite the contract's `ok`.
     """
@@ -1886,7 +1884,7 @@ class ParkingProvider(Protocol):
 
 @runtime_checkable
 class StreetParkingProvider(Protocol):
-    """Metered on-street parking near a point — the street row `find_parking`
+    """Metered on-street parking near a point — the street row `parking_search`
     appends. NEVER raises — `None` is a missing reading and the tool reports
     `unavailable` (R-5), never a confident zero.
 
@@ -1931,7 +1929,7 @@ class SearchProvider(Protocol):
 
 @dataclass(frozen=True)
 class SteamPlayerState:
-    """One Steam account's live player summary, as the `online_now` tool
+    """One Steam account's live player summary, as the `activity_read` tool
     reads it. `personastate` is Steam's own integer
     (0 offline, 1 online, 2 busy, 3 away, 4 snooze, 5 looking-to-trade,
     6 looking-to-play) — carried RAW, never flattened to a bool, because
@@ -1950,7 +1948,7 @@ class SteamPlayerState:
 
 @runtime_checkable
 class SteamPresenceProvider(Protocol):
-    """Live Steam player summaries behind the `online_now` tool
+    """Live Steam player summaries behind the `activity_read` tool
     NEVER raises — `None` is the WHOLE READ being
     unavailable (transport failure, auth failure, a body that is not
     Steam's envelope), and the tool reports `unavailable` (R-5), never a
@@ -2436,7 +2434,7 @@ class MusicToolBridge(Protocol):
 
 @dataclass(frozen=True)
 class VoiceChannelRef:
-    """A live voice-channel membership, as the `online_now` tool reports it.
+    """A live voice-channel membership, as the `activity_read` tool reports it.
     `channel_id` is the platform's own snowflake and `channel_name` is
     what the model actually says; either may be all the platform exposes."""
 
@@ -2446,7 +2444,7 @@ class VoiceChannelRef:
 
 @runtime_checkable
 class VoicePresenceSource(Protocol):
-    """Who is in a Discord voice channel RIGHT NOW, behind the `online_now`
+    """Who is in a Discord voice channel RIGHT NOW, behind the `activity_read`
     tool — a READ-ONLY seam so `nora.agent` never
     imports `discord.py` (same layered-architecture argument
     `MusicToolBridge`'s docstring gives). NEVER raises — `None` is "no live
@@ -2471,7 +2469,7 @@ class VoicePresenceSource(Protocol):
 
 @dataclass(frozen=True)
 class DiscordPresenceState:
-    """One member's per-person Discord presence, as the `online_now` tool
+    """One member's per-person Discord presence, as the `activity_read` tool
     reports it: Discord's own status word plus rich presence. `status` is
     whatever `member.status` gives
     (`online` / `idle` / `dnd` / `offline` — an invisible member presents
@@ -2488,7 +2486,7 @@ class DiscordPresenceState:
 @runtime_checkable
 class DiscordPresenceSource(Protocol):
     """Per-person Discord presence — status + rich presence — behind
-    `online_now`'s `online` arm (presence, NOT voice-channel membership, is
+    `activity_read`'s `online` arm (presence, NOT voice-channel membership, is
     what "Discord online" means). A READ-ONLY seam so `nora.agent` never imports
     `discord.py` (same layered-architecture argument `VoicePresenceSource`'s
     docstring gives). NEVER raises — `None` is "no live client / the read

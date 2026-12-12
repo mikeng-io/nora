@@ -363,7 +363,7 @@ class InstagramSender:
         # transcript already use for this person, and it is what her memory
         # should read back — not a bare `nka_bpumvg` handle a future rename
         # could orphan. The precedent for
-        # "the audited string and the wire string may differ" is `send_gif`'s
+        # "the audited string and the wire string may differ" is `media_send`'s
         # `record_text` (`tests/architecture/test_outbound_offsets_are_
         # computed_last.py`); this is the same shape one layer further out.
         text, mention_payload = _apply_mention_handles(text, mentions)

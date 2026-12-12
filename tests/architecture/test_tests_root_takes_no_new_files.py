@@ -71,9 +71,8 @@ _ALLOWED: frozenset[str] = frozenset(
         "test_evals_rubric.py",
         "test_exa.py",
         "test_factory.py",
-        "test_find_parking.py",
+        "test_parking_search.py",
         "test_gatherings_domain.py",
-        "test_gatherings_service.py",
         "test_geocode.py",
         "test_giphy.py",
         "test_giphy_deploy.py",
@@ -150,9 +149,9 @@ _ALLOWED: frozenset[str] = frozenset(
         "test_whatsapp_react.py",
         "test_whatsapp_self_id.py",
         "test_whatsapp_send.py",
-        "test_where_been.py",
+        "test_location_query.py",
         "test_whereis.py",
-        "test_who_said.py",
+        "test_transcript_search.py",
     }
 )
 

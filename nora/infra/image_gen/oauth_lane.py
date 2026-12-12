@@ -26,7 +26,7 @@ its token exchange (`_exchange`) and the shape its adapter wants back.
   file under both before it refreshes: two holders of one rotating token is
   how one logs the other out.
 - The daemon's keepalive (`nora.app.oauth_keepalive`) refreshes
-  through `refresh()`, which takes the SAME locks as a `generate_image` call,
+  through `refresh()`, which takes the SAME locks as a `image_create` call,
   so the keeper and a live call never both spend one token.
 
 Every refresh failure is logged with the lane and the reason, never the

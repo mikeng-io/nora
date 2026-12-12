@@ -47,8 +47,11 @@ from nora.domain.rollup import (
     StoredCorridor,
     stay_from_json,
 )
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable, held_mobility_overlap
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.fix_admission import admitted_fix
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.mobility_writes import MobilityWrites
 from nora.infra.sql.schema import (
@@ -137,9 +140,6 @@ def _after(recorded: Any, rank: int, row_id: Any, after: EventPosition) -> Any:
     return sa.or_(later, sa.and_(same, row_id > after.id))
 
 
-
-
-
 class SqlMobilityStore(MobilityWrites):
     def __init__(
         self,
@@ -148,51 +148,96 @@ class SqlMobilityStore(MobilityWrites):
         metrics: Any = None,
         build_id: int | None = None,
         registration: SqlItemRegistration | None = None,
+        audience_unit: str | None = None,
+        presence_gap_ms: int = 900_000,
+        raise_stimuli: bool = True,
     ) -> None:
         self._engine = engine
         self._metrics = metrics
         self._build_id = build_id
+        self._audience_unit = audience_unit
         self._aggregates = AggregateWrites(SqlCognitiveGraph(engine), registration)
+        self._presence_gap_ms = presence_gap_ms
+        self._raise_stimuli = raise_stimuli
 
-    def scoped(self, build_id: int) -> SqlMobilityStore:
-        """Bind a writer to one build."""
+    def scoped(self, build_id: int, *, raise_stimuli: bool = True) -> SqlMobilityStore:
+        """Bind a writer to one build; a rebuild's writer raises no stimulus."""
         return SqlMobilityStore(
-            self._engine,
-            metrics=self._metrics,
-            build_id=build_id,
+            self._engine, metrics=self._metrics, build_id=build_id,
             registration=self._aggregates.registration,
+            presence_gap_ms=self._presence_gap_ms, raise_stimuli=raise_stimuli,
         )
 
     def unbound(self) -> SqlMobilityStore:
         """Resolve the current build on each read."""
         return SqlMobilityStore(
-            self._engine,
-            metrics=self._metrics,
-            registration=self._aggregates.registration,
+            self._engine, metrics=self._metrics, registration=self._aggregates.registration,
+            presence_gap_ms=self._presence_gap_ms,
+        )
+
+    def for_audience(self, unit: str) -> SqlMobilityStore:
+        return SqlMobilityStore(
+            self._engine, metrics=self._metrics, build_id=self._build_id, audience_unit=unit,
+            registration=self._aggregates.registration or self._engine.get_execution_options().get(
+                "item_registration",
+            ),
         )
 
     @property
     def build_id(self) -> int | None:
         return self._build_id
 
-    @staticmethod
-    def _in_build(build: int, table: sa.Table) -> Any:
+    def _build_scope(
+        self, build: tuple[Any, bool], table: sa.Table, *, unavailable: bool = False,
+    ) -> Any:
+        build_id, legacy = build
+        row = table.c
+        unit = self._audience_unit
+        visible = graph_visible(table, unit=unit)
+        if unavailable:
+            visible = sa.or_(~visible, aggregate_unavailable(table, unit=unit))
+        scoped = sa.and_(row.build_id == build_id, row.state == "live", visible)
+        if unit is not None and not legacy:
+            return scoped & (row.unit == unit)
+
         scope = table.alias("scope_copy")
+        # An unavailable unit copy still displaces the subject's unplaced build.
+        owner = scope.c.state == "live" if unit is None else scope.c.unit == unit
         canonical = (
             sa.select(sa.func.min(scope.c.unit))
             .where(
-                scope.c.build_id == build,
-                scope.c.subject_id == table.c.subject_id,
-                scope.c.state == "live",
+                scope.c.build_id == build_id,
+                scope.c.subject_id == row.subject_id,
+                owner,
             )
             .correlate(table)
             .scalar_subquery()
         )
-        return sa.and_(
-            table.c.build_id == build,
-            table.c.state == "live",
-            table.c.unit.is_not_distinct_from(canonical),
+        return scoped & row.unit.is_not_distinct_from(canonical)
+
+    def _in_build(self, build: tuple[Any, bool], table: sa.Table) -> Any:
+        return sa.and_(self._build_scope(build, table),
+                       ~aggregate_unavailable(table, unit=self._audience_unit))
+
+    async def _read_scope(self, subject: str) -> tuple[int, bool]:
+        return await self._read_build(), await self._legacy_allowed(subject)
+
+    async def _legacy_allowed(self, subject: str) -> bool:
+        registration = self._aggregates.registration
+        return bool(self._audience_unit is not None and registration is not None and
+                    set(await registration.scope.person_units(subject)) == {self._audience_unit})
+
+    async def unavailable_windows(
+        self, subject: str, arm: str, start: int, end: int,
+    ) -> tuple[tuple[int, int], ...]:
+        build = await self._read_scope(subject)
+        query = held_mobility_overlap(
+            lambda table: self._build_scope(build, table, unavailable=True),
+            subject, arm, start, end,
         )
+        async with self._engine.connect() as conn:
+            result = await conn.execute(query)
+            return ((start, end),) if result.scalar_one() else ()
 
     async def _read_build(self) -> int:
         """The build a read reads: the bound one, else the current one. With
@@ -208,8 +253,6 @@ class SqlMobilityStore(MobilityWrites):
             raise NoRollupBuildError("no Rollup build is current yet")
         return int(build)
 
-    # -- the readers the agent, the tools and the portal use -----------------
-
     async def places_with_aggregates(self, *, subject_id: str) -> list[dict[str, Any]]:
         """Read derived places and their stay aggregates for one subject.
 
@@ -220,7 +263,7 @@ class SqlMobilityStore(MobilityWrites):
         """
         # The cap keeps the most RECENTLY seen places: places are unbounded
         # per subject (DEC-190), and an id-ascending cut would drop the newest.
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
         places_stmt = (
             sa.select(PRESENCE_DERIVED_PLACES)
             .where(
@@ -292,7 +335,7 @@ class SqlMobilityStore(MobilityWrites):
             return []
         now_ms = int(time.time() * 1000)
         cutoff_ms = now_ms - window_ms
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_STAYS.c.started_ts, PRESENCE_STAYS.c.ended_ts)
             .where(
@@ -346,7 +389,12 @@ class SqlMobilityStore(MobilityWrites):
         if window_ms == 0:
             return []
         cutoff_ms = int(time.time() * 1000) - window_ms
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
+        place_visible = graph_visible(PRESENCE_DERIVED_PLACES)
+        if self._audience_unit is not None:
+            place_visible = self._in_build(build, PRESENCE_DERIVED_PLACES) & (
+                PRESENCE_DERIVED_PLACES.c.unit.is_not_distinct_from(PRESENCE_STAYS.c.unit)
+            )
         stmt = (
             sa.select(
                 PRESENCE_STAYS.c.started_ts, PRESENCE_STAYS.c.ended_ts,
@@ -358,7 +406,8 @@ class SqlMobilityStore(MobilityWrites):
             .select_from(
                 PRESENCE_STAYS.outerjoin(
                     PRESENCE_DERIVED_PLACES,
-                    PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id,
+                    (PRESENCE_STAYS.c.place_id == PRESENCE_DERIVED_PLACES.c.id)
+                    & place_visible,
                 )
             )
             .where(
@@ -394,7 +443,12 @@ class SqlMobilityStore(MobilityWrites):
         if window_ms == 0:
             return {"trips": [], "corridors": []}
         cutoff_ms = int(time.time() * 1000) - window_ms
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
+        corridor_visible = graph_visible(PRESENCE_CORRIDORS)
+        if self._audience_unit is not None:
+            corridor_visible = self._in_build(build, PRESENCE_CORRIDORS) & (
+                PRESENCE_CORRIDORS.c.unit.is_not_distinct_from(PRESENCE_TRIPS.c.unit)
+            )
         stmt = (
             sa.select(
                 PRESENCE_TRIPS.c.id.label("trip_id"),
@@ -403,7 +457,7 @@ class SqlMobilityStore(MobilityWrites):
                 PRESENCE_TRIPS.c.distance_m,
                 PRESENCE_TRIPS.c.avg_speed_kmh,
                 PRESENCE_TRIPS.c.fix_count,
-                PRESENCE_TRIPS.c.corridor_id,
+                PRESENCE_CORRIDORS.c.id.label("corridor_id"),
                 PRESENCE_CORRIDORS.c.sequence.label("corridor_sequence"),
                 PRESENCE_CORRIDORS.c.sample_count.label("corridor_sample_count"),
                 PRESENCE_CORRIDORS.c.first_seen_ts.label("corridor_first_seen_ts"),
@@ -412,7 +466,8 @@ class SqlMobilityStore(MobilityWrites):
             .select_from(
                 PRESENCE_TRIPS.outerjoin(
                     PRESENCE_CORRIDORS,
-                    PRESENCE_TRIPS.c.corridor_id == PRESENCE_CORRIDORS.c.id,
+                    (PRESENCE_TRIPS.c.corridor_id == PRESENCE_CORRIDORS.c.id)
+                    & corridor_visible,
                 )
             )
             .where(
@@ -455,7 +510,7 @@ class SqlMobilityStore(MobilityWrites):
         }
 
     async def stays_for_subject(self, *, subject_id: str) -> list[Stay]:
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_STAYS)
             .where(
@@ -479,7 +534,7 @@ class SqlMobilityStore(MobilityWrites):
     async def trips_for_subject(self, *, subject_id: str) -> list[Trip]:
         """Every trip for the subject in the build, oldest first, WITH its
         road-name sequence."""
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_TRIPS)
             .where(
@@ -495,7 +550,7 @@ class SqlMobilityStore(MobilityWrites):
     async def places_for_subject(self, *, subject_id: str) -> list[DerivedPlace]:
         """Every place for the subject in the build, id-ascending — any
         number of them, two homes included (DEC-190)."""
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_DERIVED_PLACES)
             .where(
@@ -509,18 +564,20 @@ class SqlMobilityStore(MobilityWrites):
         return [_place_from_row(r) for r in rows]
 
     async def place_by_id(self, *, place_id: int) -> DerivedPlace | None:
-        """One derived place by id, whoever's and whichever build's it is:
-        `route` resolves a place a presence read named this turn through it,
-        and the CALLER decides, by the place's
-        `subject_id`, whether this room may be told it. Not build-scoped on
-        purpose: ids are unique across builds, and a place named by a read
-        just before a switch still resolves to the row it named."""
-        stmt = sa.select(PRESENCE_DERIVED_PLACES).where(
-            PRESENCE_DERIVED_PLACES.c.id == place_id,
+        """Resolve the exact place named this turn, including across a build switch."""
+        table = PRESENCE_DERIVED_PLACES
+        stmt = sa.select(table).where(
+            table.c.id == place_id, ~aggregate_unavailable(table, unit=self._audience_unit),
         )
+        unit = self._audience_unit
+        visibility = (graph_visible(table) if unit is None
+                      else self._build_scope((table.c.build_id, True), table))
         async with self._engine.connect() as conn:
-            r = (await conn.execute(stmt)).first()
-        return None if r is None else _place_from_row(r)
+            row = (await conn.execute(stmt.where(visibility))).first()
+        if row is None or (unit is not None and row.unit is None
+                           and not await self._legacy_allowed(row.subject_id)):
+            return None
+        return _place_from_row(row)
 
     async def tagged_places(self) -> list[TaggedPlace]:
         """Every Life360 saved place, EVERY circle — duplicate tags merge
@@ -528,7 +585,7 @@ class SqlMobilityStore(MobilityWrites):
         places = PRESENCE_PLACES.c
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
-            .where(places.state == "live")
+            .where(places.state == "live", graph_visible(PRESENCE_PLACES))
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
         async with self._engine.connect() as conn:
@@ -542,7 +599,7 @@ class SqlMobilityStore(MobilityWrites):
         ]
 
     async def corridors_for_subject(self, *, subject_id: str) -> list[StoredCorridor]:
-        build = await self._read_build()
+        build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_CORRIDORS)
             .where(
@@ -599,10 +656,9 @@ class SqlMobilityStore(MobilityWrites):
                 fix_recorded.label("recorded_ms"),
             )
             .where(
-                PRESENCE_FIXES.c.person_id.in_(list(person_ids)),
-                PRESENCE_FIXES.c.accuracy_m <= 100.0,
-                PRESENCE_FIXES.c.wire_state == "live",
+                PRESENCE_FIXES.c.person_id.in_(list(person_ids)), admitted_fix(),
                 fix_recorded <= through_ms, ~copied_fix,
+                graph_visible(PRESENCE_FIXES),
                 _after(fix_recorded, FIX_RANK, PRESENCE_FIXES.c.id, after),
             )
             .order_by(fix_recorded.asc(), PRESENCE_FIXES.c.id.asc())
@@ -629,6 +685,7 @@ class SqlMobilityStore(MobilityWrites):
                 SOURCE_HEALTH.c.scope.in_(list(circle_ids)),
                 SOURCE_HEALTH.c.at_ms >= after.recorded_ms - _POLL_WRITE_LAG_BOUND_MS,
                 poll_recorded <= through_ms, ~copied_poll,
+                graph_visible(SOURCE_HEALTH),
                 _after(poll_recorded, POLL_RANK, SOURCE_HEALTH.c.id, after),
             )
             .order_by(poll_recorded.asc(), SOURCE_HEALTH.c.id.asc())
@@ -665,7 +722,7 @@ class SqlMobilityStore(MobilityWrites):
         stmt = sa.select(
             PRESENCE_FIXES.c.id, PRESENCE_FIXES.c.ts, PRESENCE_FIXES.c.lat,
             PRESENCE_FIXES.c.lng, PRESENCE_FIXES.c.address, PRESENCE_FIXES.c.is_driving,
-        ).where(PRESENCE_FIXES.c.id.in_(list(ids)))
+        ).where(PRESENCE_FIXES.c.id.in_(list(ids)), graph_visible(PRESENCE_FIXES))
         async with self._engine.connect() as conn:
             rows = {r.id: r for r in (await conn.execute(stmt)).all()}
         return [

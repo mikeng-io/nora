@@ -72,7 +72,7 @@ missing guarantee into a passing gate.
 `FakeDiscordPresenceSource` (`DiscordPresenceSource`, bound to
 `nora.platform.discord.discord_presence.DiscordPresence` by
 `tests/contract/test_discord_presence_contract.py`) are the same rule for
-the `online_now` tool's ports, in their own module (`nora.testing.online`).
+the `activity_read` tool's ports, in their own module (`nora.testing.online`).
 
 `FakeAdapter` is exempt *as a whole*: it keeps
 `.parse()` public and `.listen()` a no-op rather than mirroring
@@ -140,6 +140,7 @@ from nora.testing.fakes import (
     FakeVideoReadingStore,
     transcript_rows,
 )
+from nora.testing.graph_query_engine import FakeGraphQueryEngine, FakeGraphVersion
 from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from nora.testing.online import (
@@ -187,6 +188,8 @@ __all__ = [
     "FakeDiscordPresenceSource",
     "FakeDocumentStore",
     "FakeGeocodeCacheStore",
+    "FakeGraphQueryEngine",
+    "FakeGraphVersion",
     "FakeInstagramAccountLookup",
     "FakeLinkPreviewSource",
     "FakeMediaDescriptionStore",

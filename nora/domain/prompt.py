@@ -21,17 +21,17 @@ cannot import each other. `nora.obs.determination` is a sixth and is gated on
 importing no `nora.*` at all, so it holds the same two-line expression over the
 same `str.splitlines` authority, pinned equal to this one by a named test.
 
-**The placement is the fix.** This collapse spent two days as a private
-`_one_line` inside `nora.ingest.relevance_gate`, where five of the six could not
-reach it — and all five went on rendering raw bodies while that module's own
-tests stayed green.
+
 """
 
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape as _escape
+
+#: The zone a prompt's stamps and clock line render in.
+HKT = timezone(timedelta(hours=8), "HKT")
 
 #: The C0 control characters XML 1.0 forbids OUTRIGHT — everything below 0x20
 #: except tab, newline and carriage return, plus the lone 0x7F. There is no

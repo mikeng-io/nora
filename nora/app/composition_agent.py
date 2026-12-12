@@ -15,12 +15,12 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
 from nora.domain.subagent import SUBAGENT_KIND
+from nora.infra.parking import ParkingClient, StreetParkingClient
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
-from nora.infra.sql.record_query import SqlRecordQuery
-from nora.infra.sql.rollup_read import SqlRollupRead
 from nora.infra.sql.social_stream import readable_social_store
 from nora.infra.sql.video_readings import SqlVideoReadingStore
+from nora.infra.transit.client import TransitClient
 from nora.infra.version import VersionManifest
 
 """Agent surface wiring steps: registry, MCP, backends."""
@@ -99,7 +99,7 @@ class RegistryWiring:
 def build_registry(
     allowlist: Any, blobs: Any, browser: Any, browser_manager: Any,
     cfg: Any, clock: Any, computer: Any, computer_admission: Any,
-    computer_context: Any, computer_dm_scope_for: Any, computer_events: Any,
+    computer_context: Any, computer_scope_for: Any, computer_events: Any,
     computer_exports: Any, computer_leases: Any, computer_sessions: Any,
     computer_settings: Any, content_checks: Any, profile_reader: Any, discord_presence: Any,
     document_service: Any, engine: Any, fetch_client: Any,
@@ -121,7 +121,7 @@ def build_registry(
         room_management=room_management,
         allowlist=allowlist, blobs=blobs, browser=browser, browser_manager=browser_manager,
         cfg=cfg, clock=clock, computer=computer, computer_admission=computer_admission,
-        computer_context=computer_context, computer_dm_scope_for=computer_dm_scope_for,
+        computer_context=computer_context, computer_scope_for=computer_scope_for,
         computer_events=computer_events, computer_exports=computer_exports,
         computer_leases=computer_leases, computer_sessions=computer_sessions,
         computer_settings=computer_settings, content_checks=content_checks,
@@ -157,7 +157,7 @@ def _build_tool_registry(
     computer_admission: Any, computer_sessions: Any, video_desk: Any, fetch_client: Any,
     persons: Any, computer_leases: Any, media_descriptions: Any, media_join: Any,
     geocoder: Any, metrics: Any, media_objects: Any,
-    computer_dm_scope_for: Any, content_checks: Any, profile_reader: Any,
+    computer_scope_for: Any, content_checks: Any, profile_reader: Any,
     subagent_desk: Any, giphy_client: Any, discord_presence: Any, computer: Any,
     presence_store: Any, mcp_tool_groups: Any, image_generator: Any,
     observation_store: Any,
@@ -214,7 +214,7 @@ def _build_tool_registry(
             browser=browser, browser_manager=browser_manager, cfg=cfg,
             computer=computer, computer_admission=computer_admission,
             computer_context=computer_context,
-            computer_dm_scope_for=computer_dm_scope_for,
+            computer_scope_for=computer_scope_for,
             computer_events=computer_events, computer_exports=computer_exports,
             computer_leases=computer_leases, computer_sessions=computer_sessions,
             computer_settings=computer_settings,
@@ -242,16 +242,15 @@ def _memory_tool_args(
     lineage: Any,
     graph_retrieval: Any,
 ) -> Any:
-    """Graph tools and the current Rollup read."""
+    """Scoped graph tools and profiles."""
     import nora.memory as memory_area
 
     return {
         "graph_retrieval": graph_retrieval,
-        # `profile_dispute`'s writes: the graph's dispute and forget verbs. No flag:
+        # `graph_dispute`'s writes: the graph's dispute and forget verbs. No flag:
         # the engagement turn always reads the graph whose IDs the tool takes.
         "memory_intake": memory_area.wire.memory_intake(engine),
         "lineage": lineage,
-        "rollup": SqlRollupRead(engine),
         # Room profiles are read through the turn's graph scope.
         "profile_reader": profile_reader,
     }
@@ -259,16 +258,10 @@ def _memory_tool_args(
 
 def _record_tool_args(
     cfg: Any, engine: Any, observation_store: Any, persons: Any,
-
 ) -> Any:
 
-    """The Record surface's tools: queries, observations, social items, call log."""
+    """The Record surface's tools: observations, social items and call log."""
     return {
-        # `[record_query] enabled` (ships off): without the read the registry
-        # withholds the tool from every turn.
-        "record": SqlRecordQuery(engine) if cfg.record_query.enabled else None,
-        # `record_query`'s typed `kind` branch (docs/design/platform/observations.md
-        # 05): the same store the bridge writes; `None` only in a harness.
         "observations": observation_store,
         # `social_read`: the social stream's recorded items, a SELECT, so no flag (an empty
         # Record answers `nothing_found`). Its store leaves out every item of a person whose
@@ -321,7 +314,7 @@ def _media_tool_args(
 
 def _computer_tool_args(
     browser: Any, browser_manager: Any, cfg: Any, computer: Any,
-    computer_admission: Any, computer_context: Any, computer_dm_scope_for: Any,
+    computer_admission: Any, computer_context: Any, computer_scope_for: Any,
     computer_events: Any, computer_exports: Any, computer_leases: Any,
     computer_sessions: Any, computer_settings: Any,
 ) -> Any:
@@ -345,7 +338,7 @@ def _computer_tool_args(
         # The canonical-DM resolver and the context cache's invalidation —
         # the SAME scope resolution the queue and the context block use, so
         # tools, block and worker jobs land on one VM.
-        "computer_dm_scope_for": computer_dm_scope_for,
+        "computer_scope_for": computer_scope_for,
         "computer_context_invalidate": (
             computer_context.invalidate if computer_context is not None else None
         ),
@@ -362,16 +355,16 @@ def _room_tool_args(
         "weather": weather_client,
         "presence": presence_store,
         "circles": presence_circles,
-        # `where_been`'s read seam (DEC-155): the SAME `SqlMobilityStore` the
+        # `location_query`'s read seam (DEC-155): the SAME `SqlMobilityStore` the
         # web dashboards read through, built once above on the shared engine —
         # no second store, no new lifecycle (one pool, one lifecycle).
         "mobility": mobility,
-        # `room_list`/`room_read` read through the
+        # `room_list`/`transcript_read` read through the
         # SAME presence reader `<presence>` renders from: one model of which
         # rooms exist, not a second one for the tools.
         "rooms": presence_reader,
         "geocoder": geocoder,
-        # `online_now`'s two live-state reads. Either None leaves its arms answering
+        # `activity_read`'s two live-state reads. Either None leaves its arms answering
         # `unavailable` (R-5), never `nothing_found` — the same optional-collaborator shape
         # `mobility` above uses.
         "online": steam_client,
@@ -387,6 +380,17 @@ def _lookup_tool_args(
 ) -> Any:
     """The outbound-lookup tools: search, fetch, route, vision, social, media lookups."""
     return {
+        "transit": TransitClient(
+            kmb_base_url=cfg.transit.kmb_base_url,
+            mtr_schedule_url=cfg.transit.mtr_schedule_url,
+            mtr_routes_url=cfg.transit.mtr_routes_url,
+            mtr_stops_url=cfg.transit.mtr_stops_url,
+        ),
+        "parking": ParkingClient(index_url=cfg.tool_origins.parking_index_url),
+        "street_parking": StreetParkingClient(
+            spaces_url=cfg.street_parking.spaces_url,
+            occupancy_url=cfg.street_parking.occupancy_url,
+        ),
         "route": route_client,
         "vision": vision_client,
         "search": search_client,
@@ -399,7 +403,7 @@ def _lookup_tool_args(
         "relay": relay,
         "refresher": refresher,
         "versions": version_manifest,
-        "releases": GithubReleases(),
+        "releases": GithubReleases(base_url=cfg.tool_origins.releases_url),
         "giphy": giphy_client,
         "reaction": reaction_picker,
         "music": music_bridge,

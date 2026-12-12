@@ -83,7 +83,7 @@ def test_a_username_is_never_a_matchable_kind_on_any_platform():
     and not a tidiness one: its owner renames at will, and the freed name can
     then be claimed by somebody else. Indexed, a rename silently unmaps a
     person and the next holder of that handle resolves AS them — and everything
-    downstream trusts `person_id` completely (peer cards, `where_is`
+    downstream trusts `person_id` completely (peer cards, `location_read`
     disclosure, reminder ownership).
 
     It stays ACCEPTED as metadata so identity.toml can still be read by a

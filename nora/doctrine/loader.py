@@ -56,19 +56,7 @@ _REQUIRED = (
 # last one is DERIVED and has no file at all; a file claiming it is rejected in
 # `_scan`, because the whole point is that it cannot be hand-written. (Tools
 # are described by their schemas, not by a doctrine kind: DEC-150.)
-# `instrument` is the odd one and it is deliberate: the first three describe
-# NORA — who she is, how she behaves, what she may never do — and every rule
-# below that is scoped by kind assumes a reader with judgement, memory and
-# tools. `instrument` describes a MEASUREMENT: a cheap model call that decides
-# something about a room and has none of those. `participation.md` is the only
-# one, and it lives here rather than in code so the operator can tune the
-# Relevance Gate's instruction against live shadow verdicts without a rebuild.
-#
-# It is exempt from the tool-name and RFC-2119 rules that follow, for the same
-# reason `constraint` is exempt from the first: an instrument's instruction has
-# to name its own output values (`no_go`) and may legitimately speak in
-# absolutes, because it is specifying a decision procedure rather than
-# describing a person.
+# Instrument is reserved for authored measurement instructions.
 AUTHORED_KINDS = ("constraint", "identity", "conduct", "instrument")
 DERIVED_KINDS = ("situation",)
 KINDS = (*AUTHORED_KINDS, *DERIVED_KINDS)
@@ -88,8 +76,7 @@ KINDS = (*AUTHORED_KINDS, *DERIVED_KINDS)
 #
 # Each name is a real consumer: `tag` and `heartbeat` are `Doctrine.get`'s two
 # call sites in the engagement and fire paths, `participation` and `proactive`
-# are the two occasions that may decline the floor, `relevance_gate` is the
-# gate's own instrument file, `dreamer` is the background tier's, and
+# are the two occasions that may decline the floor, `dreamer` is the background tier's, and
 # `reaction` is the reaction picker's (`nora.agent.reaction`), and `summons`
 # is the public Instagram summons (`nora.app.summons`): strangers read what she writes there, so
 # it loads only `core/` and
@@ -99,7 +86,7 @@ KINDS = (*AUTHORED_KINDS, *DERIVED_KINDS)
 # adding it here — which is the point.
 AUDIENCES = (
     "tag", "heartbeat", "participation", "proactive",
-    "relevance_gate", "dreamer", "reaction", "summons", "speech_format",
+    "dreamer", "reaction", "summons", "speech_format",
 )
 
 AUTHORITY_TERMINALS = ("situation", "message-content", "tool-output")
@@ -118,7 +105,7 @@ CHANGE_POLICIES = ("operator-only", "agent-may-edit")
 # A bare snake_case identifier is how a tool catalogue is written, and an
 # `identity` or `conduct` file has no other reason to contain one. Structural on
 # purpose: it needs no list of today's tools, so it cannot go stale.
-# `tool_names` on the store closes the rest (`now` — an ordinary English word,
+# `tool_names` on the store closes the rest (`skills` is a plain word,
 # only detectable as backticked code).
 _SNAKE_CASE_RE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 
@@ -410,7 +397,7 @@ def check_kind_boundaries(
     snake_case identifier is how a catalogue is written and an authored file has
     no other reason to carry one, so it needs no list of today's tools and
     cannot rot. `tool_names` adds the tools whose names are also ordinary
-    English (`now`), which are only recognisable as code when backticked.
+    English (such as `skills`), which are only recognisable as code when backticked.
     """
     if section.kind not in ("identity", "conduct"):
         return

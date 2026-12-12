@@ -22,11 +22,9 @@ non-JSON bodies refuse: the byte bound cannot speak for them.
 Reconcile rides the response: non-stream JSON bodies yield `usage`;
 streams are consumed through a wrapped iterator that bounds each
 chunk by the remaining deadline and reconciles the terminal usage
-chunk. Usage counts must be real nonnegative ints — `None`, a bool,
-a negative or anything malformed is indeterminate, and indeterminate
-is terminal: `spent` names it and every later admission refuses.
-Each call's output reservation is released exactly once when its
-response finishes reconciling, success or failure.
+chunk. Malformed usage remains terminal. An interrupted attempt with a
+known output ceiling is charged its reservation when usage is unavailable.
+Each call's reservation is released exactly once at settlement.
 """
 
 from __future__ import annotations
@@ -59,9 +57,8 @@ class RunBudget:
     the post-merge declared output ceiling, and the campaign deadline
     are all checked before the call reaches the inner transport.
     `reconcile` lands measured usage with strict nonnegative-int
-    validation; anything indeterminate latches `spent`, which
-    `finished` reports so a run can never return success over its
-    bound.
+    validation. Interrupted attempts can settle at their output ceiling.
+    `finished` reports a terminal refusal or an outstanding reservation.
     """
 
     max_requests: int
@@ -75,6 +72,8 @@ class RunBudget:
     input_tokens: int = 0
     output_tokens: int = 0
     input_bytes: int = 0
+    indeterminate_attempts: int = field(default=0, init=False)
+    indeterminate_output_tokens: int = field(default=0, init=False)
     _reserved_out: int = field(default=0, repr=False)
     _spent_reason: str | None = field(default=None, repr=False)
     monotonic: Callable[[], float] = time.monotonic
@@ -193,8 +192,18 @@ class RunBudget:
         """Drop one attempt's output reservation, exactly once."""
         self._reserved_out = max(0, self._reserved_out - reservation)
 
+    def charge_indeterminate(self, reservation: int) -> None:
+        """Charge a known output ceiling without masking the attempt's error."""
+        self.indeterminate_attempts += 1
+        self.indeterminate_output_tokens += reservation
+        self.output_tokens += reservation
+        if self.output_tokens > self.max_output_tokens:
+            self.invalidate(
+                f"run budget: output tokens {self.output_tokens} > "
+                f"{self.max_output_tokens}")
+
     def invalidate(self, reason: str) -> None:
-        """A dispatch ended indeterminate (cancel/timeout): spent."""
+        """Latch a terminal refusal while preserving any earlier cause."""
         if self._spent_reason is None:
             self._spent_reason = reason
 
@@ -220,6 +229,8 @@ class RunBudget:
             "input_bytes": self.input_bytes,
             "input_tokens_used": self.input_tokens,
             "output_tokens_used": self.output_tokens,
+            "indeterminate_attempts": self.indeterminate_attempts,
+            "indeterminate_output_tokens": self.indeterminate_output_tokens,
             "spent_reason": self._spent_reason,
         }
 

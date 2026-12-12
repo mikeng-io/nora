@@ -14,7 +14,7 @@ WITHIN one: a model emitting its tool calls as a PARALLEL BATCH is asked about
 every call in the batch before any of them completes, so all of them see the
 pre-batch count and all pass.
 
-Without the reservation, nine `place_info` calls could run against a budget
+Without the reservation, nine `place_read` calls could run against a budget
 of four, and the turn would end `limit_total_tokens` with an empty message —
 so the group hears nothing, which is R-23's shape and the worst way for a
 budget to fail.
@@ -59,7 +59,7 @@ class CallLedger:
         """Calls that COMPLETED, per tool.
 
         Exposed as the live dict rather than a copy because callers read it by
-        subscript (`counts["send_reply"]`) and because `ReplyGuard` publishes
+        subscript (`counts["reply_send"]`) and because `ReplyGuard` publishes
         it under its own `counts` attribute, which tests read. Write through
         `record` — a caller that increments
         this directly bypasses nothing today, but says nothing about in-flight
@@ -130,7 +130,7 @@ class CallLedger:
     def spent(self, tool_name: str) -> int:
         """Finished PLUS in flight — the number a veto message must quote.
 
-        Telling a model it «already called `place_info` 0 time(s)» while
+        Telling a model it «already called `place_read` 0 time(s)» while
         refusing the fifth call of a batch is a sentence that contradicts
         itself, and a model reads that as a reason to retry.
         """

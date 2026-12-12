@@ -105,7 +105,7 @@ async def test_a_checkpointed_session_is_unavailable_and_names_itself(bridge, ca
 
     The most likely Instagram failure by far: a captcha is a NORMAL operating
     state on this platform, not a crash. An empty roster here would be
-    catastrophic in a specific way — `where_is`'s disclosure gate would be
+    catastrophic in a specific way — `location_read`'s disclosure gate would be
     evaluating a room it believes holds nobody.
 
     The RETURN VALUE is not all this pins: 409 falls through to the same

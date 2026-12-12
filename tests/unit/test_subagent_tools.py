@@ -359,9 +359,6 @@ def test_the_tools_are_absent_unless_the_sub_agent_is_enabled():
     assert _surface_names(off) & SUBAGENT_TOOLS == set()
     on = _Desk().registry
     assert _surface_names(on) >= SUBAGENT_TOOLS             # positive control: it builds them
-    # the Relevance Gate's digest offers what a TAG can serve; a window nobody tagged cannot
-    # reach these, so it is never told she can answer from them
-    assert "subagent_read" not in on.capability_digest()
 
 
 def test_the_tools_are_tag_turn_only():
@@ -443,7 +440,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
         doctrine_store=doctrine_store, persons=Persons(by_person={"miles": MILES}, index={}),
         metrics=Metrics(), adapter=adapter, registry=ToolRegistry(documents=service),
         runner=FakeAgentRunner([
-            ScriptedTurn(tool_calls=[("send_reply", {"text": reply})], final_text=reply),
+            ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ]),
     )
     # A room that names Miles: the document Miles made there is one the room's audience reads.

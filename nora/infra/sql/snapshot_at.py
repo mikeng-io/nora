@@ -70,14 +70,24 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import REGCLASS
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
+from nora.infra.sql.claim_revocation_prepare import rebuild_claim_revocations
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_replay_prepare import restore_receipt_inputs
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationsUnavailableError,
+    install_revocations_in,
+    install_rollup_revocations_in,
+    read_revocations_in,
+)
 from nora.infra.sql.history import (
     APPEND_ONLY,
     CAPTURE_SETTING,
@@ -86,6 +96,8 @@ from nora.infra.sql.history import (
     append_only_as_of,
     as_of,
 )
+from nora.infra.sql.media_items import derive_media_items
+from nora.infra.sql.registry_routes import RegistryRoutesUnavailableError, restore_routes
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
     DEPLOY_REVISION,
@@ -193,6 +205,8 @@ class SeedReport:
     #: edit of a message pruned before T): not copied, counted.
     orphaned: dict[str, int]
     history_rows: int
+    #: Copying a cut restores receipt membership. Registration bootstraps ready inputs later.
+    replay_readiness: Literal["not_ready"] = "not_ready"
 
 
 def _require_aware(at: datetime) -> None:
@@ -519,14 +533,19 @@ BACKFILLED: dict[tuple[str, str], str] = {
 }
 
 
-def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
+def _insert_sql(
+    table: str, columns: list[tuple[str, str | None, bool]], *,
+    images: str = "jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image)",
+) -> str:
     """`INSERT ... SELECT` from a JSON array of row images.
 
-    A NOT NULL column with a default reads its default where the image has no
-    value: an image recorded before a later migration added the column holds
-    no key for it, and the migration's own default is what such a row got.
-    A NOT NULL column whose migration dropped its backfill default reads the
-    backfill instead (`BACKFILLED`), for the same reason.
+    A column with a default reads its default where the image has no key for
+    it: an image recorded before a later migration added the column holds no
+    key, and the migration's own default is what such a row got. That holds
+    for a column a later migration made nullable too; a NULL the image does
+    record stays NULL. A NOT NULL column also reads its default for a NULL.
+    A column whose migration dropped its backfill default reads the backfill
+    instead (`BACKFILLED`), for the same reason.
     A foreign key to ANOTHER table keeps only the rows whose parent is
     already there (parents are copied first); `seed` counts what it drops.
     """
@@ -535,10 +554,14 @@ def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
     for name, default, not_null in columns:
         if (table, name) in BACKFILLED:
             exprs.append(f'coalesce(r."{name}", {BACKFILLED[(table, name)]})')
-        elif not_null and default is not None and not default.startswith("nextval("):
+        elif default is None or default.startswith("nextval("):
+            exprs.append(f'r."{name}"')
+        elif not_null:
             exprs.append(f'coalesce(r."{name}", {default})')
         else:
-            exprs.append(f'r."{name}"')
+            exprs.append(
+                f"CASE WHEN jsonb_exists(j.image, '{name}') THEN r.\"{name}\" ELSE {default} END"
+            )
     guards = []
     for constraint in METADATA.tables[table].foreign_key_constraints:
         parent = constraint.referred_table.name
@@ -552,10 +575,11 @@ def _insert_sql(table: str, columns: list[tuple[str, str | None, bool]]) -> str:
         guards.append(
             f'(({nulls}) OR EXISTS (SELECT 1 FROM "{parent}" p WHERE {match}))'  # noqa: S608
         )
-    where = f" WHERE {' AND '.join(guards)}" if guards else ""
+    where = f" WHERE {' AND '.join(guards)}" if guards else " WHERE true"
     return (
         f'INSERT INTO "{table}" ({names}) SELECT {", ".join(exprs)} '  # noqa: S608 — table and column names are module constants, never input
-        f'FROM jsonb_populate_recordset(NULL::"{table}", CAST(:rows AS jsonb)) AS r{where}'
+        f'FROM {images}, '
+        f'jsonb_populate_record(NULL::"{table}", j.image) AS r{where}'
     )
 
 
@@ -563,7 +587,9 @@ def _self_referencing(table: str) -> bool:
     return any(fk.column.table.name == table for fk in METADATA.tables[table].foreign_keys)
 
 
-async def _reset_sequences(conn: AsyncConnection, table: str) -> None:
+async def _reset_sequences(
+    conn: AsyncConnection, table: str, *, preserve_position: bool = False,
+) -> None:
     serials = (await conn.execute(sa.text(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_schema = 'public' AND table_name = :t "
@@ -573,6 +599,11 @@ async def _reset_sequences(conn: AsyncConnection, table: str) -> None:
     for column in serials:
         # Catalog names are identifiers, not SQL: let the dialect escape them.
         maximum: sa.ColumnElement[int] = sa.func.max(sa.column(column))
+        if preserve_position:
+            sequence = sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c"))
+            maximum = sa.func.greatest(maximum, sa.func.pg_sequence_last_value(
+                sa.cast(sequence, REGCLASS),
+            ))
         await conn.execute(
             sa.select(sa.func.setval(
                 sa.func.pg_get_serial_sequence(sa.bindparam("t"), sa.bindparam("c")),
@@ -595,7 +626,10 @@ async def _refuse_a_target_that_holds_rows(conn: AsyncConnection) -> None:
         )
 
 
-async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedReport:
+async def seed(
+    source: AsyncEngine, target: AsyncEngine, at: datetime, *,
+    revocations: RestoreRevocations | None = None,
+) -> SeedReport:
     """Copy every restorable store as of `at` from `source` into `target`.
 
     `target` must be a different, migrated database whose restorable tables
@@ -623,6 +657,11 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
             )
         await dst.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
         await _refuse_a_target_that_holds_rows(dst)
+        try:
+            overlay = revocations if revocations is not None else await read_revocations_in(src)
+            await install_revocations_in(dst, overlay, held_rows_loaded=False)
+        except RevocationsUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
         computed = AggregateWrites(SqlCognitiveGraph(target), None)
         for table in copied_tables():
             if table in APPEND_ONLY and not await _has_table(src, table):
@@ -646,6 +685,13 @@ async def seed(source: AsyncEngine, target: AsyncEngine, at: datetime) -> SeedRe
                 orphaned[table] = offered - inserted
             await _reset_sequences(dst, table)
         history_rows = await _copy_history(src, dst, at)
+        try:
+            await restore_routes(dst)
+        except RegistryRoutesUnavailableError as exc:
+            raise SnapshotRefusedError(str(exc)) from exc
+        await restore_receipt_inputs(dst)
+        await rebuild_claim_revocations(dst)
+        await install_rollup_revocations_in(dst, overlay)
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
 
@@ -668,6 +714,8 @@ async def _rebuild_derived(dst: AsyncConnection) -> None:
     lazily seed it: a mode sentinel plus every live stimulus not CONSUMED in
     that `(unit, mode)` — claimed by a `closed` wake, or by an untracked one
     (already the watermark, never releasable), in either case not failed."""
+    # Media items too: one whose versions postdate the cut (a backfill) is not copied.
+    await derive_media_items(dst)
     await dst.execute(sa.text(
         "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
         " SELECT s.unit, m.mode, s.id FROM stimulus s"

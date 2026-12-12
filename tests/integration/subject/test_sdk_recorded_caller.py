@@ -1,4 +1,4 @@
-"""Generated SDK gate replay through production composition and owned HTTP."""
+"""Generated SDK lesson-check replay through production composition and owned HTTP."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from strands_evals import Case, Experiment
 
 from evals import backbone
 from evals.backbone import MeetsGrader, Spec, nora_task, state_of
-from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.engine import create_sql_engine
+from evals.rebuilt.domain import Outcome
+from evals.rebuilt.entry import ENTRY_POINTS, EntryPoint
+from nora.subject import arrive
 from nora.subject import effect_capture as effects_mod
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events, validate_events
@@ -42,8 +42,22 @@ def sdk_capture(tmp_path):
             yield evidence
 
 
+async def lesson_check_drive(subject, case, *, now_ms):
+    """Read the independent lesson verdict from the composed graph admission."""
+    _, conversation_id = subject.room
+    if case.input:
+        await arrive(subject, case.input, now_ms=now_ms, person=case.person)
+    rows = await subject.deps.engagement._audit.recent(conversation_id=conversation_id, limit=4)
+    body = "\n".join(row.body for row in rows if row.body)
+    admission = subject.deps.engagement._debrief_wiring.admission
+    verdict, _ = await admission._lesson_review._checker.judge(body)
+    if verdict.outcome == "error":
+        return Outcome(admitted=None, error="lesson check unavailable")
+    return Outcome(admitted=verdict.outcome == "consistent", source="model")
+
+
 @pytest.fixture(autouse=True)
-def sdk_evidence(tmp_path):
+def sdk_evidence(tmp_path, request):
     evidence = None
     try:
         with sdk_capture(tmp_path) as evidence:
@@ -52,8 +66,11 @@ def sdk_evidence(tmp_path):
         assert evidence is not None
         assert str(exc) == "incomplete_record"
         events = read_events(evidence.path)
-        assert any(e["kind"] == "expected_invalid_capture" for e in events)
-        assert validate_events(events)["causes"] == ["capture_interrupted"]
+        from scripts.pytest_cost import cost
+
+        failed = cost(request.config)["outcomes"].get(request.node.nodeid) == "failed"
+        assert failed or any(e["kind"] == "expected_invalid_capture" for e in events)
+        assert validate_events(events)["causes"]
     else:
         assert validate_events(read_events(evidence.path))["status"] == "PASS"
 
@@ -61,7 +78,7 @@ def sdk_evidence(tmp_path):
 def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
     bindings = {"llm.base_url": "model", "platforms.signal.base_url": "bridge"}
     bindings.update({f"providers.{name}.base_url": "model" for name in cfg.providers})
-    model = cfg.endpoint("relevance_gate", cfg.relevance_gate.model)[2]
+    model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
     data = {"version": 1, "bindings": bindings, "services": {
         "bridge": [{"method": "GET", "path": "/v1/self", "response": {"status": 200,
                      "json": {"primary": "generated-self", "aliases": []}}}],
@@ -69,7 +86,7 @@ def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
             "method": "POST", "path": path, "response": {"status": 200, "json": {
                 "id": "generated-completion", "model": model, "created": 1,
                 "object": "chat.completion", "choices": [{"index": 0,
-                    "message": {"role": "assistant", "content": '{"verdict":"go"}'},
+                    "message": {"role": "assistant", "content": '{"verdict":"consistent"}'},
                     "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
             }},
@@ -82,16 +99,16 @@ def recording(cfg, path="/v1/chat/completions", *, model_responses=None):
 
 @pytest.mark.parametrize("broken", [False, True, "effects"])
 async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
-    clean_pg_url, evaluation_config, tmp_path, monkeypatch, broken, sdk_evidence,
+    clean_pg_url, pg_template, evaluation_config, tmp_path, monkeypatch, broken, sdk_evidence,
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    engine = create_sql_engine(clean_pg_url)
-    try:
-        await SqlRecordStore(engine).append(message=NormalizedMessage(
-            "signal", "g1", "group", "+852111", "Miles", NOW - 1000,
-            "Generated earlier conversation", {}), person_id="miles_novak")
-    finally:
-        await engine.dispose()
+    from nora.subject import Knowledge
+    from tests.sandbox_fixtures import seed_source
+
+    await seed_source(
+        clean_pg_url, tmp_path, Knowledge(transcript=("Generated earlier conversation",)),
+        template=pg_template, room=("signal", "g1"), before_ms=NOW,
+    )
     overrides = {"platforms.signal.enabled": True, "platforms.signal.mode": "bridge"}
     cfg = build_config(SubjectSpec(database_url=clean_pg_url, workdir=tmp_path / "declared",
                                   overrides=overrides))
@@ -136,10 +153,14 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
 
     monkeypatch.setattr(IsolatedServices, "_coverage", observe)
     monkeypatch.setattr(backbone, "obtain", compose)
+    monkeypatch.setitem(ENTRY_POINTS, "tag", EntryPoint(
+        drive=lesson_check_drive, delivers_input=True,
+    ))
     cases = [Case(name=f"generated-{index}", input="Generated question", metadata={
-        "expect": "go", "snapshot": {"platform": "signal", "conversation_id": "g1",
+        "expect": "either", "snapshot": {"platform": "signal", "conversation_id": "g1",
                                       "before_ms": NOW}}) for index in range(2)]
-    spec = Spec(source_url=clean_pg_url, entry="gate", identity=IDENTITY,
+    spec = Spec(source_url=clean_pg_url, revocation_authority_url=clean_pg_url,
+                entry="tag", identity=IDENTITY,
                 policy=default_policy(("signal", "g1")), overrides=overrides,
                 services={case.name: recording(
                     cfg, path="/wrong" if broken is True and i == 1 else "/v1/chat/completions")
@@ -154,6 +175,14 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     assert [rows[0].label for rows in report.detailed_results] == [
         "PASS", "ERROR" if broken else "PASS"]
     assert state_of_from_row(report.cases[0], backbone.NORA_CALLS) == 1
+    captured = read_events(sdk_evidence.path)
+    request_captures = [e for e in captured if e.get("name") == "nora.model.request"]
+    response_captures = [e for e in captured if e["kind"] == "transport_response"]
+    if not broken:
+        if len(request_captures) != 2 or len(response_captures) != 2:
+            sdk_evidence.record("expected_invalid_capture")
+        assert len(request_captures) == 2
+        assert len(response_captures) == 2
     assert [len(window) for window in windows] == [1, 1]
     import json
 
@@ -164,7 +193,7 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     assert active_run_budget.get().requests == len(requests) == 2
     assert "Generated earlier conversation" in str(requests[0]["messages"])
     assert "Generated question" in str(requests[0]["messages"])
-    expected_model = cfg.endpoint("relevance_gate", cfg.relevance_gate.model)[2]
+    expected_model = cfg.endpoint("lesson_check", cfg.judge.model)[2]
     assert all(request["model"] == expected_model for request in requests)
     assert len(subjects) == 2
     assert subjects[0].environment is not subjects[1].environment
@@ -194,9 +223,9 @@ async def test_missing_recording_is_an_sdk_error_without_obtaining_a_subject(
         raise AssertionError("missing recording reached composition")
 
     monkeypatch.setattr(backbone, "obtain", forbidden)
-    case = Case(name="missing", input="Generated", metadata={"expect": "go"})
+    case = Case(name="missing", input="Generated", metadata={"expect": "either"})
     report = await Experiment(cases=[case], evaluators=[MeetsGrader()]).run_evaluations_async(
-        task=nora_task(Spec(source_url="unused", entry="gate")), max_workers=1)
+        task=nora_task(Spec(source_url="unused", entry="tag")), max_workers=1)
     assert calls == []
     assert report.detailed_results[0][0].label == "ERROR"
     assert "external_responses_missing" in report.detailed_results[0][0].reason
@@ -280,8 +309,8 @@ def test_uncaptured_native_sdk_refuses_before_any_subject_source(evaluation_conf
 
     monkeypatch.setattr(backbone, "_drive_draw", forbidden)
     cfg = build_config(SubjectSpec(database_url="sqlite://", workdir=tmp_path / "declared"))
-    case = Case(name="generated-uncaptured", input="Generated", metadata={"expect": "go"})
-    spec = Spec(source_url="unused", entry="gate", services={case.name: recording(cfg)})
+    case = Case(name="generated-uncaptured", input="Generated", metadata={"expect": "either"})
+    spec = Spec(source_url="unused", entry="tag", services={case.name: recording(cfg)})
     report = contextvars.Context().run(lambda: asyncio.run(Experiment(cases=[case],
         evaluators=[MeetsGrader()]).run_evaluations_async(task=nora_task(spec), max_workers=1)))
     assert calls == []

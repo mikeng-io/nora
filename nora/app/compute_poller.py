@@ -204,7 +204,7 @@ class ComputeJobPoller:
         shape (DEC-138): the bytes in the blob store, a `generated` row in the media index whose
         description is the prompt, so `media_search` / `media_send` find and resend it after the
         provider's link has expired. A failure costs the library entry, never the delivery: the
-        clip is still attached (as `generate_image` does), and it is counted and logged."""
+        clip is still attached (as `image_create` does), and it is counted and logged."""
         data = result.media
         if result.status is not JobStatus.SUCCEEDED or not data:
             return None

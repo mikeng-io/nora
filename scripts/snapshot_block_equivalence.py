@@ -56,6 +56,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -65,11 +66,15 @@ import sqlalchemy as sa
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from evals.backbone import _close, _prefill_capture
+from evals.subject_config import CutoverError, cutover_restored_files
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql import create_readonly_sql_engine
+from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.snapshot_at import materialise
 from nora.subject import SubjectSpec, obtain, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
+from nora.subject.config_schema import ConfigError, PersonsError
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -77,6 +82,10 @@ REPO = Path(__file__).resolve().parents[1]
 #: error: composing `default_policy` or the example identity against a real
 #: room silently measures a subject the deployment never was.
 REQUIRED_LOADS: tuple[str, ...] = ("config.toml", "policy.toml", "identity.toml")
+
+#: The offline comparison's graph-read allowance: content equivalence is the
+#: measurement here, not the turn's latency budget.
+OFFLINE_GRAPH_READ_TIMEOUT_SECONDS = 120.0
 
 
 def _value(text: str) -> object:
@@ -86,6 +95,18 @@ def _value(text: str) -> object:
         return text
 
 
+# The configured revocation authority the restore needs, or None after refusing.
+def _authority() -> str | None:
+    from nora.subject.eval_evidence import EvidenceError
+    from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
+
+    try:
+        return require_revocation_authority(os.environ.get(REVOCATION_AUTHORITY_ENV))
+    except EvidenceError as exc:
+        print(f"refusing to restore: {exc}", file=sys.stderr)
+        return None
+
+
 async def _main(args: argparse.Namespace) -> int:
     at = datetime.fromisoformat(args.at)
     if at.tzinfo is None:
@@ -93,6 +114,8 @@ async def _main(args: argparse.Namespace) -> int:
         return 2
     recorded = blocks_of(args.prefill_text)
     workdir = Path(args.workdir)
+    if (authority := _authority()) is None:  # refuse before any connection
+        return 2
     source = create_readonly_sql_engine(args.source)
     try:
         forced, _ = await materialise(source, at, workdir / "in_force")
@@ -109,6 +132,11 @@ async def _main(args: argparse.Namespace) -> int:
         print("no load recorded by --at for: " + ", ".join(optional_missing)
               + " (composed from the template instead)")
     in_force = workdir / "in_force"
+    try:
+        cutover_restored_files(in_force)
+    except (ConfigError, CutoverError, PersonsError) as exc:
+        print(f"recorded subject refused: {exc}", file=sys.stderr)
+        return 2
     subject_workdir = workdir / "subject"
     overrides: dict[str, object] = {
         # identity/policy CONTENT come from the recorded files via
@@ -128,9 +156,9 @@ async def _main(args: argparse.Namespace) -> int:
     from opentelemetry import trace
 
     from nora.subject.eval_evidence import RunEvidence, fingerprint, revision
+    from nora.subject.obtain import read_eval_credentials
     from nora.subject.recorded_services import RecordedServices
     from nora.subject.sandbox import eval_host_lock
-
     recording = RecordedServices.load(args.services)
     with eval_host_lock() as lock_fd:
         evidence = RunEvidence(
@@ -138,21 +166,24 @@ async def _main(args: argparse.Namespace) -> int:
             metadata={"message_id": args.message_id, "at": at.isoformat(),
                       "config_sha256": fingerprint(in_force / "config.toml"),
                       **revision(REPO)},
-            lock_fd=lock_fd)
+            lock_fd=lock_fd,
+            secrets=read_eval_credentials(in_force / "config.toml"))
         _prefill_capture()
         with evidence.capture(trace.get_tracer_provider()):
-            async with sandbox_as_of(args.source, at) as (url, report):
+            async with sandbox_as_of(
+                args.source, at, revocation_authority_url=authority,
+            ) as (url, report):
                 print(f"restored {sum(report.copied.values())} rows "
                       f"as of {at.isoformat()}")
-                from nora.infra.sql import create_sql_engine
                 eng = create_sql_engine(url)
                 try:
                     async with eng.connect() as conn:
-                        row = (await conn.execute(sa.text(
-                            "SELECT platform, conversation_id, conversation_type, "
-                            "sender_id, sender_name, ts, body FROM messages "
-                            "WHERE id = :i"
-                        ), {"i": args.message_id})).one_or_none()
+                        message = MESSAGES.c
+                        row = (await conn.execute(sa.select(
+                            message.platform, message.conversation_id, message.conversation_type,
+                            message.sender_id, message.sender_name, message.ts, message.body,
+                        ).where(message.id == args.message_id,
+                                visible_message_parent()))).one_or_none()
                 finally:
                     await eng.dispose()
                 if row is None:
@@ -171,6 +202,7 @@ async def _main(args: argparse.Namespace) -> int:
                         identity=(in_force / "identity.toml").read_text(
                             encoding="utf-8"),
                         environment=environment,
+                        graph_read_timeout_seconds=OFFLINE_GRAPH_READ_TIMEOUT_SECONDS,
                     )
                     subject = await obtain(spec)
                     try:
@@ -182,7 +214,9 @@ async def _main(args: argparse.Namespace) -> int:
                                 sender_id=row.sender_id,
                                 sender_name=row.sender_name,
                                 timestamp=row.ts, body=row.body or "", raw={},
-                            ), now=spec.now or at, row_id=args.message_id)
+                            ), now=spec.now or at, row_id=args.message_id,
+                            prepare_lexical_index=True,
+                        )
                     finally:
                         await _close(subject)
     diff = compare_blocks(recorded, restored)

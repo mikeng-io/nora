@@ -1,40 +1,21 @@
 """Select the current review docket and its citable graph evidence."""
 
+from dataclasses import dataclass
 from datetime import datetime
 
-import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-from sqlalchemy.sql import FromClause
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, LESSON_TALLY
-from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.review_grades import current_grade, lesson_verdict_ids
+from nora.memory.adapters.query_engine import open_mechanical_graph
+from nora.memory.adapters.query_engine_review import audience_guess_ids, lesson_evidence_ids
+from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import ReviewCursor, ReviewInput, ReviewTarget
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 _STATES = ("live", "awaiting_weighing")
 # ponytail: show the lesson tally and at most three counted verdicts, contradictions first.
 _LESSON_VERDICT_CAP = 3
-
-
-def _due_guesses(unit: str, now: datetime) -> sa.Select:
-    c = CLAIM.c
-    return sa.select(c.id, c.asserted_at, c.origin_room, c.part).where(
-        c.unit == unit, c.part == "guess", c.state.in_(_STATES), c.window_end <= now,
-        c.exposure != "operator", visible_to_reads(CLAIM), ~current_grade(unit, c.id),
-    )
-
-
-def _due_lessons(unit: str) -> sa.Select:
-    t, c = LESSON_TALLY.c, CLAIM.c
-    return sa.select(t.claim_id, t.asserted_at, c.origin_room, c.part).join(
-        CLAIM, sa.and_(c.unit == t.unit, c.id == t.claim_id),
-    ).where(
-        t.unit == unit, t.contradiction > 0, c.part == "lesson", c.state.in_(_STATES),
-        t.exposure != "operator", c.exposure != "operator",
-        visible_to_reads(LESSON_TALLY), visible_to_reads(CLAIM),
-        ~current_grade(unit, t.claim_id, newer_than=t.asserted_at),
-    )
 
 
 class SqlReviewTargets:
@@ -42,90 +23,96 @@ class SqlReviewTargets:
         self._engine = engine
 
     async def due_review_targets(self, unit: str, now: datetime) -> tuple[ReviewTarget, ...]:
-        due = _due_guesses(unit, now).union_all(_due_lessons(unit))
-        async with self._engine.connect() as conn:
-            return tuple(ReviewTarget(*row) for row in await conn.execute(due))
+        budget = GraphReadBudget(128, 128, 1, 1, 128, 12)
+        async with open_mechanical_graph(self._engine, unit, GraphReadTime(now), budget) as graph:
+            return tuple([target async for page in graph.review_targets() for target in page])
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewAnchors:
+    due: tuple[str, ...]
+    evidence: tuple[tuple[str, str], ...]
+    cursor: ReviewCursor | None
+    since: datetime | None
+    partial: str | None = None
 
 
 async def review_anchors(
-    conn: AsyncConnection, graph: FromClause, unit: str, data: ReviewInput, now: datetime,
+    read: SqlGraphRead,
+    data: ReviewInput,
+    now: datetime,
     room_aliases: tuple[str, ...],
-) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...], ReviewCursor | None, datetime | None]:
-    row = graph.c
-    part = row.image["part"].astext
-    priority = sa.case((part == "lesson", 0), else_=1)
-    origin: sa.ColumnElement[bool] = row.origin_room.in_(room_aliases)
-    if data.include_roomless:
-        origin = origin | row.origin_room.is_(None)
-    due_guesses = _due_guesses(unit, now).with_only_columns(CLAIM.c.id)
-    if data.guesses is not None:
-        due_guesses = due_guesses.where(CLAIM.c.id.in_(data.guesses))
-    query = sa.select(
-        row.graph_id, row.asserted_at, row.event_time, priority.label("priority"),
-        row.image["window_end"].astext.cast(sa.DateTime(timezone=True)).label("window_end"),
-    ).where(
-        row.kind == "claim", row.state.in_(_STATES),
-        origin,
-        sa.or_(
-            sa.and_(part == "guess", row.graph_id.in_(due_guesses)),
-            sa.and_(part == "lesson", row.graph_id.in_(data.lessons)),
-        ),
+) -> ReviewAnchors:
+    guessed = await audience_guess_ids(
+        read._conn,
+        read.unit,
+        now,
+        room_aliases,
+        data.guesses,
+        include_roomless=data.include_roomless,
+        cap=read._budget.candidates + 1,
     )
-    if data.after is not None:
-        # Wrap to the head after all keys past the previous page have had a turn.
-        key = sa.tuple_(priority, row.graph_id)
-        query = query.order_by(sa.case((key <= data.after.target, 1), else_=0))
-    cap = declaration("review").bounds(now).rows
-    candidates = await conn.execute(
-        query.order_by(priority, row.graph_id).limit(cap // (2 + _LESSON_VERDICT_CAP)),
+    cap = read._budget.candidates
+    keys = tuple(dict.fromkeys((*data.lessons, *guessed)))
+    readback = await read.open_rows(keys[:cap])
+    if readback.status == "unavailable":
+        raise RetrievalUnavailableError(readback.cause or "review_targets_unavailable")
+    chosen = [
+        row
+        for row in readback.values
+        if row.kind == "claim"
+        and row.state in ("live", "awaiting_weighing")
+        and row.image is not None
+        and (
+            row.image.get("origin_room") in room_aliases
+            or (row.image.get("origin_room") is None and data.include_roomless)
+        )
+    ]
+    priority = {
+        row.graph_id: (0 if row.graph_id in data.lessons else 1, row.graph_id) for row in chosen
+    }
+    after = data.after.target if data.after is not None else None
+    chosen.sort(
+        key=lambda row: (
+            after is not None and priority[row.graph_id] <= after,
+            *priority[row.graph_id],
+        )
     )
+    page = declaration("review").bounds(now).rows // (2 + _LESSON_VERDICT_CAP)
+    return await _review_page(read, chosen[:page], priority, now, incomplete=len(keys) > cap)
+
+
+async def _review_page(
+    read: SqlGraphRead,
+    chosen: list[GraphRow],
+    priority: dict[str, tuple[int, str]],
+    now: datetime,
+    *,
+    incomplete: bool,
+) -> ReviewAnchors:
     due: list[str] = []
     evidence: list[tuple[str, str]] = []
     cursor = None
     since = None
-    for candidate in candidates:
-        id_ = candidate.graph_id
-        if candidate.window_end is None:
-            evidence_rows = await _lesson_evidence(conn, graph, unit, id_, now)
+    partial = "review_target_bound" if incomplete else None
+    for target in chosen:
+        id_ = target.graph_id
+        raw_end = (target.image or {}).get("window_end")
+        if isinstance(raw_end, str):
+            end = datetime.fromisoformat(raw_end)
+            found = await read.later_items(id_, end, require_subject=True)
+            fact_cap = 2
         else:
-            evidence_rows = await _guess_evidence(
-                conn, graph, candidate.asserted_at, candidate.window_end, now,
-            )
-        refs = tuple(dict.fromkeys(item.graph_id for item in evidence_rows))
-        since = min(since or now, candidate.event_time, *(r.event_time for r in evidence_rows))
+            ids = await lesson_evidence_ids(read._conn, read.unit, id_, now)
+            found = await read.open_rows(ids, projection="structure")
+            fact_cap = 1 + _LESSON_VERDICT_CAP
+        if found.status == "unavailable":
+            partial = partial or found.cause
+        elif found.stop is not None:
+            partial = partial or f"{found.stop.operation}_{found.stop.bound}"
+        covering = found.values[:fact_cap]
+        since = min(since or now, *(row.event_time or now for row in (target, *covering)))
         due.append(id_)
-        evidence.extend((ref, id_) for ref in refs)
-        cursor = ReviewCursor((candidate.priority, id_))
-    return tuple(due), tuple(evidence), cursor, since
-
-
-async def _lesson_evidence(
-    conn: AsyncConnection, graph: FromClause, unit: str, lesson: str, now: datetime,
-) -> list[sa.Row]:
-    row = graph.c
-    tally = sa.and_(row.source == "lesson_tally", row.image["claim_id"].astext == lesson)
-    priority = sa.case((tally, 0), (row.image["ending"].astext == "leaked", 1), else_=2)
-    attached = tally | row.graph_id.in_(lesson_verdict_ids(unit, lesson))
-    query = sa.select(row.graph_id, row.event_time).where(attached, row.event_time <= now)
-    result = await conn.execute(
-        query.order_by(priority, row.graph_id).limit(1 + _LESSON_VERDICT_CAP),
-    )
-    return list(result)
-
-
-async def _guess_evidence(
-    conn: AsyncConnection, graph: FromClause, start: datetime, end: datetime, now: datetime,
-) -> list[sa.Row]:
-    row = graph.c
-    source_health = row.source == "source_health"
-    computed = row.kind == "aggregate"
-    ordinary = sa.and_(row.kind.in_(("item", "aggregate")), ~source_health)
-    result: list[sa.Row] = []
-    for condition, cap in (
-        (ordinary & row.event_time.between(start, end), 2),
-        ((source_health | computed) & row.event_time.between(end, now), 1),
-    ):
-        result.extend(await conn.execute(sa.select(row.graph_id, row.event_time).where(
-            condition, row.state == "live",
-        ).order_by(source_health.desc(), row.event_time.desc(), row.graph_id).limit(cap)))
-    return result
+        evidence.extend((row.graph_id, id_) for row in covering)
+        cursor = ReviewCursor(priority[id_])
+    return ReviewAnchors(tuple(due), tuple(evidence), cursor, since, partial)

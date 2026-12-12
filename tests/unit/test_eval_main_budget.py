@@ -30,9 +30,9 @@ def test_sdk_report_survives_a_failed_real_evidence_recorder(monkeypatch, tmp_pa
     from nora.subject.eval_evidence import EvidenceError, RunEvidence
 
     _prefill_capture()
-    case = Case(name="missing-recording", input="Generated", metadata={"expect": "go"})
+    case = Case(name="missing-recording", input="Generated", metadata={"expect": "reply"})
     experiment = Experiment(cases=[case], evaluators=[MeetsGrader()])
-    task = nora_task(Spec(source_url="unused", entry="gate"))
+    task = nora_task(Spec(source_url="unused", entry="tag"))
     with TemporaryFile() as lock:
         evidence = RunEvidence(run_id="generated", metadata={}, lock_fd=lock.fileno(),
                                private_root=tmp_path)
@@ -86,7 +86,7 @@ def test_judge_timeout_reaches_existing_judge(monkeypatch, tmp_path, configured_
 
     monkeypatch.setattr(m, "Judge", bounded_judge)
     monkeypatch.setattr("sys.argv", ["python -m evals", "tool_selection", "--case",
-                                     "route_where_is_now", "--judge", "--judge-timeout", "90"])
+                                     "route_location_read_now", "--judge", "--judge-timeout", "90"])
     assert m.main() == 0
     assert seen and seen[0]["timeout_seconds"] == 90
 
@@ -113,7 +113,7 @@ model = "routed-judge"
 
     monkeypatch.setattr(m, "_run_one", run_one)
     monkeypatch.setattr("sys.argv", [
-        "python -m evals", "tool_selection", "--case", "route_where_is_now",
+        "python -m evals", "tool_selection", "--case", "route_location_read_now",
         "--judge", "--config", str(config),
     ])
     assert m.main() == 0

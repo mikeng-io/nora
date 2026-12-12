@@ -88,10 +88,10 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                 content=_sse({"role": "assistant", "content": "{}"}, "stop"))
         step = len(requests)
         if step == 1:
-            assert "load_tools" in names
+            assert "tool_load" in names
             assert "web_browse" not in names
             assert "web_browse" in str(body["messages"])
-            tool = {"name": "load_tools",
+            tool = {"name": "tool_load",
                     "arguments": json.dumps({"names": ["web_browse"]})}
         elif step == 2:
             assert "web_browse" in names
@@ -107,8 +107,8 @@ def _scripted_respond(evidence_root: Path, requests: list[dict]):
                        if m.get("role") == "tool" and m.get("tool_call_id") == "c2"]
             assert len(replies) == 1
             assert '"unavailable"' in str(replies[0]["content"])
-            assert "send_reply" in names
-            tool = {"name": "send_reply",
+            assert "message_send" in names
+            tool = {"name": "message_send",
                     "arguments": json.dumps({"text": "done."})}
         delta = {"role": "assistant", "tool_calls": [
             {"index": 0, "id": f"c{step}", "type": "function",
@@ -131,9 +131,19 @@ def _configure_generated_deployment(tmp_path, monkeypatch, pg_admin, pg_template
     with psycopg.connect(admin_url, autocommit=True) as conn:
         conn.execute('DROP DATABASE IF EXISTS "generated_eval" WITH (FORCE)')
         conn.execute('CREATE DATABASE "generated_eval"')
+        # The synthetic source of current revocations for the historical clone.
+        conn.execute('DROP DATABASE IF EXISTS "generated" WITH (FORCE)')
+        conn.execute(psycopg.sql.SQL('CREATE DATABASE "generated" TEMPLATE {}').format(
+            psycopg.sql.Identifier(pg_template),
+        ))
     source_url = (f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
                   f"@{pg_admin.host}:{pg_admin.port}/generated_eval")
     run_migrations(source_url)
+    monkeypatch.setenv(
+        "NORA_EVAL_REVOCATION_AUTHORITY_URL",
+        f"postgresql+asyncpg://{pg_admin.user}:{pg_admin.password}"
+        f"@{pg_admin.host}:{pg_admin.port}/generated",
+    )
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-key")
     asyncio.run(seed_source(
         source_url, tmp_path / "seed",

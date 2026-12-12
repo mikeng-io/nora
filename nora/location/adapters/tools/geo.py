@@ -16,31 +16,18 @@ from nora.location.app.circles import record_result as _record
 log = logging.getLogger("nora.tools")
 
 
-def _make_reverse_geocode(deps):
+def _make__place_by_coordinate(deps):
     content_checks = deps.content_checks
     geocoder = deps.geocoder
     metrics = deps.metrics
     _disclosed_live_addresses = deps._disclosed_live_addresses
 
-    async def reverse_geocode(lat: float, lng: float) -> dict:
-        """What place is this coordinate? Call this when a `where_been` or
-        `where_is` result carried `lat`/`lng`.
-
-        Pass them exactly as that result gave them, never rounded, and never a
-        coordinate from anywhere else (one typed in chat is refused).
-
-        Returns `status`: ok, not_found or unavailable, with a `note` on how to
-        report it.
-
-        Args:
-            lat: The latitude, exactly as a where_been/where_is result gave it.
-            lng: The longitude, exactly as a where_been/where_is result gave it.
-        """
+    async def by_coordinate(lat: float, lng: float) -> dict:
         if geocoder is None:
             # No geocoder wired (offline/eval compositions, or `[presence]`
             # with neither backend keyed). `unavailable`, never `not_found` —
             # a wiring gap must look like «I could not check» (R-5).
-            _record(metrics, "reverse_geocode", "unavailable")
+            _record(metrics, "place_read", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I can't look up coordinates right now. Say you couldn't "
@@ -50,7 +37,7 @@ def _make_reverse_geocode(deps):
             lat_f = float(lat)
             lng_f = float(lng)
         except (TypeError, ValueError):
-            _record(metrics, "reverse_geocode", "unavailable", reason="args")
+            _record(metrics, "place_read", "unavailable", reason="args")
             return {
                 "status": "unavailable",
                 "note": "Those aren't coordinates I can read. Ask the presence "
@@ -61,13 +48,13 @@ def _make_reverse_geocode(deps):
             # The port answers None on a real miss AND on a backend failure —
             # both are «no address found», never a crash (the port's own
             # contract). `not_found` is the honest shape for both.
-            _record(metrics, "reverse_geocode", "not_found")
+            _record(metrics, "place_read", "not_found")
             return {
                 "status": "not_found",
                 "note": "I couldn't pin a place to that coordinate. Say so, and do not guess one.",
             }
-        _record(metrics, "reverse_geocode", "ok")
-        # R-57: a street address resolved THIS turn is a STORED POSITION `route` must
+        _record(metrics, "place_read", "ok")
+        # R-57: a street address resolved THIS turn is a STORED POSITION `route_search` must
         # screen for — an untrusted room cannot launder a live coordinate into a route
         # origin through this tool.
         _disclosed_live_addresses.add(address.strip().casefold())
@@ -80,15 +67,15 @@ def _make_reverse_geocode(deps):
             + (" The coordinate never goes in it." if content_checks else ""),
         }
 
-    return reverse_geocode
+    return by_coordinate
 
 
-def _make_weather(deps):
+def _make_weather_read(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     weather_source = deps.weather_source
 
-    async def weather(place: str | None = None, forecast: bool = False) -> dict:
+    async def weather_read(place: str | None = None, forecast: bool = False) -> dict:
         """The weather in Hong Kong: current conditions, any warnings, the outlook.
         Call this for anything about HK weather.
 
@@ -102,31 +89,31 @@ def _make_weather(deps):
             forecast: True to add the 9-day forecast; default False.
         """
         if kind := scan_outside(place or "", content_checks=content_checks):
-            _record(metrics, "weather", "unavailable", reason=kind)
+            _record(metrics, "weather_read", "unavailable", reason=kind)
             return {"status": "unavailable", "note": "Give a public district or place name."}
         if weather_source is None:
-            _record(metrics, "weather", "unavailable")
+            _record(metrics, "weather_read", "unavailable")
             return dict(_WEATHER_OFF)
         try:
             obs = await weather_source.current(place=place, forecast=forecast)
         except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("weather failed")
+            log.exception("weather_read failed")
             obs = None
         if obs is None:
-            _record(metrics, "weather", "unavailable")
+            _record(metrics, "weather_read", "unavailable")
             return dict(_WEATHER_OFF)
-        _record(metrics, "weather", "ok", forecast=forecast, warned=bool(obs.warnings))
+        _record(metrics, "weather_read", "ok", forecast=forecast, warned=bool(obs.warnings))
         return _weather_result(obs)
 
-    return weather
+    return weather_read
 
 
-def _make_parking_status(deps):
+def _make_parking_read(deps):
     content_checks = deps.content_checks
     metrics = deps.metrics
     parking_source = deps.parking_source
 
-    async def parking_status(name: str) -> dict:
+    async def parking_read(name: str) -> dict:
         """How many spaces are free at a named car park, RIGHT NOW. Call this
         when somebody asks whether a car park or venue has parking.
 
@@ -139,10 +126,10 @@ def _make_parking_status(deps):
             name: the venue or car park name, in the group's words.
         """
         if kind := scan_outside(name, content_checks=content_checks):
-            _record(metrics, "parking_status", "unavailable", reason=kind)
+            _record(metrics, "parking_read", "unavailable", reason=kind)
             return {"status": "unavailable", "note": "Give a public car park name."}
         if parking_source is None:
-            _record(metrics, "parking_status", "unavailable")
+            _record(metrics, "parking_read", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "Parking isn't set up here. Say you couldn't check, "
@@ -151,13 +138,13 @@ def _make_parking_status(deps):
         try:
             data = await parking_source.vacancy(name=name)
         except Exception:  # a tool never raises into the loop (R-5)
-            log.exception("parking_status failed")
+            log.exception("parking_read failed")
             data = None
         if data is None:
             # Distinguish "no such car park" from "couldn't check" — the port
             # collapses both to None, so the tool cannot tell them apart and must
             # NOT invent either; this is the honest `unavailable`, while
-            _record(metrics, "parking_status", "unavailable")
+            _record(metrics, "parking_read", "unavailable")
             return {
                 "status": "unavailable",
                 "note": "I couldn't find that car park in the feed, or couldn't "
@@ -165,7 +152,7 @@ def _make_parking_status(deps):
                 "no spaces, and don't guess a number or a nearby car "
                 "park.",
             }
-        _record(metrics, "parking_status", "ok")
+        _record(metrics, "parking_read", "ok")
         # ADR 0015 §3: how to report a count rides with it, per field present.
         note = []
         if data.get("lastupdate"):
@@ -179,23 +166,23 @@ def _make_parking_status(deps):
         note.append("Never invent a number.")
         return {"status": "ok", **data, "note": " ".join(note)}
 
-    return parking_status
+    return parking_read
 
 
-def _make__find_parking_ok_note(deps):
-    def _find_parking_ok_note(car_parks: list[dict], *, street: bool) -> str:
-        """How to report a `find_parking` `ok` (ADR 0015 §3), per field present:"""
+def _make__parking_search_ok_note(deps):
+    def _parking_search_ok_note(car_parks: list[dict], *, street: bool) -> str:
+        """How to report a `parking_search` `ok` (ADR 0015 §3), per field present:"""
         parts = ["Say each car park's distance (distance_m); don't rank them silently."]
         if any("vacancy" in c for c in car_parks):
             parts.append(
                 "An entry with vacancy is the live answer: quote it with "
-                "its lastupdate time, and don't call parking_status for "
+                "its lastupdate time, and don't call parking_read for "
                 "that lot."
             )
         if any("vacancy" not in c for c in car_parks):
             parts.append(
                 "An entry without vacancy has no live count here (private "
-                "lots usually don't); parking_status can check one only "
+                "lots usually don't); parking_read can check one only "
                 "if they name it."
             )
         if street:
@@ -205,12 +192,12 @@ def _make__find_parking_ok_note(deps):
             )
         return " ".join(parts)
 
-    return _find_parking_ok_note
+    return _parking_search_ok_note
 
 
-def _make_find_parking(deps):
+def _make_parking_search(deps):
     circles = reader_for(deps)
-    async def find_parking(place: str = "") -> dict:
+    async def parking_search(place: str = "") -> dict:
         """Where the nearest car parks are, around a spot the group names. Call
         this when somebody wants parking near somewhere.
 
@@ -235,31 +222,31 @@ def _make_find_parking(deps):
             room=deps.room,
             route_source=deps.route_source,
             street_parking_source=deps.street_parking_source,
-            _find_parking_ok_note=_make__find_parking_ok_note(deps),
+            _parking_search_ok_note=_make__parking_search_ok_note(deps),
             _route_person_names=deps._route_person_names,
         )
-        k_, _, v_ = await _find_parking__wired(c)
+        k_, _, v_ = await _parking_search__wired(c)
         if k_:
             return v_
         if c.place.strip():
-            k_, _, v_ = await _find_parking__validate(c)
+            k_, _, v_ = await _parking_search__validate(c)
             if k_:
                 return v_
         else:
-            k_, _, v_ = await _find_parking__audience(c)
+            k_, _, v_ = await _parking_search__audience(c)
             if k_:
                 return v_
-        k_, _, v_ = await _find_parking__search(c)
+        k_, _, v_ = await _parking_search__search(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return find_parking
+    return parking_search
 
 
-async def _find_parking__wired(c):
+async def _parking_search__wired(c):
     if c.route_source is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
             None,
@@ -274,11 +261,11 @@ async def _find_parking__wired(c):
     return (False, None, None)
 
 
-async def _find_parking__validate(c):
+async def _parking_search__validate(c):
     if scan_outside(c.place, content_checks=c.content_checks) is not None or (
         c.content_checks and _looks_like_coordinate(c.place)
     ):
-        _record(c.metrics, "find_parking", "refused")
+        _record(c.metrics, "parking_search", "refused")
         return (
             True,
             None,
@@ -293,7 +280,7 @@ async def _find_parking__validate(c):
     if c._route_person_names is not None and (
         c.content_checks and _names_a_person(c.place, c._route_person_names)
     ):
-        _record(c.metrics, "find_parking", "refused")
+        _record(c.metrics, "parking_search", "refused")
         return (
             True,
             None,
@@ -307,10 +294,10 @@ async def _find_parking__validate(c):
     try:
         c.resolved = await c.route_source._resolver.resolve(c.place)
     except Exception:
-        log.exception("find_parking resolve failed")
+        log.exception("parking_search resolve failed")
         c.resolved = None
     if c.resolved is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
             None,
@@ -320,7 +307,7 @@ async def _find_parking__validate(c):
             },
         )
     if c.resolved.status == "ambiguous":
-        _record(c.metrics, "find_parking", "ambiguous")
+        _record(c.metrics, "parking_search", "ambiguous")
         return (
             True,
             None,
@@ -334,7 +321,7 @@ async def _find_parking__validate(c):
             },
         )
     if c.resolved.status != "ok" or c.resolved.place is None:
-        _record(c.metrics, "find_parking", "not_found")
+        _record(c.metrics, "parking_search", "not_found")
         return (
             True,
             None,
@@ -347,10 +334,10 @@ async def _find_parking__validate(c):
     return (False, None, None)
 
 
-async def _find_parking__audience(c):
+async def _parking_search__audience(c):
     c.presence_circles = await c.circle_reader.read()
     if c.presence_source is None or not c.presence_circles:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
             None,
@@ -364,7 +351,7 @@ async def _find_parking__audience(c):
         )
     c.view = await c.room.scope()
     if not c.view.available or c.view.degraded:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
             None,
@@ -400,7 +387,7 @@ async def _find_parking__audience(c):
                     circle_id=c.circle.circle_id, person_id=c.person.person_id
                 )
             except Exception:
-                log.exception("find_parking presence read failed")
+                log.exception("parking_search presence read failed")
                 c.fix = None
             if c.fix is not None:
                 c.pos = (c.fix.lat, c.fix.lng)
@@ -408,7 +395,7 @@ async def _find_parking__audience(c):
         if c.pos:
             break
     if c.pos is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
             None,
@@ -424,14 +411,14 @@ async def _find_parking__audience(c):
     return (False, None, None)
 
 
-async def _find_parking__search(c):
+async def _parking_search__search(c):
     try:
         c.parking = await c.route_source.nearby_parking(lat=c.lat, lng=c.lng)
     except Exception:
-        log.exception("find_parking nearby search failed")
+        log.exception("parking_search nearby search failed")
         c.parking = None
     if c.parking is None:
-        _record(c.metrics, "find_parking", "unavailable")
+        _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
             None,
@@ -444,7 +431,7 @@ async def _find_parking__search(c):
             },
         )
     if not c.parking:
-        _record(c.metrics, "find_parking", "nothing_found")
+        _record(c.metrics, "parking_search", "nothing_found")
         return (
             True,
             None,
@@ -475,7 +462,7 @@ async def _find_parking__search(c):
         try:
             c.street = await c.street_parking_source.near(lat=c.lat, lng=c.lng)
         except Exception:
-            log.exception("find_parking street check failed")
+            log.exception("parking_search street check failed")
             c.street = None
         if c.street is not None:
             c.result["street_parking"] = {
@@ -483,7 +470,7 @@ async def _find_parking__search(c):
                 "vacant_bays": c.street.vacant,
                 ("streets"): list(c.street.streets),
             }
-    _record(c.metrics, "find_parking", "ok", count=len(c.out))
-    c.result["note"] = c._find_parking_ok_note(c.out, street="street_parking" in c.result)
+    _record(c.metrics, "parking_search", "ok", count=len(c.out))
+    c.result["note"] = c._parking_search_ok_note(c.out, street="street_parking" in c.result)
     return (True, None, c.result)
     return (False, None, None)

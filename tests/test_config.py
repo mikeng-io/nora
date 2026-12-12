@@ -789,11 +789,11 @@ def test_a_budget_below_one_refuses_to_start():
     every call, so the tool is present, advertised in the schemas, and
     unreachable. Removing the tool is the honest way to do that."""
     with pytest.raises(ValidationError, match="would make the tool unreachable"):
-        _llm_config(budgets={"send_reply": 0})
+        _llm_config(budgets={"message_send": 0})
 
 
 def test_a_valid_budget_override_is_accepted():
-    assert _llm_config(budgets={"send_reply": 9}).budgets == {"send_reply": 9}
+    assert _llm_config(budgets={"message_send": 9}).budgets == {"message_send": 9}
 
 
 def test_audio_and_video_describers_ship_inert():
@@ -1055,8 +1055,6 @@ def test_the_participation_section_is_optional_and_ships_inert(toml_path):
     toml_path.write_text(text[:start] + text[_section_end(text, start):])
     cfg = load(toml_path)
     assert cfg.participation.enabled is False
-    assert cfg.participation.settle_seconds == 10
-    assert cfg.participation.cooldown_minutes == 10
     # The review surface ships OFF too, and with no destination.
     assert cfg.participation.shadow is False
     assert cfg.participation.shadow_channel == ""
@@ -1133,76 +1131,29 @@ def test_a_shadow_channel_on_a_platform_without_guilds_is_not_shape_checked(toml
     assert cfg.participation.shadow_platform == "signal"
 
 
-def test_the_relevance_gate_ships_inert(toml_path):
-    """The relevance gate is OFF, and in review mode when on."""
-    cfg = load(toml_path)
-    assert cfg.relevance_gate.enabled is False
-    assert cfg.relevance_gate.model == "nora-gate"
-    assert cfg.relevance_gate.reasoning_effort == "none"
-    assert cfg.relevance_gate.max_tokens == 512
-    assert cfg.relevance_gate.transcript_rows == 40
-    # Shadow is the shipped POSTURE, unlike [participation]'s: a deployment
-    # that turns the gate on without thinking about review gets review, not
-    # live admission.
-    assert cfg.relevance_gate.shadow is True
-    assert cfg.relevance_gate.shadow_channel == ""
-
-
-def test_the_gate_shadow_requires_a_channel_once_the_gate_is_on(toml_path):
-    """A review surface with nowhere to post would fail soft on every GO —
-    the silent-instrumentation shape R-5 forbids. Gated on `enabled` as well
-    as `shadow`, unlike [participation]'s otherwise identical check, because
-    `shadow` DEFAULTS true here and the unconfigured instance would otherwise
-    refuse at import time."""
-    text = toml_path.read_text()
-    start = text.index("\n[relevance_gate]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + "\n[relevance_gate]\nenabled = true\nshadow = true\n"
-        + text[end:]
-    )
-    with pytest.raises(Exception, match="shadow_channel"):
+def test_a_retired_relevance_gate_table_names_the_config_correction(toml_path):
+    assert load(toml_path).llm.model
+    with toml_path.open("a") as f:
+        f.write("\n[relevance_gate]\nenabled = false\n")
+    with pytest.raises(ConfigError, match=r"relevance_gate.*remove the table"):
         load(toml_path)
 
 
-def test_the_gate_review_channel_needs_its_guild_half_too(toml_path):
-    """The gate's twin of the participation check, and the one that actually
-    fired: on the deployment BOTH sections held the same bare snowflake, and
-    the gate is the one in shadow mode, so it is the one whose GO verdicts
-    went nowhere. Gated on `enabled` for the same reason the emptiness check
-    is — a disabled gate posts nowhere, so its unshaped channel is not yet a
-    contradiction."""
-    text = toml_path.read_text()
-    start = text.index("\n[relevance_gate]")
-    end = _section_end(text, start)
-    head = text[:start] + "\n[relevance_gate]\nshadow = true\n"
-    tail = 'shadow_channel = "100000000000000207"\nshadow_platform = "discord"\n'
-
-    # Gate OFF: nothing is posted, so nothing is asserted about the channel.
-    toml_path.write_text(head + tail + text[end:])
-    assert load(toml_path).relevance_gate.enabled is False
-
-    toml_path.write_text(head + "enabled = true\n" + tail + text[end:])
-    with pytest.raises(Exception, match="guild_id"):
+def test_the_retired_relevance_gate_model_route_is_refused(toml_path):
+    assert load(toml_path).llm.model
+    with toml_path.open("a") as f:
+        f.write('\n[model_routes.relevance_gate]\nmodel = "generated-model"\n')
+    with pytest.raises(ConfigError, match="unknown model route purpose"):
         load(toml_path)
 
 
-def test_the_gate_refuses_to_start_with_no_turn_behind_it(toml_path):
-    """The cross-section refusal, and the reason it must be a refusal rather
-    than a log: the failure it prevents is INVISIBLE. With the gate on and
-    `[participation] enabled = false`, every window is judged and every GO is
-    counted while the room hears nothing — which reads exactly like a gate
-    correctly declining."""
-    text = toml_path.read_text()
-    start = text.index("\n[relevance_gate]")
-    end = _section_end(text, start)
-    toml_path.write_text(
-        text[:start]
-        + '\n[relevance_gate]\nenabled = true\nshadow = false\n'
-        + text[end:]
-    )
-    with pytest.raises(Exception, match="participation"):
+@pytest.mark.parametrize("key", ["settle_seconds", "max_window_messages", "cooldown_minutes"])
+def test_retired_participation_window_keys_are_refused_by_name(toml_path, key):
+    assert load(toml_path).llm.model
+    config = tomlkit.parse(toml_path.read_text())
+    config["participation"][key] = 10
+    toml_path.write_text(tomlkit.dumps(config))
+    with pytest.raises(ConfigError, match=rf"\[participation\] {key} has been removed"):
         load(toml_path)
 
 
@@ -1212,7 +1163,7 @@ def test_an_unknown_reasoning_effort_refuses_to_start():
     from nora.app.composition_helpers import _reasoning_effort
     assert _reasoning_effort("none", source="x") == "none"
     with pytest.raises(Exception, match="reasoning effort"):
-        _reasoning_effort("nope", source="[relevance_gate] reasoning_effort")
+        _reasoning_effort("nope", source="[lessons] check_reasoning_effort")
 
 
 def test_an_unknown_standing_key_is_a_startup_failure(toml_path):

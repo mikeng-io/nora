@@ -2,27 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
-from typing import Any
-from uuid import uuid4
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.sql import Select
 
 from nora.infra.sql.aggregate_writes import AggregateWrites
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import visible_message_parent, visible_unregistered_row
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.infra.sql.schema import METADATA, PRESENCE_FIXES, PRESENCE_PLACES
+from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_FIXES, PRESENCE_PLACES
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
-from nora.memory.adapters.stored_item_planes import ItemPlanes
+from nora.memory.adapters.stored_item_planes import ItemPlanes, item_page
 from nora.memory.app.register_stored_rows import TableRegistration
 from nora.memory.domain.registration import BACKFILL_AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES
 
 Rows = Sequence[RowData]
+Progress = Callable[[str, int], None]
 
 
 def _key(table: sa.Table) -> tuple[str, ...]:
@@ -31,24 +32,31 @@ def _key(table: sa.Table) -> tuple[str, ...]:
     )
 
 
-async def _write_items(
-    conn: AsyncConnection, table: sa.Table, keys: tuple[str, ...],
-    rows: Sequence[RowData], copies: Sequence[RowData],
+async def _register_keys(
+    conn: AsyncConnection, table: sa.Table, rows: Sequence[RowData],
 ) -> None:
     records = sa.func.unnest(
         sa.bindparam("graph_ids", type_=ARRAY(sa.Text)),
         sa.bindparam("units", type_=ARRAY(sa.Text)),
     ).table_valued("id", "unit").render_derived()
     registry = pg_insert(REGISTRY).from_select(
-        ("id", "unit", "kind"), sa.select(records.c.id, records.c.unit, sa.literal("item")),
-    ).on_conflict_do_nothing(index_elements=["id", "unit"])
-    all_rows = (*rows, *copies)
+        ("id", "unit", "kind", "table_name"),
+        sa.select(records.c.id, records.c.unit, sa.literal("aggregate"), sa.literal(table.name)),
+    ).on_conflict_do_update(
+        index_elements=["id", "unit"],
+        set_={"state": "live", "content_hash": None, "tombstoned_at": None, "occurred_at": None},
+        where=(REGISTRY.c.kind == "aggregate") & (REGISTRY.c.state == "tombstoned"),
+    )
     # The registry's history must predate the source row that references it.
-    await conn.execute(registry, {
-        "graph_ids": [row["graph_id"] for row in all_rows],
-        "units": [row["unit"] for row in all_rows],
-    })
+    pairs = sorted({(row["graph_id"], row["unit"]) for row in rows})
+    graph_ids, units = zip(*pairs, strict=True)
+    await conn.execute(registry, {"graph_ids": list(graph_ids), "units": list(units)})
 
+
+
+async def _update_rows(
+    conn: AsyncConnection, table: sa.Table, keys: tuple[str, ...], rows: Sequence[RowData],
+) -> None:
     key_columns = {f"_source_{name}": table.c[name].type for name in keys}
     shared = {
         name: value for name, value in rows[0].items()
@@ -73,25 +81,83 @@ async def _write_items(
     await conn.execute(update, {"items": payload})
 
 
-async def _ids(conn: AsyncConnection, table: sa.Table, count: int) -> Iterator[Any]:
-    if count == 0:
-        return iter(())
-    if table.autoincrement_column is None:
-        return iter(str(uuid4()) for _ in range(count))
-    sequence = sa.func.pg_get_serial_sequence(table.name, "id")
-    values = await conn.scalars(sa.select(sa.func.nextval(sequence)).select_from(
-        sa.func.generate_series(1, count).table_valued(),
-    ))
-    return iter(values)
+async def _insert_copies(conn: AsyncConnection, table: sa.Table, rows: list[dict]) -> None:
+    fields = tuple(key for key in rows[0] if table.c[key].computed is None)
+    data = sa.func.jsonb_to_recordset(sa.bindparam("copies", type_=JSONB)).table_valued(
+        *(sa.column(key, table.c[key].type) for key in fields),
+    ).render_derived(with_types=True)
+    await conn.execute(sa.insert(table).from_select(fields, sa.select(*data.c)), {
+        "copies": [
+            {key: value.isoformat() if isinstance(value, datetime) else value
+             for key, value in row.items() if key in fields}
+            for row in rows
+        ],
+    })
+
+
+async def _place_fixes(
+    conn: AsyncConnection, page: Select, memberships: dict[str, tuple[str, ...]],
+) -> tuple[int, int, int]:
+    table = PRESENCE_FIXES
+    p = page.cte("unplaced_fixes")
+    c = p.c
+    membership = sa.func.jsonb_to_recordset(sa.literal([
+        {"person": person, "unit": unit}
+        for person, units in memberships.items() for unit in units
+    ], type_=JSONB)).table_valued(
+        sa.column("person", sa.Text), sa.column("unit", sa.Text),
+    ).render_derived(with_types=True)
+    units = sa.select(*c, membership.c.unit.label("target_unit")).select_from(
+        p.join(membership, membership.c.person == c.person_id),
+    ).cte("fix_units")
+    u, current = units.c, table.alias().c
+    native_key = (u.circle_id, u.person_id, u.ts, u.target_unit)
+    uncovered = sa.select(*u).where(~sa.exists().where(
+        sa.tuple_(current.circle_id, current.person_id, current.ts, current.unit)
+        == sa.tuple_(*native_key),
+    )).ext(distinct_on(*native_key)).order_by(*native_key, u.id).subquery()
+    d = uncovered.c
+    chosen = sa.select(*d, sa.func.row_number().over(
+        partition_by=d.id, order_by=d.target_unit,
+    ).label("ordinal")).cte("placed_fixes")
+    d = chosen.c
+    update = sa.update(table).where(table.c.id == d.id, d.ordinal == 1).values(
+        unit=d.target_unit,
+    ).cte("fix_updates")
+    names = tuple(column.name for column in table.c if column.name != "id")
+    values = [d.target_unit if name == "unit" else d[name] for name in names]
+    copies = sa.insert(table).from_select(
+        names, sa.select(*values).where(d.ordinal > 1),
+    ).cte("fix_copies")
+    registered, written, scoped, total = (await conn.execute(sa.select(
+        sa.func.count(), sa.func.count(sa.distinct(d.id)),
+        sa.select(sa.func.count(sa.distinct(u.id))).scalar_subquery(),
+        sa.select(sa.func.count()).select_from(p).scalar_subquery(),
+    ).select_from(chosen).add_cte(update, copies))).one()
+    return registered, total - scoped, scoped - written
 
 
 class SqlStoredRows:
-    def __init__(self, engine: AsyncEngine, scope: RegistrationScope) -> None:
+    def __init__(
+        self, engine: AsyncEngine, scope: RegistrationScope, *,
+        progress: Progress | None = None, progress_every: int = 50_000,
+        before_batch: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         self._engine = engine
         self._scope = scope
+        # Reports each step's start, then every `progress_every` rows read.
+        self._progress = progress or (lambda step, rows: None)
+        self._progress_every = progress_every
+        self._before_batch = before_batch
         graph = SqlCognitiveGraph(engine)
         self._items = ItemPlanes(scope)
         self._aggregates = AggregatePlanes(AggregateWrites(graph, None), scope)
+
+    async def register_pointers(self) -> None:
+        if self._before_batch is not None:
+            await self._before_batch()
+        async with self._engine.begin() as conn:
+            await self._scope.register_pointers_in(conn)
 
     async def register_table(self, name: str, *, batch_size: int) -> TableRegistration:
         if name not in BACKFILL_ITEM_SOURCES and name not in BACKFILL_AGGREGATE_FAMILIES:
@@ -104,126 +170,122 @@ class SqlStoredRows:
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
             .with_for_update()
         )
+        if "id" in table.c:
+            stmt = stmt.where(visible_unregistered_row(table))
+        if name in {"message_edit", "message_reaction", "message_delete"}:
+            stmt = stmt.where(sa.exists().where(
+                MESSAGES.c.id == table.c.message_id, visible_message_parent(),
+            ))
         cursor = None
-        registered = unscoped = 0
+        registered = unscoped = seen = 0
+        self._progress(name, seen)
         while True:
+            if self._before_batch is not None:
+                await self._before_batch()
             async with self._engine.begin() as conn:
-                batch = (await conn.execute(
-                    stmt if cursor is None else stmt.where(key > cursor),
-                )).mappings().all()
-                if not batch:
-                    return TableRegistration(registered, unscoped)
-                cursor = tuple(batch[-1][name] for name in keys)
+                page = stmt if cursor is None else stmt.where(key > cursor)
                 if name in BACKFILL_ITEM_SOURCES:
-                    n, outside = await self._register_items(conn, table, keys, batch)
+                    items = await item_page(conn, name, keys, page)
+                    if items is None:
+                        return TableRegistration(registered, unscoped)
+                    seen = self._advance(name, seen, items.size)
+                    cursor = items.cursor
+                    n, outside = await self._items.register(
+                        conn, table, keys, page.where(key <= cursor), items,
+                    )
                 else:
+                    batch = (await conn.execute(page)).mappings().all()
+                    if not batch:
+                        return TableRegistration(registered, unscoped)
+                    seen = self._advance(name, seen, len(batch))
+                    cursor = tuple(batch[-1][name] for name in keys)
                     n, outside = await self._register_aggregates(conn, table, keys, batch)
                 registered += n
                 unscoped += outside
 
-    async def _register_items(
-        self, conn: AsyncConnection, table: sa.Table, keys: tuple[str, ...], batch: Rows,
-    ) -> tuple[int, int]:
-        name = table.name
-        parents = await self._items.dependencies(conn, name, batch)
-        inputs = [(row, await self._items.scope_for(name, row, parents)) for row in batch]
-        count = sum(max(len(unit_info[0]) - 1, 0) for _, unit_info in inputs)
-        ids = await _ids(conn, table, count)
-        changes, copies = [], []
-        unscoped = 0
-        for row, (units, origin, identities) in inputs:
-            if not units:
-                unscoped += 1
-                continue
-            original = tuple(row[name] for name in keys)
-            for index, unit in enumerate(units):
-                key = original if index == 0 else (next(ids),)
-                values = self._items.values(
-                    name, row, unit=unit, key=key, origin=origin, identities=identities,
-                )
-                if index == 0:
-                    changes.append({**values, **{
-                        f"_source_{name}": value for name, value in zip(keys, key, strict=True)
-                    }})
-                else:
-                    copies.append({**row, **values, "id": key[0]})
-        if changes:
-            await _write_items(conn, table, keys, changes, copies)
-            if copies:
-                await conn.execute(sa.insert(table), copies)
-        return len(changes) + len(copies), unscoped
-
     async def _register_aggregates(
         self, conn: AsyncConnection, table: sa.Table, keys: tuple[str, ...], batch: Rows,
     ) -> tuple[int, int]:
-        registered = unscoped = 0
+        rows = []
+        unscoped = 0
         for row in batch:
             units = await self._aggregates.units_for(table, row)
-            if not units:
+            if units:
+                rows.extend((row, unit, index == 0) for index, unit in enumerate(units))
+            else:
                 unscoped += 1
-                continue
-            if table is PRESENCE_PLACES:
-                await conn.execute(PRESENCE_PLACES.delete().where(
-                    PRESENCE_PLACES.c.unit.is_(None),
-                    PRESENCE_PLACES.c.circle_id == row["circle_id"],
-                    PRESENCE_PLACES.c.place_id == row["place_id"],
-                ))
-            for index, unit in enumerate(units):
-                planes = await self._aggregates.values(conn, table, row, unit)
-                if index == 0 and table is not PRESENCE_PLACES:
-                    await conn.execute(sa.update(table).where(
-                        *(table.c[name] == row[name] for name in keys),
-                    ).values(planes))
-                else:
-                    copy = {**row, **planes}
-                    copy.pop("id", None)
-                    await conn.execute(sa.insert(table).values(copy))
-                registered += 1
-        return registered, unscoped
+        if not rows:
+            return 0, unscoped
+        inputs = await self._aggregates.prepare(conn, table, rows)
+        updated, copies = [], []
+        for index, (row, unit, first) in enumerate(rows):
+            planes = await self._aggregates.values(conn, table, row, unit, batch=inputs, slot=index)
+            if first and table is not PRESENCE_PLACES:
+                updated.append({**planes, **{f"_source_{key}": row[key] for key in keys}})
+            else:
+                copy = {**row, **planes}
+                copy.pop("id", None)
+                copies.append(copy)
+        await _register_keys(conn, table, (*updated, *copies))
+        if table is PRESENCE_PLACES:
+            await conn.execute(PRESENCE_PLACES.delete().where(
+                PRESENCE_PLACES.c.unit.is_(None),
+                sa.tuple_(*(PRESENCE_PLACES.c[name] for name in keys)).in_({
+                    tuple(row[name] for name in keys) for row, _, _ in rows
+                }),
+            ))
+        if updated:
+            # A linked place/corridor can be NULL on some source rows.
+            links = {"place_id", "corridor_id"} & set(table.c.keys())
+            originals = (row for row, _, first in rows if first)
+            for values, source in zip(updated, originals, strict=True):
+                for key in links:
+                    values.setdefault(key, source[key])
+            await _update_rows(conn, table, keys, updated)
+        if copies:
+            await _insert_copies(conn, table, copies)
+        return len(rows), unscoped
 
     async def backfill_presence_fix_units(self, *, batch_size: int) -> TableRegistration:
-        """Assign pre-cutover raw fixes to their observing units, without graph writes."""
+        """Assign raw fixes to their observing units in the source transaction."""
         table = PRESENCE_FIXES
         stmt = (
             sa.select(table).where(table.c.unit.is_(None))
             .order_by(table.c.id).limit(batch_size).with_for_update()
         )
         cursor = None
-        registered = unscoped = covered = 0
+        registered = unscoped = covered = seen = 0
+        memberships: dict[str, tuple[str, ...]] = {}
+        self._progress("presence_fixes", seen)
         while True:
+            if self._before_batch is not None:
+                await self._before_batch()
             async with self._engine.begin() as conn:
-                batch = (await conn.execute(
-                    stmt if cursor is None else stmt.where(table.c.id > cursor),
-                )).mappings().all()
-                if not batch:
+                page = stmt if cursor is None else stmt.where(table.c.id > cursor)
+                rows = (await conn.execute(
+                    page.with_only_columns(table.c.id, table.c.person_id),
+                )).all()
+                if not rows:
                     return TableRegistration(registered, unscoped, covered)
-                cursor = batch[-1]["id"]
-                for row in batch:
-                    units = tuple(sorted(await self._scope.person_units(row["person_id"])))
-                    if not units:
-                        unscoped += 1
-                        continue
-                    represented = set((await conn.execute(sa.select(table.c.unit).where(
-                        table.c.circle_id == row["circle_id"],
-                        table.c.person_id == row["person_id"],
-                        table.c.ts == row["ts"],
-                        table.c.unit.in_(units),
-                    ))).scalars())
-                    missing = [unit for unit in units if unit not in represented]
-                    if not missing:
-                        covered += 1
-                        continue
-                    await conn.execute(sa.update(table).where(
-                        table.c.id == row["id"],
-                    ).values(unit=missing[0]))
-                    registered += 1
-                    for unit in missing[1:]:
-                        copy = {**row, "unit": unit}
-                        copy.pop("id", None)
-                        await conn.execute(sa.insert(table).values(copy))
-                        registered += 1
+                seen = self._advance("presence_fixes", seen, len(rows))
+                cursor = rows[-1].id
+                # Resolve each distinct person once, including the empty/unavailable result.
+                for person in {row.person_id for row in rows} - memberships.keys():
+                    memberships[person] = await self._scope.person_units(person)
+                n, outside, existing = await _place_fixes(
+                    conn, page.where(table.c.id <= cursor), memberships,
+                )
+                registered += n
+                unscoped += outside
+                covered += existing
+
+    def _advance(self, step: str, seen: int, rows: int) -> int:
+        if (seen + rows) // self._progress_every > seen // self._progress_every:
+            self._progress(step, seen + rows)
+        return seen + rows
 
     async def validate_pairs(self) -> None:
+        self._progress("validate_pairs", 0)
         async with self._engine.begin() as conn:
             for name in (*BACKFILL_ITEM_SOURCES, *BACKFILL_AGGREGATE_FAMILIES):
                 ident = conn.dialect.identifier_preparer.quote_identifier

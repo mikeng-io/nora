@@ -1,22 +1,8 @@
-"""Record what this process loaded, so "in force at T" is answerable.
-
-At start the process
-records its deploy (the baked manifest: version, commit, build time), the
-three config files as it read them, and the doctrine and Dreamer corpus it
-loaded; after that `watch` records every hot reload of either corpus. The
-rows are what `nora snapshot --at T` materialises (`nora.infra.sql.snapshot_at`).
-
-A reload is recorded with the time the watcher LOADED it, not the time this
-loop noticed: `DirectoryWatcher.loaded()` rescans when the directory moved
-and reports the scan's own time, so the row names the moment the new text
-began being served (or, if this poll is what triggered the rescan, the
-moment of this poll, which is the same thing).
-
-Never load-bearing: a failed write is logged and counted
-(`nora_revision_record_failures_total{kind}`) and the process runs on. What
-is lost is that load's row, and a snapshot at a T it would have covered
-reports the corpus as the previous load, or unavailable.
-"""
+"""Record each load (deploy, config files at start, doctrine and Dreamer
+corpora) so "in force at T" is answerable by `nora snapshot --at T`; policy
+and identity reloads are recorded by `ReloadFiles` before they go live. A
+corpus reload is dated by the watcher's own scan; a failed write is counted
+(`nora_revision_record_failures_total{kind}`) and retried."""
 
 from __future__ import annotations
 
@@ -51,7 +37,7 @@ MEASURE_EVERY_TICKS = 120
 
 #: The `kind` label of `nora_revision_record_failures_total`, derived here
 #: and declared from here (`nora.obs.metric_specs` help text names them).
-RecordKind = Literal["deploy", "config", "doctrine", "dreamer", "history_size"]
+RecordKind = Literal["deploy", "config", "doctrine", "dreamer", "history_size", "roster"]
 
 
 class _Corpus(Protocol):
@@ -91,15 +77,9 @@ def read_manifest(path: Path) -> dict[str, str | None]:
 
 
 class RevisionRecorder:
-    """Writes one process's loads through `SqlRevisionStore`.
-
-    Every write that fails is RETRIED on each `watch` tick until it lands:
-    the deploy and config rows describe this process's start, which does not
-    change, so a database that was briefly down at start costs a late row,
-    never a missing one. The config files are read ONCE, at `record_start`
-    (this table records the startup snapshot; identity/policy can subsequently
-    hot-reload), and a retry writes what was read then.
-    """
+    """Writes one process's loads through `SqlRevisionStore`; a failed write
+    is retried each `watch` tick, so a briefly absent database costs a late
+    row, never a missing one."""
 
     def __init__(
         self, *, store: SqlRevisionStore, doctrine: _Doctrine, dreamer: _Corpus,

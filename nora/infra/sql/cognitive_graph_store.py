@@ -13,7 +13,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
@@ -25,8 +25,9 @@ from nora.domain.graph_registration import (
     aggregate_graph_id,
     identities_column,
     inherited_scope,
+    source_lineage,
 )
-from nora.domain.lineage import Lineage
+from nora.domain.lineage import Lineage, room_key, split_room
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -35,6 +36,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.graph_revocations import lock_claim_unit
 
 RowData = Mapping[str, Any] | sa.RowMapping
 
@@ -53,11 +55,6 @@ GRAPH_READERS = (
     "nora.memory.adapters.lesson_tally",
     "nora.app.lessons_cli",
     "nora.memory.adapters.learning_reads",
-    "nora.memory.adapters.pass_anchors",
-    "nora.memory.adapters.retrieval_load",
-    "nora.memory.adapters.retrieval_rows",
-    "nora.memory.adapters.retrieval_scope",
-    "nora.memory.adapters.retrieval_store",
 )
 
 
@@ -84,6 +81,7 @@ _IN_PLACE_CONTENT: dict[str, tuple[str, ...]] = {
     "presence_places": ("name", "lat", "lng", "radius_m", "address"),
     "platform_object_state": ("source_state", "source_position", "coverage", "head_observation_id"),
     "messages": ("body", "raw_json", "media_json", "external_files_json"),
+    "media_item": ("sha256", "media_type", "filename", "role"),
     "message_edit": ("body", "raw_json", "mentions_json", "mention_persons_json"),
     "message_delete": ("raw_json",),
     "message_reaction": ("raw_json",),
@@ -165,6 +163,7 @@ _SOURCE_CONTENT = {
     "computer_events": ("phase", "tool", "path", "status", "request", "result", "output_ref"),
     "tool_call_log": ("tool_name", "tool_input", "tool_result"),
     "watch_result": ("content_hash",),
+    "presence_event": ("event", "episode_ts", "at_ts", "source_healthy"),
     "forget_request": ("targets", "delete_now"),
     "dispute": ("claim_id",),
     "claim_support": ("support_count", "last_evidenced_at"),
@@ -209,6 +208,7 @@ def visible_to_reads(
             request.unit == c.unit, request.state == "live",
             request.targets.overlap(array(targets)),
         ),
+        ~sa.func.nora_graph_revoked(c.unit, identity),
     )
 
 
@@ -237,6 +237,68 @@ class GraphWriteError(Exception):
         self.commit_uncertain = commit_uncertain
 
 
+def pointer_id(unit: str, kind: str, ref: str) -> str:
+    # Room refs may be phone numbers or account UUIDs. Graph ids reach the model.
+    key = hashlib.sha256(ref.encode()).hexdigest() if kind == "room" else ref
+    return f"{unit}:{kind}:{key}"
+
+
+async def _insert_computed_in(
+    conn: AsyncConnection, table: sa.Table, rows: list[dict[str, Any]], *,
+    historical: bool,
+) -> None:
+    if not rows:
+        return
+    fields = tuple(rows[0])
+    payload = [
+        {key: value.isoformat() if isinstance(value, datetime) else value
+         for key, value in row.items()}
+        for row in rows
+    ]
+    data = sa.func.jsonb_to_recordset(sa.bindparam("rows", type_=JSONB)).table_valued(
+        *(sa.column(key, table.c[key].type) for key in fields),
+    ).render_derived(with_types=True)
+    await _insert_computed_query_in(
+        conn, table, data, historical=historical, params={"rows": payload},
+    )
+
+
+async def _insert_computed_query_in(
+    conn: AsyncConnection, table: sa.Table, data: FromClause, *, historical: bool,
+    params: Mapping[str, Any] | None = None,
+) -> None:
+    fields = tuple(data.c.keys())
+    query = sa.select(*data.c)
+    if table is EDGE:
+        endpoint = ENTITY.c
+        query = query.join(ENTITY, sa.and_(
+            endpoint.id == data.c.dst_id, endpoint.unit == data.c.unit,
+            endpoint.state == "admitted",
+        ))
+    source = query.cte("computed_rows")
+    registry_values = {
+        "id": source.c.id, "unit": source.c.unit, "kind": sa.literal(table.name),
+        "table_name": sa.literal(table.name),
+    }
+    if historical:
+        registry_values["registered_at"] = source.c.asserted_at
+    registered = pg_insert(REGISTRY).from_select(
+        tuple(registry_values),
+        sa.select(*registry_values.values()).order_by(source.c.unit, source.c.id),
+    ).on_conflict_do_nothing().returning(REGISTRY.c.id, REGISTRY.c.unit).cte("registered")
+    values = {
+        **{key: source.c[key] for key in fields},
+        "kind": sa.literal(table.name), "basis": sa.literal("computed"),
+        "writer": sa.literal("SqlCognitiveGraph"),
+        "asserted_at": sa.func.coalesce(source.c.asserted_at, sa.func.clock_timestamp()),
+    }
+    await conn.execute(sa.insert(table).from_select(tuple(values), sa.select(
+        *values.values(),
+    ).join(registered, sa.and_(
+        registered.c.id == source.c.id, registered.c.unit == source.c.unit,
+    ))), params)
+
+
 class SqlCognitiveGraph:
     """Writes only; the reads a subject makes are their own stores."""
 
@@ -246,6 +308,8 @@ class SqlCognitiveGraph:
     async def create(self, table: sa.Table, row: Mapping[str, Any]) -> None:
         """The registry row and the kind row in one transaction."""
         async with self._engine.begin() as conn:
+            if table is CLAIM:
+                await lock_claim_unit(conn, row["unit"])
             await self._insert(conn, table, row)
 
     @staticmethod
@@ -257,25 +321,39 @@ class SqlCognitiveGraph:
         ).order_by(entity.id).limit(1)
         if existing := cast(str | None, await conn.scalar(query)):
             return existing
-        pointer_id = f"{unit}:identity:{identity}"
-        created = await conn.scalar(pg_insert(REGISTRY).values(
-            id=pointer_id, unit=unit, kind="entity",
-        ).on_conflict_do_nothing().returning(REGISTRY.c.id))
-        if created is not None:
-            await conn.execute(sa.insert(ENTITY).values(
-                id=pointer_id, unit=unit, kind="entity", basis="computed", state="admitted",
-                name=identity, pointer_kind="identity", pointer_ref=identity, identities=[identity],
-                exposure="internal", writer="SqlRollupStore",
-            ))
-            return pointer_id
+        await SqlCognitiveGraph.pointers_in(conn, {(unit, "identity", identity)})
         return cast(str | None, await conn.scalar(query))
+
+    @staticmethod
+    async def pointers_in(
+        conn: AsyncConnection, pointers: set[tuple[str, str, str]], *,
+        historical_at: datetime | None = None,
+    ) -> None:
+        await _insert_computed_in(conn, ENTITY, [
+            {
+                "id": pointer_id(unit, kind, ref), "unit": unit,
+                "name": "room" if kind == "room" else ref, "pointer_kind": kind, "pointer_ref": ref,
+                "origin_room": ref if kind == "room" else None,
+                "identities": [ref] if kind == "identity" else [],
+                "state": "admitted", "exposure": "internal", "asserted_at": historical_at,
+            }
+            for unit, kind, ref in sorted(pointers)
+        ], historical=historical_at is not None)
+
+    @staticmethod
+    async def item_about_in(
+        conn: AsyncConnection, edges: FromClause, *, historical: bool = False,
+    ) -> None:
+        await _insert_computed_query_in(conn, EDGE, edges, historical=historical)
 
     @staticmethod
     async def _insert(
         conn: AsyncConnection, table: sa.Table, row: Mapping[str, Any],
     ) -> None:
         await conn.execute(
-            sa.insert(REGISTRY).values(id=row["id"], kind=row["kind"], unit=row["unit"])
+            sa.insert(REGISTRY).values(
+                id=row["id"], kind=row["kind"], unit=row["unit"], table_name=table.name,
+            )
         )
         try:
             await conn.execute(sa.insert(table).values(dict(row)))
@@ -293,6 +371,8 @@ class SqlCognitiveGraph:
     async def revise(self, table: sa.Table, row: Mapping[str, Any]) -> None:
         """Append a revision and mark the replaced row in one transaction."""
         async with self._engine.begin() as conn:
+            if table is CLAIM:
+                await lock_claim_unit(conn, row["unit"])
             await self._revise(conn, table, row)
 
     async def _revise(
@@ -331,6 +411,8 @@ class SqlCognitiveGraph:
         committing = False
         try:
             async with self._engine.begin() as conn:
+                if table is CLAIM:
+                    await lock_claim_unit(conn, row["unit"])
                 if before_write is not None:
                     await before_write(conn)
                 for topic in topics:
@@ -408,16 +490,39 @@ class SqlCognitiveGraph:
     async def end_intention_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *,
         witness_id: str, witness_at: datetime, witness_scope: Mapping[str, Any],
+        witness_source: str,
     ) -> None:
+        raw = witness_scope["lineage"]
+        if intention["origin_room"] is None:
+            origin = witness_scope.get("origin_room")
+            platform = witness_scope.get("platform")
+            if origin and platform and split_room(origin)[0] is None:
+                origin = room_key(platform, origin)
+            lineage = Lineage.from_json(raw, origin=origin)
+            if not lineage.sections:
+                lineage = Lineage.from_json(witness_scope.get("build_lineage"), origin=origin)
+            lineage = source_lineage(
+                witness_source, origin=origin, lineage=lineage, unit_pass=True,
+                is_dm=witness_scope.get("conversation_type") == "dm",
+            )
+        else:
+            lineage = Lineage.from_json(raw)
         scope = inherited_scope(
-            (InputScope(tuple(row["excluded_identities"]), row["exposure"],
-                        Lineage.from_json(row["lineage"])) for row in (intention, witness_scope)),
+            (
+                InputScope(tuple(intention["excluded_identities"]), intention["exposure"],
+                           Lineage.from_json(intention["lineage"])),
+                InputScope(tuple(witness_scope["excluded_identities"]),
+                           witness_scope["exposure"], lineage),
+            ),
             build_lineage=Lineage(), minimum="internal",
         )
         unit, intention_id = intention["unit"], intention["id"]
+        clock = self._engine.get_execution_options().get("semantic_clock")
+        stamp = clock() if clock is not None else sa.func.clock_timestamp()
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
-        ).values(state="ended", ending=ending, ended_at=sa.func.clock_timestamp())
+        ).values(state="ended", ending=ending, ended_at=stamp,
+                 excluded_identities=intention["excluded_identities"])
           .returning(INTENTION.c.ended_at))
         if ended is None:
             return
@@ -472,6 +577,7 @@ class SqlCognitiveGraph:
         build_lineage: Any = None,
         inputs: Iterable[RowData | InputScope] = (),
         revisions: Mapping[str, Any] | None = None,
+        register: bool = True,
     ) -> dict[str, Any]:
         """Prepare aggregate planes and register their identity in the caller's transaction."""
         def input_scope(row: RowData | InputScope) -> InputScope:
@@ -491,7 +597,10 @@ class SqlCognitiveGraph:
         graph_id = None
         if unit is not None:
             graph_id = aggregate_graph_id(table.name, key, identity_interval or interval)
-            stmt = pg_insert(REGISTRY).values(id=graph_id, unit=unit, kind="aggregate")
+        if graph_id is not None and register:
+            stmt = pg_insert(REGISTRY).values(
+                id=graph_id, unit=unit, kind="aggregate", table_name=table.name,
+            )
             await conn.execute(
                 stmt.on_conflict_do_update(
                     index_elements=["id", "unit"],
@@ -546,6 +655,8 @@ class SqlCognitiveGraph:
         content_hash: str,
     ) -> None:
         """Tombstone within an existing source transaction."""
+        if table is CLAIM:
+            await lock_claim_unit(conn, unit)
         if table in _CONTENT:
             identity = table.c.id
             clear = dict.fromkeys(_CONTENT[table], sa.null())

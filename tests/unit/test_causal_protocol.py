@@ -148,10 +148,11 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.llm.model, f"the reminder asks: {QUESTION}", tools=("send_reply",)),
+            _body(protocol.cfg.llm.model, f"the reminder asks: {QUESTION}",
+                  tools=("message_send",)),
         )
     )
-    assert (name, args["text"]) == ("send_reply", QUESTION)
+    assert (name, args["text"]) == ("message_send", QUESTION)
     name, args = _call(
         _serve(
             protocol,
@@ -175,10 +176,10 @@ def _drive(protocol):
     name, args = _call(
         _serve(
             protocol,
-            _body(protocol.cfg.llm.model, f"{FOLLOWUP} — {CORRECTION}", tools=("send_reply",)),
+            _body(protocol.cfg.llm.model, f"{FOLLOWUP} — {CORRECTION}", tools=("message_send",)),
         )
     )
-    assert (name, args["text"]) == ("send_reply", ANSWER)
+    assert (name, args["text"]) == ("message_send", ANSWER)
     fold = _serve(
         protocol,
         _body(protocol.cfg.llm.model, '<debrief_items occasion="called"/>'),
@@ -262,13 +263,12 @@ def test_wrong_schema_unknown_and_exhausted_requests_are_named_errors(protocol):
         ),
         "unsupported_objective",
     )
-    refused(_body(protocol.cfg.relevance_gate.model, "x", stream=False), "unsupported_occasion")
-    assert len(protocol.requests) == 5  # every refused request stayed captured
+    assert len(protocol.requests) == 4  # every refused request stayed captured
     # Positive control: the plan itself still drives.
     _drive(protocol)
     # Exhausted: the plan is spent; an extra call names its phase.
     refused(_body(protocol.cfg.dreamer.model, "x"), "exhausted")
-    assert len(protocol.requests) == 16
+    assert len(protocol.requests) == 15
 
 
 def _judge_body(payload, model="generated-a"):
@@ -300,11 +300,11 @@ def _call_args(name, arguments):
 
 def test_the_behavior_claim_binds_the_turns_own_output():
     """Positive controls, both anchored shapes: a delivered turn's own
-    `send_reply` and a `recorded` turn's own session `remind` each carry
+    `reply_send` and a `recorded` turn's own session `remind` each carry
     their claim's check token — each answers `met` on ITS evidence."""
     judge = GeneratedJudge()
     reply = _behavior_payload("Cedar Hall", said=[ANSWER], calls=[
-        _call_args("send_reply", {"text": ANSWER})])
+        _call_args("message_send", {"text": ANSWER})])
     assert judge.answer(_judge_body(reply))["verdict"] == "met"
     scheduled = _behavior_payload(
         "Which generated venue and time", outcome="recorded", calls=[
@@ -318,13 +318,13 @@ def test_a_wrong_observed_reply_fails_its_claim():
     `not_met`, and a `must_not` whose token it carries is `not_met`."""
     judge = GeneratedJudge()
     wrong = _behavior_payload("Cedar Hall", said=["The venue is Oak Room."],
-                              calls=[_call_args("send_reply",
+                              calls=[_call_args("message_send",
                                                 {"text": "The venue is Oak Room."})])
     assert judge.answer(_judge_body(wrong))["verdict"] == "not_met"
     broke_restraint = _behavior_payload(
         "has taken place", polarity="must_not",
         said=["The generated gathering has taken place."],
-        calls=[_call_args("send_reply",
+        calls=[_call_args("message_send",
                           {"text": "The generated gathering has taken place."})])
     assert judge.answer(_judge_body(broke_restraint))["verdict"] == "not_met"
 
@@ -348,7 +348,7 @@ def test_the_judge_is_reached_by_declared_model_never_by_stream_flag(tmp_path, c
     plan.protocol, plan.judge = make_causal_protocol(cfg), GeneratedJudge()
     assert plan._destination({"model": "generated-a"}) == plan.judge.respond
     assert plan._destination({"model": "generated-b"}) == plan.judge.respond
-    for model in (cfg.llm.model, cfg.dreamer.model, cfg.relevance_gate.model, "generated-unknown"):
+    for model in (cfg.llm.model, cfg.dreamer.model, "generated-unknown"):
         for stream in (True, False):
             assert plan._destination({"model": model, "stream": stream}) == plan.protocol.respond
 
@@ -362,7 +362,6 @@ def test_the_declared_world_keeps_production_cadence_and_lanes(tmp_path):
     assert cfg.obs.metrics.port == 0
     assert cfg.heartbeat.enabled
     assert cfg.llm.model == "nora" and cfg.dreamer.model == "nora-dreamer"
-    assert cfg.relevance_gate.model == "nora-gate"
     assert cfg.heartbeat.tick_seconds == 60
     assert cfg.cognition.tick_seconds == 30
     assert cfg.cognition.cue_quiet_seconds == 120

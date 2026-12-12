@@ -1,9 +1,6 @@
-"""`#n` numbers the rows the prompt SHOWED; `who_said` searches the deeper read.
+"""`#n` numbers the rows the prompt showed, not the deeper quote read.
 
-`[store] prompt_window` shows fewer rows than are read. `send_reply(reply_to=n)`
-and a note's `[#n]` must resolve against the shown rows (what the model saw
-numbered), while `who_said` keeps the deeper `lookup_window`. Sharing one
-tuple would make `reply_to=2` quote an older, unseen row.
+Verbatim attribution is outside this pairing because it reads recorded history.
 """
 
 from __future__ import annotations
@@ -60,17 +57,12 @@ def _tools(deliverer=None) -> dict:
 
 async def test_reply_to_n_quotes_the_nth_shown_row_not_the_nth_read_row():
     deliverer = _Deliverer()
-    await _tools(deliverer)["send_reply"](text="ok", reply_to=2)
+    await _tools(deliverer)["message_send"](text="ok", reply_to=2)
     assert deliverer.quotes[0].ts == SHOWN[1].ts          # #2 of the 3 shown
     assert deliverer.quotes[0].ts != READ[1].ts           # not the 2nd read row
 
 
 async def test_reply_to_beyond_the_shown_rows_is_sent_unthreaded():
     deliverer = _Deliverer()
-    await _tools(deliverer)["send_reply"](text="ok", reply_to=len(SHOWN) + 1)
+    await _tools(deliverer)["message_send"](text="ok", reply_to=len(SHOWN) + 1)
     assert deliverer.quotes == [None]
-
-
-async def test_who_said_still_searches_the_whole_read():
-    out = await _tools()["who_said"](words="收隊")        # said in READ[3], not in SHOWN
-    assert out["status"] == "ok", out

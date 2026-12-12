@@ -90,6 +90,7 @@ from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room, trigger_message_ids
+from nora.agent.toolkit.results import send_message_text
 from nora.domain import audience as audience_names
 from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
@@ -102,7 +103,7 @@ from nora.domain.ports import (
     RecordStore,
     RosterSource,
 )
-from nora.domain.tag_trace import VALID_OUTCOMES, TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
 from nora.memory import ActAuthority, active_act_authority, record_pass_silence, seed_pass_shown
 from nora.obs.logging import bind_tag_id, clear_tag_id
@@ -132,7 +133,7 @@ log = logging.getLogger("nora.engagement.pipeline")
 
 # The one line Nora delivers when the agent loop is cut off by a token/turn cap
 # before she could reply (see the NEVER-SILENT FALLBACK below). It is NOT a
-# model-authored reply — the one place the strict "she only sends what send_reply
+# model-authored reply — the one place the strict "she only sends what reply_send
 # sent" rule bends, because a visible «I couldn't get to it» beats a void the
 # group reads as being ignored. Kept short, generic (the cause varies), Cantonese
 # (her register); a non-Cantonese clone would override it. Carries no identifier,
@@ -143,13 +144,10 @@ _EXHAUSTED_FALLBACK = "唔好意思，我一時搞唔掂，遲啲再問我啦 �
 # `nora_tagtrace_writes_total{outcome=...}` counts the same values but only
 # when the retention store is wired, which answers "did retention get handed a
 # trace", not "what did the turn end as"; this one does not ride on the store.
-# Derived from `TagTrace.VALID_OUTCOMES`
-# itself, never hand-copied, plus the one label this module's `finally`
-# produces that `TagTrace` never does: `"unattributed"` is not a seventh
-# outcome a completed turn can end in — it is `trace is None`, meaning
-# `invoke.run` never returned, or the outer handler deliberately cleared a
-# crashed turn's placeholder rather than retain a guessed label.
-_ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = VALID_OUTCOMES | frozenset({"unattributed"})
+# Unattributed means the invocation produced no reliable trace.
+_ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = (
+    VALID_OUTCOMES - {TOOL_DELIVERY_OUTCOME}
+) | {"message_send", "unattributed"}
 
 
 def _outcome_label(trace: TagTrace | None) -> str:
@@ -163,6 +161,8 @@ def _outcome_label(trace: TagTrace | None) -> str:
     module forgets to fold into `_ENGAGEMENT_METRIC_OUTCOMES`.
     """
     label = trace.outcome if trace is not None else "unattributed"
+    if label == TOOL_DELIVERY_OUTCOME:
+        return "message_send"
     if label not in _ENGAGEMENT_METRIC_OUTCOMES:
         raise ValueError(
             f"nora_engagement_outcomes_total outcome must be one of "
@@ -648,7 +648,7 @@ class EngagementPipeline:
             convo = self._policy.conversation(msg.platform, msg.conversation_id)
             allowed_mcp = convo.tools if convo is not None else frozenset()
             # DEC-74: the per-conversation location-disclosure trust, sourced the
-            # same way `allowed_mcp` is. False (the default) keeps `where_is`'s
+            # same way `allowed_mcp` is. False (the default) keeps `location_read`'s
             # circle-subset gate strict; a conversation with `location = true`
             # relaxes it for that room only.
             location_trusted = convo.location if convo is not None else False
@@ -687,7 +687,7 @@ class EngagementPipeline:
                 ),
                 # Routing: a precision-first, abstaining classifier over the
                 # message. Non-None only on a narrow high-precision surface (mall
-                # opening-hours → place_info) the model misroutes despite the
+                # opening-hours → place_read) the model misroutes despite the
                 # schema; the guard forces it on the first model call and releases.
                 forced_first_tool=route_intent(msg.body),
                 # DEC-83: settles the 👀 → ✅ the instant a reply is delivered,
@@ -717,7 +717,7 @@ class EngagementPipeline:
                 # `[llm] defer_tools`.
                 defer=self._defer_tools,
                 # DEC-256: a spoken turn keeps the tools declared `hot_on`
-                # voice resident, so a music request is not a `load_tools`
+                # voice resident, so a music request is not a `tool_load`
                 # hop of silence in the channel first.
                 occasion=turn_occasion(voice=msg.voice),
                 store=self._audit, conversation_id=msg.conversation_id,
@@ -771,7 +771,7 @@ class EngagementPipeline:
                     # the call site, and as `nora.domain.audience.TAG` rather
                     # than a literal, because `reasoning_strip_log.path` reads it.
                     audience=audience_names.TAG,
-                    force_send_reply=request.occasion == "tag",
+                    force_reply_send=request.occasion == "tag",
                 )
                 # Inside the `with`, so it lands on the invoke span rather than
                 # on the turn: `ok` and `stop_reason` are what this stage
@@ -911,7 +911,7 @@ class EngagementPipeline:
                         "(tag=%s, reason=%s, %d chars)",
                         request.tag_id, stop_reason, len(drafted),
                     )
-                elif await handle.deliverer.deliver(
+                elif not handle.deliverer.delivered and await handle.deliverer.deliver(
                     _EXHAUSTED_FALLBACK, source="fallback"
                 ):
                     self._metrics.inc(
@@ -920,7 +920,7 @@ class EngagementPipeline:
 
             # DEC-93: she WROTE a reply and did not put it through the tool.
             #
-            # `tool_choice="required"` is what makes a model reach for `send_reply`
+            # `tool_choice="required"` is what makes a model reach for `reply_send`
             # instead of answering in prose (`nora.agent.tool_choice`), but a
             # provider may ACCEPT AND IGNORE it, leaving nothing forcing the
             # terminal verb: the group goes quiet with a complete,
@@ -962,12 +962,12 @@ class EngagementPipeline:
                 and not handle.guard.cancelled_model_call
                 and _nothing_answered(handle)
                 and final_text.strip()
-                and await handle.deliverer.deliver(final_text, source="recovered")
+                and await send_message_text(handle.deliverer, final_text, source="recovered")
             ):
                 recovered_delivered = True
                 self._metrics.inc("nora_recovered_replies_total", platform=msg.platform)
                 log.warning(
-                    "recovered a reply the model wrote WITHOUT calling send_reply "
+                    "recovered a reply the model wrote WITHOUT calling message_send "
                     "(tag=%s, %d chars, after_heads_up=%s) — without a heads-up "
                     "the route is not honouring tool_choice=required",
                     request.tag_id, len(final_text),
@@ -985,23 +985,9 @@ class EngagementPipeline:
                 # pipeline IS the tag path (the A8 filter reads this label).
                 audience="tag",
             )
-            # Correct `trace`'s placeholder `outcome` now that the
-            # turn's real disposition is known — mirroring `check_outcome`'s
-            # OWN delivered/called split (deliver.py:222-238) rather than
-            # inventing a second one. `check_outcome` itself only returns a
-            # bool; the finer send_reply/recovered split reuses
-            # `recovered_delivered`, the SAME local flag the branch above just
-            # set, so this reads off state that already exists rather than
-            # re-deriving it a third way. `deliverer.called` — True the moment
-            # ANY `deliver()` call was attempted, whether by the tool or by
-            # this method's own fallback/recovery attempts — is exactly
-            # `check_outcome`'s own `if not deliverer.called` branch
-            # (deliver.py:231): it distinguishes a guard-refused attempt
-            # ("vetoed" — she or the pipeline tried and R-2/R-4/R-6/R-18
-            # blocked every attempt) from a turn that never tried at all
-            # ("silent", R-5's deliberate silence).
+            # Keep recovered prose distinct from ordinary tool delivery.
             real_outcome = (
-                ("recovered" if recovered_delivered else "send_reply")
+                ("recovered" if recovered_delivered else TOOL_DELIVERY_OUTCOME)
                 if delivered
                 else ("vetoed" if handle.deliverer.called else "silent")
             )
@@ -1014,7 +1000,7 @@ class EngagementPipeline:
             # which is the opposite of the fact the next decider needs.
             #
             # `real_outcome` is reused rather than re-derived: it is already
-            # the finer split (`send_reply` / `recovered` / `vetoed` /
+            # the finer split (`reply_send` / `recovered` / `vetoed` /
             # `silent`) and a second derivation is a third place the two can
             # disagree. `verdict` is the coarse half the block renders.
             #
@@ -1042,10 +1028,10 @@ class EngagementPipeline:
                         else "silent" if real_outcome == "silent"
                         else "failed"
                     ),
-                    reason=real_outcome,
+                    reason=_outcome_label(trace),
                 )
             if disposition is not None:
-                disposition["value"] = real_outcome
+                disposition["value"] = _outcome_label(trace)
             if not delivered:
                 return                       # `finally` still resolves the indicator
 
@@ -1086,7 +1072,7 @@ class EngagementPipeline:
             # `except`, having reached `invoke.run`'s return but never the
             # `dataclasses.replace` correction a few lines above. Left alone,
             # the `finally`'s unconditional save would persist that trace with
-            # its STILL-PLACEHOLDER `"send_reply"` outcome — a turn that
+            # its STILL-PLACEHOLDER delivery outcome — a turn that
             # actually crashed and delivered nothing would be retained as if
             # it succeeded normally, a false positive the fold would read as
             # fact. This branch cannot know for certain what (if
@@ -1160,7 +1146,7 @@ class EngagementPipeline:
                             sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
                         )
                         self._metrics.inc(
-                            "nora_tagtrace_writes_total", outcome=trace.outcome)
+                            "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
                         try:
                             await asyncio.wait_for(
                                 self._tag_trace_store.save(trace), timeout=10,
@@ -1177,7 +1163,7 @@ class EngagementPipeline:
             self._metrics.observe("nora_tag_latency_seconds", total)
             self._metrics.observe("nora_overhead_seconds", max(0.0, total - llm_elapsed))
             # One observation per ADMITTED tag, silent turns included as 0 —
-            # see `nora.obs.metric_specs`. The `send_reply` budget caps it, so
+            # see `nora.obs.metric_specs`. The `reply_send` budget caps it, so
             # while that budget is 1 the series is flat by construction.
             messages = handle.deliverer.delivered_count if handle is not None else 0
             self._metrics.observe("nora_messages_per_tag", float(messages))
@@ -1201,7 +1187,7 @@ class EngagementPipeline:
             # `nora_tagtrace_writes_total` a few lines up, this one does not
             # ride on `self._tag_trace_store` being wired, because the
             # question "what did the turn end as" must not go dark just
-            # because retention did. `send_reply` vs `recovered` is exactly
+            # because retention did. `reply_send` vs `recovered` is exactly
             # DEC-93's own distinction: a rising `recovered` share means the
             # route is not honouring `tool_choice=required`, not that the
             # safety net is "working".

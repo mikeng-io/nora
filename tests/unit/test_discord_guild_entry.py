@@ -8,8 +8,14 @@ production — channel ids and names here are generated, like every fixture.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
+from nora.access import IdentityAccess
+from nora.app.composition_wake_history import WakeHistoryRooms
+from nora.memory.domain.wake import WakeClaim, WakeGroup
+from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import PolicyError, load_policy
 
@@ -46,6 +52,64 @@ DISCOVERED = {GUILD: {CHANNEL_A: "general", CHANNEL_B: "discussion",
                       CHANNEL_C: "admin-log"}}
 
 
+@pytest.mark.parametrize(("old", "new", "grants"), [
+    ("", "", (False, False)),
+    ("relevance_gate = false", "ambient = false", (False, False)),
+    ("relevance_gate = true", "ambient = true", (True, True)),
+    ('ambient = ["DISCUSSION"]', 'ambient = ["DISCUSSION"]', (False, True)),
+    ('relevance_gate = false\nambient = ["discussion"]',
+     'ambient = ["discussion"]', (False, True)),
+    ('relevance_gate = true\nambient = ["discussion"]', 'ambient = true', (True, True)),
+])
+def test_guild_ambient_preserves_legacy_grants(tmp_path, old, new, grants):
+    def load(fields):
+        return _policy(tmp_path, 'default = "deny"\n' + _entry(
+            extra=f'ignore = ["admin-log"]\n{fields}\n',
+        ), DISCOVERED)
+
+    policy = load(new)
+    rooms = [policy.conversation("discord", f"{GUILD}/{cid}")
+             for cid in (CHANNEL_A, CHANNEL_B)]
+    assert all(room is not None for room in rooms)
+    assert tuple((room.ambient, room.absorbed) for room in rooms) == tuple(
+        (grant, grant) for grant in grants
+    )
+    assert policy.conversation("discord", f"{GUILD}/{CHANNEL_C}") is None
+
+    if old != new:
+        with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
+            load(old)
+
+
+@pytest.mark.parametrize(("old", "new", "grant"), [
+    ("", "", False),
+    ("relevance_gate = false", "ambient = false", False),
+    ("relevance_gate = true", "ambient = true", True),
+])
+def test_static_room_ambient_preserves_legacy_grants(tmp_path, old, new, grant):
+    def load(fields):
+        return _policy(tmp_path, 'default = "deny"\n'
+                       '[[conversations]]\nplatform = "signal"\n'
+                       'id = "g1"\nlabel = "Listed"\npersons = "*"\n'
+                       f"{fields}\n")
+
+    room = load(new).conversation("signal", "g1")
+    assert room is not None and room.ambient is grant and room.absorbed
+    if old:
+        with pytest.raises(PolicyError, match=r"relevance_gate.*use ambient"):
+            load(old)
+
+
+async def test_history_unit_scope_does_not_need_a_guild_home_room(tmp_path):
+    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
+    access = IdentityAccess.for_files(Persons(by_person={}, index={}), policy)
+    rooms = WakeHistoryRooms(policy, access, "Nora")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    scope, direct = await rooms.scope(WakeClaim(WakeGroup("nora", None), (), now, "settled"))
+    assert scope.room.whole_unit and scope.unit == "nora"
+    assert not direct
+
+
 def test_a_server_entry_admits_a_discovered_channel_by_guild_id(tmp_path):
     policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
 
@@ -64,7 +128,7 @@ def test_a_discovered_channel_is_mention_only_by_default(tmp_path):
     room = policy.conversation("discord", f"{GUILD}/{CHANNEL_A}")
 
     assert room is not None
-    assert not room.relevance_gate
+    assert not room.ambient
     assert not room.absorbed
     # …but still admitted and still gated on persons the entry names.
     assert policy.is_allowed(
@@ -81,7 +145,7 @@ def test_an_ambient_named_channel_is_a_full_ambient_room(tmp_path):
     room = policy.conversation("discord", f"{GUILD}/{CHANNEL_B}")
 
     assert room is not None
-    assert room.relevance_gate
+    assert room.ambient
     assert room.absorbed
     # `rooms()` — the enumeration lineage, the Honcho router and the fold
     # scopes all read — sees it too.
@@ -102,12 +166,24 @@ def test_an_ignored_named_channel_is_never_admitted(tmp_path):
     }
 
 
-def test_an_explicit_per_channel_entry_wins_over_the_server_entry(tmp_path):
+@pytest.mark.parametrize("server_persons", ['"*"', '["ada", "miles"]'])
+def test_a_declared_channel_cannot_narrow_its_server(tmp_path, server_persons):
     body = (
-        'default = "deny"\n' + _entry(unit='unit = "nora"\n')
+        _entry(persons=server_persons)
         + '[[conversations]]\nplatform = "discord"\n'
         f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Front Porch"\n'
         'persons = ["miles"]\n'
+    )
+    with pytest.raises(PolicyError, match=r"Front Porch.*narrower persons listing"):
+        _policy(tmp_path, body, DISCOVERED)
+
+
+def test_an_explicit_per_channel_entry_supplies_its_own_label_and_settings(tmp_path):
+    body = (
+        _entry(persons='["miles"]')
+        + '[[conversations]]\nplatform = "discord"\n'
+        f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Front Porch"\n'
+        'persons = ["miles", "ada"]\ntools = ["demo"]\n'
     )
     policy = _policy(tmp_path, body, DISCOVERED)
 
@@ -116,7 +192,8 @@ def test_an_explicit_per_channel_entry_wins_over_the_server_entry(tmp_path):
     assert room is not None
     assert not room.discovered
     assert room.label == "Front Porch"
-    assert room.persons == {"miles"}
+    assert room.persons == {"miles", "ada"}
+    assert room.tools == {"demo"}
     # `rooms()` must yield the channel exactly once, as the explicit room —
     # a second, synthesized room under the same id would shadow it.
     matching = [
@@ -223,11 +300,12 @@ def test_a_server_entry_refuses_per_channel_keys(tmp_path, toml, frag):
         load_policy(_write(tmp_path, body))
 
 
-def test_ignore_or_ambient_on_a_per_channel_entry_is_refused(tmp_path):
+@pytest.mark.parametrize("key", ["ignore", "ambient"])
+def test_a_channel_list_on_a_per_channel_entry_is_refused(tmp_path, key):
     body = (
         'default = "deny"\n[[conversations]]\nplatform = "discord"\n'
         f'id = "{GUILD}/{CHANNEL_A}"\nlabel = "Zone 9"\npersons = "*"\n'
-        'ignore = ["general"]\n'
+        f'{key} = ["general"]\n'
     )
     with pytest.raises(PolicyError, match="ignore/ambient"):
         load_policy(_write(tmp_path, body))
@@ -272,7 +350,6 @@ def test_an_entry_with_neither_id_nor_guild_is_refused(tmp_path):
 # ── the absorb boundary in the live pipeline ─────────────────────────────
 
 from nora.domain.models import NormalizedMessage, PersonRef  # noqa: E402
-from nora.persons import Persons  # noqa: E402
 
 
 def _pipeline_policy(tmp_path, extra=""):

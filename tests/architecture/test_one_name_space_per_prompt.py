@@ -2,7 +2,7 @@
 
 **DEC-80's missing half.** That decision unified the name space — the transcript
 labels a speaker by their `identity.toml` name, not their self-set platform
-profile name — so that one prompt never holds `group_members: ["Grant Carver"]`
+profile name — so that one prompt never holds `member_list: ["Grant Carver"]`
 while every transcript line reads `陳志明 Chi Ming`.
 
 Its named tests each go through ONE consumer. So a renderer ending the chain in
@@ -124,7 +124,7 @@ def test_the_projection_is_preferred_over_the_profile_name():
     """`person_name` FIRST, always. Reversing the order is DEC-80 undone while
     every other assertion here stays green: the label would resolve, carry no
     identifier, and still be the spoofable self-set platform name that the
-    roster and `group_members` do not use."""
+    roster and `member_list` do not use."""
     for site, chain in _speaker_chains().items():
         parts = [p.strip() for p in chain.split(" or ")]
         assert parts[0].endswith(".person_name"), (
@@ -238,18 +238,16 @@ def test_the_discovered_set_covers_the_renderers_we_know_about():
     discovery finds nothing, and a refactor that renames `person_name` or moves
     these chains behind a helper would do exactly that — silently.
 
-    The floor is the DISCOVERED count of chains, not the number of RENDERERS, and
-    the count is the sum of both spellings: raw `person_name or …` chains and
-    calls to `nora.domain.blocks.speaker_name`, the shared helper that holds the
-    guard itself (its own tests assert the fallback and that `None` is skipped).
-    Counting the helper's call sites keeps the guard non-degenerate as chains
-    migrate behind it, instead of lowering the number. Once every renderer is a
-    call to the helper, one renderer needs no gate saying the others agree with
-    it, and THEN this file goes.
+    Pin the surviving transcript and room views by name.
     """
     chains = set(_speaker_chains()) | _helper_call_sites()
-    assert len(chains) >= 5, (
-        f"only {len(chains)} speaker chains discovered ({sorted(chains)}) — "
+    known = {
+        ("nora/agent/prefill.py", "_label"),
+        ("nora/agent/toolkit/rooms.py", "_speaker"),
+        ("nora/language/context_render.py", "transcript_rows"),
+    }
+    assert known <= chains, (
+        f"missing {sorted(known - chains)} from discovered speaker chains ({sorted(chains)}) — "
         "either they moved behind a helper (delete this file, the gate's job is "
         "done) or the detector stopped matching (fix it; the assertions above "
         "are worthless until it does)"

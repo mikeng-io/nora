@@ -36,18 +36,7 @@ ENTRIES_DIR = Path(__file__).parent.parent / "nora" / "agent" / "catalog" / "ent
 #: repeating the names, so adding a fourth contract field is one edit here.
 CONTRACT_FIELDS = ("side_effect_state", "idempotency", "retry")
 
-#: The fourth (ADR 0009, DEC-153) is `output_contract`, and it is deliberately
-#: NOT in `CONTRACT_FIELDS`: the triple above must be declared EXPLICITLY by
-#: every entry because their defaults are permissive in the dangerous direction,
-#: while `output_contract=None` merely means "not validated" — the honest answer
-#: for `now` (a string), `send_reply` (a bool) and `skills` (`plugin=True`).
-#: Requiring it explicitly here would make three entries lie to satisfy a test.
-#:
-#: It IS in the `_spec()` copy check below, and that is the deliberate extension
-#: of this file: the copy failure is worse for this field than for the other
-#: three, because `nora.agent.ports.adapt` READS it at runtime and a dropped
-#: copy switches that tool's validation off in silence. Its own declaration
-#: rules live in `tests/test_output_contracts.py`.
+#: The output contract is optional by declaration but must reach the adapter.
 COPIED_FIELDS = (*CONTRACT_FIELDS, "output_contract")
 
 #: ADR 0008 §1 lists `not_applied` as a RUNTIME outcome — a call refused before
@@ -164,16 +153,16 @@ def test_not_applied_is_not_a_declarable_side_effect_state() -> None:
     assert {n for n, s in NATIVE_TOOLS.items() if s.side_effect_state == "unknown"}
 
 
-def test_send_reply_declares_the_r2_latch_policy() -> None:
+def test_reply_send_declares_the_r2_latch_policy() -> None:
     """The ADR's first pinned example, and the one the harness already lives by.
 
     R-2's latch counts ATTEMPTS, not successes, and v2 has no auto-retry — so a
-    `send_reply` that times out may already have put messages in the room
+    `reply_send` that times out may already have put messages in the room
     (`nora.engagement.pipeline`: "Messages may ALREADY have gone out — under
     multi-message that is the common shape"). Pinned by value because the ADR
     names the values.
     """
-    spec = NATIVE_TOOLS["send_reply"]
+    spec = NATIVE_TOOLS["message_send"]
     assert spec.side_effect_state == "unknown"
     assert spec.idempotency == "non_idempotent"
     assert spec.retry == "never"
@@ -214,7 +203,7 @@ def test_no_act_verb_claims_it_changes_nothing() -> None:
     """The other direction, and the one that actually protects the harness.
 
     An act verb declaring `none` would tell a future retry policy that an
-    interrupted `send_to` wrote nothing — the precise wrong answer ADR 0008 §1
+    interrupted `room_send` wrote nothing — the precise wrong answer ADR 0008 §1
     exists to forbid. `skills` is excluded for the reason
     `test_every_registered_tool_declares_whether_it_only_reads` excludes it:
     `plugin=True` means this registry does not build it, so there is no body

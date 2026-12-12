@@ -15,13 +15,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import socket
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
+from pathlib import Path
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
     DEPLOY_REVISION,
@@ -63,7 +66,7 @@ class SqlRevisionStore:
             await self._blobs(conn, {digests[p]: t for p, t in files.items()})
             await conn.execute(sa.insert(DOCTRINE_REVISION).values(
                 corpus=corpus, content_sha256=tree, assembled_sha256=assembled_sha256,
-                files=digests, loaded_at=loaded_at, hostname=hostname,
+                files=digests, loaded_at=sql_clock(conn, loaded_at), hostname=hostname,
             ))
         return tree
 
@@ -75,10 +78,16 @@ class SqlRevisionStore:
         async with self._engine.begin() as conn:
             await self._blobs(conn, {digest: content})
             await conn.execute(sa.insert(CONFIG_REVISION).values(
-                file=file, path=path, content_sha256=digest, loaded_at=loaded_at,
+                file=file, path=path, content_sha256=digest, loaded_at=sql_clock(conn, loaded_at),
                 hostname=hostname,
             ))
         return digest
+
+    async def record_reload(self, file: str, path: Path, content: str) -> None:
+        """A policy/identity reload about to go live (`ReloadFiles.record_with`),
+        dated now; a failure raises and the reload is refused."""
+        await self.record_config(file=file, path=str(path), content=content,
+                                 loaded_at=datetime.now(UTC), hostname=socket.gethostname())
 
     async def record_deploy(
         self, *, started_at: datetime, manifest_status: str, version: str | None,
@@ -87,7 +96,8 @@ class SqlRevisionStore:
         """One process start and the code it ran."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(DEPLOY_REVISION).values(
-                started_at=started_at, manifest_status=manifest_status, version=version,
+                started_at=sql_clock(conn, started_at), manifest_status=manifest_status,
+                version=version,
                 git_sha=git_sha, built_at=built_at, image_id=image_id, hostname=hostname,
             ))
 

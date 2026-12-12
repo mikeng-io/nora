@@ -54,7 +54,7 @@ never a pass.
   identity in place of a result. The pass continues and ends as usual,
   holding the room's slot no longer than its own steps.
 - A step continues once each of its calls has settled or been handed over.
-- `send_reply`, deliveries and writes to the graph are never handed over: they
+- Deliveries and writes to the graph are never handed over: they
   mean something only inside their pass.
 - The handed-over work and its report are intentions like those of any
   delegated work: the pass commits them when its reply promises the result,
@@ -85,7 +85,10 @@ never reasons to speak.
 **Brakes**: single-flight per unit, global concurrency, cooldown, failure
 backoff, spend limits, and an empty agenda — decided without a model.
 
-A wake claims a set of stimuli. Only a closed outcome consumes its claims; a
+A wake claims the unit's waiting stimuli together, oldest first up to a bound;
+what is over the bound waits for the next wake. A stimulus's room never decides
+which wake takes it, except a [direct room](../identity/direct-messages.md), whose
+stimuli are claimed apart. Only a closed outcome consumes its claims; a
 failed, cancelled, expired or bounded pass leaves them pending. Durable rows,
 never process memory, reconstruct pending and in-flight work after a restart.
 
@@ -97,10 +100,14 @@ is no separate self-wake.
 ## Replaying history
 
 A wake pass over history runs in source-time order with the instant of
-its evidence as its clock. It reads only what existed then, proposes
+its evidence as its clock. It reads only what existed then and may still be
+read now ([query engine](query-engine.md#past-time)), proposes
 understanding only, and never creates present-day intentions, lessons or
 sends. A replay that closes records one receipt naming the exact inputs it
-observed; a failed replay records none and never takes a live slot.
+observed; a failed replay records none and never takes a live slot. Replay
+starts a wake only from items that would stimulate a live one
+([observation](observation.md)); source health is read as context, never as a
+replay's reason to wake.
 
 ## Time
 

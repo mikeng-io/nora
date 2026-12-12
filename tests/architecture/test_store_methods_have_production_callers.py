@@ -18,8 +18,8 @@ to arrive unwired has to be classified deliberately rather than by default.
 THE SHAPES, because lumping them together makes the list look like a pile
 of bugs:
 
-  `read_back_affordance` — a by-id read shipped on the store's own surface for
-      the contract suite and for an operator, with no consumer designed. Its
+  `read_back_affordance` — a direct read (by id or query) shipped on the store's own surface for
+      the contract suite or an operator, with no production consumer designed. Its
       own docstring usually says so. Wiring it up would be inventing a caller.
   `deferred_consumer`    — the write half is live and the read half is named
       in a spec but deliberately not built yet.
@@ -149,6 +149,11 @@ _PROFILE_SESSION_READ = (
     "The Profile sessions were its only callers and left in 6c-2b-ii. The method leaves "
     "with `SqlProfileStore` in 6c-2c."
 )
+_GATHERING_READ_PIN = _Pin(
+    "read_back_affordance",
+    "GatheringStore read projections remain contract-tested after the app reader was removed; "
+    "no production reader is designed.",
+)
 # Public store methods with NO production caller, by (module, method).
 #
 # Every row carries the shape and the reason, because a bare list is exactly
@@ -165,7 +170,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("notes.py", "merged_successor_by_title"),
             ("notes.py", "standing"),
             ("standing_ledger.py", "span_rows"),
-            ("record_query.py", "by_refs"),
+            ("transcript_history.py", "by_refs"), ("transcript_history.py", "query"),
             ("tag_traces.py", "by_tag"),
             ("reminders.py", "count_pending"),
             ("reminders.py", "create_many"),
@@ -182,14 +187,37 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("stimuli.py", "view"),
         )
     },
+    ("gatherings.py", "list_for_person"): _GATHERING_READ_PIN,
+    ("gatherings.py", "rsvps_for"): _GATHERING_READ_PIN,
     ("memory_graph.py", "topic_activity"): _Pin(
         "scheduled_removal",
         "The Cognition Profile shadow response was its only production caller. "
         "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
     ),
+    ("item_registration.py", "write_about_in"): _Pin(
+        "read_back_affordance",
+        "Same-module helper on RegistrationScope called from item_registration.py:507 "
+        "(same-module calls are excluded by _caller_of).",
+    ),
+    **{
+        ("graph_read.py", name): _Pin(
+            "scheduled_removal",
+            "The retired agent retrieval is the last production caller. Preserve the SQL "
+            "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("about", "dense", "exact", "index_state", "media", "neighbours", "places")
+    },
+    **{
+        ("memory_graph.py", name): _Pin(
+            "scheduled_removal",
+            "The retired graph projector and subject fake were the last production callers. "
+            "Keep these SQL methods until the Legacy-Table-Drop Migration Wave.",
+        )
+        for name in ("stage_and_admit", "upsert_entity")
+    },
     ("profile.py", "record_dispute"): _Pin(
         "scheduled_removal",
-        "`profile_dispute` writes the graph's dispute verb instead. The method leaves "
+        "`graph_dispute` writes the graph's dispute verb instead. The method leaves "
         "with `SqlProfileStore` in 6c-2c, together with the store tests that still call it.",
     ),
     ("profile.py", "open_disputes"): _Pin(
@@ -242,6 +270,10 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "read_back_affordance",
         "Revision-by-id read-back; no consumer designed.",
     ),
+    ("audit.py", "since_including_nora"): _Pin(
+        "read_back_affordance",
+        "Contract-tested room history read including Nora rows; legacy debrief caller retired.",
+    ),
     ("bridge_store.py", "nonterminal_work"): _Pin(
         "read_back_affordance",
         "Non-terminal work listing for the operator and the contract suite. "
@@ -271,6 +303,9 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
     ("standing.py", "read_head"): _Pin(
         "operator_script",
         "The offline cognitive-loop state census reads the retained legacy head.",
+    ),
+    ("graph_revocations.py", "revokes_native"): _Pin(
+        "operator_script", "Eval replay checks the message and quote against current forgets.",
     ),
     ("observations.py", "resolve_targets"): _Pin(
         "deferred_consumer",
@@ -308,6 +343,11 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "scheduled_removal",
         "The legacy eval reminder screen was the last writer. The method stays with "
         "the note store until its own removal.",
+    ),
+    ("lessons.py", "lessons"): _Pin(
+        "operator_script",
+        "The unit state dump `scripts/cognition_loop/state.py` reads the "
+        "lesson ledger; the operator script is outside `_call_sites`' scan.",
     ),
     ("reminders.py", "in_rooms"): _Pin(
         "operator_script",
@@ -359,11 +399,12 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
-        "recent", "record", "resolve", "rsvps_for", "save", "search",
+        "recent", "record", "resolve", "save", "search",
         "sweep_firing", "apply",
         # Computer session selection and audit reads both use the bound unit scope.
         # Their independent contract suites drive the two production stores.
         "for_scope",
+        "for_audience",  # The mobility and media stores have separate scoped callers.
         # `SqlComputerTaskStore` and `SqlBrowserTabStore` each read a scope's
         # open rows; their contract suites drive the two stores.
         "open_for_scope",
@@ -392,6 +433,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "current",
         # Registration protocols share resolver names with the implementations.
         "conversation", "person_id", "platform", "rooms", "subject_id_for",
+        # The registration protocol's `unit` shares the name with
+        # `SqlGraphRead.unit` (nora/memory/adapters/query_engine_session.py).
+        "unit",
         # `SqlBrowserTabStore.bind` shares the name with the playback's
         # `Playback.bind` (nora/subject/recorded_services.py).
         "bind",
@@ -409,6 +453,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SqlRecordStore.since` shares the name with `RunEvidence.since`
         # (nora/subject/eval_evidence.py).
         "since",
+        # Runtime wiring calls the registry store. The graph adapters and
+        # compute poller call their methods through ports.
+        "heads", "flush", "hydrate", "pending", "restore",
     }
 )
 
@@ -424,7 +471,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_identity.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
-        "graph_stimuli.py", "item_registration.py",
+        "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
         "assess.py", "audit.py", "bridge_store.py",
         "lessons.py", "tension.py", "entries.py",
@@ -434,13 +481,13 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "fetched_pages.py",
         "gatherings.py", "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memo.py", "memory_embed.py",
-        "memory_read.py", "mobility.py",
+        "graph_read.py", "graph_search_embed.py", "mobility.py",
         "memory_graph.py",
         "music_queue.py", "music_session.py", "notes.py", "observations.py",
         "otp.py",
-        "participation_state.py", "profile.py", "presence.py",
-        "reasoning_strip.py", "record_query.py",
-        "reminders.py", "revisions.py", "rollup_read.py", "rollups.py",
+        "profile.py", "presence.py",
+        "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
+        "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_roster.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "source_health.py", "tag_debounce.py",
@@ -717,13 +764,9 @@ def test_every_pin_declares_a_known_shape() -> None:
 
 
 def _scripts_call_sites() -> dict[str, list[_Site]]:
-    """Call sites under `scripts/`, in the same shape as `_call_sites`'s
-    `calls` half. `_call_sites` deliberately never looks here (`scripts/` is
-    not the daemon), which is exactly why this scan exists: it verifies an
-    `operator_script` pin's claim — "a real caller exists, just not where this
-    file scans" — rather than leaving it unfalsifiable by the other tests."""
+    """Find real callers in the offline `scripts/` and `evals/` entry points."""
     calls: dict[str, list[_Site]] = defaultdict(list)
-    for path in sorted((ROOT / "scripts").rglob("*.py")):
+    for path in sorted(p for folder in ("scripts", "evals") for p in (ROOT / folder).rglob("*.py")):
         for node in ast.walk(_parse(path)):
             if (
                 isinstance(node, ast.Call)
@@ -750,11 +793,8 @@ def test_the_operator_recovery_pin_shape_cannot_grow_in_silence() -> None:
     assert actual == expected
 
 
-def test_every_operator_script_pin_has_a_caller_under_scripts() -> None:
-    """`operator_script` is not a rebadged `read_back_affordance` — it claims
-    a REAL caller exists, just outside `_call_sites`' `nora/`-only scan. A pin
-    with no `scripts/` caller at all would be a plain defect wearing this
-    shape's label instead of being fixed or reclassified."""
+def test_every_operator_script_pin_has_an_offline_caller() -> None:
+    """An operator-script pin requires an executable caller outside the daemon."""
     calls = _scripts_call_sites()
     missing = [
         f"{mod}::{name}"
@@ -762,7 +802,7 @@ def test_every_operator_script_pin_has_a_caller_under_scripts() -> None:
         if pin.shape == "operator_script" and name not in calls
     ]
     assert not missing, (
-        "operator_script pins with no call site anywhere under scripts/: "
+        "operator_script pins with no call site under scripts/ or evals/: "
         f"{missing} — either the caller moved, was renamed, or this pin is "
         "not actually this shape"
     )

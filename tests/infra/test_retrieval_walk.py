@@ -22,9 +22,28 @@ from tests.infra.test_retrieval_scope import scenario as scope_scenario
 scenario = scope_scenario
 
 
+async def test_ranked_claim_expiry_uses_the_retrieval_time(scenario) -> None:
+    wall_time = await scenario.now()
+    now = wall_time - timedelta(days=2)
+    await scenario.claim(
+        "lantern-claim", content={"text": "Lantern celebrations"}, asserted_at=now,
+        valid_to=now + timedelta(days=1),
+    )
+    service = scenario.service()
+    anchors = RetrievalAnchors(query="Lantern celebrations")
+    bounds = replace(BOUNDS, since=now - timedelta(days=1), until=wall_time)
+    historical = await service.retrieve(READ, anchors, bounds, now=now)
+    assert historical.status == "ok"
+    assert [(row.graph_id, row.state) for row in historical.rows] == [("lantern-claim", "live")]
+
+    production = await service.retrieve(READ, anchors, bounds)
+    assert production.status == "nothing_found"
+    assert production.rows == ()
+
+
 async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
     await scenario.item("exact", "Generated alternative")
-    await scenario.item("lexical", "Lantern celebrations")
+    await scenario.exchange("lexical", "Lantern celebrations")
     vector_query = "Quasars"
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(GRAPH_SEARCH).where(
@@ -41,7 +60,7 @@ async def test_exact_ref_and_handle_win_over_ranked_hits(scenario) -> None:
     assert result.status == "partial" and result.limits == ("rows",)
     vector_result = await service.retrieve(READ, RetrievalAnchors(query=vector_query), BOUNDS)
     assert vector_result.status == "ok"
-    assert [row.graph_id for row in vector_result.rows] == ["lexical"]
+    assert [row.graph_id for row in vector_result.rows] == ["lexical", "lexical-message"]
 
 
 @pytest.mark.parametrize(
@@ -69,7 +88,7 @@ async def test_each_walk_bound_reports_partial(scenario, limit, changes, visible
     assert {row.graph_id for row in result.rows} == visible
 
 
-async def test_person_anchor_walks_incoming_claims_and_never_item_edges(scenario) -> None:
+async def test_person_anchor_walks_incoming_claims_and_items(scenario) -> None:
     await scenario.entity("person-anchor", pointer_kind="identity", pointer_ref=PERSON)
     await scenario.claim("someone-claim", identities=[PERSON])
     await scenario.item("earlier-message", at=AT - timedelta(hours=1))
@@ -77,7 +96,7 @@ async def test_person_anchor_walks_incoming_claims_and_never_item_edges(scenario
     await write_edge(scenario, "earlier-message", "person-anchor", "about")
     result = await scenario.service().retrieve(READ, references("person-anchor"), BOUNDS)
     assert [(row.graph_id, row.distance) for row in result.rows] == [
-        ("person-anchor", 0), ("someone-claim", 1),
+        ("person-anchor", 0), ("someone-claim", 1), ("earlier-message", 1),
     ]
 
 
@@ -107,12 +126,12 @@ async def test_claim_brings_later_topic_items_in_newest_order(scenario) -> None:
 
 
 async def test_embedder_outage_preserves_only_available_lexical_hits(scenario) -> None:
-    await scenario.item("lexical-hit", "Lantern celebrations")
+    await scenario.exchange("lexical-hit", "Lantern celebrations")
     service = scenario.service(fail=TimeoutError("fixture embedder unavailable"))
     partial = await service.retrieve(READ, RetrievalAnchors(query="Lantern celebrations"), BOUNDS)
     assert partial.status == "partial"
     assert partial.cause == "query_embedding_failed"
-    assert [row.graph_id for row in partial.rows] == ["lexical-hit"]
+    assert [row.graph_id for row in partial.rows] == ["lexical-hit", "lexical-hit-message"]
     unavailable = await service.retrieve(READ, RetrievalAnchors(query="Quasars"), BOUNDS)
     assert (unavailable.status, unavailable.cause) == ("unavailable", "query_embedding_failed")
     assert unavailable.rows == ()

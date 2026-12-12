@@ -12,7 +12,7 @@ rich text inline in `content` itself (markdown), a different mechanism from
 Signal's out-of-band style ranges.
 
 **`mentions` IS honoured, and it is populated upstream, never by the
-model.** `send_reply(text: str)` has no mention parameter for the model
+model.** `reply_send(text: str)` has no mention parameter for the model
 to fill (`nora/agent/tools.py`) — it writes plaintext `@Name`.
 `nora.agent.outbound.OutboundComposer` (platform-aware: a Discord snowflake is a
 preferred recipient form, as are Signal's ACI/E164) resolves it against

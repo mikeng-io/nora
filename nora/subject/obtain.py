@@ -13,22 +13,26 @@ rather than added because a caller needed it.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from types import UnionType
 from typing import Any, Union, get_args, get_origin
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, TypeAdapter
 
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
-from nora.config import Config
+from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
 from nora.policy import Conversation, Policy
 
-from .circle import CircleMemory, CircleOverlay
+from .circle import CircleOverlay
 from .environment import IsolatedServices
+from .eval_evidence import current
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -42,9 +46,9 @@ DEFAULT_ROOM = ("signal", "g1")
 #:
 #: Not `config.example.toml`, whose JOB is to be a safe template for a new
 #: deployment, so it ships with almost everything off: a different
-#: `llm.model`, `llm.reasoning_effort`, and `relevance_gate`, `participation`,
-#: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather`,
-#: `route` and `preview` all DISABLED. A case run against it would measure a
+#: `llm.model`, `llm.reasoning_effort`, and `participation`,
+#: `standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
+#: `route_search` and `preview` all DISABLED. A case run against it would measure a
 #: different model, at a different reasoning effort, with most of Nora switched
 #: off.
 #:
@@ -83,9 +87,33 @@ def _from_host(url: str) -> str:
     that name on loopback, where they publish; without this the host would
     try to resolve a name it cannot, and every model call would be unreachable.
     """
-    return url.replace(f"//{_DOCKER_HOST}:", f"//{_LOOPBACK}:").replace(
-        f"//{_DOCKER_HOST}/", f"//{_LOOPBACK}/"
-    )
+    if _DOCKER_HOST not in url.lower():
+        return url
+    parts = urlsplit(url)
+    if parts.hostname != _DOCKER_HOST:
+        return url
+    userinfo, separator, host_port = parts.netloc.rpartition("@")
+    _, colon, port = host_port.partition(":")
+    return parts._replace(netloc=f"{userinfo}{separator}{_LOOPBACK}{colon}{port}").geturl()
+
+
+def _model_config_from_host(
+    cfg: Config, *, docker_host_resolves: bool | None = None,
+) -> Config:
+    urls = (cfg.llm.base_url, *(provider.base_url for provider in cfg.providers.values()))
+    if not any(_from_host(url) != url for url in urls):
+        return cfg
+    if docker_host_resolves is None:
+        docker_host_resolves = _resolves(_DOCKER_HOST)
+    if docker_host_resolves:
+        return cfg
+    return cfg.model_copy(update={
+        "llm": cfg.llm.model_copy(update={"base_url": _from_host(cfg.llm.base_url)}),
+        "providers": {
+            name: provider.model_copy(update={"base_url": _from_host(provider.base_url)})
+            for name, provider in cfg.providers.items()
+        },
+    })
 
 
 def resolve_credentials(path: Path) -> dict[str, str]:
@@ -99,10 +127,33 @@ def model_endpoint(path: Path | Config, purpose: str, model: str = "") -> tuple[
     """Resolve a measurement route through the application's configuration,
     reachable from where the measurer runs (the subject's own rewrite)."""
     cfg = path if isinstance(path, Config) else _load_config(path, require_secrets=False)
-    url, key, name = cfg.endpoint(purpose, model)
-    if (f"//{_DOCKER_HOST}:" in url or f"//{_DOCKER_HOST}/" in url) and not _resolves(_DOCKER_HOST):
-        url = _from_host(url)
-    return url, key, name
+    return _model_config_from_host(cfg).endpoint(purpose, model)
+
+
+def _read_eval_config(path: Path) -> Config:
+    try:
+        cfg = _load_config(path, require_secrets=False)
+    except (ConfigError, OSError, ValueError):
+        raise ValueError("model configuration is malformed or unavailable") from None
+    cfg._secret_path = _TEMPLATE.parent / "secret.toml"
+    return cfg
+
+
+def read_eval_model_config(path: Path, subject_model: str) -> Config:
+    """Read the trial's locked model settings as reachable from the eval host."""
+    return _model_config_from_host(_with(_read_eval_config(path), "llm.model", subject_model))
+
+
+#: A shorter credential would redact ordinary words out of the evidence it guards.
+MIN_REDACTABLE_CREDENTIAL = 8
+
+
+def read_eval_credentials(path: Path) -> list[str]:
+    """Return configured values to redact from eval evidence and diagnostics."""
+    values = _read_eval_config(path).redaction_values()
+    if any(len(value) < MIN_REDACTABLE_CREDENTIAL for value in values if value):
+        raise ValueError("a configured credential is too short to redact from eval evidence")
+    return values
 
 
 class _Unresolved:
@@ -190,6 +241,55 @@ def config_member_of_runtime_map(key: str) -> bool:
     return False
 
 
+class SemanticClock:
+    """Semantic time advancing at wall-clock rate from a movable origin."""
+
+    def __init__(self, start: datetime) -> None:
+        self._start = start
+        self._started = monotonic()
+        self._held: datetime | None = None
+
+    def __call__(self) -> datetime:
+        if self._held is not None:
+            return self._held
+        return self._start + timedelta(seconds=monotonic() - self._started)
+
+    @contextmanager
+    def held(self) -> Iterator[None]:
+        """Stand still while the harness does work production had finished by now."""
+        self._held = at = self()
+        try:
+            yield
+        finally:
+            self._start, self._started, self._held = at, monotonic(), None
+
+    def advance(self, target: datetime | timedelta) -> datetime:
+        return self._move(target, allow_elapsed=False)[0]
+
+    def advance_to(self, target: datetime) -> timedelta:
+        """Reach the target exactly, returning the jump and leaving elapsed targets alone."""
+        return self._move(target, allow_elapsed=True)[1]
+
+    def _move(
+        self, target: datetime | timedelta, *, allow_elapsed: bool,
+    ) -> tuple[datetime, timedelta]:
+        instant = monotonic()
+        now = self._start + timedelta(seconds=instant - self._started)
+        at = now + target if isinstance(target, timedelta) else target
+        if at < now:
+            if allow_elapsed:
+                return now, timedelta()
+            raise ValueError("semantic clock cannot move backwards")
+        self._start = at
+        self._started = instant
+        return at, at - now
+
+
+def moving_semantic_clock(start: datetime) -> SemanticClock:
+    """Build the journey's semantic clock at its restore cut."""
+    return SemanticClock(start)
+
+
 def default_policy(room: tuple[str, str], *, unit: str = "nora") -> str:
     """One allowed room, `default = "deny"`, built FROM the room.
 
@@ -261,7 +361,7 @@ class SubjectSpec:
 
     #: WHICH ROOMS she is in, as `policy.toml` content — the DEPLOYMENT'S OWN
     #: file, verbatim, for an eval case (`evals.backbone._drive`); every
-    #: entry's `description`, `persons`, `relevance_gate`, `home_room`,
+    #: entry's `description`, `persons`, `home_room`,
     #: `voice` and `tools` is load-bearing and reaches the model or the
     #: gate. Empty means `default_policy(room)`, so a test that does not
     #: care gets a valid, closed policy naming the room it is actually using.
@@ -279,18 +379,21 @@ class SubjectSpec:
     #: the deployment's own `policy.toml` names it verbatim.
     room: tuple[str, str] = DEFAULT_ROOM
 
-    #: WHAT TIME IT IS. `None` means the wall clock, which is production.
-    #:
-    #: A seam because for some of her the answer IS the question: the proactive
-    #: adaptor decides whether a note is due, whether a position has gone stale,
-    #: whether now is the moment. A case that cannot say when "now" is cannot
-    #: ask that adaptor anything — it can only watch it answer about today.
-    #:
-    #: FROZEN, not offset: the same instant every call, so a turn and the window
-    #: it reads cannot drift apart mid-case. That is the property drivers
-    #: lose by computing two clock reads a few lines apart, and it is
-    #: cheaper to hold here than to remember at each call site.
+    #: WHAT TIME IT IS for exact-cut snapshot readers and direct drives. The
+    #: clock is frozen at this instant; a journey does not use it.
     now: datetime | None = None
+
+    #: WHERE A JOURNEY'S SEMANTIC TIME STARTS. Unlike `now`, this clock keeps
+    #: moving at wall rate so quiet windows, due claims and recovery deadlines
+    #: can open while the journey remains anchored after its restore cut.
+    start: datetime | None = None
+
+    #: A case-owned S3 clock that can advance while the subject runs.
+    semantic_clock: SemanticClock | None = None
+
+    #: THE ALLOWANCE A CONTENT COMPARISON GRANTS HER GRAPH READ. `None` is her
+    #: production budget; only a comparison that is not measuring latency states one.
+    graph_read_timeout_seconds: float | None = None
 
     #: THE CONTROLLED STATE OF THE WORLD AROUND HER — which external boundary
     #: is absent, degraded or held: a subagent job still running or delivered,
@@ -300,11 +403,6 @@ class SubjectSpec:
     #: watch her on a world that happens to be healthy. `None` is the
     #: unmarked world — every boundary exactly as composed.
     circle: CircleOverlay | None = None
-
-    #: WHETHER THE COGNITIVE GRAPH'S READ TOOLS ARE COMPOSED. Production never
-    #: sets this false; it is the eval-only control arm for measuring memory's
-    #: contribution, not a configuration switch.
-    graph_memory: bool = True
 
     #: WHERE THE CONTROLLED `sendReaction` ENDPOINT IS. `circle.reaction_wire`
     #: binds a draw-owned RPC address per case; `obtain` points the composed
@@ -324,7 +422,7 @@ class Subject:
     same fields — and
     `tests/integration/test_the_subject_is_the_deployed_graph.py` fails when
     `__main__` and the subject diverge. An entry point is an attribute of it (`deps.dispatcher`,
-    `deps.engagement`, `deps.participation_trigger`, `deps.dreamer_runtime`),
+    `deps.engagement`, `deps.fire_path`, `deps.dreamer_runtime`),
     so the entry point is a selection on a case rather than a branch in a
     runner.
     """
@@ -358,7 +456,6 @@ class Subject:
     #: `<character>` block renders exactly these), so a snapshot asks the
     #: source for the persons production would render and no others.
     listed_persons: frozenset[str] | None = None
-    circle_memory: CircleMemory | None = None
     environment: IsolatedServices | None = None
 
     async def aclose(self) -> None:
@@ -366,8 +463,8 @@ class Subject:
             await self.environment.close_subject(self)
 
 
-def surface_tool_names(subject: Subject) -> set[str]:
-    """The memory reads one ordinary tag surface would actually offer."""
+def surface_tool_names(subject: Subject, *, engagement: bool = False) -> set[str]:
+    """The native tools admitted in the subject room."""
     from nora.agent.room import Room
 
     deps = subject.deps
@@ -378,6 +475,7 @@ def surface_tool_names(subject: Subject) -> set[str]:
     surface = deps.engagement._tool_registry.surface(
         store=deps.audit, conversation_id=subject.room[1], conversation_type="group",
         persons=deps.persons, deliverer=None, metrics=deps.metrics, room=room,
+        engagement=engagement,
     )
     return set(surface.admitted)
 
@@ -400,6 +498,12 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     # `store.data_dir` — media custody lands in the caller's directory, never a
     # shared one.
     cfg = _with(cfg, "store.data_dir", workdir)
+    # Nor in the deployment's object bucket: blobs stay in that directory.
+    cfg = _with(cfg, "media.rustfs.enabled", False)
+    # A subject never refreshes the deployment's media logins on a schedule:
+    # the issuer rotates the refresh token production holds.
+    cfg = _with(cfg, "image_gen.xai.keepalive", False)
+    cfg = _with(cfg, "image_gen.openai_codex.keepalive", False)
     # Each composed subject owns its journal lock, just like its database
     # and media. The deployment's computer state cannot be shared by draws.
     cfg = _with(cfg, "computer.state_dir", str(workdir / "state"))
@@ -412,6 +516,24 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     cfg = _with(cfg, "doctrine.dir", _REPO_ROOT / "nora" / "doctrine")
     cfg = _with(cfg, "dreamer.dir", _REPO_ROOT / "nora" / "dreamer")
     return cfg
+
+
+def subject_identity_backend(spec: SubjectSpec) -> str:
+    """Read the effective identity backend before a subject database exists."""
+    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    for path, value in (spec.overrides or {}).items():
+        if path == "identity" or path.startswith("identity."):
+            cfg = _with(cfg, path, value)
+    return cfg.identity.backend
+
+
+def subject_memory_index(spec: SubjectSpec) -> MemoryIndexConfig:
+    """Read the effective index settings before a subject database exists."""
+    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    for path, value in (spec.overrides or {}).items():
+        if path == "memory" or path.startswith("memory."):
+            cfg = _with(cfg, path, value)
+    return cfg.memory.index
 
 
 def build_config(spec: SubjectSpec) -> Config:
@@ -458,13 +580,8 @@ def build_config(spec: SubjectSpec) -> Config:
                     getattr(cfg, name).model_dump(mode="python"),
                     context={"base": spec.workdir})
     # A case-owned environment binds origins itself without DNS discovery.
-    if spec.environment is None and not _resolves(_DOCKER_HOST):
-        cfg = _with(cfg, "llm.base_url", _from_host(cfg.llm.base_url))
-        # Named model endpoints carry their own URL; a route through one would
-        # otherwise still dial the container-only name.
-        cfg = cfg.model_copy(update={"providers": {
-            name: p.model_copy(update={"base_url": _from_host(p.base_url)})
-            for name, p in cfg.providers.items()}})
+    if spec.environment is None:
+        cfg = _model_config_from_host(cfg)
     policy = spec.policy or default_policy(spec.room)
     (spec.workdir / "policy.toml").write_text(policy, encoding="utf-8")
     return cfg
@@ -508,17 +625,28 @@ async def obtain(spec: SubjectSpec) -> Subject:
         raise ValueError("scenario responses require case-owned service bindings; "
                          "composition substitutions are not production equivalence")
     cfg = environment.bind_config(build_config(spec))
-    if spec.now is None:
-        clock: Callable[[], datetime] = wall_clock
-    else:
+    if (evidence := current()) is not None:
+        evidence.protect_credentials(cfg.redaction_values())
+    if sum(value is not None for value in (spec.now, spec.start, spec.semantic_clock)) > 1:
+        raise ValueError("a subject cannot declare multiple semantic clocks")
+    clock: Callable[[], datetime]
+    if spec.semantic_clock is not None:
+        clock = spec.semantic_clock
+    elif spec.now is not None:
         _at = spec.now
 
-        def clock() -> datetime:
+        def exact_clock() -> datetime:
             return _at
+
+        clock = exact_clock
+    elif spec.start is not None:
+        clock = moving_semantic_clock(spec.start)
+    else:
+        clock = wall_clock
     # Semantic time is controlled; operational leases and deadlines advance.
     deps = await build_dependencies(
-        cfg, clock=clock, operational_clock=wall_clock,
-        include_graph_reads=spec.graph_memory,
+        cfg, clock=clock, operational_clock=wall_clock, eval_computer=environment.computer_endpoint,
+        graph_read_timeout_seconds=spec.graph_read_timeout_seconds,
     )
     subject = None
     try:

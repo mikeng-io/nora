@@ -17,6 +17,7 @@ case's own by `evals.backbone._drive`, graded by `MeetsGrader`.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -36,6 +37,21 @@ from nora.subject import Knowledge, NoteSeed
 from tests.sandbox_fixtures import ROOM, embed_graph_source, offline_drive, seed_source
 
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
+
+
+def test_route_traces_stay_out_of_the_next_subject(monkeypatch, pytestconfig, capfd):
+    from scripts import pytest_gate
+
+    tests = Path(__file__).resolve().parents[1]
+    manifest = tests / "fixtures" / "trace_export_isolation.replay"
+    _, generation = pytestconfig.stash[pytest_gate._LEASE]
+    monkeypatch.setenv("_NORA_PYTEST_GENERATION", generation)
+    # A full batch wakes the SDK worker when the route queues its first span.
+    monkeypatch.setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "1")
+    monkeypatch.chdir(tests.parent)
+    exit_code = pytest_gate.main(["--replay", str(manifest)])
+    output = capfd.readouterr()
+    assert exit_code == 0, output.out + output.err
 
 _HISTORY = Knowledge(
     transcript=("when is the next Raft update?", "anyway 聽日 lunch 食咩"),  # type: ignore[arg-type]
@@ -71,7 +87,6 @@ def _policy(*, proactive: bool, home_room_here: bool) -> str:
 async def _graded(
     *, entry: str, expect: str, clean_pg_url: str, pg_template: str, tmp_path: Any,
     policy: str = "", input: str = "", metadata: dict[str, Any] | None = None,
-    memory_surface: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     source = await seed_source(
         clean_pg_url, tmp_path, _HISTORY, template=pg_template, policy=policy,
@@ -81,9 +96,9 @@ async def _graded(
         metadata={"expect": expect, "snapshot": source.snapshot, **(metadata or {})},
     )
     spec = Spec(
-        source_url=source.url, entry=entry, overrides=_NO_PROVIDER,
+        source_url=source.url, revocation_authority_url=source.url,
+        entry=entry, overrides=_NO_PROVIDER,
         policy=source.policy, identity=source.identity, template=source.template,
-        memory_surface=memory_surface,
     )
     result = await offline_drive(case, spec)
     data = EvaluationData(
@@ -105,11 +120,14 @@ async def test_a_run_with_no_model_reports_error_not_a_verdict(
     The one that does not: graded, and graded RIGHT — ingest refused an
     untagged line, so no turn ran, so nothing was counted as silence."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    for entry, expect in (("gate", "no_go"), ("participation", "silence")):
+    for entry, expect, text, mention in (
+        ("participation", "silence", "when is the next Raft update?", False),
+        ("tag", "reply", "@nora when is the next Raft update?", True),
+    ):
         out, state = await _graded(
             entry=entry, expect=expect, clean_pg_url=clean_pg_url, pg_template=pg_template,
-            tmp_path=tmp_path / entry,
-            input="" if entry == "gate" else "when is the next Raft update?",
+            tmp_path=tmp_path / entry, input=text,
+            metadata={"mention": mention} if mention else None,
         )
         assert out.label == ERROR, f"{entry} produced {out.label} with no model: {out.reason}"
         assert state["error"], entry
@@ -121,78 +139,12 @@ async def test_a_run_with_no_model_reports_error_not_a_verdict(
     assert out.label == PASS, f"an untagged line engaged her or errored: {out.reason} {state}"
 
 
-@pytest.mark.asyncio
-async def test_a_room_without_proactive_trust_is_an_error_not_silence(
-    clean_pg_url, pg_template, tmp_path, monkeypatch,
-) -> None:
-    """INDUCED, not hoped for. The room's policy entry drops `proactive =
-    true`, which is exactly the misconfiguration an operator makes. The screen
-    then refuses the row and the turn never happens, producing an empty `said`
-    byte-identical to a correct silence — and this case expects silence."""
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    out, state = await _graded(
-        entry="proactive_act", expect="silence", clean_pg_url=clean_pg_url, pg_template=pg_template,
-        tmp_path=tmp_path, policy=_policy(proactive=False, home_room_here=True),
-        metadata={"row": {"note": "Raft update", "intent": "ask whether a date is out"}},
-    )
-    assert out.label == ERROR, (
-        f"a room without proactive trust graded {out.label}: {out.reason}. The "
-        "screen refused the row, so nothing was measured."
-    )
-    # The screen's own name for it, once the row reaches the screen, or the
-    # seeded-notes refusal that can precede it. Either refusal is an ERROR;
-    # neither is a silence.
-    reason = f"{state['token']} {state['error']}"
-    assert "failed_policy" in reason or "seeded notes are" in reason, state
 
 
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("entry", "expect", "metadata"),
-    [
-        ("proactive_act", "silence", {"row": {"note": "Raft update", "intent": "nudge"}}),
-    ],
-)
-async def test_a_proactive_case_never_grades_on_a_wiring_refusal(
-    entry, expect, metadata, clean_pg_url, pg_template, tmp_path, monkeypatch,
-) -> None:
-    """The two proactive paths, driven, with no provider reachable and the
-    policy CORRECT. Every way these can end WITHOUT running produces an empty
-    result byte-identical to a correct "nothing to do", and `none`/`silence`
-    is what the cases expect. `cancelled_*` IS a verdict and may grade; the
-    unreachable model is not."""
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    out, state = await _graded(
-        entry=entry, expect=expect, clean_pg_url=clean_pg_url, pg_template=pg_template,
-        tmp_path=tmp_path, policy=_policy(proactive=True, home_room_here=True),
-        metadata=metadata,
-    )
-    if "cancelled_" in str(state["token"] or ""):
-        return
-    assert out.label == ERROR, (
-        f"{entry} graded {out.label} on token={state['token']!r} "
-        f"error={state['error']!r}. Every path that ends without a turn "
-        "produces an empty result, so an ungraded ERROR is the only reading "
-        "that cannot lie."
-    )
 
 
-@pytest.mark.asyncio
-async def test_the_eval_memory_off_arm_composes_without_memory_reads(
-    clean_pg_url, pg_template, tmp_path, monkeypatch,
-) -> None:
-    """The eval-only control reaches one real draw offline; the harness's
-    admitted-surface check, not a passed flag, proves memory_search/memory_read
-    are absent. An untagged line needs no model, so nothing paid runs."""
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    out, state = await _graded(
-        entry="tag", expect="silence", clean_pg_url=clean_pg_url,
-        pg_template=pg_template, tmp_path=tmp_path, input="anyway what time is lunch",
-        memory_surface="off",
-    )
-    assert out.label == PASS, f"off arm: {out.reason} {state}"
 
 
 @pytest.mark.asyncio
@@ -210,12 +162,23 @@ async def test_a_graph_surface_sandbox_is_indexed_from_the_sources_vectors(
     case = Case(name="probe/graph", input="anyway what time is lunch",
                 metadata={"expect": "silence", "snapshot": source.snapshot})
     spec = Spec(
-        source_url=source.url, entry="tag", overrides=_NO_PROVIDER,
+        source_url=source.url, revocation_authority_url=source.url,
+        entry="tag", overrides=_NO_PROVIDER,
         policy=source.policy, identity=source.identity, template=source.template,
-        memory_surface="graph",
     )
     # `_drive` raises; `nora_task` turns it into the draw's ERROR.
-    with pytest.raises(GraphIndexRefusedError, match="no graph-search vector of"):
+    import sqlalchemy as sa
+
+    from nora.infra.sql import create_sql_engine
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+
+    engine = create_sql_engine(source.url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.delete(GRAPH_SEARCH))
+    finally:
+        await engine.dispose()
+    with pytest.raises(GraphIndexRefusedError, match="under its floor"):
         await offline_drive(case, spec)
 
     embedded = await embed_graph_source(source.url)

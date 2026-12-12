@@ -31,12 +31,15 @@ BACKFILL_ITEM_SOURCES = MappingProxyType({
 
 ITEM_SOURCES = MappingProxyType({
     **BACKFILL_ITEM_SOURCES,
+    # Derived from its registered message (nora.infra.sql.media_items), never registered alone.
+    "media_item": ItemSource(("messages.person_id",), "external", "SqlRecordStore"),
     "nora_act": ItemSource(("authority_identity",), "internal", "SqlActStore"),
     "nora_act_outcome": ItemSource(("nora_act.authority_identity",), "internal", "SqlActStore"),
     "nora_pass_output": ItemSource((), "internal", "SqlActStore"),
     "computer_events": ItemSource(("requester_person_id",), "internal", "SqlComputerEventStore"),
     "tool_call_log": ItemSource((), "internal", "SqlToolCallLogStore"),
     "watch_result": ItemSource((), "internal", "SqlWatchResults"),
+    "presence_event": ItemSource(("subject_id",), "internal", "SqlMobilityStore"),
     "forget_request": ItemSource(("author",), "internal", "SqlMemoryIntake"),
     "dispute": ItemSource(("author",), "internal", "SqlMemoryIntake"),
 })
@@ -65,6 +68,7 @@ BACKFILL_AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingPro
 
 AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
     **BACKFILL_AGGREGATE_FAMILIES,
+    "graph_exchange": "interval",
     "claim_support": "head",
     "intention_verdict": "head",
     "lesson_tally": "head",
@@ -73,8 +77,29 @@ AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
 NonGraphReason = Literal[
     "graph kind", "operational", "transport", "blob storage", "legacy", "derived",
 ]
+ROLLUP_CONTENT_FIELDS = MappingProxyType({
+    "presence_stays": ("place_label",),
+    "presence_trips": ("distance_m", "avg_speed_kmh"),
+    "rollup_colocation": ("place_label", "open"),
+    "rollup_outing": ("place_label", "open"),
+    "rollup_daybook": ("local_date", "stay_ms", "home_ms", "colocation_ms",
+                      "outings", "messages", "reactions"),
+    "rollup_tie": ("iso_week", "replies_ab", "replies_ba", "mentions_ab", "mentions_ba",
+                   "reactions_ab", "reactions_ba", "colocation_ms"),
+})
+
+#: Intervals that are episodes: each a moment of a life, open until its end.
+EPISODE_SOURCES = frozenset({
+    "presence_stays", "presence_trips", "rollup_colocation", "rollup_outing",
+})
+
 SEARCHABLE_SOURCES = MappingProxyType({
-    "messages": ("body",),
+    "graph_exchange": ("text",),
+    "media_item": ("title", "description"),
+    "presence_stays": ("subject_id", "place_label", "valid_from", "valid_to"),
+    "presence_trips": ("subject_id", "sequence", "valid_from", "valid_to"),
+    "rollup_colocation": ("persons", "place_label", "valid_from", "valid_to"),
+    "rollup_outing": ("persons", "place_label", "district", "city", "valid_from", "valid_to"),
     "fetched_pages": ("url",),
     "social_item": ("caption", "alt_text"),
     "nora_pass_output": ("content",),
@@ -107,6 +132,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "computer_sessions": "operational",
     "computer_tasks": "operational",
     "config_revision": "operational",
+    "room_roster": "operational",
     "consolidation_watermark": "operational",
     "culture": "legacy",
     "culture_revision": "legacy",
@@ -137,6 +163,10 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "debrief_obligation": "operational",
     "graph_stimulus": "graph kind",
     "graph_replay_receipt": "operational",
+    "graph_replay_receipt_input": "derived",
+    "graph_replay_ready_input": "derived",
+    "graph_replay_unknown_input": "derived",
+    "graph_replay_ready_state": "derived",
     "graph_stimulus_claim": "operational",
     "instagram_summons": "transport",
     "intention": "graph kind",
@@ -169,6 +199,10 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "memory_edge": "legacy",
     "memory_index_state": "legacy",
     "graph_search": "derived",
+    "graph_restore_revocation": "derived",
+    "graph_media_revocation": "derived",
+    "graph_claim_revocation": "derived",
+    "graph_aggregate_revocation": "derived",
     "memory_node": "legacy",
     "memory_projection_queue": "legacy",
     "music_queue": "operational",
@@ -182,9 +216,9 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "notebook_entry_revision": "legacy",
     "otp_attempt": "operational",
     "otp_challenge": "operational",
-    "participation_window_state": "operational",
     "presence_corridor_speed": "legacy",
     "presence_fixes": "operational",
+    "presence_member_state": "operational",
     "profile": "legacy",
     "profile_dispute": "legacy",
     "profile_line": "legacy",
@@ -192,6 +226,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "registry": "graph kind",
     "reminders": "legacy",
     "rendered_claim": "legacy",
+    "resource_channel_observation": "operational",
     "revision_blob": "blob storage",
     "rollup_build": "operational",
     "rollup_fold_state": "operational",

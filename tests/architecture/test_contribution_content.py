@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import re
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -243,11 +246,27 @@ class GitHub:
         self.item = item
         self.calls = []
         self.comments = []
+        self.files = []  # {"filename", "status"} rows of the PR's changed files
+        self.contents = {}  # path -> text at the head commit
+        self.master = {}  # path -> text on the default branch
+        self.encoding = "base64"  # GitHub sends `none` for a file past 1 MB
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path, body))
         if (method, path) == ("GET", "/repos/owner/repo/pulls/104"):
             return self.item
+        files = r"/repos/owner/repo/pulls/104/files\?per_page=100&page=(\d+)"
+        if method == "GET" and (page := re.fullmatch(files, path)):
+            first = (int(page[1]) - 1) * 100
+            return self.files[first : first + 100]
+        if method == "GET" and path.startswith("/repos/owner/repo/contents/"):
+            # GitHub's reading of the URL: the path stops at `?` and `#`, is percent-decoded,
+            # and a request without `ref` reads the default branch.
+            url = urlsplit(path)
+            name = unquote(url.path.removeprefix("/repos/owner/repo/contents/"))
+            ref = parse_qs(url.query).get("ref", ["master"])[0]
+            text = (self.contents if ref == self.item["head"]["sha"] else self.master)[name]
+            return {"encoding": self.encoding, "content": base64.b64encode(text.encode()).decode()}
         if method == "GET" and path == "/repos/owner/repo/pulls/104/commits?per_page=100&page=1":
             return getattr(self, "commits", GOOD_COMMITS)
         if method == "POST" and path == "/repos/owner/repo/check-runs":

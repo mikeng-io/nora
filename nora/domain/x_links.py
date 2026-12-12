@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import SplitResult, urlsplit
 
+from .url_origin import origin_ok
+
 #: What a link can name.
 XLinkKind = Literal["post", "profile"]
 
@@ -80,18 +82,7 @@ def _split(url: object) -> tuple[SplitResult, list[str]] | None:
 
 
 def _origin_ok(parts: SplitResult) -> bool:
-    try:
-        # `.port` raises on a netloc like `host:abc`: a malformed origin, so
-        # no link, never a crash.
-        return (
-            parts.scheme in ("https", "http")
-            and parts.hostname in X_HOSTS
-            and parts.port is None
-            and parts.username is None
-            and parts.password is None
-        )
-    except ValueError:
-        return False
+    return origin_ok(parts, X_HOSTS)
 
 
 def is_x_host(url: object) -> bool:

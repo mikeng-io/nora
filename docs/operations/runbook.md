@@ -139,8 +139,8 @@ To tell "quiet" from "broken":
    for anything platform-specific; the unlabelled one is a compatibility
    surface, not the general answer.
 
-   **If every room-scoped tool answers «I can't check» on Discord** — `where_is`,
-   `group_members`, `lookup_person` all `unavailable`, while `/health` shows
+   **If every room-scoped tool answers «I can't check» on Discord** — `location_read`,
+   `member_list`, `member_search` all `unavailable`, while `/health` shows
    `platforms.discord.connected: true` and messages are clearly arriving — the
    roster read is failing, not the gateway. It has its own failure modes and
    they are invisible in `/health`:
@@ -435,8 +435,7 @@ counter. Absence here means «no event yet», never «not instrumented».)
 
 ## 4. "An alert arrived in the Discord review channel"
 
-SigNoz evaluates the rules in `deploy/signoz/alerts/rules.yaml` (`scripts/
-signoz_provision.py` puts them live; retired `deploy/prometheus/` +
+SigNoz evaluates the rules in `nora-observability:deploy/signoz/alerts/rules.yaml` (`nora-observability:scripts/signoz_provision.py` puts them live; retired `deploy/prometheus/` +
 `deploy/alert-bridge/` in this change) and its slack-format channel posts the
 result into the review channel.
 `PlatformSilent` is the SSE-silence one — no adapter event for 900 seconds — and the
@@ -533,7 +532,7 @@ The container healthcheck only proves the HTTP layer serves (curl exists in
 the image precisely because node:24-trixie-slim ships none). The real detector is
 Nora `/health`'s per-platform `last_event_age_seconds` — the bridge emits
 SSE heartbeats so a dead WhatsApp socket ages that value in a quiet room,
-and the `PlatformSilent` rule alerts on it (`deploy/signoz/alerts/rules.yaml`,
+and the `PlatformSilent` rule alerts on it (`nora-observability:deploy/signoz/alerts/rules.yaml`,
 delivered to the Discord review channel; the old `watchdog.sh` was deleted 2026-09-09). `dropped_events` on the bridge's
 `/health` (and a WARNING in Nora's log) means inbound events were discarded
 while Nora was disconnected — audit rows were lost; that is counted, never
@@ -541,7 +540,7 @@ silent.
 
 ## 4c. "Nora says everyone is home" — Life360 refused the collector's login
 
-The presence collector stops recording, and every `where_is`/`where_been`
+The presence collector stops recording, and every `location_read`/`location_query`
 answer freezes on the last fix. In `docker logs presence`:
 
 ```
@@ -635,11 +634,12 @@ before; the stop does not wait out a 360 s turn.
 Monitoring reload remains outside the Komodo application release path.
 
 **Putting a rule change live.** The rules live in
-`deploy/signoz/alerts/rules.yaml` and are APPLIED, not bind-mounted, so a rule
+`nora-observability:deploy/signoz/alerts/rules.yaml` and are APPLIED, not bind-mounted, so a rule
 change is: edit the file, run the provisioner against the backend, read back.
 
 ```bash
 export SIGNOZ_API_KEY=...        # the same key provision used (SigNoz UI → API Keys)
+cd ~/workspace/nora-observability   # the nora-observability repo, not this one
 uv run python scripts/signoz_provision.py --api http://localhost:8080
 # upserts are idempotent on the rule name; list returns non-200 -> it stops, never blind-POSTs
 ```
@@ -804,33 +804,8 @@ is missing the arm that carries what she owes a room (#222) — so the ceilings
 are per measure rather than a shared footnote. `n/a (nothing considered)` is
 NOT zero: it means the measure did not run.
 
-### The two refusal-side measures need a file
-
-`holding_refusals` and `overrides` need refusal TIMES, and those live only in a
-Prometheus counter. Produce the file on the host, where Prometheus is
-reachable, then hand it in:
-
-```bash
-python3 scripts/gate_refusals.py --range 7d > /tmp/refusals.json
-docker cp /tmp/refusals.json nora:/tmp/refusals.json
-python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T nora uv run --no-sync \
-    nora measure participation --days 7 --refusals /tmp/refusals.json
-```
-
-Without it those two report `0 / 0`, which reads as «did not run» and not as
-«never happens» — that distinction is the point.
-
-**The command REFUSES a refusal file that does not span the window asked for.**
-A short list makes both measures look clean, and clean is also what they would
-say if the gate had refused nothing; those two readings must never be
-confusable. If it refuses, widen `--range` or lower `--days`.
-
-**The counter is the weak half and the script says so.** Prometheus labels
-lazily and the process restarts a few times a day, so a refusal never scraped
-before a restart leaves no trace, and times are accurate only to the scrape
-interval. `docs/design/cognition/loop.md` §3 names the fix — a durable per-verdict row, which
-DEC-179 excluded from `decision_log` on purpose. Until that exists, `overrides`
-is approximate and is a lower bound.
+The refusal-side measures accept historical timestamps via `--refusals`. With no file,
+they report no observations.
 
 ## 6d. "Did the transport throw away her reasoning?" — `reasoning_strip_log`
 
@@ -839,8 +814,7 @@ does not carry `reasoningContent` in a multi-turn position. When a loop goes mul
 the agent path that means it reached for a tool — Strands drops the reasoning
 out of the request, logs one WARNING, and **continues**. In production it does
 not raise: the turn runs on and she speaks with her reasoning gone (#325, read
-back 2026-09-17). ADR 0011 measured the same transport limitation on the
-relevance gate as a **safety breach**, not merely as degradation.
+back 2026-09-17). ADR 0011 records the measured transport limitation.
 
 **Carried since #325's fix (2026-09-25, DEC-208).** Every provider `nora.agent.factory`
 builds now puts each assistant message's reasoning back on the wire as the
@@ -939,16 +913,10 @@ intermittent one. The fix is the request shape itself (the carry above). See `do
 
 ## 7. "Where do eval results live?"
 
-The current entry point is `uv run python -m evals <corpus-name>
---grading-contract <private-file> --grading-contract-sha256 <expected-sha256>`.
-`uv run python -m evals --list` lists the selectable corpora without running one;
-`--class` and `--all` select broader runs. Live runs need the configured model,
-source clone and backing services and can spend model calls. Use the
-[eval SOP](eval-sop.md#bind-the-selected-measurement) for the independently reviewed
-contract, setup and the results/trace readback procedure.
-The runner prints measurements; retain its output and exit code with the source
-revision. Langfuse traces are separate evidence, not a substitute for the runner's
-verdict. A timeout or error is never a pass.
+The v1 runner prints the path to the private run receipt. The
+[eval SOP](eval-sop.md) owns preparation, approvals, the run and receipt
+readback. Retain the receipt and exit code with the planned source revision.
+Use trace readback to inspect the underlying execution evidence.
 
 ## 8. "Who is this, and which group is that?" — the control plane
 
@@ -1193,7 +1161,7 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
 ~/workspace/nora/
   docker-compose.yml        every service: nora, db, signal-cli, whatsapp-bridge,
                             presence, analytics, rustfs, stt,
-                            the SigNoz cutover overlay lives under deploy/signoz/
+                            telemetry-backend overlays live in compose.d/ (nora-observability)
   deploy/signal-cli/        Dockerfile + fetch.sh (16K; the 115MB tarball is
                             fetched on demand, never committed)
   config.toml               deploy cadence: ports, models, timeouts
@@ -1226,7 +1194,7 @@ missing or allow-nothing policy edits keep the last good version and log WARNING
 last applied content. Changes to policy unit/workspace declarations or identity
 Honcho workspace bindings refuse the whole reload and require recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
-inode. See [the publication contract and restart-only boundary](../design/people/README.md).
+inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 
 **Storage and credentials.** Compose mounts `./data` at `/app/data` and the
 whole `./state` directory at `/app/state` in Nora. Signal session material is
@@ -1297,10 +1265,14 @@ acceptance are approved. A merged image or passing health check alone does not
 switch authority or prove identity mapping. The
 [configuration contract](configuration.md#managed-identity-and-access) owns the
 backend and credential references; the
-[managed design](../design/people/README.md) owns identity,
+[managed design](../design/identity/README.md) owns identity,
 consent and scope semantics.
 
-Before activation, rehearse the handoff on isolated generated data: preserve
+First enable `[identity.managed] deploy_ory` while the backend is still file
+and verify Kratos and Keto are healthy. Follow the
+[installed Ory procedure](ory.md#installed-release-services) for the private
+network, credentials and wrapper prerequisites. Rehearse the handoff on
+isolated generated data and then complete the approved handoff. Preserve
 canonical person IDs and retired aliases, exact account groups, memberships,
 grant/restriction scopes, historical authorship and privacy preferences. Resolve
 duplicates and incomplete operations before exposing dependent access. Validate
@@ -1309,14 +1281,18 @@ procedure, then obtain operator approval for the concrete source/configuration,
 backup set and scope of the switch. Do not substitute manual account reassignment
 or stale file fallback for the handoff.
 
-The coordinated backup includes Nora PostgreSQL, installed Kratos/Keto stores,
-matching configuration/schema/OPL and pinned images. Stop identity writers,
-provisioning and reconciliation before capture; cleanly stop
-SQLite-backed Ory before copying its complete data directories. Bindings, aliases,
+After the handoff, run the local
+[operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
+to delegate management authority to the approved canonical person at the
+chosen workspace or unit. Switch the backend to managed after bootstrap.
+
+The coordinated backup includes PostgreSQL dumps of `nora`, `kratos` and
+`keto`, the cluster globals (including role ownership and password verifiers),
+and matching configuration, schema, OPL and pinned images. Stop identity
+writers, provisioning and reconciliation before capture. Bindings, aliases,
 consent, journals, revisions, restrictions and holds stay in one backup set.
-Separate Ory stores are not in Nora's PostgreSQL dump. Record locations privately;
-rehearse into a fresh database and new Ory volumes with the archived
-configuration and service ownership restored, keeping original stores intact.
+Record locations privately. Rehearse into a fresh Postgres with roles restored
+before the databases and keep the original stores intact.
 Verify canonical accounts, current sessions, scoped denial and retained holds
 before resuming writers; reconciliation must not clear another owner's hold.
 

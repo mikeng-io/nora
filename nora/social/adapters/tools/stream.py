@@ -4,10 +4,10 @@ import logging
 from datetime import UTC, datetime
 
 from nora.agent.lineage import entry_permits
-from nora.agent.rollup_read import parse_interval
 from nora.agent.room import find_by_name
 from nora.agent.social_read import SOCIAL_READ_MAX, location_shown, render_items
 from nora.agent.toolkit.clock import _HKT
+from nora.agent.toolkit.interval import parse_interval
 from nora.agent.toolkit.results import _memory_result, _record
 from nora.agent.toolkit.rooms import _ambiguous_person
 from nora.domain.lineage import (

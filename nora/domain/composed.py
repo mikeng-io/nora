@@ -24,13 +24,10 @@ COMPOSERS = frozenset(
         "nora.domain.blocks_declared:assemble_declared",
         "nora.domain.decision_log:render_decisions",
         "nora.app.wake_floor:_unavailable",
+        "nora.app.wake_floor:WakeRoomFloor._unit_floor",
         "nora.memory.adapters.wake_blocks:wake_blocks",
         "nora.memory.adapters.review_blocks:review_block",
         "nora.domain.summons:_social_post",
-        "nora.engagement.debrief_render:_standing_ledger_prior",
-        "nora.engagement.debrief_render:_standing_prior",
-        "nora.engagement.debrief_render:_standing_working_set_prior",
-        "nora.engagement.debrief_render:_turn_block",
         "nora.engagement.stages.graph_debrief:_evidence_body",
         "nora.language.web_browse_render:render_retrieval",
         "nora.language.checkpoint_render:render_checkpoint",
@@ -52,6 +49,7 @@ COMPOSERS = frozenset(
         "nora.skills.loader:SkillStore.render_available",
         "nora.testing.context_blocks:compose_fixture",
         "scripts.memory_graph_spike:prompt",
+        "evals.judge:render_judge_blocks",
     }
 )
 
@@ -60,8 +58,6 @@ LEGACY_COMPOSERS = frozenset(
         "nora.agent.prefill:_context_header",
         "nora.agent.prefill:_replying_to_block",
         "nora.agent.speech_format:render_input",
-        "nora.ingest.relevance_gate:render_context",
-        "nora.subject.context_selector_render:selector_prompt",
     }
 )
 

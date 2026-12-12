@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from nora.agent.whereis import Circle, circles_from_persons
@@ -15,6 +15,9 @@ from nora.location.adapters.tools import build as _build
 
 
 def tool_specs(deps):
+    if isinstance(deps.mobility, SqlMobilityStore):
+        unit = deps._unit()
+        deps = replace(deps, mobility=deps.mobility.for_audience(unit) if unit else None)
     return _build(deps)
 
 
@@ -47,15 +50,18 @@ class RouteWiring:
 
 def route(cfg) -> RouteWiring:
     # The window scanned for a picture's marker code is the one `media_fetch` scans: the
-    # prefill plus `load_transcript`'s reach, so any picture she can still see resolves and
-    # an older one is honestly not found. `route` (Google, DEC-46) is wired ONLY when…
+    # prefill plus `transcript_read`'s reach, so any picture she can still see resolves and
+    # an older one is honestly not found. `route_search` (Google, DEC-46) is wired ONLY when…
     route_client = None
     if cfg.route.enabled:
         route_key = cfg.credentials.get(cfg.route.api_key_env, "")
         if route_key:
             from nora.infra.routes.client import RouteClient
 
-            route_client = RouteClient(api_key=route_key)
+            route_client = RouteClient(
+                api_key=route_key, routes_url=cfg.route.routes_url,
+                places_url=cfg.route.places_url,
+            )
         else:
             log.warning(
                 "route enabled but the variable [route] api_key_env names is unset — "
@@ -70,9 +76,9 @@ class WeatherWiring:
 
 
 def weather(cfg) -> WeatherWiring:
-    # `weather` (DEC-70) is wired on `[weather] enabled` alone — the HK Observatory provider
-    # is KEYLESS, so unlike `route`/`search` there is no key to resolve; off leaves the
-    # registry without a provider and `weather` answers `unavailable` (R-5). `provider`…
+    # `weather_read` (DEC-70) is wired on `[weather] enabled` alone — the HK Observatory provider
+    # is KEYLESS, so unlike `route_search`/`search` there is no key to resolve; off leaves the
+    # registry without a provider and `weather_read` answers `unavailable` (R-5). `provider`…
     weather_client = None
     if cfg.weather.enabled:
         if cfg.weather.provider == "hko":
@@ -99,7 +105,7 @@ class PresenceWiring:
 
 def presence(cfg, engine, metrics, persons, access=None) -> PresenceWiring:
     # `whereis` (DEC-59) is wired ONLY when `[presence] enabled` AND identity.toml yields at
-    # least one circle — the enabled-AND-configured gate `route` and media custody use. Off,
+    # least one circle — the enabled-AND-configured gate `route_search` and media custody use. Off,
     # or circle-less, leaves the registry without a reader and `whereis` answers…
     presence_store: PresenceStore | None = None
     # Life360 membership is file-only data: under managed the circles read is
@@ -117,6 +123,7 @@ def presence(cfg, engine, metrics, persons, access=None) -> PresenceWiring:
             engine, **selected,
             retention_days=cfg.presence.retention_days,
             metrics=metrics,
+            registration=engine.get_execution_options().get("item_registration"),
         )
     return PresenceWiring(presence_circles=presence_circles, presence_store=presence_store)
 
@@ -128,8 +135,8 @@ class RefreshWiring:
 
 def refresh(cfg, presence_store) -> RefreshWiring:
     # The on-demand LIVE-refresh client (DEC-67): when `[presence].refresh_url` is set AND
-    # presence is wired, `where_is` asks the collector to force a fresh reading before it
-    # reads the store. Unset → `where_is` stays read-only (offline/eval, or an operator who…
+    # presence is wired, `location_read` asks the collector to force a fresh reading before it
+    # reads the store. Unset → `location_read` stays read-only (offline/eval, or an operator who…
     refresher = None
     if cfg.presence.refresh_url and presence_store is not None:
         from nora.infra.presence_refresh import HttpLocationRefresher
@@ -153,7 +160,7 @@ class GeocoderWiring:
 
 def geocoder(cfg, engine) -> GeocoderWiring:
     # The on-demand reverse-geocoder: `Whereis.locate` (nora/agent/whereis.py) calls it ONLY
-    # when a fix has no address and someone actually asked `where_is` about it. The
+    # when a fix has no address and someone actually asked `location_read` about it. The
     # collector talks to Life360 alone, never Google: geocoding every fix for every tracked…
     from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
 

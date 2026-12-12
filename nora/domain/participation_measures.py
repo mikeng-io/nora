@@ -129,7 +129,7 @@ class Refusal:
     interchangeable and a reader must not have to guess which one produced a
     number:
 
-    - `"counter"` — reconstructed from `nora_relevance_gate_total`'s positive
+    - `"counter"` — reconstructed from historical positive counter
       deltas. A delta at time *t* means AT LEAST ONE refusal in the scrape
       interval ending at *t*, never exactly one, so counts derived from it are
       lower bounds and times are accurate only to that interval. It is also
@@ -296,11 +296,6 @@ def holding_refusals(
     structure for a commitment. Computing it needs a regex over
     free Cantonese or a model, and a model re-imports the exact proxy failure
     these four exist to escape.
-
-    That matters more than an omission usually would, because
-    `relevance_gate.py` makes `standing` the ONLY place that can establish what
-    she owes a room — so the standing arm IS the interesting half, and it is
-    the half that is missing. Reported wherever this number is reported.
 
     **Held FOR R means born in R.** A note is unit-scoped and
     `established_in` is a routing key rather than a filter, so in principle

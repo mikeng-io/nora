@@ -30,6 +30,7 @@ from nora.memory import (
     ReviewCursor,
     ReviewInput,
     ReviewTarget,
+    act_event,
     act_pass,
     grade_target,
     pass_shown,
@@ -185,7 +186,8 @@ class ReviewPass:
             include_roomless=home is not None and room == room_key(home.platform, home.primary_id),
             guesses=tuple(target.graph_id for target in targets if target.part == "guess"),
         )
-        assembled = await self._assembler.assemble("review", data, (), scope, now)
+        with act_event("review-prefill", ActAuthority(unit)) as prefill:
+            assembled = await self._assembler.assemble("review", data, (), scope, now)
         if assembled.status == "unavailable":
             return False
         if assembled.review_next is None:
@@ -204,11 +206,12 @@ class ReviewPass:
             self._attempts[unit] = _UnitAttempt(
                 room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
             )
-            await self._judge(scope, direct, assembled, now)
+            await self._judge(scope, direct, assembled, now, prefill.handles)
         return True
 
     async def _judge(
         self, scope: PassScope, direct: bool, assembled: AssembledPass, now: datetime,
+        handles: Mapping[str, str],
     ) -> None:
         instruction = self._instructions.for_objective("review")
         revs = self._revisions()
@@ -220,8 +223,10 @@ class ReviewPass:
             revs.get("rev_identity") or "", revs.get("rev_policy") or "",
         )
         batch = _GradeBatch(assembled.review_due)
-        with act_pass(ActAuthority(context.unit, room=context.room, pass_context=context)):
-            seed_pass_shown(assembled.shown)
+        with act_pass(
+            ActAuthority(context.unit, room=context.room, pass_context=context), handles=handles,
+        ):
+            seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             tools = as_strands_tools(
                 self._surface.bind(scope, now, lambda: None, stage=batch.stage),
             )

@@ -1,38 +1,38 @@
 [
  {
-  "name": "generate_image refuses a call above the provider's reference limit",
+  "name": "image_create refuses a call above the provider's reference limit",
   "file": "nora/media/adapters/tools/create.py",
   "old": "\n        if len(c.markers) > c.max_refs:\n            ",
   "new": "            if False:\n",
-  "target": "tests/test_tools.py::test_generate_image_over_the_provider_limit_is_refused_not_truncated"
+  "target": "tests/test_tools.py::test_image_create_over_the_provider_limit_is_refused_not_truncated"
  },
  {
   "name": "the limit is read off the wired generator, not a constant",
   "file": "nora/media/adapters/tools/create.py",
   "old": "\n        c.max_refs = c.image_generator.max_reference_images\n        ",
   "new": "            c.max_refs = 3\n",
-  "target": "tests/test_tools.py::test_generate_image_limit_follows_the_wired_provider"
+  "target": "tests/test_tools.py::test_image_create_limit_follows_the_wired_provider"
  },
  {
   "name": "a repeated code takes one slot and is sent once",
   "file": "nora/media/adapters/tools/create.py",
   "old": "\n        c.markers = list(dict.fromkeys(c.markers))\n        ",
   "new": "            c.markers = list(c.markers)\n",
-  "target": "tests/test_tools.py::test_generate_image_counts_a_repeated_code_once"
+  "target": "tests/test_tools.py::test_image_create_counts_a_repeated_code_once"
  },
  {
   "name": "an empty code is a bad reference, not dropped",
   "file": "nora/media/adapters/tools/create.py",
   "old": "c.wanted_refs = [r for r in c.reference_images or () if r is not None]",
   "new": "        c.wanted_refs = [r for r in (c.reference_images or ()) if r]\n",
-  "target": "tests/test_tools.py::test_generate_image_an_empty_code_is_not_a_text_only_picture"
+  "target": "tests/test_tools.py::test_image_create_an_empty_code_is_not_a_text_only_picture"
  },
  {
   "name": "the description states the wired provider's limit",
   "file": "nora/media/adapters/tools/__init__.py",
   "old": "f\", at most {deps.image_generator.max_reference_images} in one call\"",
   "new": "        \"\"\n",
-  "target": "tests/test_tools.py::test_generate_image_description_states_the_live_limit"
+  "target": "tests/test_tools.py::test_image_create_description_states_the_live_limit"
  },
  {
   "name": "xAI declares its documented limit of 5",

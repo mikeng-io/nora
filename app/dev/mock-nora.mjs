@@ -393,10 +393,10 @@ const SKILLS = loadSkills();
 //    declared registry fields lifted from nora/agent/tools.py's
 //    `NATIVE_TOOLS` table and each tool's own docstring, Args: stripped, as
 //    of the commit this mock was written against). Hand-picked for a
-//    budget in 1-6 (the full table also has a few 8s — route/where_is/
-//    where_been/calculate — left out here so every entry in this dev
+//    budget in 1-6 (the full table also has a few 8s — route_search/location_read/
+//    location_query/math_run — left out here so every entry in this dev
 //    catalogue sits in the requested range) and for field diversity: only
-//    `send_reply` is terminal, every source_tier/read_only/cacheable/
+//    `reply_send` is terminal, every source_tier/read_only/cacheable/
 //    output_contract value in the real vocabulary appears at least once.
 // ==========================================================================
 
@@ -418,15 +418,15 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "place_info",
+    name: "place_read",
     description:
-      "How good, how pricey, and whether-open a place is, from Google. Call this for anything Google Maps knows.\n\nFor a rating, use this: it returns Google's own number.\n\nReturns `status`: ok, ambiguous, not_found, unavailable or refused, with a `note` on how to report it.",
+      "Read Google Maps details by name or look up an address by coordinate.\n\nFor a rating, use this: it returns Google's own number.\n\nReturns `status`: ok, ambiguous, not_found, unavailable or refused, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "confirmed",
     cacheable: true, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "saved_places",
+    name: "place_list",
     description:
       "The names this household has saved for places, for THIS conversation. Call this the moment someone routes to, or asks WHERE, a place by a PERSONAL name.\n\nA personal name is one Google doesn't know: home, someone's home, work, school. Asked where someone works or lives, use this.\n\nReturns `status`: ok or unavailable, with a `note` on how to report it.",
     budget: 1, terminal: false, time_shiftable: null, source_tier: "remembered",
@@ -434,7 +434,7 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "online_now",
+    name: "activity_read",
     description:
       "Live digital activity for the people in this room. Call this when a question or a decision turns on whether someone is actually present or playing right now.\n\n`what`: online (Steam and Discord presence), playing (which game) or voice (which Discord voice channel).\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: false, source_tier: "confirmed",
@@ -442,17 +442,17 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "who_said",
+    name: "transcript_search",
     description:
-      "Check who said something, in the messages you can see right now. Call this BEFORE you put words in somebody's mouth.\n\nIt searches only what you were already shown, where the line usually is. For older lines, `load_transcript` reads further back in this conversation. Give it the words as written, not a paraphrase.\n\nReturns `status`: ok (`said_by`, oldest first), nothing_found or unavailable, with a `note` on how to report the last two.",
+      "Check who said something, in the messages you can see right now. Call this BEFORE you put words in somebody's mouth.\n\nIt searches only what you were already shown, where the line usually is. For older lines, `transcript_read` reads further back in this conversation. Give it the words as written, not a paraphrase.\n\nReturns `status`: ok (`said_by`, oldest first), nothing_found or unavailable, with a `note` on how to report the last two.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "load_transcript",
+    name: "transcript_read",
     description:
-      "Read older messages from this conversation. Only call this if you need to look further back than what you were shown.\n\nYou already have the most recent messages. Returns `messages`, oldest first, each with `sender`, `body` and `when` it was sent.",
+      "Read older messages in this room or another room in the same group. Call this when you need earlier conversation context.\n\nYou already have the most recent messages. Returns `messages`, oldest first, each with `sender`, `body` and `when` it was sent.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "messages",
@@ -460,13 +460,13 @@ const TOOLS = [
   {
     name: "room_list",
     description:
-      "List this group's rooms on each network, with each one's connection and activity. Call this when someone asks which groups you are in or whether a network is working.\n\nPass a room's `room` value to room_read. Other groups are never listed.",
+      "List this group's rooms on each network, with each one's connection and activity. Call this when someone asks which groups you are in or whether a network is working.\n\nPass a room's `room` value to transcript_read. Other groups are never listed.",
     budget: 2, terminal: false, time_shiftable: false, source_tier: "confirmed",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "lookup_person",
+    name: "member_search",
     description:
       "Work out who a name or nickname in this conversation refers to. Call this when a message uses a name you do not recognise.\n\nCall it when knowing who it is changes your answer. It knows only people in THIS conversation, so do not call it for a name you were already given (the person who tagged you) or for someone plainly outside the chat, such as a singer or a company.\n\nReturns `status`: ok, not_found, ambiguous or unavailable, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "remembered",
@@ -482,7 +482,7 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "generate_image",
+    name: "image_create",
     description:
       "Make an image from a prompt, optionally from photos in this conversation, and post it to this chat. Call this when somebody asks you to make, draw or edit a picture.\n\nMUST: load the image-generation skill before calling this tool. It holds the canonical reference and the appearance rules, which this tool does not repeat.\n\n`reference_images` takes the marker codes of photos, at most 5 in one call. With neither `size` nor `aspect` the shape is the provider's choice.\n\nMUST: the prompt goes to an outside service, so it never carries a name, phone number, address or other identifier.",
     budget: 2, terminal: false, time_shiftable: null, source_tier: null,
@@ -492,7 +492,7 @@ const TOOLS = [
   {
     name: "web_search",
     description:
-      "Look something up on the web. Call this when the answer is not in the conversation and no other tool covers it. Returns ranked links with a snippet each.\n\nOther tools come first: `transit`, `route`, `weather`, `place_info` for a shop's hours or rating, and `parking_status` or `find_parking` for car park vacancy.\n\nNever search a post's ID (a tweet or video id, a status number): the engine cannot resolve one. Read the post with `x_read`, or ask for the link.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
+      "Look something up on the web. Call this when the answer is not in the conversation and no other tool covers it. Returns ranked links with a snippet each.\n\nOther tools come first: `transit_read`, `route_search`, `weather_read`, `place_read` for a shop's hours or rating, and `parking_read` or `parking_search` for car park vacancy.\n\nNever search a post's ID (a tweet or video id, a status number): the engine cannot resolve one. Read the post with `x_read`, or ask for the link.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "web",
     cacheable: true, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
@@ -514,7 +514,7 @@ const TOOLS = [
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },
   {
-    name: "play_music",
+    name: "music_play",
     description:
       "Play a search term or a YouTube link in the asker's Discord voice channel. Call this when someone asks you to play music.\n\nThe asker must already be in a voice channel for a first track. `query` is a search term (the top YouTube match plays) or a URL. Only a real playlist URL queues several tracks.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 2, terminal: false, time_shiftable: null, source_tier: null,
@@ -522,7 +522,7 @@ const TOOLS = [
     idempotency: "non_idempotent", retry: "never", output_contract: "three_state",
   },
   {
-    name: "music_status",
+    name: "music_read",
     description:
       "Read what is playing in this Discord voice channel. Call this when somebody asks what song is on.\n\nReturns `status`: ok (`title` is the track playing now), nothing_found or unavailable, with a `note` when it is not ok.",
     budget: 2, terminal: false, time_shiftable: null, source_tier: "confirmed",
@@ -570,9 +570,9 @@ const TOOLS = [
     idempotency: "non_idempotent", retry: "never", output_contract: "three_state",
   },
   {
-    name: "send_reply",
+    name: "message_send",
     description:
-      "Send your reply in words. Call this when your reply is text; a reaction GIF goes through `send_gif`.\n\nThis and `send_gif` are the ONLY way a reply reaches the room. You MUST call one of them whenever you reply. It always goes to the conversation you were tagged in; you do not choose where.\n\nReturns one of three words: `sent` (it reached the room), `held_for_review` (recorded, held by a review mode or cooldown), or `refused` (a guard stopped it and it will not go).",
+      "Send a message when you have an answer or someone asks you to tell another room. Leave room out to answer here and end your turn.",
     budget: 3, terminal: true, time_shiftable: null, source_tier: null,
     cacheable: false, read_only: false, side_effect_state: "unknown",
     idempotency: "non_idempotent", retry: "never", output_contract: null,

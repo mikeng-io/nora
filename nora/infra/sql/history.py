@@ -52,6 +52,7 @@ __all__ = [
     "NOT_RESTORED",
     "append_only_as_of",
     "as_of",
+    "message_ids_as_of",
 ]
 
 #: The session setting the trigger reads; `off` makes it record nothing. Set
@@ -66,6 +67,7 @@ CAPTURE_SETTING = "nora.row_history"
 HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "debrief_obligation": ("unit", "pass_id"),
     "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
+    "resource_channel_observation": ("guild_id", "channel_id"),
     "managed_person": ("person_id",),
     "managed_account": ("account_id",),
     "managed_identifier": ("platform", "kind", "value"),
@@ -87,6 +89,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "legacy_relation_evidence": ("id",),
     "legacy_memory_work_item": ("id",),
     "registry": ("id", "unit"),
+    "graph_exchange": ("unit", "graph_id"),
     "tool_call_log": ("id",),
     "watch_result": ("id",),
     "expired_coverage": ("id",),
@@ -121,7 +124,6 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "compute_jobs": ("id",),
     "instagram_summons": ("id",),
     "version_announcements": ("version", "platform", "conversation_id"),
-    "participation_window_state": ("platform", "conversation_id"),
     "dream_schedule_state": ("adaptor_name", "scope_id"),
     "consolidation_watermark": ("consolidator_name", "scope_id"),
     "analytics_watermark": ("deriver_name", "subject_id"),
@@ -145,6 +147,10 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `message_edit`'s case exactly (0069).
     "message_reaction": ("id",),
     "message_delete": ("id",),
+    # 0215: a visual attachment's item, derived from its message and deleted
+    # by the same cascade. A restore copies the versions held at T and
+    # `snapshot_at.seed` derives the rest from the messages it restored.
+    "media_item": ("message_id", "sha256"),
     # 0071: the Rollup as versioned builds. A build's rows are
     # written by its fold and changed in place by later runs of the same
     # build (a relink, a place's label, an occupancy bin, a unit rollup
@@ -153,6 +159,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # `rollup_build` says was current at T, with its rows as they were at T.
     "presence_places": ("circle_id", "place_id", "unit"),
     "presence_stays": ("id",),
+    "presence_event": ("id",),
     "presence_trips": ("id",),
     "presence_derived_places": ("id",),
     "presence_occupancy": ("id",),
@@ -185,6 +192,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
 
 #: Append-only tables a restore copies, and each one's system-time column.
 APPEND_ONLY: dict[str, str] = {
+    "presence_member_state": "recorded_at",
     "nora_act": "asserted_at",
     "nora_act_outcome": "asserted_at",
     "nora_pass_output": "asserted_at",
@@ -241,6 +249,9 @@ APPEND_ONLY: dict[str, str] = {
     "doctrine_revision": "recorded_at",
     "config_revision": "recorded_at",
     "deploy_revision": "recorded_at",
+    # 0220_room_roster: a room's membership as seen, one row per change; the
+    # roster at T is the room's newest row observed at or before T.
+    "room_roster": "recorded_at",
     # 0069 (DEC-234): the cognition loop's stimuli,
     # its wake log (a unit's watermark is its newest row).
     "stimulus": "recorded_at",
@@ -308,6 +319,14 @@ NOT_RESTORED: dict[str, str] = {
     # 0105_memory_index: a projection of the stores above, so a restore leaves
     # it empty and `memory_index_state` reads `never` until a rebuild.
     "graph_search": "derived; rebuild_graph_search from the restored graph",
+    "graph_restore_revocation": "current revocations, refreshed independently of the held cut",
+    "graph_media_revocation": "live digest revocations; restored authority is the current overlay",
+    "graph_claim_revocation": "claim revision revocations, rebuilt from the held source rows",
+    "graph_aggregate_revocation": "held Rollup availability, derived from current revocations",
+    "graph_replay_receipt_input": "derived from the copied replay receipts",
+    "graph_replay_ready_input": "rebuild after restore and registration",
+    "graph_replay_unknown_input": "rebuild after restore and registration",
+    "graph_replay_ready_state": "readiness of the disposable replay projection",
     "memory_node": "derived; nora memory rebuild",
     "memory_edge": "derived; nora memory rebuild",
     "memory_projection_queue": "derived; nora memory rebuild",
@@ -370,6 +389,18 @@ async def as_of(
     result = await conn.stream(_history_as_of(table, at))
     async for part in result.partitions(batch):
         yield [row.image for row in part]
+
+
+async def message_ids_as_of(
+    conn: AsyncConnection, platform: str, room: str, at: datetime,
+) -> set[int]:
+    """Verify physical restore parity for one room using native IDs alone."""
+    image = ROW_HISTORY.c.image
+    stmt = _history_as_of("messages", at).with_only_columns(image["id"].as_integer()).where(
+        image["platform"].as_string() == platform,
+        image["conversation_id"].as_string() == room,
+    )
+    return set(await conn.scalars(stmt))
 
 
 async def append_only_as_of(

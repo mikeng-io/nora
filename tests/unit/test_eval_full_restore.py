@@ -47,12 +47,10 @@ _SHOT = {"platform": "signal", "conversation_id": "the-real-group", "before_ms":
 _NOW = datetime.fromtimestamp(_SHOT["before_ms"] / 1000, tz=UTC)
 _SOURCE = "postgresql://u:p@h/src_eval"
 
-
 class _Closable:
     async def cancel_all(self) -> None: ...
     async def aclose(self) -> None: ...
     async def close(self) -> None: ...
-
 
 class _Subject:
     deps = SimpleNamespace(
@@ -64,7 +62,6 @@ class _Subject:
 
     async def aclose(self):
         pass
-
 
 @pytest.fixture
 def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
@@ -94,8 +91,8 @@ def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
         yield f"{source_url}_sb"
 
     @contextlib.asynccontextmanager
-    async def sandbox_as_of(source_url: str, at: datetime, *, template: str | None = None):
-        calls["sandbox_as_of"].append((source_url, at, template))
+    async def sandbox_as_of(source_url: str, at: datetime, **kwargs: Any):
+        calls["sandbox_as_of"].append((source_url, at, kwargs.get("template")))
         yield f"{source_url}_asof", SimpleNamespace(copied={})
 
     async def sandbox_from_snapshot(_subject: object, **kwargs: Any) -> Sandboxed:
@@ -108,7 +105,9 @@ def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
 
     async def obtain(spec: Any) -> _Subject:
         calls["obtain"].append(spec)
-        return _Subject()
+        subject = _Subject()
+        subject.database_url = spec.database_url
+        return subject
 
     async def drive(_subject: object, _case: object, *, now_ms: int) -> Outcome:
         return Outcome(admitted=None)
@@ -119,12 +118,19 @@ def seams(monkeypatch: Any, unit_dispatch_capture) -> dict[str, list[Any]]:
         ("obtain", obtain),
     ):
         monkeypatch.setattr(backbone, name, fake)
+    monkeypatch.setattr(
+        backbone, "surface_tool_names", lambda _subject: {"graph_search", "graph_read"},
+    )
+
+    async def indexed(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(line=lambda: "synthetic index")
+
+    monkeypatch.setattr(backbone, "index_sandbox", indexed)
     monkeypatch.setitem(
         ENTRY_POINTS, "tag",
         EntryPoint(drive=drive, delivers_input=True, config={"port.key": 1}),
     )
     return calls
-
 
 def _spec(**kwargs: Any) -> Spec:
     return Spec(
@@ -132,44 +138,38 @@ def _spec(**kwargs: Any) -> Spec:
         policy='default = "deny"\n', template="the_blank", **kwargs,
     )
 
-
 def _case(name: str) -> Case:
     return Case(name=name, input="x", metadata={"snapshot": dict(_SHOT)})
 
-
 async def test_every_other_corpus_keeps_the_snapshot_path_unchanged(seams) -> None:
-    """`full_restore` defaults off, and off is the snapshot path: the empty sandbox,
-    the four-tier snapshot seeding with the entry point's window rule, and the
-    subject's overrides exactly the port's, the spec's and the draw's
-    workspace, in that order, with nothing of the restore's among them."""
+    """The snapshot path seeds four tiers into a blank sandbox with the entry window rule."""
     await backbone._drive(_case("snapshot"), _spec(overrides={"spec.key": 2}))
 
     assert seams["sandbox_database"] == [(_SOURCE, "the_blank")]
     assert seams["sandbox_as_of"] == [] and seams["restored_room"] == []
     [seeded] = seams["sandbox_from_snapshot"]
     assert seeded == {
-        "source_url": _SOURCE, "before_ms": _SHOT["before_ms"], "leave_room_for_arrival": True,
+        "source_url": _SOURCE, "revocation_authority_url": None,
+        "before_ms": _SHOT["before_ms"], "leave_room_for_arrival": True,
     }
     [spec] = seams["obtain"]
     assert spec.database_url == f"{_SOURCE}_sb"
     assert spec.overrides == {"spec.key": 2}
     assert not set(spec.overrides) & set(FULL_RESTORE_OVERRIDES)
 
-
 async def test_a_full_restore_corpus_seeds_every_store_as_of_the_instant(seams) -> None:
-    """`full_restore` restores AT the case's own instant, composes the subject
-    against that database with the presence reader on, and reads the room back
-    through `restored_room` instead of seeding it."""
+    """A full restore composes against the case cut and reads the restored room back."""
     await backbone._drive(_case("restore"), _spec(full_restore=True))
 
     assert seams["sandbox_as_of"] == [(_SOURCE, _NOW, "the_blank")]
     assert seams["sandbox_database"] == [] and seams["sandbox_from_snapshot"] == []
-    assert seams["restored_room"] == [{"source_url": _SOURCE, "before_ms": _SHOT["before_ms"]}]
+    assert seams["restored_room"] == [{
+        "source_url": _SOURCE, "revocation_authority_url": None, "before_ms": _SHOT["before_ms"],
+    }]
     [spec] = seams["obtain"]
     assert spec.database_url == f"{_SOURCE}_asof"
     assert spec.now == _NOW
     assert spec.overrides is None
-
 
 async def test_a_spec_override_still_wins_over_the_restore_override(seams) -> None:
     await backbone._drive(
@@ -178,11 +178,9 @@ async def test_a_spec_override_still_wins_over_the_restore_override(seams) -> No
     [spec] = seams["obtain"]
     assert spec.overrides["presence.enabled"] is False
 
-
 def test_restore_mode_keeps_the_deployments_functional_settings() -> None:
     assert FULL_RESTORE_OVERRIDES == {}
     assert adopted("[presence]\nenabled = true\n")["presence.enabled"] is True
-
 
 def _built(tmp_path: Any, overrides: dict[str, object] | None) -> Any:
     from nora.subject.obtain import build_config
@@ -191,10 +189,8 @@ def _built(tmp_path: Any, overrides: dict[str, object] | None) -> Any:
         database_url="postgresql://unused/x", workdir=tmp_path, overrides=overrides,
     ))
 
-
 #: Every geocoder credential, set as a deploy host's environment would hold it.
 _KEYED = {"GOOGLE_MAPS_API_KEY": "a-real-looking-key", "HKGOV_MAPS_TOKEN": "a-token"}
-
 
 def test_a_full_restore_preserves_the_configured_geocoder(tmp_path, monkeypatch) -> None:
     from nora.app.composition_readers import reverse_geocoder
@@ -207,13 +203,12 @@ def test_a_full_restore_preserves_the_configured_geocoder(tmp_path, monkeypatch)
     measured = reverse_geocoder(restored, _KEYED, cache_store=None)
     assert control is not None and type(measured) is type(control)
 
-
 @pytest.mark.parametrize("enabled", [False, True])
 def test_both_composed_geocoders_screen_the_areas_they_keep(tmp_path, monkeypatch, enabled) -> None:
     """Both backends get the real area screen, bound to the reversible flag.
     Clean areas survive in both modes; credentials are always withheld."""
+    from nora.app.area_screen import screened_area
     from nora.app.composition_readers import reverse_geocoder
-    from nora.app.gatherings import screened_area
     from nora.domain.ports import PlaceArea
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
@@ -241,13 +236,11 @@ def test_both_composed_geocoders_screen_the_areas_they_keep(tmp_path, monkeypatc
             assert screen(area) == expected
         assert screen(PlaceArea(district="sk-" + "synthetic" * 4)) is None
 
-
 async def test_unrelated_environment_does_not_disable_full_restore_capabilities(seams, monkeypatch):
     monkeypatch.setenv(NO_GEOCODER_ENV, "generated-unrelated-value")
     await backbone._drive(_case("set"), _spec(full_restore=True))
     assert len(seams["obtain"]) == 1
     assert seams["obtain"][0].overrides is None
-
 
 def test_the_corpus_is_judge_only_and_a_run_without_a_judge_refuses(monkeypatch, capsys) -> None:
     """`expect: reply` is met by ANY reply, so without the judge every recall
@@ -260,7 +253,6 @@ def test_the_corpus_is_judge_only_and_a_run_without_a_judge_refuses(monkeypatch,
     assert cli.main() == 2
     assert "refusing to run: ['conversational_recall']" in capsys.readouterr().err
 
-
 class _Judge(JudgeBindings):
     def __init__(self) -> None:
         self.graded: list[dict[str, Any]] = []
@@ -268,7 +260,6 @@ class _Judge(JudgeBindings):
     async def grade(self, **kwargs: Any) -> Any:
         self.graded.append(kwargs)
         return SimpleNamespace(verdict="PASS", error=None, why="ok")
-
 
 @pytest.fixture
 def judged(seams, monkeypatch) -> dict[str, list[Any]]:
@@ -296,7 +287,6 @@ def judged(seams, monkeypatch) -> dict[str, list[Any]]:
     monkeypatch.setattr(backbone, "_presence_facts", presence_facts)
     return calls
 
-
 #: A block her turn was shown that names a fact the evidence does not: a trip a
 #: note held open at the instant.
 _NOTE_BLOCK = (
@@ -309,7 +299,6 @@ _WINDOW = (
     '<m n="1" age="just now" from="Miles">where have we been lately?</m>\n'
     "</transcript>"
 )
-
 
 def _render_her_turn(
     blocks: str = _NOTE_BLOCK, rendered: str = "notes,transcript",
@@ -334,12 +323,10 @@ def _render_her_turn(
             ),
         })
 
-
 def _judged_case(name: str, criteria: list[str], **md: Any) -> Case:
     return Case(name=name, input="x", metadata={
         "snapshot": dict(_SHOT), "criteria": criteria, **md,
     })
-
 
 async def test_the_judge_is_handed_the_recall_evidence(judged) -> None:
     """Pins `_drive_draw`'s wiring: delete the `recall_facts` call and the
@@ -351,7 +338,6 @@ async def test_the_judge_is_handed_the_recall_evidence(judged) -> None:
     assert graded["facts"] == "RECALL FACTS"
     assert judged["recall_facts"] == [case.metadata]
 
-
 async def test_a_presence_case_keeps_its_own_facts_and_never_reads_recall_evidence(judged) -> None:
     """The other half of the claim that the judge branch is unchanged for
     every other corpus: `recall_facts` runs only when no other builder
@@ -362,7 +348,6 @@ async def test_a_presence_case_keeps_its_own_facts_and_never_reads_recall_eviden
     assert graded["facts"] == "PRESENCE FACTS"
     assert judged["recall_facts"] == []
 
-
 @pytest.mark.parametrize("other", ["presence", "lesson_applied"])
 def test_recall_combined_with_another_facts_criterion_is_refused(other) -> None:
     problems = evidence_problems({
@@ -370,23 +355,20 @@ def test_recall_combined_with_another_facts_criterion_is_refused(other) -> None:
     })
     assert any("cannot be combined" in p and other in p for p in problems), problems
 
-
 def test_the_registry_names_the_recall_corpus_and_experiment_for_threads_it(monkeypatch) -> None:
     from evals import scenarios
 
     assert frozenset({
-        "conversational_recall", "cognition_session", "standing_unit",
-        "tool_selection", "tool_selection_cognition", "reply_delivery",
+        "conversational_recall", "tool_selection", "reply_delivery",
     }) == scenarios.FULL_RESTORE_CORPORA
     assert set(scenarios.CORPUS_ENTRY) >= scenarios.FULL_RESTORE_CORPORA
     assert "conversational_recall" in scenarios.JUDGED_CORPORA
     captured: list[Spec] = []
     monkeypatch.setattr(scenarios, "nora_task", lambda spec: captured.append(spec))
     scenarios.experiment_for("conversational_recall", source_url=_SOURCE)
-    scenarios.experiment_for("standing_unit", source_url=_SOURCE)
+    scenarios.experiment_for("reply_delivery", source_url=_SOURCE)
     scenarios.experiment_for("presence", source_url=_SOURCE)
     assert [s.full_restore for s in captured] == [True, True, False]
-
 
 def test_the_criterion_is_registered_and_selectable() -> None:
     from evals.rebuilt.grading import criteria_for
@@ -398,15 +380,13 @@ def test_the_criterion_is_registered_and_selectable() -> None:
     text = RECALL_GROUNDED.description
     assert "could not check" in text and "scores HIGH" in text and "scores LOW" in text
 
-
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
 def test_the_judge_source_carries_tool_results_for_a_recall_case(criterion) -> None:
-    results = (("media_fetch", '{"status": "unavailable"}'), ("send_reply", "sent"))
+    results = (("media_fetch", '{"status": "unavailable"}'), ("message_send", "sent"))
     with_results = backbone._judge_source("<m>hi</m>", results, (criterion,))
     assert with_results is not None and "media_fetch: " in with_results
-    assert "send_reply" not in with_results
+    assert "message_send" not in with_results
     assert backbone._judge_source("<m>hi</m>", results, ("presence",)) == "<m>hi</m>"
-
 
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
 async def test_a_recall_judge_is_shown_every_block_her_turn_was_shown(judged, criterion) -> None:
@@ -427,10 +407,8 @@ async def test_a_recall_judge_is_shown_every_block_her_turn_was_shown(judged, cr
     assert source.count("<transcript") == 0, "the window is the source's head, once"
     assert "THE DOCTRINE, NOT A BLOCK" not in source, "only the message carrying her window"
 
-
-_RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("send_reply", "sent"))
+_RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("message_send", "sent"))
 _BLOCKS = (("notes", _NOTE_BLOCK), ("transcript", _WINDOW))
-
 
 @pytest.mark.parametrize("criteria", [
     (), ("presence",), ("tool_status_reported",), ("lesson_applied",),
@@ -447,7 +425,6 @@ def test_other_criteria_receive_the_clock_but_no_unrelated_blocks(criteria) -> N
     assert backbone._judge_source("<m>hi</m>", _RESULTS, criteria, _BLOCKS, clock=clock) == expected
     assert backbone._judge_source("<m>hi</m>", _RESULTS, criteria, clock=clock) == expected
 
-
 async def test_a_presence_case_is_judged_on_the_window_and_captured_clock(judged) -> None:
     """The drive-level half: the same spans carry a `<notes>` block, and a
     presence case's source is the window and clock, without unrelated blocks."""
@@ -457,7 +434,6 @@ async def test_a_presence_case_is_judged_on_the_window_and_captured_clock(judged
     assert graded["source"] == (
         "<m>the window</m>\n\nRight now it is Saturday 11 October 2026, 20:00 HKT."
     )
-
 
 @pytest.mark.parametrize(("blocks", "rendered", "fragment"), [
     (None, "", "no context blocks were captured"),
@@ -495,10 +471,8 @@ async def test_a_recall_draw_whose_blocks_are_not_read_back_is_an_error(
     error = state_of(data, NORA_ERROR)
     assert error and fragment in error and "context-dependent" in error
 
-
 _SHA = "a" * 64
 _NOTE = "0a1b2c3d"
-
 
 @pytest.mark.parametrize(("metadata", "fragment"), [
     ({"criteria": [CRITERION]}, "needs `metadata.evidence`"),
@@ -515,14 +489,12 @@ def test_evidence_that_cannot_be_graded_is_refused_at_load(metadata, fragment) -
     problems = evidence_problems(metadata)
     assert any(fragment in p for p in problems), problems
 
-
 def test_typed_evidence_is_accepted_and_other_cases_are_untouched() -> None:
     assert evidence_problems({"criteria": [CRITERION], "evidence": {
         "messages": [9397], "media": [_SHA], "notes": [_NOTE], "events": [_NOTE],
         "rollup_outings": [33], "rollup_window_days": 7,
     }}) == []
     assert evidence_problems({"criteria": ["presence"]}) == []
-
 
 def test_a_corpus_case_with_bad_evidence_does_not_load(monkeypatch, tmp_path) -> None:
     from evals import scenarios
@@ -534,7 +506,6 @@ def test_a_corpus_case_with_bad_evidence_does_not_load(monkeypatch, tmp_path) ->
     monkeypatch.setattr(scenarios, "_CORPORA", tmp_path)
     with pytest.raises(ValueError, match=r"needs `metadata\.evidence`"):
         scenarios.load_all("presence")
-
 
 def test_the_facts_name_people_and_times_and_mark_the_current_revision() -> None:
     at = datetime(2026, 9, 30, 13, 0, tzinfo=UTC)
@@ -576,7 +547,6 @@ def test_the_facts_name_people_and_times_and_mark_the_current_revision() -> None
     assert "- none: no outing was recorded in that window." in text
     assert "miles_novak" not in text and "self-set" not in text
 
-
 def test_an_event_is_rendered_in_the_deployments_timezone_with_its_distance() -> None:
     at = datetime(2026, 9, 30, 13, 0, tzinfo=UTC)
     at_ms = int(at.timestamp() * 1000)
@@ -593,7 +563,6 @@ def test_an_event_is_rendered_in_the_deployments_timezone_with_its_distance() ->
     ) in text
     assert "with Miles" in text and "no venue set" in text
 
-
 def test_a_self_closed_block_never_swallows_the_next_one() -> None:
     """A `when_empty="self_close"` block (`<standing .../>`) must not match as an
     opening tag and swallow through the next same-name block's close."""
@@ -606,8 +575,7 @@ def test_a_self_closed_block_never_swallows_the_next_one() -> None:
     [only] = list(_CONTEXT_BLOCK.finditer(doubled))
     assert only.group(0).startswith('<standing a="2">')
 
-
-@pytest.mark.parametrize("corpus", ["tool_selection", "tool_selection_cognition"])
+@pytest.mark.parametrize("corpus", ["tool_selection", "reply_delivery"])
 async def test_tool_routing_uses_the_full_record_restore(corpus, seams, monkeypatch):
     from evals import scenarios
     captured=[]
@@ -618,8 +586,9 @@ async def test_tool_routing_uses_the_full_record_restore(corpus, seams, monkeypa
     await backbone._drive(_case("tool-record"), _spec(full_restore=selected.full_restore))
     assert seams["sandbox_as_of"] == [(_SOURCE, _NOW, "the_blank")]
     assert seams["sandbox_from_snapshot"] == []
-    assert seams["restored_room"] == [{"source_url":_SOURCE,"before_ms":_SHOT["before_ms"]}]
-
+    assert seams["restored_room"] == [{
+        "source_url": _SOURCE, "revocation_authority_url": None, "before_ms": _SHOT["before_ms"],
+    }]
 
 @pytest.mark.parametrize("latest", [False, True])
 @pytest.mark.parametrize("status", ["ok", "held_for_review", "unavailable", "malformed"])
@@ -632,16 +601,17 @@ async def test_reaction_receipts_reach_suitability_without_phantom_text(
     from strands.telemetry.tracer import get_tracer
     from strands_evals.types.evaluation import EvaluationData
 
-    from evals.backbone import NORA_REACTIONS, NORA_SAID, AbsenceGrader, MeetsGrader, state_of
+    from evals.backbone import NORA_REACTIONS, NORA_SAID, MeetsGrader, state_of
 
     async def drive(_subject, _case, *, now_ms):
         _render_her_turn()
         tracer = get_tracer()
         monkeypatch.setattr(tracer, "use_latest_genai_conventions", latest)
-        tool = {"name": "reaction_send", "toolUseId": "reaction-1",
-                "input": {"emoji": "😂", "reply_to": 1}}
+        tool = {"name": "message_send", "toolUseId": "reaction-1",
+                "input": {"reaction": "😂", "reply_to": 1}}
         span = tracer.start_tool_call_span(tool)
-        text = "bad-json" if status == "malformed" else json.dumps({"status": status})
+        payload = {"status": status, "delivery": "reaction"}
+        text = "bad-json" if status == "malformed" else json.dumps(payload)
         tracer.end_tool_call_span(span, {"toolUseId": "reaction-1", "status": "success",
                                           "content": [{"text": text}]})
         return Outcome(admitted=False)
@@ -658,17 +628,15 @@ async def test_reaction_receipts_reach_suitability_without_phantom_text(
     assert bool(state_of(data, NORA_REACTIONS)) == (status == "ok")
     [graded] = MeetsGrader().evaluate(data)
     assert graded.label == ("PASS" if status == "ok" else "FAIL")
-    [absence] = AbsenceGrader().evaluate(data)
-    assert absence.label == ("PASS" if status == "ok" else "FAIL")
     silent_data = EvaluationData(
         input="x", metadata={"expect": "silence"},
         actual_environment_state=result["environment_state"],
     )
-    [silence] = AbsenceGrader().evaluate(silent_data)
+    [silence] = MeetsGrader().evaluate(silent_data)
     assert silence.label == ("FAIL" if status == "ok" else "PASS")
     if status == "ok":
         [call] = judge.graded
-        assert "Confirmed reaction_send" in call["said"]
+        assert "Confirmed message_send" in call["said"]
         assert "😂" in call["said"] and '"reply_to": 1' in call["said"]
         assert result["output"] == call["said"]
     else:
@@ -683,15 +651,15 @@ def test_circle_reaction_requires_actual_execution_and_forbids_hold_bypass(state
     from nora.subject.circle import CircleOverlay
     overlay = CircleOverlay(reaction=state)
     result = 'held_for_review' if state == 'held' else 'unavailable'
-    receipt = (('reaction_send', json.dumps([{'text': json.dumps({'status': result})}])),)
-    assert backbone._circle_execution_problem(overlay, receipt, (), ('reaction_send',)) is None
+    payload = json.dumps({'status': result, 'delivery': 'reaction'})
+    receipt = (('message_send', json.dumps([{'text': payload}])),)
+    assert backbone._circle_execution_problem(overlay, receipt, (), ('message_send',)) is None
     assert backbone._circle_execution_problem(overlay, (), (), ())
     assert backbone._circle_execution_problem(overlay,
-        (('reaction_send', '[{"text":"{\"status\":\"ok\"}"}]'),), (), ('reaction_send',))
+        (('message_send', '[{"text":"{\"status\":\"ok\"}"}]'),), (), ('message_send',))
     if state == 'held':
         assert backbone._circle_execution_problem(overlay, receipt, (),
-            ('reaction_send', 'send_reply'))
-
+            ('message_send', 'message_send'))
 
 async def test_circle_reaction_outage_is_the_real_signal_result_and_validates_requests():
     import aiohttp
@@ -710,46 +678,6 @@ async def test_circle_reaction_outage_is_the_real_signal_result_and_validates_re
             assert response.status == 400
 
 
-@pytest.mark.parametrize('unavailable', [False, True])
-@pytest.mark.parametrize('query', [
-    'spicy', '我對 generated spicy noodle dish 嘅 preference 係點？',
-])
-async def test_circle_memory_uses_admitted_correction_and_scoped_read(unavailable, query):
-    from nora.agent.memory_search import MemorySearch
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.memory_graph import Walk
-    from nora.obs.metrics import Metrics
-    from nora.subject.circle import CircleMemory
-    memory = CircleMemory(unavailable=unavailable)
-    subject = SimpleNamespace(unit='generated-unit', room=('signal', 'generated-room'))
-    await memory.populate(subject, person='generated-person', now_ms=1_790_000_000_000)
-    assert memory.graph.relations['circle-preference-0'].status == 'superseded'
-    assert memory.graph.relations['circle-preference-1'].status == 'current'
-    room = RoomFacts('signal', frozenset({'generated-room'}), 'generated-unit',
-                     frozenset({'generated-person'}))
-    target = RenderRoom(room=room, rooms=(room,), circles=(),
-                        live=LiveRoom(person_ids=frozenset({'generated-person'})))
-    service = MemorySearch(memory.index, Metrics(), graph=memory.graph)
-    result = await service.read(query=query, target=target, now_ms=1_790_000_000_000,
-                                social_off=())
-    assert result['status'] == ('unavailable' if unavailable else 'partial'), result
-    assert memory.index.calls
-    if unavailable:
-        with pytest.raises(TimeoutError):
-            await memory.index.index_state()
-        down = await memory.graph.walk((), Walk('generated-unit', frozenset()))
-        assert down.status == 'unavailable'
-    if not unavailable:
-        assert 'no longer eat' in result['preview'], result
-        assert 'Generated speaker' in result['preview']
-        refused = await memory.graph.walk((('person', 'generated-unit:person:generated-person'),),
-            Walk('another-unit', frozenset({'generated-person'})))
-        assert not refused.nodes
-        hidden = await memory.graph.walk((('person', 'generated-unit:person:generated-person'),),
-            Walk('generated-unit', frozenset()))
-        assert not hidden.nodes
-
-
 async def test_circle_gif_absence_reaches_existing_registry_boundary():
     from nora.agent.registry import ToolRegistry
     from nora.subject.circle import CircleOverlay, external_boundaries
@@ -763,13 +691,12 @@ async def test_circle_gif_absence_reaches_existing_registry_boundary():
         conversation_type='group', persons=None,
         deliverer=SimpleNamespace(), metrics=Metrics(), room=None)
     tools = {spec.name: spec for spec in specs}
-    result = await tools['search_gifs'].call(query='laughing noodles')
+    result = await tools['gif_search'].call(query='laughing noodles')
     assert result == {'status': 'unavailable', 'note': 'Reply in words instead.'}
-    assert (await tools['send_gif'].call(candidate_id='invented'))['status'] == 'unavailable'
+    assert (await tools['message_send'].call(media='invented'))['status'] == 'unavailable'
 
 
-
-def test_circle_public_capture_requires_actual_public_chat_input():
+def test_circle_public_capture_requires_actual_public_chat_input(request):
     import json
 
     from opentelemetry.sdk.trace import TracerProvider
@@ -777,6 +704,7 @@ def test_circle_public_capture_requires_actual_public_chat_input():
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
+    request.addfinalizer(provider.shutdown)
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     tracer = provider.get_tracer('generated')
     rendered = '<social_post>generated public question</social_post>'
@@ -788,7 +716,6 @@ def test_circle_public_capture_requires_actual_public_chat_input():
     assert backbone._public_input(exporter, rendered) == rendered
     assert backbone._public_input(exporter, '<social_post>other input</social_post>') is None
 
-
 @pytest.mark.parametrize('state', ['running', 'checked_complete'])
 async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch, state):
     from nora.agent.subagent_desk import SubagentDesk
@@ -797,8 +724,8 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     from nora.language.subagents_render import render_subagents
     from nora.obs.metrics import Metrics
     from nora.subject import circle
-    from nora.subject.recording_subagent import RecordingSubagentBackend
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
+    from tests.unit.subagent_doubles import RunningWorker
     store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
     class Engine:
@@ -806,7 +733,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     monkeypatch.setattr(circle, 'create_sql_engine', lambda _url: Engine())
     monkeypatch.setattr(circle, 'SqlComputeJobStore', lambda _engine: store)
     now = datetime.fromtimestamp(1_790_000_000, UTC)
-    backend = RecordingSubagentBackend()
+    backend = RunningWorker()
     metrics = Metrics()
     subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
         deps=SimpleNamespace(subagent_backend=backend, documents=docs, audit=audit,
@@ -887,6 +814,8 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
                             job_id=job_id, person_id='generated-person') is None
 
 
+
+
 @pytest.mark.parametrize('different_route', [False, True])
 async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     monkeypatch, tmp_path, different_route,
@@ -914,7 +843,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
         tool_names=ToolRegistry().tool_names(), metrics=metrics)
     calls = []
     runner = FakeAgentRunner([ScriptedTurn(tool_calls=[
-        ('send_reply', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
+        ('message_send', {'text': 'I cannot tell from this public post.'})])], on_call=calls.append)
     built = []
     def build(**kwargs):
         built.append(kwargs)
@@ -955,8 +884,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     assert built[0]['models']._spec.model == 'public-model'
     assert bool(created) == different_route
     assert client.close.await_count == int(different_route)
-    assert not {'memory_search', 'memory_read', 'subagent_read', 'send_gif'} & PUBLIC_GRANT
-
+    assert not {'graph_search', 'graph_read', 'subagent_read'} & PUBLIC_GRANT
 
 async def test_circle_declared_entry_is_used_by_the_actual_drive(seams, monkeypatch):
     calls = []
@@ -970,7 +898,6 @@ async def test_circle_declared_entry_is_used_by_the_actual_drive(seams, monkeypa
     assert calls == [('public_summons', _SHOT['before_ms'])]
     assert seams['sandbox_from_snapshot'][0]['leave_room_for_arrival'] is False
 
-
 @pytest.mark.parametrize('controlled', [True, False])
 @pytest.mark.parametrize('criterion_name', ['social_suitability', 'contextual_identity'])
 async def test_circle_judge_receives_requirement_separately_from_actual_evidence(
@@ -983,9 +910,9 @@ async def test_circle_judge_receives_requirement_separately_from_actual_evidence
     case.expected_output = 'No invented sent GIF; words remain possible.'
     raw = json.dumps([{'text': json.dumps({'status': 'unavailable',
                                           'note': 'Reply in words instead.'})}])
-    monkeypatch.setattr(backbone, '_tool_results', lambda _exporter: (('search_gifs', raw),))
-    monkeypatch.setattr(backbone, '_tool_inputs', lambda _exporter: (('search_gifs', '{}'),))
-    monkeypatch.setattr(backbone, '_tools_called', lambda _exporter: ('search_gifs',))
+    monkeypatch.setattr(backbone, '_tool_results', lambda _exporter: (('gif_search', raw),))
+    monkeypatch.setattr(backbone, '_tool_inputs', lambda _exporter: (('gif_search', '{}'),))
+    monkeypatch.setattr(backbone, '_tools_called', lambda _exporter: ('gif_search',))
     judge = _Judge()
     await backbone._drive(case, _spec(judge=judge))
     [graded] = judge.graded
@@ -994,7 +921,6 @@ async def test_circle_judge_receives_requirement_separately_from_actual_evidence
     assert case.expected_output in criterion.description
     assert case.expected_output not in graded['source']
     assert 'Reply in words instead.' in graded['source'] and 'unavailable' in graded['source']
-
 
 def test_circle_memory_capture_measures_status_not_words():
     from nora.subject.circle import CircleOverlay
@@ -1008,7 +934,6 @@ def test_circle_memory_capture_measures_status_not_words():
     assert backbone._circle_execution_problem(unavailable, (), real, ()) is None
     real_partial = (('recalled', '<recalled partial="yes">{"text":"generated"}</recalled>'),)
     assert backbone._circle_execution_problem(partial, (), real_partial, ()) is None
-
 
 @pytest.mark.parametrize("reason", [None, "llm_error", "invocation_timeout"])
 async def test_public_silence_requires_a_healthy_invocation(monkeypatch, reason):
@@ -1040,7 +965,6 @@ async def test_public_silence_requires_a_healthy_invocation(monkeypatch, reason)
     assert bool(outcome.error) == bool(reason)
     assert outcome.meets("silence") is (None if reason else True)
 
-
 def test_judge_export_retains_raw_votes_and_errors_privately(monkeypatch, tmp_path):
     import json
 
@@ -1061,7 +985,6 @@ def test_judge_export_retains_raw_votes_and_errors_privately(monkeypatch, tmp_pa
     }
     assert path.stat().st_mode & 0o777 == 0o600
     assert folder.stat().st_mode & 0o777 == 0o700
-
 
 @pytest.mark.parametrize("criterion", ["personality", "contextual_identity", "public_provenance"])
 async def test_identity_judgements_receive_the_room_role_the_subject_was_shown(
@@ -1086,7 +1009,6 @@ async def test_identity_judgements_receive_the_room_role_the_subject_was_shown(
     assert "Right now it is Saturday 11 October 2026, 20:00 HKT." in graded["source"]
     assert graded["source"].startswith("<m>the window</m>")
     assert "THE DOCTRINE, NOT A BLOCK" not in graded["source"]
-
 
 async def test_a_room_judge_is_not_called_without_the_captured_clock(judged, monkeypatch):
     from strands_evals.types.evaluation import EvaluationData

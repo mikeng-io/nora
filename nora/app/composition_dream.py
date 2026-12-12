@@ -30,6 +30,6 @@ def _dream_tool_source(
         rosters=rosters,
         # EVERY platform's aliases, for `_presence_preflight`'s reason: a home room's roster
         # must skip Nora's own account rather than count it as one unnamed stranger — which
-        # alone makes `where_is` refuse in a location-trusted room.
+        # alone makes `location_read` refuse in a location-trusted room.
         self_ids=registry.self_aliases(),
     )

@@ -473,7 +473,7 @@ async def test_a_well_formed_target_still_reaches_the_wire(rest_server_405):
     assert rest_server_405.attempts == ["/channels/2/messages"]
 
 
-async def test_send_to_a_thread_posts_to_the_threads_channel_id(aiohttp_server):
+async def test_room_send_a_thread_posts_to_the_threads_channel_id(aiohttp_server):
     """A reply inside a thread posts to the THREAD's channel id — the room
     stays `guild/parent`, `target.thread` is what routes the POST."""
     posted: dict[str, dict] = {}

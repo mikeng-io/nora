@@ -22,16 +22,16 @@ def test_the_tool_source_never_builds_a_tool_outside_the_ceiling():
         registry=ToolRegistry(), store=None, persons=None,
         metrics=Metrics(),
     )
-    asked = frozenset({"send_reply", "computer_run", "remind", "now"})
+    asked = frozenset({"message_send", "computer_run", "remind", "clock_read"})
 
     ungranted = _names(source.build(key="friends", names=asked))
-    assert ungranted == {"now"}
+    assert ungranted == {"clock_read"}
 
     granted = _names(source.build(
         key="friends", names=asked, adaptor="cognition",
         grant=AdaptorGrant(home_room=True),
     ))
-    assert granted == {"now"}
+    assert granted == {"clock_read"}
 
 
 def _names(built: list[Any]) -> set[str]:
@@ -49,7 +49,7 @@ class _RecordingRegistry:
         self.calls: list[dict[str, Any]] = []
 
     def read_only_tools(self) -> frozenset[str]:
-        return frozenset({"where_is", "now"})
+        return frozenset({"location_read", "clock_read"})
 
     def surface(self, **kw: Any) -> Any:
         # `surface()` is the one builder; the source reads `.tools` off what
@@ -72,7 +72,7 @@ def test_a_SCOPE_keyed_grant_resolves_the_adaptors_OWN_room():
     )
 
     source.build(
-        key="g1-alias", names=frozenset({"where_is"}),
+        key="g1-alias", names=frozenset({"location_read"}),
         adaptor="cognition", grant=AdaptorGrant(home_room=True),
     )
 
@@ -99,7 +99,7 @@ def test_a_scope_keyed_grant_for_an_unknown_room_falls_back_closed_and_says_so(
 
     with caplog.at_level(logging.ERROR, logger="nora.dreamer"):
         source.build(
-            key="g-unknown", names=frozenset({"where_is"}),
+            key="g-unknown", names=frozenset({"location_read"}),
             adaptor="cognition", grant=AdaptorGrant(home_room=True),
         )
 
@@ -119,7 +119,7 @@ def test_two_broken_scopes_are_logged_SEPARATELY_not_collapsed_onto_one():
     with caplog_at_error() as records:
         for key in ("g1", "g2", "g1"):
             source.build(
-                key=key, names=frozenset({"where_is"}),
+                key=key, names=frozenset({"location_read"}),
                 adaptor="cognition", grant=AdaptorGrant(home_room=True),
             )
 
@@ -162,7 +162,7 @@ def test_without_a_grant_a_SCOPE_keyed_build_is_the_closed_empty_room():
 
     # NO `grant=`, and a tool asked for: the ungranted scope-keyed adaptor of
     # tomorrow, not the tool-free one of today.
-    source.build(key="g1", names=frozenset({"where_is"}))
+    source.build(key="g1", names=frozenset({"location_read"}))
 
     (call,) = registry.calls
     room = call["room"]

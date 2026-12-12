@@ -1,6 +1,5 @@
 {
  "by-ts-duplicate-timestamps-a-reply-to-the-shared-ms": {
-  "debrief": "<m at=\"2025-08-24 01:46\" from=\"Miles\">去邊食</m>\n<m at=\"2025-08-24 01:46\" from=\"Miles\">first at the shared ms</m>\n<m at=\"2025-08-24 01:46\" from=\"Grant\">second at the shared ms</m>\n<m at=\"2025-08-24 01:46\" from=\"Eve\" replying_to=\"2025-08-24 01:46\">a reply to the shared ms</m>\n<m at=\"2025-08-24 01:46\" from=\"Zoe\">a pair that quote each other's ms</m>\n<m at=\"2025-08-24 01:46\" from=\"Miles\" replying_to=\"2025-08-24 01:46\">later</m>",
   "prefill": "<m n=\"1\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">去邊食</m>\n<m n=\"2\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:45+00:00\">first at the shared ms</m>\n<m n=\"3\" age=\"397d ago\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:46:45+00:00\">second at the shared ms</m>\n<m n=\"4\" age=\"397d ago\" from=\"Eve\" replying_to=\"2\" author_id=\"unknown\" at=\"2025-08-24T01:46:49+00:00\">a reply to the shared ms</m>\n<m n=\"5\" age=\"397d ago\" from=\"Zoe\" replying_to=\"4\" author_id=\"unknown\" at=\"2025-08-24T01:46:49+00:00\">a pair that quote each other's ms</m>\n<m n=\"6\" age=\"397d ago\" from=\"Miles\" replying_to=\"1\" author_id=\"unknown\" at=\"2025-08-24T01:46:52+00:00\">later</m>",
   "tool": [
    {
@@ -79,14 +78,12 @@
   "tool_threaded": 2
  },
  "by-ts-no-rows": {
-  "debrief": "",
   "prefill": "",
   "tool": [],
   "tool_ids": [],
   "tool_threaded": 0
  },
  "by-ts-the-earlier-of-two-duplicates-quotes-the-shared-ms": {
-  "debrief": "<m at=\"2025-08-24 01:46\" from=\"Miles\">start</m>\n<m at=\"2025-08-24 01:46\" from=\"Miles\" replying_to=\"2025-08-24 01:46\">the earlier of two at one ms</m>\n<m at=\"2025-08-24 01:46\" from=\"Grant\">the later of two at one ms</m>\n<m at=\"2025-08-24 01:46\" from=\"Eve\">after</m>",
   "prefill": "<m n=\"1\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">start</m>\n<m n=\"2\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:45+00:00\">the earlier of two at one ms</m>\n<m n=\"3\" age=\"397d ago\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:46:45+00:00\">the later of two at one ms</m>\n<m n=\"4\" age=\"397d ago\" from=\"Eve\" author_id=\"unknown\" at=\"2025-08-24T01:46:49+00:00\">after</m>",
   "tool": [
    {
@@ -141,7 +138,6 @@
   "tool_threaded": 1
  },
  "by-ts-the-same-ms-on-rows-nobody-quotes": {
-  "debrief": "<m n=\"1\" age=\"just now\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">a</m>\n<m n=\"2\" age=\"just now\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">b</m>\n<m n=\"3\" age=\"just now\" from=\"Eve\" author_id=\"unknown\" at=\"2025-08-24T01:46:40.001000+00:00\">c</m>",
   "prefill": "<m n=\"1\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">a</m>\n<m n=\"2\" age=\"397d ago\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">b</m>\n<m n=\"3\" age=\"397d ago\" from=\"Eve\" author_id=\"unknown\" at=\"2025-08-24T01:46:40.001000+00:00\">c</m>",
   "tool": [
    {
@@ -183,7 +179,6 @@
   "tool_threaded": 0
  },
  "by-ts-unique-timestamps": {
-  "debrief": "<m n=\"1\" age=\"6m ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">去邊食</m>\n<m n=\"2\" age=\"5m ago\" from=\"Grant\" replying_to=\"1\" author_id=\"unknown\" at=\"2025-08-24T01:47:40+00:00\">好呀</m>\n<m n=\"3\" age=\"4m ago\" from=\"Nora\" replying_to=\"2\" author_id=\"nora\" at=\"2025-08-24T01:48:40+00:00\" delivery=\"delivered\">睇下先</m>\n<m n=\"4\" age=\"3m ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:49:40+00:00\">me</m>\n<m n=\"5\" age=\"2m ago\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:50:40+00:00\">outside</m>\n<m n=\"6\" age=\"just now\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:51:40+00:00\">no pointer</m>\n<m n=\"7\" age=\"just now\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:52:40+00:00\">a zero</m>",
   "prefill": "<m n=\"1\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:46:40+00:00\">去邊食</m>\n<m n=\"2\" age=\"397d ago\" from=\"Grant\" replying_to=\"1\" author_id=\"unknown\" at=\"2025-08-24T01:47:40+00:00\">好呀</m>\n<m n=\"3\" age=\"397d ago\" from=\"Nora\" replying_to=\"2\" author_id=\"nora\" at=\"2025-08-24T01:48:40+00:00\" delivery=\"delivered\">睇下先</m>\n<m n=\"4\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:49:40+00:00\">me</m>\n<m n=\"5\" age=\"397d ago\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:50:40+00:00\">outside</m>\n<m n=\"6\" age=\"397d ago\" from=\"Miles\" author_id=\"unknown\" at=\"2025-08-24T01:51:40+00:00\">no pointer</m>\n<m n=\"7\" age=\"397d ago\" from=\"Grant\" author_id=\"unknown\" at=\"2025-08-24T01:52:40+00:00\">a zero</m>",
   "tool": [
    {

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.memory.domain.wake import WakeDecision, WakeHistory, WakePolicy, decide_wake
+from nora.memory.domain.wake import WakeDecision, WakeHistory, WakePolicy, decide_wake, next_wake
 
 NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 POLICY = WakePolicy(
@@ -75,3 +75,21 @@ def test_verdict_and_dependency_wait_for_ordinary_reasons():
                            attempts=0) == WakeDecision(brake="waiting")
         assert decide_wake(signals((kind, 61)), WakeHistory(), NOW, POLICY,
                            attempts=0) == WakeDecision(reason="settled")
+
+
+def test_next_wake_counts_future_stimuli_when_they_become_eligible():
+    first, target = signals(("new_item", 59), ("new_item", -1))
+    pending = ((first, 0), (target, 0))
+    assert next_wake(pending, WakeHistory(), NOW, POLICY, target=target.graph_id) == (
+        NOW + timedelta(seconds=61, microseconds=1), "settled")
+
+
+def test_next_wake_applies_backoff_even_when_a_cue_can_cut_cooldown():
+    cue, = signals(("strong_cue", 4))
+    history = WakeHistory(latest_claim=NOW, latest_closed_claim=NOW, latest_settled=NOW)
+    assert next_wake(((cue, 0),), history, NOW, POLICY, target=cue.graph_id) == (
+        NOW + timedelta(seconds=1, microseconds=1), "cooldown",
+    )
+    assert next_wake(((cue, 2),), history, NOW, POLICY, target=cue.graph_id) == (
+        NOW + timedelta(seconds=15), "backoff",
+    )

@@ -20,7 +20,6 @@ from nora.domain.ports import EngagementRequest
 from nora.engagement.pipeline import EngagementPipeline
 from nora.ingest.pipeline import IngestPipeline
 
-from .participation import ParticipationTrigger
 from .runtime import BackgroundTasks
 
 
@@ -53,7 +52,6 @@ class Dispatcher:
         ingest: IngestPipeline,
         engagement: EngagementPipeline,
         background: BackgroundTasks,
-        participation: ParticipationTrigger | None = None,
         room_command: Callable[[NormalizedMessage], bool] | None = None,
     ) -> None:
         self._ingest = ingest
@@ -61,13 +59,6 @@ class Dispatcher:
         self._background = background
         # After ingest, explicit commands bypass engagement selection; no predicate means unwired.
         self._room_command = room_command
-        # The participation occasion's trigger, None unless
-        # `[participation] enabled`. It is NOT a third pipeline: it only NOTES
-        # a candidate message; the quiescence window owns every later
-        # decision, and the turn — if one runs — goes through
-        # `FirePath.speak`, never through `EngagementPipeline`.
-        self._participation = participation
-
     async def on_message(self, message: NormalizedMessage) -> None:
         result = await self._ingest.run(message=message)
         if result.message is None or result.decision is None:
@@ -81,14 +72,6 @@ class Dispatcher:
             )))
             return
         if not result.decision.engage:
-            # The room verdict (EngageDecision.relevance_gate): an untagged message in an opted-in
-            # room is NOT admitted — no R-9 debounce semantics, no
-            # EngagementRequest, no agent now, and no gate call yet. It is only
-            # NOTED with the quiescence trigger; whether a window closes, whether
-            # the Relevance Gate then says GO, and whether a turn runs at all are
-            # the trigger's own cadence and the gate's own verdict.
-            if result.decision.relevance_gate and self._participation is not None:
-                self._participation.note_message(result.message)
             return
         request = EngagementRequest(
             message=result.message, decision=result.decision, tag_id=uuid.uuid4().hex,

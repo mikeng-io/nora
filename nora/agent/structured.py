@@ -1,48 +1,4 @@
-"""One structured model call through the Agent SDK, with no loop.
-
-`nora/agent/` is where `strands` may be imported from at all
-(`tests/test_boundaries.py::test_strands_import_boundary`), so a caller
-elsewhere that wants the SDK's structured output asks here rather than
-importing the SDK itself — the same reason `factory.create_model_provider`
-exists for the tag path.
-
-**What it costs.** Strands implements structured output by converting the
-schema into a TOOL SPECIFICATION and feeding the tool result back, so one
-logical call becomes a three-message exchange:
-
-    [0] user      text
-    [1] assistant reasoningContent + toolUse
-    [2] user      toolResult
-
-Against OmniRoute's Chat Completions transport the SDK DROPS message [1]'s
-reasoning before the verdict is formed («reasoningContent is not supported in
-multi-turn conversations»). That costs more tokens and makes a forged
-`[assistant]:` row inside a member's message believable (ADR 0011;
-`evals/relevance_gate.py --via-sdk` is the instrument).
-
-So this is NOT a drop-in replacement for a raw completion on a path whose
-verdict is security-relevant. It is the one home for the SDK call, and the arm
-the gate is measured against.
-
-The agent loop does not share the limitation (DEC-208): the drop was the SDK's
-formatter, not the transport, and `nora.agent.reasoning_carry` puts a prior
-assistant message's reasoning where the upstream reads it for every provider
-`factory.create_model_provider` builds. `build_structured_model` below
-deliberately builds the plain `DashFreeOpenAIModel`: `ask_structured` is the arm
-ADR 0011 measures, and carrying the reasoning would change it. Moving it onto
-the carrying model is a new measurement of the gate's `--via-sdk` arm first.
-
-**The relevance gate must not form its verdict here.**
-`nora/app/composition.py::_RelevanceGateModelClient` is a raw `json_object`
-completion, and `tests/architecture/
-test_the_gate_does_not_form_its_verdict_through_the_sdk.py` discovers every
-`RelevanceGate` client and fails when one reaches `ask_structured`.
-
-The debrief and the standing fold stay here. They use `ask_text`, which sends
-no tool specification at all, and neither produces a verdict that decides
-whether Nora may speak into a room she was not invited into — which is the
-exact line this module draws.
-"""
+"""A bounded one-shot SDK request for use outside the agent loop."""
 
 from __future__ import annotations
 
@@ -61,6 +17,7 @@ from strands.types.traces import AttributeValue as StrandsAttributeValue
 from .factory import MAX_TOKENS_NOTICE_INFIX, MAX_TOKENS_NOTICE_PREFIX
 from .punctuation import DashFreeOpenAIModel
 from .replay_capture import hooks as replay_hooks
+from .span_parity import SpanParityHooks
 from .tool_choice import FIRST_CALL
 
 T = TypeVar("T", bound=BaseModel)
@@ -166,7 +123,8 @@ async def ask_structured(
     caller is `tests/offline_eval_support.py`, not a production path; a caller
     that gains one needs the catch `ask_text` has.
     """
-    agent = Agent(model=model, tools=[], callback_handler=None, hooks=replay_hooks(),
+    agent = Agent(model=model, tools=[], callback_handler=None,
+                  hooks=[*replay_hooks(), SpanParityHooks()],
                   system_prompt=system_prompt, name=agent_name)
     result = await asyncio.wait_for(
         agent.invoke_async(prompt, structured_output_model=schema),
@@ -198,8 +156,8 @@ async def ask_text(
 ) -> StructuredResult:
     """One call returning TEXT, through the SDK, with no loop and no tools.
 
-    The debrief and the standing fold want prose-or-JSON in the body rather
-    than a validated object, so they get this instead of `ask_structured` —
+    Some callers want prose-or-JSON in the body rather than a validated object,
+    so they get this instead of `ask_structured` —
     same agent construction, same system/user split, no tool specification in
     the request at all. `content` is the model's text; `finish_reason` is
     translated into the raw-completion vocabulary its callers already check.
@@ -210,9 +168,8 @@ async def ask_text(
 
     `trace_attributes` rides `Agent`'s own `trace_attributes` kwarg, which the
     SDK's event loop copies onto both the agent span and the `chat`
-    model-invoke span underneath it. That is what lets `tag_id` and
-    `conversation_id` land on the actual model-call span (see
-    `nora.engagement.stages.debrief`).
+    model-invoke span underneath it. That is what lets call-specific attributes
+    land on the actual model-call span.
 
     `MaxTokensReachedException` is caught here, matching `nora.agent.
     factory.invoke`'s catch for the tag turn. Strands' event loop raises it on
@@ -220,8 +177,8 @@ async def ask_text(
     `stop == "max_tokens"` branch below can never fire for a genuine cutoff.
     Without the catch, a call that hits the token ceiling would raise into its
     caller's outer exception handling and count as a hard error rather than the
-    `finish_reason="length"` outcome `nora.engagement.stages.debrief._check`
-    refuses cleanly. The partial text is recovered from `agent.messages` the
+    `finish_reason="length"` outcome its caller can handle cleanly. The partial
+    text is recovered from `agent.messages` the
     way `factory.invoke` does (Strands appends it before raising), with the
     same exclusion for the SDK's canned tool-recovery notice — moot here since
     `ask_text` never grants tools, kept for parity.
@@ -234,7 +191,8 @@ async def ask_text(
     records `gen_ai.usage.*` independently.
     """
     # OTel 1.45 widened AttributeValue; Strands still filters to its own type.
-    agent = Agent(model=model, tools=[], callback_handler=None, hooks=replay_hooks(),
+    agent = Agent(model=model, tools=[], callback_handler=None,
+                  hooks=[*replay_hooks(), SpanParityHooks()],
                   system_prompt=system_prompt, name=agent_name,
                   trace_attributes=cast(Mapping[str, StrandsAttributeValue] | None,
                                         trace_attributes))

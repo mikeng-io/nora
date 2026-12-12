@@ -52,7 +52,7 @@ def _omniroute_key(monkeypatch):
 _UNKNOWN_ARGUMENT_SCRIPT = [ScriptedTurn(
     tool_calls=[
         ("media_fetch", {"file": "https://example.com/photo.jpg"}),
-        ("send_reply", {"text": "ok"}),
+        ("message_send", {"text": "ok"}),
     ],
     final_text="ok",
 )]

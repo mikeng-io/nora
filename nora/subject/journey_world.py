@@ -28,16 +28,28 @@ from nora.instructions.dreamer import OBJECTIVE_TAG
 from nora.platform.bridge.service import DurableActionService, action_http_status, action_response
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
-from nora.subject.environment import IsolatedServices
+from nora.subject.case_world import CaseWorld
+from nora.subject.environment import BoundaryEvidenceError, IsolatedServices
 from nora.subject.eval_evidence import current
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SubjectSpec, build_config
 from nora.subject.recorded_services import RecordedServices
 from nora.testing.causal_protocol import CausalProtocol, texts
-from nora.testing.signal_daemon import FakeSignalDaemon
+from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
 
 if TYPE_CHECKING:
     from nora.config import Config
+
+
+class _JourneyEnvironment(IsolatedServices):
+    def _boundary_error(self) -> BoundaryEvidenceError | None:
+        denied = super()._boundary_error()
+        if not self.unavailable_hits:
+            return denied
+        return BoundaryEvidenceError(
+            (*(denied.boundary_causes if denied else ()), "external_response_unavailable"),
+            (*self._denial_diagnostics(), "unavailable_response:undetailed"),
+        )
 
 
 def make_causal_protocol(cfg: Config) -> CausalProtocol:
@@ -165,11 +177,16 @@ class GeneratedJudge:
         said = " ".join(str(v) for v in (
             (payload.get("turn_outcome") or {}).get("said") or []))
         said = f"{said} {payload.get('final_output') or ''}"
-        # Only delivered output and successful send_reply/remind calls establish the token.
+        # Bind to delivered output, a local text reply or a reminder.
         said += " " + " ".join(
             json.dumps(call.get("arguments"), ensure_ascii=False)
             for call in payload.get("tool_calls") or []
-            if call.get("tool") in ("send_reply", "remind")
+            if (call.get("tool") in ("reply_send", "remind") or (
+                call.get("tool") == "message_send"
+                and isinstance(call.get("arguments"), dict)
+                and call["arguments"].get("room") is None
+                and isinstance(call["arguments"].get("text"), str)
+            ))
             and (call.get("result") or {}).get("status") == "ok"
             and not call.get("refusal")
             and call.get("arguments") is not None)
@@ -244,7 +261,7 @@ class JourneyServices:
                  identity: str = "", overrides: dict[str, Any] | None = None,
                  judge_models: tuple[str, str] = ("generated-a", "generated-b"),
                  model_gateway: ModelGateway | None = None,
-                 external: RecordedServices | None = None,
+                 external: RecordedServices | CaseWorld | None = None,
                  generated_bindings: tuple[str, ...] = ()) -> None:
         self.policy, self.room, self.identity = policy, room, identity
         self._overrides = dict(overrides or {})
@@ -283,12 +300,12 @@ class JourneyServices:
         return {**self._overrides, "obs.metrics.port": 0}
 
     def subject_spec(self, database_url: str, environment: IsolatedServices,
-                     *, workdir: Path) -> SubjectSpec:
+                     *, workdir: Path, start: Any = None) -> SubjectSpec:
         """The case's own `SubjectSpec`, from the same inputs the world read."""
         return SubjectSpec(
             database_url=database_url, workdir=workdir, room=self.room,
             policy=self.policy, identity=self.identity, overrides=self.overrides(),
-            environment=environment)
+            environment=environment, start=start)
 
     def wire_actions(self, runtime: Any, environment: IsolatedServices) -> None:
         """Bind the real `DurableActionService` once the composed runtime exists."""
@@ -313,17 +330,7 @@ class JourneyServices:
         application.router.add_post("/api/v1/rpc", self.daemon.rpc)
 
     def _bridge_app(self) -> web.Application:
-        application = web.Application()
-
-        async def read(request):
-            return web.json_response({
-                "/v1/self": {"primary": "generated-self", "aliases": []},
-                "/v1/groups": [{"id": "g1", "members": [["+852111"]]}],
-                "/v1/health": {"ok": True},
-            }[request.path])
-
-        for path in ("/v1/self", "/v1/groups", "/v1/health"):
-            application.router.add_get(path, read)
+        application = signal_bridge_reads()
         self._action_routes(application)
         return application
 
@@ -349,6 +356,8 @@ class JourneyServices:
         cfg = self._declared_config(database_url, declared)
         self.daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000))
         playback = self.external.playback() if self.external is not None else None
+        if isinstance(self.external, CaseWorld) and playback is not None:
+            self.external.request_log = playback.request_log
         if playback is None:
             apps = {"platforms.signal.base_url": self._bridge_app()}
         else:
@@ -358,9 +367,12 @@ class JourneyServices:
                 if name == signal:
                     self._action_routes(app)
 
-            recorded = playback.applications(before=before)
-            apps = {binding: recorded[name]
-                    for binding, name in playback.bindings.items()}
+            if isinstance(self.external, CaseWorld):
+                apps = playback.applications(before=before)
+            else:
+                recorded = playback.applications(before=before)
+                apps = {binding: recorded[name]
+                        for binding, name in playback.bindings.items()}
             if "platforms.signal.base_url" in self.generated_bindings:
                 apps["platforms.signal.base_url"] = self._bridge_app()
             if signal is None and "platforms.signal.base_url" not in self.generated_bindings:
@@ -393,8 +405,9 @@ class JourneyServices:
             model.router.add_post("/v1/chat/completions", respond)
             apps["llm.base_url"] = model
             apps.update({f"providers.{name}.base_url": model for name in cfg.providers})
-        environment = IsolatedServices(
+        environment = _JourneyEnvironment(
             database_url=database_url, applications=apps, redis=redis,
+            promote_denials=isinstance(self.external, CaseWorld),
             model_gateway=self.model_gateway)
         if playback is not None:
             playback.bind(environment)

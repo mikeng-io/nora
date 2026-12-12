@@ -5,7 +5,7 @@ and offline rebuilds share this projector. An explicit projection runs in a
 savepoint. A failure queues the source without undoing a write already made.
 
 `project` re-reads a source and upserts its node and edges; `drop` removes
-retired sources. `nora.infra.sql.memory_read` reads the standalone index.
+retired sources. `nora.infra.sql.graph_read` reads the standalone index.
 
 **What a node's text holds** (R-18, R-28): a message's body, and an
 attachment's reading. Never a sender id, a sender name, a raw envelope or a
@@ -149,7 +149,6 @@ from nora.domain.media import blobs_from_media_json
 from nora.domain.media_join import shas_in
 from nora.domain.memory_index import (
     ATTACHMENT_KINDS,
-    EMBEDDED_KINDS,
     HUB_KINDS,
     ProjectionOutcome,
     social_label,
@@ -174,6 +173,7 @@ from nora.infra.sql.schema import (
     MEMORY_EDGE,
     MEMORY_INDEX_STATE,
     MEMORY_NODE,
+    MEMORY_NODE_EMBEDDABLE,
     MEMORY_PROJECTION_QUEUE,
     MESSAGE_EDIT,
     MESSAGES,
@@ -1074,11 +1074,7 @@ async def _area_hub(conn: AsyncConnection, area_id: str, name: str) -> None:
     """A district's or city's hub, written once: its id holds its name, so
     there is nothing to update (`_named_hub` is for a venue, whose name can
     change under one place id)."""
-    await _held_hub(conn, "place", area_id, (
-        pg_insert(MEMORY_NODE)
-        .values(kind="place", source_id=area_id, text=name, state="live")
-        .on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
-    ))
+    await _held_hub(conn, "place", area_id, text=name)
 
 
 async def _is_a_unit(conn: AsyncConnection, owner: str) -> bool:
@@ -1736,18 +1732,27 @@ async def _hub(
     """An entity node, written the first time an edge needs it: a bare
     endpoint with no text, so it names nobody (a person's name is identity's,
     which a pure projector cannot read)."""
-    await _held_hub(conn, kind, source_id, (
-        pg_insert(MEMORY_NODE)
-        .values(kind=kind, source_id=source_id, origin_room=origin_room, state="live")
-        .on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
-    ))
+    await _held_hub(conn, kind, source_id, origin_room=origin_room)
 
 
-async def _held_hub(conn: AsyncConnection, kind: str, source_id: str, write: Any) -> None:
+async def _held_hub(
+    conn: AsyncConnection, kind: str, source_id: str, *,
+    text: str | None = None, origin_room: str | None = None, rename: bool = False,
+) -> None:
     """Write a hub, then hold it FOR KEY SHARE until the transaction ends, so
     a concurrent `_drop_orphan_hubs` skips it while the caller attaches its
     edge. A hub that orphan drop deleted between the write and the lock is
     written again."""
+    stmt = pg_insert(MEMORY_NODE).values(
+        kind=kind, source_id=source_id, text=text or "", origin_room=origin_room, state="live",
+    )
+    if rename and text:
+        write = stmt.on_conflict_do_update(
+            constraint="uq_memory_node_kind_source",
+            set_={"text": stmt.excluded.text, "projected_at": sa.func.clock_timestamp()},
+        )
+    else:
+        write = stmt.on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
     for _ in range(3):
         await conn.execute(write)
         held = (await conn.execute(
@@ -1766,17 +1771,7 @@ async def _named_hub(
     """A hub whose name its source states (a venue's place node, by the name
     the place lookup resolved, never the group's own words for it: the hub
     has no scope). The latest name wins; no name keeps the one it has."""
-    stmt = pg_insert(MEMORY_NODE).values(
-        kind=kind, source_id=source_id, text=text or "", state="live",
-    )
-    if not text:
-        write = stmt.on_conflict_do_nothing(constraint="uq_memory_node_kind_source")
-    else:
-        write = stmt.on_conflict_do_update(
-            constraint="uq_memory_node_kind_source",
-            set_={"text": stmt.excluded.text, "projected_at": sa.func.clock_timestamp()},
-        )
-    await _held_hub(conn, kind, source_id, write)
+    await _held_hub(conn, kind, source_id, text=text, rename=True)
 
 
 async def _drop(conn: AsyncConnection, kind: str, ids: list[str]) -> None:
@@ -2209,23 +2204,12 @@ async def _count(engine: AsyncEngine) -> RebuildReport:
 
 # --- the vectors ----------------------------------------------------------
 
-def _literal_in(column: str, values: tuple[str, ...]) -> Any:
-    """`column IN (...)` with the values as SQL literals, never parameters:
-    `idx_memory_node_unembedded` is a partial index, and the planner can use
-    one only when the query's own predicate implies the index's, which a bind
-    parameter under a generic plan never does. The values are module
-    constants."""
-    listed = ", ".join(f"'{v}'" for v in values)
-    return sa.text(f"memory_node.{column} IN ({listed})")
-
-
 def _embeddable() -> list[Any]:
     """Live nodes of an embedded kind with something to embed: a text, or
     an attachment, which may be embedded from its bytes."""
     node = MEMORY_NODE.c
     return [
-        sa.text("memory_node.state = 'live'"),
-        _literal_in("kind", EMBEDDED_KINDS),
+        MEMORY_NODE_EMBEDDABLE,
         sa.or_(node.text != "", node.kind.in_(ATTACHMENT_KINDS)),
     ]
 
@@ -2377,7 +2361,7 @@ async def embed_counts(
     fresh_seconds: float = 0.0,
 ) -> EmbedCounts:
     """`EmbedCounts` over every node, or over those `where` also holds (the
-    search passes its scope, `nora.infra.sql.memory_read`). `fresh_seconds`
+    search passes its scope, `nora.infra.sql.graph_read`). `fresh_seconds`
     is measured on the database's clock, the one `owed_since` is written
     with."""
     node = MEMORY_NODE.c
@@ -2561,7 +2545,7 @@ async def _adopt_owed_since(
 #: What a build decides, per node: every column but the two wall-clock ones
 #: (`projected_at`, `owed_since`), which `apply_index_image` re-derives the
 #: way a build would. The vector and the row id ride after them: the id
-#: because a read breaks ties on it (`memory_read`).
+#: because a read breaks ties on it (`graph_read`).
 _IMAGE_NODE_COLUMNS = (
     "kind", "source_id", "unit", "origin_room", "persons", "exclude_persons", "lineage",
     "sha256", "text", "at_ms", "state", "embedding_model", "embedded_at", "embed_attempts",

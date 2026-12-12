@@ -1,4 +1,4 @@
-"""Street (metered) parking — the TD on-street feed behind `find_parking`.
+"""Street (metered) parking — the TD on-street feed behind `parking_search`.
 
 Two small-to-medium CSVs from the Transport Department (hk-td-msd_1):
 - `parkingspaces.csv` (~4.8MB, ~20.7k rows): every metered space with its
@@ -10,7 +10,7 @@ Two small-to-medium CSVs from the Transport Department (hk-td-msd_1):
 The MODEL never sees these files: exactly like `ParkingClient`'s index, this
 module caches the space table in-process and answers one question: «how many
 metered spaces and how many VACANT are within R metres of this point, on
-what streets». That is the street-parking row `find_parking` appends — on-
+what streets». That is the street-parking row `parking_search` appends — on-
 street availability is a FIND-layer answer, no extra tool.
 
 Nothing here raises; a failure collapses to `None` (the parent tool reports

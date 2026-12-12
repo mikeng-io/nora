@@ -7,10 +7,10 @@ import pytest
 from nora.access import IdentityAccess
 from nora.app.fire import SENT, SILENT
 from nora.app.fire_engagement import AmbientEngagement
+from nora.engagement.debrief_types import Completion
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.slots import ConversationSlots
 from nora.engagement.stages import graph_debrief
-from nora.engagement.stages.debrief import Completion
 from nora.memory import ActAuthority, AssembledPass, PassContext, PassItem, act_pass
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAgentRunner, ScriptedTurn

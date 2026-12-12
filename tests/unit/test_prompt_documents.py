@@ -64,14 +64,8 @@ from nora.domain.models import (
 )
 from nora.domain.prompt import one_line
 from nora.domain.standing import Standing
-from nora.domain.tag_trace import TagTrace
-from nora.engagement.debrief_render import (
-    render_debrief_input,
-    render_debrief_turn,
-)
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
-from nora.ingest.relevance_gate import render_context
-from nora.obs.metrics import Metrics
 from nora.skills.loader import SkillStore
 
 HKT = ZoneInfo("Asia/Hong_Kong")
@@ -184,7 +178,7 @@ def trace(body: str = "去邊食", *, name: str = "Grant") -> TagTrace:
         messages=({"role": "assistant", "content": [{"text": "weighing it"}]},),
         transcript=(row(body, name=name), row("on my way", name="Nora", rid=2,
                                               ts=TS + 1000, is_nora=True)),
-        outcome="send_reply", created_at=TS,
+        outcome=TOOL_DELIVERY_OUTCOME, created_at=TS,
     )
 
 
@@ -284,14 +278,6 @@ BUILDERS = {
     "prefill.header": prefill_header,
     "prefill.volatile": prefill_volatile,
     "prefill.tag_message": tag_message,
-    "debrief.turn": lambda body="去邊食", *, name="Grant": render_debrief_turn(
-        trace=trace(body, name=name), display_name="Nora", metrics=Metrics(),
-        tz=UTC),
-    "debrief.fold": lambda body="去邊食", *, name="Grant": render_debrief_input(
-        trace=trace(body, name=name), prior=standing(), display_name="Nora",
-        metrics=Metrics(), tz=UTC),
-    "relevance_gate": lambda body="去邊食", *, name="Grant": render_context(
-        (row(body, name=name),), now=NOW),
     "skills": skills,
     "arrivals": arrivals,
 }
@@ -315,32 +301,9 @@ async def render(name: str, body: str = "去邊食", *, who: str = "Grant") -> s
 #: elements exist, what contains what, where the marker is, and that a framing
 #: clause is present.
 #:
-#: Two entries carry an element with NO marker wrapping one that has it —
-#: `<turn>` (`debrief.fold` and `debrief.turn`). That is deliberate and the
-#: description says so («The messages inside carry their own
-#: marker»). It is also the shape no source-level census can distinguish from a
-#: marker somebody forgot, which is why it is written down here.
 SHAPES = {
     "arrivals": """
 <transit_remark description fields source>""",
-    "debrief.fold": """
-<standing_prior description fields written>
-<standing_working_set_prior description fields>
-<turn at description fields outcome>
-  <what_happened description>
-  <transcript description fields>
-    <m age at author_id from n>
-    <m age at author_id delivery from n>
-  <steps description fields>
-    <step role>""",
-    "debrief.turn": """
-<turn at description fields outcome>
-  <what_happened description>
-  <transcript description fields>
-    <m age at author_id from n>
-    <m age at author_id delivery from n>
-  <steps description fields>
-    <step role>""",
     "prefill.header": """
 <context_header description>""",
     "prefill.tag_message": """
@@ -352,9 +315,6 @@ SHAPES = {
 <presence description>
 <transcript description fields window>
   <m age at author_id from n>""",
-    "relevance_gate": """
-<transcript description fields>
-  <m age from n>""",
     "skills": """
 <available_skills description fields>
   <skill name when_to_load>""",

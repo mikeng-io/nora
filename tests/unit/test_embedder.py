@@ -1,5 +1,5 @@
 """The embedder client and the one formatter: production formats a query, a document and an
-image exactly as the bake-off adapter that was measured; a vector comes back
+image exactly; a vector comes back
 2048 wide and unit length; an unavailable server and a refused input are two
 different errors; every image is decoded here, bounded, and sent as a PNG;
 a text is cut to the server's micro-batch.
@@ -45,15 +45,16 @@ from nora.infra.embedder import (
     TOKEN_BUDGET,
     EmbedderRejectedError,
     EmbedderUnavailableError,
+    EmbedInputRejectedError,
     LlamaEmbedder,
     fingerprint,
     model_file,
 )
-from tests.evals.test_bakeoff_qwen_llama import MARKER, FakeServer, embedder
 
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
 MODEL_PATH = "/models/model-a.gguf"
+MARKER = "<__media_abc__>"
 
 
 def png_bytes(
@@ -166,31 +167,18 @@ def _decoded(sent: dict[str, Any]) -> Image.Image:
     return Image.open(io.BytesIO(base64.b64decode(sent["multimodal_data"][0])))
 
 
-async def test_the_bake_off_adapter_and_production_format_identically(llama, tmp_path):
-    """One formatter: the strings production sends are the ones the bake-off
-    adapter, measured token by token, sends for the same inputs, and the
-    image is the same picture (production re-encodes it)."""
+async def test_production_formats_each_role_through_the_one_formatter(llama):
+    """One formatter: the strings production sends are the model contract for
+    the same inputs, and the image is the same picture after production's
+    bounded PNG re-encode."""
     fake, url = llama
     client = LlamaEmbedder(url)
-    bake = FakeServer()
-    adapter = embedder(bake)
     text = "two bowls of noodles, café at noon"
-    img = tmp_path / "a.png"
-    img.write_bytes(png_bytes())
 
-    adapter.embed_text([text], "query")
-    adapter.embed_text([text], "document")
-    adapter.embed_media([img])
     await client.embed_query(text)
     await client.embed_document(text)
-    await client.embed_image(img.read_bytes())
+    await client.embed_image(png_bytes())
 
-    assert [c["prompt_string"] for c in fake.accepted] == [
-        c["prompt_string"] for c in bake.embedded
-    ]
-    with _decoded(fake.accepted[2]) as ours, _decoded(bake.embedded[2]) as theirs:
-        assert ours.convert("RGB").tobytes() == theirs.convert("RGB").tobytes()
-    # And the strings themselves, so a change to the one formatter is seen.
     assert fake.accepted[0]["prompt_string"] == (
         "<|im_start|>system\nRetrieve images or text relevant to the user's query."
         "<|im_end|>\n<|im_start|>user\n" + text + "<|im_end|>\n<|im_start|>assistant\n"
@@ -199,6 +187,8 @@ async def test_the_bake_off_adapter_and_production_format_identically(llama, tmp
     assert "Represent the user's input." in fake.accepted[1]["prompt_string"]
     assert fake.accepted[2]["prompt_string"] == head("image") + MARKER + TAIL
     assert fake.accepted[2]["prompt_string"] == image_prompt(MARKER)
+    with _decoded(fake.accepted[2]) as sent:
+        assert sent.convert("RGB").size == (8, 8)
 
 
 async def test_a_vector_is_2048_wide_and_unit_length(llama):
@@ -401,14 +391,6 @@ def test_the_safe_length_cannot_overflow_at_the_worst_measured_rate():
     assert embedder_module.UBATCH == 2048
 
 
-def test_the_bake_off_module_uses_the_one_formatter():
-    """No second copy of the instructions in the bake-off adapter."""
-    source = Path(__file__).resolve().parents[2] / "evals/retrieval_bakeoff/qwen_llama.py"
-    text = source.read_text(encoding="utf-8")
-    assert "Represent the user's input." not in text
-    assert "from nora.domain.embedder_input import" in text
-
-
 def test_the_embedded_kinds_are_every_kind_but_the_hubs_and_the_episodes():
     """Hubs and the Rollup episodes are lexical only; every other kind
     gets a vector, so a new kind is a decision here, not a silent default."""
@@ -427,9 +409,9 @@ def test_an_image_a_sticker_or_a_gif_is_embedded_from_its_bytes(media_type, from
     assert embeds_bytes(media_type) is from_bytes
 
 
-def test_the_embedder_service_runs_the_bake_offs_flags_with_a_pinned_marker():
-    """The flags the bake-off measured (memory, and the image
-    token cap the server ties to -ub), and a marker that survives a restart."""
+def test_the_embedder_service_runs_the_measured_flags_with_a_pinned_marker():
+    """The measured memory flags, the image token cap the server ties to -ub,
+    and a marker that survives a restart."""
     import yaml
 
     compose = yaml.safe_load(
@@ -438,9 +420,9 @@ def test_the_embedder_service_runs_the_bake_offs_flags_with_a_pinned_marker():
     service = compose["services"]["embedder"]
     argv = [str(a) for a in service["command"]]
     flags = {argv[i]: argv[i + 1] for i in range(len(argv) - 1) if argv[i].startswith("-")}
-    bake_off = {"-c": "2048", "-b": "2048", "-ub": "2048", "-t": "4", "-ngl": "0",
+    measured = {"-c": "2048", "-b": "2048", "-ub": "2048", "-t": "4", "-ngl": "0",
                 "--parallel": "1", "--pooling": "last"}
-    assert {k: flags.get(k) for k in bake_off} == bake_off
+    assert {k: flags.get(k) for k in measured} == measured
     assert "--embedding" in argv
     assert str(embedder_module.UBATCH) == flags["-ub"]
     assert "LLAMA_MEDIA_MARKER=<__media__>" in service["environment"]
@@ -485,7 +467,7 @@ def test_the_embedder_is_published_on_loopback_only_for_the_eval_suite():
 
 
 async def test_the_graph_surface_run_checks_the_served_file_before_any_draw(llama):
-    """`python -m evals` on the graph surface asks /props first: the served
+    """`python -m evals` asks /props first: the served
     file passes, another file or no answer refuses the run."""
     from nora.subject import GraphIndexRefusedError, check_served_model
 
@@ -496,3 +478,73 @@ async def test_the_graph_surface_run_checks_the_served_file_before_any_draw(llam
         await check_served_model(url, "model-a.gguf@abc")
     with pytest.raises(GraphIndexRefusedError, match="did not answer"):
         await check_served_model("http://127.0.0.1:9", "model-a.gguf@abc")
+
+
+@pytest.mark.parametrize(("data", "input_fault"), [
+    (png_bytes(size=(64, 64))[:92], True),
+    # Unidentified bytes may be a format this host cannot read: never the input's alone.
+    (b"not an image", False),
+    (b"\xff\x0a" + bytes(64), False),
+], ids=["truncated-png", "unidentified", "unidentified-jxl-signature"])
+async def test_only_a_fault_pillow_names_in_the_input_is_the_inputs(llama, data, input_fault):
+    fake, url = llama
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await LlamaEmbedder(url).embed_image(data)
+    assert isinstance(raised.value, EmbedInputRejectedError) is input_fault
+    assert fake.calls == 0
+
+
+async def test_a_pillow_failure_naming_no_fault_stays_a_counted_rejection(llama, monkeypatch):
+    from PIL import Image as PILImage
+
+    fake, url = llama
+
+    def _open(*_a: Any, **_k: Any) -> Any:
+        raise OSError("decoder generated not available")
+
+    monkeypatch.setattr(PILImage, "open", _open)
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await LlamaEmbedder(url).embed_image(png_bytes())
+    assert not isinstance(raised.value, EmbedInputRejectedError)
+    assert fake.calls == 0
+
+
+@pytest.mark.parametrize(("faults", "input_fault"), [
+    ((True, True, True), True), ((True, False, True), False), ((False, False, False), False),
+], ids=["every-refusal-names-the-input", "one-host-gap", "unknown-decoder"])
+async def test_a_clip_is_unusable_only_when_every_frame_refusal_names_the_input(
+    llama, monkeypatch, faults, input_fault,
+):
+    """ffmpeg is the process boundary: its outcome per sampled position is generated."""
+    from nora.infra import media_embedding
+    from nora.infra.vision.preprocess import FrameExtractionError
+
+    fake, url = llama
+    outcomes = iter(faults)
+
+    async def duration(_data: bytes) -> float:
+        return 10.0
+
+    async def frame(_data: bytes, _at: float) -> bytes:
+        raise FrameExtractionError("generated", input_fault=next(outcomes))
+
+    monkeypatch.setattr(media_embedding, "probe_duration", duration)
+    monkeypatch.setattr(media_embedding, "extract_frame", frame)
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await media_embedding.embed_media_bytes(LlamaEmbedder(url), b"clip", "video/quicktime")
+    assert isinstance(raised.value, EmbedInputRejectedError) is input_fault
+    assert next(outcomes, None) is None  # positive control: every position was tried
+    assert fake.calls == 0
+
+
+async def test_unidentified_bytes_of_a_declared_png_stay_a_counted_rejection(llama):
+    """At the production boundary, where a media type is declared: a decoder this host
+    lacks reads exactly like this, so the declared type is no evidence against the bytes."""
+    from nora.infra.media_embedding import embed_media_bytes
+
+    fake, url = llama
+    with pytest.raises(EmbedderRejectedError) as raised:
+        await embed_media_bytes(LlamaEmbedder(url), b"\xff\x0a" + bytes(64), "image/png")
+    assert not isinstance(raised.value, EmbedInputRejectedError)
+    assert "undecodable image (UnidentifiedImageError)" in str(raised.value)  # control
+    assert fake.calls == 0

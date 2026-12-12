@@ -355,7 +355,7 @@ async def test_a_body_cannot_hold_a_character_xml_cannot_represent(
 #: whose whole job is attribution. Reachable without an attacker — all three
 #: parsers write the sender's own profile string to `sender_name` unsanitised.
 _GUARDS_THE_COLLAPSED_NAME = (
-    "relevance_gate",
+    "prefill.volatile",
 )
 
 #: Builders that spell `person_name or sender_name or …` by hand test the RAW
@@ -397,5 +397,3 @@ async def test_a_blank_speaker_name_reaches_the_unknown_fallback(
         f"{builder} named a blank sender {speakers} rather than falling back "
         "to `unknown`"
     )
-
-

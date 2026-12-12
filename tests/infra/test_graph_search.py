@@ -11,21 +11,33 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql import memory_index
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import CLAIM, ENTITY, GRAPH_SEARCH
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH, REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
-from nora.infra.sql.schema import MEMORY_NODE, MESSAGES, PRESENCE_FIXES
+from nora.infra.sql.schema import (
+    MEMORY_NODE,
+    MESSAGES,
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_FIXES,
+    PRESENCE_STAYS,
+    ROLLUP_BUILD,
+)
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, SEARCHABLE_SOURCES
 from nora.obs.metrics import Metrics
-from tests.infra.test_item_registration import _PERSON, _UNIT, _registration, _Writer
+from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as graph_test_engine
 from tests.unit.test_embedder import FakeLlamaServer
 
 MODEL_ID = "model-a.gguf@0000"
 MODEL = fingerprint(MODEL_ID)
+
+_POINTER_ROWS = {
+    pointer_id(_UNIT, "identity", _PERSON): _PERSON,
+    pointer_id(_UNIT, "room", _ROOM): "room",
+}
 
 engine = graph_test_engine
 
@@ -56,9 +68,42 @@ def worker(engine, url, *, metrics=None, clock=None):
     )
 
 
-async def _message(engine: AsyncEngine, text: str = "Lanternmessage") -> str:
+async def _stay(engine: AsyncEngine, label: str = "Lanternstay") -> str:
+    stay_id, place_id = "generated-stay", "generated-stay-place"
+    async with engine.begin() as conn:
+        build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+            code_version="generated", params_sha256="generated", status="current",
+            through_ms=1_795_000_000_000, detail={},
+        ).returning(ROLLUP_BUILD.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=place_id, unit=_UNIT, kind="aggregate", table_name="presence_derived_places",
+        ))
+        place = await conn.scalar(sa.insert(PRESENCE_DERIVED_PLACES).values(
+            subject_id=_PERSON, circle_id="generated-circle", lat=1.0, lng=2.0, radius_m=5.0,
+            source_kind="unlabeled", label=label, place_confidence=0.8,
+            first_seen_ts=1_795_000_000_000,
+            last_seen_ts=1_795_000_100_000, build_id=build, build_lineage={},
+            graph_id=place_id, unit=_UNIT, identities=[_PERSON], occurred_at=sa.func.now(),
+            valid_from=sa.func.now(), valid_to=sa.func.now(),
+        ).returning(PRESENCE_DERIVED_PLACES.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=stay_id, unit=_UNIT, kind="aggregate", table_name="presence_stays",
+        ))
+        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+            subject_id=_PERSON, person_id=_PERSON, circle_id="generated-circle",
+            started_ts=1_795_000_000_000, ended_ts=1_795_000_100_000,
+            lat=1.0, lng=2.0, radius_m=5.0, fix_count=2, place_id=place,
+            build_id=build, build_lineage={}, graph_id=stay_id, unit=_UNIT,
+            identities=[_PERSON], occurred_at=sa.func.now(),
+            valid_from=sa.func.now(), valid_to=sa.func.now(),
+        ))
+    return stay_id
+
+
+async def _message(engine: AsyncEngine, text: str = "Lanternmessage", offset: int = 0) -> str:
     registration = _registration()
     message = replace(_Writer(engine, registration)._message(), body=text)
+    message = replace(message, timestamp=message.timestamp + offset)
     row_id = await SqlRecordStore(engine, registration=registration).append(
         message=message, person_id=_PERSON,
     )
@@ -66,6 +111,13 @@ async def _message(engine: AsyncEngine, text: str = "Lanternmessage") -> str:
         return (await conn.execute(sa.select(MESSAGES.c.graph_id).where(
             MESSAGES.c.id == row_id,
         ))).scalar_one()
+
+
+async def _exchange(engine: AsyncEngine, message_id: str) -> str:
+    async with engine.connect() as conn:
+        return (await conn.scalars(sa.select(EDGE.c.src_id).where(
+            EDGE.c.type == "cites", EDGE.c.dst_id == message_id,
+        ))).one()
 
 
 def _claim(row_id: str, text: str, **changes) -> dict:
@@ -95,9 +147,10 @@ async def test_message_claim_and_entity_are_lexically_searchable_on_write(engine
         "exposure": "internal", "writer": "generated",
         "name": "Lanternentity", "aliases": ["燈籠節"],
     })
+    exchange_id = await _exchange(engine, message_id)
     async with engine.connect() as conn:
         for word, expected in (
-            ("Lanternmessage", message_id), ("Lanternclaim", "claim-lexical"),
+            ("Lanternmessage", exchange_id), ("Lanternclaim", "claim-lexical"),
             ("燈籠節", "entity-lexical"),
         ):
             top = await conn.scalar(sa.select(GRAPH_SEARCH.c.graph_id).where(
@@ -116,16 +169,21 @@ async def test_revision_adds_its_new_text_at_write_time(engine) -> None:
 
 async def test_tombstoned_item_leaves_the_index(engine) -> None:
     graph_id = await _message(engine)
-    assert graph_id in await _indexed(engine)
+    exchange_id = await _exchange(engine, graph_id)
+    assert (await _indexed(engine))[exchange_id].endswith(": Lanternmessage")
     async with engine.begin() as conn:
         removed = await tombstone_items(conn, MESSAGES, MESSAGES.c.graph_id == graph_id)
         assert len(removed) == 1
         assert not await conn.scalar(sa.select(GRAPH_SEARCH.c.graph_id).where(
             GRAPH_SEARCH.c.graph_id == graph_id,
         ))
+        remaining = await conn.scalar(sa.select(GRAPH_SEARCH.c.text).where(
+            GRAPH_SEARCH.c.graph_id == exchange_id,
+        ))
+        assert remaining is None or "Lanternmessage" not in remaining
 
 
-async def test_presence_fixes_and_aggregates_are_outside_the_closed_map(engine) -> None:
+async def test_exchanges_are_the_only_aggregate_in_the_search_projection(engine) -> None:
     writer = _Writer(engine, _registration())
     await writer.write("presence_fixes")
     graph_id = await _message(engine)
@@ -133,8 +191,14 @@ async def test_presence_fixes_and_aggregates_are_outside_the_closed_map(engine) 
         fix_unit = await conn.scalar(sa.select(PRESENCE_FIXES.c.unit))
     assert fix_unit == _UNIT
     assert "presence_fixes" not in SEARCHABLE_SOURCES
-    assert AGGREGATE_FAMILIES.keys().isdisjoint(SEARCHABLE_SOURCES)
-    assert await _indexed(engine) == {graph_id: "Lanternmessage"}
+    assert AGGREGATE_FAMILIES.keys() & SEARCHABLE_SOURCES.keys() == {
+        "graph_exchange", "presence_stays", "presence_trips",
+        "rollup_colocation", "rollup_outing",
+    }
+    indexed = await _indexed(engine)
+    assert graph_id not in indexed
+    exchange = {key: text for key, text in indexed.items() if key not in {*_POINTER_ROWS, graph_id}}
+    assert len(exchange) == 1 and next(iter(exchange.values())).endswith(": Lanternmessage")
 
 
 async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(engine) -> None:
@@ -146,7 +210,7 @@ async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(eng
     async with engine.begin() as conn:
         await tombstone_items(conn, MESSAGES, MESSAGES.c.graph_id == removed)
     before = await _indexed(engine)
-    assert before == {"base-claim": "Lantern", "new-claim": "Harbour"}
+    assert before == {**_POINTER_ROWS, "base-claim": "Lantern", "new-claim": "Harbour"}
     async with engine.begin() as conn:
         await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.unit == _UNIT))
         await conn.execute(sa.insert(GRAPH_SEARCH).values(
@@ -158,10 +222,11 @@ async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(eng
 
 async def test_worker_embeds_graph_search_without_embedding_the_legacy_index(engine, llama):
     _, url = llama
-    graph_id = await _message(engine)
+    message_id = await _message(engine)
+    graph_id = await _exchange(engine, message_id)
     async with engine.begin() as conn:
         row_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
-            MESSAGES.c.graph_id == graph_id,
+            MESSAGES.c.graph_id == message_id,
         ))
         await memory_index.project(conn, "message", row_id)
     search_row = GRAPH_SEARCH.c.graph_id == graph_id
@@ -174,7 +239,7 @@ async def test_worker_embeds_graph_search_without_embedding_the_legacy_index(eng
         ))).one()
     assert graph_before.embedding is None and legacy_before.embedding is None
 
-    assert await worker(engine, url).run_once() == 1
+    assert await worker(engine, url).run_once() == 3
 
     async with engine.connect() as conn:
         row = (await conn.execute(sa.select(
@@ -191,13 +256,13 @@ async def test_worker_embeds_graph_search_without_embedding_the_legacy_index(eng
 async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
     """An outage backs a graph row off, never past the cap; it embeds when the server returns."""
     fake, url = llama
-    graph_id = await _message(engine)
+    graph_id = await _exchange(engine, await _message(engine))
     clock = Clock()
     w = MemoryEmbedWorker(
         engine, LlamaEmbedder(url), model=MODEL, model_file=model_file(MODEL_ID),
         batch=16, clock=clock,
     )
-    assert await w.run_once() == 1
+    assert await w.run_once() == 3
     async with engine.begin() as conn:
         await conn.execute(sa.update(GRAPH_SEARCH).where(
             GRAPH_SEARCH.c.graph_id == graph_id,
@@ -221,6 +286,41 @@ async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
 
 
 
+async def test_a_stay_is_a_search_row_naming_who_where_and_when(engine) -> None:
+    stay_id = await _stay(engine)
+    async with engine.connect() as conn:
+        row = (await conn.execute(sa.select(
+            GRAPH_SEARCH.c.text, GRAPH_SEARCH.c.table_name,
+        ).where(GRAPH_SEARCH.c.graph_id == stay_id))).one()
+    assert row.table_name == "presence_stays"
+    assert "Lanternstay" in row.text and _PERSON in row.text
+    assert "2026" in row.text or "1795" in row.text
+
+
+async def test_episodes_are_queued_for_and_receive_vectors(engine, llama) -> None:
+    _, url = llama
+    stay_id = await _stay(engine)
+    assert await worker(engine, url).run_once() == 1
+    row = await _graph_row(engine, stay_id)
+    assert len(row["embedding"]) == 2048 and row["embedding_model"] == MODEL
+
+
+async def test_rebuilding_the_search_index_recreates_episodes_and_never_messages(engine) -> None:
+    message_id = await _message(engine)
+    exchange_id = await _exchange(engine, message_id)
+    stay_id = await _stay(engine)
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(GRAPH_SEARCH))
+        await rebuild_graph_search(conn, _UNIT)
+    indexed = await _indexed(engine)
+    assert message_id not in indexed
+    assert exchange_id in indexed and stay_id in indexed
+    assert "Lanternstay" in indexed[stay_id]
+    async with engine.connect() as conn:
+        tables = set(await conn.scalars(sa.select(GRAPH_SEARCH.c.table_name)))
+    assert "messages" not in tables
+
+
 async def _graph_row(engine, graph_id):
     async with engine.connect() as conn:
         return (await conn.execute(sa.select(GRAPH_SEARCH).where(
@@ -230,22 +330,23 @@ async def _graph_row(engine, graph_id):
 
 async def test_the_worker_refuses_a_wrong_model_then_embeds_the_configured_one(engine, llama):
     fake, url = llama
-    graph_id = await _message(engine)
+    graph_id = await _exchange(engine, await _message(engine))
     fake.model_path = "/models/some-other-model.gguf"
     w = worker(engine, url)
     assert await w.run_once() == 0
     assert fake.calls == 0
 
     fake.model_path = "/models/model-a.gguf"
-    assert await w.run_once() == 1
+    assert await w.run_once() == 3
     row = await _graph_row(engine, graph_id)
     assert row["embedding"] is not None and row["embedding_model"] == MODEL
 
 
 async def test_a_restart_clears_only_stale_model_vectors_and_reembeds_them(engine, llama):
     fake, url = llama
-    stale_id = await _message(engine, "embedded by the old model")
-    current_id = await _message(engine, "embedded by the current model")
+    stale_id = await _exchange(engine, await _message(engine, "embedded by the old model"))
+    await _message(engine, "embedded by the current model")
+    current_id = next(iter(_POINTER_ROWS))
     stale_vector = [-0.5] + [0.0] * 2047
     current_vector = [0.5] + [0.0] * 2047
     old_model = fingerprint("model-b.gguf@1111")
@@ -259,11 +360,11 @@ async def test_a_restart_clears_only_stale_model_vectors_and_reembeds_them(engin
         ).values(embedding=current_vector, embedding_model=MODEL,
                  embedded_at=1, embed_input="text"))
 
-    assert await worker(engine, url).run_once() == 1
+    assert await worker(engine, url).run_once() == 2
 
     stale = await _graph_row(engine, stale_id)
     current = await _graph_row(engine, current_id)
-    assert fake.calls == 1
+    assert fake.calls == 2
     assert stale["embedding_model"] == MODEL
     assert list(stale["embedding"]) != stale_vector
     assert (stale["embed_attempts"], stale["embed_error"]) == (0, None)
@@ -275,8 +376,8 @@ async def test_an_outage_stops_the_batch_backs_off_immediately_and_a_rejection_c
     engine, llama, caplog,
 ):
     fake, url = llama
-    first = await _message(engine, "a private sentence one")
-    second = await _message(engine, "a private sentence two")
+    await _exchange(engine, await _message(engine, "a private sentence one"))
+    await _message(engine, "a private sentence two")
     metrics, clock = Metrics(), Clock()
     w = worker(engine, url, metrics=metrics, clock=clock)
 
@@ -284,30 +385,36 @@ async def test_an_outage_stops_the_batch_backs_off_immediately_and_a_rejection_c
     with caplog.at_level(logging.DEBUG):
         assert await w.run_once() == 1
     assert fake.calls == 1
-    rows = [await _graph_row(engine, row_id) for row_id in (first, second)]
-    assert sorted(row["embed_attempts"] for row in rows) == [0, 1]
+    async with engine.connect() as conn:
+        row_ids = tuple(await conn.scalars(sa.select(GRAPH_SEARCH.c.graph_id)))
+    rows = [await _graph_row(engine, row_id) for row_id in row_ids]
+    assert sorted(row["embed_attempts"] for row in rows).count(1) == 1
+    assert sum(row["embed_attempts"] == 0 for row in rows) == len(rows) - 1
     failed = max(rows, key=lambda row: row["embed_attempts"])
     assert failed["embed_error"].startswith("unavailable:")
     assert "private" not in caplog.text and "private" not in failed["embed_error"]
     assert metrics.get("nora_memory_embed_total", outcome="unavailable") == 1
 
-    assert await w.run_once() == 1
-    assert fake.calls == 2
+    for calls in range(2, len(rows) + 1):
+        assert await w.run_once() == 1
+        assert fake.calls == calls
     assert await w.run_once() == 0
-    assert fake.calls == 2
+    assert fake.calls == len(rows)
 
     fake.status, fake.healthy = 400, True
     clock.now += 7 * 3600
-    assert await w.run_once() == 2
-    assert metrics.get("nora_memory_embed_total", outcome="rejected") == 2
+    assert await w.run_once() == len(rows)
+    assert metrics.get("nora_memory_embed_total", outcome="rejected") == len(rows)
 
 
 async def test_an_unexpected_failure_is_recorded_and_given_up_after_the_cap(
     engine, llama, monkeypatch,
 ):
     _fake, url = llama
-    bad = await _message(engine, "a graph row that always breaks")
-    good = await _message(engine, "a graph row that embeds")
+    bad = await _exchange(engine, await _message(engine, "a graph row that always breaks"))
+    good = await _exchange(
+        engine, await _message(engine, "a graph row that embeds", offset=601_000),
+    )
     real = LlamaEmbedder.embed_document
 
     async def _breaks(self, text: str):
@@ -319,7 +426,7 @@ async def test_an_unexpected_failure_is_recorded_and_given_up_after_the_cap(
     metrics, clock = Metrics(), Clock()
     w = worker(engine, url, metrics=metrics, clock=clock)
 
-    assert await w.run_once() == 2
+    assert await w.run_once() == 4
     bad_row = await _graph_row(engine, bad)
     assert (bad_row["embed_attempts"], bad_row["embed_error"]) == (1, "error:KeyError")
     assert (await _graph_row(engine, good))["embedding"] is not None
@@ -337,16 +444,16 @@ async def test_truncation_is_counted_only_when_the_vector_is_stored(
     engine, llama, monkeypatch,
 ):
     _fake, url = llama
-    long_id = await _message(engine, "x" * 9000)
-    short_id = await _message(engine, "a short message")
+    long_id = await _exchange(engine, await _message(engine, "x" * 9000))
+    short_id = await _exchange(engine, await _message(engine, "a short message", offset=601_000))
     metrics = Metrics()
-    assert await worker(engine, url, metrics=metrics).run_once() == 2
+    assert await worker(engine, url, metrics=metrics).run_once() == 4
     assert (await _graph_row(engine, long_id))["embedding"] is not None
     assert (await _graph_row(engine, short_id))["embedding"] is not None
-    assert metrics.get("nora_memory_embed_total", outcome="ok") == 2
+    assert metrics.get("nora_memory_embed_total", outcome="ok") == 4
     assert metrics.get("nora_memory_embed_truncated_total", kind="graph_search") == 1
 
-    changed_id = await _message(engine, "y" * 9000)
+    changed_id = await _exchange(engine, await _message(engine, "y" * 9000))
     real = LlamaEmbedder.embed_document
 
     async def _changed_meanwhile(self, text: str):

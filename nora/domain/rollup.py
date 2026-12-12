@@ -292,7 +292,7 @@ _CITED_TZ = timezone(timedelta(hours=8), "HKT")
 
 
 def iso(ts_ms: int) -> str:
-    """RFC 3339 in Hong Kong time, to the second: how `rollup_read` shows a
+    """RFC 3339 in Hong Kong time, to the second: the format of a rollup
     row's interval and so how a note or memo cites it (DEC-156: epoch
     milliseconds are unreadable to a model)."""
     return datetime.fromtimestamp(ts_ms / 1000, tz=_CITED_TZ).isoformat(timespec="seconds")

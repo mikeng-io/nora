@@ -173,7 +173,7 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
 - **Never read an instrument's output as evidence without first checking it
   can measure the thing.** Absence is not evidence when the instrument was
   never wired to produce presence. On 2026-08-06 a grep of `data/nora.log` for
-  `lookup_person` returned nothing and was read as "the tool is never called" —
+  `member_search` returned nothing and was read as "the tool is never called" —
   but no tool logged its own name on any success path, so that grep returned
   nothing whether it ran every turn or never. Two confident architectural
   conclusions followed, one of which nearly retracted a design document, and
@@ -394,7 +394,7 @@ compose and disagreed with this file). Identity and policy are bind-mounted read
 validation every three seconds**. Invalid edits retain the last good version;
 workspace-binding edits refuse the whole reload until recreation. The
 `nora_config_reloads_total` outcomes and `/health` staleness expose pending or
-refused changes (see `docs/design/people/README.md`). `identity.toml` takes one
+refused changes (see `docs/design/identity/README.md`). `identity.toml` takes one
 `[[persons.<id>.<platform>]]` block **per account**, all resolving to one
 `person_id` (their Honcho peer, A2/DEC-14). `policy.toml` is deny-by-default and
 Nora **refuses to start** if it is missing or allows nothing (R-5). Memory's
@@ -832,6 +832,49 @@ a claim, not a measurement.** After a test goes green, break the production
 line it names and watch it go red — per CLAUSE, not per change. One author
 truthfully reported falsifying three properties of one feature, and the fourth
 clause was the one that shipped the defect.
+
+## A brief's write set covers every check its work must pass
+
+A builder told "a file outside this list is a stop condition" cannot pass a
+gate whose file is missing from the list. Three first rounds of brief review
+on separate days returned blockers of that kind.
+
+- **The test standard's first wave (NOR-128, NOR-129, NOR-130, NOR-99,
+  NOR-131).** Nineteen pre-flight blockers, including links to a rule book a
+  later unit lands, a schema test no automatic job ran, and an unbounded
+  "their production files" write set.
+- **The access-contract build (NOR-151).** One unit left out the seam that
+  wires its new store; two units both added a migration side by side; and
+  a "no host change" claim did not hold for the installed policy file.
+- **Its resource-registry child (NOR-162).** The new module was placed
+  where the import contract forbids its caller to reach it; the write set
+  named two files already at their size ceiling; and three new test files
+  had no mutation rows, which job `contracts` refuses.
+
+The check is a read of the repository's gates before the brief is sent:
+`tests/architecture/code_size_baseline.json` for files at their ceiling,
+`scripts/mutations/` for each new test file, `nora/infra/sql/history.py`
+and the schema baseline for a new table, `pyproject.toml` for the import
+contracts, and a read-only look at the host for any claim about it.
+
+## A brief names checks that exist and jobs that run them
+
+A brief review confirms a brief; it does not discover what the brief should
+say. Three first rounds returned blockers that the author's own searches would
+have caught, so the rule became a standard.
+
+- **The browser replacement (NOR-21, PR #806).** Two revocation tests named by
+  prefix did not exist, ten files naming the removed tool sat outside every
+  unit's write set, and one clause of an item had no check.
+- **The WhatsApp reconnect brief (NOR-117).** It named three Node tests without
+  checking that hosted CI had a job that ran them.
+- **The access-contract build (NOR-151).** It named the wrong workflow job for
+  an integration test, and said unit tests ran only in the dispatched run when
+  the fast baseline runs them on every PR.
+
+The check is cheap: an exact `def <name>(` search for each named test, a read
+of the workflow for the job that runs it, and a `git grep` for the names a unit
+changes, compared with the unit's own list.
 
 ## The five operational constraints (spec §2, with corrections)
 

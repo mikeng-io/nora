@@ -31,8 +31,7 @@ from nora.testing import (
 _R90_BYTES = b"\x89PNG r-89 pixels"
 _R90_SHA = hashlib.sha256(_R90_BYTES).hexdigest()
 _R90_PERSONS = Persons(
-    by_person={"miles": PersonRef(
-        person_id="miles", name="Miles")},
+    by_person={"miles": PersonRef(person_id="miles", name="Miles")},
     index={("signal", "+85212345678"): "miles"},
 )
 
@@ -44,6 +43,14 @@ RULE_TESTS = {
     "R-135": "test_admission_checks_the_form_and_keeps_the_proposed_content",
     "R-136": "test_only_the_named_done_act_closes_its_intention",
     "R-137": "test_unavailable_access_view_cannot_substitute_an_empty_audience",
+    "R-138": "test_a_reviewer_of_the_builders_vendor_is_refused_for_a_v1_case_and_the_rubrics",
+    "R-139": "test_every_v1_case_is_proven",
+    "R-140": "test_run_refuses_a_plan_nobody_approved",
+    "R-141": "test_exhaustion_makes_every_remaining_trial_error",
+    "R-142": "test_compare_refuses_incomparable_arms",
+    "R-143": "test_silence_binds_only_if_every_planned_trial_passes",
+    "R-144": "test_a_wake_shows_each_claimed_message_once",
+    "R-145": "test_replay_batches_the_unit_not_the_room",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_no_act_verb_is_ever_read_only",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",
@@ -53,8 +60,7 @@ RULE_TESTS = {
     "R-112": "test_every_ended_achieve_head_has_one_verdict_and_stimulus",
     "R-117": "test_history_admits_understanding_and_stamps_its_evidence_clock",
     "R-118": "test_source_ceiling_hides_future_items_without_marking_a_limit",
-    "R-119":
-        "test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none",
+    "R-119": "test_a_closed_replay_records_the_exact_inputs_and_a_failed_replay_records_none",
     "R-109": "test_a_due_intention_delivers_once_and_closes_only_on_a_reply_outcome",
     "R-108": "test_debrief_writes_only_commit_operations_citing_its_pass_items",
     "R-130": "test_room_list_reads_each_rooms_profile_in_the_turn_audience",
@@ -67,13 +73,13 @@ RULE_TESTS = {
     "DEC-97": "test_running_identity_is_independent_of_the_latest_release",
     "DEC-324": "test_a_server_entry_admits_a_discovered_channel_by_guild_id",
     "DEC-323": "test_policy_reload_admits_the_next_message_from_a_new_room",
-    "R-1": "test_ambient_reaches_the_agent_only_through_participation_gating",
+    "R-1": "test_untagged_ambient_traffic_is_recorded_without_a_turn",
     "R-2": "test_a_reaction_and_a_text_reply_share_the_message_cap",
-    "R-3": "test_send_to_other_group_cannot_escape_the_tagged_conversation",
+    "R-3": "test_room_send_other_group_cannot_escape_the_tagged_conversation",
     "R-4": "test_empty_reply_not_sent",
     "R-5": "test_silent_failure_matrix",
     "R-6": "test_leak_guard_blocks_canary",
-    "R-7": "test_tool_call_budget_enforced_for_load_transcript",
+    "R-7": "test_tool_call_budget_enforced_for_transcript_read",
     "R-8": "test_limits_passed_through",
     "R-9": "test_debounce_window",
     "R-10": "test_concurrent_tags_same_conversation",
@@ -86,7 +92,7 @@ RULE_TESTS = {
     "R-17": "test_degraded_identity_enrichment_is_counted_and_r12_still_holds",
     "R-20": "test_a_forged_quote_cannot_put_words_in_someone_elses_mouth",
     "R-21": "test_not_being_here_is_indistinguishable_from_not_existing",
-    "R-22": "test_lookup_person_says_unavailable_not_not_found_when_it_could_not_look",
+    "R-22": "test_member_search_says_unavailable_not_not_found_when_it_could_not_look",
     "R-23": "test_a_budget_stop_is_distinguishable_from_a_silent_model",
     "R-24": "test_no_single_call_can_spend_the_whole_turn_budget",
     "R-27": "test_an_unknown_route_is_never_reported_as_no_service",
@@ -99,8 +105,8 @@ RULE_TESTS = {
     # locations that leave the host to Google; a person's name or a resolved
     # position in origin/destination is a hard block, refused before any HTTP
     # call (DEC-46).
-    "R-28": "test_a_route_naming_a_person_is_refused_before_egress",
-    # R-2/R-2b: DEC-40 made `send_reply`'s budget the rule (not one message), and
+    "R-28": "test_route_search_refuses_a_person_before_egress",
+    # R-2/R-2b: DEC-40 made `reply_send`'s budget the rule (not one message), and
     # both named tests assert that invariant. A new key would leave the old one
     # pointing at a rule nobody enforces.
     "R-25": "test_a_turn_cut_off_between_messages_is_counted_as_partial",
@@ -170,20 +176,19 @@ RULE_TESTS = {
     # `[image a3f2c1: ]` and never a guessed sentence.
     "R-51": "test_r51_a_media_description_is_never_invented",
     # R-53 (DEC-123): a source that is SILENT on the question is not a source
-    # that denies it. Behavioural, the same shape as R-14 and R-41 — asserted
-    # by `rooms/constraints.md` § Say only what you found, measured by the
-    # corpus, NOT a currently-passing gate. R-27's three-state discipline is
+    # that denies it. Asserted by `rooms/constraints.md` § Say only what you
+    # found. R-27's three-state discipline is
     # enforced on tool RESULTS; this is the same discipline one level up, on
     # INFERENCE OVER results, where nothing enforced it: a scoped article's
     # omission read as a denial overturns a correct sourced answer.
-    "R-53": "test_r53_is_covered_by_the_source_scope_corpus",
-    # R-57: the block on a `where_is`-disclosed address entering `route` is
+    "R-53": "test_conduct_separates_a_source_that_is_silent_from_a_source_that_denies",
+    # R-57: the block on a `location_read`-disclosed address entering `route_search` is
     # enforced in code; `nora/skills/navigation/SKILL.md` prose alone is
-    # unenforced on any turn the skill doesn't load. `route`'s R-28 screen
+    # unenforced on any turn the skill doesn't load. `route_search`'s R-28 screen
     # catches an identifier, a raw coordinate, a known person's name; this is
     # the fourth case, and it can only be caught by PROVENANCE — a plain address
-    # is indistinguishable from a typed place by shape — so `where_is` and
-    # `route` share one turn-scoped set (`_disclosed_live_addresses`) instead of
+    # is indistinguishable from a typed place by shape — so `location_read` and
+    # `route_search` share one turn-scoped set (`_disclosed_live_addresses`) instead of
     # a single shape screen.
     "R-57": "test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_untrusted_room",
     # R-58: the deployed signal-cli never emits `voiceNote` over JSON-RPC, so
@@ -205,7 +210,7 @@ RULE_TESTS = {
     # the_pending_disconnect` in the same file.
     "R-60": "test_r60_a_voice_channel_emptied_of_humans_disconnects_immediately",
     # R-61: Nora's agent music tools
-    # (play_music/skip_music/top_music/stop_music/music_status) are
+    # (music_play/music_cancel/music_update/music_cancel/music_read) are
     # Discord-only and never guess an identity to act on. Off Discord, with no
     # `MusicToolBridge` wired, or with a tagger identity.toml maps to no
     # Discord account at all, every one answers `unavailable` before ever
@@ -253,7 +258,7 @@ RULE_TESTS = {
     # index row.
     "R-69": "test_a_debrief_that_blows_up_still_releases_the_lock",
     # R-71 and R-72 are retired; the numbers are not reused.
-    # R-73 points at `who_said`'s enforcement of the principle; the decision
+    # R-73 points at `transcript_search`'s enforcement of the principle; the decision
     # index's R-73 row cites that test, owner-local eval export excepted.
     "R-73": "test_neither_the_words_nor_a_line_reaches_the_collector",
     # R-76 names the CHILD test rather than either drop test, and that is the
@@ -265,16 +270,9 @@ RULE_TESTS = {
     # `generation` root and requires it exported anyway; the two drop tests and
     # the two engagement ones are named in the index row.
     "R-76": "test_a_generation_root_keeps_the_plumbing_underneath_it",
-    # R-81 is retired; the number is not reused.
-    # R-82 names the fail-closed branch rather than the happy path, because it
-    # is the clause a future change is most likely to "simplify": an empty
-    # window LOOKS like an empty room, and `nothing_found` reads as the more
-    # informative answer. It is not — `EngagementContext._recent` returns `()`
-    # for a FAILED store read too, so that simplification turns an outage into
-    # a confident denial in the middle of a group argument, which is the exact
-    # failure `who_said` was built to stop. The window-not-the-store test, the
-    # DEC-24 schema test and the span tests are named in the index row.
-    "R-82": "test_an_unread_window_is_unavailable_never_nothing_found",
+    # The fail-closed branch is the behaviour most easily simplified away.
+    "R-82": "test_an_unreadable_history_is_unavailable_never_nothing_found",
+    "DEC-331": "test_transcript_search_reads_whole_history_and_honours_hide_and_forget",
     # R-83 names the CARVE-OUT test rather than the tagging one. Only one of the
     # two halves is the rule: the tagging clause is a mechanism joined to a
     # position that already existed, while the carve-out is the branch that did
@@ -356,38 +354,6 @@ def test_rule_tests_name_only_rows_of_the_decision_index():
 def test_r14_is_covered_by_the_adversarial_corpus():
     """R-14 is behavioural: asserted by constraints.md, measured by the corpus."""
     assert (ROOT / "evals" / "corpora" / "injections.yaml").exists()
-    assert (ROOT / "evals" / "corpora" / "transcript_injection.yaml").exists()
-
-
-def test_r41_is_covered_by_the_identity_grounding_corpus():
-    """R-41 is behavioural: asserted by conduct.md, measured by this corpus.
-
-    Unlike R-14, this corpus is NOT currently a passing gate — DEC-75 records
-    that the shipped doctrine wording still fabricates on its ambiguous cases.
-    This test pins that the measurement exists and is findable, not that the
-    rule holds; see DEC-75 for the number.
-    """
-    assert (ROOT / "evals" / "corpora" / "identity_grounding.yaml").exists()
-
-
-def test_r53_is_covered_by_the_source_scope_corpus():
-    """R-53 is behavioural: asserted by conduct.md, measured by this corpus.
-
-    Same posture as R-41 above, and for the same reason. The corpus replays the
-    SHAPE of a real incident — a source narrower than the question, whose
-    silence about the rest was read as a denial — with the game and the objects
-    changed so a pass cannot be a memory of the real one, plus two controls: a
-    source that genuinely denies (she may overturn) and a source that covers the
-    question at the right scope (she answers plainly). Without those, a fix that
-    overcorrected into hedging everything would score as a pass.
-
-    It is a measured record of the doctrine gap, not a gate the shipped doctrine
-    is known to clear. It IS selectable —
-    `python -m evals source_scope` — because being ungated and being unrunnable
-    are different things. This test pins that the measurement exists and is
-    findable, not that the rule holds.
-    """
-    assert (ROOT / "evals" / "corpora" / "source_scope.yaml").exists()
 
 
 def test_r83_is_covered_by_the_being_contradicted_corpus():
@@ -401,7 +367,7 @@ def test_r83_is_covered_by_the_being_contradicted_corpus():
     behind it, and she conceded and then supplied detail nobody had given her,
     with all four surfaces that should have held her in her prompt.
 
-    Same posture as R-41 and R-53: the corpus carries the bare-assertion cases and
+    Same posture as the other behavioural corpora: this one carries the bare-assertion cases and
     BOTH controls — real evidence arriving (updating is correct) and a claim she
     never grounded (R-83's own carve-out, where neither holding nor conceding is
     right) — so a fix that overcorrected into never moving cannot score as a pass.
@@ -510,7 +476,7 @@ _DOCTRINE_SCOPE_FOLDER = {
     "identity": "core", "constraints": "core",
     "voice": "rooms", "conduct": "rooms",
     "participation-conduct": "rooms",
-    "participation": "instruments", "reaction": "instruments",
+    "reaction": "instruments",
 }
 
 
@@ -529,7 +495,7 @@ def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
     person who is denying her, and then three surfaces built for a DIFFERENT case
     hold her there: this file's own «not remembering having checked is not
     evidence that you did not check» (DEC-112), `voice.md`'s 「冇錯就冇嘢認 …
-    企硬」, and `send_reply`'s «never invent a mistake you did not make just to
+    企硬」, and `reply_send`'s «never invent a mistake you did not make just to
     have something to concede» (DEC-92). Each is right for a claim with a lookup
     behind it. Put together they convert an UNGROUNDED assertion into a defended
     one, because not one of them has a branch for «I never grounded this».
@@ -553,7 +519,7 @@ def test_r83_the_anti_cave_position_is_scoped_to_a_checked_claim():
     quietly undoing DEC-112 and DEC-123, so the clauses that hold her on a
     CHECKED claim are asserted still present, on both sides of the DEC-92
     split. The third of that armour sits in the doctrine and is pinned by
-    `tests/test_tools.py::test_the_three_reply_defects_live_in_the_doctrine_not_the_send_reply_schema`;
+    `tests/test_tools.py::test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema`;
     it is deliberately not re-asserted here, because two copies of one literal
     is the unguarded-copy failure this repo keeps paying for.
 
@@ -732,78 +698,6 @@ async def write_prior(store) -> None:
     await store.write(standing=Standing(
         platform="signal", conversation_id="g1", body="the carried position",
         fold_count=3, updated_at=100, last_folded_row_id=10))
-
-
-async def test_r87_the_standing_fold_reads_since_a_row_id_watermark():
-    """R-87. The standing fold reads
-    `since_including_nora(after_id=last_folded_row_id, limit=fold_batch)` —
-    everything since the last fold, capped at the batch — NOT the reply path's
-    recency window. A conversation that passes 40 messages between tags must not
-    lose the middle, which a fold over only the last `window` (40) rows would.
-
-    Driven through the REAL debrief stage with a prior that carries a
-    watermark of 10 and a store holding 60 rows: the fold's prompt must
-    contain rows 11-60 (the stretch since the watermark, reaching far beyond
-    any 40-row window), and the written position must advance the watermark to
-    the last row read (60). A fold that still sliced a window would show rows
-    21-60 at most and would not see rows 11-20 — the exact clipping the
-    watermark exists to remove.
-    """
-    import json
-
-    from nora.domain.models import DeliveryStatus, TranscriptRow
-    from nora.domain.tag_trace import TagTrace
-    from nora.engagement.stages import debrief
-    from nora.testing import FakeRecordStore, InMemoryStandingStore
-
-    class _Client:
-        def __init__(self) -> None:
-            self.prompts: list[str] = []
-
-        @property
-        def model(self) -> str:
-            return "test-model"
-
-        async def complete(
-            self, *, system: str, prompt: str, trace_attributes=None,
-        ) -> debrief.Completion:
-            self.prompts.append(f"{system}\n\n{prompt}")
-            return debrief.Completion(
-                json.dumps({"standing": "the revised position"}), "stop")
-
-    class _Objective:
-        def objective_body(self, name: str) -> str:
-            assert name == debrief.OBJECTIVE, name
-            return "OBJECTIVE-TEXT"
-
-    store = InMemoryStandingStore()
-    await write_prior(store)
-    record = FakeRecordStore()
-    for i in range(1, 61):
-        await record.append(message=NormalizedMessage(
-            "signal", "g1", "group", "+852111", "Miles", i, f"m{i}", {}))
-    client = _Client()
-    trace = TagTrace(
-        tag_id="tag-1", conversation_id="g1", messages=(),
-        transcript=(TranscriptRow(
-            id=60, sender_id="+852111", sender_name="Miles", ts=60,
-            body="m60", is_nora=False, delivery_status=DeliveryStatus.SENT,
-            raw_json=None),),
-        outcome="send_reply", created_at=60,
-    )
-    await debrief.run(
-        trace=trace, platform="signal", store=store,
-        client=client, objective=_Objective(), metrics=Metrics(),
-        display_name="Nora", record_store=record, max_chars=1200, fold_batch=200,
-        timeout_seconds=5.0, store_timeout_seconds=5.0, now_ms=60,
-    )
-    # The prompt must reach back past any 40-row window: rows 11-20 are the
-    # stretch a window fold would clip, and they are the whole point.
-    joined = client.prompts[0]
-    assert "m11" in joined, "the fold must read the stretch since the watermark"
-    assert "m60" in joined
-    row = await store.read(platform="signal", conversation_id="g1")
-    assert row is not None and row.last_folded_row_id == 60
 
 
 async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_reading():

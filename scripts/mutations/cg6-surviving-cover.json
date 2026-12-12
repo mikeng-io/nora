@@ -23,8 +23,8 @@
   {
     "name": "a current withdrawal stays absent at an as-of read",
     "file": "nora/infra/sql/audit.py",
-    "old": "    hidden: sa.ColumnElement[bool] = MESSAGES.c.hidden_at.is_(None)",
-    "new": "    hidden: sa.ColumnElement[bool] = sa.true()",
+    "old": "    hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))",
+    "new": "    hidden = graph_visible(MESSAGES)",
     "target": "tests/infra/test_record_query.py::test_by_refs_at_an_as_of_cut_still_never_returns_a_current_withdrawal"
   },
   {
@@ -51,37 +51,9 @@
   {
     "name": "graph embed truncation counts only a stored vector",
     "file": "nora/infra/sql/memory_embed.py",
-    "old": "            if truncated and stored and self._metrics is not None:",
-    "new": "            if truncated and self._metrics is not None:",
+    "old": "            if embedded.truncated and stored and self._metrics is not None:",
+    "new": "            if embedded.truncated and self._metrics is not None:",
     "target": "tests/infra/test_graph_search.py::test_truncation_is_counted_only_when_the_vector_is_stored"
-  },
-  {
-    "name": "comprehend records retry retains additional distinct claims",
-    "file": "nora/testing/comprehend.py",
-    "old": "        stored.extend(c for c in claims if c not in stored)",
-    "new": "        if not stored:\n            stored.extend(claims)",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_a_retry_persists_additional_distinct_claims"
-  },
-  {
-    "name": "comprehend records page hash is the exact read text",
-    "file": "nora/testing/comprehend.py",
-    "old": "            {**page, \"content_hash\": hashlib.sha256(page[\"text\"].encode()).hexdigest()}",
-    "new": "            {**page, \"content_hash\": \"constant\"}",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_retained_page_is_exact_read_text_with_hash_and_tool_call"
-  },
-  {
-    "name": "comprehend records graph receipt keeps admitted evidence",
-    "file": "nora/testing/comprehend.py",
-    "old": "        self.graphs.append((work, session, admission))",
-    "new": "        self.graphs.append((work, session, Admission()))",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_graph_receipt_retains_the_relation_and_its_evidence"
-  },
-  {
-    "name": "quiet session completion writes its receipt",
-    "file": "nora/testing/comprehend.py",
-    "old": "        self.receipts.append({\"work\": f\"session:{unit}\", \"session\": session,\n                              \"part\": \"session_complete\",\n                              \"payload\": {\"unit\": unit, \"inputs\": inputs}})",
-    "new": "        pass",
-    "target": "tests/contract/test_comprehend_records_contract.py::test_a_quiet_session_has_one_completion_receipt_independent_of_readings"
   },
   {
     "name": "note create receipt stays inside the create transaction",
@@ -121,8 +93,8 @@
   {
     "name": "a recovered graph embedding clears its retry bookkeeping",
     "file": "nora/infra/sql/graph_search_embed.py",
-    "old": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_attempts=0, embed_error=None, embed_input=\"text\",",
-    "new": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_error=None, embed_input=\"text\",",
+    "old": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_attempts=0, embed_error=None, embed_input=item.embed_input,",
+    "new": "        embedding=vector, embedding_model=model, embedded_at=now_ms,\n        embed_error=None, embed_input=item.embed_input,",
     "target": "tests/infra/test_graph_search.py::test_an_unavailable_embedder_never_gives_a_node_up"
   }
 ]

@@ -1,26 +1,17 @@
-"""`standing_revise`: the write verb for room Standing, the PURE half.
-
-Every writer of a room's `Standing` goes through one verb
-(`nora.infra.sql.standing_revise.standing_revise`, the async half that resolves
-a caller's `base_revision_id` against the stored head and then calls the checks
-below), so every row passes the SAME validator and the head has one shape.
+"""Pure schema and mode checks for room Standing revisions.
 
 This module holds the checks that need no store: the tier's allowed reasoning
 modes (`deduced`, `abduced` and `said`) and the schema (`Where it stands` is
 required and non-blank; `I hold open` and `I owe` are optional and, when
 given, must not be blank: a section a caller means to clear is omitted,
-`None`, never sent empty). `nora.infra.sql.standing_revise` reads the current
-head, checks `base_revision_id` against it (needs a store, so it is not here),
-calls these functions, and only then calls `SqlStandingStore.write`.
+`None`, never sent empty). Persistence callers own head resolution and
+compare-and-write behavior.
 `nora/domain/`'s own rule: stdlib and dataclasses only, no store, no clock read
 (every timestamp is a caller's argument).
 
 `I hold open` and `I owe` (`nora.domain.standing.Standing.hold_open`/`.i_owe`)
 have a schema check, a render (`nora.language.standing_render.render_standing`)
-and a history (`standing_revision`). The debrief objective
-(`nora/dreamer/objectives/standing-debrief.md`) does not ask the model for
-them, so both stay `None` on rows it writes; asking for them is a doctrine
-change gated by the eval suite.
+and a history (`standing_revision`).
 """
 
 from __future__ import annotations
@@ -40,8 +31,8 @@ ALLOWED_MODES: tuple[str, ...] = ("deduced", "abduced", "said")
 
 #: The section names a `standing_revise` caller may write, closed: a heading
 #: not in the schema is refused. `Found, not yet given` (`working_set`) is not
-#: here: it has its own validator (`nora.engagement.stages.debrief._working_set`)
-#: run before a caller reaches this verb, and code-written sections (history,
+#: here: it has its own validator run before a caller reaches this verb, and
+#: code-written sections (history,
 #: folds) are never a model argument.
 REQUIRED_SECTION = "where_it_stands"
 OPTIONAL_SECTIONS: tuple[str, ...] = ("hold_open", "i_owe")

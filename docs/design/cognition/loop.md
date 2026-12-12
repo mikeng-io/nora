@@ -11,7 +11,6 @@ owns:
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "a message in a room where Nora is not addressed: recorded as an item, offered to an ambient pass only when room policy admits it, never owed a reply"
   - proactive: "acting when nobody asked: a pass started when Nora's own intention is due or its watched condition holds, which re-judges the room and delivers or stays silent"
-  - relevance gate: "an optional bounded, tools-less admission occasion in front of the ambient offer that reads only a closed transcript window and writes nothing"
   - subconscious / conscious: "the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks"
 area: cognition
 links:
@@ -59,18 +58,18 @@ poller. Every other stage runs inside a pass.
 | stage | action | actor | does |
 |---|---|---|---|
 | observe | **receive** | code | accepts an input: a platform event, a watch result, a tool outcome, Nora's own act, a clock edge |
-| | **resolve** | code | binds accounts to persons, rooms to units, references to entities it can resolve |
+| | **resolve** | code | binds accounts to persons, rooms to units, and references with a stable source key (a game's or track's id on its platform) to their entity |
 | | **record** | code | writes the item |
 | | **compute** | code | recomputes affected aggregates and baselines; matches the item against open intentions' conditions and writes closed-by |
 | | **stimulate** | code | makes the change a durable stimulus |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
-| | **link** | model → code | proposes entities, claims and edges; code admits them |
+| | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
 | | **rediscover** | code → model | returns each admitted row's neighbours; discovery continues from them |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |
 | | **schedule** | code | places due times, review times and watches |
-| | **debrief** | model → code | engagement loop only: after act, a second, tools-less model reviews the pass's recorded execution and proposes the working state it left as `commit` operations; code admits them |
+| | **debrief** | model → code | engagement loop only: after act, a second, tools-less model reviews the pass's recorded execution and proposes the working state it left as `graph_commit` operations; code admits them |
 | act | **compose** | model | drafts the act from the situation at that moment |
 | | **guard** | code | runs disclosure and send guards against the current room |
 | | **perform** | code | performs the act through its [envelope](acts.md) — a delivery, an effect or a delegation — or records silence |
@@ -127,7 +126,7 @@ pass's input**; everything after the input is the same run.
 | **called** | engagement | a person addresses Nora: a tag, mention or reply | the message and what it quotes | tag pipeline | yes; a reply is owed |
 | **ambient** | engagement | a person's conversation, Nora not addressed, admitted as an offer | the room's recent window | fire path | yes; never owed, silence by default |
 | **proactive** | engagement | Nora's own intention: its time is due or its watched condition holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
-| **wake** | reflection | stimuli the wake evaluator claims | the claimed stimuli | Dreamer runtime | never |
+| **wake** | reflection | stimuli the wake evaluator claims | everything waiting in the unit, whichever room it came from or none | Dreamer runtime | never |
 | **review** | reflection | a schedule | the rows due for verification and grading | verifier, judge | never |
 
 - A proactive pass digests its intention: is it still wanted, what does the
@@ -136,6 +135,15 @@ pass's input**; everything after the input is the same run.
 - Only the engagement loop composes deliveries, through the tag pipeline or the
   fire path. Deterministic notifications and public publication have their own
   admitted routes ([acts](acts.md)); every delivery passes the common guards.
+- **One unit has one reflection loop.** A wake takes the unit's waiting changes
+  together: every room's messages, a post, an arrival, a verdict. Rooms are how
+  people gather, not how events divide: a message, a photo and someone leaving a
+  place can be one story, and a wake split by room would never see it whole.
+  Whatever change starts it, the same waiting changes make the same input, and
+  one scope, the unit's, holds for everything the wake claims, reads, is shown
+  and writes. A
+  [direct room](../identity/direct-messages.md) is sealed, so its changes wake the
+  same loop in a wake of their own.
 - The engagement loop never writes understanding; the reflection loop writes it
   from the engagement loop's recorded passes.
 - The reflection loop reaches a room only by committing an intention whose
@@ -156,8 +164,8 @@ before the room's slot is released.
   intentions for the room and unit, including what the pass itself committed.
 - **Re-judges** what it reads rather than appending: each open intention it
   touches is kept, revised or dropped against this pass.
-- **Writes** only intentions and their edges, as `commit` operations through
-  `commit`'s admission. Every citation is an item of this pass; a stale base is
+- **Writes** only intentions and their edges, as `graph_commit` operations through
+  commit's admission. Every citation is an item of this pass; a stale base is
   refused; deliveries pass the delivery arbitration.
 - **Proposes, never performs, a close.** A `close` names its witness — the
   closing evidence its condition's form requires ([graph](graph.md)); admission
@@ -192,11 +200,8 @@ not repeat what the pass committed.
 Admission is code: a call is admitted deterministically; an ambient offer is
 admitted by room policy and may never suppress a call; a proactive pass is
 admitted when its intention is due; a wake is admitted by the wake evaluator
-with no model call. A failed admission produces no pass and no fallback. An
-optional relevance gate may stand in front of the ambient offer as a bounded,
-tools-less admission occasion. It reads only a closed transcript window and
-writes nothing. On failure it admits nothing. The ambient pass retains its
-right to silence.
+with no model call. A failed admission produces no pass and no fallback. The
+ambient pass retains its right to silence.
 
 ## Open loops
 

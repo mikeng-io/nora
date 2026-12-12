@@ -1,13 +1,4 @@
-"""The Cognitive Graph's tables (design/cognition): registry, entity, claim,
-intention and edge.
-
-Registered on the shared `schema.METADATA`; kept in their own module because
-`schema.py` is at its file-size baseline. The same plane columns are declared
-once and shared across the four row tables so a plane cannot drift per kind.
-The CHECK value sets here are declared again as `Literal`s in
-`nora/memory/domain/` — the unit tests compare them without a database, so a
-vocabulary change lands in both places or fails.
-"""
+"""Cognitive Graph tables, shared row planes and registration constraints."""
 
 from __future__ import annotations
 
@@ -19,23 +10,38 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
+from nora.infra.sql.debrief_obligation_schema import debrief_obligation_table
+from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_AGGREGATE_REVOCATION as GRAPH_AGGREGATE_REVOCATION,
+)
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_CLAIM_REVOCATION as GRAPH_CLAIM_REVOCATION,
+)
+from nora.infra.sql.graph_revocation_schema import (
+    GRAPH_RESTORE_REVOCATION as GRAPH_RESTORE_REVOCATION,
+)
 from nora.infra.sql.graph_stimulus_schema import graph_stimulus_claim_table, graph_stimulus_table
 from nora.infra.sql.intention_verdict_schema import (
     attach_verdict_constraints,
     intention_verdict_table,
 )
 from nora.infra.sql.lesson_tally_schema import attach_lesson_tally_constraints, lesson_tally_table
+from nora.infra.sql.media_item_schema import media_item_table
+from nora.infra.sql.presence_event_schema import attach_presence_event_key, presence_event_table
 from nora.infra.sql.schema import (
     EMBEDDING_DIMENSIONS,
     EMBEDDING_INDEXED_DIMENSIONS,
     METADATA,
+    ROW_HISTORY,
 )
 
 INTENTION_VERDICT = intention_verdict_table(METADATA)
 LESSON_TALLY = lesson_tally_table(METADATA)
 GRAPH_STIMULUS = graph_stimulus_table(METADATA)
 GRAPH_STIMULUS_CLAIM = graph_stimulus_claim_table(METADATA)
+MEDIA_ITEM = media_item_table(METADATA)
 
 def _planes(
     basis_check: str, state_check: str, kind: str, *,
@@ -120,6 +126,7 @@ REGISTRY = sa.Table(
     sa.Column("content_hash", sa.Text),
     sa.Column("tombstoned_at", sa.DateTime(timezone=True)),
     sa.Column("occurred_at", sa.DateTime(timezone=True)),
+    sa.Column("table_name", sa.Text),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_registry"),
     sa.UniqueConstraint("id", "unit", "kind", name="uq_registry_id_unit_kind"),
     sa.CheckConstraint(
@@ -136,6 +143,12 @@ REGISTRY = sa.Table(
         name="ck_registry_tombstone_at",
     ),
 )
+
+REPLAY_REGISTRY_RANGE = sa.text(
+    "kind = 'item' AND state = 'live' AND table_name IS DISTINCT FROM 'source_health'"
+)
+sa.Index("idx_q_registry_ready", REGISTRY.c.unit, REGISTRY.c.id,
+         postgresql_where=REPLAY_REGISTRY_RANGE)
 
 EXPIRED_COVERAGE = sa.Table(
     "expired_coverage", METADATA,
@@ -168,7 +181,7 @@ ENTITY = sa.Table(
         "state = 'tombstoned' OR name IS NOT NULL", name="ck_entity_name"
     ),
     sa.CheckConstraint(
-        "pointer_kind IS NULL OR pointer_kind IN ('identity', 'room', 'unit', 'nora')",
+        "pointer_kind IS NULL OR pointer_kind IN ('identity', 'room', 'unit', 'nora', 'source')",
         name="ck_entity_pointer_kind",
     ),
     sa.CheckConstraint(
@@ -327,7 +340,7 @@ EDGE = sa.Table(
     sa.PrimaryKeyConstraint("id", "unit", name="pk_edge"),
     sa.CheckConstraint(
         "type IN ('cites', 'about', 'draws_on', 'rests_on', 'serves', 'watches',"
-        " 'closed_by', 'merged_into', 'grades')",
+        " 'closed_by', 'merged_into', 'grades', 'carries')",
         name="ck_edge_type",
     ),
     sa.ForeignKeyConstraint(
@@ -341,6 +354,11 @@ sa.Index("idx_edge_src", EDGE.c.src_id, EDGE.c.type)
 sa.Index("idx_edge_dst", EDGE.c.dst_id, EDGE.c.type)
 
 
+GRAPH_SEARCH_PLANES = (
+    "table_name", "state", "exposure", "origin_room", "identities", "excluded_identities",
+    "lineage", "occurred_at", "asserted_at", "valid_from", "valid_to",
+)
+
 GRAPH_SEARCH = sa.Table(
     "graph_search",
     METADATA,
@@ -353,12 +371,48 @@ GRAPH_SEARCH = sa.Table(
     sa.Column("embed_attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("embed_error", sa.Text),
     sa.Column("embed_input", sa.Text),
+    sa.Column("table_name", sa.Text),
+    sa.Column("state", sa.Text),
+    sa.Column("exposure", sa.Text),
+    sa.Column("origin_room", sa.Text),
+    sa.Column("identities", pg.ARRAY(sa.Text)),
+    sa.Column("excluded_identities", pg.ARRAY(sa.Text)),
+    sa.Column("lineage", pg.JSONB),
+    sa.Column("occurred_at", sa.DateTime(timezone=True)),
+    sa.Column("asserted_at", sa.DateTime(timezone=True)),
+    sa.Column("valid_from", sa.DateTime(timezone=True)),
+    sa.Column("valid_to", sa.DateTime(timezone=True)),
+    sa.Column("embedding_prefix", HALFVEC(EMBEDDING_INDEXED_DIMENSIONS)),
+    sa.Column("lineage_room", sa.Text),
     sa.PrimaryKeyConstraint("graph_id", "unit", name="pk_graph_search"),
     sa.ForeignKeyConstraint(
         ["graph_id", "unit"], ["registry.id", "registry.unit"], name="fk_graph_search_registry",
     ),
-    sa.CheckConstraint("embed_input = 'text'", name="ck_graph_search_embed_input"),
+    sa.CheckConstraint(
+        "lineage_room IS NOT NULL AND lineage_room = nora_graph_lineage_room(lineage)",
+        name="ck_graph_search_lineage_room",
+    ),
+    sa.CheckConstraint(
+        "embed_input IS NULL OR embed_input IN ('text', 'bytes')",
+        name="ck_graph_search_embed_input",
+    ),
 )
+sa.Index("idx_graph_search_scope", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.exposure,
+         GRAPH_SEARCH.c.origin_room, GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.graph_id)
+sa.Index(
+    "idx_graph_search_vector_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.embedding_model,
+    GRAPH_SEARCH.c.lineage_room,
+    sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
+    GRAPH_SEARCH.c.graph_id, postgresql_include=["occurred_at", "asserted_at"],
+    postgresql_where=GRAPH_SEARCH.c.embedding.is_not(None),
+)
+sa.Index(
+    "idx_graph_search_lexical_room_time", GRAPH_SEARCH.c.unit, GRAPH_SEARCH.c.lineage_room,
+    sa.func.coalesce(GRAPH_SEARCH.c.occurred_at, GRAPH_SEARCH.c.asserted_at).desc(),
+    GRAPH_SEARCH.c.graph_id, postgresql_include=["occurred_at", "asserted_at"],
+    postgresql_where=GRAPH_SEARCH.c.table_name.is_not(None),
+)
+
 sa.Index(
     "idx_graph_search_text_trgm", GRAPH_SEARCH.c.text,
     postgresql_using="gin", postgresql_ops={"text": "gin_trgm_ops"},
@@ -380,6 +434,8 @@ WATCH_RESULT = sa.Table(
     sa.Column("watch_edge", sa.Text, nullable=False),
     sa.Column("content_hash", sa.Text, nullable=False),
 )
+
+PRESENCE_EVENT = presence_event_table(METADATA)
 
 FORGET_REQUEST = sa.Table(
     "forget_request", METADATA,
@@ -463,34 +519,12 @@ NORA_PASS_OUTPUT = sa.Table(
     ),
 )
 
-DEBRIEF_OBLIGATION = sa.Table(
-    "debrief_obligation", METADATA,
-    sa.Column("unit", sa.Text, primary_key=True),
-    sa.Column("pass_id", sa.Text, primary_key=True),
-    sa.Column("room", sa.Text, nullable=False),
-    sa.Column("occasion", sa.Text, nullable=False),
-    sa.Column("intention", sa.Text),
-    sa.Column("state", sa.Text, nullable=False, server_default="pending"),
-    sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
-    sa.Column("created", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("settled", sa.DateTime(timezone=True)),
-    sa.Column("first_message_id", sa.BigInteger),
-    sa.Column("last_message_id", sa.BigInteger),
-    sa.Column("proposal_ids", pg.JSONB(none_as_null=True)),
-    sa.CheckConstraint("state IN ('pending', 'settled', 'parked')",
-                       name="ck_debrief_obligation_state"),
-    sa.CheckConstraint("(state = 'settled') = (settled IS NOT NULL)",
-                       name="ck_debrief_obligation_settled"),
-    sa.CheckConstraint("attempts >= 0", name="ck_debrief_obligation_attempts"),
-    sa.CheckConstraint("(first_message_id IS NULL) = (last_message_id IS NULL)",
-                       name="ck_debrief_obligation_window"),
-)
-sa.Index("idx_debrief_obligation_room", DEBRIEF_OBLIGATION.c.unit,
-         DEBRIEF_OBLIGATION.c.room, DEBRIEF_OBLIGATION.c.created)
+DEBRIEF_OBLIGATION = debrief_obligation_table(METADATA)
 
 
 _ITEM_WRITERS = {
     "messages": ("SqlRecordStore", "external"),
+    "media_item": ("SqlRecordStore", "external"),
     "message_edit": ("SqlRecordStore", "external"),
     "message_reaction": ("SqlRecordStore", "external"),
     "message_delete": ("SqlRecordStore", "external"),
@@ -501,6 +535,7 @@ _ITEM_WRITERS = {
     "social_poll": ("SqlSocialStreamStore", "external"),
     "platform_observation": ("SqlObservationStore", "external"),
     "source_health": ("SqlSourceHealthLog", "internal"),
+    "presence_event": ("SqlMobilityStore", "internal"),
     "watch_result": ("SqlWatchResults", "internal"),
     "nora_act": ("SqlActStore", "internal"),
     "nora_act_outcome": ("SqlActStore", "internal"),
@@ -511,7 +546,10 @@ _ITEM_WRITERS = {
     "dispute": ("SqlMemoryIntake", "internal"),
 }
 
+GRAPH_EXCHANGE = graph_exchange_table(METADATA)
+
 _AGGREGATE_WRITERS = {
+    "graph_exchange": ("SqlExchanges", "external"),
     "presence_stays": ("SqlMobilityStore", "internal"),
     "presence_trips": ("SqlMobilityStore", "internal"),
     "presence_derived_places": ("SqlMobilityStore", "internal"),
@@ -532,6 +570,7 @@ _AGGREGATE_WRITERS = {
 
 _SCOPED_ONLY = frozenset({
     "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
+    "graph_exchange",
 })
 
 
@@ -591,6 +630,44 @@ for _log in ("computer_events", "tool_call_log"):
     METADATA.tables[_log].append_column(sa.Column("act_id", sa.Text))
 
 _attach_registration_planes()
+
+attach_exchange_keys(GRAPH_EXCHANGE)
+attach_presence_event_key(PRESENCE_EVENT)
+
+for _source_name, *_definition in _observed_tables():
+    _source = METADATA.tables[_source_name]
+    sa.Index(f"idx_q_{_source_name}_graph", _source.c.unit, _source.c.graph_id)
+
+for _endpoint in ("src_id", "dst_id"):
+    sa.Index(f"idx_q_edge_{_endpoint}_time", EDGE.c.unit, EDGE.c[_endpoint],
+             EDGE.c.type, EDGE.c.occurred_at, EDGE.c.id)
+
+for _source_name in ("messages", "nora_pass_output", "intention", "claim", "watch_result"):
+    _source = METADATA.tables[_source_name]
+    _id = _source.c.graph_id if "graph_id" in _source.c else _source.c.id
+    sa.Index(f"idx_q_{_source_name}_room_time", _source.c.unit, _source.c.origin_room,
+             _source.c.occurred_at, _id)
+
+sa.Index(
+    "idx_q_messages_subjects", METADATA.tables["messages"].c.identities, postgresql_using="gin",
+)
+sa.Index("idx_q_source_health_time", METADATA.tables["source_health"].c.unit,
+         METADATA.tables["source_health"].c.source, METADATA.tables["source_health"].c.scope,
+         METADATA.tables["source_health"].c.occurred_at)
+sa.Index("idx_q_claim_review", CLAIM.c.unit, CLAIM.c.state, CLAIM.c.valid_to, CLAIM.c.id)
+sa.Index(
+    "idx_q_due_guess_window", CLAIM.c.unit, CLAIM.c.window_end, CLAIM.c.id,
+    postgresql_where=sa.text("part = 'guess' AND state IN ('live', 'awaiting_weighing')"),
+)
+sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
+         INTENTION.c.review_time, INTENTION.c.id)
+sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)
+sa.Index(
+    "idx_q_history_graph_at", ROW_HISTORY.c.table_name,
+    sa.text("(image ->> 'unit')"), sa.text("(coalesce(image ->> 'graph_id', image ->> 'id'))"),
+    ROW_HISTORY.c.recorded_at,
+)
+
 attach_verdict_constraints(INTENTION_VERDICT)
 attach_lesson_tally_constraints(LESSON_TALLY)
 

@@ -260,8 +260,8 @@ class CausalProtocol:
             assert not tools and request["model"] == self.standing_model
             return self._fold(request, text)
         if self.phase == 4:
-            assert QUESTION in text and "send_reply" in tools
-            return "turn", self.tool(request, "send_reply", {"text": QUESTION})
+            assert QUESTION in text and "message_send" in tools
+            return "turn", self.tool(request, "message_send", {"text": QUESTION})
         if self.phase == 5:
             assert "note_revise" in tools and self.note_id in text and CORRECTION in text
             mid = self.source(text, CORRECTION)
@@ -289,8 +289,8 @@ class CausalProtocol:
             # The tagged follow-up's own turn: its model call must carry the
             # question, the settled correction it answers on, and the real
             # delivery tool — the reply it returns rides the durable send.
-            assert FOLLOWUP in text and CORRECTION in text and "send_reply" in tools
-            return "turn", self.tool(request, "send_reply", {"text": ANSWER})
+            assert FOLLOWUP in text and CORRECTION in text and "message_send" in tools
+            return "turn", self.tool(request, "message_send", {"text": ANSWER})
         raise UnmatchedError("exhausted", f"no generated journey phase {self.phase}")
 
     def _background(self, request, objective):
@@ -310,7 +310,7 @@ class CausalProtocol:
         if stream:
             if (
                 model == endpoint("proactive", self.cfg.llm.model)[2]
-                and "send_reply" in tools
+                and "message_send" in tools
                 and re.search(r"<due_intention\b", user)
                 and re.search(r"<why_now\b[^>]*>\s*intention_due at ", user)
             ):
@@ -358,14 +358,6 @@ class CausalProtocol:
                 and "<law_rules " in user
             ):
                 return "doctrine_check", completion(model, '{"verdict":"consistent"}')["response"]
-            if (
-                model == endpoint("relevance_gate", self.cfg.relevance_gate.model)[2]
-                and "<transcript " in user
-                and '"relevance_score":' in user
-            ):
-                return "relevance_gate", completion(
-                    model, '{"verdict":"no_go","relevance_score":0}'
-                )["response"]
         return None
 
     def answer(self, body):
@@ -403,8 +395,6 @@ class CausalProtocol:
                 raise UnmatchedError("mismatched_shape", f"{model} request is not streamed")
             occasion, response = self.result(body)
             return True, occasion, response
-        if model == self.cfg.relevance_gate.model:
-            raise UnmatchedError("unsupported_occasion", "relevance_gate")
         raise UnmatchedError("unknown_model", repr(model))
 
     def dispatch(self, body: dict) -> tuple[int, dict]:

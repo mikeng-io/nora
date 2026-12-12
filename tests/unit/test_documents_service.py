@@ -867,7 +867,7 @@ async def test_a_map_place_is_looked_up_by_name_and_stored_with_its_coordinate()
 
 async def test_a_coordinate_or_route_the_model_wrote_is_discarded_never_kept() -> None:
     """DEC-24: whatever pair a spec carries is thrown away and looked up again, so a person's
-    position taken from `where_is` cannot enter a document through a Map."""
+    position taken from `location_read` cannot enter a document through a Map."""
     places = _Places()
     svc, store = _service(places=places)
     spec = _doc(

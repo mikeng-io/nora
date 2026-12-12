@@ -94,7 +94,7 @@ async def test_a_forbidden_read_names_the_missing_intent_in_the_log(api, caplog)
 
     The single most likely Discord misconfiguration, and the one where an empty
     roster would be catastrophic: every room-scoped tool would report the room
-    as containing nobody, and `where_is`'s disclosure gate would be evaluating
+    as containing nobody, and `location_read`'s disclosure gate would be evaluating
     a room it thinks is empty.
 
     The RETURN VALUE is deliberately not what this test pins — 403 falls

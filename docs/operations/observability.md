@@ -39,6 +39,18 @@ permissions and incomplete-run semantics.
 
 ## Accepted direction: self-hosted SigNoz
 
+**Where it lives (decided 2026-12-08).** The backend (its Compose, the ingester
+image, the alert rules, the dashboards and the scripts that apply them) is the
+private repository `mikeng-io/nora-observability`, so Nora and its observability
+stack release and break independently. This repository keeps only what changes
+Nora's own services: the instrumentation (`nora/obs/`, `nora/agent/telemetry.py`),
+the `/metrics` endpoints, the OTLP endpoint URLs in config, and one generic hook,
+`compose.d/*.yaml` under the runtime root, which `scripts/secret_delivery.py`
+layers onto every Compose operation without knowing what the files are for. The
+SigNoz overlay (journald log tags, the shared network, bridge endpoints) is
+installed there from `nora-observability`. A path written `nora-observability:<path>` below is in that repository;
+its tests read this repository's metric names and overlay from a checkout.
+
 **Decision accepted 2026-10-30; backend and application cutover deployed
 2026-10-31. Migration acceptance remains open.** [ADR 0034](../adr/0034-self-hosted-signoz-unifies-application-and-llm-observability.md)
 records why. [Issue #440](https://github.com/mikeng-io/nora/issues/440) tracks
@@ -49,8 +61,8 @@ which store to query. Moving the endpoint does not prove readable AI contents.
 
 **Local acceptance record (synthetic, Docker Desktop, `signoz:v0.148.1` +
 custom ingester `nora-signoz-ingester:v0.144.15`):** the repo's own
-`deploy/signoz/deployment/compose.yaml` builds and runs the stack (the
-collector image is BUILT from `deploy/signoz/collector/Dockerfile`, not the
+`nora-observability:deploy/signoz/deployment/compose.yaml` builds and runs the stack (the
+collector image is BUILT from `nora-observability:deploy/signoz/collector/Dockerfile`, not the
 stock image, because the journald receiver shells out to `journalctl`).
 Verified on that stack:
 
@@ -96,8 +108,8 @@ normalization-limited as noted below), and host capacity.
 Use **SigNoz Community** for application APM, LLM/agent traces and centralized
 logs. Retain Sentry for grouped error reporting, linked to the same OTel trace.
 The standalone Prometheus, Alertmanager and alert-bridge services are RETIRED in
-this change — `deploy/signoz/alerts/rules.yaml` ports the 19 metric rules 1:1
-(verified against `deploy/signoz/alerts/rules.yaml` in git history) plus the
+this change — `nora-observability:deploy/signoz/alerts/rules.yaml` ports the 19 metric rules 1:1
+(verified against `nora-observability:deploy/signoz/alerts/rules.yaml` in git history) plus the
 probe's `SessionProbeAlert`, and the SigNoz channel delivers to Discord in the
 Slack message format Discord natively accepts (see Alerting below);
 `prometheus-client` and each service's
@@ -336,86 +348,12 @@ be distinguishable from a genuine zero-error/zero-usage interval.
 
 ### Cutover and acceptance
 
-One integrated implementation follows this design; these are evidence boundaries,
-not parallel task lists. Use generated data, with no production messages copied
-into fixtures and no paid model calls required for the ingestion proof.
-
-1. **Application/SDK:** export a multi-call agent with a tool, a raw vision call,
-   and a failure before any model call. Check parentage, session/service/release
-   identity, explicit outcomes, missing-usage behavior and leaf-model totals.
-2. **Collector/Community UI:** send those spans through the pinned real pipeline.
-   Read full traces and input/output in the license-free Community UI; match
-   per-call and trace token/cache/cost values to the generated source. Confirm
-   parent summaries add no second charge. No HTTP 200-only acceptance.
-3. **Logs/errors:** emit an identifiable synthetic exception under a span. Query
-   the line via SigNoz, follow matching trace IDs from Sentry, then recreate the
-   source container and restart the reader/backend. Verify retained history and
-   replay after a bounded backend outage, including any duplicates or losses.
-4. **Debug access:** use official SigNoz MCP with read-only investigative access
-   to find the synthetic log, trace and usage. Reuse Sentry MCP for error issues;
-   do not add Nora runtime tools for operating the observability backend.
-5. **Capacity and operations:** measure representative queries and storage growth;
-   prove missing-ingestion visibility and absence-alert delivery before retiring
-   the old scrape/alert path. An alert evaluated by a stopped backend cannot
-   report that backend's death; the existing lack of an external dead-man path
-   is a known ceiling, not solved by consolidation.
-6. **Retirement:** migrate every producer before stopping shared services.
-   Langfuse also serves Cortex; moving Nora alone cannot retire its stack.
-   Keep historical data/backups accessible under existing access/retention
-   controls; no bulk import into SigNoz is assumed and no data deletion is
-   authorized here. Verify Langfuse-dependent eval/readback consumers have a
-   replacement or remain supported. Retire Jaeger and old collector filters only
-   after trace acceptance. Alertmanager and alert-bridge are retired in this
-   change — the 19-rule port and webhook delivery are verified locally above.
-
-**Deploy sequence (the mechanism, ordered):** the base `docker-compose.yml`
-must stay deployable alone — Komodo's release bundle owns it and a missing
-backend must never block an app release — so the SigNoz wiring is an OVERLAY,
-`deploy/signoz/docker-compose.signoz.yaml`, applied at cutover, not merged in:
-
-1. Build and start the backend: `SIGNOZ_JOURNAL_GID=$(getent group
-   systemd-journal | cut -d: -f3)` beside the compose `.env`, then
-   set independent random hexadecimal `SIGNOZ_CLICKHOUSE_PASSWORD` and
-   `SIGNOZ_POSTGRES_PASSWORD` (at least 32 characters each) in private
-   `secret.toml`, then run `uv run python -m scripts.signoz_compose up -d --build`.
-   This uses the existing secret loader without printing credentials. Use the
-   same helper for subsequent backend Compose operations. On an existing
-   Postgres volume, changing its environment does not rotate the stored role
-   password: rotate that role privately before changing the configured value.
-   This creates the external `signoz-network` and the collector that reads the
-   journal as uid 10001 inside the host's journal group.
-2. Before the first automatic release with the retired alert bridge, update
-   the installed `komodo_deploy.py` ownership cohort together with
-   `secret_delivery.py` under the deployment lock. Install the merged
-   `scripts/secret_delivery.py` in both helper locations described in [configuration](configuration.md#host-migration-and-installed-files),
-   and copy `deploy/signoz/docker-compose.signoz.yaml` into that same path
-   under the runtime root. The helper includes this overlay on every Compose
-   operation (including Komodo releases) whenever tracing is enabled and its
-   endpoint names `signoz-ingester`; a missing overlay fails before recreation.
-   This keeps the network and journal driver through later automatic releases.
-   Point the app's `[obs.tracing]` at the in-network endpoint
-   `http://signoz-ingester:4318/v1/traces` (the loopback publishes
-   `127.0.0.1:14317/14318` are for the operator's own OTLP reads over
-   Tailscale, matching every other loopback admin surface — nothing binds a
-   broad interface).
-3. Recreate the instrumented services WITH the overlay:
-   `docker compose -f docker-compose.yml -f
-   deploy/signoz/docker-compose.signoz.yaml up -d nora presence analytics
-   signal-bridge discord-bridge whatsapp-bridge instagram-bridge
-   bridge-projection` — journald logging with the service `tag`, the `signoz`
-   network join, and the bridge's OTLP endpoint move off the host-gateway
-   (which otherwise still reaches the LEGACY collector's port).
-4. Only after acceptance below: retire the old collector/alert stack and
-   `host.docker.internal` OTLP references. Rollback is redeploying without
-   the `-f` overlay; the journal keeps history either way, so no parallel
-   alert stack ever runs permanently.
-
-Rollback before retirement selects the previous backend routing and application
-configuration; it does not erase the new data. Do not assume SDK-dropped or
-expired data can be recovered by changing the exporter. Deployment and retirement
-follow the existing deploy/readback skills, with the operator notified before a
-live deploy. SDK proof, backend proof, merged code and deployed acceptance remain
-separate states.
+The backend's cutover sequence, acceptance evidence and rollback belong to the
+observability repository (`mikeng-io/nora-observability`), not here. What Nora
+guarantees to it: spans on the OTLP endpoint in `[obs.tracing]`, `/metrics` on its
+services, structured logs on stdout, and the generic `compose.d/*.yaml` hook.
+SDK proof, backend proof, merged code and deployed acceptance remain separate
+states, and the operator is told before any live deploy.
 
 ---
 
@@ -593,11 +531,10 @@ got = await ask_text(
 
 Do **not** additionally wrap an `ask_text`/`ask_structured` call in a span of
 your own — the Agent already opens one, and a second span around it produces
-two overlapping traces for one model call (exactly the defect this replaced;
-see `nora/engagement/stages/debrief.py::_complete`'s own docstring for the
-incident).
+two overlapping traces for one model call (exactly the defect this replaced
+in the retired legacy debrief stage).
 
-**Raw `chat.completions.create` calls** (the relevance gate, the vision
+**Raw `chat.completions.create` calls** (the lesson check, the vision
 describer — the two that must stay off the Agent SDK; see "What counts as a
 generation" below for why) instrument through
 `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`, thin
@@ -677,7 +614,7 @@ and it is not yet turned on.
 | call | generation? | why |
 |---|---|---|
 | the tag turn, the debrief fold, the standing fold (Strands) | yes | instrumented by the SDK itself — a real `Agent` invocation since `4448c737` |
-| the relevance gate | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` (must stay off the Agent SDK — see `nora.agent.structured`'s own docstring for the measured safety reason) |
+| the lesson check | yes | raw `chat.completions.create`, instrumented through `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span` |
 | the media comprehension (`comprehend`) | yes | a describer or a summarizer under every branch, though the describer's own raw call has no model-invoke span of its own (Known gaps, below) |
 | the STT service (`deploy/stt`) | **no** | local ASR on Nora's own private network, not an LLM |
 
@@ -689,7 +626,7 @@ runs under `comprehend`. Putting local ASR in an LLM-observability tool is a
 small version of the 97%-plumbing mistake.
 
 **A raw model call owes more than a span.** Two paths bypass the agent SDK
-deliberately (the relevance gate and the vision describer — down from four
+deliberately (the lesson check and the vision describer — down from four
 before `4448c737` moved the debrief and standing fold onto the SDK
 transport), and what such a client must carry itself — a bound, a
 `finish_reason` read, a usage annotation where the layering allows it — is
@@ -862,81 +799,10 @@ conventioned; the editorial judgement is not.
 
 ## Alerting
 
-Three stores and no reader was the state until 2026-09-09; the reader is now
-the SigNoz backend itself. The ingester's prometheus receiver scrapes the
-same three endpoints, `deploy/signoz/alerts/rules.yaml` carries the same 19
-metric rules plus the probe's log-based rule
-(`scripts/signoz_provision.py` applies them to the backend), and a
-SigNoz notification channel POSTs the alert to its sink — a Discord webhook
-in deployment, an HTTP recording endpoint in test.
-
-```
-nora:9100  ─┐
-presence:  ─┼─▶ signoz-ingester ──▶ ClickHouse ──▶ SigNoz rules ──▶ Discord
-  9101      │   (scrape 30s,       (series)        (every 1m,       (Slack-format
-analytics: ─┘    prometheus        store)          per-rule)        post to a
-  9103          receiver)                                        /slack webhook)
-probe journal ──▶ journald ───────▶ logs_v2 ──────▶ SessionProbeAlert ──▶ (same)
-```
-
-**It lands in the same Discord channel the participation mirror posts to**, so
-an alert arrives beside the determinations it is about rather than in a second
-place to remember. The channel is `slack_configs` pointed at a Discord webhook
-URL with the `/slack` suffix: Discord documents that endpoint as consuming the
-Slack message format, which is what the pinned backend emits. `discord_configs`
-does NOT exist in the community API at `v0.148.1` (the kind registry is
-slack/webhook/pagerduty/opsgenie/msteams/googlechat/jira/jsmops/incidentio/
-telegram/email — provisioning `discord_configs` answers
-`channel_unsupported_kind`, verified against the running stack), so the Slack
-receiver is the native path, not a stand-in for one.
-
-**The rule semantics ported intact** — every expression, `for` window, severity
-and annotation of the old `deploy/signoz/alerts/rules.yaml` (in git history)
-carries across. Two changes the port required, both recorded at the top of
-`rules.yaml`: scrape `job`/`instance` labels do not survive the OTel prometheus
-receiver — queries and annotations use `service.name`/`service.instance.id`
-instead — and `PrometheusNotIngesting` is replaced by `IngestionSilent`, which
-measures the ingestion path's own scrape (`absent(up{"service.name"=
-"/signoz-otel-collector"})`), not the old Prometheus self-scrape. Measured on
-the running backend: dotted label names need QuOTED PromQL (`sum by
-("service.name")`, `{"service.name"="nora"}` — unquoted dots are a parse
-error and the rule evaluates nothing forever), and annotation templates need
-`{{ index $labels "service.name" }}` (`{{ $labels.service.name }}` renders
-empty). `scripts/signoz_provision.py` fails closed if existing rules cannot
-be listed — a 500 is a stop, not "no rules exist".
-
-**An alert path that shares a failure domain with what it watches is
-decoration**, so the delivery chain is still outside Nora's process: the
-backend evaluates and the webhook POST goes from the SigNoz container, not
-through her. A Discord webhook URL is created by hand in the Discord UI and
-carried as `NORA_ALERT_WEBHOOK` (secret.toml delivery) — the retired
-alert-bridge's `DISCORD_BOT_TOKEN` REST path is gone with it.
-
-**Every rule is an ABSENCE**, which is the whole reason this exists alongside
-Sentry rather than instead of it — see "what counts as an error" below.
-
-| alert | fires on | the incident behind it |
-|---|---|---|
-| `TargetDown` | `up == 0` for 3m | `nora-egress.service` sat `failed` for sixteen days |
-| `HeartbeatStalled` | tick age > 300s | a stalled loop in a process that still answers HTTP |
-| `PlatformSilent` | adapter event age > 900s (keep-alives and heartbeats count, so it is a silent socket, not a quiet room) | the one condition the old shell watchdog checked — on no timer, into no channel |
-| `PresenceCollectionStalled` | a circle's last successful collection is over 1800s old | 2026-09-24: Life360 stopped accepting the collector's login and the container stayed healthy while nothing recorded |
-| `PresenceNotRecording` | no location fix written for anyone in 2h, restarts included | the restart-proof twin of the rule above: a gauge that counts from boot is reset by every recreate |
-| `PresenceAuthRefused` | Life360 refused the login (`auth_403`, `banned`, `challenge`) | a refused login does not heal on its own and a restart does not fix it |
-| `Life360TokenRejected` | the `LIFE360_AUTH_TOKEN` was rejected | token mode never falls back to the password, so a dead token stays dead until a person copies a new one |
-| `MusicWedged` | nora believes a track is playing and the audio controller reports no sound | the divergence is the failure; a wedged controller sat green for days |
-| `MusicControllerUnreadable` | 5+ unreadable controller polls in 10m | «I do not know» is not «not playing», and needs different hands |
-| `MusicStreamFailing` | 3+ music streams failed in 15m | the loud failure the silent one hides behind: a track that keeps failing burns the queue |
-| `UnavailableOutcomes` | any `*_total{status="unavailable"}` increasing | R-27's third state — the thing this codebase produces *instead of* raising |
-| `MediaCustodyNotConfigured` | attachments arriving with custody off | the silent degrade `media.py` counts rather than raises |
-| `ComputerDown` | `nora_computer_up == 0` for 5m | the 2026-10-01 audit of Nora's computer found no series at all that said computerd was down, hung, stopped by a lapsed Docker login, or answering 401 after a token rotation |
-| `ComputerCallsFailing` | 5+ computer calls answered `unavailable` in 15m | computerd answering and failing (a full disk, an OS error) keeps `nora_computer_up` at 1 |
-| `ComputerAuditFailing` | any computer audit write failing, by stage | `nora_computer_audit_failures_total` was never seen live: its series did not exist until the first failure |
-| `OAuthRefreshStale` | an image OAuth lane has not refreshed for twice its `refresh_interval_hours` (DEC-308), on the timestamp the boot republishes | 2026-10-09: the xAI login was refused on the first call after twelve idle days, and nothing had logged it |
-| `OAuthAccessTokenExpired` | a lane's access token is past its expiry for 30m | xAI's token lives ~6h, so waiting for the 48h staleness window would leave a lane stuck on a transient failure broken for most of two days |
-| `OAuthRefreshRefused` | a lane's refresh token was refused, or its state dir is unwritable | neither heals by retrying: it needs a new login, so it fires at once instead of waiting for the staleness window |
-| `IngestionSilent` | the ingester's own scrape produces no `up` for 5m | a monitoring stack's own failure mode is to go quiet and leave everything green |
-| `SessionProbeAlert` | a probe alert line (`container.name=nora-session-probe`, `alert` attr set) in 15m | the probe's page path survives the alert-bridge retirement: the unit's `SyslogIdentifier` puts the line in the journal, the rule counts it |
+The alert rules, their catalogue, the notification channel and how they are put
+live belong to the observability repository (`mikeng-io/nora-observability`).
+Nora's side of that contract is below: the metric series and log lines the rules
+read, and what counts as an error.
 
 ### The admission-projection surfaces
 
@@ -945,7 +811,7 @@ private API ports (Signal 18090, Discord 18093, WhatsApp 18081, Instagram
 18082). The ingester scrapes those counters alongside the application's queue
 inspector metrics. Its `NORA_BRIDGE_API_TOKEN` projection uses the same non-empty
 API-token override, then legacy `NORA_BRIDGE_TOKEN` fallback as the bridges;
-`scripts/signoz_compose.py` obtains both through the existing private `source()`.
+`nora-observability:scripts/signoz_compose.py` obtains both through the existing private `source()`.
 No additional credential is introduced. Missing scrape credentials produce a
 failed target, never an authenticated zero. The publisher's existing 8091 metrics
 endpoint is also scraped over `signoz-network`.
@@ -1073,23 +939,3 @@ Recorded here so they are findings rather than surprises.
   specific call site used to have and no longer does). `docs/operations/trace-redaction.md`'s native
   lever is the only mechanism left that could restore it, for every
   Agent-backed call at once, and it is off by default.
-- **The relevance gate's prompt (every room's transcript, including rooms
-  Nora does not serve) now reaches the collector too — an OPERATOR DECISION,
-  not a side effect discovered after the fact.** Moving the gate's raw call
-  onto `nora.agent.telemetry.start_raw_model_span`/`end_raw_model_span`
-  (2026-09-19) means Strands' `Tracer` records `gen_ai.system.message`/
-  `.user.message` span events unconditionally — the same mechanism that
-  carries real content for every Agent-backed call, which this raw call
-  never went through before. Before this change, the gate's span carried
-  only its own safe verdict JSON; the comment in `nora/ingest/
-  relevance_gate.py` that said the prompt was never put on the wire was true
-  until this date. `docs/engineering/evaluation-measurement.md`  «Sampling and stability» had
-  already named this exact fork — "either unscreened model text goes on the
-  collector wire, or a second gate-specific mapper is written… 40 of 150
-  [eval] cases wait on it" — one day before the session that resolved it.
-  The operator was asked directly and chose to accept it, specifically to
-  unblock that eval-suite gap; this was not verified by re-running the eval
-  mapper against a live case and should be confirmed by whoever picks that
-  up next. `docs/operations/trace-redaction.md`'s native redaction lever governs this content too
-  (`Tracer._redact` runs on both the Agent path and this raw-span path), so
-  turning it on would cover both at once.

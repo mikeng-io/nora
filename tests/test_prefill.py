@@ -303,7 +303,7 @@ def test_a_message_cannot_forge_another_message():
     words, inside their own element, under their own name.
 
     The forged handle is the part specific to this block: `n="3"` typed by a
-    member must not collide with a real row 3, or `send_reply(reply_to=3)` would
+    member must not collide with a real row 3, or `reply_send(reply_to=3)` would
     thread onto a row the model never read. It is an attribute and cannot be
     written from content.
     """
@@ -540,7 +540,7 @@ def test_the_transcript_labels_a_speaker_by_their_identity_name():
     """DEC-80 — THE PROBE for the two-name-space bug.
 
     `sender_name` is the self-set Signal profile name; `person_name` is the one
-    `tag_message from=`, `group_members` and `lookup_person` all use. Rendering
+    `tag_message from=`, `member_list` and `member_search` all use. Rendering
     the former while every other surface says the latter would make Nora answer
     「呢個 group 冇人叫呢個名」 when asked where Grant was, because his own line
     said 「陳志明 Chi Ming」.
@@ -648,31 +648,15 @@ def test_the_header_names_no_tool_at_all():
     is no second copy to keep in step; the only way to regress is to start
     typing tool names in here.
 
-    **Two detectors, for the reason `nora.doctrine.loader` already has two.** A
-    raw substring is the right check for a name no English sentence contains —
-    every snake_case native — and it is the wrong check for one that is an
-    ordinary word. This header legitimately says "what you durably remember
-    ABOUT the person who called you", and `about` is a tool name, so that
-    sentence would fail a substring gate forever and force the prose to be
-    contorted around a test rather than the other way round.
-
-    So the ordinary-English names are checked for the shape a CATALOGUE takes
-    instead: this header writes each block it describes as `- <name>:`, and a
-    hand-written tool list growing back in here would be written the same way.
-    That is narrower than a substring, and it is stated rather than quietly
-    relaxed — the cost of choosing a name a sentence can contain.
+    Native names are compound identifiers. A plugin's fixed name can also
+    occur in prose, so check it only in catalogue syntax or backticks.
     """
     from nora.agent.catalog.entries import NATIVE_TOOLS
     from nora.agent.prefill import _context_header
-    # The same set `nora.doctrine.loader`'s `tool_names` half exists for: tools
-    # whose names are ordinary English and so invisible to a structural check.
-    # `online`/`playing`/`voice` are `online_now`'s ARM names — not tools, but
-    # ordinary sentence words this header may legitimately contain, so they
-    # join the catalogue-shape half rather than contorting prose.
-    ordinary_english = {"now", "about", "remember", "online", "playing", "voice"}
+
     header = _context_header()
-    for tool in NATIVE_TOOLS:
-        if tool in ordinary_english:
+    for tool, spec in NATIVE_TOOLS.items():
+        if spec.plugin:
             assert f"- {tool}:" not in header and f"`{tool}`" not in header, (
                 f"{tool} is catalogued in _context_header. "
                 "This block is situation, not catalogue."
@@ -770,29 +754,6 @@ def test_the_notes_index_says_which_day_each_note_is_about():
     assert 'about="Sat 12 Sep, yesterday"' in render_notes((dated,), today=20260913).render()
     # No clock: the bare date rather than a distance, never a wrong distance.
     assert 'about="20260912"' in render_notes((dated,)).render()
-
-
-def test_an_absent_memory_block_is_not_claimed_to_mean_nothing_was_recorded():
-    """R-27 asserted to the model, in the catalogue. The header said an absent
-    `peer_card` means «nothing has been recorded about them yet» and an absent
-    `peer_history` means «nothing has been concluded yet» — but
-    `nora.engagement.context` returns `()` on a FAILED read and on a tier
-    switched off, as well as on a genuinely empty one. Four states, one
-    rendering, and the header named one of them as the meaning.
-
-    During a memory outage she would be told in her own prompt that nothing had
-    ever been recorded about the person talking, and would say so.
-
-    **Asserted on the TYPES, not on the header**, which is where the claim
-    lives and is also where it is checkable for every block at once —
-    `tests/architecture/test_every_block_declares_its_type.py` applies the same
-    rule to all of them.
-    """
-    assert "the read did not come back" in BLOCK_TYPES["peer_card"].description
-    assert ("either nothing was concluded or the read failed"
-            in BLOCK_TYPES["peer_history"].description)
-    for t in BLOCK_TYPES.values():
-        assert "nothing has been recorded about them yet" not in t.description
 
 
 # ---- the assembler: order as data, catalogue derived, header still cached ----
@@ -1039,61 +1000,3 @@ async def _graph_prompt(ctx):
     return await graph.prompt(
         "called", ctx, floor=floor, unit=None, display_name="Nora", now=now, header=TAG_HEADER,
     )
-
-
-async def test_eval_context_filter_withholds_only_selected_optional_blocks(tmp_path):
-    from nora.subject.context_filter import ContextPlan, case_scope, exposure
-
-    ctx = _ctx(documents=_documents(), computer=_computer(), subagents=_subagents(),
-               transcript=(TranscriptRow(1, "sender", "Profile", 1, "Hello", False,
-                                         DeliveryStatus.SENT, None),))
-    before = await _called_prompt(ctx)
-    received = []
-
-    def select(prompt, window, receipt):
-        received.append(prompt)
-        return ContextPlan(frozenset({"documents"}), window)
-
-    report = tmp_path / "receipts.json"
-    with exposure("flash", report, selector=select), case_scope("generated#1"):
-        body = await _called_prompt(ctx)
-    assert "<documents " in body and "<computer " not in body and "<subagents " not in body
-    assert "<transcript " in body and "<tag_message " in body
-    assert "<profile " in body and "<standing " in body
-    assert "full_transcript_window: 1" in received[0]
-    assert "first 600 characters" in received[0]
-    assert await _called_prompt(ctx) == before
-    import json
-    receipt = json.loads(report.read_text())["draws"][0]
-    assert receipt["withheld"] == ["computer", "subagents"]
-    assert receipt["exposed_chars"] < receipt["full_chars"]
-    assert receipt["case"] == "generated#1"
-    assert receipt["turn_seconds"] >= receipt["seconds"] > 0
-
-
-async def test_eval_context_filter_invalid_plan_preserves_full_context():
-    from nora.subject.context_filter import ContextPlan, exposure
-
-    ctx = _ctx(documents=_documents(), computer=_computer(), subagents=_subagents())
-    before = await _called_prompt(ctx)
-    with exposure("flash", selector=lambda *args: ContextPlan(frozenset({"culture"}), 8)) as rows:
-        assert await _called_prompt(ctx) == before
-    assert rows[0]["selector_error"] == "ValueError"
-    assert rows[0]["withheld"] == []
-
-
-async def test_eval_context_rules_and_full_arm_differ_only_on_explicit_arithmetic():
-    from nora.subject.context_filter import exposure
-
-    ctx = _ctx(body="2 + 2?", documents=_documents())
-    before = await _called_prompt(ctx)
-    with exposure("full"):
-        assert await _called_prompt(ctx) == before
-    with exposure("rules"):
-        after = await _called_prompt(ctx)
-    assert "<documents " in before
-    assert "<documents " not in after
-    uncertain = _ctx(body="What about that plan?", documents=_documents())
-    full = await _called_prompt(uncertain)
-    with exposure("rules"):
-        assert await _called_prompt(uncertain) == full

@@ -34,7 +34,7 @@ _ROLLUP_EVERYONE = (
 
 _ROLLUP_NO_PERSON = (
     "Nobody in this conversation goes by that. Check the name with "
-    "lookup_person; do not guess who was meant."
+    "member_search; do not guess who was meant."
 )
 
 _ROLLUP_NONE = (
@@ -52,6 +52,11 @@ _ROLLUP_MORE = (
     "A note cites a row by its kind, subject, from and to."
 )
 
+_ROLLUP_UNAVAILABLE = (
+    "The rows for the stretches in `unavailable_windows` rest on history that is no "
+    "longer available. Say you can't read those stretches; do not guess what they held."
+)
+
 _ROLLUP_UNLABELLED = (
     "An unlabelled place is not a guess about where: say it was somewhere not yet named."
 )
@@ -64,14 +69,14 @@ _STANDING_WITHHELD = (
     "Some sections are not shown in this conversation. Do not read the rest as complete."
 )
 
-_PROFILE_DISPUTE_UNAVAILABLE: Mapping[str, str] = MappingProxyType(
+_GRAPH_DISPUTE_UNAVAILABLE: Mapping[str, str] = MappingProxyType(
     {
         "status": "unavailable",
         "note": "I couldn't record that right now, so nothing was recorded. Say so.",
     }
 )
 
-_PROFILE_DISPUTE_NOTES: Mapping[str, str] = MappingProxyType(
+_GRAPH_DISPUTE_NOTES: Mapping[str, str] = MappingProxyType(
     {
         "hidden": "It is forgotten. Say so, and do not bring it up again.",
         "disputed": "It is marked as disputed and I will weigh it. Meanwhile, do "
@@ -79,7 +84,7 @@ _PROFILE_DISPUTE_NOTES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-_PROFILE_DISPUTE_REFUSED_NOTES: Mapping[str, str] = MappingProxyType(
+_GRAPH_DISPUTE_REFUSED_NOTES: Mapping[str, str] = MappingProxyType(
     {
         "no_tagger": "Nothing was recorded: I don't know who you are well enough to "
         "say who disputes it. Say you can't, and don't guess.",
@@ -90,7 +95,7 @@ _PROFILE_DISPUTE_REFUSED_NOTES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-_PROFILE_DISPUTE_NOT_FOUND: Mapping[str, str] = MappingProxyType(
+_GRAPH_DISPUTE_NOT_FOUND: Mapping[str, str] = MappingProxyType(
     {
         "status": "not_found",
         "note": "Nothing was recorded: no remembered claim here has that ID. Use the "

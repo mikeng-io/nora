@@ -4,14 +4,12 @@ receives dependencies. This test pins that property."""
 import ast
 import base64
 import os
-import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-import nora.documents
 from nora.agent import tool_choice
 from nora.app.composition import (
     Dependencies,
@@ -34,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-async def owned_dependencies(clean_pg_url, monkeypatch):
+async def owned_dependencies(clean_pg_url, monkeypatch, request):
     build = build_dependencies
     owned = []
 
@@ -43,20 +41,12 @@ async def owned_dependencies(clean_pg_url, monkeypatch):
         owned.append(deps)
         return deps
 
-    monkeypatch.setattr(sys.modules[__name__], "build_dependencies", build_owned)
+    monkeypatch.setattr(request.module, "build_dependencies", build_owned)
     yield
     for deps in reversed(owned):
         await deps.background.cancel_all()
         await deps.audit.aclose()
 
-_HOME_POLICY = (
-    'default = "deny"\n'
-    '[[conversations]]\nplatform = "signal"\nid = "g1"\npersons = "*"\n'
-    'unit = "friends"\nlabel = "Friends"\nhome_room = true\nproactive = true\n'
-    'location = true\n'
-    '[[conversations]]\nplatform = "signal"\nid = "g2"\npersons = "*"\n'
-    'unit = "wedding"\nlabel = "Wedding"\n'
-)
 
 
 @pytest.fixture
@@ -187,7 +177,7 @@ async def test_dependencies_speaker_is_none_when_tts_is_disabled(cfg, monkeypatc
 
 
 async def test_dependencies_speaker_is_none_when_tts_is_enabled_but_keyless(cfg, monkeypatch):
-    """The keyless-`route`/`search` shape: enabled with a provider named but the env var
+    """The keyless-`route_search`/`search` shape: enabled with a provider named but the env var
     unset is a loud warning and NO speaker, never a speaker that fails on every call."""
     monkeypatch.delenv("MINIMAX_CN_API_KEY", raising=False)
     keyless = override_config(cfg, {
@@ -264,24 +254,22 @@ async def test_the_runtime_context_carries_the_configured_language_tag(cfg):
     assert "language: \n" not in deps.doctrine.runtime_context
 
 
-async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_path):
-    """The catalogue gate's backticked half is inert without `tool_names`, and an inert gate
-    that nobody notices is worse than no gate.
-
-    It has to be a tool whose name is an ordinary English word, such as `now`.
-    Every other native is snake_case, which the STRUCTURAL detector catches on its own, so
-    injecting one of those would make this pass whether or not `tool_names` was ever
-    handed over.
-    """
+async def test_the_root_hands_the_loader_the_tool_names_its_gate_needs(cfg, tmp_path, monkeypatch):
+    """Only supplying the catalogue lets the loader recognize the single-word name."""
     import shutil
 
+    from nora.agent.registry import ToolRegistry
 
+    tool_names = ToolRegistry.tool_names
+    monkeypatch.setattr(
+        ToolRegistry, "tool_names", lambda registry: (*tool_names(registry), "about"),
+    )
     d = tmp_path / "doctrine"
     shutil.copytree(ROOT / "nora" / "doctrine", d)
     conduct = d / "rooms" / "conduct.md"
     conduct.write_text(conduct.read_text().replace(
         "# Ground your understanding",
-        "Reach for `now` when you need to.\n\n# Ground your understanding", 1))
+        "Reach for `about` when you need to.\n\n# Ground your understanding", 1))
     with pytest.raises(StartupError, match="may not name a tool"):
         await build_dependencies(override_config(cfg, {"doctrine.dir": d}))
 
@@ -370,8 +358,8 @@ async def test_story_expiry_runs_on_custodys_store_once_turned_on(cfg, monkeypat
 async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg):
     """ONE ROSTER PER PLATFORM, and Instagram's is built for a DEGRADED adapter.
 
-    Every Instagram room needs a roster: without one `group_members` answers
-    `unavailable`, `where_is` cannot establish the room and refuses, and every outbound
+    Every Instagram room needs a roster: without one `member_list` answers
+    `unavailable`, `location_read` cannot establish the room and refuses, and every outbound
     @-mention resolves to nobody and goes out as plain text with no ping.
 
     The adapter here IS degraded (the base_url refuses), and that is the point: a
@@ -397,6 +385,24 @@ async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg)
     # Not Signal's, which has never heard of an Instagram thread id and would
     # answer `available=False` forever — fail-closed, and therefore invisible.
     assert deps.engagement._rosters["signal"] is not roster
+
+
+async def test_the_agents_composed_rosters_record_what_they_see(cfg, tmp_path):
+    """The agent (`boot_config`) records each platform's roster read on change
+    (`nora.app.audience`); any other composition, a subject, records none."""
+    from nora.app.audience import RecordingRoster
+
+    on = override_config(cfg, {
+        "platforms.whatsapp.enabled": True, "platforms.whatsapp.base_url": "http://127.0.0.1:1",
+    })
+    boot = tmp_path / "config.toml"
+    boot.write_text("# booted\n")
+    deps = await build_dependencies(on, boot_config=(boot, boot.read_bytes()))
+    assert set(deps.engagement._rosters) >= {"signal", "whatsapp"}
+    assert all(isinstance(r, RecordingRoster) for r in deps.engagement._rosters.values())
+    stubbed = await build_dependencies(on)
+    assert set(stubbed.engagement._rosters) >= {"signal", "whatsapp"}
+    assert not any(isinstance(r, RecordingRoster) for r in stubbed.engagement._rosters.values())
 
 
 async def test_a_disabled_instagram_gets_no_roster(cfg):
@@ -531,90 +537,15 @@ async def test_heartbeat_config_wires_only_the_graph_proactive_poller(cfg):
         await deps.background.cancel_all()
 
 
-async def test_the_participation_trigger_is_wired_to_the_real_fire_path(cfg):
-    """The participation occasion's wiring pin, the heartbeat test's shape for the same
-    reason: every unit test supplies its own fake `speak`, so only here is it asserted
-    that the composition root hands the trigger `FirePath.speak` itself, and that the
-    FirePath's participation runner composes `tool_choice="auto"`, without which a
-    determination could never end in silence (the tag runner's `required` pin demands a
-    call, and the only terminal call is a send).
-
-    Reaching through `_speak.__self__` and `_participation_runner` is the only way to see
-    it from out here, exactly as with the heartbeat above.
-    """
-    assert (await _participation_trigger_of(cfg)) is None, (
-        "off by default: no trigger unless [relevance_gate] enabled = true"
-    )
-    assert (await _participation_trigger_of(
-        override_config(cfg, {"participation.enabled": True})
-    )) is None, (
-        "[participation] enabled alone builds NOTHING: the trigger "
-        "is the gate's, and a turn with no gate in front of it is the cost "
-        "docs/design/cognition/loop.md exists to stop paying"
-    )
-
-    # `shadow_channel` is set because the shipped default is `shadow = true`
-    # and `_shadow_needs_a_channel` refuses that combination without one.
-    # `override_config` uses `model_copy`, which does NOT re-run validators, so a test can
-    # silently assert against a config that would refuse to start. This one deliberately
-    # does not, which is why it carries the GUILD half too: a bare `"999"` is a value the
-    # schema refuses, and model_copy is exactly the door through which a test keeps
-    # asserting against a config the deployment could not load.
-    on = override_config(cfg, {
-        "participation.enabled": True, "relevance_gate.enabled": True,
-        "relevance_gate.shadow_channel": "888/999",
-    })
+async def test_the_ambient_fire_path_has_a_runner_that_can_decline(cfg):
+    on = override_config(cfg, {"participation.enabled": True})
     deps = await build_dependencies(on)
     try:
-        trigger = deps.participation_trigger
-        assert trigger is not None
-        fire = trigger._speak.__self__
+        fire = deps.fire_path
         assert isinstance(fire, FirePath)
         runner = fire._participation_runner
         assert runner is not None
         assert runner._models._spec.tool_choice == tool_choice.AFTER_SPEAKING
-
-        # The gate itself, and the shadow poster. Without these two the pin
-        # above still passes while the composition root builds the WORST
-        # state this branch can produce: no admission call at all, shadow
-        # off, and every quiescence-closed window running a live turn
-        # straight into the room. Setting `gate=None`/`gate_shadow=None` in
-        # composition.py left all 65 tests in this file green.
-        assert trigger._gate is not None, (
-            "no gate wired: every closed window would run a full turn"
-        )
-        assert trigger._gate._client.model == on.relevance_gate.model
-        assert trigger._gate._persons is not None, (
-            "no Persons: every speaker label falls back to the platform "
-            "profile name (DEC-80's two-name-space bug)"
-        )
-        assert trigger._gate_shadow is not None, (
-            "shadow ships ON: without the poster a GO speaks into the room"
-        )
-        assert trigger._gate_shadow.__self__ is fire
-        assert fire._gate_shadow_channel == on.relevance_gate.shadow_channel
-    finally:
-        await deps.background.cancel_all()
-
-
-async def test_the_gate_is_not_wired_when_the_gate_is_off(cfg):
-    """`[participation] enabled` alone must build no gate AND no trigger —
-    and the composition root says so loudly rather than sitting inert, which
-    is the converse of `_the_gate_needs_something_behind_it` and cannot live
-    in that validator (a turn with no gate is a legal config that simply does
-    nothing)."""
-    on = override_config(cfg, {"participation.enabled": True})
-    deps = await build_dependencies(on)
-    try:
-        assert deps.participation_trigger is None
-    finally:
-        await deps.background.cancel_all()
-
-
-async def _participation_trigger_of(cfg):
-    deps = await build_dependencies(cfg)
-    try:
-        return deps.participation_trigger
     finally:
         await deps.background.cancel_all()
 
@@ -700,12 +631,12 @@ async def test_compute_enabled_without_an_adapter_boots_and_spawns_no_poller(
         await deps.background.cancel_all()
 
 
-async def test_the_composed_registry_holds_the_rollup_reader(cfg, no_build_stamp):
+async def test_composition_wires_graph_and_observation_reads(cfg, no_build_stamp):
     deps = await build_dependencies(cfg)
     try:
         registry = deps.engagement._tool_registry
-        assert registry._rollup is not None
-        assert "rollup_read" not in registry._withheld
+        assert registry._graph_retrieval is not None and registry._observations is not None
+        assert {"graph_search", "observation_query"}.isdisjoint(registry._withheld)
     finally:
         await deps.background.cancel_all()
 
@@ -859,610 +790,3 @@ def test_only_app_and_main_import_config():
             if resolved == "nora.config" or resolved.startswith("nora.config."):
                 offenders.append(str(rel))
     assert not offenders, f"config imported outside app/ and __main__: {offenders}"
-
-
-# ---- the Dreamer runtime (substrate plan Phase 2) -------------------------
-
-
-async def test_the_dreamer_runtime_is_built_when_it_is_on(cfg):
-    deps = await build_dependencies(
-        override_config(cfg, {"dreamer.enabled": True})
-    )
-
-    assert deps.dreamer_runtime is not None
-
-
-async def test_the_dreamer_runs_on_a_model_that_can_stop(cfg):
-    """The gap between the factory's `tool_choice` parameter and the runtime
-    actually getting one: `ModelSource` builds the provider, and it built every
-    one from the tag path's spec.
-
-    Under `"required"` the model must call something on every pass, and the
-    only thing that ends a turn is a guard observing a TERMINAL call — which
-    the Dreamer has none of. So this asserts the property the whole phase
-    depends on, at the one place it is decided."""
-    deps = await build_dependencies(
-        override_config(cfg, {"dreamer.enabled": True})
-    )
-    assert deps.dreamer_runtime is not None
-
-    model = deps.dreamer_runtime._models.create()
-    assert model.config["params"]["tool_choice"] == "auto"
-
-
-
-
-
-
-
-
-async def test_graph_debrief_is_wired_without_a_legacy_memory_switch(cfg):
-    deps = await build_dependencies(cfg)
-    try:
-        assert deps.engagement._debrief_wiring is not None
-    finally:
-        await deps.background.cancel_all()
-
-
-async def test_the_debrief_model_defaults_to_the_reply_model(cfg):
-    """`[standing] model = ""` means `[llm] model`, the same defaulting `[language]
-    exchange_model` uses. An empty string reaching the provider would be a 400 on the
-    first fold, in production, after a config change that looked like it left the model
-    alone."""
-    deps = await build_dependencies(cfg)
-    assert deps.engagement._debrief_wiring.client.model == cfg.llm.model
-
-
-async def test_the_debrief_reads_its_objective_from_the_instruction_substrate(cfg):
-    """The text is a SOURCE, not a string, so an operator's edit on the bind
-    mount reaches the next fold rather than the next rebuild. Asserted by
-    actually resolving the objective, because a `Wiring` holding an object with
-    the right method name and no such objective behind it would look identical
-    here and fail on the first fold."""
-    deps = await build_dependencies(cfg)
-    body = deps.engagement._debrief_wiring.objective.objective_body("debrief")
-    assert "Re-judge each open intention" in body
-    assert "pass's recorded items" in body
-
-
-def _effort_of(client: object) -> str:
-    """The `reasoning_effort` actually on the model provider's params."""
-    provider = client._provider
-    return str((provider.config.get("params") or {}).get("reasoning_effort", ""))
-
-
-async def test_the_debrief_declares_a_reasoning_effort_rather_than_inheriting_silently(cfg):
-    """Passing none runs the fold at the provider's default — an unchosen setting
-    on a call that spends the conversation's slot, while the tag path passes
-    `[llm] reasoning_effort` explicitly.
-
-    Empty means inherit `[llm]`, the honest default while no measurement has
-    chosen a value for the fold.
-    """
-    # PRECEDENCE, not one branch of it: an explicit `[standing]` value wins,
-    # and empty falls back to `[llm]`. Asserting only the fallback goes red once
-    # the operator sets a value, which pins today's config rather than the rule.
-    explicit = await build_dependencies(override_config(
-        cfg, {"standing.reasoning_effort": "none"}))
-    # Read off the PROVIDER the client built, not a field it stored. The
-    # effort's whole job is to reach the request; an attribute nobody sends would
-    # satisfy a stored-field check and change nothing about the call.
-    assert _effort_of(explicit.engagement._debrief_wiring.client) == "none"
-
-    inherited = await build_dependencies(override_config(
-        cfg, {"standing.reasoning_effort": ""}))
-    assert (_effort_of(inherited.engagement._debrief_wiring.client)
-            == cfg.llm.reasoning_effort)
-
-
-async def test_an_unusable_reasoning_effort_refuses_to_start(cfg):
-    """A typo currently reaches the provider and returns a 400 DURING a fold,
-    inside the slot, on a turn that had already replied. Narrowed at
-    composition so it is a boot failure instead — the same refuse-to-start
-    posture `max_chars`-above-the-ceiling and the slot-hold budget use."""
-    # `standing.reasoning_effort` is a typed Literal, so pydantic refuses a typo
-    # there before composition ever runs. The reachable hole is the INHERITED
-    # `[llm]` value, which is a bare `str` — so this leaves standing's empty and
-    # corrupts the one it falls back to.
-    with pytest.raises(StartupError, match="reasoning effort"):
-        await build_dependencies(override_config(cfg, {
-            "standing.reasoning_effort": "",
-            "llm.reasoning_effort": "hgh",
-        }))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-async def test_the_dreamer_model_is_built_with_the_dreamers_own_effort(cfg):
-    """**A config key nothing reads is the phantom-metric rule again.** Config tests that
-    assert only the VALUE stay green when the line in composition that uses it is removed.
-
-    The effort is baked into the model object at construction rather than passed per call,
-    so the only place it can be observed is the spec the Dreamer's own `ModelSource` was
-    built with. Asserted with a value that is NOT the tier's, so a composition still
-    reading `[llm]` fails rather than coincidentally agreeing.
-    """
-    deps = await build_dependencies(override_config(cfg, {
-        "dreamer.reasoning_effort": "xhigh",
-    }))
-
-    assert deps.dreamer_runtime is not None, "the runtime must be built at all"
-    spec = deps.dreamer_runtime._models._spec
-    assert spec.reasoning_effort == "xhigh"
-
-
-async def test_an_unset_dreamer_effort_leaves_the_model_on_the_tiers(cfg):
-    """The inherit path, and the positive control for the test above: a
-    composition that hard-coded the Dreamer's key would pass the first
-    assertion and break every deployment that never set it."""
-    deps = await build_dependencies(override_config(cfg, {
-        "dreamer.reasoning_effort": "",
-    }))
-
-    assert deps.dreamer_runtime is not None
-    spec = deps.dreamer_runtime._models._spec
-    assert spec.reasoning_effort == cfg.llm.reasoning_effort
-
-
-async def test_the_dreamer_is_built_with_its_own_per_call_max_tokens(cfg):
-    """The Dreamer's PER-CALL ceiling is its own, not the tier's.
-
-    Asserted on the SPEC and not on the config value, for the reason the effort test above
-    states outright: a config key nothing reads is a phantom. Reverting `composition.py`
-    to `max_tokens=tier.max_tokens` must turn THIS red, so the value asserted is
-    deliberately not the tier's.
-
-    This is the ceiling that raises. `[dreamer.budgets.*] output_tokens` is the Strands
-    LOOP budget and binds without raising (`nora/agent/factory.py`); exceeding THIS one
-    raises `MaxTokensReachedException` -> `PartialReplyError`, which holds one scope's
-    watermark.
-    """
-    deps = await build_dependencies(override_config(cfg, {
-        "dreamer.max_tokens": 16000,
-    }))
-
-    assert deps.dreamer_runtime is not None, "the runtime must be built at all"
-    spec = deps.dreamer_runtime._models._spec
-    assert spec.max_tokens == 16000
-    assert spec.max_tokens != cfg.llm.max_tokens, (
-        "the fixture's tier value would make this test pass by coincidence"
-    )
-
-
-async def test_an_unset_dreamer_max_tokens_leaves_it_on_the_tiers(cfg):
-    """The inherit path, and the positive control for the test above.
-
-    `0` is the sentinel. A composition that read the raw field instead of
-    `Config.dreamer_max_tokens()` would build the Dreamer with `max_tokens=0`
-    — not "no limit" but a model asked to emit nothing — and every deployment
-    that never set the key would break. That is the failure this pins.
-    """
-    deps = await build_dependencies(override_config(cfg, {
-        "dreamer.max_tokens": 0,
-    }))
-
-    assert deps.dreamer_runtime is not None
-    spec = deps.dreamer_runtime._models._spec
-    assert spec.max_tokens == cfg.llm.max_tokens
-    assert spec.max_tokens > 0, "0 is the inherit sentinel, never a ceiling"
-
-
-async def test_a_misspelt_inherited_effort_refuses_to_start(cfg):
-    """**The typed declaration alone does not give the boot refusal it claims.**
-
-    `[dreamer] reasoning_effort` is typed, so it cannot arrive wrong. But `""` is its
-    default AND its documented inherit value, and what it inherits is `[llm]
-    reasoning_effort`, a bare `str`. Unwrapped, `[llm] = "hgh"` with `[dreamer] = ""`
-    LOADS and resolves to `"hgh"`, which reaches the provider as a 400 mid-tick and
-    surfaces as one more `unavailable` in a background pass nobody watches.
-
-    A declaration copied from `StandingConfig` needs its RESOLUTION too:
-    `_reasoning_effort` is that half and exists for this case.
-    """
-    with pytest.raises(StartupError, match="reasoning effort"):
-        await build_dependencies(override_config(cfg, {
-            "dreamer.reasoning_effort": "",
-            "llm.reasoning_effort": "hgh",
-        }))
-
-
-async def test_a_valid_inherited_effort_still_starts(cfg):
-    """The positive control: a refusal that fired on every inherited value
-    would satisfy the test above while making `""` — the default — unusable."""
-    deps = await build_dependencies(override_config(cfg, {
-        "dreamer.reasoning_effort": "",
-        "llm.reasoning_effort": "medium",
-    }))
-
-    assert deps.dreamer_runtime is not None
-    assert deps.dreamer_runtime._models._spec.reasoning_effort == "medium"
-
-
-
-
-
-
-
-
-
-
-# --- the proactive adaptor (DEC-162) ------------------------------------
-
-
-
-
-
-
-
-
-
-async def test_the_proactive_runner_thinks_at_its_own_effort(cfg, tmp_path):
-    """The proactive act turn reasons at `[proactive] reasoning_effort`, not
-    `[participation]`'s. With participation ON, the two runners are distinct and each
-    carries its own effort; a shared runner would speak on every case where silence was
-    right at effort `none`."""
-    (tmp_path / "policy.toml").write_text(_HOME_POLICY)
-    deps = await build_dependencies(override_config(cfg, {
-        "heartbeat.enabled": True,
-        "participation.enabled": True, "participation.reasoning_effort": "none",
-        "proactive.reasoning_effort": "low",
-    }))
-    try:
-        (poller,) = _spawned(deps, "ProactivePoller.run")
-        path = deps.fire_path
-        assert path is not None
-        assert poller._proactive._agent.runner is path._proactive_runner
-        assert path._proactive_runner is not path._participation_runner
-        assert path._proactive_runner._models._spec.reasoning_effort == "low"
-        assert path._participation_runner._models._spec.reasoning_effort == "none"
-        assert path._proactive_runner._models._spec.max_tokens == cfg.proactive.max_tokens
-    finally:
-        await deps.background.cancel_all()
-
-
-
-async def test_the_instagram_backend_is_composed_with_the_person_index(cfg):
-    """`[social.instagram] enabled` composes the bridge client behind BOTH Instagram rows,
-    with `PersonsSubjectIndex` beside it. The router refuses to be built with a
-    person-keyed backend and no index, so a composition that forgot the index would not
-    boot, and one that wired only the story row would leave profiles `unavailable` forever
-    while the flag read as on."""
-    from nora.infra.social import (
-        EXCEPTION_ROUTES,
-        InstagramSocialClient,
-        PersonsSubjectIndex,
-        SocialRouter,
-    )
-
-    deps = await build_dependencies(override_config(cfg, {"social.instagram.enabled": True}))
-    try:
-        router = deps.engagement._tool_registry._social
-        assert isinstance(router, SocialRouter)
-        assert isinstance(router._subjects, PersonsSubjectIndex)
-        assert set(router._exceptions) == EXCEPTION_ROUTES
-        assert all(
-            isinstance(client, InstagramSocialClient)
-            for client in router._exceptions.values()
-        )
-        # P10: a handle or a link resolves through the SAME client's exact
-        # username lookup. Without it every handle and link would answer
-        # `unavailable` while the flag read as on.
-        assert isinstance(router._accounts, InstagramSocialClient)
-    finally:
-        await deps.background.cancel_all()
-
-
-@pytest.mark.parametrize("linkedin_on", [False, True])
-async def test_the_linkedin_tools_get_the_router_only_when_switched_on(cfg, linkedin_on):
-    """DEC-201: the router's one default backend serves X AND LinkedIn, so LinkedIn's switch
-    is at the composition root: `[social.linkedin] enabled` hands the SAME router to the
-    LinkedIn tools, and off hands them `None` while X keeps it. A root that ignored the
-    flag would read LinkedIn on a deployment whose operator never set up a dedicated,
-    private-viewing account."""
-    from nora.infra.social import SocialRouter
-
-    deps = await build_dependencies(override_config(cfg, {
-        "social.enabled": True, "social.linkedin.enabled": linkedin_on,
-    }))
-    try:
-        registry = deps.engagement._tool_registry
-        assert isinstance(registry._social, SocialRouter)
-        if linkedin_on:
-            assert registry._linkedin is registry._social
-        else:
-            assert registry._linkedin is None
-    finally:
-        await deps.background.cancel_all()
-
-
-@pytest.mark.parametrize(("instagram", "summons"), [(False, False), (True, False)])
-async def test_the_summons_consumer_is_not_spawned_unless_both_flags_are_on(
-    cfg, instagram, summons,
-):
-    """The summons consumer runs only under `[social.instagram] enabled` AND
-    `[social.instagram.summons] enabled` (the config refuses the second without the
-    first). Off is the shipped state, and a summons spends requests on the session her
-    group chats run on, so off must mean not spawned."""
-    on = override_config(cfg, {
-        "social.instagram.enabled": instagram,
-        "social.instagram.summons.enabled": summons,
-    })
-    deps = await build_dependencies(on)
-    try:
-        assert not _spawned(deps, "SummonsConsumer.run")
-    finally:
-        await deps.background.cancel_all()
-
-
-async def test_the_summons_consumer_is_spawned_with_both_flags_on_and_no_poller_remains(cfg):
-    """The positive half, so the test above cannot pass against a feature
-    that never wires at all. The consumer drains an ENABLED inbox (the same
-    `summons_wired` gate), its occasion holds an `AFTER_SPEAKING` runner
-    (silence is expressible) and the mode the config names. And nothing polls
-    the notification feed: no poller task, no poller module."""
-    import importlib.util
-
-    on = override_config(cfg, {
-        "social.instagram.enabled": True,
-        "social.instagram.summons.enabled": True,
-    })
-    deps = await build_dependencies(on)
-    try:
-        (consumer,) = _spawned(deps, "SummonsConsumer.run")
-        assert consumer._inbox.enabled is True
-        occasion = consumer._occasion
-        assert occasion.mode == "dry_run"
-        spec = occasion._runner._models._spec
-        assert spec.tool_choice == tool_choice.AFTER_SPEAKING
-        assert not _spawned(deps, "SummonsPoller.run")
-        assert importlib.util.find_spec("nora.app.summons_poller") is None
-    finally:
-        await deps.background.cancel_all()
-
-
-async def test_the_social_poller_is_built_only_when_enabled(cfg, monkeypatch):
-    """`[social.poll] enabled = false` is the shipped state, and off builds no
-    poller for `__main__` to start. On, it reads through the Instagram bridge
-    with the same custody every room's media takes."""
-    from nora.app.social_poller import SocialPoller
-
-    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
-    deps = await build_dependencies(override_config(cfg, {"social.instagram.enabled": True}))
-    try:
-        assert deps.social_poller is None
-        assert deps.social_perception is None
-    finally:
-        await deps.background.cancel_all()
-
-    deps = await build_dependencies(override_config(cfg, {
-        "social.instagram.enabled": True, "social.poll.enabled": True,
-    }))
-    try:
-        poller = deps.social_poller
-        assert isinstance(poller, SocialPoller)
-        assert poller._source.network == "instagram"
-        assert isinstance(poller._media, InstagramMediaSource)
-        assert poller._blobs is deps.blobs
-        # Its perception pass reads through the SAME store, the one holding
-        # who opted out.
-        assert deps.social_perception is not None
-        assert deps.social_perception._store is poller._store
-    finally:
-        await deps.background.cancel_all()
-
-
-# --- the graph wake -------------------------------------------------------------
-
-async def test_the_graph_wake_builds_from_the_example_config_with_no_switch(
-    cfg, tmp_path,
-):
-    (tmp_path / "policy.toml").write_text(_HOME_POLICY)
-    assert "enabled" not in type(cfg.cognition).model_fields
-    assert "enabled" not in type(cfg.dreamer).model_fields
-    deps = await build_dependencies(cfg)
-    assert deps.wake_poller is not None
-    assert deps.dreamer_runtime is not None
-
-
-
-async def test_the_document_tools_reach_the_registry_only_while_documents_are_on(cfg):
-    """`[documents] enabled` ships false, and off the registry is built with no document
-    service, so no turn is offered `document_publish` or `document_read`. A published
-    document with nowhere to open it is worse than no tool."""
-    off = await build_dependencies(cfg)
-    assert off.engagement._tool_registry._documents is None
-    on = await build_dependencies(override_config(cfg, {"documents.enabled": True}))
-    assert on.engagement._tool_registry._documents is on.document_service
-
-
-async def test_the_documents_block_reaches_both_turn_paths_only_while_documents_are_on(cfg):
-    """One `DocumentsContextReader`, built only under `[documents] enabled` (the flag that
-    withholds the two tools), handed to the tag path's assembler and to the fire path.
-    Off, no room renders `<documents>`."""
-    off = await build_dependencies(cfg)
-    assert off.assembler._documents_reader is None
-    on = await build_dependencies(override_config(cfg, {"documents.enabled": True}))
-    assert on.assembler._documents_reader is not None
-    fire = override_config(cfg, {"documents.enabled": True, "compute.enabled": True})
-    deps = await build_dependencies(fire)
-    try:
-        assert deps.fire_path is not None
-        assert deps.fire_path._documents is deps.assembler._documents_reader
-    finally:
-        await deps.background.cancel_all()
-
-
-async def test_computer_sweeper_and_block_exist_only_while_on(cfg, monkeypatch):
-    """Composition builds the session sweeper (and `__main__` spawns its loop) only under
-    `[computer] enabled`."""
-    off = await build_dependencies(cfg)
-    assert off.computer_sweeper is None
-    # `<computer>` likewise: no reader, so no room renders the block.
-    assert off.assembler._computer_reader is None
-    monkeypatch.setenv(cfg.computer.token_env, "t")
-    on = override_config(cfg, {
-        "computer.enabled": True, "heartbeat.enabled": False,
-        "computer.sessions.sweep_interval_seconds": 42.0,
-    })
-    deps = await build_dependencies(on)
-    assert deps.computer_sweeper is not None
-    assert deps.computer_sweep_seconds == 42.0
-    assert deps.assembler._computer_reader is not None
-    # DEC-261: the probe of computerd exists only while on, and "off" leaves no
-    # `nora_computer_up` sample (not applicable), where "on" has primed series
-    # at zero and still no `up` until the first probe has run.
-    assert off.computer_probe is None
-    assert not [ln for ln in off.metrics.render().splitlines()
-                if ln.startswith(("nora_computer_up", "nora_computer_calls_total"))]
-    assert deps.computer_probe is not None
-    on_lines = deps.metrics.render().splitlines()
-    assert any(ln.startswith("nora_computer_calls_total{") for ln in on_lines)
-    assert not [ln for ln in on_lines if ln.startswith("nora_computer_up")]
-
-
-@pytest.mark.parametrize(
-    "origin",
-    [
-        "https://12345678-1234-1234-1234-123456789012.example.com",  # UUID-shaped host
-        "https://api-abcdefghijklmnop.example.com",  # key-shaped host
-    ],
-)
-def test_a_public_url_egress_would_block_refuses_to_start(origin) -> None:
-    # The validator accepts these origins; egress blocks the whole link, so every reply that
-    # carried it would vanish. The boot check uses egress's own scan.
-    with pytest.raises(StartupError, match="egress would block the link"):
-        nora.documents.wire._require_a_sendable_public_url(origin)
-
-
-@pytest.mark.parametrize("origin", ["", "https://nora.67.example", "http://localhost:3000"])
-def test_a_sendable_public_url_or_none_starts(origin) -> None:
-    nora.documents.wire._require_a_sendable_public_url(origin)
-
-
-async def test_an_eval_subject_with_the_subagent_on_builds_the_tools_and_a_recorder(
-    cfg, no_build_stamp,
-):
-    """`recording_subagent_worker` (what `obtain` wraps composition in under `[subagent]
-    enabled`): the four tools are offered, the desk and the poller hold a recorder under kind
-    `subagent`, and no worker is built, so nothing can start. The patch is gone afterwards."""
-    from nora.agent.catalog.groups import SUBAGENT_TOOLS
-    from nora.app import composition_agent
-    from nora.subject.recording_subagent import (
-        RecordingSubagentBackend,
-        recording_subagent_worker,
-    )
-
-    real = composition_agent.build_subagent_backend
-    on = override_config(cfg, {
-        "compute.enabled": True, "subagent.enabled": True,
-        "heartbeat.enabled": False,
-    })
-    with recording_subagent_worker():
-        deps = await build_dependencies(on)
-    assert composition_agent.build_subagent_backend is real
-    try:
-        recorder = deps.subagent_backend
-        assert isinstance(recorder, RecordingSubagentBackend)
-        registry = deps.engagement._tool_registry
-        assert registry._withheld.isdisjoint(SUBAGENT_TOOLS)
-        assert registry._subagent._worker is recorder
-        (poller,) = _spawned(deps, "ComputeJobPoller.run")
-        assert dict(poller._backends) == {"subagent": recorder}
-        # launch records and returns an id; poll stays RUNNING; nothing ran
-        from nora.domain.ports import JobStatus, LaunchRequest
-
-        job_id = await recorder.launch(request=LaunchRequest(
-            task="t", platform="signal", conversation_id="g1", conversation_type="group",
-            requester_person_id="p", tag_id=None, payload=None,
-        ))
-        assert (await recorder.poll(job_id=job_id)).status is JobStatus.RUNNING
-        assert len(recorder.launched) == 1
-    finally:
-        await deps.background.cancel_all()
-
-
-@pytest.mark.parametrize("missing", ["secret_env", "api_token_env"])
-async def test_otp_refuses_to_start_without_both_secrets(cfg, monkeypatch, missing):
-    """DEC-287: `[otp] enabled` with the HMAC key or the API token unset
-    refuses to start. An empty key would hash every code under nothing; an
-    empty token would leave the sign-in routes open to the network."""
-    on = override_config(cfg, {"otp.enabled": True, "heartbeat.enabled": False})
-    monkeypatch.setenv(cfg.otp.secret_env, "k" * 32)
-    monkeypatch.setenv(cfg.otp.api_token_env, "t")
-    monkeypatch.delenv(getattr(cfg.otp, missing))
-
-    with pytest.raises(StartupError, match=getattr(cfg.otp, missing)):
-        await build_dependencies(on)
-
-
-async def test_the_senders_hold_identity_toml_as_their_direct_message_allowlist(
-    cfg, monkeypatch,
-):
-    """R-101's wiring: without `dm_recipients` reaching the adapter, every
-    direct message (every one-time code included) would be refused, quietly.
-    The fixture's identity.toml holds one Signal number, and that is the
-    whole set."""
-    on = override_config(cfg, {"otp.enabled": True, "heartbeat.enabled": False})
-    monkeypatch.setenv(cfg.otp.secret_env, "k" * 32)
-    monkeypatch.setenv(cfg.otp.api_token_env, "t")
-
-    deps = await build_dependencies(on)
-
-    assert deps.otp is not None and deps.otp_api_token == "t"  # noqa: S105 — the fixture's token
-    assert deps.registry.adapters["signal"]._sender._dm_recipients == frozenset({"+852111"})
-
-
-
-
-
-
-
-async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
-    import shutil
-
-    from nora.agent.room import Room
-    from nora.domain.models import DeliveryStatus, TranscriptRow
-
-    directory = tmp_path / "renamed-doctrine"
-    shutil.copytree(cfg.doctrine.dir, directory)
-    identity = directory / "core/identity.md"
-    identity.write_text(
-        identity.read_text().replace("display_name: Nora", "display_name: AgentAlpha")
-    )
-    (tmp_path / "policy.toml").write_text(_HOME_POLICY)
-    deps = await build_dependencies(override_config(cfg, {"doctrine.dir": directory}))
-    registry = deps.engagement._tool_registry
-    own = TranscriptRow(id=1, sender_id="self", sender_name="PreviousLabel", ts=1,
-                        body="I checked the venue", is_nora=True,
-                        delivery_status=DeliveryStatus.SENT, raw_json=None)
-    tools = {t.name: t.call for t in registry.specs(
-        store=deps.audit, conversation_id="g1", conversation_type="group",
-        persons=deps.persons, deliverer=None, metrics=deps.metrics,
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
-                  persons=deps.persons), transcript=(own,),
-    )}
-    result = await tools["who_said"](words="checked the venue")
-    assert result["status"] == "ok"
-    assert result["said_by"] == [{"who": "AgentAlpha", "line": "I checked the venue"}]

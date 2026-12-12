@@ -33,6 +33,7 @@ import logging
 
 from ...domain.media import MediaRef, label_for, render_placeholder
 from ...domain.models import EditTarget, NormalizedMessage, Quote, Touch
+from ...domain.whatsapp_jid import lid_form, parse_jid, phone_form
 from .jid import (
     conversation_id_for,
     is_broadcast,
@@ -40,9 +41,6 @@ from .jid import (
     is_lid_jid,
     is_newsletter,
     is_phone_jid,
-    lid_form,
-    parse_jid,
-    phone_form,
     sender_form,
 )
 

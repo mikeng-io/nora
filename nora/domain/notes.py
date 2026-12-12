@@ -176,7 +176,7 @@ def note_handle(title: str) -> str:
 
     A note has no model-reachable id: every index that renders notes carries
     title and description and nothing else, so the title is the handle
-    (DEC-105's shape for `send_to`, which takes a room's operator-written
+    (DEC-105's shape for `room_send`, which takes a room's operator-written
     label for the same reason: «an id is not something a person says in a
     chat»). This function is what makes that handle comparable.
 

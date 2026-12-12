@@ -7,6 +7,7 @@ from datetime import datetime
 from nora.domain.blocks import ContextBlock
 from nora.domain.composed import compose_body
 from nora.domain.lineage import RoomFacts
+from nora.domain.prompt import escape
 from nora.memory.adapters.graph_row_render import (
     origin_marker,
     render_graph_rows,
@@ -36,15 +37,23 @@ def _graph_block(
 
 
 class GraphPresentationBlocks:
-    def __init__(self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str]) -> None:
+    def __init__(
+        self, now: datetime, room: RoomFacts, dm_rooms: frozenset[str],
+        names: Mapping[str, str] | None = None,
+    ) -> None:
         self._now = now
         self._room = room
         self._dm_rooms = dm_rooms
+        self._names = names
 
     def graph_rows(self, rows: Sequence[RetrievedRow]) -> str:
         return render_graph_rows(
             rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+            names=self._names,
         )
+
+    def room_label(self, ref: str | None) -> str:
+        return (self._names or {}).get(ref, ref) if ref is not None else "unit"
 
     def origin_marker(self, row: RetrievedRow) -> str:
         return origin_marker(row, self._room, self._dm_rooms)
@@ -83,10 +92,10 @@ class GraphPresentationBlocks:
 
     def standing_block(
         self, result: RetrievalResult, room: str, room_entity: str,
-        *, open_room_and_unit: bool = False,
+        *, open_room_and_unit: bool = False, whole_unit: bool = False,
     ) -> tuple[ContextBlock, tuple[str, ...]]:
         selected = standing(result, room, room_entity, self._now,
-                            open_room_and_unit=open_room_and_unit)
+                            open_room_and_unit=open_room_and_unit, whole_unit=whole_unit)
         rows: list[RetrievedRow] = []
         lines: list[str] = []
 
@@ -94,7 +103,9 @@ class GraphPresentationBlocks:
             rows.append(entry.row)
             lines.append("  " * depth + render_open_intention(
                 entry, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-            ))
+                names=self._names if whole_unit else None,
+            ) + (f" | room={escape(self.room_label(entry.row.origin_room))}"
+                 if whole_unit and entry.row.origin_room else ""))
             for child in entry.children:
                 add_open(child, depth + 1)
 
@@ -119,6 +130,7 @@ class GraphPresentationBlocks:
         return _graph_block(
             result, render_related_rows(
                 rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+                names=self._names,
             ), name="related",
         )
 

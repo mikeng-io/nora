@@ -31,7 +31,7 @@ Two properties this seam must keep:
   returns a position for Nora's REPLY (in-group disclosure is fine), a different
   exit than a Google query argument. The barrier is
   `nora.agent.tools._looks_like_coordinate`, which refuses a raw coordinate in a
-  `route` argument (R-28), so a `whereis` coordinate cannot ride a route argument
+  `route_search` argument (R-28), so a `whereis` coordinate cannot ride a route argument
   to Google.
 
 `whereis` is in `NATIVE_TOOLS`, built by `build_tool_specs` over this seam, and
@@ -65,7 +65,7 @@ class PresenceReader(Protocol):
         self, *, circle_id: str, person_id: str
     ) -> PresenceFix | None: ...
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]: ...
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]: ...
 
     async def window(
         self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int
@@ -73,11 +73,11 @@ class PresenceReader(Protocol):
 
 
 class LocationRefresher(Protocol):
-    """Forces a LIVE on-demand reading for one person before `where_is` reads the
+    """Forces a LIVE on-demand reading for one person before `location_read` reads the
     store (DEC-67). The implementation (`nora.infra.presence_refresh`) calls the
-    collector, which owns Life360 and the DB write, so `where_is` stays a pure
+    collector, which owns Life360 and the DB write, so `location_read` stays a pure
     reader. Best-effort and bounded: returns when a fresh fix is written OR the
-    collector's timeout elapses; NEVER raises, so a failure leaves `where_is`
+    collector's timeout elapses; NEVER raises, so a failure leaves `location_read`
     reading the last stored fix."""
 
     async def refresh(self, *, person_id: str) -> bool: ...
@@ -180,6 +180,7 @@ def _within_place(lat: float, lng: float, place: SavedPlace) -> bool:
 
 async def resolvable_places(
     *, room: Room, circles: tuple[Circle, ...], presence: PresenceReader,
+    unit: str | None = None,
     location_trusted: bool = False,
     content_checks: bool = True,
 ) -> tuple[SavedPlace, ...] | None:
@@ -199,7 +200,7 @@ async def resolvable_places(
 
     `location_trusted` carries DEC-79 here, because this is the SECOND disclosure
     surface: one room-level switch covers every location surface, so a trusted
-    room that `where_is` answers also gets its saved places. It relaxes `unnamed`
+    room that `location_read` answers also gets its saved places. It relaxes `unnamed`
     exactly as `Whereis.locate` does, and `degraded`/unavailable stay hard for the
     same reason they do there."""
     try:
@@ -211,7 +212,7 @@ async def resolvable_places(
         out: list[SavedPlace] = []
         for circle in circles:
             if not content_checks or location_trusted or DisclosureGuard(circle).permits(room_ids):
-                out.extend(await presence.places_for(circle_id=circle.circle_id))
+                out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
         return tuple(out)
     except Exception:
         log.exception("resolvable_places failed — cannot say whether names exist")
@@ -283,7 +284,7 @@ def presence_audience(
     content_checks: bool = True,
 ) -> PresenceAudience:
     """May a DERIVED-presence answer (a place a person goes, what is usual for
-    them) be said in this room? The ONE decision `where_been`/`routine_read`
+    them) be said in this room? The ONE decision `location_query`/`routine_read`
     (`nora.agent.tools._presence_audience`) and a graph place line both take, so
     the two cannot drift (R-35's room-subset rule). Fail-closed: a room that could not be read,
     or was read degraded, is `unavailable`; an unnamed account is `unnamed` and a
@@ -344,7 +345,7 @@ def check_disclosure_invariant(
 
 
 def _ok_note(*, place: bool, moving: bool, content_checks: bool = True) -> str:
-    """The reporting rules for a `where_is` `ok` (ADR 0015 §3: result
+    """The reporting rules for a `location_read` `ok` (ADR 0015 §3: result
     interpretation lives in the result). They arrive with the answer they are
     about, and the place and movement clauses only when those fields do."""
     parts = [
@@ -355,7 +356,7 @@ def _ok_note(*, place: bool, moving: bool, content_checks: bool = True) -> str:
         parts.append("Call the spot by `place`, the household's own name for it.")
     if content_checks:
         parts.append(
-            "Never read lat/lng aloud: pass them to reverse_geocode for a street "
+            "Never read lat/lng aloud: pass them to place_read for a street "
             "address, and route from that address to a saved place for a travel time."
         )
     if moving:
@@ -380,6 +381,7 @@ class Whereis:
         room: Room,
         circle: Circle,
         presence: PresenceReader,
+        unit: str | None = None,
         refresher: LocationRefresher | None = None,
         geocoder: ReverseGeocoder | None = None,
         location_trusted: bool = False,
@@ -390,12 +392,13 @@ class Whereis:
         self._room = room
         self._circle = circle
         self._presence = presence
-        # Optional LIVE refresh (DEC-67): when wired, `where_is` asks the collector
+        self._unit = unit
+        # Optional LIVE refresh (DEC-67): when wired, `location_read` asks the collector
         # to force a fresh reading before it reads the store. None: read-only,
         # the last stored fix.
         self._refresher = refresher
         # Accepted but not used by `locate`: the answer carries no address, a
-        # street address is the `reverse_geocode` tool's job.
+        # street address is the `place_read` tool's job.
         self._geocoder = geocoder
         self._guard = DisclosureGuard(circle)
         # LOCATION-DISCLOSURE TRUST (DEC-74, widened by DEC-79): sourced from this
@@ -570,12 +573,12 @@ class Whereis:
         # The household's own name for the spot, when the fix sits inside a saved
         # place's geofence: «喺屋企» is the answer a person wants, and carrying
         # place AND address together means the model never guesses between them.
-        # Geometry runs HERE, server-side; a failed places read just means no
-        # place name.
         place_name: str | None = None
         movement: dict[str, Any] = {}
         try:
-            places = await self._presence.places_for(circle_id=self._circle.circle_id)
+            places = await self._presence.places_for(
+                circle_id=self._circle.circle_id, unit=self._unit,
+            )
             for saved in places:
                 if _within_place(fix.lat, fix.lng, saved):
                     place_name = saved.name
@@ -625,8 +628,8 @@ class Whereis:
         ):
             movement["speed_kmh"] = round(fix.speed_kmh, 1)
         # NO address here, neither Life360's own raw field nor a reverse geocode
-        # (DEC-156). `where_is` answers POSITION (saved place + age + lat/lng); a
-        # street address is the `reverse_geocode` tool's job, fetched only when the
+        # (DEC-156). `location_read` answers POSITION (saved place + age + lat/lng); a
+        # street address is the `place_read` tool's job, fetched only when the
         # model needs one. This keeps `locate` free of external calls.
         return {
             "status": "ok",
@@ -638,7 +641,7 @@ class Whereis:
             "recorded_iso": recorded_iso(fix.ts),
             "wire_state": fix.wire_state.value,
             # lat/lng ALWAYS carried (DEC-156): the model may pass them to
-            # `reverse_geocode` for a street address. They never enter a REPLY
+            # `place_read` for a street address. They never enter a REPLY
             # (R-28's speech half; the docstring teaches the model the same rule).
             **({"place": place_name} if place_name else {}),
             "lat": fix.lat,

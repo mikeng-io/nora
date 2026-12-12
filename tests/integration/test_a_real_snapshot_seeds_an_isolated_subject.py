@@ -112,7 +112,7 @@ async def source(
                 # SAME display name, NO person: the only shape that tells
                 # `person=""` (default) from `person=None` (unknown) apart.
                 Message(body="i can't make it", person=None, at_ms=BEFORE_MS - 4 * MINUTE),
-                Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS - MINUTE),
+                Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS),
             ),
             standing="they are deciding whether friday still works",
             standing_age_hours=3.0,
@@ -206,7 +206,12 @@ async def sandbox(source: Source, pg_template: str, tmp_path: Any) -> AsyncItera
 
 
 async def _seed(subject: Subject, source: Source) -> Any:
-    return await sandbox_from_snapshot(subject, source_url=source.url, before_ms=BEFORE_MS)
+    return await sandbox_from_snapshot(
+        subject,
+        revocation_authority_url=source.url,
+        source_url=source.url,
+        before_ms=BEFORE_MS,
+    )
 
 
 async def _rows(subject: Subject) -> list[Any]:
@@ -229,7 +234,7 @@ async def test_rows_keep_their_real_timestamps_and_the_clock_is_the_moment(sandb
     `before_ms`, so the age the model sees is the age the row had then."""
     await _seed(sandbox, source)
     assert [r.ts for r in await _rows(sandbox)] == [
-        BEFORE_MS - 10 * MINUTE, BEFORE_MS - 4 * MINUTE, BEFORE_MS - MINUTE,
+        BEFORE_MS - 10 * MINUTE, BEFORE_MS - 4 * MINUTE, BEFORE_MS,
     ]
     assert int(sandbox.deps.clock().timestamp() * 1000) == BEFORE_MS
 
@@ -281,7 +286,7 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
         '<m n="2" age="4m ago" from="Miles" author_id="unknown" '
         'at="2025-07-08T18:36:00+00:00">i can\'t make it</m>',
         '<m n="3" age="just now" from="Nora" author_id="nora" '
-        'at="2025-07-08T18:39:00+00:00" delivery="not delivered">want me to move it?</m>',
+        'at="2025-07-08T18:40:00+00:00" delivery="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)
     sender_ids = {r.sender_id for r in await _rows(sandbox)}
@@ -417,7 +422,27 @@ async def test_a_source_that_is_the_subjects_own_database_is_refused(sandbox) ->
     """Reading the room out of the store it is about to be written into would
     seed the copy on top of itself."""
     with pytest.raises(ValueError, match="names the subject's own database"):
-        await sandbox_from_snapshot(sandbox, source_url=sandbox.database_url, before_ms=BEFORE_MS)
+        await sandbox_from_snapshot(
+            sandbox,
+            revocation_authority_url=sandbox.database_url,
+            source_url=sandbox.database_url,
+            before_ms=BEFORE_MS,
+        )
+
+
+async def test_renumbered_sandbox_refuses_current_source_revocations(sandbox, source):
+    engine = create_sql_engine(source.url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("""
+                UPDATE messages SET hidden_at = :withdrawn
+                 WHERE id = (SELECT min(id) FROM messages)
+            """), {"withdrawn": BEFORE_MS + 1})
+    finally:
+        await engine.dispose()
+    with pytest.raises(ValueError, match="renumbered snapshot cannot apply current revocations"):
+        await _seed(sandbox, source)
+    assert await _rows(sandbox) == []
 
 
 async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
@@ -433,7 +458,12 @@ async def test_a_subject_whose_clock_is_not_the_moment_is_refused(
         )) as subject,
     ):
         with pytest.raises(ValueError, match="the subject's clock reads"):
-            await sandbox_from_snapshot(subject, source_url=source.url, before_ms=BEFORE_MS)
+            await sandbox_from_snapshot(
+                subject,
+                revocation_authority_url=source.url,
+                source_url=source.url,
+                before_ms=BEFORE_MS,
+            )
 
 
 async def test_a_moment_before_the_first_row_is_refused(source, pg_template, tmp_path) -> None:
@@ -448,7 +478,12 @@ async def test_a_moment_before_the_first_row_is_refused(source, pg_template, tmp
         )) as subject,
     ):
         with pytest.raises(ValueError, match="holds no row"):
-            await sandbox_from_snapshot(subject, source_url=source.url, before_ms=early)
+            await sandbox_from_snapshot(
+                subject,
+                revocation_authority_url=source.url,
+                source_url=source.url,
+                before_ms=early,
+            )
 
 
 # --- the sandbox database itself ---------------------------------------------
@@ -549,7 +584,12 @@ async def test_a_row_history_image_missing_the_new_hidden_at_key_restores_as_nul
         assert "hidden_at" not in image, "the fixture must simulate a pre-0075 image"
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("messages", 0) >= 1
         sandbox_engine = create_sql_engine(sandbox_url)
         try:
@@ -599,7 +639,12 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
         )
 
     at = datetime.now(UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (sandbox_url, report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
         assert report.copied.get("compute_jobs", 0) >= 1
         sandbox_engine = create_sql_engine(sandbox_url)
         try:
@@ -613,3 +658,61 @@ async def test_an_image_from_before_a_dropped_backfill_restores_the_backfill(
     assert row.task == "a task from before 0094"
     assert row.kind == "legacy"
     assert row.payload == {}
+
+
+# --- a column a later migration made NULLABLE, default kept -----------------
+
+
+async def test_an_image_from_before_a_column_made_nullable_restores_its_default(
+    clean_pg_url: str, pg_template: str, engine: Any,
+) -> None:
+    """`rollup_response.follows` was added NOT NULL with default 0, then made
+    nullable under the tombstone CHECK (a live row must hold it). An image
+    recorded before the column existed has no `follows` key: it restores as
+    the default 0, or the CHECK refuses the table. A NULL an image does
+    record (a tombstoned row's) stays NULL.
+
+    Both rows are written through SQL (their trigger records genuine images);
+    the live row's `follows` key is then stripped from its image.
+    """
+    rows = {7001: "live", 7002: "tombstoned"}
+    async with engine.begin() as conn:
+        for row_id, state in rows.items():
+            await conn.execute(sa.text(
+                "INSERT INTO registry (id, unit, kind) VALUES (:graph_id, 'u', 'aggregate')"
+            ), {"graph_id": f"generated-response-{row_id}"})
+            await conn.execute(sa.text(
+                "INSERT INTO rollup_response (id, graph_id, build_id, unit, build_lineage, "
+                "valid_from_ms, valid_to_ms, as_of_ms, message_id, platform, conversation_id, "
+                "sent_ts, replies, reactions, edits, follows, outcome, state) VALUES (:id, "
+                ":graph_id, 1, 'u', '[[\"presence\", \"a\", null]]'::jsonb, :ms, :ms, :ms, "
+                ":message, 'signal', :cid, :ms, 0, 0, 0, :follows, 'open', :state)"
+            ), {"id": row_id, "graph_id": f"generated-response-{row_id}", "message": row_id,
+                "ms": BEFORE_MS, "cid": ROOM[1], "state": state,
+                "follows": 2 if state == "live" else None})
+        result = await conn.execute(sa.text(
+            "UPDATE row_history SET image = image - 'follows' "
+            "WHERE table_name = 'rollup_response' AND superseded_at IS NULL "
+            "AND (image->>'id')::bigint = 7001 RETURNING image"
+        ))
+        [(image,)] = result.all()
+        assert "follows" not in image, "the fixture must simulate a pre-0099 image"
+
+    at = datetime.now(UTC)
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (sandbox_url, report):
+        assert report.copied.get("rollup_response", 0) >= len(rows)
+        sandbox_engine = create_sql_engine(sandbox_url)
+        try:
+            async with sandbox_engine.connect() as conn:
+                restored = dict((await conn.execute(sa.text(
+                    "SELECT id, follows FROM rollup_response WHERE id IN (7001, 7002)"
+                ))).all())
+        finally:
+            await sandbox_engine.dispose()
+
+    assert restored == {7001: 0, 7002: None}

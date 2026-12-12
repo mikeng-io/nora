@@ -269,13 +269,13 @@ def _open_intentions(
 
 def standing(
     result: RetrievalResult, room: str, room_entity: str, now: datetime,
-    *, open_room_and_unit: bool = False,
+    *, open_room_and_unit: bool = False, whole_unit: bool = False,
 ) -> Standing:
     """Read the room's open intentions, recent endings and situation claims."""
     room_intentions = tuple(
         row for row in result.rows if row.kind == "intention" and (
-            (_in_room(row, room) and (not open_room_and_unit or row.state == "open"))
-            or (row.origin_room is None and row.state == "open")
+            (whole_unit or _in_room(row, room) or row.origin_room is None)
+            and (not (open_room_and_unit or whole_unit) or row.state == "open")
         )
     )
     due = {row.graph_id for row in room_intentions if intention_is_due(row, now)}
@@ -323,7 +323,14 @@ def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
 
 
 def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedRow, ...]:
-    """Read reached items and claims outside this pass's other presentations."""
-    return order_rows(
-        row for row in result.rows if row.kind in ("item", "claim") and row.graph_id not in shown
-    )
+    """Read reached rows outside the other presentations, with exchanges before items."""
+    messages = {
+        cite.graph_id for row in result.rows if row.source == "graph_exchange"
+        for cite in row.evidence
+    }
+    derived = {"claim", "aggregate"}
+    return tuple(sorted(order_rows(
+        row for row in result.rows
+        if row.kind in {*derived, "item"} and row.graph_id not in shown
+        and row.graph_id not in messages
+    ), key=lambda row: row.kind not in derived))

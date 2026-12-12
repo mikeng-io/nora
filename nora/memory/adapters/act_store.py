@@ -15,6 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.memory.adapters.admission_store import _stamp
 from nora.memory.app.acts import PassItem
@@ -47,9 +48,13 @@ class SqlActStore:
         return await self._find(executor, ACT.c.destination == destination)
 
     async def _find(self, executor: str, predicate: sa.ColumnElement[bool]) -> Act | None:
+        act = ACT.c
         async with self._engine.connect() as conn:
-            row = (await conn.execute(
-                sa.select(ACT).where(ACT.c.executor == executor, predicate),
+            row = (await conn.execute(sa.select(
+                act.executor, act.trigger_id, act.ordinal, act.act_kind, act.destination,
+                act.unit, act.authority_identity, act.authority_intention, act.origin_room,
+                act.guarantee, act.idempotency_key,
+            ).where(act.executor == executor, predicate),
             )).mappings().one_or_none()
         if row is None:
             return None
@@ -72,8 +77,9 @@ class SqlActStore:
         async with self._engine.begin() as conn, conn.begin_nested() as attempt:
             if not await _current_claim(conn, authority):
                 return False
+            at = self._registration.semantic_now()
             planes = await self._registration.planes(
-                conn, ACT, unit=authority.unit, occurred_at=datetime.now(UTC),
+                conn, ACT, unit=authority.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
                 identities=(authority.identity,), room=authority.room, key=(identity.id,),
             )
             if authority.pass_context is None:
@@ -113,8 +119,10 @@ class SqlActStore:
             )).scalar()
             if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
                 return
+            at = self._registration.semantic_now()
             planes = await self._registration.planes(
-                conn, OUTCOME, unit=parent["unit"], occurred_at=datetime.now(UTC),
+                conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
+                asserted_at=at,
                 identities=parent["identities"], room=parent["origin_room"],
                 failed=outcome.verdict == "failed",
             )
@@ -139,8 +147,9 @@ class SqlActStore:
         async with self._engine.begin() as conn:
             if kind == "silence" and not await _current_claim(conn, authority):
                 return
+            at = self._registration.semantic_now()
             planes = await self._registration.planes(
-                conn, table, unit=context.unit, occurred_at=datetime.now(UTC),
+                conn, table, unit=context.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
                 identities=(authority.identity,), room=context.room, key=(row_id,),
             )
             planes.update(_stamp(context))
@@ -176,10 +185,11 @@ class SqlActStore:
                  sa.func.jsonb_build_object("reason", output.silence_reason)),
                 else_=output.content,
             ).label("content"),
-        ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live")
+        ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live",
+                graph_visible(NORA_PASS_OUTPUT))
         deliveries = (
             act.unit == unit, act["pass"] == pass_id, act.act_kind == "delivery",
-            act.state == "live",
+            act.state == "live", graph_visible(ACT),
         )
         acts = sa.select(
             act.graph_id, sa.literal("send"), act.asserted_at, sa.literal("nora"),
@@ -191,7 +201,7 @@ class SqlActStore:
             sa.func.jsonb_build_object("act", act.id, "outcome", outcome.verdict,
                                        "result", outcome.result),
         ).select_from(OUTCOME.join(ACT, (outcome.act_id == act.id) & (outcome.unit == act.unit))
-                      ).where(*deliveries, outcome.state == "live")
+                      ).where(*deliveries, outcome.state == "live", graph_visible(OUTCOME))
         items = outputs.union_all(acts, outcomes).subquery()
         async with self._engine.connect() as conn:
             rows = await conn.execute(sa.select(items).where(items.c.graph_id.is_not(None))

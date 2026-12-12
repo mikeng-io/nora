@@ -6,12 +6,12 @@ boundary `tests/test_boundaries.py::test_strands_import_boundary` enforces —
 
 Two entry points, not one, because the pair they wrap is needed at two
 different points of a tag: `build()` runs BEFORE the model turn (the guard is
-a hook the agent needs; the deliverer is what `send_reply` calls into) and
+a hook the agent needs; the deliverer is what `reply_send` calls into) and
 `check_outcome()` runs AFTER it (there is nothing to check until the model
 has had its turn).
 
 `check_outcome` owns the post-invocation "did anything actually go out" check:
-a model that never calls `send_reply`
+a model that never calls `reply_send`
 is counted as `nora_silent_failures_total{reason="no_send_call"}` — unless the
 agent loop was cut off by one of R-8's caps, in which case the label names
 that cap instead (R-23, see the function's own docstring); a delivered reply
@@ -40,7 +40,7 @@ log = logging.getLogger("nora.engagement.deliver")
 @dataclass
 class DeliveryHandle:
     """What the invoke stage needs: `guard` as the agent's hook, `deliverer` as
-    what `send_reply` calls into (and what `check_outcome` inspects afterwards),
+    what `reply_send` calls into (and what `check_outcome` inspects afterwards),
     and `links` as the one object the TOOLS and the `Deliverer` must share.
 
     `links` is on the handle rather than reached for off `deliverer` (DEC-89).
@@ -148,9 +148,9 @@ def build(
         # `Deliverer`'s latch and `ReplyGuard`'s R-7 budget are the SAME number,
         # read here from the same mapping, so they cannot drift. `budgets`
         # is indexed, not `.get`-ed with a fallback — a registry with no
-        # `send_reply` is a wiring fault, and a default would let it start and
+        # `reply_send` is a wiring fault, and a default would let it start and
         # then bound her replies by a number nobody chose.
-        message_cap=budgets["send_reply"],
+        message_cap=budgets["message_send"],
         audience=audience,
         metrics=metrics,
         # DEC-83: who to tell the moment a reply lands, so the ✅ does not wait
@@ -274,7 +274,7 @@ def check_outcome(
     """
     # THE STRICT-SILENCE BOUNDARY. "She chose not to speak" (R-4/R-5: an empty
     # reply, the participation cooldown holding it, or a model that never
-    # called `send_reply` at all) and "the send failed" (bytes that passed
+    # called `reply_send` at all) and "the send failed" (bytes that passed
     # every guard and the platform rejected) must be distinguishable in the
     # trace. `deliverer.last_outcome` (`nora.agent.guards.Deliverer`) carries
     # the distinction — it is the one field `Deliverer.deliver` writes on every

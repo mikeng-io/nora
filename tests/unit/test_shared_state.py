@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from nora.agent.shared_state import read_shared
 from nora.domain.cognition_remind import PendingRemind, RemindContext, check_remind
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 
 T0_MS = 1_780_000_000_000
 T0 = datetime.fromtimestamp(T0_MS / 1000, UTC)
@@ -114,10 +115,9 @@ def test_an_unresolved_new_row_falls_back_to_the_legacy_room_rule():
 
 
 def _send(message_id: int, at_ms: int, text: str = "already said it"):
-    """The real `RecordHit` shape `own_sends` returns — the delivered fact
-    lives under `row`, exactly as `SqlRecordQuery` rows it."""
+    """Use the transcript history shape for delivery evidence."""
     from nora.domain.models import TranscriptRow
-    from nora.domain.record_query import RecordHit
+    from nora.domain.transcript_history import RecordHit
     return RecordHit(
         platform="signal", conversation_id="room-a",
         row=TranscriptRow(
@@ -167,59 +167,6 @@ async def test_a_source_that_raises_is_unavailable_never_nothing_found():
     assert view.status == "unavailable"
     assert ("ledger", "unavailable") in view.sources
 
-
-
-
-async def test_a_destination_read_applies_the_real_ledger_permit():
-    """The only narrower-than-unit rule is the ledger's own `ledger_permits`,
-    run against a real `RenderRoom` and `LedgerEntry`: an unnamed listener
-    in the destination room withholds a room-scoped ledger entry — existence,
-    never content, and no raw room ids — while other kinds stay unit-visible."""
-    from nora.agent.standing_ledger import ledger_permits
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.standing_ledger import LedgerEntry
-
-    class _Ledger:
-        async def read(self, unit, platform, conversation_id):
-            return (entry,) if (platform, conversation_id) == ROOM_B else ()
-
-    entry = LedgerEntry(
-        id="d1", kind="decision", unit="u1", scope="room",
-        platform="signal", conversation_id="room-b",
-        revision=1, status="open", subject="pick the venue",
-        opened_at=T0_MS - 60_000, last_revised_at=T0_MS - 60_000,
-        body="we lean toward the pier",
-    )
-    target = RenderRoom(
-        RoomFacts(
-            "signal", frozenset({"room-a"}), "u1",
-            frozenset({"kit", "ana"}), primary_id="room-a", label="room-a",
-        ),
-        live=LiveRoom(frozenset({"kit", "ana"}), unnamed=1),
-        mode="off",
-    )
-
-    def permit(e):
-        return ledger_permits(e, target)
-
-    view = await read_shared(
-        unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-        room=ROOM_A, permit=permit,
-        ledger=_Ledger(),
-        record_query=_Sends([
-            _send(10, T0_MS - 30_000),
-            SimpleNamespace(platform="signal", conversation_id="room-b",
-                            row=_send(11, T0_MS - 60_000).row),
-        ]),
-    )
-    decision = next(e for e in view.entries if e.kind == "decision")
-    assert decision.permitted is False
-    # Unit-internal knowledge stays whole for the other kinds (DEC-231):
-    # the send in the other room is readable to this unit's destination.
-    send = next(e for e in view.entries if e.kind == "send")
-    assert send.permitted is True
-
-
 async def test_a_unit_read_sees_every_room():
     """The session's read is the unit itself (DEC-231): nothing is
     withheld — the same stores, one boundary wider."""
@@ -229,7 +176,7 @@ async def test_a_unit_read_sees_every_room():
     )
     view = await read_shared(
         unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-        record_query=_Sends([_send(10, T0_MS - 30_000), room_b_send]),
+        transcript_history=_Sends([_send(10, T0_MS - 30_000), room_b_send]),
     )
     assert all(e.permitted for e in view.entries)
 
@@ -256,7 +203,7 @@ async def test_an_unresolved_remind_persists_until_a_newer_ok_discharges_it():
     )
     await store.save(TagTrace(
         tag_id="t1", conversation_id="room-a", messages=messages,
-        transcript=(), outcome="send_reply", created_at=T0_MS - 1000,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 1000,
         unit="u1", occasion="cognition",
     ))
     view = await read_shared(
@@ -277,7 +224,7 @@ async def test_an_unresolved_remind_persists_until_a_newer_ok_discharges_it():
     )
     await store.save(TagTrace(
         tag_id="t2", conversation_id="room-a", messages=resolved_messages,
-        transcript=(), outcome="send_reply", created_at=T0_MS - 500,
+        transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 500,
         unit="u1", occasion="cognition",
     ))
     view2 = await read_shared(
@@ -306,13 +253,13 @@ async def test_a_filtered_fact_walk_finds_unresolved_past_irrelevant_turns():
                                 "content": [{"json": {
                                     "status": "unresolved",
                                     "reason": "subject_unresolved"}}]}}]},
-        ), transcript=(), outcome="send_reply", created_at=T0_MS - 5000,
+        ), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 5000,
         unit="u1", occasion="cognition"))
     for i in range(40):
         await store.save(TagTrace(
             tag_id=f"t-chatter-{i}", conversation_id="room-a", messages=(
                 {"role": "user", "content": [{"text": f"noise {i}"}]},),
-            transcript=(), outcome="send_reply",
+            transcript=(), outcome=TOOL_DELIVERY_OUTCOME,
             created_at=T0_MS - 4000 + i, unit="u1", occasion="tag"))
 
     view = await read_shared(
@@ -340,7 +287,7 @@ async def test_closed_history_does_not_poison_the_fact_read():
                                 "content": [{"json": {
                                     "status": "unresolved",
                                     "reason": "subject_unresolved"}}]}}]},
-        ), transcript=(), outcome="send_reply", created_at=T0_MS - 9_000_000,
+        ), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=T0_MS - 9_000_000,
         unit="u1", occasion="cognition"))
     for i in range(205):
         await store.save(TagTrace(
@@ -351,7 +298,7 @@ async def test_closed_history_does_not_poison_the_fact_read():
                 {"role": "user", "content": [
                     {"toolResult": {"toolUseId": f"c{i}", "status": "success",
                                     "content": [{"json": {"status": "ok"}}]}}]},
-            ), transcript=(), outcome="send_reply",
+            ), transcript=(), outcome=TOOL_DELIVERY_OUTCOME,
             created_at=T0_MS - 10_000 + i, unit="u1", occasion="cognition"))
 
     view = await read_shared(
@@ -451,7 +398,7 @@ async def test_the_reader_keeps_an_unresolved_only_view():
 
 async def test_a_delivered_message_without_text_is_still_a_delivery_fact():
     view = await read_shared(unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-                             record_query=_Sends([_send(9, T0_MS - 1000, "")]))
+                             transcript_history=_Sends([_send(9, T0_MS - 1000, "")]))
     assert view.status == "ok"
     (entry,) = view.entries
     assert (entry.kind, entry.id, entry.subject) == ("send", "9", "message without text")

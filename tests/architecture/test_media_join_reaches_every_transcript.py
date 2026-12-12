@@ -42,6 +42,9 @@ _TRANSCRIPT_READS = (
 #: Inverted, a new module reading the record store appears in the discovered
 #: set and has to be classified — joined, or exempted here with a sentence.
 _NOT_A_BUILDER = {
+    "nora/conversation/adapters/tools/query.py": (
+        "reads source events and individual affected message references"
+    ),
     # `room_sightings` (the ONLY caller of `media_rows`, shared by `media_fetch`,
     # room search and the documents. Image resolver, which needs no entry itself;
     # this test's mechanism is per module path, so the exemption cannot be
@@ -81,7 +84,7 @@ _NOT_A_BUILDER = {
         "the shared `_transcript_messages` renderer; every caller's rows are "
         "already joined through the injected MediaJoin before it runs"
     ),
-    # `generate_image`'s `_held_media` custody check reads rows for their
+    # `image_create`'s `_held_media` custody check reads rows for their
     # `media_json` markers only — no message body reaches a model.
     "nora/media/adapters/tools/create.py": (
         "reads rows for media_json custody markers (reference images), hands "
@@ -92,9 +95,6 @@ _NOT_A_BUILDER = {
     "nora/subagents/adapters/tools.py": (
         "reads the subagent job store, not message bodies"
     ),
-    # Its `.since` is an event cursor, not a transcript read; the canonical
-    # effects it holds reach the model only through `Judge.bind_evidence`,
-    # which renders file links as handles (`HAND_BUILT` in the gate).
     "nora/subject/effect_capture.py": (
         "custody of the raw canonical effects bound for the judge; its one "
         "model-bound projection renders through grading.bind_evidence"
@@ -116,8 +116,11 @@ _NOT_A_BUILDER = {
 #: if the module stops reading `messages` (stale entry — delete it) and red if
 #: it starts joining (limitation closed — delete it).
 _UNJOINED_BY_OWN_SQL = {
+    "nora/infra/sql/graph_exchanges.py": (
+        "indexes aggregate text with bare media handles and scoped member citations"
+    ),
     "nora/memory/adapters/debrief_store.py": (
-        "returns room message text and attachment handles. Cached image or video "
+        "returns room message text and visible attachment handles. Cached image or video "
         "descriptions are absent unless the pass recorded them in a tool result."
     ),
     "nora/infra/sql/snapshot.py": (
@@ -139,11 +142,15 @@ _UNJOINED_BY_OWN_SQL = {
 #: reader added later and never listed here passes both gates silently — the
 #: exact failure this file exists to catch, one AST shape further down.
 _NOT_A_RAW_READER = {
+    "nora/memory/adapters/condition_matcher.py": (
+        "matches a visible message against an exact condition and passes its witness to the "
+        "intention lifecycle; renders no transcript"
+    ),
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),
     "nora/infra/sql/standing_ledger.py": (
-        "a store span read; load_transcript and room_read join the returned rows through MediaJoin"
+        "a store span read; transcript_read joins the returned rows through MediaJoin"
     ),
     # `nora/infra/sql/audit.py` DEFINES `recent`/`since`/`since_including_nora`/
     # `unattributed` — it is the thing `_discovered_readers` finds callers of,
@@ -152,7 +159,7 @@ _NOT_A_RAW_READER = {
     "nora/infra/sql/audit.py": "defines the record store's own reads, is not a caller of them",
     # The Record read behind `record_query`, a store like `audit.py`. Its one caller, the tool in
     # `nora/agent/tools.py`, runs the rows through the shared `MediaJoin`.
-    "nora/infra/sql/record_query.py": (
+    "nora/infra/sql/transcript_history.py": (
         "a store read; its one caller, record_query, joins the rows it returns"
     ),
     # The Rollup reads a member's body only to ask whether it names her
@@ -204,23 +211,12 @@ def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str
         # INSIDE `audit.py`, so a module building a transcript through it reads
         # bodies with its own SQL while naming no `body` column at all; without
         # this clause such a module would silently fall out of the set.
-        hit = any(
-            (
-                isinstance(node, ast.Attribute)
-                and node.attr == "body"
-                and isinstance(node.value, ast.Attribute)
-                and isinstance(node.value.value, ast.Name)
-                and node.value.value.id == "MESSAGES"
-                and node.value.attr == "c"
-            )
-            or (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "transcript_select"
-            )
+        if _reads_messages(tree) or any(
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "transcript_select"
             for node in ast.walk(tree)
-        )
-        if hit:
+        ):
             found.add(rel)
     return found
 
@@ -263,13 +259,7 @@ def _discovered_readers(root: pathlib.Path | None = None) -> dict[str, set[str]]
 PATHS = {
     "nora/engagement/context.py": "tag",
     "nora/app/fire.py": "fire",
-    "nora/engagement/stages/debrief.py": "debrief",
     "nora/app/wake_floor.py": "wake",
-    # The conversation tools' record_query hit render (`query.py`); record.py/
-    # rooms.py share the label — the discovery sees only the toolkit's
-    # `_transcript_messages` store read (in `_NOT_A_BUILDER` above).
-    "nora/conversation/adapters/tools/query.py": "load_transcript",
-    "nora/ingest/relevance_gate.py": "relevance_gate",
     # The eval seam's JUDGE source: the seeded window, rendered as she
     # was shown it, for a model that grades her reply against it.
     "nora/subject/sandbox.py": "judge_source",
@@ -323,9 +313,8 @@ def test_every_transcript_builder_awaits_the_shared_join(rel: str) -> None:
         and node.value.func.attr == "enrich"
         for node in ast.walk(tree)
     )
-    # `debrief.py` wraps it in `asyncio.wait_for`, so the awaited call is the
-    # timeout rather than `enrich` itself — accept either shape, since what is
-    # being asserted is that the call is MADE.
+    # Some transcript consumers wrap enrichment in `asyncio.wait_for`, so
+    # accept either shape; the assertion is that the call is made.
     calls_enrich = awaits_enrich or any(
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -413,6 +402,33 @@ def test_the_unjoined_by_own_sql_set_is_not_hand_maintained() -> None:
     )
 
 
+def _messages_columns(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Attribute) and node.attr == "c"
+            and isinstance(node.value, ast.Name) and node.value.id == "MESSAGES")
+
+
+def _reads_messages(tree: ast.Module) -> bool:
+    """Read the message body directly or through an alias of the column collection."""
+    aliases = {target.id for node in ast.walk(tree)
+               if isinstance(node, ast.Assign) and _messages_columns(node.value)
+               for target in node.targets if isinstance(target, ast.Name)}
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "body" and (
+            _messages_columns(node.value)
+            or (isinstance(node.value, ast.Name) and node.value.id in aliases)
+        )
+        for node in ast.walk(tree)
+    )
+
+
+def test_a_messages_alias_counts_only_when_a_column_is_read_through_it() -> None:
+    bound = "m = MESSAGES.c\n"
+    assert not _reads_messages(ast.parse(bound))
+    assert not _reads_messages(ast.parse(bound + "stmt = select(m.id)\n"))
+    assert _reads_messages(ast.parse(bound + "stmt = select(m.body)\n"))
+    assert _reads_messages(ast.parse("stmt = select(MESSAGES.c.body)\n"))
+
+
 @pytest.mark.parametrize("rel,reason", sorted(_UNJOINED_BY_OWN_SQL.items()))
 def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     rel: str, reason: str,
@@ -442,15 +458,7 @@ def test_the_unjoined_builders_are_still_unjoined_and_still_say_so(
     source = _source(rel)
     tree = ast.parse(source)
 
-    reads_messages = any(
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Attribute)
-        and isinstance(node.value.value, ast.Name)
-        and node.value.value.id == "MESSAGES"
-        and node.value.attr == "c"
-        for node in ast.walk(tree)
-    )
-    assert reads_messages, (
+    assert rel in _discovered_raw_message_readers(), (
         f"{rel} no longer selects from MESSAGES — delete its "
         f"_UNJOINED_BY_OWN_SQL entry rather than leaving a module the gate "
         f"silently checks nothing about"

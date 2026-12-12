@@ -1,27 +1,22 @@
-"""The words the wake's `agenda`, `reads` and `notes` blocks teach the model.
+"""The wake block descriptions match the fields the model actually reads."""
 
-`nora/app/wake_pass.py` declares these block types for the wake prompt, and the model reads
-their description and field glosses as written. Each phrase below is a sentence a reader
-needs; losing one leaves a field or a line shape unexplained.
-"""
+import re
+from datetime import timedelta
 
 import pytest
 
 from nora.app import wake_pass
 from nora.domain.block_types import BLOCK_TYPES
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
+from nora.memory.adapters.wake_blocks import wake_blocks
+from nora.memory.domain.pass_inputs import WakeInput
+from nora.memory.domain.retrieval import RetrievalBounds, RetrievalResult
+from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 
 PHRASES = [
-    ("agenda", "its sections run Decided, Open, Owed, Proposed, Ruled out. An Owed"),
-    ("agenda", "marked `own` holds what you sent. Chat data"),
-    ("agenda", "counted. A rollup is a fact"),
-    ("agenda", "An Owed line is `<name> -> <what> -> <due> [<ids>]`:"),
-    ("agenda", "A Ruled out line is `<option>: <reason> (<names>) [<ids>]`."),
-    ("agenda", "citing them, as the `n` and `from` fields say;"),
-    ("agenda", "use this exact name in parentheses before cited ids"),
-    ("agenda", "`yes` if its words changed after they were said"),
-    ("agenda", "the row's citation id (negative for non-message records)"),
     ("notes", "its handle in this list; real note id when id_kind is real"),
-    ("reads", "as `platform:conversation_id` beside its label. Code wrote it;"),
+    ("reads", "graph reads cover the whole unit outside sealed direct rooms."),
 ]
 
 
@@ -39,3 +34,23 @@ def test_the_wake_declares_the_blocks_whose_words_are_pinned_here():
 @pytest.mark.parametrize(("name", "phrase"), PHRASES)
 def test_the_block_type_keeps_the_sentence_a_reader_needs(name, phrase):
     assert phrase in _text(name)
+
+
+def test_agenda_glosses_match_the_rendered_item_attributes():
+    stimulus = GraphStimulus("unit", "new_item", ITEM.graph_id, NOW, "messages")
+    builder = GraphPresentationBlocks(NOW, GROUP, frozenset())
+    bounds = RetrievalBounds(0, 1, 1, NOW - timedelta(days=1), NOW)
+    result = RetrievalResult("ok", bounds, (ITEM,))
+    (agenda, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
+    opening = re.search(r"<item ([^>]+)>", str(agenda.body))
+    assert opening is not None
+    attrs = set(re.findall(r'(\w+)="[^"]*"', opening[1]))
+    assert attrs == dict(BLOCK_TYPES["agenda"].annotations).keys() == {"kind", "time", "room"}
+    assert "when the change became due for a look" in _text("agenda")
+    for retired in ("m elements", "marked `own`", "rollup", "Decided", "Owed", "Ruled out"):
+        assert retired not in _text("agenda")
+
+    transcript_glosses = dict(BLOCK_TYPES["transcript"].annotations)
+    assert "graph ID to cite" in transcript_glosses["item"]
+    assert "woken for" in transcript_glosses["item"] and "absent" in transcript_glosses["item"]
+    assert "source_id" not in transcript_glosses

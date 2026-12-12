@@ -29,10 +29,8 @@ it does not restate the reasons. Every tool lives in its area's adapter (`nora/<
 1. `<domain>_<verb>`, `[a-z0-9_]`, at most 64 characters. The verb comes from
    `VERBS` in `tests/architecture/test_tool_names.py`; read it there. A new verb
    goes into that constant in a PR that says why none of the existing ones fits.
-2. **Never rename an existing tool** without a `tool_selection` run that shows the
-   current name causing a misroute (0004). One rename at a time. A renamed or
-   removed name goes into `_RENAMED_SINCE`; never edit `_SNAPSHOT_2026_09_24`
-   (its digest is pinned).
+2. **Use the canonical naming rule in ADR 0042.** A rename changes every
+   caller and surface together. Measure the change with `tool_selection`.
 3. **A new same-domain pair** (`instagram_read` beside `instagram_search`) gets
    cases in `evals/corpora/tool_selection.yaml` naming the sibling in
    `not_tools`, so its routing is measured, not assumed.
@@ -120,35 +118,19 @@ What the tests enforce:
 
 ## 7. Measure, before and after
 
-1. **Routing**, for any change to a name, a first paragraph or a level: the
-   `tool_selection` corpus on master and on the branch, narrowed by `--case`
-   to what the change can move — every case naming the tool in `tools`, the
-   sibling negatives naming it in `not_tools`, and one control that routes
-   elsewhere (`evals/corpora/tool_selection.yaml` `metadata:`). For a
-   `where_is` change:
-   ```bash
-   python -m evals tool_selection \
-     --case route_where_is_now --case route_where_been_today \
-     --case route_routine_read_future --case route_routine_read_english \
-     --case route_routine_read_usually --case route_routine_read_arrival \
-     --case route_routine_read_departure_english \
-     --case route_weather_not_web --sample N --reasons \
-     --grading-contract "$GRADING_CONTRACT" --grading-contract-sha256 "$GRADING_CONTRACT_SHA256"
-   ```
-   Take the independent contract/hash from `nora-eval`'s fixed run brief.
-   `--reasons` prints the tools each draw executed. Choose N for the claim and
-   check the `estimate:` line — the run refuses over 60 minutes, so the whole
-   corpus at `--sample 5` (~7 h an arm) can never be the recipe. How and where
-   to run it (the deploy host, the eval worktree, one run at a time, n by the
-   question) is `nora-eval`.
-2. **Reporting**, when interpretation moves into a result: the `tool_reporting`
-   corpus with `--judge`, same two arms.
-3. **Check the eval feeds the tool what production does.** A tool's next step
-   depends on what the previous tool RETURNED. If an eval case gets a different
-   result shape than a live call would (a fake handle, a missing backend), the
-   run cannot gate the change: say so in the PR and verify live.
-4. **Put the numbers in the PR**: both arms, n, the cases that moved, the
-   commands, and that the humanizer ran.
+1. **Routing.** For changes to a name, first paragraph or level, use the v1
+   `tool_selection` corpus. Cover the cases that name the tool, sibling
+   negatives and a control that routes elsewhere. Use the same selection and
+   binding in both arms.
+2. **Reporting.** When interpretation moves into a result, use the v1
+   `tool_reporting` corpus. Check the case supplies the production result shape
+   the next tool depends on.
+3. **Run through the eval SOP.** Use `python -m evals plan` with the authorized
+   caps and `python -m evals run --plan` once per authorized arm. Check execution,
+   validity and behavior in the private receipts. Use `python -m evals compare`
+   and report the arm SHAs, trial counts, cases that moved and humanizer evidence
+   in the PR. Follow [nora-eval](../nora-eval/SKILL.md) and the
+   [eval SOP](../../../docs/operations/eval-sop.md).
 
 ## 8. After deploy: one real call
 

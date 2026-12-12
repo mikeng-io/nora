@@ -2,7 +2,7 @@
 
 ADR 0008 declared the output contract and ADR 0009 amended its vocabulary: the three
 states are the CORE, the extensions the live tool surface uses are DECLARED, and
-`load_transcript` keeps its deliberately status-free shape. This file is that decision's
+`transcript_read` keeps its deliberately status-free shape. This file is that decision's
 reader, in three layers:
 
 1. **The vocabulary** — pinned by value, so an extension cannot be added silently and the
@@ -129,7 +129,7 @@ def test_the_contract_table_pins_what_each_shape_requires() -> None:
     """ADR 0009 §2's whole point: `messages` must NOT require a status.
 
     This is the assertion that fails for a status enum on every shape. Under a
-    universal `required: ["status"]`, `load_transcript`'s every SUCCESSFUL call
+    universal `required: ["status"]`, `transcript_read`'s every SUCCESSFUL call
     became `{"status": "unavailable", "reason": "malformed_result"}` — the recall
     ladder's middle rung dying silently rather than loudly.
     """
@@ -252,7 +252,7 @@ def test_every_dict_returning_tool_declares_an_output_contract(tool: str) -> Non
 
     ADR 0008 as amended: every tool whose result carries the status axis declares one,
     DATA tools and action verbs alike. The set is derived from the RETURN TYPE, not from
-    `source_tier`, which misses the action verbs (`send_to`, the events family) where the
+    `source_tier`, which misses the action verbs (`room_send`, the events family) where the
     honesty axis matters most: a tool handing the model a dict is handing it a shape,
     whatever kind of verb it is.
     """
@@ -277,7 +277,7 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 def test_only_a_shaped_result_declares_a_contract() -> None:
     """The other direction, derived rather than name-listed.
 
-    `now` returns a formatted string and `send_reply` returns a bool; neither
+    `clock_read` returns a formatted string and `reply_send` returns a bool; neither
     has an object to validate, and declaring `three_state` on one would make
     every successful call fail closed. `skills` is `plugin=True` — this registry
     does not build it, so there is no result of ours to check at all.
@@ -289,7 +289,7 @@ def test_only_a_shaped_result_declares_a_contract() -> None:
     assert offenders == set(), f"declares a contract with no object to check: {sorted(offenders)}"
 
 
-def test_load_transcript_declares_the_status_free_contract() -> None:
+def test_transcript_read_declares_the_status_free_contract() -> None:
     """ADR 0009 §2, pinned by value because the ADR decides it by name.
 
     Both its returns are `_memory_result({"messages": ...})` and neither carries
@@ -298,8 +298,8 @@ def test_load_transcript_declares_the_status_free_contract() -> None:
     is written down here is that "everything is three_state" is the wrong
     generalisation to reach for the next time a tool is added.
     """
-    assert NATIVE_TOOLS["load_transcript"].output_contract == "messages"
-    assert "status" not in OUTPUT_CONTRACTS[NATIVE_TOOLS["load_transcript"].output_contract]
+    assert NATIVE_TOOLS["transcript_read"].output_contract == "messages"
+    assert "status" not in OUTPUT_CONTRACTS[NATIVE_TOOLS["transcript_read"].output_contract]
 
 
 @pytest.mark.parametrize("tool", sorted(NATIVE_TOOLS))
@@ -319,27 +319,10 @@ def test_spec_carries_the_contract_rather_than_the_default(tool: str) -> None:
 
 
 def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
-    """ADR 0009 §5: the constant is the single source, scanned not hand-listed.
+    """Match tool status literals and the membership outcome map to the vocabulary.
 
-    Every `{"status": "<literal>"}` in `nora.agent.**` plus the area tool
-    sources — the tools, the relay,
-    the whereis ladder, the arithmetic refusals — is a status the model can
-    actually be handed, so each one has to be a value the validator will accept.
-    A literal outside the vocabulary is a tool that fails closed on its own
-    honest answer, and it would reach production as a silent `unavailable`
-    rather than as a red test.
-
-    Scanned across the package rather than pinned to `tools.py` because the
-    statuses are NOT all written there; a hand-copied list of the modules that
-    happen to contain one is the second definition this test exists to avoid.
-
-    `no_route` is the one vocabulary member with no literal in this package: it
-    is minted in `nora.infra.routes` and reaches the model verbatim through
-    `route`'s pass-through of the provider's own dict. It is subtracted by NAME
-    below rather than by loosening the assertion to an inequality, so the day it
-    grows a call site here — or the day a second value goes the same way — this
-    test says which one and why.
-    """
+    The routing provider returns `no_route` directly to `route_search`."""
+    from nora.people.adapters.tools.membership import _OUTCOME_STATUS
     from tests.tool_view import _tool_source_paths
 
     found: dict[str, list[str]] = {}
@@ -366,16 +349,22 @@ def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
             for key, value in zip(node.keys, node.values, strict=True):
                 if not (isinstance(key, ast.Constant) and key.value == "status"):
                     continue
-                if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                    # Admission entries are nested under the tool's operations field.
-                    if value.value == "admitted" and node in operation_entries:
-                        continue
-                    found.setdefault(value.value, []).append(f"{path.name}:{value.lineno}")
+                pending = [value]
+                while pending:
+                    branch = pending.pop()
+                    if isinstance(branch, ast.IfExp):
+                        pending.extend((branch.body, branch.orelse))
+                    elif isinstance(branch, ast.Constant) and isinstance(branch.value, str):
+                        # Admission entries are nested under the tool's operations field.
+                        if branch.value == "admitted" and node in operation_entries:
+                            continue
+                        found.setdefault(branch.value, []).append(f"{path.name}:{branch.lineno}")
 
     # Positive control FIRST: an empty `outside` below is also true of a scan
     # that parsed nothing. Asserted as an EQUALITY so it works both ways — no
     # literal here is outside the vocabulary, and no vocabulary member is dead.
-    assert set(found) | {"no_route"} == set(OUTPUT_STATUSES), sorted(found)
+    statuses = set(found) | {"no_route"} | set(_OUTCOME_STATUS.values())
+    assert statuses == set(OUTPUT_STATUSES), statuses.symmetric_difference(OUTPUT_STATUSES)
     assert sum(len(v) for v in found.values()) > 100
 
     outside = {s: sites for s, sites in found.items() if s not in OUTPUT_STATUSES}
@@ -449,7 +438,7 @@ async def test_a_result_that_fails_its_contract_is_replaced(
 async def test_a_tool_declaring_no_contract_is_not_validated() -> None:
     """`None` means NOT VALIDATED, and it has to mean it at runtime too.
 
-    `send_reply` returns a bool and `now` returns a string; a wrapper that
+    `reply_send` returns a bool and `clock_read` returns a string; a wrapper that
     validated them anyway would replace every successful call with
     `unavailable`. Asserted with a value that WOULD fail `three_state`, so a
     wrapper quietly validating everything cannot pass this by luck.

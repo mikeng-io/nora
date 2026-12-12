@@ -168,10 +168,20 @@ async def test_a_full_restore_hands_the_drive_an_identity_map_and_the_evidence_a
 
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, tmp_path, at_ms)) as subject,
     ):
-        seeded = await restored_room(subject, source_url=clean_pg_url, before_ms=at_ms)
+        seeded = await restored_room(
+            subject,
+            revocation_authority_url=clean_pg_url,
+            source_url=clean_pg_url,
+            before_ms=at_ms,
+        )
         assert seeded.now_ms == at_ms
         assert seeded.rows == {i: i for i in seed["ids"]}, "ids are copied verbatim"
         assert late not in seeded.rows
@@ -236,7 +246,12 @@ async def test_a_full_restore_hands_the_drive_an_identity_map_and_the_evidence_a
         finally:
             await sandbox.dispose()
         with pytest.raises(ValueError, match="identity"):
-            await restored_room(subject, source_url=clean_pg_url, before_ms=at_ms)
+            await restored_room(
+                subject,
+                revocation_authority_url=clean_pg_url,
+                source_url=clean_pg_url,
+                before_ms=at_ms,
+            )
 
 
 @pytest.mark.asyncio
@@ -247,15 +262,32 @@ async def test_a_full_restore_refuses_a_room_that_held_nothing_and_a_clock_off_t
     seed = await _seed(clean_pg_url, pg_template, engine, tmp_path)
     at_ms = seed["at_ms"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
-    async with sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report):
+    async with sandbox_as_of(
+        clean_pg_url,
+        at,
+        revocation_authority_url=clean_pg_url,
+        template=pg_template,
+    ) as (url, _report):
         async with offline_subject(_spec(url, tmp_path, at_ms, room=("signal", "g2"))) as empty:
             with pytest.raises(ValueError, match="held no row"):
-                await restored_room(empty, source_url=clean_pg_url, before_ms=at_ms)
+                await restored_room(
+                    empty,
+                    revocation_authority_url=clean_pg_url,
+                    source_url=clean_pg_url,
+                    before_ms=at_ms,
+                )
         async with offline_subject(_spec(url, tmp_path, at_ms)) as subject:
             with pytest.raises(ValueError, match="clock"):
-                await restored_room(subject, source_url=clean_pg_url, before_ms=at_ms - 1)
+                await restored_room(
+                    subject,
+                    revocation_authority_url=clean_pg_url,
+                    source_url=clean_pg_url,
+                    before_ms=at_ms - 1,
+                )
             with pytest.raises(ValueError, match="own database"):
-                await restored_room(subject, source_url=url, before_ms=at_ms)
+                await restored_room(
+                    subject, revocation_authority_url=url, source_url=url, before_ms=at_ms
+                )
 
 
 def _uuid(head: str, tail: int) -> str:
@@ -335,7 +367,12 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
     events = seed["events"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, tmp_path, at_ms)) as subject,
     ):
         async def facts(evidence: dict[str, Any]) -> str:
@@ -362,8 +399,8 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
 
         for evidence, why in (
             ({"messages": [seed["other_room"]]}, "own room"),
-            ({"events": [events["outside"][:8]]}, "neither in the case's room"),
-            ({"events": ["e4e4e4e4"]}, "2 events rows"),
+            ({"events": [events["outside"][:8]]}, "no unique held events record"),
+            ({"events": ["e4e4e4e4"]}, "no unique held events record"),
             ({"rollup_outings": [seed["stale"]]}, "build"),
         ):
             with pytest.raises(EvidenceUnavailableError, match=why):
@@ -388,7 +425,12 @@ async def test_a_rollup_with_two_current_builds_answers_no_outing(
     at_ms = seed["at_ms"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
-        sandbox_as_of(clean_pg_url, at, template=pg_template) as (url, _report),
+        sandbox_as_of(
+            clean_pg_url,
+            at,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report),
         offline_subject(_spec(url, tmp_path, at_ms)) as subject,
     ):
         for evidence in ({"rollup_window_days": 7}, {"rollup_outings": [seed["inside"]]}):

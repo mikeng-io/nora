@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 
 from nora.agent.catalog.groups import (
-    LOAD_TRANSCRIPT_DEFAULT,
-    LOAD_TRANSCRIPT_MAX,
     NATIVE_TOOL_BUDGETS,
+    TRANSCRIPT_READ_DEFAULT,
+    TRANSCRIPT_READ_MAX,
 )
 from nora.agent.guards import Deliverer
 from nora.agent.markdown import render_markdown
@@ -35,7 +35,7 @@ from tests.test_doctrine_loader import write
 
 TARGET = ConversationTarget("signal", "g1", "group")
 
-# `transit` is the one tool here with a collaborator outside the host, and
+# `transit_read` is the one tool here with a collaborator outside the host, and
 # these fixtures are not about it. A real `TransitClient` aimed at a closed port
 # is used rather than a stand-in object: CLAUDE.md forbids a port gaining a
 # second implementation without a shared contract suite, and a one-method stub
@@ -87,7 +87,7 @@ async def wiring(record_pg_url, tmp_path):
         await store.append(message=NormalizedMessage("signal", "g1", "group", "+852111",
                                                       "Miles", i, f"m{i}", {}))
     # A second, unrelated conversation with its own rows — the cross-group
-    # leak probe needs a real second group to prove load_transcript
+    # leak probe needs a real second group to prove transcript_read
     # cannot be steered into it by a model-supplied conversation_id.
     for i in range(3):
         await store.append(message=NormalizedMessage("signal", "g2", "group", "+852222",
@@ -103,7 +103,7 @@ async def wiring(record_pg_url, tmp_path):
     sink = SinkSender()
     deliverer = Deliverer(store=store, adapter=sink, target=TARGET, doctrine=doctrine,
                           canary="C", tag_id="t1", nora_sender_id="nora",
-                          message_cap=NATIVE_TOOL_BUDGETS["send_reply"],
+                          message_cap=NATIVE_TOOL_BUDGETS["message_send"],
                           audience="tag", metrics=Metrics())
     metrics = Metrics()
     persons = load_persons(persons_file)
@@ -131,89 +131,110 @@ async def test_wiring_reuses_the_module_database(wiring, pg_module_url):
 
 def test_every_declared_tool_is_built(wiring):
     assert set(wiring["tools"]) == {
-        # DEC-146: the window-scoped rung of the recall ladder, below
-        # `load_transcript`. Exercised in tests/test_who_said.py.
-        "who_said", "now", "load_transcript", "send_reply", "reaction_send", "search_gifs",
-        "send_gif", "send_to",
+        # Verbatim attribution over recorded history.
+        "transcript_search",
+        "clock_read",
+        "transcript_read",
+        "message_send",
+        "gif_search",
         # The room tools.
         "room_list",
-        "room_read", "member_update",
-        # The Record under lineage.
-        "record_query",
+        "member_update",
         # The observation Record's task reads (docs/design/platform/observations.md
         # 05): built like every closure; with no observation store wired they
         # answer `unavailable` rather than `nothing_found`.
-        "poll_list", "poll_read", "room_state_read",
+        "poll_list",
+        "poll_read",
+        "observation_query",
         # Built here like every closure; only a Dreamer loop is OFFERED them
         # (`nora.agent.surface.DREAMER_LOOP_TOOLS`).
-        "rollup_read", "social_read", "group_members",
-        "lookup_person",
-        "calculate",
-        "transit",
-        "route",
-        "place_info", "saved_places", "where_is",
+        "social_read",
+        "member_list",
+        "member_search",
+        "math_run",
+        "transit_read",
+        "route_search",
+        "place_read",
+        "place_list",
+        "location_read",
         # DEC-156: the fetch surface — coordinate to place, the read half.
-        "reverse_geocode",
         # DEC-155: the derived-presence history tool (where someone HAS BEEN).
-        "where_been",
+        "location_query",
         # Where someone usually is, from the Tier 4 forecast.
         "routine_read",
         # Live digital activity (online / playing /
-        # voice) — exercised in tests/unit/test_online_now.py.
-        "online_now", "media_fetch",
+        # voice) — exercised in tests/unit/test_activity_read.py.
+        "activity_read",
+        "media_fetch",
         # A shared file link, read as text.
-        "file_fetch", "generate_image", "media_search", "media_send", "web_search", "web_fetch",
+        "file_fetch",
+        "image_create",
+        "media_search",
+        "web_search",
+        "web_fetch",
         # x_read and x_search (DEC-201):
         # READ-ONLY X via the host bridge.
         "x_read",
         "x_search",
         # linkedin_read and linkedin_search (DEC-201): READ-ONLY LinkedIn via
         # the same host bridge, inert unless [social.linkedin] enabled.
-        "linkedin_read", "linkedin_search",
+        "linkedin_read",
+        "linkedin_search",
         # instagram_read: a person's Instagram
         # profile or story, over the instagram-bridge.
         "instagram_read",
         # instagram_search: Instagram
         # accounts matching free text, over the instagram-bridge.
-        "instagram_search", "weather",
+        "instagram_search",
+        "weather_read",
         # TD open-data parking vacancy (data.gov.hk hk-td-tis_5).
-        "parking_status",
+        "parking_read",
         # Google Nearby Search parking discovery around a named place/position.
-        "find_parking",
+        "parking_search",
         # The six music verbs are built here too. The Discord-only cut
         # is `ToolScope`'s, pinned by
         # `test_non_discord_catalog_omits_music_tools`.
-        "play_music", "skip_music", "top_music", "stop_music", "music_status", "set_music_volume",
+        "music_play",
+        "music_cancel",
+        "music_update",
+        "music_read",
         # The loader. Built for every turn;
         # `surface()` hands it to the model only when something is deferred.
-        "load_tools",
+        "tool_load",
         # Nora's computer (DEC-243).
         "computer_run",
         "computer_read",
         "computer_write",
-        "computer_edit", "computer_export", "computer_import", "computer_session_list",
+        "computer_edit",
+        "computer_export",
+        "computer_import",
+        "computer_session_list",
         # Built here; offered only with a browser runner.
         "web_browse",
         # Scoped-computer pair: built here like every closure; offered only
         # with `[computer.scoped]` wiring (the queue and the browser manager).
-        "computer_capture", "computer_cancel",
+        "computer_capture",
+        "computer_cancel",
         # A document is published to the web app, read back to edit.
-        "document_publish", "document_read", "document_set_status", "document_list",
+        "document_publish",
+        "document_read",
+        "document_set_status",
+        "document_list",
         "document_revise",
         # Subagents (DEC-283).
         "subagent_create",
         "subagent_list",
-        "subagent_read", "subagent_cancel",
+        "subagent_read",
+        "subagent_cancel",
         # Built here; offered only when `[video_gen]` is wired.
         "video_create",
         # The worker's own place-keeper.
         "checkpoint_update",
         # Running build context plus public release metadata and notes.
-        "version_list", "version_read",
+        "version_list",
+        "version_read",
         # The note tier's four verbs.
-
         # DEC-306: one kept memo of the unit.
-
     }
 
 
@@ -235,15 +256,15 @@ def test_exactly_these_tools_are_cacheable():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     cacheable = {name for name, spec in NATIVE_TOOLS.items() if spec.cacheable}
     assert cacheable == {
-        "place_info", "route", "web_search", "web_fetch", "weather", "transit",
+        "place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
         # x_read and x_search (DEC-201): a public social read carries no
         # room/person disclosure decision baked into the moment it ran, the
         # same exemption shape as `web_search`/`web_fetch`.
-        "music_status", "x_read", "x_search",
+        "music_read", "x_read", "x_search",
         # instagram_search: free text in,
         # public accounts out, no roster or Tier 0 decision in the answer.
         "instagram_search",
-        # where_been is deliberately NOT cacheable: its R-31
+        # location_query is deliberately NOT cacheable: its R-31
         # gate runs against the live roster, and the recall log replays
         # verbatim with no guard re-check.
     }
@@ -255,8 +276,8 @@ def test_every_tool_has_a_model_facing_docstring(wiring):
         assert len(doc.strip()) > 40, f"{name} needs a docstring written for the model"
 
 
-async def test_load_transcript_returns_rows_oldest_first(wiring):
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+async def test_transcript_read_returns_rows_oldest_first(wiring):
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     assert [r["body"] for r in rows] == ["m0", "m1", "m2"]
 
 
@@ -278,9 +299,9 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     # it is a time the person SAID («yesterday») or one printed on a row she
     # was handed (`when`), the same class as `reply_to` below. A value nobody
     # can read, or a time after now, reads the newest rows exactly as before.
-    assert set(
-        wiring["tools"]["load_transcript"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"limit", "before", "thread", "kind"}
+    transcript_schema = wiring["tools"]["transcript_read"].tool_spec["inputSchema"]["json"]
+    assert set(transcript_schema["properties"]) == {"limit", "before", "thread", "kind", "room"}
+    assert "room" not in transcript_schema.get("required", [])
     # `reply_to` is the one thing DEC-24 permits that looks like what it
     # forbids. The rule is against a parameter the model must INVENT — a
     # conversation id it cannot know, a limit nothing downstream honours
@@ -290,8 +311,8 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     # rather than reaching some other row. It is `note_handle`'s shape — a
     # handle the model can READ — not an id it has to produce.
     assert set(
-        wiring["tools"]["send_reply"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"text", "reply_to", "more", "heads_up"}
+        wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]["properties"]
+    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more", "heads_up"}
 
 
 _DOCTRINE = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
@@ -301,7 +322,7 @@ _DOCTRINE_SCOPE_FOLDER = {
     "identity": "core", "constraints": "core",
     "voice": "rooms", "conduct": "rooms",
     "participation-conduct": "rooms",
-    "participation": "instruments", "reaction": "instruments",
+    "reaction": "instruments",
 }
 
 
@@ -310,8 +331,8 @@ def _flat(name: str) -> str:
     return " ".join((_DOCTRINE / folder / f"{name}.md").read_text().split())
 
 
-def test_the_three_reply_defects_live_in_the_doctrine_not_the_send_reply_schema(wiring):
-    """DEC-92's tool-surface half: `send_reply`'s schema carries no style block.
+def test_the_three_reply_defects_live_in_the_doctrine_not_the_reply_send_schema(wiring):
+    """DEC-92's tool-surface half: `reply_send`'s schema carries no style block.
 
     How she sounds is `voice.md`'s, what she does is `conduct.md`'s, and the
     description carries delivery and its result contract (ADR 0015 §3, Level 3).
@@ -346,7 +367,7 @@ def test_the_three_reply_defects_live_in_the_doctrine_not_the_send_reply_schema(
 
     # The other half: one copy. The schema carries no style block and none of
     # the moved lines.
-    spec = json.dumps(wiring["tools"]["send_reply"].tool_spec, ensure_ascii=False)
+    spec = json.dumps(wiring["tools"]["message_send"].tool_spec, ensure_ascii=False)
     for moved in ("SHOULD", "pasted exactly", "One or two sentences",
                   "does not lose to an assertion", "earn its place", "有咩再搵我"):
         assert moved not in spec, moved
@@ -368,16 +389,17 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
         # a default, so validation fills it in. The property under test is
         # that the two CONVERSATION keys were dropped, not that the result has
         # exactly one key.
-        ("send_reply", {"conversation_id": "gEVIL", "conversation_type": "group",
+        ("message_send", {"conversation_id": "gEVIL", "conversation_type": "group",
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
-                                       "heads_up": False}),
-        ("load_transcript", {"conversation_id": "gEVIL", "limit": 5},
-         {"limit": 5, "before": None, "thread": None, "kind": "all"}),
+                                       "heads_up": False, "room": None, "media": None,
+                                       "reaction": None, "caption": None}),
+        ("transcript_read", {"conversation_id": "gEVIL", "limit": 5},
+         {"limit": 5, "before": None, "thread": None, "kind": "all", "room": None}),
     ):
         assert wiring["tools"][name]._metadata.validate_input(supplied) == expected
 
 
-async def test_load_transcript_reads_the_bound_conversation_and_nothing_else(wiring):
+async def test_transcript_read_reads_the_bound_conversation_and_nothing_else(wiring):
     """The cross-group PROBE, unrepresentable as an argument.
 
     The tools are bound to `g1` and `g2` holds another group's rows. There is
@@ -385,45 +407,45 @@ async def test_load_transcript_reads_the_bound_conversation_and_nothing_else(wir
     construction. This still asserts on the returned rows rather than
     on the signature: what matters is that g2's messages never come back.
     """
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     bodies = [r["body"] for r in rows]
     assert bodies == ["m0", "m1", "m2"]
     assert not any(b.startswith("secret") for b in bodies)
 
 
-async def test_load_transcript_returns_only_model_relevant_fields(wiring):
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+async def test_transcript_read_returns_only_model_relevant_fields(wiring):
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     # No raw_json, no ids. `reply_to` is absent rather than null on an
-    # unthreaded row — see test_load_transcript_omits_reply_to_* below.
+    # unthreaded row — see test_transcript_read_omits_reply_to_* below.
     # `when`, never the raw `ts`: the epoch integer is unreadable as a time and
     # is a handle R-18 keeps off the wire.
     assert set(rows[0]) == {"sender", "body", "when"}
 
 
-async def test_load_transcript_names_speakers_the_same_way_the_prefill_does(wiring):
+async def test_transcript_read_names_speakers_the_same_way_the_prefill_does(wiring):
     """DEC-80's THIRD renderer. `store.recent` hands back rows with
     `person_name` unset, so without the projection this tool renders the
-    self-set Signal profile name while the prefill, `group_members` and
-    `lookup_person` all render the identity one.
+    self-set Signal profile name while the prefill, `member_list` and
+    `member_search` all render the identity one.
 
     That reproduces the two-names defect INSIDE ONE CONTEXT WINDOW, on the path that
     exists precisely for looking further back than the prefill: one prompt would
     hold 「Miles」 in the prefilled lines and 「陳志明 Chi Ming」 in these rows.
 
-    Delete the `name_transcript` call in `load_transcript` and this reds."""
+    Delete the `name_transcript` call in `transcript_read` and this reds."""
     store = wiring["store"]
     # Same account as the fixture's rows (+852111 → "Miles" in identity.toml),
     # but presenting a different self-set profile name on the wire.
     await store.append(message=NormalizedMessage(
         "signal", "g1", "group", "+852111", "陳志明 Chi Ming", 8, "我返到屋企", {},
     ))
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     row = next(r for r in rows if r["body"] == "我返到屋企")
     assert row["sender"] == "Miles"
     assert not any(r["sender"] == "陳志明 Chi Ming" for r in rows)
 
 
-async def test_load_transcript_keeps_the_profile_name_for_an_unmapped_speaker(wiring):
+async def test_transcript_read_keeps_the_profile_name_for_an_unmapped_speaker(wiring):
     """The same fallback `prefill._label` uses, so the two renderers cannot
     disagree in EITHER direction. `who()` must not collapse an unmapped account to
     "unknown" where the prefill keeps their profile name — a second, quieter way
@@ -432,14 +454,14 @@ async def test_load_transcript_keeps_the_profile_name_for_an_unmapped_speaker(wi
     await store.append(message=NormalizedMessage(
         "signal", "g1", "group", "+85299999999", "A Stranger", 7, "hi", {},
     ))
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     row = next(r for r in rows if r["body"] == "hi")
     assert row["sender"] == "A Stranger"          # not "unknown"
 
 
-async def test_load_transcript_marks_a_reply_with_the_name_it_answers(wiring):
+async def test_transcript_read_marks_a_reply_with_the_name_it_answers(wiring):
     """If the prefilled transcript teaches `[A ↳ B]` and
-    `load_transcript` returns un-threaded rows, the older messages look
+    `transcript_read` returns un-threaded rows, the older messages look
     structurally different and the model reads a missing arrow as «not a
     reply». JSON, not the arrow — a tool returns data; the arrow is prompt
     syntax."""
@@ -448,7 +470,7 @@ async def test_load_transcript_marks_a_reply_with_the_name_it_answers(wiring):
         "signal", "g1", "group", "+852333", "Tyler", 9, "你屋企", {},
         quote=Quote(author_id="+852111", text="whatever", quoted_ts=1),
     ))
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     last = rows[-1]
     assert {k: v for k, v in last.items() if k != "when"} == {
         "sender": "Tyler", "body": "你屋企", "reply_to": "Miles",
@@ -456,7 +478,7 @@ async def test_load_transcript_marks_a_reply_with_the_name_it_answers(wiring):
     assert last["when"].startswith("1970-01-01 Thu 08:00 (")   # ts=9 ms, in HKT
 
 
-async def test_load_transcript_omits_reply_to_when_the_parent_is_not_in_the_rows(wiring):
+async def test_transcript_read_omits_reply_to_when_the_parent_is_not_in_the_rows(wiring):
     """Resolution happens ONLY within the rows this call already returns — no
     extra query from inside a tool. An unresolved parent drops the key rather
     than reporting a null the model would have to interpret."""
@@ -465,11 +487,11 @@ async def test_load_transcript_omits_reply_to_when_the_parent_is_not_in_the_rows
         "signal", "g1", "group", "+852333", "Tyler", 9, "你屋企", {},
         quote=Quote(author_id="+852111", text="whatever", quoted_ts=999_999),
     ))
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     assert "reply_to" not in rows[-1]
 
 
-async def test_load_transcript_names_nora_the_same_way_in_reply_to_as_in_sender(wiring):
+async def test_transcript_read_names_nora_the_same_way_in_reply_to_as_in_sender(wiring):
     store = wiring["store"]
     await store.append(
         message=NormalizedMessage("signal", "g1", "group", "nora", None, 8, "七點半", {}),
@@ -479,7 +501,7 @@ async def test_load_transcript_names_nora_the_same_way_in_reply_to_as_in_sender(
         "signal", "g1", "group", "+852333", "Tyler", 9, "得", {},
         quote=Quote(author_id="nora", text="whatever", quoted_ts=8),
     ))
-    rows = (await _call(wiring["tools"]["load_transcript"], limit=40))["messages"]
+    rows = (await _call(wiring["tools"]["transcript_read"], limit=40))["messages"]
     assert rows[-2]["sender"] == "Nora"
     assert rows[-1]["reply_to"] == "Nora"
 
@@ -500,60 +522,60 @@ def _watch_transcript_limits(store, monkeypatch):
     return seen
 
 
-async def test_load_transcript_clamps_a_hostile_limit(wiring, monkeypatch):
+async def test_transcript_read_clamps_a_hostile_limit(wiring, monkeypatch):
     """`limit` is a model-supplied argument. SQLite renders `LIMIT -1`
     as unbounded rather than zero — a full-conversation dump into context — and
     Postgres rejects a negative LIMIT outright; either way the
     clamp owns the bound, and `limit=0` is equally meaningless. This
-    asserts what `load_transcript` actually sends downstream — independent of
+    asserts what `transcript_read` actually sends downstream — independent of
     whatever the store itself does with a non-positive limit — so it fails if
     the tool-level clamp regresses even though the store has its own guard."""
     seen = _watch_transcript_limits(wiring["store"], monkeypatch)
     for hostile in (-1, 0):
-        rows = (await _call(wiring["tools"]["load_transcript"], limit=hostile))["messages"]
+        rows = (await _call(wiring["tools"]["transcript_read"], limit=hostile))["messages"]
         assert len(rows) <= 1
     # 1, plus the ONE row that only says whether older rows exist and is never
     # returned (`_read_window`). Never a non-positive limit.
     assert seen == [2, 2]
 
 
-async def test_load_transcript_clamps_the_top_end_to_the_declared_ceiling(wiring, monkeypatch):
+async def test_transcript_read_clamps_the_top_end_to_the_declared_ceiling(wiring, monkeypatch):
     """The other end of the same clamp, and the expensive one (R-24).
 
     `limit` is MODEL-supplied and nothing downstream bounds it — `store.recent`
-    serves whatever it is handed. A `load_transcript(200)` call costs thousands
+    serves whatever it is handed. A `transcript_read(200)` call costs thousands
     of tokens and stays in context for every later call of the loop, and the
     tool's budget multiplies that. This asserts what actually
     reaches the store, not what the tool returns, so it fails even on a
     conversation too short to notice the difference.
     """
     seen = _watch_transcript_limits(wiring["store"], monkeypatch)
-    for greedy in (LOAD_TRANSCRIPT_MAX + 1, 200, 10_000):
-        await _call(wiring["tools"]["load_transcript"], limit=greedy)
+    for greedy in (TRANSCRIPT_READ_MAX + 1, 200, 10_000):
+        await _call(wiring["tools"]["transcript_read"], limit=greedy)
     # The ceiling plus the ONE probe row that says whether older rows exist
     # (`_read_window`); it is dropped before anything reaches the model, which
-    # `test_load_transcript_never_returns_more_than_the_ceiling` pins.
-    assert seen == [LOAD_TRANSCRIPT_MAX + 1] * 3
+    # `test_transcript_read_never_returns_more_than_the_ceiling` pins.
+    assert seen == [TRANSCRIPT_READ_MAX + 1] * 3
     # Spelled out, not just compared to the constant: an assertion written only
-    # against `LOAD_TRANSCRIPT_MAX` asserts the implementation back to itself and
+    # against `TRANSCRIPT_READ_MAX` asserts the implementation back to itself and
     # would stay green if the ceiling went back to 200.
     assert seen == [61, 61, 61]
 
 
-async def test_load_transcript_defaults_to_less_than_the_ceiling(wiring, monkeypatch):
+async def test_transcript_read_defaults_to_less_than_the_ceiling(wiring, monkeypatch):
     """A model that does not name a `limit` is asking for a little more than
     the prefill already gave it, not for the whole room — so the default is
     not the maximum. Strands fills an omitted argument from the signature's
     own default, so this is what an unqualified call really costs."""
     seen = _watch_transcript_limits(wiring["store"], monkeypatch)
-    await _call(wiring["tools"]["load_transcript"])
-    assert seen == [LOAD_TRANSCRIPT_DEFAULT + 1]   # plus the older-rows probe
+    await _call(wiring["tools"]["transcript_read"])
+    assert seen == [TRANSCRIPT_READ_DEFAULT + 1]   # plus the older-rows probe
     assert seen == [26]                       # the literal, for the same reason as above
-    assert LOAD_TRANSCRIPT_DEFAULT < LOAD_TRANSCRIPT_MAX
+    assert TRANSCRIPT_READ_DEFAULT < TRANSCRIPT_READ_MAX
 
 
-async def test_send_reply_delegates_to_the_deliverer(wiring):
-    assert await _call(wiring["tools"]["send_reply"], text="hello") == "sent"
+async def test_reply_send_delegates_to_the_deliverer(wiring):
+    assert await _call(wiring["tools"]["message_send"], text="hello") == {"status": "ok"}
     assert wiring["sink"].texts == ["hello"]
     assert wiring["deliverer"].delivered is True
 
@@ -587,12 +609,13 @@ def test_strip_media_markers_covers_all_marker_shapes():
         assert strip(raw) == expected, f"{raw!r} -> {strip(raw)!r}"
 
 
-async def test_send_reply_strips_media_markers_before_delivery(wiring):
+async def test_reply_send_strips_media_markers_before_delivery(wiring):
     """Integration: the stripped text (not the model's raw text) reaches the
     deliverer. Two sends stay under the R-2 6-message turn latch."""
-    assert await _call(wiring["tools"]["send_reply"], text="改完 [image c6a9cd]") == "sent"
+    result = await _call(wiring["tools"]["message_send"], text="改完 [image c6a9cd]")
+    assert result == {"status": "ok"}
     assert wiring["sink"].texts[-1] == "改完 "
-    assert await _call(wiring["tools"]["send_reply"], text="[image] 佔位") == "sent"
+    assert await _call(wiring["tools"]["message_send"], text="[image] 佔位") == {"status": "ok"}
     assert wiring["sink"].texts[-1] == " 佔位"
 
 
@@ -609,7 +632,7 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 
     Two halves, asserted against EACH OTHER rather than each against a literal:
 
-    1. `send_reply`'s SCHEMA, the string Strands actually sends, must carry a
+    1. `reply_send`'s SCHEMA, the string Strands actually sends, must carry a
        worked `@handle` example. It is on the `text` argument, as what the
        tool does with an @ in its input: DEC-147 keeps handles out of the
        doctrine, and DEC-78/DEC-82 found that a maxim in the doctrine does not
@@ -625,11 +648,11 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
     SAME line, composed against a room this person is not in, yields no mention
     at all. One roster class, two answers, decided by who it was told is there.
     """
-    description = (wiring["tools"]["send_reply"].tool_spec["inputSchema"]["json"]
+    description = (wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]
                    ["properties"]["text"]["description"])
     handles = re.findall(r"@\w+", description)
     assert handles, (
-        "send_reply's schema shows the model no @handle example, so DEC-86's "
+        "message_send's schema shows the model no @handle example, so DEC-86's "
         "mention mechanism is unreachable from the model's side"
     )
     assert "this conversation" in description.lower(), (
@@ -676,7 +699,7 @@ async def test_the_tag_form_the_model_is_told_to_write_is_the_one_the_composer_r
 
 def test_a_second_message_must_earn_its_place():
     """A second message must have a purpose: one inbound message must not
-    produce several `send_reply` calls restating the same point in different
+    produce several `reply_send` calls restating the same point in different
     wordings (not DEC-95's reaction/hit/twist burst).
 
     The budget is not the defect: `ReplyGuard._before_model` already relaxes
@@ -684,7 +707,7 @@ def test_a_second_message_must_earn_its_place():
     needs is to be told what a SECOND message is FOR; otherwise it spends the
     budget it has on rephrasing.
 
-    The judgement lives in `conduct.md`, not in `send_reply`'s schema: how many
+    The judgement lives in `conduct.md`, not in `reply_send`'s schema: how many
     messages a reply becomes is what she does, which `voice.md`'s `not_here`
     sends to conduct. This does not measure whether the wording changes
     behaviour; it pins that the judgement is stated, in the section about the
@@ -699,10 +722,10 @@ def test_a_second_message_must_earn_its_place():
     assert "rephrasing the same point only spends it" in section
 
 
-async def test_send_reply_is_the_only_tool_that_can_send(wiring):
-    await _call(wiring["tools"]["load_transcript"], limit=40)
-    await _call(wiring["tools"]["group_members"])
-    await _call(wiring["tools"]["lookup_person"], name="Miles")
+async def test_reply_send_is_the_only_tool_that_can_send(wiring):
+    await _call(wiring["tools"]["transcript_read"], limit=40)
+    await _call(wiring["tools"]["member_list"])
+    await _call(wiring["tools"]["member_search"], name="Miles")
     assert wiring["sink"].sent == []
 
 
@@ -712,7 +735,7 @@ async def test_a_tool_never_raises_into_the_agent_loop(wiring, monkeypatch):
 
     monkeypatch.setattr(wiring["store"], "recent", boom)
     monkeypatch.setattr(wiring["store"], "recent_before", boom)
-    dead = await _call(wiring["tools"]["load_transcript"], limit=40)
+    dead = await _call(wiring["tools"]["transcript_read"], limit=40)
     assert dead["messages"] == [] and dead["status"] == "unavailable"
 
 
@@ -722,13 +745,13 @@ async def test_a_tool_never_raises_into_the_agent_loop(wiring, monkeypatch):
 async def test_the_tools_without_a_counter_of_their_own_now_have_one(wiring):
     """`nora_room_lookups_total{tool,status}` covers two of them; these use the
     same `{tool, status}` shape rather than bespoke series, so "did she ever
-    call load_transcript" is answerable from `/metrics` as well as from the
+    call transcript_read" is answerable from `/metrics` as well as from the
     log."""
     tools, metrics = wiring["tools"], wiring["metrics"]
-    await _call(tools["now"])
-    await _call(tools["load_transcript"], limit=40)
-    await _call(tools["send_reply"], text="hello")
-    for tool in ("now", "load_transcript", "send_reply"):
+    await _call(tools["clock_read"])
+    await _call(tools["transcript_read"], limit=40)
+    await _call(tools["message_send"], text="hello")
+    for tool in ("clock_read", "transcript_read", "message_send"):
         assert metrics.get("nora_tool_calls_total", tool=tool, status="ok") == 1, tool
 
 
@@ -738,9 +761,9 @@ async def test_the_new_counter_never_double_counts_a_room_scoped_tool(wiring):
     the one they have. A tool appearing in both series would silently double every
     dashboard that sums tool volume."""
     tools, metrics = wiring["tools"], wiring["metrics"]
-    await _call(tools["group_members"])
-    await _call(tools["lookup_person"], name="Miles")
-    for tool in ("group_members", "lookup_person"):
+    await _call(tools["member_list"])
+    await _call(tools["member_search"], name="Miles")
+    for tool in ("member_list", "member_search"):
         assert metrics.get("nora_tool_calls_total", tool=tool) == 0, tool
     assert metrics.get("nora_room_lookups_total") == 2
 
@@ -749,7 +772,7 @@ async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
     wiring, monkeypatch,
 ):
     """R-22's distinction, applied to the tools counted in
-    `nora_tool_calls_total`. A counter that reported `ok` for a `load_transcript`
+    `nora_tool_calls_total`. A counter that reported `ok` for a `transcript_read`
     whose store was down would be the `peer_card` failure again — a green series
     over a dead path."""
     metrics = wiring["metrics"]
@@ -757,31 +780,31 @@ async def test_a_tool_that_could_not_answer_is_counted_apart_from_one_that_did(
     async def boom(*a, **kw):
         raise RuntimeError("db down")
 
-    await _call(wiring["tools"]["load_transcript"], limit=40)
+    await _call(wiring["tools"]["transcript_read"], limit=40)
     monkeypatch.setattr(wiring["store"], "recent", boom)
     monkeypatch.setattr(wiring["store"], "recent_before", boom)
-    await _call(wiring["tools"]["load_transcript"], limit=40)
-    assert metrics.get("nora_tool_calls_total", tool="load_transcript", status="ok") == 1
-    assert metrics.get("nora_tool_calls_total", tool="load_transcript", status="unavailable") == 1
+    await _call(wiring["tools"]["transcript_read"], limit=40)
+    assert metrics.get("nora_tool_calls_total", tool="transcript_read", status="ok") == 1
+    assert metrics.get("nora_tool_calls_total", tool="transcript_read", status="unavailable") == 1
 
 
 async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     """Multi-message (DEC-42): deliveries up to the cap succeed; the one past it
     is refused by the latch and reaches nothing. Counting a refusal as `ok` would
-    make `send_reply` volume look like reply volume.
+    make `reply_send` volume look like reply volume.
 
     The cap is read from the registry (DEC-10/DEC-32 keep exactly one copy of
     that number) — a literal here would rot the next time the cap moves."""
     from nora.agent.registry import ToolRegistry
 
     tools, metrics = wiring["tools"], wiring["metrics"]
-    cap = ToolRegistry().budgets()["send_reply"]
+    cap = ToolRegistry().budgets()["message_send"]
     sent = [f"msg{i}" for i in range(cap)]
     for text in sent:
-        assert await _call(tools["send_reply"], text=text) == "sent"
-    assert await _call(tools["send_reply"], text="one too many") == "refused"
-    assert metrics.get("nora_tool_calls_total", tool="send_reply", status="ok") == cap
-    assert metrics.get("nora_tool_calls_total", tool="send_reply", status="refused") == 1
+        assert await _call(tools["message_send"], text=text) == {"status": "ok"}
+    assert (await _call(tools["message_send"], text="one too many"))["status"] == "refused"
+    assert metrics.get("nora_tool_calls_total", tool="message_send", status="ok") == cap
+    assert metrics.get("nora_tool_calls_total", tool="message_send", status="refused") == 1
     assert wiring["sink"].texts == sent
 
 
@@ -792,39 +815,39 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
 # things the tool is responsible for that the pure function is not.
 
 
-async def test_calculate_hands_back_the_expression_beside_the_result(wiring):
+async def test_math_run_hands_back_the_expression_beside_the_result(wiring):
     """DEC-31's shape. A model that divides by 5 when there were 6 people is
     still wrong, and this tool cannot fix that — the expression is what makes
     the mistake visible to somebody reading the trace instead of only to the
     group, who see a confident number and no way to check it."""
-    out = await _call(wiring["tools"]["calculate"], expression="1485/6")
+    out = await _call(wiring["tools"]["math_run"], expression="1485/6")
     assert out["status"] == "ok"
     assert out["expression"] == "1485/6"
     assert out["result"] == "247.5"
 
 
-async def test_calculate_is_counted_by_how_it_answered(wiring):
+async def test_math_run_is_counted_by_how_it_answered(wiring):
     """`ok` and `refused` counted apart. A refusal counted as `ok` would make
     «is the model writing expressions she can actually evaluate» unanswerable
     from `/metrics`, which is the DEC-31 failure in a new place."""
     tools, metrics = wiring["tools"], wiring["metrics"]
-    await _call(tools["calculate"], expression="(1200 + 285) / 5")
-    await _call(tools["calculate"], expression="__import__('os').system('x')")
-    assert metrics.get("nora_tool_calls_total", tool="calculate", status="ok") == 1
-    assert metrics.get("nora_tool_calls_total", tool="calculate", status="refused") == 1
+    await _call(tools["math_run"], expression="(1200 + 285) / 5")
+    await _call(tools["math_run"], expression="__import__('os').system('x')")
+    assert metrics.get("nora_tool_calls_total", tool="math_run", status="ok") == 1
+    assert metrics.get("nora_tool_calls_total", tool="math_run", status="refused") == 1
 
 
-async def test_calculate_never_raises_into_the_agent_loop(wiring):
+async def test_math_run_never_raises_into_the_agent_loop(wiring):
     """The rule the whole module is built around: an exception here costs the
     entire reply, and a turn that dies is silent rather than wrong (R-5)."""
     for expression in ("2**9999999999", "(1).__class__", "1 +", "", "1/0",
                        "x", "lambda: 1", "(" * 5000 + "1" + ")" * 5000):
-        out = await _call(wiring["tools"]["calculate"], expression=expression)
+        out = await _call(wiring["tools"]["math_run"], expression=expression)
         assert out["status"] == "refused", expression
         assert out["note"], expression
 
 
-async def test_calculate_does_not_echo_an_identifier_back_at_the_model(wiring):
+async def test_math_run_does_not_echo_an_identifier_back_at_the_model(wiring):
     """`expression` is MODEL-SUPPLIED, and `+85290000101 + 0` is real
     arithmetic — a unary plus on an integer. `_asked_about` exists because a
     model does put phone numbers in a string parameter, and the same hole is
@@ -836,17 +859,17 @@ async def test_calculate_does_not_echo_an_identifier_back_at_the_model(wiring):
     distinguishes it from arithmetic, here or at egress. What this drops is the
     echo, which is the part that is recoverable at the call site.
     """
-    out = await _call(wiring["tools"]["calculate"], expression="+85290000101 + 0")
+    out = await _call(wiring["tools"]["math_run"], expression="+85290000101 + 0")
     assert out["status"] == "ok"
     assert "expression" not in out
     # An ordinary calculation keeps its echo — the guard must not cost the
     # thing the echo exists for.
     assert (await _call(
-        wiring["tools"]["calculate"], expression="1485/7",
+        wiring["tools"]["math_run"], expression="1485/7",
     ))["expression"] == "1485/7"
 
 
-async def test_calculate_needs_none_of_the_tags_collaborators(wiring):
+async def test_math_run_needs_none_of_the_tags_collaborators(wiring):
     """It is a pure function: no store, no daemon, no Honcho, no clock. That
     is why `unavailable` has no branch — there is nothing to be unavailable —
     and why breaking every collaborator changes nothing about its answer."""
@@ -857,40 +880,40 @@ async def test_calculate_needs_none_of_the_tags_collaborators(wiring):
         for attr in ("recent", "peer_card", "representation", "deliver"):
             if hasattr(dep, attr):
                 setattr(dep, attr, boom)
-    out = await _call(wiring["tools"]["calculate"], expression="1485/7")
+    out = await _call(wiring["tools"]["math_run"], expression="1485/7")
     assert out["status"] == "ok"
     assert out["split"]["leftover"] == "0.02"
 
 
-async def test_every_calculate_refusal_carries_a_dash_free_note_with_the_retry_rule(wiring):
+async def test_every_math_run_refusal_carries_a_dash_free_note_with_the_retry_rule(wiring):
     """ADR 0015 §3/§6: the description only NAMES `refused`; what to do with
     one is the result's `note`. Every refusal path in `arithmetic` is driven
     here, so a path that loses its sentence, or the tool's retry rule, reds."""
     for expression in ("2**9999999999", "(1).__class__", "1 +", "", "1/0",
                        "x", "lambda: 1", "(" * 5000 + "1" + ")" * 5000, "9" * 400,
                        "abs(1)", "10 ** 30 * 10 ** 30"):
-        out = await _call(wiring["tools"]["calculate"], expression=expression)
+        out = await _call(wiring["tools"]["math_run"], expression=expression)
         assert out["status"] == "refused", expression
         assert "—" not in out["note"] and "–" not in out["note"], expression
-        assert "call calculate again" in out["note"], expression
+        assert "call math_run again" in out["note"], expression
 
 
-async def test_a_calculate_ok_note_appears_only_with_a_split(wiring):
+async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
     """The leftover rule that left the description arrives with the `split` it
     is about, and an even answer carries no note at all."""
-    split = await _call(wiring["tools"]["calculate"], expression="1485/7")
+    split = await _call(wiring["tools"]["math_run"], expression="1485/7")
     assert "leftover" in split["note"]
-    even = await _call(wiring["tools"]["calculate"], expression="1485/5")
+    even = await _call(wiring["tools"]["math_run"], expression="1485/5")
     assert even["status"] == "ok" and "split" not in even
     assert "note" not in even
 
 
-async def test_weather_is_unavailable_without_a_provider(wiring):
+async def test_weather_read_is_unavailable_without_a_provider(wiring):
     """The wiring path: this fixture wires no `weather_source`
     (the offline/`[weather]` off shape), so the closure must answer `unavailable`
     — never crash, never a bare empty — the same inert-by-config state keyless
-    `route` gives (R-5)."""
-    out = await _call(wiring["tools"]["weather"])
+    `route_search` gives (R-5)."""
+    out = await _call(wiring["tools"]["weather_read"])
     assert out["status"] == "unavailable"
     assert "note" in out
 
@@ -925,10 +948,10 @@ async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
         giphy_source=source,
     )}
 
-    found = await _call(tools["search_gifs"], query="happy dance")
+    found = await _call(tools["gif_search"], query="happy dance")
     assert found["metadata_source"] == "untrusted_provider"
     assert found["candidates"][0]["id"] == "happy-1"
-    assert await _call(tools["send_gif"], candidate_id="happy-1") == {"status": "ok"}
+    assert await _call(tools["message_send"], media="happy-1") == {"status": "ok"}
     assert wiring["sink"].texts == [""]
     assert wiring["sink"].sent_attachments == [(source.attachment,)]
     row = (await wiring["store"].recent(conversation_id="g1", limit=1))[0]
@@ -941,7 +964,7 @@ async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
 
 async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
     """A caption is text the room sees, so a quoted marker is stripped from it
-    exactly as `send_reply` strips one: from what is SENT and from what is
+    exactly as `reply_send` strips one: from what is SENT and from what is
     RECORDED as hers."""
     source = _GifSource()
     tools = {tool.tool_name: tool for tool in build_tools(
@@ -951,9 +974,9 @@ async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
         giphy_source=source,
     )}
 
-    await _call(tools["search_gifs"], query="happy dance")
+    await _call(tools["gif_search"], query="happy dance")
     out = await _call(
-        tools["send_gif"], candidate_id="happy-1",
+        tools["message_send"], media="happy-1",
         caption="睇下呢個 [cover image c0de01] [image a3f2c1]",
     )
 
@@ -974,13 +997,13 @@ async def test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply(wiring
         giphy_source=source,
     )}
 
-    await _call(tools["search_gifs"], query="happy dance")
+    await _call(tools["gif_search"], query="happy dance")
     with pytest.raises(RuntimeError, match="GIF unavailable"):
-        await _call(tools["send_gif"], candidate_id="happy-1")
-    assert await _call(tools["send_reply"], text="搵唔到張啱嘅 GIF，不過笑死") == "sent"
+        await _call(tools["message_send"], media="happy-1")
+    assert await _call(tools["message_send"], text="搵唔到張啱嘅 GIF，不過笑死") == {"status": "ok"}
 
 
-# ---- the reaction picker on send_reply (nora/agent/reaction.py) -----------
+# ---- the reaction picker on reply_send (nora/agent/reaction.py) -----------
 
 
 class _Picker:
@@ -1006,7 +1029,7 @@ def _nod(mode: str):
 async def test_a_picked_gif_goes_out_under_her_words_in_one_message(wiring, wiring_with):
     picker, source = _Picker(_nod("with")), _GifSource()
     tools = wiring_with(giphy_source=source, reaction_picker=picker)
-    assert await _call(tools["send_reply"], text="乖你個頭") == "sent"
+    assert await _call(tools["message_send"], text="乖你個頭") == {"status": "ok"}
     assert wiring["sink"].texts == ["乖你個頭"]
     assert wiring["sink"].sent_attachments == [(source.attachment,)]
     row = (await wiring["store"].recent(conversation_id="g1", limit=1))[0]
@@ -1016,7 +1039,7 @@ async def test_a_picked_gif_goes_out_under_her_words_in_one_message(wiring, wiri
 async def test_a_reaction_only_reply_can_be_replaced_by_the_gif(wiring, wiring_with):
     picker, source = _Picker(_nod("alone")), _GifSource()
     tools = wiring_with(giphy_source=source, reaction_picker=picker)
-    assert await _call(tools["send_reply"], text="好，抖下。") == "sent"
+    assert await _call(tools["message_send"], text="好，抖下。") == {"status": "ok"}
     assert wiring["sink"].texts == [""]
     assert wiring["sink"].sent_attachments == [(source.attachment,)]
 
@@ -1025,7 +1048,7 @@ async def test_a_longer_reply_goes_out_first_and_the_gif_follows_it(wiring, wiri
     long = "10 點開波，12 點左右散，三多見，陀螺盤記得帶埋出嚟"
     picker, source = _Picker(_nod("alone")), _GifSource()
     tools = wiring_with(giphy_source=source, reaction_picker=picker)
-    assert await _call(tools["send_reply"], text=long) == "sent"
+    assert await _call(tools["message_send"], text=long) == {"status": "ok"}
     # Never replaced, whatever the picker said: it was judged after it went.
     assert wiring["sink"].texts == [long, ""]
     assert wiring["sink"].sent_attachments == [(), (source.attachment,)]
@@ -1039,7 +1062,7 @@ async def test_a_held_reply_gets_no_gif_after_it(wiring):
     held = Deliverer(
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag",
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag",
         metrics=Metrics(), send_permitted=False,
     )
     tools = {t.tool_name: t for t in build_tools(
@@ -1049,15 +1072,15 @@ async def test_a_held_reply_gets_no_gif_after_it(wiring):
         giphy_source=_GifSource(), reaction_picker=picker,
     )}
     long = "一個幾長嘅答案，講晒成件事點解會咁，同埋下一步點做"
-    answer = await _call(tools["send_reply"], text=long)
-    assert answer == "held_for_review" and picker.asked == []
+    answer = await _call(tools["message_send"], text=long)
+    assert answer["status"] == "held_for_review" and picker.asked == []
 
 
 async def test_only_the_first_reply_of_a_turn_is_offered_to_the_picker(wiring, wiring_with):
     picker = _Picker(None)
     tools = wiring_with(giphy_source=_GifSource(), reaction_picker=picker)
-    await _call(tools["send_reply"], text="一")
-    await _call(tools["send_reply"], text="二")
+    await _call(tools["message_send"], text="一")
+    await _call(tools["message_send"], text="二")
     assert picker.asked == ["一"]
     assert wiring["sink"].sent_attachments == [(), ()]
 
@@ -1077,7 +1100,7 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     deliverer = Deliverer(
         store=wiring["store"], adapter=sink, target=TARGET, doctrine=wiring["doctrine"],
         canary="C", tag_id="t-noatt", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="tag", metrics=Metrics(),
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics(),
     )
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
@@ -1085,7 +1108,7 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
         metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=_Picker(_nod("alone")),
     )}
-    assert await _call(tools["send_reply"], text="係囉") == "sent"
+    assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
     assert sink.texts == ["係囉"]
 
 
@@ -1097,12 +1120,12 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
         metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
         giphy_source=_GifSource(), reaction_picker=picker, fire_turn=True,
     )
-    reply = next(s for s in specs if s.name == "send_reply")
-    assert await reply.call("聽日食飯") == "sent"
+    reply = next(s for s in specs if s.name == "message_send")
+    assert await reply.call("聽日食飯") == {"status": "ok"}
     assert picker.asked == [] and wiring["sink"].sent_attachments == [()]
 
 
-# ---- generate_image (DEC-137) -------------------------
+# ---- image_create (DEC-137) -------------------------
 
 
 class _ImageGenerator:
@@ -1139,22 +1162,22 @@ def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
     )}
 
 
-async def test_generate_image_wiring_gap_is_unavailable(wiring):
+async def test_image_create_wiring_gap_is_unavailable(wiring):
     """`[image_gen] enabled = false` — the shipped state. The tool exists,
     and answers `unavailable` with a plain note that does NOT tell the model
     there is no such image (that would be a fabricated negative)."""
     tools = _with_image_tools(wiring, generator=None)
-    result = await _call(tools["generate_image"], prompt="a cat")
+    result = await _call(tools["image_create"], prompt="a cat")
     assert result["status"] == "unavailable"
     # The note states the CAPABILITY gap plainly — and instructs the model
     # not to claim the image doesn't exist (a fabricated negative).
     assert "can't make images" in result["note"].lower()
 
 
-async def test_generate_image_ok_returns_the_artifact(wiring):
+async def test_image_create_ok_returns_the_artifact(wiring):
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen)
-    result = await _call(tools["generate_image"], prompt="a cat")
+    result = await _call(tools["image_create"], prompt="a cat")
     assert result["status"] == "ok"
     # Raw bytes → direct-send path: delivered as an attachment, no URL.
     assert result["sent"] is True
@@ -1162,13 +1185,13 @@ async def test_generate_image_ok_returns_the_artifact(wiring):
     assert wiring["deliverer"].delivered is True
 
 
-async def test_generate_image_reference_respects_the_privacy_gate(wiring):
+async def test_image_create_reference_respects_the_privacy_gate(wiring):
     """`allow_reference_images = false` (the shipped default): a reference
     request is `unavailable` with a capability note — NOT a lookup miss and
     NOT a network call."""
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen, refs_allowed=False)
-    result = await _call(tools["generate_image"], prompt="edit this", reference_images=["a3f2c1"])
+    result = await _call(tools["image_create"], prompt="edit this", reference_images=["a3f2c1"])
     assert result["status"] == "unavailable"
     assert gen.calls == []  # the gate refused before the provider was touched
 
@@ -1231,9 +1254,10 @@ async def test_media_send_sends_stored_bytes(wiring):
     blobs.blobs[_make_image().sha256] = b"PNGDATA"
     tools = _with_image_tools(wiring, generator=_ImageGenerator(),
                               media_store=store, blob_store=blobs)
-    result = await _call(tools["media_send"], handle="aabbcc")
+    result = await _call(tools["message_send"], media="aabbcc", caption="Here is the image")
     assert result["status"] == "ok"
-    assert wiring["deliverer"].delivered is True
+    assert wiring["sink"].sent == [(TARGET, "Here is the image")]
+    assert wiring["sink"].sent_attachments[0][0].content == b"PNGDATA"
 
 
 async def test_media_send_resends_a_kept_clip_as_a_video_file(wiring):
@@ -1248,7 +1272,7 @@ async def test_media_send_resends_a_kept_clip_as_a_video_file(wiring):
     blobs.blobs[clip.sha256] = b"\x00\x00\x00\x18ftypisom"
     tools = _with_image_tools(wiring, generator=_ImageGenerator(),
                               media_store=FakeMediaObjectStore([clip]), blob_store=blobs)
-    result = await _call(tools["media_send"], handle="aabbcc")
+    result = await _call(tools["message_send"], media="aabbcc")
     assert result["status"] == "ok"
     ((attachment,),) = [a for a in wiring["sink"].sent_attachments if a]
     assert attachment.media_type == "video/mp4"
@@ -1260,7 +1284,7 @@ async def test_media_send_unknown_handle_is_nothing_found(wiring):
     blobs = FakeBlobStore()
     tools = _with_image_tools(wiring, generator=_ImageGenerator(),
                               media_store=store, blob_store=blobs)
-    result = await _call(tools["media_send"], handle="ffffff")
+    result = await _call(tools["message_send"], media="ffffff")
     assert result["status"] == "nothing_found"
     assert wiring["deliverer"].delivered is False
 
@@ -1276,7 +1300,7 @@ async def test_media_send_collision_is_ambiguous(wiring):
     blobs = FakeBlobStore()
     tools = _with_image_tools(wiring, generator=_ImageGenerator(),
                               media_store=store, blob_store=blobs)
-    result = await _call(tools["media_send"], handle="aabbcc")
+    result = await _call(tools["message_send"], media="aabbcc")
     assert result["status"] == "ambiguous"
     assert "could_be" in result
     assert wiring["deliverer"].delivered is False
@@ -1294,22 +1318,22 @@ async def _held_image_tools(wiring, generator, *codes):
     return _with_image_tools(wiring, generator=generator, refs_allowed=True, blob_store=blobs)
 
 
-async def test_generate_image_references_passed_as_custody_handle(wiring):
+async def test_image_create_references_passed_as_custody_handle(wiring):
     gen = _ImageGenerator()
     tools = await _held_image_tools(wiring, gen, "a3f2c1")
-    result = await _call(tools["generate_image"], prompt="edit this", reference_images=["a3f2c1"])
+    result = await _call(tools["image_create"], prompt="edit this", reference_images=["a3f2c1"])
     assert result["status"] == "ok"
     refs = gen.calls[0].get("reference_images")
     assert refs is not None
     assert refs[0].marker_code == "a3f2c1"
 
 
-async def test_generate_image_references_up_to_the_limit_travel_in_call_order(wiring):
+async def test_image_create_references_up_to_the_limit_travel_in_call_order(wiring):
     """The provider receives all references in order (DEC-307)."""
     gen = _ImageGenerator()
     tools = await _held_image_tools(wiring, gen, "111aaa", "222bbb", "333ccc")
     result = await _call(
-        tools["generate_image"],
+        tools["image_create"],
         prompt="combine these", reference_images=["111aaa", "222bbb", "333ccc"],
     )
     assert result["status"] == "ok"
@@ -1317,12 +1341,12 @@ async def test_generate_image_references_up_to_the_limit_travel_in_call_order(wi
     assert [r.marker_code for r in refs] == ["111aaa", "222bbb", "333ccc"]
 
 
-async def test_generate_image_over_the_provider_limit_is_refused_not_truncated(wiring):
+async def test_image_create_over_the_provider_limit_is_refused_not_truncated(wiring):
     """An over-limit request makes no provider call (DEC-307)."""
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
     result = await _call(
-        tools["generate_image"],
+        tools["image_create"],
         prompt="all of us", reference_images=["111aaa", "222bbb", "333ccc", "444ddd"],
     )
     assert result["status"] == "unavailable"
@@ -1330,11 +1354,11 @@ async def test_generate_image_over_the_provider_limit_is_refused_not_truncated(w
     assert "at most 3" in result["note"] and "4 photos" in result["note"]
 
 
-async def test_generate_image_counts_a_repeated_code_once(wiring):
+async def test_image_create_counts_a_repeated_code_once(wiring):
     gen = _ImageGenerator()
     tools = await _held_image_tools(wiring, gen, "111aaa", "222bbb", "333ccc")
     result = await _call(
-        tools["generate_image"], prompt="us",
+        tools["image_create"], prompt="us",
         reference_images=["111aaa", "[image 111aaa]", "222bbb", "333ccc"],
     )
     assert result["status"] == "ok"
@@ -1342,32 +1366,32 @@ async def test_generate_image_counts_a_repeated_code_once(wiring):
         "111aaa", "222bbb", "333ccc"]
 
 
-async def test_generate_image_an_empty_code_is_not_a_text_only_picture(wiring):
+async def test_image_create_an_empty_code_is_not_a_text_only_picture(wiring):
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
-    result = await _call(tools["generate_image"], prompt="edit", reference_images=[""])
+    result = await _call(tools["image_create"], prompt="edit", reference_images=[""])
     assert result["status"] == "nothing_found"
     assert gen.calls == []
 
 
-async def test_generate_image_limit_follows_the_wired_provider(wiring):
+async def test_image_create_limit_follows_the_wired_provider(wiring):
     gen = _ImageGenerator()
     gen.max_reference_images = 5
     tools = await _held_image_tools(wiring, gen, "111aaa", "222bbb", "333ccc", "444ddd")
     result = await _call(
-        tools["generate_image"],
+        tools["image_create"],
         prompt="all of us", reference_images=["111aaa", "222bbb", "333ccc", "444ddd"],
     )
     assert result["status"] == "ok"
     assert len(gen.calls[0]["reference_images"]) == 4
 
 
-def test_generate_image_description_states_the_live_limit(wiring):
+def test_image_create_description_states_the_live_limit(wiring):
     """The tool schema states the configured reference limit."""
     five, sixteen = _ImageGenerator(), _ImageGenerator()
     five.max_reference_images, sixteen.max_reference_images = 5, 16
     for gen, said in ((five, "at most 5 in one call"), (sixteen, "at most 16 in one call")):
-        doc = _with_image_tools(wiring, generator=gen)["generate_image"].tool_spec["description"]
+        doc = _with_image_tools(wiring, generator=gen)["image_create"].tool_spec["description"]
         assert said in doc, doc
         assert "{reference_limit}" not in doc
         # No `Args:` line leaked into the description: a parameter named
@@ -1378,40 +1402,40 @@ def test_generate_image_description_states_the_live_limit(wiring):
         import tiktoken
 
         assert len(tiktoken.get_encoding("cl100k_base").encode(doc)) <= 320
-    unwired = _with_image_tools(wiring, generator=None)["generate_image"].tool_spec["description"]
+    unwired = _with_image_tools(wiring, generator=None)["image_create"].tool_spec["description"]
     assert "at most" not in unwired and "{reference_limit}" not in unwired
 
 
-async def test_generate_image_bad_second_reference_is_nothing_found(wiring):
+async def test_image_create_bad_second_reference_is_nothing_found(wiring):
     """A short/garbled marker in ANY slot fails the whole call as
     `nothing_found` — never a partial edit with half the references."""
     gen = _ImageGenerator()
     tools = _with_image_tools(wiring, generator=gen, refs_allowed=True)
     result = await _call(
-        tools["generate_image"], prompt="edit", reference_images=["a3f2c1", "??"],
+        tools["image_create"], prompt="edit", reference_images=["a3f2c1", "??"],
     )
     assert result["status"] == "nothing_found"
     assert gen.calls == []
 
 
-async def test_generate_image_quota_maps_to_a_plain_note(wiring):
+async def test_image_create_quota_maps_to_a_plain_note(wiring):
     gen = _ImageGenerator(result=ImageResult(status="unavailable", reason="quota", provider="xai"))
     tools = _with_image_tools(wiring, generator=gen)
-    result = await _call(tools["generate_image"], prompt="a cat")
+    result = await _call(tools["image_create"], prompt="a cat")
     assert result["status"] == "unavailable"
     assert "quota" in result["note"].lower()
 
 
-async def test_generate_image_auth_maps_to_a_plain_note(wiring):
+async def test_image_create_auth_maps_to_a_plain_note(wiring):
     gen = _ImageGenerator(result=ImageResult(status="unavailable", reason="auth", provider="xai"))
     tools = _with_image_tools(wiring, generator=gen)
-    result = await _call(tools["generate_image"], prompt="a cat")
+    result = await _call(tools["image_create"], prompt="a cat")
     assert result["status"] == "unavailable"
     assert "re-authorise" in result["note"].lower()
 
 
 # ---- ADR 0015 §3: how to report a status rides in the result ---------------
-# generate_image, media_search, media_send, search_gifs and send_gif name their
+# image_create, media_search, media_send, gif_search and media_send name their
 # statuses in the description; what to say for each is the result's `note`.
 
 _DASHES = ("—", "–")
@@ -1429,7 +1453,7 @@ def _deliverer(wiring, *, adapter=None, send_permitted: bool = True) -> Delivere
     return Deliverer(
         store=wiring["store"], adapter=adapter or SinkSender(), target=TARGET,
         doctrine=wiring["doctrine"], canary="C", tag_id="t-noted",
-        nora_sender_id="nora", message_cap=NATIVE_TOOL_BUDGETS["send_reply"],
+        nora_sender_id="nora", message_cap=NATIVE_TOOL_BUDGETS["message_send"],
         audience="tag", metrics=Metrics(), send_permitted=send_permitted,
     )
 
@@ -1450,8 +1474,8 @@ class _RaisingGenerator:
         raise RuntimeError("provider on fire")
 
 
-async def test_every_non_ok_generate_image_status_carries_a_note(wiring):
-    """Every non-ok path of `generate_image`, so a path that loses its note
+async def test_every_non_ok_image_create_status_carries_a_note(wiring):
+    """Every non-ok path of `image_create`, so a path that loses its note
     (the reporting rule for that status) goes red."""
     held = _deliverer(wiring, send_permitted=False)
     refusing = _deliverer(wiring, adapter=_NoAttachmentsSink())
@@ -1488,7 +1512,7 @@ async def test_every_non_ok_generate_image_status_carries_a_note(wiring):
         cases[f"unavailable/{reason}"] = (_with_image_tools(wiring, generator=_ImageGenerator(
             result=ImageResult(status="unavailable", reason=reason, provider="xai"))), {})
     for case, (tools, kwargs) in cases.items():
-        out = await _call(tools["generate_image"], prompt="a cat", **kwargs)
+        out = await _call(tools["image_create"], prompt="a cat", **kwargs)
         _assert_noted(case, out, case.split("/")[0])
 
 
@@ -1499,7 +1523,7 @@ async def test_a_sent_image_note_names_the_photos_only_when_they_were_used(wirin
     tests/unit/test_canonical_self_reference.py, which resolves a real room
     photo."""
     plain = await _call(_with_image_tools(wiring, generator=_ImageGenerator())
-                        ["generate_image"], prompt="a cat")
+                        ["image_create"], prompt="a cat")
     assert plain["status"] == "ok" and plain["sent"] is True
     assert "never quote it" in plain["note"] and "earlier message" in plain["note"]
     assert "photos sent here" not in plain["note"]
@@ -1508,7 +1532,7 @@ async def test_a_sent_image_note_names_the_photos_only_when_they_were_used(wirin
     hosted = await _call(_with_image_tools(wiring, generator=_ImageGenerator(
         result=ImageResult(status="ok", artifact="https://drop.example/i.png",
                            provider="xai"))
-    )["generate_image"], prompt="a cat")
+    )["image_create"], prompt="a cat")
     assert hosted["status"] == "ok" and hosted["url"] == "https://drop.example/i.png"
     assert "this link is the picture" in hosted["note"]
 
@@ -1561,7 +1585,7 @@ async def test_every_non_ok_media_library_status_carries_a_note(wiring):
             _tools_over(wiring, refusing, media_store=one, blob_store=full), "aabbcc"),
     }
     for case, (tools, handle) in send_cases.items():
-        _assert_noted(case, await _call(tools["media_send"], handle=handle), case.split("/")[0])
+        _assert_noted(case, await _call(tools["message_send"], media=handle), case.split("/")[0])
 
 
 async def test_a_media_search_note_follows_whether_anything_matched(wiring):
@@ -1577,7 +1601,7 @@ async def test_a_media_search_note_follows_whether_anything_matched(wiring):
 
 
 async def test_every_non_ok_gif_status_carries_a_note(wiring):
-    """`search_gifs` and `send_gif`. A failed GIF fetch or send RAISES, so the
+    """`gif_search` and `media_send`. A failed GIF fetch or send RAISES, so the
     agent falls back to words; that path has no dict and is pinned by
     `test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply`."""
     class _Empty(_GifSource):
@@ -1586,36 +1610,36 @@ async def test_every_non_ok_gif_status_carries_a_note(wiring):
 
     unwired = _tools_over(wiring, wiring["deliverer"])
     _assert_noted("search/unwired",
-                  await _call(unwired["search_gifs"], query="slow clap"), "unavailable")
+                  await _call(unwired["gif_search"], query="slow clap"), "unavailable")
     _assert_noted("search/identifier", await _call(
-        _tools_over(wiring, wiring["deliverer"], giphy_source=_GifSource())["search_gifs"],
+        _tools_over(wiring, wiring["deliverer"], giphy_source=_GifSource())["gif_search"],
         query="+85290000101"), "unavailable")
     _assert_noted("search/empty", await _call(
-        _tools_over(wiring, wiring["deliverer"], giphy_source=_Empty())["search_gifs"],
+        _tools_over(wiring, wiring["deliverer"], giphy_source=_Empty())["gif_search"],
         query="slow clap"), "nothing_found")
     _assert_noted("send/unknown_id", await _call(
-        _tools_over(wiring, wiring["deliverer"], giphy_source=_GifSource())["send_gif"],
-        candidate_id="nope"), "unavailable")
+        _tools_over(wiring, wiring["deliverer"], giphy_source=_GifSource())["message_send"],
+        media="nope"), "unavailable")
     held = _tools_over(wiring, _deliverer(wiring, send_permitted=False),
                        giphy_source=_GifSource())
-    await _call(held["search_gifs"], query="happy dance")
-    _assert_noted("send/held", await _call(held["send_gif"], candidate_id="happy-1"),
+    await _call(held["gif_search"], query="happy dance")
+    _assert_noted("send/held", await _call(held["message_send"], media="happy-1"),
                   "held_for_review")
 
 
 async def test_the_gif_candidates_carry_the_untrusted_metadata_note(wiring):
     tools = _tools_over(wiring, wiring["deliverer"], giphy_source=_GifSource())
-    found = await _call(tools["search_gifs"], query="happy dance")
+    found = await _call(tools["gif_search"], query="happy dance")
     assert found["status"] == "ok"
     assert "untrusted" in found["note"] and "only from these" in found["note"]
 
 
-async def test_find_parking_unavailable_without_route_source(wiring):
+async def test_parking_search_unavailable_without_route_source(wiring):
     """No RouteClient wired (`route_source` None — every offline/eval
     composition) → the tool answers `unavailable`, never a crash (R-5)."""
     tools = wiring["tools"]
-    assert "find_parking" in tools
-    out = await tools["find_parking"](place="銅鑼灣")
+    assert "parking_search" in tools
+    out = await tools["parking_search"](place="銅鑼灣")
     assert out["status"] == "unavailable"
 
 
@@ -1634,7 +1658,7 @@ def _held_tools(wiring):
     held = Deliverer(
         store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
         canary="C", tag_id="t-held", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["send_reply"], audience="participation",
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="participation",
         metrics=Metrics(), send_permitted=False,
     )
     tools = build_tools(
@@ -1647,19 +1671,19 @@ def _held_tools(wiring):
     return {t.tool_name: t for t in tools}, held
 
 
-async def test_send_reply_tells_a_held_message_apart_from_a_refused_one(wiring):
+async def test_reply_send_tells_a_held_message_apart_from_a_refused_one(wiring):
     tools, held = _held_tools(wiring)
 
-    answer = await _call(tools["send_reply"], text="天水圍而家 28 度。")
+    answer = await _call(tools["message_send"], text="天水圍而家 28 度。")
 
-    assert answer == "held_for_review", (
+    assert answer["status"] == "held_for_review", (
         "a held reply that reads as a failure is what makes the model rewrite "
         "it and call again"
     )
     assert held.held_texts == ("天水圍而家 28 度。",)
 
 
-async def test_send_reply_still_says_refused_when_a_guard_stops_it(wiring):
+async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
     """The contrast that keeps the fix honest: a REAL refusal must not read as
     a hold, or the model would stop retrying things it should retry."""
     sink = SinkSender()
@@ -1677,8 +1701,8 @@ async def test_send_reply_still_says_refused_when_a_guard_stops_it(wiring):
         context_window=40, unit_for=lambda *_a: "ws-main",
     )}
 
-    assert await _call(tools["send_reply"], text="first") == "sent"
-    assert await _call(tools["send_reply"], text="second") == "refused"
+    assert await _call(tools["message_send"], text="first") == {"status": "ok"}
+    assert (await _call(tools["message_send"], text="second"))["status"] == "refused"
     assert capped.held_count == 0
 
 
@@ -1724,18 +1748,18 @@ def test_a_quote_id_is_never_guessed_from_an_unusable_row():
     assert platform_message_id_of(None) is None
 
 
-async def test_send_to_with_no_relay_wired_carries_a_note(wiring):
-    """`send_to`'s own unwired path; every relay outcome is pinned in
+async def test_room_send_with_no_relay_wired_carries_a_note(wiring):
+    """`room_send`'s own unwired path; every relay outcome is pinned in
     `tests/test_relay.py`."""
-    out = await _call(_tools_over(wiring, wiring["deliverer"])["send_to"],
+    out = await _call(_tools_over(wiring, wiring["deliverer"])["message_send"],
                       room="signal", text="we're starting")
-    _assert_noted("send_to/unwired", out, "unavailable")
+    _assert_noted("message_send/unwired", out, "unavailable")
 
 
-def test_send_reply_accepts_a_null_more_instead_of_failing_the_send(wiring):
+def test_reply_send_accepts_a_null_more_instead_of_failing_the_send(wiring):
     """A model that writes `"more": null` must still get its reply sent, and a
     "true" string is the same True the guard reads (DEC-294)."""
-    validate = wiring["tools"]["send_reply"]._metadata.validate_input
+    validate = wiring["tools"]["message_send"]._metadata.validate_input
     assert validate({"text": "hi", "more": None})["more"] is None
     assert validate({"text": "hi", "more": "true"})["more"] is True
 
@@ -1751,26 +1775,25 @@ class _RecordingRelay:
         return {"status": "ok", "note": "passed on"}
 
 
-async def test_send_to_on_a_relayed_turn_is_refused_and_relays_nothing(wiring):
-    """8765_44837, the execution guard: a model that names `send_to` on a relayed turn anyway gets
-    a refusal, and nothing reaches the relay."""
+async def test_room_send_on_a_relayed_turn_is_refused_and_relays_nothing(wiring):
+    """A relayed turn refuses a second destination before contacting the relay."""
     relay = _RecordingRelay()
     tools = _tools_over(wiring, wiring["deliverer"], relay=relay, relay_turn=True)
-    out = await _call(tools["send_to"], room="signal", text="pass this on")
+    out = await _call(tools["message_send"], room="signal", text="pass this on")
     assert out["status"] == "refused"
     assert relay.calls == []
 
 
-async def test_send_to_on_an_ordinary_turn_still_reaches_the_relay(wiring):
+async def test_room_send_on_an_ordinary_turn_still_reaches_the_relay(wiring):
     """The positive control: the same call off a relayed turn is handed to the relay."""
     relay = _RecordingRelay()
     tools = _tools_over(wiring, wiring["deliverer"], relay=relay, relay_turn=False)
-    out = await _call(tools["send_to"], room="signal", text="pass this on")
+    out = await _call(tools["message_send"], room="signal", text="pass this on")
     assert out["status"] == "ok"
     assert len(relay.calls) == 1
     assert relay.calls[0]["room"] == "signal"
     assert "platform" not in relay.calls[0]
-    schema = tools["send_to"].tool_spec["inputSchema"]["json"]
+    schema = tools["message_send"].tool_spec["inputSchema"]["json"]
     assert schema["properties"]["room"]["type"] == "string"
     assert "enum" not in schema["properties"]["room"]
     assert "platform" not in schema["properties"]
@@ -1785,6 +1808,6 @@ async def test_the_reaction_picker_reads_the_canonical_public_name(wiring, wirin
     picker = _Picker(None)
     tools = wiring_with(display_name="AgentAlpha", transcript=(own,),
                         giphy_source=_GifSource(), reaction_picker=picker)
-    assert await _call(tools["send_reply"], text="係囉") == "sent"
+    assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
     assert picker.asked == ["係囉"]
     assert picker.recent == ["AgentAlpha: I checked it"]

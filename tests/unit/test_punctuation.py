@@ -39,9 +39,9 @@ def _request(model) -> dict:
     return model.format_request(
         [{"role": "user", "content": [{"text": f"佢貼咗條 link{DASH}{DASH}冇人接"}]},
          {"role": "assistant", "content": [{"toolUse": {
-             "toolUseId": "t1", "name": "send_reply",
+             "toolUseId": "t1", "name": "message_send",
              "input": {"text": f"已經 send 咗{DASH}{DASH}唔改"}}}]}],
-        [{"name": "send_reply", "description": f"Send it {DASH} now",
+        [{"name": "message_send", "description": f"Send it {DASH} now",
           "inputSchema": {"json": {"type": "object", "properties": {
               "text": {"type": "string", "description": f"One message {DASH} yours"}}}}}],
         f"你係 Nora{DASH}{DASH}一個朋友",

@@ -3,7 +3,7 @@
 
 Each test drives a real owner: `TranscriptInjection.assemble` for the
 transcript/Standing reads, `build_tools`-built tools for `record_query`,
-`poll_list`/`poll_read` and `load_transcript`, `build_grounder` under a REAL
+`poll_list`/`poll_read` and `transcript_read`, `build_grounder` under a REAL
 `CognitionSessionRunner` + `WakeEvaluator` for session assembly and
 consumption, and `observation_from_dict` for the wire contract the bridge
 lanes refuse on. The observation Record is `FakeObservationStore`, bound to
@@ -160,11 +160,6 @@ def _prompt(ctx: Any, *, display_name: str = "Nora") -> str:
     return next(block.render() for block in blocks if block.name == "transcript")
 
 
-class _NoRecord:
-    async def query(self, q: Any) -> tuple[tuple, bool, frozenset[int]]:
-        return (), False, frozenset()
-
-
 def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
            platform: str = "signal") -> dict[str, Any]:
     tools = build_tools(
@@ -177,7 +172,7 @@ def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
             kmb_base_url="http://127.0.0.1:1",
             mtr_schedule_url="http://127.0.0.1:1/s",
             mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5),
-        clock=lambda: NOW, record=_NoRecord(),
+        clock=lambda: NOW,
         lineage=LineagePolicy(rooms=(), mode="off"),
         observations=store)
     return {t.tool_name: t for t in tools}
@@ -259,7 +254,7 @@ async def test_a_failed_source_read_is_unavailable_not_empty():
     assert "<source_reads unavailable/>" in _prompt(ctx)
 
 
-async def test_record_query_and_the_task_reads_share_the_one_projection():
+async def test_observation_query_and_poll_reads_share_the_one_projection():
     """The REAL tools through `build_tools`: discovery, exact handle detail
     (a handle older than any page resolves), history, as-of, kind-from-
     handle routing and the three task reads — one projection throughout."""
@@ -286,17 +281,21 @@ async def test_record_query_and_the_task_reads_share_the_one_projection():
     assert detail["poll"]["question"] == "Dinner Friday?"
     assert "ramen" in json.dumps(detail) and "p1" not in json.dumps(detail)
 
-    rq = await _call(tools, "record_query", kind="poll", object=handle)
-    assert rq["status"] == "ok" and rq["detail"]["question"] == "Dinner Friday?"
+    assert set(tools["poll_read"].tool_spec["inputSchema"]["json"]["properties"]) == {"object"}
+    discovered = await _call(tools, "observation_query", kind="poll")
+    assert [entry["object"] for entry in discovered["objects"]] == [handle]
+    recorded = await _call(tools, "observation_query", object=handle)
+    assert recorded["status"] == "ok" and recorded["detail"] == detail["poll"]
 
-    hist = await _call(tools, "record_query", kind="poll", object=handle,
-                       history=True)
+    hist = await _call(tools, "observation_query", object=handle, history=True)
     assert hist["status"] == "ok" and len(hist["events"]) == 3
-    as_of = await _call(tools, "record_query", kind="poll", object=handle,
-                        at_id=ids["vote"])
-    assert as_of["status"] == "ok" and "closed" not in as_of["state"]
+    as_of = await _call(tools, "observation_query", kind="poll", object=handle, at_id=ids["vote"])
+    assert as_of["status"] == "ok"
+    assert as_of["detail"]["question"] == "Dinner Friday?"
+    assert as_of["detail"]["state"] == "unknown"
+    assert detail["poll"]["state"] == "closed"
 
-    pin_q = await _call(tools, "record_query",
+    pin_q = await _call(tools, "observation_query",
                         object=object_handle("pin", "pins-0",
                                              account_key="acct"))
     assert pin_q["status"] == "ok" and pin_q["detail"]["pin_count"] == 1
@@ -304,6 +303,9 @@ async def test_record_query_and_the_task_reads_share_the_one_projection():
     # Scope isolation: the same tools bound to another room see nothing.
     other = _tools(FakeRecordStore(), store, cid="room-b")
     assert (await _call(other, "poll_list"))["status"] == "nothing_found"
+    assert (await _call(other, "observation_query", object=handle, history=True))[
+        "status"
+    ] == "nothing_found"
 
 
 async def test_the_artifact_delta_reads_the_same_in_every_surface():
@@ -345,7 +347,7 @@ async def test_the_artifact_delta_reads_the_same_in_every_surface():
     tools = _tools(FakeRecordStore(), store)
     handle = object_handle("artifact", "e9", account_key="acct")
 
-    hist = await _call(tools, "record_query", kind="artifact",
+    hist = await _call(tools, "observation_query", kind="artifact",
                        object=handle, history=True)
     assert hist["status"] == "ok", hist
     text = json.dumps(hist)
@@ -356,20 +358,20 @@ async def test_the_artifact_delta_reads_the_same_in_every_surface():
 
     # As-of at the response row: the answer was still readable then, and
     # the read carries the event's own bounded fields.
-    as_of = await _call(tools, "record_query", kind="artifact",
+    as_of = await _call(tools, "observation_query", kind="artifact",
                         object=handle, at_id=rid_going)
     assert as_of["status"] == "ok", as_of
     body = json.dumps(as_of)
     assert "going" in body and "Ada" in body and "Breakfast" in body
     assert "e9" not in body and "acct" not in body
 
-    detail = await _call(tools, "record_query", kind="artifact", object=handle)
+    detail = await _call(tools, "observation_query", kind="artifact", object=handle)
     assert detail["status"] == "ok", detail
     assert "going" not in json.dumps(detail)
 
 
-async def test_load_transcript_interleaves_the_same_source_events():
-    """Tool parity: `load_transcript` hands back what the prompt renders —
+async def test_transcript_read_interleaves_the_same_source_events():
+    """Tool parity: `transcript_read` hands back what the prompt renders —
     the same typed events at their own time, with the same handles."""
     audit, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
@@ -382,7 +384,7 @@ async def test_load_transcript_interleaves_the_same_source_events():
             timestamp=NOW_MS - ago * MIN, body=f"message {i}", raw={}))
     tools = _tools(audit, store)
 
-    out = await _call(tools, "load_transcript", limit=40)
+    out = await _call(tools, "transcript_read", limit=40)
 
     src = [m["source_event"] for m in out["messages"] if "source_event" in m]
     assert any(e["kind"] == "poll" for e in src)
@@ -463,8 +465,8 @@ async def test_revision_and_event_ref_agree_across_prompt_and_tools():
 
     listed = await _call(tools, "poll_list")
     handle = listed["polls"][0]["object"]
-    detail = await _call(tools, "record_query", kind="poll", object=handle)
-    assert detail["detail"]["revision"] == close.revision
+    detail = await _call(tools, "poll_read", object=handle)
+    assert detail["poll"]["revision"] == close.revision
 
     prompt = _prompt(ctx)
     assert f'rev="{close.revision}"' in prompt
@@ -497,14 +499,14 @@ async def test_unknown_source_time_never_dresses_up_as_upstream():
     assert 'time="unknown"' in ev_line and "received=" in ev_line
     assert "at=" not in ev_line
 
-    found = await _call(tools, "record_query", kind="pin")
+    found = await _call(tools, "observation_query", kind="pin")
     assert found["status"] == "ok" and found["objects"][0]["time"] == "unknown"
-    detail = await _call(tools, "record_query", kind="pin",
+    detail = await _call(tools, "observation_query", kind="pin",
                          object=found["objects"][0]["object"])
     d = detail["detail"]
     assert d["time_quality"] == "unknown"
     assert "observed_ms" not in d and d["received_ms"]
-    hist = await _call(tools, "record_query", kind="pin",
+    hist = await _call(tools, "observation_query", kind="pin",
                        object=found["objects"][0]["object"], history=True)
     (row,) = hist["events"]
     assert row["time"] == "unknown" and "at_ms" not in row
@@ -521,7 +523,7 @@ async def test_clockless_update_does_not_inherit_the_previous_source_clock():
             ago=1, unknown=True),
         event_id="clockless-remove", source_digest="clockless-remove")
     handle = object_handle("pin", "pins", account_key=SCOPE.account_key)
-    detail = await _call(_tools(audit, store), "record_query", object=handle)
+    detail = await _call(_tools(audit, store), "observation_query", object=handle)
     assert detail["status"] == "ok"
     assert "observed_ms" not in detail["detail"]
     assert detail["detail"]["time_quality"] == "unknown"
@@ -552,7 +554,7 @@ async def test_mixed_share_member_pin_poll_journey_all_surfaces():
     await _say(audit, 5)
     tools = _tools(audit, store)
 
-    state = await _call(tools, "room_state_read")
+    state = await _call(tools, "observation_query")
     assert state["status"] == "ok", state
     assert "memberships" in state and "pins" in state
     member_detail = state["memberships"][0]["detail"]
@@ -570,12 +572,12 @@ async def test_mixed_share_member_pin_poll_journey_all_surfaces():
     assert "+999000" not in member_ev.summary
 
     # The same room reads stay typed and scoped through the tools.
-    found = await _call(tools, "record_query", kind="artifact")
+    found = await _call(tools, "observation_query", kind="artifact")
     assert found["status"] == "ok" and len(found["objects"]) == 1
-    out = await _call(tools, "record_query", kind="artifact",
+    out = await _call(tools, "observation_query", kind="artifact",
                       object=found["objects"][0]["object"])
     assert out["status"] == "ok" and out["detail"]["artifact_kinds"] == ["post"]
-    out = await _call(tools, "record_query", kind="membership")
+    out = await _call(tools, "observation_query", kind="membership")
     assert out["status"] == "ok" and "+999000" not in json.dumps(out)
 
 
@@ -674,7 +676,7 @@ async def test_source_event_links_to_its_shown_transcript_row():
                if e.kind == "pin")
 
     tools = _tools(audit, store)
-    out = await _call(tools, "load_transcript", limit=40)
+    out = await _call(tools, "transcript_read", limit=40)
     pins = [m["source_event"] for m in out["messages"]
             if m.get("source_event", {}).get("kind") == "pin"]
     assert sorted(p.get("on") or 0 for p in pins) == [0, want]
@@ -697,10 +699,10 @@ async def test_model_facing_surfaces_carry_no_platform_ids():
 
     surfaces = [_prompt(ctx)]
     for name, kw in (
-        ("poll_list", {}), ("room_state_read", {}),
-        ("record_query", {"kind": "poll"}),
-        ("record_query", {"kind": "membership"}),
-        ("load_transcript", {"limit": 40}),
+        ("poll_list", {}), ("observation_query", {}),
+        ("poll_list", {}),
+        ("observation_query", {"kind": "membership"}),
+        ("transcript_read", {"limit": 40}),
     ):
         surfaces.append(json.dumps(await _call(tools, name, **kw)))
     blob = "\n".join(surfaces)
@@ -725,12 +727,12 @@ async def test_unsupported_platform_kind_is_unavailable_never_empty():
     assert listed["status"] == "unavailable"
     read = await _call(ig_tools, "poll_read", object="poll:0123456789ab")
     assert read["status"] == "unavailable"
-    rq = await _call(ig_tools, "record_query", kind="poll")
+    rq = await _call(ig_tools, "poll_list")
     assert rq["status"] == "unavailable"
-    rq = await _call(ig_tools, "record_query", kind="pin")
+    rq = await _call(ig_tools, "observation_query", kind="pin")
     assert rq["status"] == "ok" and len(rq["objects"]) == 1
     sig_tools = _tools(FakeRecordStore(), store)
-    rq = await _call(sig_tools, "record_query", kind="poll")
+    rq = await _call(sig_tools, "poll_list")
     assert rq["status"] == "nothing_found"
     listed = await _call(sig_tools, "poll_list")
     assert listed["status"] == "nothing_found"
@@ -788,18 +790,18 @@ async def test_old_target_reaction_reaches_the_transcript_and_tools(outside_wind
         assert prompt.count("an old target") == 1
     handle = object_handle("reaction", "msg:old-target", account_key=SCOPE.account_key)
     tools = _tools(audit, store)
-    detail = await _call(tools, "record_query", object=handle)
+    detail = await _call(tools, "observation_query", object=handle)
     assert detail["status"] == "ok" and detail["detail"]["counts"] == {"👍": 1}
     # The SAME affected message through the detail read — its current
     # words and its author's roster name, never the reactor's.
     target = detail["detail"]["target"]
     assert target["sender"] == "Ada" and target["body"] == "an old target"
-    hist = await _call(tools, "record_query", object=handle, history=True)
+    hist = await _call(tools, "observation_query", object=handle, history=True)
     assert any(e.get("target", {}).get("body") == "an old target"
                for e in hist["events"])
     # `at_id` is source history, not a historical message read: no target
     # text attaches, and the note says so when the object names one.
-    asof = await _call(tools, "record_query", object=handle,
+    asof = await _call(tools, "observation_query", object=handle,
                        at_id=clear_id)
     assert asof["status"] == "ok" and "target" not in asof
     assert "as-of" in asof["note"] and "current text" in asof["note"]
@@ -809,13 +811,13 @@ async def test_typed_tools_refuse_wrong_handle_kind_and_unsupported_room_scope()
     store = FakeObservationStore()
     await _seed(store)
     tools = _tools(FakeRecordStore(), store)
-    other_kind = await _call(tools, "record_query", kind="pin")
+    other_kind = await _call(tools, "observation_query", kind="pin")
     assert other_kind["status"] == "ok"
     handle = other_kind["objects"][0]["object"]
     bad = await _call(tools, "poll_read", object=handle)
     assert bad["status"] == "unavailable"
-    broad = await _call(tools, "record_query", kind="poll", scope="all_rooms")
-    assert broad["status"] == "unavailable"
+    bad = await _call(tools, "observation_query", kind="pin", history=True)
+    assert bad["status"] == "unavailable"
 
 
 async def test_target_context_names_the_author_never_the_actor():
@@ -888,7 +890,7 @@ async def test_target_context_names_the_author_never_the_actor():
     # The real tools carry the same projection: `target` resolves or is
     # `target_unresolved`, and a detail read names the author, not the actor.
     tools = _tools(audit, store)
-    out = await _call(tools, "load_transcript", limit=40)
+    out = await _call(tools, "transcript_read", limit=40)
     events = [m["source_event"] for m in out["messages"] if "source_event" in m]
     said_ev = next(e for e in events if e.get("target", {}).get("body"))
     assert said_ev["target"]["sender"] == "Author Name"
@@ -899,7 +901,7 @@ async def test_target_context_names_the_author_never_the_actor():
                    if e.get("target", {}).get("deleted"))
     assert "body" not in gone_ev["target"]
     detail = await _call(
-        tools, "record_query",
+        tools, "observation_query",
         object=object_handle("reaction", "msg:said", account_key="acct"))
     assert detail["status"] == "ok"
     assert detail["detail"]["target"]["sender"] == "Author Name"
@@ -951,7 +953,7 @@ async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
 
     tools = _tools(audit, store)
     hist = await _call(
-        tools, "record_query",
+        tools, "observation_query",
         object=object_handle("reaction", "msg:shared", account_key="acct"),
         history=True)
     assert all(e.get("target", {}).get("body") == "shared target"
@@ -1056,7 +1058,7 @@ async def test_forwarded_metadata_detail_projects_its_source_reference():
                          platform="discord", payload=MessageMetadataPayload(
                              forward_origin=origin, expires_in_ms=30_000)),
         event_id="forwarded", source_digest="forwarded")
-    out = await _call(_tools(audit, store, platform="discord"), "record_query",
+    out = await _call(_tools(audit, store, platform="discord"), "observation_query",
                       object=object_handle("message_metadata", "forwarded", account_key="acct"))
     assert out["status"] == "ok"
     assert out["detail"]["fields"]["expires_in_ms"] == 30_000

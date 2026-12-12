@@ -5,13 +5,13 @@ No paid calls — the transport is the mock. The proofs: every HTTP
 attempt admits BEFORE it reaches the inner transport; the FINAL wire
 body is what the bounds measure (a `beta.parse` schema expansion and
 an `extra_body` merge cannot shrink the measured input or enlarge the
-output ceiling); strict nonnegative-int usage reconciles, anything
-indeterminate is terminal; a stream releases its reservation exactly
-once.
+output ceiling). Invalid usage stays terminal. An interruption settles
+at the known ceiling and releases the reservation once.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -183,6 +183,107 @@ async def test_streams_release_the_reservation_exactly_once():
                 assert budget._reserved_out == 0
             assert budget.requests == 10
             assert budget.output_tokens == 10
+    finally:
+        active_run_budget.reset(token)
+
+
+@pytest.mark.parametrize(("concurrent_output", "stream_usage"), [
+    pytest.param(0, None, id="room-left"),
+    pytest.param(25, None, id="over-cap"),
+    pytest.param(0, {"prompt_tokens": 2, "completion_tokens": 4}, id="usage-arrived"),
+])
+async def test_cancelled_stream_charges_the_full_reservation(concurrent_output, stream_usage):
+    from nora.agent.run_budget_transport import bounded_http_client
+
+    reading = asyncio.Event()
+    requests = []
+
+    class Stalled(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if stream_usage is not None:
+                yield b"data: " + json.dumps({"usage": stream_usage}).encode() + b"\n\n"
+            reading.set()
+            await asyncio.Future()
+
+    async def respond(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if body.get("stream"):
+            return httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, stream=Stalled())
+        return httpx.Response(200, json={"usage": {
+            "prompt_tokens": 2, "completion_tokens": concurrent_output,
+        }})
+
+    budget = RunBudget(max_requests=3, max_input_bytes=500, max_output_tokens=40)
+    token = active_run_budget.set(budget)
+    try:
+        async with bounded_http_client(httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+        )) as client:
+            url = "https://generated.invalid/v1/chat/completions"
+            request = {"max_tokens": 20, "stream": True}
+            async with client.stream("POST", url, json=request) as stream:
+                consume = asyncio.create_task(stream.aread())
+                try:
+                    await reading.wait()
+                    if concurrent_output:
+                        await client.post(url, json={"max_tokens": 10})
+                finally:
+                    consume.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await consume
+
+            expected_charge = 20 if stream_usage is None else 0
+            measured_output = stream_usage["completion_tokens"] if stream_usage else 0
+            assert budget.output_tokens == expected_charge + measured_output + concurrent_output
+            assert budget._reserved_out == 0
+            metadata = budget.as_metadata()
+            assert metadata["indeterminate_attempts"] == int(stream_usage is None)
+            assert metadata["indeterminate_output_tokens"] == expected_charge
+            assert budget.input_tokens == (2 if stream_usage or concurrent_output else 0)
+            assert budget.input_bytes == sum(
+                len(json.dumps(body, separators=(",", ":")).encode()) for body in requests)
+            if concurrent_output:
+                assert "output tokens 45 > 40" in (budget.spent or "")
+                with pytest.raises(RunBudgetError, match="output tokens 45 > 40"):
+                    await client.post(url, json={"max_tokens": 1})
+                assert len(requests) == 2
+            else:
+                await client.post(url, json={"max_tokens": 20})
+                assert len(requests) == 2
+                assert budget.spent is None
+                budget.finished()
+    finally:
+        active_run_budget.reset(token)
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_an_interrupted_response_charges_the_reservation(streaming):
+    from nora.agent.run_budget_transport import bounded_http_client
+
+    class Broken(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b""
+            raise httpx.ReadTimeout("generated timeout")
+
+    async def respond(_request):
+        content_type = "text/event-stream" if streaming else "application/json"
+        return httpx.Response(200, headers={"content-type": content_type}, stream=Broken())
+
+    budget = RunBudget(max_requests=2, max_output_tokens=60)
+    token = active_run_budget.set(budget)
+    try:
+        async with bounded_http_client(httpx.AsyncClient(
+            transport=httpx.MockTransport(respond),
+        )) as client:
+            with pytest.raises(httpx.ReadTimeout, match="generated timeout"):
+                await client.post("https://generated.invalid/v1/chat/completions",
+                                  json={"max_completion_tokens": 30, "stream": streaming})
+        assert budget.output_tokens == budget.indeterminate_output_tokens == 30
+        assert budget.indeterminate_attempts == 1
+        assert budget.spent is None
+        budget.finished()
     finally:
         active_run_budget.reset(token)
 

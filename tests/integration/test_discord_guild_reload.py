@@ -101,7 +101,7 @@ async def test_an_ambient_name_added_at_reload_makes_the_room_ambient(files):
     files.files[0].poll()
 
     room = files.policy.conversation("discord", f"{GUILD}/{GENERAL}")
-    assert room is not None and room.absorbed and room.relevance_gate
+    assert room is not None and room.absorbed and room.ambient
 
 
 async def test_removing_a_server_entry_denies_its_channels_at_reload(files):

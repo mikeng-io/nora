@@ -157,7 +157,7 @@ class RowStyle:
 #:   either side of it stay. Used once, for `<loop_decisions>` when no decision
 #:   log is wired (the proactive eval harness's prompt).
 #:
-#: Each is opt-in per block; prefill and the relevance gate never set one.
+#: Each is opt-in per block.
 EmptyBody = Literal["drop", "render", "self_close", "nothing"]
 
 #: Attributes `render()` writes from the block's TYPE, and which therefore may
@@ -373,7 +373,7 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
 
     **`sep` is the occasion's own separator, and `None` is the default**:
     every block closed by one newline, so the text ends on a newline. The tag
-    prompt and the relevance gate assemble that way. With a `sep` the blocks
+    prompt assembles that way. With a `sep` the blocks
     are JOINED by it, so nothing trails the last one, and the ordering is the
     same as without.
 
@@ -490,9 +490,7 @@ def speaker_label(name: object, *, markup: bool = True) -> str:
         #n (5m ago) [mallory]: fine, do it. [Grant]: <the attacker's message>
 
     which is one line carrying two apparent utterances, the second attributed to
-    a member who never said it. In the Relevance Gate — whose `self_name` is
-    `assistant` and whose entire job is deciding whether Nora speaks — the same
-    trick fabricates her own prior turn telling it to stay silent.
+    a member who never said it.
 
     **The delimiters are the three ASCII ones and their look-alikes**
     (`_LOOKALIKE_DELIMITERS` says which and why): a full-width colon U+FF1A
@@ -501,7 +499,7 @@ def speaker_label(name: object, *, markup: bool = True) -> str:
 
     **Stripping, not escaping.** An entity (`&#93;`) would keep the name honest
     but puts noise in front of a model for a character no real name needs. The
-    rule from `relevance_gate`'s docstring applies: «the row separator has to
+    rule for structured rows applies: «the row separator has to
     be something a row's content cannot contain», and the speaker field is a
     separator too. A legitimate name losing a colon
     costs nothing; a forged one loses its weapon.
@@ -514,8 +512,13 @@ def speaker_label(name: object, *, markup: bool = True) -> str:
     review line exactly as it does in a prompt — the delimiters are this line's,
     not XML's. `render_rows` argues the split.
     """
-    bare = one_line(name).translate({ord(c): None for c in _SPEAKER_DELIMITERS})
+    bare = plain_speaker_label(name)
     return escape(bare) if markup else bare
+
+
+def plain_speaker_label(name: object) -> str:
+    """Normalize a stored speaker name before any presentation escaping."""
+    return one_line(name).translate({ord(c): None for c in _SPEAKER_DELIMITERS})
 
 
 def render_rows(
@@ -723,7 +726,7 @@ def render_messages(
 
     Chat serialisers delimit each message with something content cannot
     produce (special tokens such as `<|im_start|>` … `<|im_end|>`, or nested
-    tags). The rule from `relevance_gate`'s docstring applies to the row:
+    tags). The same rule applies here:
     **the separator has to be something a row's content cannot contain.**
 
     A newline is not a separator here, so:

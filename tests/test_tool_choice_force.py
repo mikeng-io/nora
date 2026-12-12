@@ -1,7 +1,7 @@
 """Phase 2 forcing mechanism: `tool_choice.force`/`require`, and the
 `ReplyGuard._before_model` sequence that pins the routed tool on the FIRST model
 call and RELEASES it on the second (a pin left in place would make her call the
-same tool every pass and never `send_reply`)."""
+same tool every pass and never `reply_send`)."""
 
 from types import SimpleNamespace
 from typing import Any
@@ -10,7 +10,7 @@ from nora.agent import tool_choice
 from nora.agent.guards import ReplyGuard
 from nora.obs.metrics import Metrics
 
-FIRST_TOOL = {"type": "function", "function": {"name": "place_info"}}
+FIRST_TOOL = {"type": "function", "function": {"name": "place_read"}}
 
 
 class _Model:
@@ -36,7 +36,7 @@ def _tc(model: _Model):
 
 def test_force_sets_named_choice_and_preserves_other_params():
     m = _Model()
-    assert tool_choice.force(m, "place_info") is True
+    assert tool_choice.force(m, "place_read") is True
     assert _tc(m) == FIRST_TOOL
     # the other params must survive the whole-dict write-back
     assert m.config["params"]["max_tokens"] == 2000
@@ -45,7 +45,7 @@ def test_force_sets_named_choice_and_preserves_other_params():
 
 def test_require_resets_to_required():
     m = _Model()
-    tool_choice.force(m, "place_info")
+    tool_choice.force(m, "place_read")
     assert tool_choice.require(m) is True
     assert _tc(m) == "required"
 
@@ -57,7 +57,7 @@ def test_require_releases_to_the_models_initial_value():
     for. The release target is the value the model was BUILT with, recorded on
     its first mutation."""
     m = _Model(tool_choice="auto")
-    tool_choice.force(m, "place_info")
+    tool_choice.force(m, "place_read")
     assert _tc(m) == FIRST_TOOL
     assert tool_choice.require(m) is True
     assert _tc(m) == "auto"
@@ -72,14 +72,14 @@ def test_require_without_a_prior_pin_is_a_no_op():
 
 
 def test_force_and_require_never_raise_on_a_configless_model():
-    assert tool_choice.force(None, "place_info") is False
+    assert tool_choice.force(None, "place_read") is False
     assert tool_choice.require(None) is False
 
 
 def _guard(forced):
     return ReplyGuard(
-        conversation_id="c1", budgets={"place_info": 4, "send_reply": 3},
-        terminal={"send_reply"}, metrics=Metrics(), forced_first_tool=forced,
+        conversation_id="c1", budgets={"place_read": 4, "message_send": 3},
+        terminal={"message_send"}, metrics=Metrics(), forced_first_tool=forced,
     )
 
 
@@ -106,9 +106,9 @@ def _raised(exc=None):
 
 def test_guard_forces_on_first_call_then_releases_on_second():
     m = _Model()
-    guard = _guard("place_info")
+    guard = _guard("place_read")
 
-    guard._before_model(_event(m))          # call 1 → force place_info
+    guard._before_model(_event(m))          # call 1 → force place_read
     assert _tc(m) == FIRST_TOOL
     guard._after_model(_answered())         # ...and the model answered it
 
@@ -128,7 +128,7 @@ def test_a_retried_first_call_does_not_release_the_pin():
     `required` on the only call the router meant to pin.
     """
     m = _Model()
-    guard = _guard("place_info")
+    guard = _guard("place_read")
 
     guard._before_model(_event(m))          # attempt 1 of call 1 → force
     assert _tc(m) == FIRST_TOOL
@@ -151,7 +151,7 @@ def test_a_model_call_this_guard_cancelled_is_not_counted():
     from a real answer at that event alone — so the count is gated on the
     guard's own record of having admitted the call."""
     m = _Model()
-    guard = _guard("place_info")
+    guard = _guard("place_read")
     guard._turn_is_over = True
 
     event = _event(m)

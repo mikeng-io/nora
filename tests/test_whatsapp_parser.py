@@ -5,7 +5,7 @@ a judgment call."""
 
 from nora.domain.identity import Identifier
 from nora.domain.models import EditTarget
-from nora.platform.whatsapp.jid import lid_form, phone_form
+from nora.domain.whatsapp_jid import lid_form, phone_form
 from nora.platform.whatsapp.parser import parse_event
 
 GROUP_JID = "152099000000000000@g.us"

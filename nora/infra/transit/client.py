@@ -1,4 +1,4 @@
-"""`TransitClient` — the one public entry point behind the `transit` tool.
+"""`TransitClient` — the one public entry point behind the `transit_read` tool.
 
 Free, keyless, and two hosts wide. It resolves the operator itself
 (`nora.infra.transit.catalogue`) because DEC-24 forbids asking the model to
@@ -55,7 +55,7 @@ MAX_STOP_ETA_CALLS = 4
 TIMEOUT_SECONDS = 8.0
 
 # EVERY route number on both networks, and nothing else. This is also the only
-# thing standing between a model-supplied string and a URL path — `transit` takes
+# thing standing between a model-supplied string and a URL path — `transit_read` takes
 # one model-invented argument, and `../../` in it must never become a request.
 _ROUTE = re.compile(r"[A-Z0-9]{1,7}")
 
@@ -92,7 +92,7 @@ class TransitClient:
         )
 
     async def arrivals(self, route: str, near: str = "") -> dict[str, Any]:
-        """The next departures on `route`, or why there are none. NEVER raises.
+        """The next departures on `route_search`, or why there are none. NEVER raises.
 
         `near`, when given, is the place somebody NAMED — the model's one
         legitimate place decision under DEC-24 — and the resolver
@@ -108,7 +108,7 @@ class TransitClient:
             # answer whether the string was malformed or merely unknown.
             #
             # The string itself is NOT echoed back, and that is the same hole
-            # `nora.agent.tools._asked_about` exists for: `route` is the one
+            # `nora.agent.tools._asked_about` exists for: `route_search` is the one
             # model-supplied value here, echoing helps only when it is a route
             # number, and `«../../ETC/PASSWD»` handed back inside a tool result
             # is a model's own invention reflected at it with Nora's authority.

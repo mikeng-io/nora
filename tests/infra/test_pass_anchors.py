@@ -146,12 +146,28 @@ async def test_review_anchors_past_guesses_and_explicit_lessons(
     assert result.review_due == result.anchors.graph_ids
 
 
+async def test_review_anchors_use_semantic_time_for_claim_expiry(scenario) -> None:
+    wall_time = await scenario.now()
+    now = wall_time - timedelta(days=2)
+    await scenario.claim(
+        "due-guess", part="guess", prediction="Generated", asserted_at=now - timedelta(days=1),
+        window_end=now, valid_to=now + timedelta(days=1),
+    )
+    anchors = reader(scenario)
+    data = ReviewInput(())
+    historical = await anchors.build(declaration("review"), data, SCOPE, now)
+    assert historical.review_due == ("due-guess",)
+    production = await anchors.build(declaration("review"), data, SCOPE, wall_time)
+    assert production.cause is None
+    assert production.review_due == ()
+
+
 async def test_a_failed_anchor_statement_returns_an_unavailable_cause(scenario) -> None:
     await pointers(scenario)
     data = CalledInput(AnchorItem("addressing", "Own question", (PERSON,)))
     anchors = reader(scenario)
     assert (await anchors.build(declaration("called"), data, SCOPE, NOW)).anchors.graph_ids
-    with refuse_count(scenario.engine, "AS pointer_kind"):
+    with refuse_count(scenario.engine, "(entity.pointer_kind, entity.pointer_ref) IN"):
         result = await anchors.build(declaration("called"), data, SCOPE, NOW)
     assert result.cause == "anchor_read_failed"
     assert result.anchors == RetrievalAnchors()

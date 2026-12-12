@@ -4,7 +4,7 @@ description: >-
   When to make a document people open in the web app and keep, how to change,
   archive or delete one, and what to tell the room. Load before you publish or
   change a document. Not for a quick answer, a data file or a picture: reply,
-  computer_export and generate_image do those without it.
+  computer_export and image_create do those without it.
 ---
 
 # Making a document

@@ -23,7 +23,7 @@ summoner gate and nothing else), the doctrine, the tool registry under
 **A third sending path, and why it is not a third `adapter.send`.** DEC-212
 amends R-1b: `tests/architecture/test_only_two_paths_can_send.py` names this
 module as the third caller of `deliver.build`. It builds a STAGING deliverer
-(`send_permitted=False`): `send_reply` runs every guard the tag path runs —
+(`send_permitted=False`): `reply_send` runs every guard the tag path runs —
 R-4's empty reply, R-6's doctrine leak, R-18's identifier egress, the markdown
 render — and the text that passes them is HELD, never handed to an adapter and
 never audited into a room. The flush below then publishes `held_texts[0]`, and
@@ -32,17 +32,17 @@ are `_NoRoom`: anything reaching them is a wiring bug and raises.
 
 **Silence is expressible.** The runner is the `AFTER_SPEAKING` shape
 participation uses (`composition`), so the model may end without calling
-anything. `final_text` is DISCARDED: prose she wrote without `send_reply`, a
+anything. `final_text` is DISCARDED: prose she wrote without `reply_send`, a
 `max_tokens` partial and the budget-exhaustion draft all end as `silent`,
 never as a post.
 
 **One follow-up when she wrote an answer and did not send it** (a turn can
-end `end_turn` with a complete answer as final text and no `send_reply`, which
+end `end_turn` with a complete answer as final text and no `reply_send`, which
 is recorded `silent`). A turn that ends on its own with nothing
 held and non-empty prose is continued ONCE, in the same conversation
 (`LiveAgentRunner.invoke`'s `follow_up`: same agent, tools, guard and
 budgets, what is left of the loop's caps, the same timeout and trace), by
-`UNSENT_REPLY_FOLLOW_UP`. Only a `send_reply` she then makes is held; the
+`UNSENT_REPLY_FOLLOW_UP`. Only a `reply_send` she then makes is held; the
 prose itself is never posted, and a follow-up that ends without one is
 `silent` as before; one the invocation's timeout or an error cut short is
 `silent` with `bridge_code` `follow_up_timed_out` / `follow_up_failed`.
@@ -100,23 +100,23 @@ from nora.persons import Persons
 log = logging.getLogger("nora.app.summons")
 
 #: The tools a public summons may call (`PUBLIC_GRANT`, minus
-#: `generate_image`: a comment carries no
+#: `image_create`: a comment carries no
 #: image). Read-only lookups on the open web and X, `media_fetch` (the post's
 #: items are already read before the turn, `_read_items`, and the render does
 #: not point her at it; it stays granted for anything else, and HER call is
 #: an ordinary `caller="model"` read that caches as every model read does),
-#: the clock and arithmetic, and `send_reply` into the staging deliverer.
+#: the clock and arithmetic, and `reply_send` into the staging deliverer.
 #: NOTHING that reads a room, a roster, memory, notes, persons or places,
 #: and no Instagram tool: `instagram_read` reads stories that are
 #: roster-scoped, over the same session this occasion writes with.
 #: `tests/unit/test_summons_occasion.py` pins it as a subset of the registry's
-#: read-only tools plus `send_reply`.
+#: read-only tools plus `reply_send`.
 PUBLIC_GRANT: frozenset[str] = frozenset({
-    "send_reply",
+    "message_send",
     "web_search", "web_fetch",
     "x_read", "x_search",
     "media_fetch",
-    "now", "calculate",
+    "clock_read", "math_run",
 })
 
 #: The synthetic conversation type a summons' target and tool log carry. Not
@@ -153,7 +153,7 @@ SUMMONS_WEB_SEARCHES = 8
 #: end, and what she wrote is never posted unless she sends it herself.
 UNSENT_REPLY_FOLLOW_UP = (
     "You wrote a reply but did not send it. If you mean to post it, call "
-    "send_reply with it. To stay silent, end without sending."
+    "message_send with it. To stay silent, end without sending."
 )
 
 #: `invoke.run`'s blank-trace outcomes for an invocation that died, as the
@@ -492,15 +492,14 @@ class SummonsOccasion:
             target=target, doctrine=doctrine, canary=self._canary,
             tag_id=str(summons_id), nora_sender_id="",
             conversation_id=conversation_id,
-            # ONE reply, and `send_reply` alone ends the turn: `send_gif` is
-            # not granted, and leaving it terminal with a budget would let the
-            # guard wait on a verb she cannot call.
+            # One staged text answer. The tool refuses room, media and reaction on
+            # this surface.
             budgets={
-                **self._registry.budgets(), "send_reply": 1,
+                **self._registry.budgets(), "message_send": 1,
                 # Each claim its own check (`SUMMONS_WEB_SEARCHES`).
                 "web_search": SUMMONS_WEB_SEARCHES,
             },
-            terminal=frozenset({"send_reply"}),
+            terminal=frozenset({"message_send"}),
             metrics=self._metrics, audience=SUMMONS,
             content_checks=self._content_checks,
             # No roster and no preview: a comment tags nobody.
@@ -518,7 +517,7 @@ class SummonsOccasion:
             "conversation_type": CONVERSATION_TYPE, "persons": self._persons,
             "deliverer": handle.deliverer, "metrics": self._metrics,
             "room": room, "question": question, "transcript": (),
-            # Not a tag: `send_reply` asks no reaction picker for a GIF.
+            # Not a tag: `reply_send` asks no reaction picker for a GIF.
             "fire_turn": True, "links": handle.links,
         }
         surface = self._registry.surface(**turn_tools, grant=PUBLIC_GRANT)
@@ -544,13 +543,13 @@ class SummonsOccasion:
 
         def follow_up(final_text: str) -> str | None:
             # ONCE, and only for prose with nothing held. A turn that CALLED
-            # `send_reply` is never continued, whatever the guards made of
+            # `reply_send` is never continued, whatever the guards made of
             # the call: its budget (1) is spent, and the text the guard ends
             # such a turn with is its own, not her prose.
             nonlocal followed_up
             if (
                 followed_up or handle.deliverer.held_texts
-                or handle.guard.counts.get("send_reply", 0) > 0
+                or handle.guard.counts.get("message_send", 0) > 0
                 or not final_text.strip()
             ):
                 return None

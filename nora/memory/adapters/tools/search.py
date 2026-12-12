@@ -1,38 +1,58 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
-from typing import cast
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
+from nora.agent.room import Room, find_by_name
 from nora.agent.security import scan_identifiers
+from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
     _memory_day,
     _memory_result,
     _record_room,
     _with_note,
 )
-from nora.domain.lineage import LiveRoom
-from nora.memory.adapters.graph_row_render import render_graph_rows
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_rows
-from nora.memory.app.act_scope import active_act_authority, pass_shown
+from nora.domain.lineage import LiveRoom, RoomFacts, room_key
+from nora.domain.management import Scope, ScopeKind
+from nora.domain.models import PersonRef
+from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_load import load_selected
+from nora.memory.adapters.query_engine_matches import exact_matches
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
+from nora.memory.app.act_scope import (
+    active_act_authority,
+    pass_shown,
+    resolve_graph_handle,
+    seed_pass_shown,
+)
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
-from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors, RetrievalUnavailableError
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
+from nora.memory.domain.retrieval import (
+    RETRIEVAL_TIMEOUT_SECONDS,
+    SEARCH_KINDS,
+    ReadingRoom,
+    RetrievalAnchors,
+    RetrievalBounds,
+    RetrievalResult,
+    RetrievalUnavailableError,
+    SearchKind,
+)
 
 log = logging.getLogger("nora.tools")
 
 
 class GraphReadTools:
     def __init__(
-        self, retrieval: RetrievalService, engine: AsyncEngine, access: IdentityAccess,
+        self, retrieval: RetrievalService, engine: SqlGraphQueryEngine, access: IdentityAccess,
         lineage: LineagePolicy,
     ) -> None:
         self._retrieval = retrieval
@@ -40,9 +60,10 @@ class GraphReadTools:
         self._access = RetrievalAccess(access, lineage)
 
     async def read(
-        self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime, *,
+        self, room: Room | None, conversation_id: str, scope: PassScope | None, now: datetime, *,
         anchors: RetrievalAnchors, depth: int, identity: str | None = None,
         since: datetime | None = None, until: datetime | None = None, content_checks: bool = True,
+        search: bool = False, sender: str | None = None,
     ) -> dict:
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
@@ -53,12 +74,19 @@ class GraphReadTools:
         historical = scope.as_of if scope is not None and clock is None else None
         now = clock or now
         bounds = declaration(occasion).bounds(historical or now, clock=clock)
-        start = max(bounds.since, since) if since is not None else bounds.since
+        start = since if search and since is not None else (
+            max(bounds.since, since) if since is not None else bounds.since
+        )
         end = min(bounds.until, until) if until is not None else bounds.until
         if start > end:
-            return {"status": "nothing_found", "note": "No time in that window is in scope."}
+            return {"status": "nothing_found", "note": (
+                "That window is outside what this search reaches: "
+                f"{_day(bounds.since)} to {_day(bounds.until)}."
+            )}
         bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))
-        view = await room.scope()
+        view = await room.scope() if room is not None else None
+        if scope is None and (room is None or view is None):
+            return {"status": "unavailable", "note": "The graph reader is unavailable."}
         reading = scope.room if scope is not None else ReadingRoom(
             room.platform, conversation_id,
             LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
@@ -66,8 +94,11 @@ class GraphReadTools:
         )
         concerns = scope.concerns if scope is not None else frozenset()
         subject_note = ""
+        identity_id = None
         try:
-            target, resolved, dm_rooms = await self._access.authority(reading, concerns, historical)
+            target, resolved, dm_rooms = await self._access.authority(
+                reading, concerns, historical,
+            )
             if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
                 context is not None and (
                     resolved.unit != context.unit
@@ -75,17 +106,24 @@ class GraphReadTools:
                 )
             ):
                 raise RetrievalUnavailableError("reading_room_unavailable")
-            if target.room.persons is None and not self._access.access.is_file_backend:
+            if (
+                not resolved.whole_unit and target.room.persons is None
+                and not self._access.access.is_file_backend
+            ):
                 raise RetrievalUnavailableError("access_view_unavailable")
-            if identity is not None:
-                if (room.platform != reading.platform
-                        or not target.room.is_room(conversation_id)
-                        or not view.available):
-                    raise RetrievalUnavailableError("person_lookup_unavailable")
-                matches = view.find(identity)
-                if target.room.persons is not None:
-                    members = {target.canonical(member) for member in target.room.persons}
-                    matches = tuple(p for p in matches if target.canonical(p.person_id) in members)
+            if (name := sender or identity) is not None:
+                if resolved.whole_unit:
+                    matches = await self._unit_matches(target.rooms, resolved.search_rooms, name)
+                else:
+                    if (room is None or view is None or room.platform != reading.platform
+                            or not target.room.is_room(conversation_id) or not view.available):
+                        raise RetrievalUnavailableError("person_lookup_unavailable")
+                    matches = view.find(name)
+                    if target.room.persons is not None:
+                        members = {target.canonical(member) for member in target.room.persons}
+                        matches = tuple(
+                            p for p in matches if target.canonical(p.person_id) in members
+                        )
                 if not matches:
                     return {"status": "nothing_found", "note": "No one by that name is known here."}
                 if len(matches) != 1:
@@ -95,57 +133,242 @@ class GraphReadTools:
                     }
                 identity_id = matches[0].person_id
                 concerns |= {identity_id}
-                pointer = await self._pointer(
-                    reading, concerns, historical, identity_id, ceiling=clock,
-                )
-                if pointer is None:
-                    subject_note = " Nothing is remembered about them as a subject."
-                else:
-                    anchors = replace(anchors, graph_ids=(pointer,))
+                if sender is not None:
+                    anchors = replace(anchors, sender_ids=(identity_id,),
+                                      kind=anchors.kind or "message")
+                elif search and (anchors.query or anchors.exact_terms or anchors.kind):
+                    anchors = replace(anchors, person_ids=(identity_id,))
             shown = pass_shown()
-            result = await self._retrieval.retrieve(
-                reading, anchors, bounds, concerns=concerns, as_of=historical,
-                already_shown=frozenset(shown or ()), now=now,
-            )
+            async with self._engine.request_snapshot():
+                if identity_id is not None and not (anchors.person_ids or anchors.sender_ids):
+                    pointer = await self._pointer(
+                        reading, concerns, GraphReadTime(now, clock, historical), identity_id,
+                    )
+                    if pointer is None:
+                        subject_note = " Nothing is remembered about them as a subject."
+                    else:
+                        anchors = replace(anchors, graph_ids=(pointer,))
+                method = self._retrieval.search if search else self._retrieval.retrieve
+                result = await method(
+                    reading, anchors, bounds, concerns=concerns, as_of=historical,
+                    already_shown=frozenset(shown or ()), now=now,
+                )
             if result.status == "unavailable":
                 return {"status": "unavailable", "note": f"Graph read unavailable: {result.cause}."}
+            names = {p.person_id: p.name for p in view.people} if view is not None else {}
+            if resolved.whole_unit:
+                names = await self._unit_names(resolved.unit, result)
             rows = render_graph_rows(
-                result.rows, now=now, reading_room=target.room, dm_rooms=dm_rooms,
+                result.rows, now=now, reading_room=target.room, dm_rooms=dm_rooms, names=names,
             )
             if scan_identifiers(rows, content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}
-            if shown is not None:
-                shown.update(row.graph_id for row in result.rows)
+            seed_pass_shown(
+                (row.graph_id for row in result.rows),
+                (identity for row in result.rows for identity in row.excluded_identities),
+            )
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
             cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
+            if cause == "snapshot_unavailable":
+                cause = "statement_failed"
             return {"status": "unavailable", "note": f"Graph read unavailable: {cause}."}
 
-        if result.status == "partial":
-            reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
-            note = f"Graph read is partial: {reasons}."
-        elif result.status == "nothing_found":
-            note = "No graph rows matched in this scope."
-        else:
-            note = "These graph rows matched in this scope."
-        payload = {
-            "status": result.status, "note": note + subject_note, "rows": rows,
-            "keys": [[row.kind, row.graph_id] for row in result.rows],
+        return _read_payload(
+            result, rows, start, end, search, subject_note, shown is not None, kind=anchors.kind,
+        )
+
+    async def _unit_matches(
+        self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
+    ) -> tuple[PersonRef, ...]:
+        matches = {}
+        for facts in rooms:
+            if room_key(facts.platform, facts.primary_id) not in (allowed or ()):
+                continue
+            people = await self._access.access.room_refs(facts.platform, facts.primary_id)
+            matches.update((person.person_id, person) for person in find_by_name(people, name))
+        return tuple(matches.values())
+
+    async def _unit_names(self, unit: str, result: RetrievalResult) -> dict[str, str]:
+        scope = Scope(ScopeKind.UNIT, unit)
+        names = {}
+        for ref in dict.fromkeys(who.id for row in result.rows for who in row.identities if who.id):
+            if (person := await self._access.access.person_ref(ref, scope=scope)) is not None:
+                names[ref] = person.name
+        return names
+
+    async def transcript_history(
+        self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime,
+        words: str, *, self_name: str,
+    ) -> dict:
+        """Search this room's recorded messages through the scoped query engine."""
+        authority = active_act_authority()
+        context = authority.pass_context if authority is not None else None
+        clock = context.clock if context is not None else None
+        historical = scope.as_of if scope is not None and clock is None else None
+        now = clock or now
+        view = await room.scope()
+        reading = scope.room if scope is not None else ReadingRoom(
+            room.platform, conversation_id,
+            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
+                     view.available, view.degraded),
+        )
+        concerns = scope.concerns if scope is not None else frozenset()
+        if not words.strip():
+            return {
+                "status": "nothing_found", "coverage": "complete", "match_count": 0,
+                "note": "I did not find those words in the recorded history I can read.",
+            }
+        try:
+            target, resolved, _dm_rooms = await self._access.authority(
+                reading, concerns, historical,
+            )
+            if target.room is None or (scope is not None and resolved.unit != scope.unit) or (
+                context is not None and (
+                    resolved.unit != context.unit
+                    or (context.room is not None and not target.room.is_room(context.room))
+                )
+            ):
+                raise RetrievalUnavailableError("reading_room_unavailable")
+            if target.room.persons is None and not self._access.access.is_file_backend:
+                raise RetrievalUnavailableError("access_view_unavailable")
+            start = datetime.fromtimestamp(0, tz=UTC)
+            bounds = RetrievalBounds(0, 1, 20, start, now)
+            anchors = RetrievalAnchors(exact_terms=(words,), kind="message")
+            time = GraphReadTime(now, clock, historical, SeedWindow(start, now))
+            budget = GraphReadBudget(
+                anchors=32, candidates=128, revision_hops=8, edges=256, rows=128,
+                seconds=RETRIEVAL_TIMEOUT_SECONDS,
+            )
+            async with self._engine.open_audience(
+                reading, concerns, time, budget, consume_request_snapshot=True,
+            ) as read:
+                exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
+                selected = exact[: bounds.rows]
+                rows = await load_selected(
+                    read, {row.graph_id: 0 for row in selected}, frozenset(),
+                )
+            output_complete = scan_complete and count is not None and count <= bounds.rows
+            coverage = "complete" if output_complete else "partial"
+            result = RetrievalResult(
+                "unavailable" if missing and not rows else
+                "partial" if not output_complete else
+                "ok" if rows else "nothing_found",
+                bounds, rows,
+                cause="aggregate_input_revoked" if missing else None,
+                match_count=count if output_complete else None,
+                match_count_at_least=None if output_complete else count,
+                coverage=coverage,
+            )
+        except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
+            cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
+            if cause == "snapshot_unavailable":
+                cause = "statement_failed"
+            return {
+                "status": "unavailable", "cause": cause,
+                "note": "I couldn't check the recorded conversation.",
+            }
+        names = {p.person_id: p.name for p in view.people}
+        hits = []
+        for row in sorted(result.rows, key=lambda item: item.occurred_at or item.asserted_at):
+            if not isinstance(row.content, dict):
+                continue
+            author = next(
+                (identity.id for identity in row.identities if identity.role == "author"), None,
+            )
+            who = self_name if row.content.get("is_nora") else (
+                names.get(author) or row.content.get("sender_name") or "Unknown"
+            )
+            body = row.content.get("body")
+            if isinstance(body, str):
+                hits.append({"who": who, "line": body})
+        payload: dict[str, object] = {
+            "status": result.status,
+            "coverage": result.coverage,
+            "match_count": result.match_count,
+            "match_count_at_least": result.match_count_at_least,
         }
-        return _memory_result(payload) if result.rows else payload
+        if hits:
+            payload["said_by"] = hits
+        return payload
 
     async def _pointer(
-        self, reading: ReadingRoom, concerns: frozenset[str], historical: datetime | None,
-        identity: str, *, ceiling: datetime | None = None,
+        self, reading: ReadingRoom, concerns: frozenset[str], time: GraphReadTime, identity: str,
     ) -> str | None:
-        target, scope, dm_rooms = await self._access.authority(reading, concerns, historical)
-        async with self._engine.connect() as raw:
-            conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-            rows = (await scoped_rows(conn, scope, target, dm_rooms, ceiling=ceiling)).c
-            return cast(str | None, await conn.scalar(sa.select(rows.graph_id).where(
-                rows.kind == "entity", rows.state == "admitted",
-                rows.image["pointer_kind"].astext == "identity",
-                rows.image["pointer_ref"].astext == identity,
-            ).order_by(rows.graph_id).limit(1)))
+        async with self._engine.open_audience(
+            reading, concerns, time, GraphReadBudget(1, 16, 8, 8, 1, 12),
+        ) as read:
+            result = await read.entity_keys((("identity", identity),))
+        if result.status != "ok":
+            raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
+        return result.values[0].graph_id if result.values else None
+
+
+#: What a read that did not find something licenses her to say (one wording, every note).
+_NOT_FOUND_IS_NOT_NEVER = (
+    " Something missing here may still have been said: say you did not find it,"
+    " not that it was never said."
+)
+
+
+def _read_payload(
+    result: RetrievalResult, rows: str, start: datetime, end: datetime,
+    search: bool, subject_note: str, already_in_pass: bool, *, kind: SearchKind | None,
+) -> dict:
+    window = f"{_day(start)} to {_day(end)}"
+    if result.coverage is not None:
+        label = "Complete" if result.coverage == "complete" else "Partial"
+        count = (
+            f"At least {result.match_count_at_least}" if result.match_count_at_least is not None
+            else str(result.match_count)
+        )
+        note = (
+            f"{label} exact-term coverage for {window}: {count} rows contain these exact"
+            " words. Other wordings and other dates are not covered."
+        )
+        if kind is None:
+            note += (
+                " This covers exchanges, claims, entities, intentions, episodes, "
+                "social posts, pages, and her own outputs. Places and other rollups "
+                "require an explicit kind."
+            )
+        if result.coverage == "partial":
+            note += " The result reached a bound."
+    elif search and result.status == "partial":
+        note = f"The graph read reached a bound in {window}. Exact coverage was not measured."
+    elif search:
+        note = f"Searched {window}. Exact coverage was not measured."
+    elif result.status == "partial":
+        reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
+        note = (
+            f"Graph read is partial: {reasons}. These are the closest matches only; more"
+            " exist past the read limit."
+        )
+    elif result.status == "nothing_found":
+        note = f"No graph rows matched in {window}."
+    else:
+        note = "These graph rows matched in this scope."
+    if not result.rows or result.status == "partial":
+        note += _NOT_FOUND_IS_NOT_NEVER
+    if result.cause == "aggregate_input_revoked":
+        note += " Some computed rows depend on evidence that is no longer available."
+    if result.raw_fallback:
+        note += " Showing items because no derived row matched."
+    if already_in_pass:
+        note += f" {result.new_count} rows are new to this pass."
+    handles = row_handles(result.rows)
+    payload = {
+        "status": result.status, "note": note + subject_note, "rows": rows,
+        "keys": [[row.kind, handles[row.graph_id]] for row in result.rows],
+        **({"coverage": result.coverage} if result.coverage is not None else {}),
+        **({"match_count": result.match_count} if result.match_count is not None else {}),
+        **({"match_count_at_least": result.match_count_at_least}
+           if result.match_count_at_least is not None else {}),
+    }
+    return _memory_result(payload) if result.rows else payload
+
+
+def _day(at: datetime) -> str:
+    return f"{at.astimezone(_HKT):%Y-%m-%d}"
 
 
 _GRAPH_NOTES = {
@@ -156,66 +379,85 @@ _GRAPH_NOTES = {
 }
 
 
-def _make_memory_search(deps):
+def _make_graph_search(deps):
     graph, metrics, room, scope = deps.graph_retrieval, deps.metrics, deps.room, deps.pass_scope
 
-    async def memory_search(
-        query: str, person: str | None = None, since: str | None = None,
-        until: str | None = None, depth: int = 2,
+    async def graph_search(
+        query: str = "", person: str | None = None, since: str | None = None,
+        until: str | None = None, depth: int = 2, exact_terms: list[str] | None = None,
+        sender: str | None = None, kind: SearchKind | None = None,
+        text: str | None = None,
     ) -> dict:
-        """Search the scoped graph for related rows. Call this when an answer
-        needs a fact, item or intention beyond the current context.
+        """Search the scoped graph. Call this when you need remembered claims,
+        conversation, or computed episodes beyond the current context.
 
-        Returns `status`: ok, partial, nothing_found or unavailable, with a `note`.
+        Returns ok, partial, nothing_found or unavailable, with a note.
+        Exact terms cover exchanges, claims, entities, intentions, episodes,
+        social posts, pages, and her own outputs by default.
 
         Args:
             query: Topic or phrase to find.
             person: Name of a person to use as an additional graph anchor.
             since: First day to include, as an ISO calendar date.
             until: Last day to include, as an ISO calendar date.
-            depth: Maximum hops from each match.
+            depth: Maximum hops for a read by person alone.
+            exact_terms: Literal words or phrases. Count a row matching any term once.
+            sender: Name of the message author in this room.
+            kind: Restrict the result to a graph row kind or episode family.
+            text: Literal message text to find.
         """
+        if (kind is not None and kind not in SEARCH_KINDS) or (sender is not None and person):
+            _record_room(metrics, "graph_search", "unavailable", reason="bad_filter")
+            return {"status": "unavailable", "note": "Use a graph kind and one person filter."}
+        terms = tuple(dict.fromkeys(term.strip() for term in (*(exact_terms or ()), text or "")
+                                    if term.strip()))
+        if text is not None or (
+            kind is None and person is None and not query.strip() and not terms
+            and (since is not None or until is not None)
+        ):
+            kind = "message"
         since_at = _memory_day(since, end=False) if since is not None else None
         until_at = _memory_day(until, end=True) if until is not None else None
         if (since is not None and since_at is None) or (until is not None and until_at is None):
-            _record_room(metrics, "memory_search", "unavailable", reason="bad_date")
+            _record_room(metrics, "graph_search", "unavailable", reason="bad_date")
             return {"status": "unavailable", "note": "Use ISO dates for since and until."}
-        if graph is None or room is None:
-            _record_room(metrics, "memory_search", "unavailable", reason="unwired")
+        if graph is None or (room is None and (scope is None or not scope.room.whole_unit)):
+            _record_room(metrics, "graph_search", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
-            anchors=RetrievalAnchors(query=query), depth=depth,
-            identity=person, since=since_at, until=until_at, content_checks=deps.content_checks,
+            anchors=RetrievalAnchors(query=query.strip(), exact_terms=terms, kind=kind),
+            depth=depth, identity=person, since=since_at, until=until_at,
+            content_checks=deps.content_checks, search=True, sender=sender,
         )
-        _record_room(metrics, "memory_search", result["status"])
+        _record_room(metrics, "graph_search", result["status"])
         return _with_note(result, _GRAPH_NOTES)
 
-    return memory_search
+    return graph_search
 
 
-def _make_memory_read(deps):
+def _make_graph_read(deps):
     graph, metrics, room, scope = deps.graph_retrieval, deps.metrics, deps.room, deps.pass_scope
 
-    async def memory_read(id: str, depth: int = 1) -> dict:
+    async def graph_read(id: str, depth: int = 1) -> dict:
         """Read a graph row and its neighbours. Call this when you have a graph
-        ID and need to inspect it or its connections.
+        handle and need to inspect it or its connections.
 
         Returns `status`: ok, partial, nothing_found or unavailable, with a `note`.
 
         Args:
-            id: The graph ID shown on a row.
+            id: The short handle shown on a row or citation.
             depth: Maximum hops from the requested row.
         """
-        if graph is None or room is None:
-            _record_room(metrics, "memory_read", "unavailable", reason="unwired")
+        if graph is None or (room is None and (scope is None or not scope.room.whole_unit)):
+            _record_room(metrics, "graph_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
-            anchors=RetrievalAnchors(graph_ids=(id,)), depth=depth,
+            anchors=RetrievalAnchors(graph_ids=(resolve_graph_handle(id),)), depth=depth,
             content_checks=deps.content_checks,
         )
-        _record_room(metrics, "memory_read", result["status"])
+        _record_room(metrics, "graph_read", result["status"])
         return _with_note(result, _GRAPH_NOTES)
 
-    return memory_read
+    return graph_read

@@ -2,7 +2,7 @@
 
 The sandbox has no signal-cli daemon and no Instagram bridge, so every roster
 read would answer `available=False`. Every room-scoped tool that runs under
-lineage (`where_been`, `rollup_read`, the presence pre-flight) would then
+lineage (`location_query`, `rollup_read`, the presence pre-flight) would then
 answer `unavailable`, so a case asking «where have we been together» would
 measure a Nora who could not look, which production is not.
 
@@ -35,9 +35,10 @@ import sqlalchemy as sa
 
 from nora.domain.ports import Roster
 from nora.infra.sql import create_readonly_sql_engine
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGES
 
-#: How far back a speaker still counts as a member. `where_been`'s own cap.
+#: How far back a speaker still counts as a member. `location_query`'s own cap.
 WINDOW = timedelta(days=90)
 
 
@@ -62,6 +63,8 @@ class RecordedRoster:
                             MESSAGES.c.platform == self.platform,
                             MESSAGES.c.conversation_id == conversation_id,
                             MESSAGES.c.is_nora == 0,
+                            MESSAGES.c.hidden_at.is_(None),
+                            graph_visible(MESSAGES),
                             MESSAGES.c.ts >= self._start_ms,
                             MESSAGES.c.ts <= self._end_ms,
                         )

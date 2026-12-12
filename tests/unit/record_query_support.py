@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.record_query import RecordHit
+from nora.domain.transcript_history import RecordHit
 from nora.persons import load_persons
 from nora.policy import load_policy
 

@@ -98,12 +98,14 @@ per-case, name, and it guards it:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
+import logging
 import os
 import re
 import uuid
-from collections.abc import AsyncGenerator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -121,7 +123,7 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.models import TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.reminders import Reminder, ReminderState
-from nora.infra.sql import create_readonly_sql_engine, history, snapshot_at
+from nora.infra.sql import create_readonly_sql_engine, history
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
     current_revision,
@@ -132,19 +134,25 @@ from nora.infra.sql.migrations_runner import (
 )
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.snapshot import Snapshot, snapshot
-from nora.infra.sql.snapshot_at import SeedReport
 from nora.persons import Persons
 
 from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
 from .obtain import Subject
 from .run_id import new_run_id
+from .sandbox_restore import (
+    bind_renumbered_cut,
+    require_renumberable_cut,
+    require_revocation_authority,
+    verify_restored_cut,
+)
+from .sandbox_restore import sandbox_as_of as sandbox_as_of
 
 __all__ = [
     "EVAL_HOST_LOCK", "EvalLockHeldError", "Sandboxed", "SharedDatabaseMutatedError",
     "SharedDatabaseVersions", "SourceRevisionMismatchError", "as_knowledge",
     "assert_shared_databases_unchanged", "close_private_blank_templates", "eval_host_lock",
     "judge_source", "refuse_if_source_diverges_from_head",
-    "restored_room", "sandbox_as_of", "sandbox_database", "sandbox_from_snapshot", "seed_lessons",
+    "restored_room", "sandbox_as_of", "sandbox_database", "sandbox_from_snapshot",
     "shared_database_versions",
     "sweep_stale_private_blank_templates",
 ]
@@ -209,17 +217,12 @@ def _sibling(url: str, name: str) -> str:
 #: `close_private_blank_templates`. `_migrated` gates re-entry into
 #: `_blank_template` for a given URL; this is what that re-entry returns.
 #:
-#: `dict()`, not a `{}` literal, to match `_migrated` above: both are the
-#: same shape (a process-lifetime cache, constructed once, mutated by
-#: `.add`/subscript as the process runs), and
-#: `tests/architecture/test_no_module_level_mutable_singletons.py` reads a
-#: literal `{}`/`[]`/`{...}` that is mutated as a singleton — the DEC-13
-#: shape it exists to catch — but not a call to a builtin constructor,
-#: exactly as it already reads `_migrated`'s `set()` call.
 _private_blanks: dict[str, str] = dict()  # noqa: C408
 
 
-async def _blank_template(source_url: str) -> str:
+async def _blank_template(
+    source_url: str, *, migrate_blank: Callable[[str], Awaitable[None]] | None = None,
+) -> str:
     """A migrated database beside the source, made once and reused — OR, if
     this process's migration head differs from what the shared template
     already holds, a PRIVATE copy this run alone uses and drops when it ends.
@@ -249,26 +252,26 @@ async def _blank_template(source_url: str) -> str:
         return _private_blanks.get(source_url, name)
 
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
     try:
         async with admin.connect() as conn:
             exists = (await conn.execute(
                 sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name},
             )).scalar()
             if not exists:
-                await conn.execute(sa.text(f'CREATE DATABASE "{name}"'))
+                await conn.execute(sa.text(f"CREATE DATABASE {quote(name)}"))
     finally:
         await admin.dispose()
 
     if not exists:
         # First-ever establishment. Nothing else depends on this database
         # yet, so migrating it in place is the baseline, not a divergence.
-        run_migrations(url)
+        await _migrate_new_blank(url, migrate_blank)
         _migrated.add(url)
         return name
 
-    # Sync Alembic on the event loop's thread, exactly as the established
-    # path below does — a plain read, no lock, no upgrade attempt.
-    current = current_revision(url)
+    current = (current_revision(url) if migrate_blank is None
+               else await asyncio.to_thread(current_revision, url))
     local_head = head_revision()
     if current == local_head:
         _migrated.add(url)
@@ -293,13 +296,34 @@ async def _blank_template(source_url: str) -> str:
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                 "WHERE datname = :t AND pid <> pg_backend_pid()"
             ), {"t": name})
-            await conn.execute(sa.text(f'CREATE DATABASE "{private_name}" TEMPLATE "{name}"'))
+            await conn.execute(sa.text(
+                f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)} STRATEGY = FILE_COPY"
+            ))
     finally:
         await admin.dispose()
-    run_migrations(private_url)
+    await _migrate_new_blank(private_url, migrate_blank)
     _migrated.add(url)
     _private_blanks[source_url] = private_name
     return private_name
+
+
+async def _migrate_new_blank(
+    url: str, migrate_blank: Callable[[str], Awaitable[None]] | None,
+) -> None:
+    if migrate_blank is None:
+        run_migrations(url)
+        return
+    try:
+        await migrate_blank(url)
+    except (Exception, asyncio.CancelledError):
+        admin = create_async_engine(_maintenance(url), isolation_level="AUTOCOMMIT")
+        name = admin.dialect.identifier_preparer.quote_identifier(make_url(url).database or "")
+        try:
+            async with admin.connect() as conn:
+                await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        finally:
+            await admin.dispose()
+        raise
 
 
 async def close_private_blank_templates() -> None:
@@ -317,6 +341,7 @@ async def close_private_blank_templates() -> None:
     """
     for source_url, private_name in list(_private_blanks.items()):
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        quote = admin.dialect.identifier_preparer.quote_identifier
         try:
             async with admin.connect() as conn:
                 with contextlib.suppress(Exception):
@@ -324,7 +349,7 @@ async def close_private_blank_templates() -> None:
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                         "WHERE datname = :t AND pid <> pg_backend_pid()"
                     ), {"t": private_name})
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{private_name}"'))
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(private_name)}"))
         finally:
             await admin.dispose()
         del _private_blanks[source_url]
@@ -404,6 +429,7 @@ async def sweep_stale_private_blank_templates(
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
     swept: list[str] = []
     try:
         async with admin.connect() as conn:
@@ -422,7 +448,7 @@ async def sweep_stale_private_blank_templates(
                 if active:
                     continue
                 with contextlib.suppress(Exception):
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}"'))
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
                     swept.append(name)
     finally:
         await admin.dispose()
@@ -568,76 +594,43 @@ def refuse_if_source_diverges_from_head(source_url: str) -> None:
 
 @contextlib.asynccontextmanager
 async def sandbox_database(
-    source_url: str, *, template: str | None = None,
+    source_url: str, *, template: str | None = None, name: str | None = None,
+    disconnect_template: bool = True,
+    migrate_blank: Callable[[str], Awaitable[None]] | None = None,
 ) -> AsyncGenerator[str]:
-    """A fresh migrated database beside `source_url`, dropped on exit.
-
-    `template` names an already-migrated blank database on the same server
-    to clone from — the test suite's session-scoped `pg_template` — so a test
-    does not pay the migration chain per case. `None` builds and reuses
-    `<source>_blank` (`_blank_template`), which is what a run on the deploy
-    host does.
-
-    `CREATE DATABASE ... TEMPLATE <blank>` is a file-level clone inside
-    Postgres — the mechanism `tests/conftest.py`'s `pg_url` already uses per
-    test, and the reason `obtain()` is cheap against one. Stragglers on the template are terminated
-    first, because Postgres refuses to copy a database with any other
-    session connected and a pooled handle is exactly what lingers.
-
-    The name carries the source's, so a `\\l` on the server says what a
-    leftover was for; dropping is best-effort, because a case's RESULT must
-    not depend on whether its cleanup worked.
-    """
+    """Clone a migrated template beside the source and attempt a drop on exit."""
     if template is None:
-        template = await _blank_template(source_url)
-    name = f"{make_url(source_url).database}_sb_{uuid.uuid4().hex[:12]}"
+        template = await _blank_template(source_url, migrate_blank=migrate_blank)
+    name = name or f"{make_url(source_url).database}_sb_{uuid.uuid4().hex[:12]}"
     admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+    quote = admin.dialect.identifier_preparer.quote_identifier
+    created = False
     try:
+        # A pooled connection prevents Postgres from cloning a template.
         async with admin.connect() as conn:
+            if disconnect_template:
+                await conn.execute(sa.text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :t AND pid <> pg_backend_pid()"
+                ), {"t": template})
             await conn.execute(sa.text(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = :t AND pid <> pg_backend_pid()"
-            ), {"t": template})
-            await conn.execute(sa.text(f'CREATE DATABASE "{name}" TEMPLATE "{template}"'))
+                f"CREATE DATABASE {quote(name)} TEMPLATE {quote(template)} STRATEGY = FILE_COPY"
+            ))
+            created = True
+        yield _sibling(source_url, name)
+    finally:
         try:
-            yield _sibling(source_url, name)
-        finally:
-            with contextlib.suppress(Exception):
+            if created:
                 async with admin.connect() as conn:
                     await conn.execute(sa.text(
                         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                         "WHERE datname = :t AND pid <> pg_backend_pid()"
                     ), {"t": name})
-                    await conn.execute(sa.text(f'DROP DATABASE IF EXISTS "{name}"'))
-    finally:
-        await admin.dispose()
-
-
-@contextlib.asynccontextmanager
-async def sandbox_as_of(
-    source_url: str, at: datetime, *, template: str | None = None,
-) -> AsyncGenerator[tuple[str, SeedReport]]:
-    """A fresh sandbox (`sandbox_database`) holding EVERY restorable store as
-    it stood at `at` in the source — `nora snapshot --at T`'s seeding, into
-    the per-case database the harness clones from the blank template.
-
-    Unlike `sandbox_from_snapshot`, which reconstructs one room's four tiers
-    and rewrites them through the stores, this copies every row with its own
-    ids, sender ids included, so a subject composed against the result reads
-    what Nora read then. Seeded BEFORE any subject is composed against it, so
-    the target is empty (`snapshot_at.seed` refuses one that is not).
-    Memory, the Rollup before migration 0071 and events before 0074 are not
-    restored; `snapshot_at.EXCEPTED` says why. Yields the sandbox's URL and what was copied.
-    """
-    async with sandbox_database(source_url, template=template) as url:
-        source = create_readonly_sql_engine(source_url)
-        target = create_async_engine(url)
-        try:
-            report = await snapshot_at.seed(source, target, at)
+                    await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quote(name)}"))
+        except Exception as exc:  # noqa: BLE001 -- the next eval startup can retry teardown
+            logging.getLogger(__name__).warning("eval sandbox drop failed (%s)", type(exc).__name__)
         finally:
-            await source.dispose()
-            await target.dispose()
-        yield url, report
+            await admin.dispose()
 
 
 def _collapse_duplicate_proactive_notes(
@@ -892,6 +885,7 @@ async def sandbox_from_snapshot(
     *,
     source_url: str,
     before_ms: int,
+    revocation_authority_url: str | None = None,
     leave_room_for_arrival: bool = True,
 ) -> Sandboxed:
     """Seed the subject's sandbox with what Nora knew about ITS OWN room —
@@ -935,7 +929,9 @@ async def sandbox_from_snapshot(
             f"{before_ms}; compose it with SubjectSpec.now at the moment, or "
             "every age the model sees is measured against the wrong instant"
         )
+    authority = require_revocation_authority(revocation_authority_url)
     platform, conversation_id = subject.room
+    revocations = await require_renumberable_cut(authority, subject.unit)
     engine = create_readonly_sql_engine(source_url)
     try:
         shot = await snapshot(
@@ -960,6 +956,7 @@ async def sandbox_from_snapshot(
             f"before {before_ms}; a moment before the room's first line is "
             "not a moment, and an unknown id reads exactly the same"
         )
+    await bind_renumbered_cut(authority, subject.database_url, revocations)
     written = await know(
         subject, as_knowledge(shot), now_ms=before_ms,
         leave_room_for_arrival=leave_room_for_arrival,
@@ -991,6 +988,7 @@ async def restored_room(
     *,
     source_url: str,
     before_ms: int,
+    revocation_authority_url: str | None = None,
 ) -> Sandboxed:
     """What the drive needs from a sandbox `sandbox_as_of` already filled.
 
@@ -1001,7 +999,7 @@ async def restored_room(
     the subject was composed. So the row map is the identity, and that is
     VERIFIED here rather than assumed: the room's message ids in the sandbox
     must be exactly the ids the source's own as-of read
-    (`nora.infra.sql.history.as_of`) holds for that room at the instant. A
+    (`nora.infra.sql.history.message_ids_as_of`) holds for that room at the instant. A
     restore that renumbered, dropped or added a row refuses the case.
 
     Refusals, each an ERROR rather than an empty room, the same three
@@ -1029,21 +1027,14 @@ async def restored_room(
             f"{before_ms}; compose it with SubjectSpec.now at the moment, or "
             "every age the model sees is measured against the wrong instant"
         )
+    authority = require_revocation_authority(revocation_authority_url)
     platform, conversation_id = subject.room
     at = datetime.fromtimestamp(before_ms / 1000, tz=UTC)
 
-    def in_room(image: dict[str, Any]) -> bool:
-        return (
-            image.get("platform") == platform
-            and image.get("conversation_id") == conversation_id
-        )
-
     source = create_readonly_sql_engine(source_url)
     try:
-        held: set[int] = set()
         async with source.connect() as conn:
-            async for batch in history.as_of(conn, "messages", at):
-                held |= {int(image["id"]) for image in batch if in_room(image)}
+            held = await history.message_ids_as_of(conn, platform, conversation_id, at)
     finally:
         await source.dispose()
     target = create_async_engine(subject.database_url)
@@ -1070,6 +1061,7 @@ async def restored_room(
             f"{len(held - restored)} missing); a full restore copies ids "
             "verbatim, so the row map is the identity only when the two agree"
         )
+    await verify_restored_cut(authority, subject.database_url, acquisition="restored_room")
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
         await subject.deps.audit.recent(conversation_id=conversation_id, limit=len(held)),
@@ -1088,40 +1080,6 @@ async def restored_room(
     )
 
 
-async def seed_lessons(
-    subject: Subject, case_name: str, lessons: Sequence[str], *, now_ms: int,
-) -> None:
-    """Write the lessons a `lessons` counterfactual attaches into the subject's
-    unit, active, oldest first and a millisecond
-    apart so `<lessons>` renders them in the order stated. Written straight to
-    the store: the case states the lesson as it was held, so the doctrine check
-    a session's write passes is not re-run here."""
-    if not lessons:
-        return
-    from nora.infra.sql import create_sql_engine
-    from nora.infra.sql.lessons import SqlLessonStore
-
-    engine = create_sql_engine(subject.database_url)
-    try:
-        store = SqlLessonStore(engine)
-        held = [x for x in await store.lessons(unit=subject.unit) if x.active]
-        if held:
-            # The snapshot already copied lessons the unit held at the instant
-            # (`Snapshot.lessons`): seeding on top would render both, and the
-            # case would be measuring a unit nobody had.
-            raise ValueError(
-                f"case {case_name!r} attaches lessons at an instant the unit already "
-                f"held {len(held)}; anchor it before the unit's first lesson"
-            )
-        # At the moment's own clock (`now_ms` is the sandbox's frozen instant).
-        base = now_ms - len(lessons)
-        for i, body in enumerate(lessons):
-            await store.create(
-                unit=subject.unit, body=body.strip(), citations=(f"case:{case_name}",),
-                written_at=base + i, established_by="eval-counterfactual",
-            )
-    finally:
-        await engine.dispose()
 
 
 async def seed_documents(subject: Subject, case_name: str, specs: Sequence[dict[str, Any]]) -> None:

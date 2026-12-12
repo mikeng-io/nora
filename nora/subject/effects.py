@@ -20,10 +20,13 @@ from nora.domain.culture import (
     unit_culture_key,
 )
 from nora.domain.lineage import room_key
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
+from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY
 from nora.infra.sql.schema import (
-    COGNITION_WAKE,
+    BRIDGE_ACTION,
     COGNITION_WAKE_OUTCOME,
+    MESSAGES,
     METADATA,
     ROW_HISTORY,
     STIMULUS_CLAIM,
@@ -69,6 +72,9 @@ class FrozenReads:
 
     def __init__(self, conn: Any) -> None:
         self._conn = conn
+
+    def get_execution_options(self) -> Any:
+        return self._conn.sync_connection.get_execution_options()
 
     def connect(self) -> _SharedConnection:
         return _SharedConnection(self._conn)
@@ -209,11 +215,13 @@ async def prepare_effect_reads(engine: AsyncEngine, environment: IsolatedService
     columns = {(source.table, APPEND_ONLY[source.table]) for source in SOURCES
                if not _numeric(source) and source.table in APPEND_ONLY}
     columns |= {("bridge_action", name) for name in ("created_at", "started_at", "completed_at")}
+    quote = engine.dialect.identifier_preparer.quote_identifier
     async with engine.begin() as conn:
         for table, column in sorted(columns):
+            index = quote(f"eval_effect_{table}_{column}")
             await conn.execute(sa.text(
-                f"CREATE INDEX IF NOT EXISTS eval_effect_{table}_{column} "
-                f"ON {table} ({column})"))
+                f"CREATE INDEX IF NOT EXISTS {index} ON {quote(table)} ({quote(column)})"
+            ))
 
 
 async def effect_boundary(engine: AsyncEngine | FrozenReads) -> EffectBoundary:
@@ -272,6 +280,7 @@ def _history_scope(table: str, unit: str, rooms: tuple[tuple[str, str], ...],
             image["exposure"].astext == "external",
             image["excluded_identities"] == sa.cast(sa.literal("[]"), image.type),
             image["identities"].contained_by(people),
+            ~sa.func.nora_graph_revoked(unit, image["id"].astext),
         )
     if table == "legacy_relation_evidence":
         relation = METADATA.tables["legacy_relation"]
@@ -290,9 +299,25 @@ def _history_scope(table: str, unit: str, rooms: tuple[tuple[str, str], ...],
     if table in ROOM_SCOPED:
         conditions.append(_room_clause(image["platform"].astext,
                                        image["conversation_id"].astext, rooms))
+    if table == "messages":
+        conditions.append(~sa.func.nora_graph_revoked(
+            unit, image["graph_id"].astext, table, image["id"].astext,
+        ))
     if not conditions:
         raise ValueError(f"history effect has no declared scope: {table}")
     return sa.and_(*conditions)
+
+
+def _visible_effect_source(source: str) -> sa.ColumnElement[bool]:
+    if source == "messages":
+        return visible_message_parent()
+    if source == "bridge_action":
+        message_id = BRIDGE_ACTION.c.message_id
+        return sa.or_(
+            message_id.is_(None),
+            sa.exists().where(MESSAGES.c.id == message_id, visible_message_parent()),
+        )
+    return sa.true()
 
 
 def _effect(kind: str, source: str, key: dict[str, Any], at: datetime,
@@ -343,7 +368,9 @@ async def read_effects(engine: AsyncEngine | FrozenReads, *, since: EffectBounda
             if source.table == "bridge_action":
                 lower = sa.or_(lower, table.c.started_at >= since.at,
                                table.c.completed_at >= since.at)
-            query = query.where(lower, _scope(owner, unit, rooms))
+            query = query.where(
+                lower, _scope(owner, unit, rooms), _visible_effect_source(source.table),
+            )
             rows = (await conn.execute(query)).mappings().all()
             for row in rows:
                 key = {column.name: row[column.name] for column in table.primary_key}
@@ -357,6 +384,8 @@ async def read_effects(engine: AsyncEngine | FrozenReads, *, since: EffectBounda
         return until
 
     until = await _measured(engine, read)
+    if (clock := engine.get_execution_options().get("semantic_clock")) is not None:
+        until = clock()
     effects.sort(key=lambda effect: (effect["at"], effect["ref"]))
     return {"status": "observed", "unit": unit, "unit_rooms": _plain(rooms),
             "profile_keys": list(profile_keys), "since": since.at.isoformat(),
@@ -421,40 +450,37 @@ async def stimulus_session(reads: Any, stimulus_id: int) -> dict[str, Any]:
         return await read(conn)
 
 
-async def cognition_wakes(engine: Any) -> list[dict[str, Any]]:
-    """Every production wake row — the whole population, never a slice."""
+async def graph_wake_passes(
+    engine: AsyncEngine | FrozenReads, *, pass_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """One ledger row per pass, closed only when every claimed stimulus closed."""
+    c = GRAPH_STIMULUS_CLAIM.c
+    claimed = sa.func.min(c.claimed)
+    stmt = sa.select(c.pass_id.label("id"), c.unit, claimed.label("claimed"),
+                     sa.func.max(c.settled).label("settled"),
+                     sa.func.bool_and(c.state == "closed").label("closed")
+                     ).where(c.claimant == "wake").group_by(c.unit, c.pass_id
+                     ).order_by(claimed, c.unit, c.pass_id)
+    if pass_id is not None:
+        stmt = stmt.where(c.pass_id == pass_id)
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(COGNITION_WAKE))).mappings().all()
-    return [dict(row) for row in rows]
+        rows = (await conn.execute(stmt)).mappings().all()
+    return [{**row, "at_ms": int(row["claimed"].timestamp() * 1000), "reason": "graph_wake"}
+            for row in rows]
 
 
-async def cognition_wake_outcomes(engine: Any) -> list[dict[str, Any]]:
-    """Every production wake outcome row — the settlement population."""
-    async with engine.connect() as conn:
-        rows = (await conn.execute(
-            sa.select(COGNITION_WAKE_OUTCOME))).mappings().all()
-    return [dict(row) for row in rows]
-
-
-async def wake_census(engine: Any) -> dict[str, Any]:
-    """Every wake/outcome row, read after the owned lifecycle closed."""
-    return {"wakes": await cognition_wakes(engine),
-            "outcomes": await cognition_wake_outcomes(engine)}
-
-
-async def offered_stimuli(engine: Any, unit: str,
-                          at_ms: int) -> tuple[list[int], list[int]]:
-    """The stimulus ids the wake evaluator offers this unit's session."""
-    from nora.infra.sql.stimuli import SqlStimulusStore
-
-    view = await SqlStimulusStore(engine).view(
-        unit=unit, mode="live", now_ms=at_ms, limit=500)
-    offered = sorted(s.id for s in view.pending)
-    return offered, sorted(s.id for s in view.pending if s.kind == "self")
+async def graph_wake_effect(reads: FrozenReads, pass_id: str) -> dict[str, Any] | None:
+    rows = await graph_wake_passes(reads, pass_id=pass_id)
+    if len(rows) != 1 or not rows[0]["closed"]:
+        return None
+    row = rows[0]
+    return _effect("wake", "graph_stimulus_claim", {"pass_id": pass_id},
+                   row["settled"], row, operation="close")
 
 
 #: The tables whose whole population a journey retains as its receipts.
 _JOURNEY_RECEIPTS = {
+    "graph_claims": "graph_stimulus_claim",
     "wakes": "cognition_wake", "outcomes": "cognition_wake_outcome",
     "sessions": "cognition_session", "notes": "note",
     "note_revisions": "note_revision", "actions": "bridge_action",
@@ -468,7 +494,9 @@ async def journey_receipts(engine: Any) -> dict[str, Any]:
     async with engine.connect() as conn:
         for name, table_name in _JOURNEY_RECEIPTS.items():
             table = METADATA.tables[table_name]
-            rows = (await conn.execute(sa.select(table))).mappings().all()
+            rows = (await conn.execute(
+                sa.select(table).where(_visible_effect_source(table_name)),
+            )).mappings().all()
             out[name] = [
                 json.loads(json.dumps(dict(row), default=str)) for row in rows
             ]
@@ -482,5 +510,6 @@ async def sent_message_bodies(engine: Any) -> list[str]:
         rows = (await conn.execute(
             sa.select(messages.c.body).where(
                 messages.c.is_nora == 1,
-                messages.c.delivery_status == "sent"))).scalars().all()
+                messages.c.delivery_status == "sent", visible_message_parent(),
+            ))).scalars().all()
     return [str(row) for row in rows]

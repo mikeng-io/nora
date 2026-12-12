@@ -1,14 +1,10 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
+from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
-
-import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.dialects.postgresql import array
-from sqlalchemy.ext.asyncio import AsyncConnection
-from sqlalchemy.sql import FromClause
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
@@ -19,11 +15,10 @@ from nora.domain.lineage import (
     LineageEntry,
     RenderRoom,
     RoomFacts,
+    message,
     room_key,
+    social_subjects,
 )
-from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import SOCIAL_ITEM
-from nora.memory.adapters.retrieval_rows import graph_rows
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
 
@@ -36,10 +31,40 @@ class RetrievalAccess:
         self.access = access
         self._lineage = replace(lineage, mode="on", _access=access)
 
+    async def unit_room_index(
+        self, unit: str,
+    ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
+        rooms = tuple(r for r in self._lineage.rooms if r.unit == unit and r.primary_id)
+        addresses = {p: await self.access.direct_addresses(p) for p in {r.platform for r in rooms}}
+        refs: dict[str, set[str]] = defaultdict(set)
+        direct: set[str] = set()
+        for room in rooms:
+            key = room_key(room.platform, room.primary_id)
+            for alias in _rooms(room):
+                refs[alias].add(key)
+            if room.ids & addresses[room.platform]:
+                direct.add(key)
+        keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
+        return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
+
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
     ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
         try:
+            if room.whole_unit:
+                if not room.expected_unit or room.conversation_id or room.platform:
+                    raise RetrievalUnavailableError("unit_authority_unavailable")
+                unit = room.expected_unit
+                rooms, keys, dm_rooms = await self.unit_room_index(unit)
+                # This view has no human audience. Reads carry exclusions into admission.
+                facts = RoomFacts("", frozenset(), unit, frozenset())
+                target = RenderRoom(facts, rooms=rooms, mode="on")
+                scope = RetrievalScope(
+                    unit, "", False, frozenset(), frozenset(), as_of, keys,
+                    search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
+                    whole_unit=True,
+                )
+                return target, scope, dm_rooms
             rendered = await self._lineage.read_room(
                 platform=room.platform, conversation_id=room.conversation_id, live=room.live,
             )
@@ -74,12 +99,18 @@ class RetrievalAccess:
                 alias: room_key(r.platform, r.primary_id)
                 for r in rooms if r.primary_id for alias in _rooms(r)
             }
+            search_rooms = frozenset(
+                alias for source in (*rooms, here) for alias in _rooms(source)
+                if entry_permits(message(alias), rendered, origin=None)
+            )
             scope = RetrievalScope(
                 here.unit, key, key in dm_rooms, audience, frozenset(), as_of, room_keys,
                 audience_complete=not room.require_live_for_exclusions or (
                     here.persons is not None and live is not None and live.available
                     and not live.degraded and not live.unnamed
                 ),
+                search_rooms=search_rooms,
+                search_dm_rooms=dm_rooms,
             )
             return rendered, scope, dm_rooms
         except RetrievalUnavailableError:
@@ -87,59 +118,61 @@ class RetrievalAccess:
         except Exception as exc:
             raise RetrievalUnavailableError("access_view_unavailable") from exc
 
-    async def social_opt_outs(
-        self, conn: AsyncConnection, scope: RetrievalScope,
-    ) -> frozenset[str]:
-        if scope.as_of is None:
-            social = SOCIAL_ITEM.c
-            statement = sa.select(social.person).distinct().where(
-                social.unit == scope.unit, visible_to_reads(SOCIAL_ITEM),
-            )
-        else:
-            past = graph_rows(scope.unit, scope.as_of, sources=("social_item",))
-            statement = sa.select(past.c.image["person"].astext).distinct()
-        social_subjects = tuple(await conn.scalars(statement))
-        try:
-            return await self.access.social_off_ids(social_subjects)
-        except Exception as exc:
-            raise RetrievalUnavailableError("access_view_unavailable") from exc
+
+def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: Any) -> bool:
+    if origin is None and source in ("messages", "graph_exchange"):
+        return False
+    rooms = scope.search_rooms or frozenset()
+    if source == "claim":
+        rooms |= scope.search_dm_rooms
+    return (origin is None or origin in rooms) and all(
+        (entry.origin in rooms if entry.origin is not None else entry.kind != UNRESOLVED)
+        for entry in Lineage.from_json(raw, origin=origin).entries()
+    )
 
 
-def _row_scope(
-    rows: FromClause, scope: RetrievalScope, *,
-    reading_aliases: frozenset[str], dm_rooms: frozenset[str],
-) -> sa.ColumnElement[bool]:
-    row = rows.c
-    exclusions = row.image["excluded_identities"]
-    raw_dm = sa.or_(
-        sa.func.coalesce(row.origin_room.in_(dm_rooms), False),
-        row.image["conversation_type"].astext.is_not_distinct_from("dm"),
-    )
-    excluded: sa.ColumnElement[bool] = exclusions.bool_op("?|")(
-        array(sorted(scope.audience), type_=sa.Text),
-    )
-    if not scope.audience_complete:
-        excluded = exclusions != sa.literal([], type_=pg.JSONB)
-    opted_out = row.image["person"].astext.in_(scope.social_off)
-    return sa.and_(
-        row.unit == scope.unit,
-        row.exposure != "operator",
-        row.state != "hidden",
-        ~excluded,
-        sa.or_(row.kind != "item", ~raw_dm, sa.and_(
-            sa.literal(scope.is_dm), row.origin_room.in_(reading_aliases),
-        )),
-        sa.or_(row.source != "social_item", ~opted_out),
-    )
+def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
+    lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+    return tuple(dict.fromkeys((
+        *(image.get("excluded_identities") or ()),
+        *(person for entry in lineage.entries() for person in entry.exclude_persons),
+    )))
+
+
+async def opted_out_rows(
+    access: IdentityAccess,
+    versions: Mapping[str, tuple[Mapping[str, Any], bool]],
+    preferences: dict[str, bool],
+) -> set[str]:
+    """Resolve post authors in one batch and reuse preferences within this read."""
+    by_row: dict[str, frozenset[str]] = {}
+    for key, (image, revoked) in versions.items():
+        if revoked:
+            continue
+        lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+        authors = social_subjects(lineage)
+        if isinstance(person := image.get("person"), str):
+            authors |= {person}
+        if authors:
+            by_row[key] = authors
+    subjects = {
+        person for authors in by_row.values() for person in authors if person not in preferences
+    }
+    if subjects:
+        opted_out = await access.social_off_ids(subjects)
+        preferences.update((person, person in opted_out) for person in subjects)
+    return {
+        key for key, authors in by_row.items() if any(preferences[author] for author in authors)
+    }
 
 
 def _permits(
     raw: Any, target: RenderRoom, *, origin: str | None, source: str,
     dm_rooms: frozenset[str], reading_room: str,
 ) -> bool:
-    lineage = Lineage.from_json(raw, origin=origin)
     if raw in ({}, []):
         return True
+    lineage = Lineage.from_json(raw, origin=origin)
     if not lineage.sections:
         return section_permits((), target, origin=origin)
     if source != "claim" or origin not in dm_rooms:
@@ -158,39 +191,3 @@ def _permits(
         if entries else section_permits(entries, target, origin=origin)
         for _, entries in lineage.sections
     )
-
-
-async def scoped_rows(
-    conn: AsyncConnection, scope: RetrievalScope, target: RenderRoom, dm_rooms: frozenset[str],
-    *, ceiling: datetime | None = None, rows: FromClause | None = None,
-) -> FromClause:
-    here = target.room
-    if here is None:
-        raise RetrievalUnavailableError("reading_room_unavailable")
-    aliases = _rooms(here)
-    if rows is None:
-        rows = graph_rows(scope.unit, scope.as_of, source_clock=ceiling)
-    row = rows.c
-    base = _row_scope(rows, scope, reading_aliases=aliases, dm_rooms=dm_rooms)
-    if ceiling is not None:
-        base = sa.and_(base, row.event_time <= ceiling)
-    details = (await conn.execute(sa.select(
-        row.lineage, row.origin_room, row.source,
-    ).where(base).distinct())).all()
-    permits = [
-        {"lineage": lineage, "origin_room": origin, "source": source}
-        for lineage, origin, source in details
-        if _permits(lineage, target, origin=origin, source=source,
-                    dm_rooms=dm_rooms, reading_room=scope.room)
-    ]
-    if not permits:
-        return sa.select(rows).where(sa.false()).cte("scoped_graph")
-    permitted = sa.func.jsonb_to_recordset(sa.literal(permits, type_=pg.JSONB)).table_valued(
-        sa.column("lineage", pg.JSONB), sa.column("origin_room", sa.Text),
-        sa.column("source", sa.Text),
-    ).render_derived(name="permitted_lineage", with_types=True)
-    return sa.select(rows).where(base, sa.exists(sa.select(1).where(
-        permitted.c.lineage.is_not_distinct_from(row.lineage),
-        permitted.c.origin_room.is_not_distinct_from(row.origin_room),
-        permitted.c.source == row.source,
-    ))).cte("scoped_graph")

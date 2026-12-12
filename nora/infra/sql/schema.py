@@ -280,7 +280,7 @@ MESSAGE_EDIT = sa.Table(
     sa.Column("raw_json", sa.Text),
     sa.Column("mentions_json", sa.Text),
     # The edit's mentions resolved to person ids, as on `messages`; NULL when
-    # this edit could not carry mentions (`_edit_mentions_json`'s rule), and
+    # this edit could not carry mentions (`record_insert.edit_mentions_json`'s rule), and
     # the projector keeps the row's own edges then.
     sa.Column("mention_persons_json", sa.Text),
     sa.Column(
@@ -941,7 +941,7 @@ IDX_ROLLUP_RESPONSE_KEY = sa.Index(
 # Owned by Nora, never by the presence collector or `nora.analytics`:
 # `Whereis.locate` (`nora/agent/whereis.py`) is the ONLY writer, and only
 # reaches Google when a fix has neither a saved-place match nor a Life360
-# address AND someone actually asked `where_is` about it (the on-demand posture
+# address AND someone actually asked `location_read` about it (the on-demand posture
 # `nora/infra/geocode.py`'s docstring argues for).
 #
 # `nora.analytics`'s derived-place `label` (`presence_derived_places.label`)
@@ -3060,8 +3060,7 @@ DECISION_LOG = sa.Table(
     # The prompt budget, as DDL. `reason` rides into the participation turn's
     # prompt, 20 rows at a time, so an unbounded one is a per-turn token cost
     # paid forever; capped in BOTH places like every other injected text in
-    # this schema. (Not the Relevance Gate's prompt: the gate is excluded from
-    # this log.)
+    # this schema.
     sa.CheckConstraint(
         f"length(reason) <= {REASON_MAX_CHARS}",
         name="decision_log_reason_fits_the_block_check",
@@ -3268,47 +3267,8 @@ IDX_CULTURE_REVISION_KEY_WRITTEN = sa.Index(
     CULTURE_REVISION.c.culture_key, sa.text("written_at DESC"), sa.text("id DESC"),
 )
 
-# `participation_window_state` — where the participation trigger's per-room
-# watermarks live between processes (`nora.app.participation`). Two columns,
-# both epoch ms on the WALL clock, because a `time.monotonic()` value has an
-# arbitrary per-process epoch and means nothing to the process that reads it
-# back.
-#
-# ONE ROW PER ROOM, not one per (room, cursor): both columns are read together
-# on every `close_due_windows` tick and written inside the same iteration of
-# the same loop, so splitting them would cost two round trips and let the pair
-# disagree.
-#
-# `last_window_end_at` is NOT NULL and `last_send_at` IS nullable, and the
-# asymmetry is the trigger's own control flow rather than a preference: a row
-# exists because a window closed, and a send can only happen inside a window
-# that closed. So there is no state in which the window end is unknown, and
-# NULL on `last_send_at` means «she has never spoken here» — which must not
-# collapse to 0, a real 1970 instant the cooldown would compute against and
-# permit either way (`dream_schedule_state`'s lesson, one table over).
-#
-# BOUNDED BY THE ALLOWLIST, so it needs no sweep. A row is only ever written
-# for a room whose `[[conversations]]` entry carries `relevance_gate = true` —
-# a handful, operator-authored — unlike the in-memory dicts it mirrors, which
-# `ParticipationTrigger.sweep` bounds because they grow with every conversation
-# seen.
-PARTICIPATION_WINDOW_STATE = sa.Table(
-    "participation_window_state",
-    METADATA,
-    sa.Column("platform", sa.Text, primary_key=True),
-    sa.Column("conversation_id", sa.Text, primary_key=True),
-    sa.Column("last_window_end_at", sa.BigInteger, nullable=False),
-    sa.Column("last_send_at", sa.BigInteger),
-    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
-              server_default=sa.text("now()")),
-)
-
 # `tag_debounce_state` — R-9's rate limiter (`nora.tag.Debounce`), in the
-# database so it survives a restart. Same shape and reasoning as the table
-# above; separate because it is a separate
-# subsystem with a separate write cadence (once per ADMITTED TAG, not once per
-# closed window) and `nora/tag.py` is a leaf module that imports nothing of
-# this package.
+# database so it survives a restart. Each admitted tag advances its room's cursor.
 #
 # BOUNDED BY ITS OWN INTERVAL, which is the one bound that needs no policy:
 # a row older than `[engagement.trigger] min_interval_seconds` can never change
@@ -3351,8 +3311,6 @@ TAG_DEBOUNCE_STATE = sa.Table(
 # column the two readings are the same number.
 #
 # `tag_id` IS NULLABLE, and the NULL is load-bearing: a Dreamer run has no tag.
-# Not "", not a synthesised one — the same rule
-# `participation_window_state.last_send_at` states one table over.
 #
 # NO SWEEP: rows land only on multi-turn invocations (tag turns, and roughly
 # one per adaptor per day on the Dreamer). Pruning would be a
@@ -3958,7 +3916,6 @@ IDX_ROW_HISTORY_TABLE_RECORDED = sa.Index(
     ROW_HISTORY.c.table_name, ROW_HISTORY.c.recorded_at,
 )
 
-
 #: Content-addressed text: every doctrine, Dreamer and config file body a
 #: revision below names, stored once per distinct content. Append-only
 #: (`INSERT ... ON CONFLICT DO NOTHING`, never updated): the same bytes are
@@ -4005,9 +3962,8 @@ IDX_DOCTRINE_REVISION_CORPUS_LOADED = sa.Index(
     DOCTRINE_REVISION.c.corpus, DOCTRINE_REVISION.c.loaded_at,
 )
 
-#: One row per config file per process start: `config.toml`, `policy.toml`,
-#: `identity.toml`. All three live only on the deploy host. This records their
-#: startup content; identity/policy may subsequently hot-reload. Keyed to
+#: One row per config file per load: each at start, and each accepted reload
+#: of `policy.toml`/`identity.toml` that changed it. Host-only files, keyed to
 #: `revision_blob` by content hash.
 CONFIG_REVISION = sa.Table(
     "config_revision",
@@ -4773,14 +4729,15 @@ IDX_MEMORY_NODE_EMBEDDING_256 = sa.Index(
     postgresql_ops={"embedding_256": "halfvec_cosine_ops"},
 )
 #: The embedding worker's pick (`nora.infra.sql.memory_index.embed_pick`): the
-#: live, embeddable nodes with no vector, fewest failures and newest first,
-#: in the pick's own order (`id DESC`, so alembic-check-blind like the other
-#: DESC indexes: `migrations/env.py`, `EXPECTED_DESC_INDEXES`).
+#: Live, unembedded nodes in pick order. Keep the same literals in generic plans
+#: and in the index (whose DESC order is checked by `EXPECTED_DESC_INDEXES`).
+MEMORY_NODE_EMBEDDABLE = sa.and_(
+    MEMORY_NODE.c.state == sa.literal("live", literal_execute=True),
+    MEMORY_NODE.c.kind.in_([sa.literal(k, literal_execute=True) for k in MEMORY_EMBEDDED_KINDS]),
+)
 IDX_MEMORY_NODE_UNEMBEDDED = sa.Index(
     "idx_memory_node_unembedded", MEMORY_NODE.c.embed_attempts, sa.text("id DESC"),
-    postgresql_where=sa.text(
-        f"embedding IS NULL AND state = 'live' AND kind IN ({_in_list(MEMORY_EMBEDDED_KINDS)})"
-    ),
+    postgresql_where=sa.and_(MEMORY_NODE.c.embedding.is_(None), MEMORY_NODE_EMBEDDABLE),
 )
 
 #: Ends named by `(kind, source_id)`, so an edge outlives a rebuild that

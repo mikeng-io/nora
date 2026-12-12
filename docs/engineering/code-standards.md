@@ -82,6 +82,8 @@ three times becomes a row here.
 | A gate's result is its exit code. | The rc is captured and read, never through a pipe or a backgrounded `echo`. | review; `nora-land` |
 | Validation follows impact. | Focused local checks prove the changed behaviour; never a full local pre-PR suite. The hosted fast baseline and the on-demand full suite are reported separately, and a skipped run claims nothing. Automatic checks take three minutes, five at most; a timeout fails. | `test_ci_plan`; `nora-land` |
 | A merge, deploy or fix is claimed only after it is read back. | The merge commit is on `origin/master`, the container runs the image, or the row exists. | `nora-land`; `nora-readback` |
+| A brief names checks that exist and jobs that run them. | Each existing test a Done-when item names is found by an exact `def <name>(` search at the brief's base, the named workflow job runs it, and a unit's write set comes from a search for what the unit changes. | `nora-dispatch` pre-flight; `nora-review` brief review |
+| A brief's write set covers every check its work must pass. | Every path, link and mechanism it cites exists at its base; every test it names exists or is in its write set; the files it must touch include the repository's own gates (size ceilings, mutation rows, schema and history bookkeeping, import contracts); and any claim about the running host is checked against what the host holds. | `nora-dispatch` pre-flight; `nora-review` brief review |
 | Cite only what was opened. | A file, test or function named in a PR was read in that session; a definition is not a caller. | review |
 | The merge names the reviewed head. | `gh pr merge --merge --match-head-commit <reviewed sha>`; a push after review is reviewed again. | `nora-land` |
 
@@ -115,8 +117,7 @@ three times becomes a row here.
 | A guide says what holds now. | Present tense, no dates, issue or PR numbers, or "was X, now Y". History is in git, the ADRs and the rationale. | `test_root_docs_are_instructions` |
 | A design bundle is architecture, not a spec. | The parts, connections, invariants, terms and why. A part names its owning module or symbol, never a line number. | `test_design_is_design`; `nora-design` |
 | A changed contract updates its bundle in the same PR. | A component, connection, boundary, invariant or term that moves is in the diff under `docs/design/`. | `nora-design`; review |
-| A comment says what the code cannot. | A unit, bound, constraint or business fact in at most three lines; never history, a measurement or a review story. | `test_comments_carry_no_new_log` |
-| A docstring says what the thing is. | An internal function has one line or none; a model-facing tool docstring is behaviour. | review; `nora-tool` |
+| [Comments and docstrings](comments.md) | See the [comment standard](comments.md). | See the [enforcement rules](comments.md#enforcement). |
 | Size has a budget that is met, not raised. | File at most 800 lines, function 120, `AGENTS.md` 250, a design subject file 300. A cleanup rewrites its baseline, which only shrinks (`python -m scripts.code_size --write`; likewise `scripts.log_markers` and `scripts.design_shape`). | `test_code_stays_within_size_limits`; `test_root_docs_are_instructions`; `scripts.design_shape` |
 | Links resolve. | Every path a document names exists. | `test_doc_references_resolve` |
 
@@ -149,7 +150,7 @@ three times becomes a row here.
 | Every model call is a declared occasion built by context assembly. | No prompt is assembled by hand outside it. | `test_every_model_call_is_a_declared_occasion` |
 | One composer per block. | A prompt-input bug is fixed by reusing the shared renderer, not by a parallel one. | `test_one_block_injector`; `test_one_transcript_renderer` |
 | A prompt block names its author by id. | `of=`, `written_by=` and `from=` carry ids; names stay on messages. | review |
-| A tool's name, docstring and result follow ADR 0015. | A new tool is `<domain>_<verb>`; a non-ok result carries a `note`; routing is measured before and after. | `test_tool_names`; `test_every_status_carries_a_note`; `nora-tool` |
+| Tool names follow ADR 0042. Tool descriptions and results follow ADR 0015. | Each Nora tool is `<domain>_<verb>`; a non-ok result carries a `note`; routing is measured before and after. | `test_tool_names`; `test_every_status_carries_a_note`; `nora-tool` |
 | A wording change is confirmed by eval, after its cause is found offline. | The before/after arms are reported with their spend. | `nora-eval` |
 | Doctrine is classified and versioned. | Each rule has its bucket (law, practice, character, seed), and the version moves with the text. | `test_doctrine_is_classified`; `test_doctrine_version_parity` |
 

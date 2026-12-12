@@ -51,8 +51,6 @@ COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
 # promptly (its settle window is ~10s; a 2s tick bounds the lag), and sweeps
 # rooms idle for a day — the trigger's cursors are per-room, so the TTL is
 # about a room going quiet for good, not about a conversation gap.
-PARTICIPATION_TICK_SECONDS = 2.0
-PARTICIPATION_SWEEP_TTL_SECONDS = 86400.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -64,9 +62,16 @@ __all__ = ["App", "StartupError", "build_app", "build_parser", "main", "run_unti
 STOP_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGINT)
 
 
+def _read_config(path: Path) -> bytes:
+    return Path(path).expanduser().resolve().read_bytes()
+
+
 async def build_app(config_path: Path) -> App:
-    try:
-        cfg = config.load(config_path)
+    try:  # one read: the bytes parsed are the bytes the boot revision records
+        source = await asyncio.to_thread(_read_config, config_path)
+        cfg = config.load(config_path, source=source)
+    except OSError as exc:
+        raise StartupError(f"config file not readable: {config_path} ({exc.strerror})") from exc
     except ConfigError as exc:
         raise StartupError(str(exc)) from exc
 
@@ -108,7 +113,7 @@ async def build_app(config_path: Path) -> App:
             # guard lives here because nora.obs may not import nora.agent.
             log.warning("tracing setup failed; continuing without tracing", exc_info=True)
 
-    deps = await build_dependencies(cfg)
+    deps = await build_dependencies(cfg, boot_config=(config_path, source))
     return App(cfg=cfg, deps=deps, config_path=config_path)
 
 
@@ -224,20 +229,12 @@ class App:
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
 
         self._start_clocks()
-        # What this process loaded: its deploy, its three config files, and
-        # every doctrine and Dreamer load from now on, so `nora snapshot --at
-        # T` can say what was in force. Spawned, never awaited: a slow or
-        # failing database costs the rows, not the start.
+        # The deploy and every doctrine and Dreamer load, for `nora snapshot
+        # --at T`; the config files were recorded at composition, before
+        # anything served. Spawned, never awaited: a failure costs rows only.
         recorder = RevisionRecorder(
             store=deps.revisions, doctrine=deps.doctrine_store,
-            dreamer=deps.dreamer_instructions, metrics=deps.metrics,
-            config_files=tuple(
-                (name, path) for name, path in (
-                    ("config.toml", self.config_path),
-                    ("policy.toml", self.cfg.policy_file),
-                    ("identity.toml", self.cfg.identity_file),
-                ) if path is not None
-            ),
+            dreamer=deps.dreamer_instructions, metrics=deps.metrics, config_files=(),
         )
         deps.background.spawn(self._record_revisions(
             recorder, started_at=datetime.fromtimestamp(started_at, tz=UTC),
@@ -309,14 +306,6 @@ class App:
             deps.debounce, deps.metrics,
             interval_seconds=DEBOUNCE_SWEEP_INTERVAL_SECONDS,
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
-        # The participation occasion's clock: `deps.participation_trigger` is
-        # None unless `[participation] enabled` AND composition built a fire
-        # path.
-        if deps.participation_trigger is not None:
-            deps.background.spawn(runtime.participation_loop(
-                deps.participation_trigger, deps.metrics,
-                tick_seconds=PARTICIPATION_TICK_SECONDS,
-                sweep_ttl_seconds=PARTICIPATION_SWEEP_TTL_SECONDS))
         # EVERY enabled adapter, not just Signal's: one that never had
         # `listen()` called would be present in `/health` yet deaf. Each
         # platform gets its own supervised task, so one wedged Gateway cannot

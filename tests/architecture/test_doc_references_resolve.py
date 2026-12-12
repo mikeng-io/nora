@@ -308,10 +308,6 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
     # name `python -m evals`, because those tell somebody to run a command.
     # The eval-layer modules live in `tests/`; these references name where the
     # code was before.
-    ("docs/operations/trace-redaction.md", "evals/judge.py"): (
-        "re-homed into `tests/` 2026-09-18; the reference records where "
-        "it lived (docs/engineering/evaluation Step 5)"
-    ),
     (
         "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
         "nora/app/eval_support.py",
@@ -321,6 +317,14 @@ _KNOWN_DANGLING: dict[tuple[str, str], str] = {
         "the "
         "reference records where it lived"
     ),
+    (
+        "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
+        "nora/ingest/relevance_gate.py",
+    ): "The accepted ADR records the model gate that was retired in phase 6.",
+    (
+        "docs/adr/0011-the-relevance-gate-stays-off-the-sdk-transport.md",
+        "tests/architecture/test_the_gate_does_not_form_its_verdict_through_the_sdk.py",
+    ): "The accepted ADR names the transport assertion used before the gate retired.",
     # The ROUTING tier, which has no counterpart — DEC-76 is NOT ENFORCED.
     # These two lines NAME that absence, so the reference is the point.
     ("voice-lab/docs/audit-brief-kimi-integration.md", "nora/platform/discord/voice_session.py"): (

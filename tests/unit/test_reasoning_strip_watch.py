@@ -26,7 +26,7 @@ from nora.domain.audience import SPEAKING_AUDIENCES
 from nora.obs.metrics import Metrics
 
 REASONING = {"reasoningContent": {"reasoningText": {"text": "thinking"}}}
-TOOL_USE = {"toolUse": {"toolUseId": "t1", "name": "now", "input": {}}}
+TOOL_USE = {"toolUse": {"toolUseId": "t1", "name": "clock_read", "input": {}}}
 TOOL_RESULT = {"toolResult": {"toolUseId": "t1", "status": "success", "content": []}}
 
 

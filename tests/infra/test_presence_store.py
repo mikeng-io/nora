@@ -14,6 +14,8 @@ from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.presence import PresenceStore
+from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
+from tests.test_whereis import persons  # noqa: F401 - pytest fixture
 
 _DAY_MS = 86_400_000
 
@@ -142,7 +144,9 @@ async def test_prune_is_a_no_op_when_all_fixes_are_fresh(store):
 
 # ── saved places ─────────────────────────────────────────────────────────────
 
-async def test_replace_places_round_trips_and_removes_what_the_wire_dropped(store):
+async def test_replace_places_round_trips_and_removes_what_the_wire_dropped(
+    clean_pg_url, persons,  # noqa: F811 - pytest fixture
+):
     """Wholesale replacement: a place gone from the wire is gone from the table
     — the delete-then-insert transaction, not an upsert that leaves ghosts."""
     from nora.domain.presence import SavedPlace
@@ -151,19 +155,27 @@ async def test_replace_places_round_trips_and_removes_what_the_wire_dropped(stor
         return SavedPlace(circle_id="c1", place_id=pid, name=name,
                           lat=22.44, lng=114.02, radius_m=80.0, updated_ms=1000)
 
-    await store.replace_places(circle_id="c1", places=[place("p1", "Home"),
-                                                       place("p2", "School")])
-    assert [p.name for p in await store.places_for(circle_id="c1")] == [
-        "Home", "School",
-    ]
-    await store.replace_places(circle_id="c1", places=[place("p1", "Home")])
-    assert [p.name for p in await store.places_for(circle_id="c1")] == ["Home"]
-    # Another circle's places are untouched by c1's replacement.
-    await store.replace_places(
-        circle_id="c2",
-        places=[SavedPlace(circle_id="c2", place_id="px", name="Office",
-                           lat=22.28, lng=114.17, radius_m=None, updated_ms=1000)],
+    store = registered_place_store(
+        create_sql_engine(clean_pg_url), persons, room="place-room",
+        person="miles_novak", circles=("c1", "c2"),
     )
-    await store.replace_places(circle_id="c1", places=[])
-    assert await store.places_for(circle_id="c1") == []
-    assert [p.name for p in await store.places_for(circle_id="c2")] == ["Office"]
+    try:
+        await store.replace_places(circle_id="c1", places=[place("p1", "Home"),
+                                                           place("p2", "School")])
+        assert [p.name for p in await store.places_for(circle_id="c1", unit=PLACE_UNIT)] == [
+            "Home", "School",
+        ]
+        await store.replace_places(circle_id="c1", places=[place("p1", "Home")])
+        assert [p.name for p in await store.places_for(circle_id="c1", unit=PLACE_UNIT)] == ["Home"]
+        # Another circle's places are untouched by c1's replacement.
+        await store.replace_places(
+            circle_id="c2",
+            places=[SavedPlace(circle_id="c2", place_id="px", name="Office",
+                               lat=22.28, lng=114.17, radius_m=None, updated_ms=1000)],
+        )
+        await store.replace_places(circle_id="c1", places=[])
+        assert await store.places_for(circle_id="c1", unit=PLACE_UNIT) == []
+        elsewhere = await store.places_for(circle_id="c2", unit=PLACE_UNIT)
+        assert [p.name for p in elsewhere] == ["Office"]
+    finally:
+        await store.aclose()

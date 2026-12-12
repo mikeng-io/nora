@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.domain.graph_registration import Exposure, InputScope
 from nora.domain.lineage import ROW, Lineage, split_room
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms, item_graph_id
 from nora.infra.sql.schema import (
     MESSAGE_REACTION,
@@ -105,6 +106,7 @@ class AggregateWrites:
         inputs: Iterable[RowData | InputScope] = (),
         asserted_at: datetime | None = None,
         live: bool = True,
+        register: bool = True,
     ) -> dict[str, Any]:
         interval = _interval(row, table.name)
         identity_interval = interval
@@ -137,6 +139,7 @@ class AggregateWrites:
             build_lineage=row.get("build_lineage"),
             inputs=inputs,
             revisions=self.registration.revisions() if live and self.registration else None,
+            register=register,
         )
         return {"recorded_at": recorded_at, **values} if "recorded_at" in table.c else values
 
@@ -161,6 +164,7 @@ class AggregateWrites:
                     stays.subject_id.in_(subjects),
                     stays.started_ts <= high,
                     stays.ended_ts >= low,
+                    graph_visible(PRESENCE_STAYS, unit=unit),
                 )
             )
             places = PRESENCE_DERIVED_PLACES.c
@@ -171,6 +175,7 @@ class AggregateWrites:
                     places.build_id == build,
                     places.subject_id.in_(subjects),
                     places.source_kind == "home",
+                    graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
                 )
             )
         if rooms := {split_room(e.origin) for e in entries if e.kind == "message" and e.origin}:
@@ -186,16 +191,20 @@ class AggregateWrites:
                     MESSAGES.c.state == "live",
                     MESSAGES.c.ts.between(low, high),
                     room_filter,
+                    graph_visible(MESSAGES, unit=unit),
                 )
             )
         elif table is ROLLUP_RESPONSE:
-            sources.append(sa.select(MESSAGES).where(MESSAGES.c.id == row["message_id"]))
+            sources.append(sa.select(MESSAGES).where(
+                MESSAGES.c.id == row["message_id"], graph_visible(MESSAGES, unit=unit),
+            ))
         if table is ROLLUP_RESPONSE and row["reactions"]:
             reactions = MESSAGE_REACTION.c
             sources.append(sa.select(MESSAGE_REACTION).where(
                 reactions.unit == unit, reactions.state == "live",
                 reactions.removed == 0, reactions.message_id == row["message_id"],
                 reactions.ts.between(low, high),
+                graph_visible(MESSAGE_REACTION, unit=unit),
             ))
         if people := {e.subject for e in entries if e.kind == "social"}:
             s = SOCIAL_ITEM.c
@@ -205,6 +214,7 @@ class AggregateWrites:
                     s.state == "live",
                     s.person.in_(people),
                     s.taken_at.between(epoch_ms(low), epoch_ms(high)),
+                    graph_visible(SOCIAL_ITEM, unit=unit),
                 )
             )
         rows: list[RowData] = []
@@ -294,7 +304,10 @@ class AggregateWrites:
                         PRESENCE_DERIVED_PLACES.c.graph_id,
                         PRESENCE_DERIVED_PLACES.c.circle_id,
                         PRESENCE_DERIVED_PLACES.c.first_seen_ts,
-                    ).where(PRESENCE_DERIVED_PLACES.c.id == row["place_id"])
+                    ).where(
+                        PRESENCE_DERIVED_PLACES.c.id == row["place_id"],
+                        graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
+                    )
                 )
             ).first()
             if place is None:
@@ -306,7 +319,7 @@ class AggregateWrites:
                 row.get("hour_of_week"),
             )
         inputs: Iterable[RowData | InputScope] = (
-            await conn.execute(source_query)
+            await conn.execute(source_query.where(graph_visible(source, unit=unit)))
         ).mappings().all()
         if source is PRESENCE_FIXES:
             inputs = [

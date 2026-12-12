@@ -1,12 +1,5 @@
 [
   {
-    "name": "3 eval: the story case names no person",
-    "file": "evals/corpora/tool_selection_cognition.yaml",
-    "old": "    input: \"Miles posted 2 story frames\"\n",
-    "new": "    input: \"a member of room A posted 2 story frames\"\n",
-    "target": "tests/unit/test_tool_selection_cognition_corpus.py::test_no_real_name_or_quoted_message_appears_in_any_case_input"
-  },
-  {
     "name": "4 helper: the opt-out leaves out the current id only",
     "file": "nora/infra/sql/social_stream.py",
     "old": "    return SqlSocialStreamStore(\n        engine, opted_out=LiveSet(persons.social_off_ids), metrics=metrics,\n        registration=registration,\n    )\n",
@@ -26,20 +19,6 @@
     "old": "            (c for c in (full, *p.aliases) if c and find_by_name(among, c) == (p,)),\n",
     "new": "            (c for c in () if c),\n",
     "target": "tests/unit/test_rollup_read_namesakes.py::test_tell_apart_prefers_a_name_that_is_theirs_alone"
-  },
-  {
-    "name": "9 tell_apart: the id fallback ignores by_id",
-    "file": "nora/agent/room.py",
-    "old": "            p.person_id if by_id else None,\n",
-    "new": "            p.person_id,\n",
-    "target": "tests/unit/test_rollup_read_namesakes.py::test_on_a_tag_turn_no_person_id_is_offered_or_taken tests/unit/test_rollup_read_namesakes.py::test_tell_apart_prefers_a_name_that_is_theirs_alone"
-  },
-  {
-    "name": "9 ambiguous: could_be offers the names it has and drops the rest",
-    "file": "nora/agent/toolkit/rooms.py",
-    "old": "    if any(label is None for label in labels):\n        return {\"status\": \"ambiguous\", \"note\": _AMBIGUOUS_ASK}\n",
-    "new": "    labels = [label for label in labels if label is not None]\n",
-    "target": "tests/unit/test_rollup_read_namesakes.py::test_on_a_tag_turn_no_person_id_is_offered_or_taken"
   },
   {
     "name": "4 helper: the reader store drops opted_out",
@@ -84,17 +63,10 @@
     "target": "tests/infra/test_social_read.py::test_no_person_id_is_offered_or_taken_on_a_tag_turn"
   },
   {
-    "name": "7 rollup_read: namesakes offered by bare name",
-    "file": "nora/memory/adapters/tools/standing.py",
-    "old": "return (True, None, _ambiguous_person(c.matches, c.view.people, by_id=c.by_id))",
-    "new": "return (True, None, {'status': 'ambiguous', 'could_be': [p.name for p in c.matches], 'note': 'Ask which one.'})",
-    "target": "tests/unit/test_rollup_read_namesakes.py::test_on_a_tag_turn_no_person_id_is_offered_or_taken"
-  },
-  {
     "name": "8 store: items_of reads the place as first recorded",
     "file": "nora/infra/sql/social_stream.py",
-    "old": "                i.c.caption, current_place(i).label(\"location\"), i.c.media_ref,\n",
-    "new": "                i.c.caption, i.c.location, i.c.media_ref,\n",
+    "old": "                i.c.caption, current_place(i).label(\"location\"), i.c.media_ref, i.c.unit,\n",
+    "new": "                i.c.caption, i.c.location, i.c.media_ref, i.c.unit,\n",
     "target": "tests/infra/test_social_read.py::test_a_changed_tag_shows_the_new_place_and_a_removed_one_shows_none"
   },
   {

@@ -14,8 +14,7 @@ concern.
 
 from __future__ import annotations
 
-import time
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Coroutine, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -26,7 +25,6 @@ from nora.app.assembler import build_assembler, lineage_policy
 from nora.app.dispatch import Dispatcher
 from nora.app.fire import FirePath, proactive_occasion
 from nora.app.fire_engagement import AmbientEngagement
-from nora.app.participation import ParticipationTrigger
 from nora.app.runtime import BackgroundTasks
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
@@ -44,8 +42,7 @@ from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slots import ConversationSlots
 from nora.ingest.pipeline import IngestPipeline
-from nora.ingest.policy import CompositePolicy, RelevanceGatePolicy, TriggerTextPolicy
-from nora.ingest.relevance_gate import RelevanceGate
+from nora.ingest.policy import CompositePolicy, TriggerTextPolicy
 from nora.obs.metrics import Metrics
 from nora.policy import Policy, permissive_policy
 from nora.tag import Debounce
@@ -73,15 +70,12 @@ def build_offline_pipeline(
     observations: Any = None,
     media_join: MediaJoin | None = None,
     quote_window: QuoteWindow | None = None,
-    participation: ParticipationTrigger | None = None,
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
     participation_runner: Any = None,
     proactive_runner: Any = None,
-    participation_clock: Callable[[], float] | None = None,
-    participation_opt_in: bool = False, participation_gate: RelevanceGate | None = None,
     extra_adapters: Mapping[str, Any] | None = None, room_commands: Any = None,
-) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks, ParticipationTrigger | None]:
+) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks, FirePath | None]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 
     Supplied collaborators own their stores and transports. Tag and fire
@@ -98,17 +92,7 @@ def build_offline_pipeline(
         return permissive_policy() if room_policy is None else room_policy
 
     debounce = Debounce(cfg.engagement.trigger.min_interval_seconds)
-    # `extra_engage_policies` is the participation occasion's test seam: an integration
-    # harness exercising the occasion wraps the trigger-text policy in a `CompositePolicy`
-    # carrying a real `RelevanceGatePolicy`, so an untagged message in an opted-in room
-    # reaches the dispatcher with `EngageDecision.relevance_gate` set exactly as
-    # production's wiring does it.
     policy: Any = TriggerTextPolicy(cfg.engagement.trigger.text)
-    # The eval can opt into the same relevance-gate decision as production.
-    if participation_opt_in:
-        extra_engage_policies = (
-            *extra_engage_policies, RelevanceGatePolicy(room_allowlist()),
-        )
     if extra_engage_policies:
         policy = CompositePolicy((policy, *extra_engage_policies))
     # `<presence>` — the production reader over this harness's own policy and adapters, so
@@ -172,14 +156,14 @@ def build_offline_pipeline(
         total_tokens=tier.limits.total_tokens,
     )
     # Default: a bare registry (every tool inert/`unavailable`). The eval's live routing
-    # gate passes one wired with canned backends so `weather`/`web_search`/`place_info`/…
+    # gate passes one wired with canned backends so `weather_read`/`web_search`/`place_read`/…
     # answer `ok`, removing the fallback confound. `budget_overrides` threaded, so an
     # offline replay runs under the SAME ceilings production does. Without it,
     # `[llm.budgets]` would silently make replay a different agent from the one deployed —
     # which is the whole thing a replay path exists to rule out.
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
         display_name=cfg.doctrine.display_name,
-        budget_overrides=cfg.llm.budgets)
+        transit=None, parking=None, street_parking=None, budget_overrides=cfg.llm.budgets)
     # Hoisted out of the `EngagementPipeline(...)` call because the
     # participation trigger below must hold the SAME instance — two slot maps
     # would be two locks and no serialisation at all.
@@ -219,8 +203,8 @@ def build_offline_pipeline(
         # exercise the stage passes its own.
         debrief_wiring=debrief_wiring, room_commands=room_commands,
     )
-    participation_trigger = participation
-    if participation_trigger is None and participation_runner is not None:
+    fire_path = None
+    if participation_runner is not None:
         # The production wiring's mirror (`composition.build_dependencies`):
         # the occasion goes through a REAL FirePath — same deliver.build,
         # guards, audit and accounting the deployment runs — with only the
@@ -309,48 +293,9 @@ def build_offline_pipeline(
                 if cfg.participation.enabled and cfg.participation.shadow else None
             ),
             shadow_platform=cfg.participation.shadow_platform,
-            # The gate's review channel, mirrored from the composition root's
-            # gating for the same parity reason as the mirror above. The eval
-            # suites leave `[relevance_gate] shadow` off, so it is inert
-            # there — an eval that reviewed instead of speaking would measure
-            # the review surface, not the turn.
-            gate_shadow_channel=(
-                cfg.relevance_gate.shadow_channel
-                if cfg.relevance_gate.enabled and cfg.relevance_gate.shadow else None
-            ),
-            gate_shadow_platform=cfg.relevance_gate.shadow_platform,
-        )
-        participation_trigger = ParticipationTrigger(
-            speak=fire_path.speak,
-            # The SAME `slots` the engagement pipeline holds — two instances
-            # would be two locks and no serialisation at all.
-            slots=slots,
-            settle_seconds=cfg.participation.settle_seconds,
-            max_window_messages=cfg.participation.max_window_messages,
-            cooldown_seconds=cfg.participation.cooldown_minutes * 60,
-            # `None` by DEFAULT, deliberately. `gate=None` admits every closed
-            # window, which is what an eval of the TURN needs: a suite that had
-            # to get past a live gate call first would be measuring the gate's
-            # verdict and the turn's behaviour in one number, and a flaky gate
-            # would read as a flaky turn. The gate has its own cases.
-            #
-            # `participation_gate` is the opt-in for the other kind of case: a
-            # JOURNEY, where the gate's admit is one stage of the chain under
-            # test and a trigger that admits everything would make that stage
-            # vacuous. Passed a REAL `RelevanceGate` over a scripted model
-            # client, the admit is a decision the case can assert on. Same
-            # shape (and same reason) as `debrief_wiring`/`tag_trace_store`
-            # above: built by nobody here, `None` unless a caller wants the
-            # stage, so no existing eval run changes.
-            gate=participation_gate,
-            # `time.time`, matching the production default: the trigger's cursors are
-            # wall-clock instants, and an offline wiring on a different clock would
-            # measure a different thing from the one it exists to mirror.
-            clock=participation_clock or time.time,
         )
     dispatcher = Dispatcher(
         ingest=ingest, engagement=engagement, background=background,
-        participation=participation_trigger,
         room_command=(room_commands.is_command if room_commands else None),
     )
-    return dispatcher, engagement, background, participation_trigger
+    return dispatcher, engagement, background, fire_path

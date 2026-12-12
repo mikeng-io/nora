@@ -1,0 +1,9 @@
+[
+  {
+    "name": "the block gate keeps its offline graph-read deadline",
+    "file": "nora/app/composition.py",
+    "old": "        timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,\n",
+    "new": "",
+    "target": "tests/integration/test_snapshot_block_equivalence.py::test_a_slow_graph_read_finishes_within_the_offline_deadline[restore]"
+  }
+]

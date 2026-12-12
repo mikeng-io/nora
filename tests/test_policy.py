@@ -255,7 +255,7 @@ tools = ["demo"]
 
 
 def test_location_flag_defaults_false_and_parses_true(policy, tmp_path):
-    """DEC-74: `location` gates where_is's circle-subset relaxation. It DEFAULTS
+    """DEC-74: `location` gates location_read's circle-subset relaxation. It DEFAULTS
     False (the fixture rooms set none), so the disclosure guard stays strict; a
     room with `location = true` carries it through to `Conversation.location`."""
     assert policy.conversation("signal", GROUP).location is False
@@ -267,32 +267,18 @@ def test_location_flag_defaults_false_and_parses_true(policy, tmp_path):
     assert trusted.conversation("signal", GROUP).location is True
 
 
-def test_relevance_gate_flag_defaults_false_and_parses_true(policy, tmp_path):
-    """`relevance_gate` opts a room into the
-    Relevance Gate's consideration of its untagged traffic. It DEFAULTS False
-    (the fixture rooms set none) — being answerable when tagged has never
-    implied being allowed to speak uncalled — and a room with
-    `relevance_gate = true` carries it through to
-    `Conversation.relevance_gate`. `[relevance_gate] enabled` in config.toml
-    is the second, independent gate."""
-    assert policy.conversation("signal", GROUP).relevance_gate is False
+def test_ambient_flag_defaults_false_and_parses_true(policy, tmp_path):
+    assert policy.conversation("signal", GROUP).ambient is False
     body = (
         'default = "deny"\n[[conversations]]\nplatform="signal"\n'
-        f'id="{GROUP}"\nlabel="Ridgeline"\npersons=["miles"]\nrelevance_gate=true\n'
+        f'id="{GROUP}"\nlabel="Ridgeline"\npersons=["miles"]\nambient=true\n'
     )
     opted_in = load_policy(_write(tmp_path, body))
-    assert opted_in.conversation("signal", GROUP).relevance_gate is True
+    assert opted_in.conversation("signal", GROUP).ambient is True
 
 
-def test_permissive_policy_opts_every_room_into_the_relevance_gate():
-    """The eval/testing double: a
-    harness that wires `RelevanceGatePolicy(permissive_policy())` must have the
-    room gate OPEN so an untagged message can reach the gate and, on GO,
-    the participation occasion.
-    Inert in production — nothing ships `permissive_policy` into a live
-    `RelevanceGatePolicy`; and even in a harness it does nothing unless one is
-    wired."""
-    assert permissive_policy().conversation("signal", "g1").relevance_gate is True
+def test_permissive_policy_grants_every_room_ambient():
+    assert permissive_policy().conversation("signal", "g1").ambient is True
 
 
 # ── the home room and the proactive flag ─────────────────────────────────────
@@ -329,7 +315,7 @@ persons   = ["miles"]
 
 def test_both_flags_default_false(policy):
     """Unprompted speech is granted per room, never inherited from being
-    answerable — the `relevance_gate` precedent, applied to both new flags."""
+    answerable — the `ambient` precedent, applied to both new flags."""
     convo = policy.conversation("signal", GROUP)
     assert convo is not None
     assert convo.home_room is False
@@ -742,3 +728,54 @@ def test_the_permissive_policy_names_no_music_channel(tmp_path):
     refuse; it deliberately does NOT override `music_channel_for`, because
     `None` here is the fallback a harness wants."""
     assert permissive_policy().music_channel_for("discord", MUSIC_GUILD) is None
+
+
+_UNITS = """
+[units.nora]
+workspace = "home"
+
+[units.work]
+workspace = "work"
+"""
+_NO_LISTING = TOML.replace('[dm]\npersons = ["miles"]\n', "")
+
+
+@pytest.mark.parametrize("table", ["dm", "admin"])
+def test_a_private_or_admin_listing_needs_a_primary_unit(tmp_path, table):
+    body = _NO_LISTING + _UNITS + f'\n[{table}]\npersons = ["miles"]\n'
+    with pytest.raises(PolicyError, match=rf"\[{table}\].*requires primary"):
+        load_policy(_write(tmp_path, body))
+    policy = load_policy(_write(tmp_path, body.replace('workspace = "home"', (
+        'workspace = "home"\nprimary = true'
+    ))))
+    assert policy.registry.primary_unit().key == "nora"
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_several_units_without_listings_need_no_primary(tmp_path, declared):
+    body = _NO_LISTING.replace('label    = "Work"', 'label    = "Work"\nunit = "work"')
+    if declared:
+        body += _UNITS
+    policy = load_policy(_write(tmp_path, body))
+    assert policy.registry.primary_unit() is None
+    assert {room.unit for room in policy.rooms()} == {"nora", "work"}
+    with pytest.raises(PolicyError, match=r"\[dm\].*requires primary"):
+        load_policy(_write(tmp_path, body + '\n[dm]\npersons = ["miles"]\n'))
+
+
+def test_direct_tools_only_on_the_primary_unit(tmp_path):
+    body = _NO_LISTING + _UNITS.replace(
+        'workspace = "home"', 'workspace = "home"\nprimary = true\ndirect_tools = ["demo"]',
+    )
+    policy = load_policy(_write(tmp_path, body))
+    assert policy.registry.primary_unit().key == "nora"
+    assert policy.registry.direct_tools == {"demo"}
+    with pytest.raises(PolicyError, match=r"\[units\.work\]\.direct_tools.*primary"):
+        load_policy(_write(tmp_path, body + 'direct_tools = []\n'))
+
+
+def test_one_unit_becomes_primary_for_named_listings(tmp_path):
+    policy = load_policy(_write(tmp_path, _NO_LISTING))
+    assert policy.registry.primary_unit() is None
+    policy = load_policy(_write(tmp_path, TOML))
+    assert policy.registry.primary_unit().key == "nora"

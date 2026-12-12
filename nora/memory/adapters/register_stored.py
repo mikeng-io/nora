@@ -3,16 +3,22 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora import config
 from nora.access import EmptyPersons
 from nora.app.composition_stores import managed_identity
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.memory.adapters.stored_row_registration import SqlStoredRows
+from nora.infra.sql.media_items import derive_media_items
+from nora.memory.adapters.graph_search import rebuild_graph_search
+from nora.memory.adapters.stored_row_registration import Progress, SqlStoredRows
 from nora.memory.app.register_stored_rows import RegisterStoredRows, TableRegistration
 from nora.persons import Persons, load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
@@ -37,8 +43,11 @@ def _directory(path: Path | None) -> StaticChannelDirectory:
     return StaticChannelDirectory(channels=snapshot)
 
 
-def _registration_policy(policy_path: Path, channel_directory: Path | None) -> Policy:
-    directory = _directory(channel_directory)
+class MissingRegistrationGuildError(ValueError):
+    """A guild named by policy is absent from the offline channel directory."""
+
+
+def load_registration_policy(policy_path: Path, directory: StaticChannelDirectory) -> Policy:
     policy = load_policy(policy_path, channels=directory)
     missing = sorted({
         conversation.guild
@@ -47,15 +56,52 @@ def _registration_policy(policy_path: Path, channel_directory: Path | None) -> P
     })
     if missing:
         names = ", ".join(missing)
-        raise SystemExit(f"unavailable: Discord channel-directory missing guilds {names}")
+        raise MissingRegistrationGuildError(
+            f"unavailable: Discord channel-directory missing guilds {names}")
     return policy
 
 
+def _registration_policy(policy_path: Path, channel_directory: Path | None) -> Policy:
+    try:
+        return load_registration_policy(policy_path, _directory(channel_directory))
+    except MissingRegistrationGuildError as exc:
+        raise SystemExit(str(exc)) from None
+
+
+async def _rebuild_graph_projection(
+    engine: AsyncEngine, counts: dict[str, TableRegistration],
+    before_batch: Callable[[], Awaitable[None]] | None,
+) -> dict[str, TableRegistration]:
+    async with engine.begin() as conn:
+        counts["media_item"] = TableRegistration(await derive_media_items(conn), 0)
+        fold = SqlExchanges()
+        exchanges = await fold.rebuild_exchanges(
+            conn, before_room=before_batch, historical=True,
+        )
+        counts["graph_exchange"] = TableRegistration(exchanges, 0)
+        units = sorted(await conn.scalars(sa.select(REGISTRY.c.unit).distinct()))
+        for unit in units:
+            await rebuild_graph_search(conn, unit)
+    return counts
+
+
+async def register_rows(
+    engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
+    batch_size: int = 2000, before_batch: Callable[[], Awaitable[None]] | None = None,
+) -> dict[str, TableRegistration]:
+    store = SqlStoredRows(
+        engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
+    )
+    counts = await RegisterStoredRows(store, batch_size=batch_size).run()
+    return await _rebuild_graph_projection(engine, counts, before_batch)
+
+
 async def register_with_policy(
-    engine: AsyncEngine, *, policy_path: Path, persons: Persons, channel_directory: Path | None,
+    engine: AsyncEngine, *, policy_path: Path, persons: Persons,
+    channel_directory: Path | None,
 ) -> dict[str, TableRegistration]:
     policy = _registration_policy(policy_path, channel_directory)
-    return await RegisterStoredRows(SqlStoredRows(engine, RegistrationScope(policy, persons))).run()
+    return await register_rows(engine, policy=policy, persons=persons)
 
 
 async def _register(path: Path, channel_directory: Path | None) -> None:
@@ -70,7 +116,9 @@ async def _register(path: Path, channel_directory: Path | None) -> None:
             managed = await managed_identity(cfg, EmptyPersons(), policy, engine)
             try:
                 scope = RegistrationScope(policy, None, access=managed.services.access)
-                counts = await RegisterStoredRows(SqlStoredRows(engine, scope)).run()
+                counts = await _rebuild_graph_projection(
+                    engine, await RegisterStoredRows(SqlStoredRows(engine, scope)).run(), None,
+                )
             finally:
                 if managed.session is not None:
                     await managed.session.close()

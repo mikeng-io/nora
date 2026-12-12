@@ -7,20 +7,25 @@ from dataclasses import replace
 from typing import Literal, cast
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
 
 from nora.domain.graph_registration import identities_column
 from nora.domain.lineage import Lineage
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
     ENTITY,
+    GRAPH_EXCHANGE,
     GRAPH_STIMULUS,
     INTENTION,
     REGISTRY,
 )
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.social_item_writes import held_place
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
@@ -72,11 +77,19 @@ class SqlAdmissionRows:
         unit: str,
         ids: set[str],
     ) -> dict[str, RowFacts]:
+        exchange = GRAPH_EXCHANGE.c
+        revoked_exchange = sa.exists(sa.select(exchange.graph_id).where(
+            exchange.unit == unit, exchange.graph_id == REGISTRY.c.id,
+            sa.func.nora_exchange_revoked(unit, sa.func.to_jsonb(exchange.members)),
+        ))
         registry = dict(
             (
                 await conn.execute(
                     sa.select(REGISTRY.c.id, REGISTRY.c.kind).where(
-                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids)
+                        REGISTRY.c.unit == unit, REGISTRY.c.id.in_(ids),
+                        ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
+                        sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_exchange"),
+                               ~revoked_exchange),
                     )
                 )
             ).all()
@@ -168,11 +181,25 @@ class SqlAdmissionRows:
             aimed_at_nora=bool(row.get("aimed_at_nora")),
             pointer_ref=row.get("pointer_ref"), part=row.get("part"),
             asserted_at=row["asserted_at"], window_end=row.get("window_end"),
+            has_place_tag=bool(row.get("has_place_tag")),
         )
 
 
 def _select(table: sa.Table, id_column: str) -> sa.Select:
-    needed = [table.c[id_column].label("id"), *(table.c[name] for name in _PLANES)]
+    visibility = (graph_visible(table) if id_column == "graph_id"
+                  else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
+    if table.name in AGGREGATE_FAMILIES and "build_id" in table.c:
+        visibility &= ~aggregate_unavailable(table)
+    lineage: sa.ColumnElement = table.c.lineage
+    if table.name in AGGREGATE_FAMILIES and "build_lineage" in table.c:
+        lineage = sa.case(
+            (lineage == sa.cast(sa.literal("{}"), JSONB), table.c.build_lineage),
+            else_=lineage,
+        )
+    needed = [
+        table.c[id_column].label("id"), lineage.label("lineage"),
+        *(table.c[name] for name in _PLANES if name != "lineage"),
+    ]
     needed.append(table.c[identities_column(table.name)].label("identities"))
     needed.append(sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).label(
         "evidence_at",
@@ -186,6 +213,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     )
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
+    if table.name == "social_item":
+        needed.append(held_place(table).label("has_place_tag"))
+    if table.name == "graph_exchange":
+        needed.append(table.c.platform.label("source_platform"))
     source: FromClause = table
     if table.name in ITEM_SOURCES:
         stimulus = GRAPH_STIMULUS.c
@@ -195,8 +226,15 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
             stimulus.cues.contains(["addresses_nora"]),
         ))
         needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
+    if table.name == "message_delete":
+        source = source.join(MESSAGES, MESSAGES.c.id == table.c.message_id)
+        needed.extend((
+            MESSAGES.c.platform.label("source_platform"),
+            MESSAGES.c.conversation_type.label("source_room_type"),
+        ))
     if table.name not in _SPEECH:
-        return sa.select(*needed).select_from(source)
+        stmt = sa.select(*needed).select_from(source)
+        return stmt.where(visibility)
     parent = MESSAGES
     sender = parent if table.name == "message_edit" else table
     stmt = sa.select(
@@ -208,10 +246,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         (parent.c.is_nora if sender is parent else sa.literal(0)).label("source_is_nora"),
     )
     if table is parent:
-        return stmt.select_from(source)
+        return stmt.select_from(source).where(visibility)
     return stmt.select_from(
         source.outerjoin(
             parent,
             (parent.c.id == table.c.message_id) & (parent.c.unit == table.c.unit),
         )
-    )
+    ).where(visibility, visible_message_parent())

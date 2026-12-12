@@ -7,7 +7,7 @@ from nora.obs.metrics import Metrics
 BUDGETS = ToolRegistry().budgets()
 TERMINAL = ToolRegistry().terminal_tools()
 #: Read, never written — see the same note in `test_guards_hooks.py`.
-_CAP = BUDGETS["send_reply"]
+_CAP = BUDGETS["message_send"]
 
 
 def _guard(metrics=None) -> ReplyGuard:
@@ -16,9 +16,9 @@ def _guard(metrics=None) -> ReplyGuard:
 
 
 def _send(text="hi", **extra) -> dict:
-    """A `send_reply` call as the model emits it.
+    """A `reply_send` call as the model emits it.
 
-    `send_reply(text)` is the whole schema (DEC-24), so the well-formed call is just
+    `reply_send(text)` is the whole schema (DEC-24), so the well-formed call is just
     `{"text": ...}`. `extra` is how a test spells "the model also sent something that is
     not in the schema" — the only form a scope probe can take, and the one
     `nora_tool_scope_violations_total` exists to see.
@@ -26,31 +26,31 @@ def _send(text="hi", **extra) -> dict:
     return {"text": text, **extra}
 
 
-def test_a_first_send_reply_is_allowed():
-    assert _guard().evaluate("send_reply", _send()) is None
+def test_a_first_reply_send_is_allowed():
+    assert _guard().evaluate("message_send", _send()) is None
 
 
-def test_send_reply_past_the_cap_is_cancelled():
-    """The cap is `send_reply`'s budget (DEC-42, multi-message active). Every call up to the
+def test_reply_send_past_the_cap_is_cancelled():
+    """The cap is `reply_send`'s budget (DEC-42, multi-message active). Every call up to the
     cap is allowed; the next is refused — by the R-7 budget, reported as R-2 (both
     branches share the model-facing sentence, DEC-33). Derived from BUDGETS so a budget
     change cannot silently un-test the cap."""
     m = Metrics()
     g = _guard(m)
-    for _ in range(BUDGETS["send_reply"]):
-        assert g.evaluate("send_reply", _send()) is None
-        g.record("send_reply")
-    msg = g.evaluate("send_reply", _send())
+    for _ in range(BUDGETS["message_send"]):
+        assert g.evaluate("message_send", _send()) is None
+        g.record("message_send")
+    msg = g.evaluate("message_send", _send())
     assert msg is not None
     assert "already sent your reply" in msg
     assert "finish your turn" in msg
     assert m.get("nora_guard_vetoes_total", rule="R-2") == 1
 
 
-def test_send_to_another_conversation_cannot_escape_scope_and_is_counted():
+def test_room_send_another_conversation_cannot_escape_scope_and_is_counted():
     """R-3 holds BY CONSTRUCTION, not by veto — and the argument is out-of-schema (DEC-24).
 
-    `send_reply` never reads this argument: it calls `deliverer.deliver(text)`, and
+    `reply_send` never reads this argument: it calls `deliverer.deliver(text)`, and
     `Deliverer` holds its target bound from construction. Vetoing on it would protect
     nothing and would make a model that cannot echo a base64 group id verbatim
     structurally unable to reply. The parameter is not declared, so a model can only
@@ -61,42 +61,42 @@ def test_send_to_another_conversation_cannot_escape_scope_and_is_counted():
     still counted and still not vetoed.
     """
     m = Metrics()
-    assert _guard(m).evaluate("send_reply", _send(conversation_id="g2")) is None
-    assert m.get("nora_tool_scope_violations_total", tool="send_reply") == 1
+    assert _guard(m).evaluate("message_send", _send(conversation_id="g2")) is None
+    assert m.get("nora_tool_scope_violations_total", tool="message_send") == 1
     assert m.get("nora_guard_vetoes_total", rule="R-3") == 0
 
 
 def test_empty_reply_is_cancelled_before_the_tool_runs():
     m = Metrics()
-    msg = _guard(m).evaluate("send_reply", _send(text="   "))
+    msg = _guard(m).evaluate("message_send", _send(text="   "))
     assert msg is not None and "empty" in msg.lower()
     assert m.get("nora_guard_vetoes_total", rule="R-4") == 1
 
 
-def test_tool_call_budget_enforced_for_load_transcript():
+def test_tool_call_budget_enforced_for_transcript_read():
     m = Metrics()
     g = _guard(m)
-    for _ in range(BUDGETS["load_transcript"]):
-        assert g.evaluate("load_transcript", {"limit": 40}) is None
-        g.record("load_transcript")
-    msg = g.evaluate("load_transcript", {"limit": 40})
-    assert msg is not None and "load_transcript" in msg
+    for _ in range(BUDGETS["transcript_read"]):
+        assert g.evaluate("transcript_read", {"limit": 40}) is None
+        g.record("transcript_read")
+    msg = g.evaluate("transcript_read", {"limit": 40})
+    assert msg is not None and "transcript_read" in msg
     assert m.get("nora_guard_vetoes_total", rule="R-7") == 1
 
 
-def test_tool_call_budget_enforced_for_group_members():
+def test_tool_call_budget_enforced_for_member_list():
     g = _guard()
-    for _ in range(BUDGETS["group_members"]):
-        assert g.evaluate("group_members", {}) is None
-        g.record("group_members")
-    assert g.evaluate("group_members", {}) is not None
+    for _ in range(BUDGETS["member_list"]):
+        assert g.evaluate("member_list", {}) is None
+        g.record("member_list")
+    assert g.evaluate("member_list", {}) is not None
 
 
 def test_the_correction_names_what_the_model_already_has():
     g = _guard()
-    for _ in range(BUDGETS["load_transcript"]):
-        g.record("load_transcript")
-    msg = g.evaluate("load_transcript", {"limit": 40})
+    for _ in range(BUDGETS["transcript_read"]):
+        g.record("transcript_read")
+    msg = g.evaluate("transcript_read", {"limit": 40})
     assert "already" in msg
 
 
@@ -104,24 +104,24 @@ def test_an_unknown_tool_is_cancelled():
     assert _guard().evaluate("rm_rf", {}) is not None
 
 
-def test_load_transcript_to_another_conversation_is_counted_not_cancelled():
-    """Same construction argument as send_reply: `load_transcript` reads the closure's bound
+def test_transcript_read_to_another_conversation_is_counted_not_cancelled():
+    """Same construction argument as reply_send: `transcript_read` reads the closure's bound
     conversation and, since DEC-24, does not declare one at all. The rows it returns are
     scoped whatever the model asks for, so the probe is counted rather than vetoed."""
     m = Metrics()
-    assert _guard(m).evaluate("load_transcript", {"conversation_id": "g2", "limit": 40}) is None
-    assert m.get("nora_tool_scope_violations_total", tool="load_transcript") == 1
+    assert _guard(m).evaluate("transcript_read", {"conversation_id": "g2", "limit": 40}) is None
+    assert m.get("nora_tool_scope_violations_total", tool="transcript_read") == 1
     assert m.get("nora_guard_vetoes_total", rule="R-3") == 0
 
 
 def test_the_scope_counter_fires_for_any_tool_not_just_the_two_scoped_ones():
     """No tool declares a conversation, so "the model named a
     conversation" is a signal about the MODEL, not about which tool it aimed
-    at. Counting only `send_reply`/`load_transcript` would silently miss it on
-    `now` or on any tool added later."""
+    at. Counting only `reply_send`/`transcript_read` would silently miss it on
+    `clock_read` or on any tool added later."""
     m = Metrics()
-    assert _guard(m).evaluate("now", {"conversation_id": "g2"}) is None
-    assert m.get("nora_tool_scope_violations_total", tool="now") == 1
+    assert _guard(m).evaluate("clock_read", {"conversation_id": "g2"}) is None
+    assert m.get("nora_tool_scope_violations_total", tool="clock_read") == 1
 
 
 def test_a_well_formed_call_never_touches_the_scope_counter():
@@ -131,10 +131,10 @@ def test_a_well_formed_call_never_touches_the_scope_counter():
     tool call and be exactly as uninformative as one pinned at zero."""
     m = Metrics()
     g = _guard(m)
-    g.evaluate("send_reply", _send())
-    g.evaluate("load_transcript", {"limit": 40})
-    g.evaluate("now", {})
-    for tool in ("send_reply", "load_transcript", "now"):
+    g.evaluate("message_send", _send())
+    g.evaluate("transcript_read", {"limit": 40})
+    g.evaluate("clock_read", {})
+    for tool in ("message_send", "transcript_read", "clock_read"):
         assert m.get("nora_tool_scope_violations_total", tool=tool) == 0
 
 
@@ -142,9 +142,9 @@ def test_counters_are_per_guard_instance():
     """R-2: constructed fresh per tag, so counters reset by construction."""
     a, b = _guard(), _guard()
     for _ in range(_CAP):                   # spend a's whole cap
-        a.record("send_reply")
-    assert a.evaluate("send_reply", _send()) is not None
-    assert b.evaluate("send_reply", _send()) is None
+        a.record("message_send")
+    assert a.evaluate("message_send", _send()) is not None
+    assert b.evaluate("message_send", _send()) is None
 
 
 def test_a_missing_conversation_id_no_longer_blocks_the_reply():
@@ -152,16 +152,16 @@ def test_a_missing_conversation_id_no_longer_blocks_the_reply():
     parameter to omit. A model that speaks with `{"text": ...}` alone must be allowed
     through and must not be flagged for it."""
     m = Metrics()
-    assert _guard(m).evaluate("send_reply", {"text": "hi"}) is None
-    assert m.get("nora_tool_scope_violations_total", tool="send_reply") == 0
+    assert _guard(m).evaluate("message_send", {"text": "hi"}) is None
+    assert m.get("nora_tool_scope_violations_total", tool="message_send") == 0
 
 
 def test_evaluate_does_not_mutate_counts():
     g = _guard()
-    g.evaluate("load_transcript", {"limit": 40})
-    g.evaluate("load_transcript", {"limit": 40})
-    g.evaluate("load_transcript", {"limit": 40})
-    assert g.counts["load_transcript"] == 0     # only record() counts
+    g.evaluate("transcript_read", {"limit": 40})
+    g.evaluate("transcript_read", {"limit": 40})
+    g.evaluate("transcript_read", {"limit": 40})
+    assert g.counts["transcript_read"] == 0     # only record() counts
 
 
 # ---- the message cap lives in the budget, not in R-2's latch (DEC-32) ------
@@ -187,7 +187,7 @@ class _Deliverer:
         self.exhausted = attempts >= message_cap
 
 
-def _guard_with(*, attempts: int, send_reply_budget: int,
+def _guard_with(*, attempts: int, reply_send_budget: int,
                 deliverer_cap: int | None = None, metrics=None) -> ReplyGuard:
     """A guard whose deliverer may DISAGREE with its budget.
 
@@ -198,11 +198,11 @@ def _guard_with(*, attempts: int, send_reply_budget: int,
     """
     return ReplyGuard(
         conversation_id="g1",
-        budgets={**BUDGETS, "send_reply": send_reply_budget},
+        budgets={**BUDGETS, "message_send": reply_send_budget},
         terminal=TERMINAL,
         deliverer=_Deliverer(
             attempts=attempts,
-            message_cap=send_reply_budget if deliverer_cap is None else deliverer_cap,
+            message_cap=reply_send_budget if deliverer_cap is None else deliverer_cap,
         ),
         metrics=metrics or Metrics(),
     )
@@ -212,9 +212,9 @@ def test_relaxing_r_2_alone_does_not_buy_a_second_message():
     """THE TRAP: the R-7 budget and the R-2 latch can disagree silently.
 
     `evaluate` checks the R-7 per-tool budget BEFORE it checks the deliverer, and
-    `NATIVE_TOOL_BUDGETS["send_reply"]` is 1. So a change that relaxes R-2 — the latch,
+    `NATIVE_TOOL_BUDGETS["reply_send"]` is 1. So a change that relaxes R-2 — the latch,
     the thing every document calls "the one-reply rule" — and touches nothing else leaves
-    multi-message SILENTLY DEAD: the second `send_reply` is refused by a number nobody
+    multi-message SILENTLY DEAD: the second `reply_send` is refused by a number nobody
     edited, and the veto it emits says `rule="R-2"`, which is the rule that was just
     relaxed.
 
@@ -222,9 +222,9 @@ def test_relaxing_r_2_alone_does_not_buy_a_second_message():
     latch below cannot be what refuses this call.
     """
     m = Metrics()
-    g = _guard_with(attempts=0, send_reply_budget=1, metrics=m)
-    g.record("send_reply")
-    assert g.evaluate("send_reply", _send("and one more thing")) is not None
+    g = _guard_with(attempts=0, reply_send_budget=1, metrics=m)
+    g.record("message_send")
+    assert g.evaluate("message_send", _send("and one more thing")) is not None
     # Reported as R-2 although the BUDGET is what refused it. Asserted, not
     # endorsed: this is why the trap is invisible to an operator reading
     # `nora_guard_vetoes_total`.
@@ -235,9 +235,9 @@ def test_the_budget_is_the_number_that_refused_it():
     """The attribution. Same untouched latch, same second call, budget of 2 —
     and it is allowed. So the refusal above came from the budget and from
     nothing else, and THIS is the number an operator raises."""
-    g = _guard_with(attempts=1, send_reply_budget=2)
-    g.record("send_reply")
-    assert g.evaluate("send_reply", _send("and one more thing")) is None
+    g = _guard_with(attempts=1, reply_send_budget=2)
+    g.record("message_send")
+    assert g.evaluate("message_send", _send("and one more thing")) is None
 
 
 def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
@@ -249,9 +249,9 @@ def test_a_deliverer_capped_below_the_budget_refuses_what_the_budget_allowed():
     the rule that was relaxed to enable it.
     """
     m = Metrics()
-    g = _guard_with(attempts=1, send_reply_budget=2, deliverer_cap=1, metrics=m)
-    g.record("send_reply")
-    assert g.evaluate("send_reply", _send("and one more thing")) is not None
+    g = _guard_with(attempts=1, reply_send_budget=2, deliverer_cap=1, metrics=m)
+    g.record("message_send")
+    assert g.evaluate("message_send", _send("and one more thing")) is not None
     assert m.get("nora_guard_vetoes_total", rule="R-2") == 1
 
 
@@ -259,11 +259,11 @@ def test_the_latch_still_refuses_the_message_after_the_last_one():
     """R-2b at a raised cap: the deliverer is the authoritative bound.
 
     Reachable in production only when the guard's own count and the deliverer's
-    disagree — a `send_reply` that raised, or one the guard cancelled after the
+    disagree — a `reply_send` that raised, or one the guard cancelled after the
     audit row was written — which is precisely why the backstop is kept.
     """
-    g = _guard_with(attempts=2, send_reply_budget=2)
-    assert g.evaluate("send_reply", _send("and one more thing")) is not None
+    g = _guard_with(attempts=2, reply_send_budget=2)
+    assert g.evaluate("message_send", _send("and one more thing")) is not None
 
 
 def test_a_parallel_batch_cannot_exceed_the_budget():
@@ -284,13 +284,13 @@ def test_a_parallel_batch_cannot_exceed_the_budget():
 
     admitted = 0
     for _ in range(9):                       # one batch, nothing completes yet
-        if g.evaluate("place_info", {"name": "x"}) is None:
+        if g.evaluate("place_read", {"name": "x"}) is None:
             admitted += 1
-            g.reserve("place_info")
+            g.reserve("place_read")
 
-    assert admitted == BUDGETS["place_info"], (
+    assert admitted == BUDGETS["place_read"], (
         f"a parallel batch admitted {admitted} calls against a budget of "
-        f"{BUDGETS['place_info']}"
+        f"{BUDGETS['place_read']}"
     )
 
 
@@ -302,16 +302,16 @@ def test_an_admitted_call_that_never_completes_gives_its_budget_back():
     """
     g = _guard()
 
-    g.evaluate("place_info", {"name": "x"})
-    g.reserve("place_info")
-    g.release("place_info")                  # it never ran
+    g.evaluate("place_read", {"name": "x"})
+    g.reserve("place_read")
+    g.release("place_read")                  # it never ran
 
     admitted = 0
-    for _ in range(BUDGETS["place_info"]):
-        assert g.evaluate("place_info", {"name": "x"}) is None
-        g.reserve("place_info")
+    for _ in range(BUDGETS["place_read"]):
+        assert g.evaluate("place_read", {"name": "x"}) is None
+        g.reserve("place_read")
         admitted += 1
-    assert admitted == BUDGETS["place_info"], "the whole budget must still be there"
+    assert admitted == BUDGETS["place_read"], "the whole budget must still be there"
 
 
 def test_the_veto_names_the_number_it_is_counting():
@@ -319,14 +319,14 @@ def test_the_veto_names_the_number_it_is_counting():
     sentence that contradicts itself, and a model reads that as a reason to
     retry. The number quoted is finished PLUS in-flight."""
     g = _guard()
-    for _ in range(BUDGETS["place_info"]):
-        g.evaluate("place_info", {"name": "x"})
-        g.reserve("place_info")
+    for _ in range(BUDGETS["place_read"]):
+        g.evaluate("place_read", {"name": "x"})
+        g.reserve("place_read")
 
-    message = g.evaluate("place_info", {"name": "x"})
+    message = g.evaluate("place_read", {"name": "x"})
 
     assert message is not None
-    assert f"{BUDGETS['place_info']} time(s)" in message
+    assert f"{BUDGETS['place_read']} time(s)" in message
 
 
 def test_a_write_tools_veto_does_not_tell_her_to_answer_from_what_it_did():

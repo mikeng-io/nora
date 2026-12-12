@@ -3,10 +3,10 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
-from nora.agent.catalog.groups import LOAD_TRANSCRIPT_DEFAULT, LOAD_TRANSCRIPT_MAX
+from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
-from nora.agent.toolkit.rooms import _asked_about, _name_rows, _said, _speaker
+from nora.agent.toolkit.rooms import _asked_about, _name_rows
 from nora.agent.toolkit.transcript import (
     _BEFORE_UNREADABLE,
     _REACTIONS_NOTE,
@@ -32,17 +32,14 @@ from nora.obs.tracing import annotate, span
 log = logging.getLogger("nora.tools")
 
 
-def _make_who_said(deps):
-    async def who_said(words: str) -> dict:
-        """Check who said something, in the messages you can see right now. Call
-        this BEFORE you put words in somebody's mouth.
+def _make_transcript_search(deps):
+    async def transcript_search(words: str) -> dict:
+        """Check who said something in this room's recorded history. Call this
+        BEFORE you put words in somebody's mouth.
 
-        It searches only what you were already shown, where the line usually is.
-        For older lines, `load_transcript` reads further back in this
-        conversation. Give it the words as written, not a paraphrase.
-
-        Returns `status`: ok (`said_by`, oldest first), nothing_found or
-        unavailable, with a `note` on how to report the last two.
+        Give it the words as written, not a paraphrase. Returns `status`: ok
+        (`said_by`, oldest first), partial, nothing_found or unavailable, with
+        a `note` on how to report the last three.
 
         Args:
             words: The words you are about to put in somebody's mouth, as they
@@ -53,30 +50,38 @@ def _make_who_said(deps):
             content_checks=deps.content_checks,
             display_name=deps.display_name,
             metrics=deps.metrics,
-            lookup_rows=deps.lookup_rows,
+            graph_retrieval=deps.graph_retrieval,
+            pass_scope=deps.pass_scope,
+            room=deps.room,
+            bound_conversation_id=deps.bound_conversation_id,
+            now_fn=deps.now_fn,
         )
-        k_, _, v_ = await _who_said__query(c)
+        k_, _, v_ = await _transcript_search__query(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return who_said
+    return transcript_search
 
 
-def _make_load_transcript(deps):
-    async def load_transcript(
-        limit: int = LOAD_TRANSCRIPT_DEFAULT,
+def _make_transcript_read(deps):
+    from nora.conversation.adapters.tools.rooms import _read_other_transcript
+
+    async def transcript_read(
+        limit: int = TRANSCRIPT_READ_DEFAULT,
         before: str | None = None,
         thread: str | None = None,
         kind: TranscriptKind = "all",
+        room: str | None = None,
     ) -> dict:
-        """Read this room's older messages. Call this when
-        you need earlier context.
+        """Read messages in this room or another room in this group. Call this
+        when you need more conversation context.
 
         You already have the most recent messages. Returns `messages`, oldest
         first, each with `sender`, `body` and `when` it was sent.
 
         Args:
+            room: A room name from room_list or its network. Omit for this room.
             kind: Match messages by content or attachment. Text includes captions.
             thread: Legacy thread handle. Returns unavailable.
             limit: How many messages to fetch (max 60).
@@ -87,8 +92,15 @@ def _make_load_transcript(deps):
         from nora.conversation.adapters.tools.query import _make__room_source_events
 
         if thread is not None:
-            _record(deps.metrics, "load_transcript", "unavailable")
+            _record(deps.metrics, "transcript_read", "unavailable")
             return {"status": "unavailable", "messages": [], "note": "Thread history was retired."}
+        if room is not None:
+            if deps.subagent_job:
+                _record(deps.metrics, "transcript_read", "unavailable", reason="worker_scope")
+                return {"status": "unavailable", "note": "A worker only reads its launching room."}
+            return await _read_other_transcript(
+                deps, room, limit, before, kind, _make__room_source_events(deps),
+            )
         c = SimpleNamespace(
             limit=limit,
             before=before,
@@ -105,88 +117,82 @@ def _make_load_transcript(deps):
             bound_conversation_id=deps.bound_conversation_id,
             now_fn=deps.now_fn,
         )
-        k_, _, v_ = await _load_transcript__window(c)
+        k_, _, v_ = await _transcript_read__window(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return load_transcript
+    return transcript_read
 
 
-async def _who_said__query(c):
-    with span(
-        "tool.who_said",
-        **{"nora.tool": "who_said", "nora.who_said.window_rows": len(c.lookup_rows)},
-    ):
-        if not c.lookup_rows:
-            annotate(**{"nora.tool.status": "unavailable", "nora.who_said.matches": 0})
-            _record(c.metrics, "who_said", "unavailable")
-            return (
-                True,
-                None,
-                {
-                    "status": "unavailable",
-                    **_asked_about(c.words, content_checks=c.content_checks),
-                    (
-                        "note"
-                    ): "I can't re-read the messages in front of me, so I can't check who said "
-                    "that. Say you couldn't check, and never say nobody said it.",
-                },
+async def _transcript_search__query(c):
+    with span("tool.transcript_search", **{"nora.tool": "transcript_search"}):
+        graph = c.graph_retrieval
+        if not c.words.strip():
+            result = {
+                "status": "nothing_found", "coverage": "complete", "match_count": 0,
+                "note": "I did not find those words in the recorded history I can read.",
+            }
+        elif graph is None or c.room is None:
+            result = {
+                "status": "unavailable", "cause": "unwired",
+                "note": "I couldn't check the recorded conversation.",
+            }
+        else:
+            result = await graph.transcript_history(
+                c.room, c.bound_conversation_id, c.pass_scope, c.now_fn(), c.words,
+                self_name=c.display_name,
             )
-        c.needle = _said(c.words)
-        c.hits = [
-            {"who": _speaker(row, c.display_name), "line": _file_handles(row.body)}
-            | ({"was": _file_handles(row.edit.was)} if row.edit is not None else {})
-            for row in c.lookup_rows
-            if c.needle
-            and (
-                c.needle in _said(row.body)
-                or (row.edit is not None and c.needle in _said(row.edit.was or ("")))
-            )
+        status = result.get("status", "unavailable")
+        hits = [
+            {"who": hit["who"], "line": _file_handles(hit["line"])}
+            for hit in result.get("said_by", ())
         ]
-        if not c.hits:
-            annotate(**{"nora.tool.status": "nothing_found", "nora.who_said.matches": 0})
-            _record(c.metrics, "who_said", "nothing_found", rows=len(c.lookup_rows))
-            return (
-                True,
-                None,
-                {
-                    "status": "nothing_found",
-                    **_asked_about(c.words, content_checks=c.content_checks),
-                    (
-                        "note"
-                    ): "Nobody in the messages you can see said that. Do not put it in anyone's "
-                    "mouth. Look further back with load_transcript, or say you "
-                    "can't find it.",
-                },
+        matches = len(hits)
+        annotate(**{
+            "nora.tool.status": status, "nora.transcript_search.matches": matches,
+        })
+        _record(c.metrics, "transcript_search", status, matches=matches)
+        asked = _asked_about(c.words, content_checks=c.content_checks)
+        if status == "unavailable":
+            note = (
+                "I couldn't check the recorded conversation. Say you couldn't check, "
+                "and never say nobody said it."
             )
-        annotate(**{"nora.tool.status": "ok", "nora.who_said.matches": len(c.hits)})
-        _record(c.metrics, "who_said", "ok", rows=len(c.lookup_rows), matches=len(c.hits))
-        return (
-            True,
-            None,
-            _memory_result(
-                {
-                    "status": "ok",
-                    "said_by": c.hits,
-                    **_asked_about(c.words, content_checks=c.content_checks),
-                }
-            ),
-        )
-    return (False, None, None)
+        elif status == "partial":
+            note = (
+                "The history scan reached its bound, so this is only part of the record. "
+                "Say what you found or couldn't check, never that nobody said it."
+            )
+        elif status == "nothing_found":
+            note = (
+                "I did not find those words in the recorded history I can read. Do not put "
+                "them in anyone's mouth; say you did not find them, not that they were never said."
+            )
+        else:
+            note = None
+        payload = {"status": status, **asked}
+        if hits:
+            payload["said_by"] = hits
+        if note is not None:
+            payload["note"] = note
+        for key in ("coverage", "match_count", "match_count_at_least"):
+            if result.get(key) is not None:
+                payload[key] = result[key]
+        return True, None, _memory_result(payload)
 
 
-async def _load_transcript__window(c):
+async def _transcript_read__window(c):
     c.now = c.now_fn().astimezone(_HKT)
     c.as_of_ms = int(c.now.timestamp() * 1000)
     try:
         c.before_ts = _before_bound(c.before, c.now)
     except (ValueError, OverflowError):
-        _record(c.metrics, "load_transcript", "unavailable", reason="before")
+        _record(c.metrics, "transcript_read", "unavailable", reason="before")
         return (True, None, {"status": "unavailable", "messages": [], "note": _BEFORE_UNREADABLE})
-    c.asked = LOAD_TRANSCRIPT_DEFAULT
+    c.asked = TRANSCRIPT_READ_DEFAULT
     try:
-        c.asked = max(1, min(int(c.limit), LOAD_TRANSCRIPT_MAX))
+        c.asked = max(1, min(int(c.limit), TRANSCRIPT_READ_MAX))
         c.rows, c.older = await _read_window(
             c.store,
             conversation_id=c.bound_conversation_id,
@@ -198,8 +204,8 @@ async def _load_transcript__window(c):
         c.rows = await _name_rows(c.persons, c.room, c.rows, platform=c.room.platform,
                                   conversation_id=c.bound_conversation_id)
     except Exception:
-        log.exception("load_transcript failed")
-        _record(c.metrics, "load_transcript", "unavailable")
+        log.exception("transcript_read failed")
+        _record(c.metrics, "transcript_read", "unavailable")
         return (
             True,
             None,
@@ -216,7 +222,7 @@ async def _load_transcript__window(c):
     c.origin = room_key(c.room.platform, c.bound_conversation_id)
     record_requirement(DisclosureRequirement(c.origin, (message_lineage(c.origin),)))
     if c.media_join is not None:
-        c.rows = list(await c.media_join.enrich(c.rows, path="load_transcript"))
+        c.rows = list(await c.media_join.enrich(c.rows, path="transcript_read"))
     c.this_events: tuple[SourceEvent, ...] | None = None
     c.this_events_more = 0
     if c.observations is not None and c.rows:
@@ -239,7 +245,7 @@ async def _load_transcript__window(c):
     )
     _record(
         c.metrics,
-        "load_transcript",
+        "transcript_read",
         "ok",
         limit=c.asked,
         rows=len(c.out),

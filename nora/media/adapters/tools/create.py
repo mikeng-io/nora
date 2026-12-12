@@ -128,7 +128,7 @@ def _make__held_media(deps):
         """`_held_image`'s custody check, with the blob's media type as the"""
         truncated = False
         try:
-            if tool == "generate_image":
+            if tool == "image_create":
                 reach = await room_sightings(
                     store, conversation_id=conversation_id, now_ms=now_ms(), window=_media_window,
                 )
@@ -142,6 +142,11 @@ def _make__held_media(deps):
                     for row in rows for blob in blobs_from_media_json(row.media_json)
                     if blob.sha256.startswith(marker)
                 }
+            if matches and deps.media_store is not None:
+                lookup = await deps.media_store.lookup(sha256s=tuple(matches))
+                if not lookup.available:
+                    return None
+                matches = {sha: kind for sha, kind in matches.items() if sha not in lookup.revoked}
         except Exception:
             log.exception("%s could not read the transcript", tool)
             return None
@@ -174,8 +179,8 @@ def _make__held_media(deps):
     return _held_media
 
 
-def _make_generate_image(deps):
-    async def generate_image(
+def _make_image_create(deps):
+    async def image_create(
         prompt: str,
         reference_images: list[str] | None = None,
         size: Literal["small", "medium", "large"] | None = None,
@@ -233,38 +238,38 @@ def _make_generate_image(deps):
             room=deps.room,
             _held_image=_make__held_image(deps),
         )
-        k_, _, v_ = await _generate_image__prepare(c)
+        k_, _, v_ = await _image_create__prepare(c)
         if k_:
             return v_
-        k_, _, v_ = await _generate_image__gif(c)
+        k_, _, v_ = await _image_create__gif(c)
         if k_:
             return v_
-        k_, _, v_ = await _generate_image__generate(c)
+        k_, _, v_ = await _image_create__generate(c)
         if k_:
             return v_
         if c.result.status == "ok":
-            k_, _, v_ = await _generate_image__log(c)
+            k_, _, v_ = await _image_create__log(c)
             if k_:
                 return v_
             if c.result.raw:
-                k_, _, v_ = await _generate_image__store_blob(c)
+                k_, _, v_ = await _image_create__store_blob(c)
                 if k_:
                     return v_
-                k_, _, v_ = await _generate_image__out(c)
+                k_, _, v_ = await _image_create__out(c)
                 if k_:
                     return v_
-            k_, _, v_ = await _generate_image__artifact(c)
+            k_, _, v_ = await _image_create__artifact(c)
             if k_:
                 return v_
-        k_, _, v_ = await _generate_image__empty(c)
+        k_, _, v_ = await _image_create__empty(c)
         if k_:
             return v_
         return None  # type: ignore[return-value]
 
-    return generate_image
+    return image_create
 
 
-async def _generate_image__prepare(c):
+async def _image_create__prepare(c):
     if c.image_generator is None:
         return (
             True,
@@ -369,7 +374,7 @@ async def _generate_image__prepare(c):
     return (False, None, None)
 
 
-async def _generate_image__gif(c):
+async def _image_create__gif(c):
     if c.gif_frames is None:
         return (False, None, None)
     if c.gif_frames < 2:
@@ -381,7 +386,7 @@ async def _generate_image__gif(c):
     return (False, None, None)
 
 
-async def _generate_image__generate(c):
+async def _image_create__generate(c):
     if scan_outside(c.prompt, content_checks=c.content_checks):
         return (True, None, {
             "status": "nothing_found", "note": "Remove private material from the prompt."
@@ -391,7 +396,7 @@ async def _generate_image__generate(c):
     for ref in c.refs:
         marker = ref.marker_code
         try:
-            held = await c._held_image(marker, "generate_image")
+            held = await c._held_image(marker, "image_create")
         except _IncompleteReferenceReadError:
             return True, None, {
                 "status": "unavailable",
@@ -420,7 +425,7 @@ async def _generate_image__generate(c):
             gif_frames=c.gif_frames,
         )
     except Exception:
-        log.exception("generate_image raised")
+        log.exception("image_create raised")
         return (
             True,
             None,
@@ -435,19 +440,19 @@ async def _generate_image__generate(c):
     return (False, None, None)
 
 
-async def _generate_image__log(c):
+async def _image_create__log(c):
     log.info("image_gen: generated via %s", c.result.provider or "?")
     return (False, None, None)
 
 
-async def _generate_image__store_blob(c):
+async def _image_create__store_blob(c):
     c.raw: bytes = c.result.raw
     c.sha256 = ""
     try:
         if c.blob_store is not None:
             c.sha256 = await c.blob_store.put(data=c.raw)
     except Exception:
-        log.exception("generate_image: blob store put failed")
+        log.exception("image_create: blob store put failed")
     try:
         if c.sha256 and c.media_store is not None:
             await c.media_store.save(
@@ -472,7 +477,7 @@ async def _generate_image__store_blob(c):
                 )
             )
     except Exception:
-        log.exception("generate_image: media_store save failed")
+        log.exception("image_create: media_store save failed")
     c.caption = ""
     c.media_type = c.result.media_type or "image/png"
     c.filename = f"nora-generated-{int(datetime.now(UTC).timestamp())}." + (
@@ -527,7 +532,7 @@ async def _generate_image__store_blob(c):
     return (False, None, None)
 
 
-async def _generate_image__out(c):
+async def _image_create__out(c):
     return (
         True,
         None,
@@ -545,7 +550,7 @@ async def _generate_image__out(c):
     return (False, None, None)
 
 
-async def _generate_image__artifact(c):
+async def _image_create__artifact(c):
     c.artifact = c.result.artifact or ""
     if c.artifact.startswith("data:image/"):
         return (
@@ -573,7 +578,7 @@ async def _generate_image__artifact(c):
     return (False, None, None)
 
 
-async def _generate_image__empty(c):
+async def _image_create__empty(c):
     if c.result.status == "nothing_found":
         return (
             True,

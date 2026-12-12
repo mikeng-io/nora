@@ -17,7 +17,6 @@ from nora.domain.ports import ChannelDirectory, EngagePolicy, PlatformAdapter, R
 from nora.ingest.policy import (
     CompositePolicy,
     MentionPolicy,
-    RelevanceGatePolicy,
     ReplyToNoraPolicy,
     TriggerTextPolicy,
     VoiceNotePolicy,
@@ -308,7 +307,7 @@ class PoliciesWiring:
 
 def policies(
     allowlist: Any, cfg: Any, discord_control: Any, discord_token: Any,
-    registry: Any,
+    registry: Any, engine: Any = None, metrics: Any = None,
 ) -> PoliciesWiring:
 
 
@@ -332,11 +331,6 @@ def policies(
     # service only POSTs after the operator said 「喂 Nora」, which is the voice channel's
     # closest thing to an explicit tag — without this, a transcript lands in the audit row…
     engage_policies.append(VoiceWakePolicy())
-    # The participation occasion's room gate: LAST, and only when the occasion is enabled at
-    # all. It never engages — it marks an untagged message in an opted-in room with
-    # `EngageDecision.relevance_gate`, which the dispatcher NOTES with the quiescence…
-    if cfg.relevance_gate.enabled:
-        engage_policies.append(RelevanceGatePolicy(allowlist))
     policy = CompositePolicy(tuple(engage_policies))
     # The room-scoped tools' one platform dependency, built BEFORE the presence reader
     # because the room tools read member counts through it. Built here rather than taken off
@@ -374,6 +368,13 @@ def policies(
         from nora.platform.instagram.roster import InstagramRoster
 
         rosters["instagram"] = InstagramRoster(cfg.platforms.instagram.base_url)
+    if engine is not None and metrics is not None:
+        # Each membership a read sees is recorded on change, so presence can
+        # be read through the roster of a past time (`nora.app.audience`).
+        from nora.app.audience import record_rosters
+        from nora.infra.sql.room_roster import SqlRoomRosterStore
+
+        rosters = record_rosters(rosters, store=SqlRoomRosterStore(engine), metrics=metrics)
     # `<presence>`: ONE reader, handed to the tag path's assembler and the fire path, so
     # none of the two holds its own idea of which rooms exist or which networks are up. Over
     # the SAME allowlist ingest admits against and the SAME adapter map the tag path sends…

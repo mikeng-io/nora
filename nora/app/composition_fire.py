@@ -1,27 +1,21 @@
+"""Fire path wiring and compute-job recovery."""
+
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
 from typing import Any
 
-from nora.app.composition_helpers import _reasoning_effort
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.compute_poller import recover as compute_poller_recover
 from nora.app.fire import FirePath, proactive_occasion
 from nora.app.fire_engagement import AmbientEngagement
-from nora.app.participation import ParticipationTrigger
-from nora.app.raw_clients import _RelevanceGateModelClient
 from nora.domain.video import VIDEO_KIND
 from nora.engagement.slots import ConversationSlots
-from nora.infra.sql.participation_state import SqlParticipationStateStore
-from nora.ingest.relevance_gate import RelevanceGate
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 
 from .fire import FAILED_POLICY, lost_job_occasion
-
-"""Fire path, gate and trigger wiring."""
-
 
 log = logging.getLogger("nora.app.composition")
 
@@ -74,10 +68,6 @@ class RecoverWiring:
 async def build_recover(
     clock: Any, compute_backends: Any, compute_jobs: Any, metrics: Any,
 ) -> RecoverWiring:
-
-    # The Dispatcher is built LATE, below the fire path — the participation
-    # trigger it may carry needs `fire_path.speak`, which does not exist yet
-    # here. Nothing between here and there consumes it.
 
     # Compute-job boot recovery, ALSO unconditional, and for the SAME reason — deliberately
     # NOT behind `cfg.compute.enabled`: a deployment that crashes mid-delivery and then
@@ -248,15 +238,6 @@ def _fire_occasion_args(cfg: Any, participation_runner: Any, proactive_runner: A
             else None
         ),
         "shadow_platform": cfg.participation.shadow_platform,
-        # The Relevance Gate's OWN review channel, wired only when the gate is on AND in shadow.
-        # Separate from the mirror above because the two report different things: that one
-        # carries what she WOULD HAVE SAID, this one carries what the gate ADMITTED with no…
-        "gate_shadow_channel": (
-            cfg.relevance_gate.shadow_channel
-            if cfg.relevance_gate.enabled and cfg.relevance_gate.shadow
-            else None
-        ),
-        "gate_shadow_platform": cfg.relevance_gate.shadow_platform,
     }
 
 
@@ -395,115 +376,3 @@ def compute_poller(
         )
         background.spawn(compute_poller.run())
     return ComputePollerWiring()
-
-
-@dataclass(frozen=True)
-class TriggerWiring:
-    participation_trigger: Any
-
-
-def trigger() -> TriggerWiring:
-
-    # The participation occasion: trigger, then dispatcher. Gated on BOTH the flag and a
-    # live `fire_path` — the same shape as the poller above. The trigger holds
-    # `fire_path.speak` as a BOUND METHOD (`tests/test_composition.py` asserts the same of…
-    participation_trigger: ParticipationTrigger | None = None
-    return TriggerWiring(participation_trigger=participation_trigger)
-
-
-@dataclass(frozen=True)
-class GateWiring:
-    gate: Any
-    participation_trigger: Any
-
-
-def build_gate(
-    audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
-    fire_path: Any, media_join: Any, metrics: Any, model_client_for: Any,
-    persons: Any, route_model: Any, slots: Any,
-) -> GateWiring:
-    # Bound in the branch below, beside the trigger that holds it.
-    gate: RelevanceGate | None = None
-    participation_trigger: ParticipationTrigger | None = None
-    if cfg.relevance_gate.enabled and fire_path is not None:
-        # The gate is built HERE and not beside the other model clients, because it is the only
-        # one whose absence would change behaviour silently: a trigger with `gate=None` admits
-        # every closed window. Constructed in the same branch that constructs the trigger, so…
-        gate = RelevanceGate(
-            client=_RelevanceGateModelClient(
-                # The process-wide `AsyncOpenAI` (DEC-13), not a second transport of its own: the…
-                # model is its own combo, but the connection pool, the retry policy and the base…
-                # the deployment's one client.
-                client=model_client_for("relevance_gate"),
-                model=route_model("relevance_gate", cfg.relevance_gate.model),
-                max_tokens=cfg.relevance_gate.max_tokens,
-                temperature=cfg.relevance_gate.temperature,
-                timeout_seconds=cfg.relevance_gate.timeout_seconds,
-                reasoning_effort=_reasoning_effort(
-                    cfg.relevance_gate.reasoning_effort,
-                    source="[relevance_gate] reasoning_effort",
-                ),
-            ),
-            # The SAME store the turn reads, at a DIFFERENT audience. The gate gets
-            # `participation.md` and nothing else; Nora never sees that file and the gate never sees
-            # hers. Hot-reloads on mtime, which is what makes the shadow soak a tuning loop instead…
-            prompts=doctrine_store,
-            records=audit,
-            metrics=metrics,
-            # DEC-80's projection, the SAME `Persons` the fire path and the tag path use. Without it
-            # `person_name` is None on every row and the gate labels speakers by their self-set
-            # platform profile name — the two-name-space bug, on the one call that reads every…
-            persons=persons,
-            transcript_limit=cfg.relevance_gate.transcript_rows,
-            # The SAME number the client above is built with, handed to the gate as well. Not belt-
-            # and-braces: the client's `wait_for` is a property of THIS wiring, and the gate's own
-            # `decide` promise — never raise, never hang — has to hold against whatever satisfies…
-            call_timeout_seconds=cfg.relevance_gate.timeout_seconds,
-            # The SAME join the turn behind it runs. Without it the gate reads an image-only message
-            # as an EMPTY BODY, `render_context` drops the row, and the window a photo prompted is
-            # the one the gate is least able to see — a systematic under-admission exactly where…
-            media_join=media_join,
-            # NO `capabilities`: giving the gate her derived read-only tool surface made it STRICTER
-            # and worse on the eval suite (more false NO_GO, no capability improved) and adds prompt
-            # tokens on every quiet window in every opted-in room.…
-        )
-        participation_trigger = ParticipationTrigger(
-            speak=fire_path.speak,
-            slots=slots,
-            # Still `[participation]`'s: the quiescence window
-            # belongs to the TRIGGER, which is shared, and the gate is what
-            # runs when a window closes — not what defines one.
-            settle_seconds=cfg.participation.settle_seconds,
-            max_window_messages=cfg.participation.max_window_messages,
-            cooldown_seconds=cfg.participation.cooldown_minutes * 60,
-            gate=gate,
-            # Shadow is DECIDED here, once: passing the poster IS shadow mode.
-            # A boolean flag plus a poster would admit a fourth state (shadow
-            # on, nowhere to post) that silently behaves like live.
-            gate_shadow=(fire_path.post_gate_verdict if cfg.relevance_gate.shadow else None),
-            # The per-room watermarks, persisted so the SEND cooldown survives a force-recreate:
-            # otherwise she could speak again at once however recently she had spoken, and the
-            # cooldown's whole job is to cap what a room HEARS.
-            store=SqlParticipationStateStore(engine),
-        )
-    elif cfg.participation.enabled:
-        # The CONVERSE of `_the_gate_needs_something_behind_it` (nora/config.py), and it cannot
-        # live there: that validator refuses a gate with no turn behind it, which is a config
-        # error. This is a turn with no gate in FRONT of it, which is a legal config that…
-        log.error(
-            "participation.enabled = true but relevance_gate.enabled = false — "
-            "NOTHING will happen: since docs/design/cognition/loop.md the "
-            "quiescence trigger and the room policy are the gate's, so with the "
-            "gate off no window is ever noted, judged or turned into a turn. "
-            "Set [relevance_gate] enabled = true (it ships in shadow mode)."
-        )
-    elif cfg.relevance_gate.enabled:
-        # Reachable only if the fire-path gate above stopped including
-        # `cfg.participation.enabled` — loud rather than inert, because a
-        # trigger-less participation flag would otherwise look healthy.
-        log.error(
-            "relevance_gate.enabled = true but no fire path was built — no "
-            "window can ever be judged and no turn can ever run. Check the "
-            "FirePath gate."
-        )
-    return GateWiring(gate=gate, participation_trigger=participation_trigger)

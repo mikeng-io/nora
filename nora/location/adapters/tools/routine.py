@@ -151,7 +151,7 @@ def _make__routine_shares(deps):
                 key = ("other places of theirs", "other")
             else:
                 # Two unnamed homes must not read as one place, within this
-                # answer or across the turn: the name is what `route` takes.
+                # answer or across the turn: the name is what `route_search` takes.
                 name = _bind_place(
                     _place_words(place.label, place.kind, place.saved_place_id is not None),
                     place.id,

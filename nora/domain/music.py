@@ -84,7 +84,7 @@ class MusicQueueStore(Protocol):
         ...
 
     async def move_to_front(self, guild_id: str, *, position: int) -> QueuedTrack | None:
-        """`/music top` / the `top_music` agent tool: moves the `position`-th
+        """`/music top` / the `music_update` agent tool: moves the `position`-th
         queued track (1-based, matching what `/music queue` displays — 1 is
         the track that plays next) to the front of `guild_id`'s queue, ahead
         of everything else. `None` if `position` is out of range (including

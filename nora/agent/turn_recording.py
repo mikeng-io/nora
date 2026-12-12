@@ -20,9 +20,9 @@ _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
 # Sources whose only disclosure boundary is the room they ran in. All other
 # tools must record their source's gates; an unmodelled gate stays withheld.
 _ROOM_SOURCES = frozenset({
-    "now", "calculate", "transit", "route", "place_info", "weather",
-    "web_search", "web_fetch", "parking_status", "find_parking",
-    "reverse_geocode", "search_gifs", "send_reply", "send_gif", "media_send",
+    "clock_read", "math_run", "transit_read", "route_search", "place_read", "weather_read",
+    "web_search", "web_fetch", "parking_read", "parking_search",
+    "gif_search", "message_send",
 })
 
 
@@ -64,8 +64,10 @@ def in_room(spec: ToolSpec, *, platform: str, conversation_id: str) -> ToolSpec:
         try:
             return await spec.call(*args, **kwargs)
         finally:
-            if (current is not None and len(current) == before + 1
-                    and spec.name not in _ROOM_SOURCES):
+            local = spec.name in _ROOM_SOURCES
+            if spec.name == "message_send":
+                local = kwargs.get("room") is None and kwargs.get("reaction") is None
+            if current is not None and len(current) == before + 1 and not local:
                 record_requirement(DisclosureRequirement(None, (), resolved=False))
 
     return replace(spec, call=call)

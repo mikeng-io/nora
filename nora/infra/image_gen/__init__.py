@@ -4,7 +4,7 @@
 DEC-137: the port is provider-agnostic; the composition root asks for a
 named provider and this module answers: `xai` (DEC-137), `openai_codex`
 (DEC-304) or `openai`, the platform API on a key. Any other `provider` value degrades to
-None (M6): the `generate_image` tool answers `unavailable` with
+None (M6): the `image_create` tool answers `unavailable` with
 a composition-side warning, exactly like an unset token — never a raise at
 boot and never a guessed provider.
 """
@@ -15,10 +15,10 @@ from pathlib import Path
 
 from nora.domain.ports import ImageGenerator
 
-from .openai_api_adapter import OpenAIImageGenerator
-from .openai_codex_adapter import OpenAICodexImageGenerator
+from .openai_api_adapter import OPENAI_API_BASE_URL, OpenAIImageGenerator
+from .openai_codex_adapter import CODEX_BASE_URL, OpenAICodexImageGenerator
 from .openai_codex_oauth import OpenAICodexOAuth
-from .xai_adapter import XaiImageGenerator
+from .xai_adapter import XAI_API_BASE, XaiImageGenerator
 from .xai_oauth import XaiOAuth
 
 
@@ -36,6 +36,7 @@ def build_image_generator(
     high_quality: str = "high",
     max_reference_images: int | None = None,
     api_key: str = "",
+    base_url: str | None = None,
     max_gif_frames: int = 0,
 ) -> ImageGenerator | None:
     """Build the `ImageGenerator` the config selects.
@@ -55,6 +56,7 @@ def build_image_generator(
             return None
         return OpenAIImageGenerator(
             api_key=api_key,
+            base_url=base_url if base_url is not None else OPENAI_API_BASE_URL,
             model=model,
             standard_quality=standard_quality,
             high_quality=high_quality,
@@ -74,6 +76,7 @@ def build_image_generator(
             )
         return OpenAICodexImageGenerator(
             oauth=codex,
+            base_url=base_url if base_url is not None else CODEX_BASE_URL,
             model=model,
             responses_model=responses_model,
             standard_quality=standard_quality,
@@ -94,6 +97,7 @@ def build_image_generator(
             )
         return XaiImageGenerator(
             oauth=lane,
+            base_url=base_url if base_url is not None else XAI_API_BASE,
             model=model,
             quality_model=quality_model,
             timeout_seconds=timeout_seconds,
@@ -102,7 +106,7 @@ def build_image_generator(
     # M6 (Kimi audit): an unknown provider must DEGRADE, not crash the
     # production daemon at boot — the same fail-soft posture every sibling
     # lane (weather, presence) takes. A typo'd `provider = "foo"` now leaves
-    # the `generate_image` tool answering `unavailable` with a logged
+    # the `image_create` tool answering `unavailable` with a logged
     # warning, instead of ValueError taking down the whole agent. The
     # composition root logs the warning (it owns the config context).
     return None

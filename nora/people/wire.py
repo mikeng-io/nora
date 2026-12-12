@@ -44,45 +44,6 @@ log = logging.getLogger("nora.app.composition")
 
 
 @dataclass(frozen=True)
-class NoteMapsWiring:
-    pass
-
-
-def note_maps(allowlist) -> NoteMapsWiring:
-    # The join from a note to its room's account (DEC-207): EVERY id a room is known by —
-    # `Note.established_in` holds whichever one the note was born under — within the note's
-    # UNIT, since ids are unique per platform and a note carries no platform.
-    note_rooms: Mapping[tuple[str, str], tuple[str, str | None]] = LiveMapping(
-        lambda: {
-            (cid, conv.unit): (conv.primary_id, conv.label or None)
-            for conv in allowlist.rooms()
-            if conv.primary_id and conv.unit
-            for cid in conv.ids
-        }
-    )
-
-    def note_room_for(cid: str, unit: str) -> tuple[str, str | None] | None:
-        return note_rooms.get((cid, unit))
-
-    # THE SAME JOIN, for the name resolver: every id a room is known by, within the note's
-    # unit, to the room's platform — what `Persons.name_transcript` needs and
-    # `Note.established_in` alone cannot supply, since a note carries no platform of its…
-    note_platforms: Mapping[tuple[str, str], str] = LiveMapping(
-        lambda: {
-            (cid, conv.unit): conv.platform
-            for conv in allowlist.rooms()
-            if conv.primary_id and conv.unit
-            for cid in conv.ids
-        }
-    )
-
-    def note_platform_for(cid: str, unit: str) -> str | None:
-        return note_platforms.get((cid, unit))
-
-    return NoteMapsWiring()
-
-
-@dataclass(frozen=True)
 class UnitRoomsWiring:
     unit_rooms: Any
 
@@ -106,7 +67,7 @@ class SteamWiring:
 
 
 def steam(cfg) -> SteamWiring:
-    # `online_now`'s Steam half is wired ONLY when `[online] enabled` AND the key the
+    # `activity_read`'s Steam half is wired ONLY when `[online] enabled` AND the key the
     # section NAMES is present — the enabled-AND-keyed gate `search` uses. Off, or keyless,
     # leaves the registry without a provider and the `online`/`playing` arms answer…
     steam_client: SteamPresenceProvider | None = None
@@ -117,12 +78,13 @@ def steam(cfg) -> SteamWiring:
 
             steam_client = SteamPresenceClient(
                 api_key=steam_key,
+                base_url=cfg.online.base_url,
                 timeout_seconds=cfg.online.timeout_seconds,
             )
         else:
             log.warning(
                 "online enabled but the variable [online] api_key_env names is unset — "
-                "online_now's Steam arms stay unavailable",
+                "activity_read's Steam arms stay unavailable",
             )
     return SteamWiring(steam_client=steam_client)
 
@@ -134,7 +96,7 @@ class LineageWiring:
 
 def lineage(allowlist, cfg, persons, access=None) -> LineageWiring:
     # LINEAGE: the ONE value that says who each room of the policy is, held by the fire path
-    # below and by `record_query` through the registry. The tag path's assembler builds the
+    # below. The tag path's assembler builds the
     # same value from the same three inputs (`build_assembler`).
     lineage = LineagePolicy.from_policy(
         allowlist, circles=LiveSequence(lambda: circles_from_persons(persons)),

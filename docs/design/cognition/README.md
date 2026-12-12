@@ -38,7 +38,7 @@ one wins. Nora's memory is the Cognitive Graph and nothing else.
 | part | is | defined in |
 |---|---|---|
 | **graph** | the state: rows and edges, each with a basis, a scope and provenance | [graph](graph.md), [claims](claims.md), [storage](storage.md) |
-| **loops** | the process: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [retrieval](retrieval.md), [surface](surface.md) |
+| **loops** | the process: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [query engine](query-engine.md), [retrieval](retrieval.md), [surface](surface.md) |
 | **executors** | the runtimes that run passes and actions | [execution](execution.md) |
 | **doctrine** | authored law, seed and practice, outside the graph | [boundaries](boundaries.md) |
 
@@ -56,6 +56,7 @@ part is [emergence](emergence.md).
 | [loops](loop.md) | OODAS, the engagement and reflection loops, actions, passes, the debrief, what keeps them open |
 | [context](context.md) | the four context layers and the presentation blocks for both loops |
 | [observation](observation.md) | sources, aggregates, stimuli |
+| [query engine](query-engine.md) | the one component every graph read goes through, and what a read may cost |
 | [retrieval](retrieval.md) | one read semantics for prefetch and read tools |
 | [surface](surface.md) | the instruction, tools per pass, admission |
 | [execution](execution.md) | executors, tool calls and their wait window, waking, replay, time, settlement, tracing |
@@ -91,7 +92,7 @@ Areas follow [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depends-inwar
 
 | part | owner |
 |---|---|
-| the graph: registry, entities, claims, intentions, edges, admission, retrieval, presentations | `memory/`, which owns Standing, profiles, lessons and the account of herself |
+| the graph: registry, entities, claims, intentions, edges, admission, the query engine, retrieval, presentations | `memory/`, which owns Standing, profiles, lessons and the account of herself |
 | items | the area of their source: `conversation/`, `location/`, `media/`, `social/`, `computer/`, `voice/` |
 | aggregates | `analytics/` for rollups; each area for its own current heads |
 | people, rooms, units, the primary unit | `people/` |

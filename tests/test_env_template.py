@@ -24,11 +24,11 @@ def test_config_example_exists_and_parses():
         "content_checks",
         "platforms", "llm", "memory", "store", "media", "route", "presence",
         "analytics", "compute", "computer", "otp",
-        "search", "online", "weather", "preview", "heartbeat", "reminders",
+        "search", "online", "weather", "preview", "heartbeat",
         "speech", "social",
-        "notes", "culture", "lessons", "standing", "music", "image_gen", "video_gen",
-        "engagement", "participation", "proactive", "relevance_gate", "reaction",
-        "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage", "record_query",
+        "lessons", "judge", "standing", "music", "image_gen", "video_gen",
+        "engagement", "participation", "proactive", "reaction",
+        "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
         "documents", "external_files", "google",
         "identity_file", "policy_file",
         "obs", "evals",
@@ -162,14 +162,13 @@ _MAY_DIFFER = {
     # default (DEC-43 posture) so a fresh deployment is inert by default.
     "image_gen.enabled",
     # The LIVE operator's ON/OFF decisions: obs error reporting,
-    # online/participation/relevance-gate/whatsapp/tts are all enabled in the deployment
+    # online/participation/whatsapp/tts are all enabled in the deployment
     # while the template ships every one OFF (DEC-43 posture: a copied config must never
     # start speaking, reporting or participating on its own). Same class as
     # image_gen.enabled above.
     "obs.errors.enabled",
     "obs.errors.environment", "online.enabled", "participation.enabled",
-    "platforms.whatsapp.enabled", "relevance_gate.enabled",
-    "relevance_gate.shadow", "speech.tts.enabled",
+    "platforms.whatsapp.enabled", "speech.tts.enabled",
     # Voice tuning is the LIVE operator's ear; the template ships vendor defaults so a
     # copied config sounds neutral, the same DEC-43 posture as speech.tts.enabled above.
     "speech.tts.speed", "speech.tts.pitch", "speech.tts.vol",
@@ -301,8 +300,7 @@ _MAY_BE_ABSENT = {"store.prune_enabled"}
 _MAY_BE_ABSENT |= {
     "online.timeout_seconds",
     "participation.shadow_channel", "participation.shadow_platform",
-    "relevance_gate.shadow_channel", "relevance_gate.shadow_platform",
-}
+    }
 
 
 def test_config_example_declares_every_key_the_deployment_sets():
@@ -433,7 +431,7 @@ def test_config_example_sets_no_top_p():
     `reasoning_effort` and nothing else, so nucleus truncation is the provider's default.
     `top_p = 1.0` would be a no-op; anything lower truncates the distribution on a guess,
     and the `reasoning_effort` series in `[llm]` shows sampling changes move whether she
-    calls `send_reply` at all. Deleting this test is the deliberate act that admits a
+    calls `reply_send` at all. Deleting this test is the deliberate act that admits a
     measured value.
     """
     # Key-level, not text-level: both files DISCUSS `top_p` at length in their
@@ -535,7 +533,7 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
 
     # Who reads each secret. Default: nora. The presence collector reads only
     # the Life360 login; geocoding (Google or HK-gov) runs in nora
-    # (`where_is`), so the collector deliberately has no Maps key.
+    # (`location_read`), so the collector deliberately has no Maps key.
     def readers(key):
         if key.startswith("presence.") and key.split(".")[-1] in (
             "client_credential_env", "username_env", "password_env", "auth_token_env",

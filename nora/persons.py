@@ -151,13 +151,17 @@ class Persons:
     # An Instagram `username` (casefolded, no leading `@`) -> every person_id
     # whose `[[persons.<id>.instagram]]` block records it, whether or not the
     # block also names an `fbid`. A room tag on Instagram is `@<username>`,
-    # and a person's name is often nothing like it, so `lookup_person` reads
+    # and a person's name is often nothing like it, so `member_search` reads
     # this to say who a tag means (`instagram_username_owners`). Still never
     # MATCHED against a sender: a sender is resolved by platform id only.
     _instagram_usernames: dict[str, frozenset[str]] = field(default_factory=dict)
     # Every person_id whose block sets `social = false`: the social stream
     # reads nothing of theirs.
     _social_off: frozenset[str] = field(default_factory=frozenset)
+    _suspended: frozenset[str] = field(default_factory=frozenset)
+
+    def is_suspended(self, person_id: str) -> bool:
+        return self.subject_id_for(person_id) in self._suspended
 
     def subject_id_for(self, person_id: str) -> str:
         """The stable id to derive analytics under. Resolves a RETIRED
@@ -260,16 +264,11 @@ class Persons:
         return tuple(out)
 
     def direct_addresses(self, platform: str) -> frozenset[str]:
-        """Every direct-message address on `platform` that belongs to somebody
-        in `identity.toml` — the whole set a sender may send a 1:1 message to.
-
-        The senders hold this and refuse any other direct address
-        (`nora.platform.signal.send`, `nora.platform.whatsapp.send`), so a
-        direct message to somebody outside `identity.toml` cannot leave,
-        whichever path asked for it."""
+        """Every direct address on this platform held by an active identity."""
         return frozenset(
-            address for (plat, value) in self.index
-            if plat == platform and (address := _direct_address(platform, value))
+            address for (plat, value), person_id in self.index.items()
+            if plat == platform and not self.is_suspended(person_id)
+            if (address := _direct_address(platform, value))
         )
 
     def direct_target(self, platform: str, person_id: str) -> ConversationTarget | None:
@@ -361,7 +360,7 @@ class Persons:
         call it, so the projection cannot drift between the two paths.
 
         Transcript speakers are labelled with the canonical name, the same one
-        `tag_message from=`, `group_members` and `lookup_person` use, never the
+        `tag_message from=`, `member_list` and `member_search` use, never the
         SELF-SET platform profile name: two name spaces for the same people in
         one prompt make Nora mistake who a name refers to.
 
@@ -446,15 +445,14 @@ def _subject_alias_map(parsed: _PersonsFile) -> dict[str, str]:
     return subject_aliases
 
 
-def load_persons(path: Path) -> Persons:
+def load_persons(path: Path, *, source: bytes | None = None) -> Persons:
     path = Path(path).expanduser()
-    if not path.exists():
+    if source is None and not path.exists():
         raise PersonsError(f"persons file not found: {path}")
-    with path.open("rb") as f:
-        try:
-            data = tomllib.load(f)
-        except tomllib.TOMLDecodeError as exc:
-            raise PersonsError(f"invalid TOML in {path}: {exc}") from exc
+    try:  # `source`: the bytes already read, so what is parsed is what is recorded
+        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
+    except tomllib.TOMLDecodeError as exc:
+        raise PersonsError(f"invalid TOML in {path}: {exc}") from exc
     try:
         parsed = _PersonsFile.model_validate(data)
     except ValidationError as exc:
@@ -479,9 +477,7 @@ def load_persons(path: Path) -> Persons:
             first_name=entry.first_name or "", last_name=entry.last_name or "",
             aliases=tuple(entry.aliases),
         )
-        # Every kind of every account flattens into one
-        # index, which is what makes all of a person's accounts land on a
-        # single `person_id` (A2).
+        # Every account identifier resolves to its holder's person id.
         for platform in PLATFORM_FIELDS:
             # (platform, value) → the index of the account block that claimed
             # it, so the two duplicate cases can be told apart below.
@@ -590,4 +586,5 @@ def load_persons(path: Path) -> Persons:
             handle: frozenset(pids) for handle, pids in instagram_usernames.items()
         },
         _social_off=frozenset(pid for pid, entry in parsed.persons.items() if not entry.social),
+        _suspended=frozenset(pid for pid, entry in parsed.persons.items() if entry.suspended),
     )

@@ -28,7 +28,7 @@ class KratosIdentityRegistry(IdentityRegistry):
             external_id=external_id, traits=traits
         )
         if identity is not None:
-            return outcome, identity.identity_id
+            return outcome, identity.kratos_identity_id
         if outcome.detail != "external-id-conflict":
             return outcome, None
         # 409: an identity already holds this external_id. Read it back —
@@ -36,7 +36,7 @@ class KratosIdentityRegistry(IdentityRegistry):
         # recover the SAME identity the first attempt created.
         outcome2, existing = await self._client.get_by_external_id(external_id)
         if existing is not None:
-            return complete("read-back"), existing.identity_id
+            return complete("read-back"), existing.kratos_identity_id
         return outcome2, None
 
     async def identity_state(self, *, external_id: str) -> CheckResult:
@@ -55,7 +55,7 @@ class KratosIdentityRegistry(IdentityRegistry):
         if identity is None:
             return outcome
         return await self._client.set_state(
-            identity_id=identity.identity_id, active=active
+            kratos_identity_id=identity.kratos_identity_id, active=active
         )
 
     async def set_display_name(
@@ -65,14 +65,14 @@ class KratosIdentityRegistry(IdentityRegistry):
         if identity is None:
             return outcome
         return await self._client.set_display_name(
-            identity_id=identity.identity_id, display_name=display_name
+            kratos_identity_id=identity.kratos_identity_id, display_name=display_name
         )
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         outcome, identity = await self._client.get_by_external_id(external_id)
         if identity is None:
             return outcome
-        return await self._client.drop_sessions(identity_id=identity.identity_id)
+        return await self._client.drop_sessions(kratos_identity_id=identity.kratos_identity_id)
 
     async def aclose(self) -> None:
         """The client shares the caller's session — nothing to close."""

@@ -1,13 +1,13 @@
 """`Relay` — the one way anything Nora is told reaches a room she is not in.
 
 R-2 says a turn's messages all go to the tagging conversation, and that holds
-for `send_reply`. This is the deliberate, gated exception (DEC-105): somebody in
+for `reply_send`. This is the deliberate, gated exception (DEC-105): somebody in
 one room asks her to tell another, and she does — under their name, never her
 own.
 
 **Why this is not merely a second sender.** Every other guardrail is scoped to
 ONE conversation: `policy.toml` decides who may speak in a room, R-31 decides
-what may be disclosed into it, `where_is` refuses in a room holding an account
+what may be disclosed into it, `location_read` refuses in a room holding an account
 it cannot name. A relay reaches past all of that by construction — the words
 appear in front of an audience that made its own trust decisions. So the gate is
 not "is this allowed here", it is "are these two rooms the same group of people,
@@ -37,7 +37,7 @@ The five checks, all fail-closed, in the order they are cheapest to decide:
 destination network's transport is read at call time through the SAME
 `PresenceReader.state` that renders `<presence>`, and anything but `up` answers
 `unavailable` without speaking. A mechanical refusal is used because a model
-told «Discord is down» still called `send_to`. It runs after the gates because
+told «Discord is down» still called `room_send`. It runs after the gates because
 they are policy and free, and a person not allowed in a room is told that, not
 how its network is doing. The note names the state in `<presence>`'s own words
 and never the adapter's `detail`, which is the operator's diagnostic and may
@@ -115,7 +115,7 @@ class Relay:
         self._transport = transport
         # `FirePath.speak`, the same callable `ComputeJobPoller` is given.
         # `None` is the not-configured state of the offline and eval
-        # compositions: `send_to` then answers `unavailable`, never a silent
+        # compositions: `room_send` then answers `unavailable`, never a silent
         # no-op.
         self._speak = speak
         # The SAME `ConversationSlots` every other path into a conversation
@@ -319,10 +319,10 @@ class Relay:
                         "claim it did.",
             }
         self._count("ok")
-        # `send_to`'s «tell the asker whether it went» rides with the answer it
+        # `room_send`'s «tell the asker whether it went» rides with the answer it
         # is about (ADR 0015); every refusal above already says what to say.
         return {
             "status": "ok", "room": destination.label,
             "note": f"It went to {destination.label}. Tell the person here which room, "
-                    "with send_reply.",
+                    "with message_send.",
         }

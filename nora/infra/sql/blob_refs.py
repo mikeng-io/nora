@@ -67,7 +67,9 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: Columns that look like a key, or are JSON that could hold one under
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
+    ("graph_media_revocation", "sha256"): "denial digest records revocation without holding bytes",
     ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
+    ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",
     ("graph_stimulus_claim", "graph_id"): "stimulus graph reference",
     ("nora_pass_output", "authority_intention"): "graph reference authorizing the output",
     ("debrief_obligation", "proposal_ids"): "graph identifiers of attempted operations",
@@ -100,12 +102,19 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("edge", "lineage"): _LINEAGE,
     ("entity", "lineage"): _LINEAGE,
     ("watch_result", "lineage"): _LINEAGE,
+    ("presence_event", "lineage"): _LINEAGE,
     ("claim_support", "lineage"): _LINEAGE,
     ("lesson_tally", "lineage"): _LINEAGE,
     ("intention_verdict", "lineage"): _LINEAGE,
     ("dispute", "lineage"): _LINEAGE,
     ("forget_request", "lineage"): _LINEAGE,
+    ("media_item", "lineage"): _LINEAGE,
+    ("media_item", "sha256"): (
+        "derived from its message's media_json, which is read; deleted with that message, "
+        "it never holds bytes the message's own reference has let go"
+    ),
     ("forget_request", "blocked"): "graph ids and names of referencing tables",
+    ("room_roster", "members"): "platform member ids of one room, never blob custody",
     ("intention", "done_when"): "condition form and operands, never blob custody",
     ("intention", "drop_when"): "condition form and operands, never blob custody",
     ("intention", "holds_while"): "condition form and operands, never blob custody",
@@ -124,6 +133,8 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("document_revision", "spec"): "a document's layout; its pictures are `media`",
     ("video_readings", "sha256"): "a reading cached by the bytes it read; it needs no bytes",
     ("graph_search", "text"): "lexical text only; the source tables own blob custody",
+    ("graph_search", "lineage"): _LINEAGE,
+    ("graph_exchange", "lineage"): _LINEAGE,
     ("memory_node", "sha256"): "the index, derived from the rows above and rebuilt from them",
     ("memory_node", "lineage"): _LINEAGE,
     ("blob_tombstone", "sha256"): "bytes already deleted",
@@ -168,7 +179,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         "is re-derived content-addressed at ingest, so no blob obligation "
         "rides here"
     ),
-    ("bridge_event", "admission"): "the engage verdict (engage/reason/relevance_gate)",
+    ("bridge_event", "admission"): "the engage verdict (engage/reason/ambient)",
     ("bridge_work", "payload"): (
         "queued obligation arguments; the ingest kind carries the same "
         "envelope snapshot — custody keys and a provenance content hash, "

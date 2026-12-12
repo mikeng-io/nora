@@ -152,7 +152,7 @@ async def test_file_backend_starts_reloads_and_refuses_writes_with_ory_down(env)
             '[[conversations]]\nplatform = "signal"\n'
             'id = "generated-reload-room"\nlabel = "Reloaded"\n'
             'persons = ["miles"]\n'))
-        app.deps.config_reload.poll()
+        await app.deps.config_reload.apoll()
         assert (await services.access.check(
             scope=room, person_id="miles", permit="view")).allowed
         assert not app.deps.config_reload.status()["policy"]["stale"]

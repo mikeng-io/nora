@@ -120,10 +120,7 @@ async def test_the_row_carries_its_own_denominator(
 async def test_a_dreamer_run_stores_its_absent_tag_as_absent(
     store: SqlReasoningStripStore, engine: Any
 ) -> None:
-    """NULL, not "". A Dreamer run has no tag, and a row claiming an empty one
-    is a row that joins to nothing while looking like it should — the same
-    trap `participation_window_state.last_send_at` states one table over for a
-    1970 instant."""
+    """A Dreamer run has no tag and records its absence as NULL."""
     await store.record_observation(
         _observation(path="dreamer:culture", tag_id=None, reasoning_effort="low")
     )

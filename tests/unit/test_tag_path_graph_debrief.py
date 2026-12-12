@@ -4,7 +4,6 @@ from dataclasses import replace
 
 import pytest
 
-from nora.engagement.stages import debrief
 from tests.unit.test_engagement_pipeline import (
     ScriptedRunner,
     ScriptedTurn,
@@ -31,10 +30,6 @@ async def test_the_tag_debrief_runs_once_after_reply_settlement_inside_the_slot(
     async def retry(wiring, unit, platform, room):
         calls.append(("retry", _held(pipeline), unit))
 
-    async def legacy(**kwargs):
-        calls.append(("legacy",))
-
-    monkeypatch.setattr(debrief, "run", legacy)
     _patch_debrief(monkeypatch, record, retry=retry)
     turns = [ScriptedTurn(final_text="")] if silent else _reply_turns()
     pipeline, _, _, background = _build_pipeline(

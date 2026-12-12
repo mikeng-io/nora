@@ -13,8 +13,17 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.fetched_page import FetchedPage
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
+from nora.infra.sql.graph_revocations import (
+    RestoreRevocations,
+    RevocationMark,
+    install_revocations_in,
+)
+from nora.infra.sql.schema import FETCHED_PAGES
+from nora.testing.fakes import FakeBlobStore
+from tests.test_web_fetch_tool import _FakeSearchProvider, _tools
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 
@@ -70,3 +79,33 @@ async def test_purge_is_bounded_by_its_limit(store):
         await store.put(page=_page("c1", f"https://{i}.example", f"k{i}", live=False))
     assert len(await store.purge_expired(now=NOW, limit=2)) == 2
     assert len(await store.purge_expired(now=NOW, limit=10)) == 3
+
+
+async def test_web_fetch_does_not_render_a_revoked_cached_page(store):
+    blobs = FakeBlobStore()
+    own = ("https://held.example/a", "https://retained.example/b")
+    provider = _FakeSearchProvider(fetch={"status": "unavailable"})
+    fetch = _tools(fetch=provider, blobs=blobs, pages=store)["web_fetch"]
+    now = datetime.now(UTC)
+    for index, url in enumerate(own):
+        key = await blobs.put(data=f"Synthetic cache content {index}".encode())
+        await store.put(page=FetchedPage("g1", url, key, now, now + timedelta(hours=1), {}))
+        async with store._engine.begin() as conn:
+            graph_id = f"cached-page-{index}"
+            await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit="u", kind="item"))
+            await conn.execute(sa.update(FETCHED_PAGES).where(FETCHED_PAGES.c.url == url)
+                               .values(graph_id=graph_id, unit="u"))
+    assert "Synthetic cache content 0" in str(await fetch(url=own[0]))
+    overlay = RestoreRevocations(RevocationMark("synthetic", 1, now), (
+        ("u", "graph", "cached-page-0"),
+    ))
+    try:
+        async with store._engine.begin() as conn:
+            await install_revocations_in(conn, overlay)
+        gone = await fetch(url=own[0])
+        assert gone["status"] == "unavailable" and "Synthetic cache content 0" not in str(gone)
+        kept = await fetch(url=own[1])
+        assert kept["status"] == "ok" and "Synthetic cache content 1" in str(kept)
+    finally:
+        async with store._engine.begin() as conn:
+            await conn.exec_driver_sql("DELETE FROM graph_restore_revocation")

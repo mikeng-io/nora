@@ -137,7 +137,7 @@ async def test_a_source_that_raises_degrades_instead_of_killing_the_turn(persons
 
 
 async def test_the_roster_is_read_once_per_tag_however_many_tools_run(persons):
-    """`group_members` then two `lookup_person` calls is three tool calls and
+    """`member_list` then two `member_search` calls is three tool calls and
     must stay ONE daemon round trip — a tag already pays a model round trip per
     tool call and cannot afford a network read on each as well."""
     source = FakeRosterSource(groups={GROUP: (MILES_PERSONAL, NORA)})
@@ -244,7 +244,7 @@ async def test_scope_falls_back_to_the_tagger_when_the_roster_is_unreadable(pers
     assert view.find("阿豹") == ()
 
 
-async def test_the_degraded_scope_is_never_used_for_group_members(persons):
+async def test_the_degraded_scope_is_never_used_for_member_list(persons):
     """«Miles is the only person here» is a confident lie about a room Nora
     could not see. `members()` stays unavailable however well `scope()` copes."""
     room = Room(

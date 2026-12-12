@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, WATCH_RESULT
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -46,6 +47,7 @@ class SqlWatchResults:
                 i.form == "maintain",
                 target.state == "admitted",
                 target.source_ref_kind.in_(self._kinds),
+                visible_to_reads(INTENTION), visible_to_reads(EDGE), visible_to_reads(ENTITY),
             )
             .order_by(*order)
             .limit(1)

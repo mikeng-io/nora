@@ -8,7 +8,9 @@ from typing import Any, Literal, Protocol
 
 from nora.agent.toolkit.clock import _HKT, _parse_when
 from nora.agent.toolkit.media import _MEDIA_READ
+from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.memo import MemoRevision
+from nora.domain.ports import OutboundQuote
 
 log = logging.getLogger("nora.tools")
 
@@ -51,6 +53,15 @@ def _send_status(
     if getattr(deliverer, "last_outcome", None) == "non_engagement_pass":
         return UNAVAILABLE
     return HELD if deliverer.held_count > held_before else REFUSED
+
+
+async def send_message_text(
+    deliverer: Any, text: str, *, source: str = "tool", quote: OutboundQuote | None = None,
+) -> bool:
+    """The calling-room text path, shared with deterministic prose recovery."""
+    if quote is not None:
+        return await deliverer.deliver(_strip_media_markers(text), source=source, quote=quote)
+    return await deliverer.deliver(_strip_media_markers(text), source=source)
 
 
 def _record(metrics, tool: str, status: str, **detail: object) -> None:
@@ -149,7 +160,7 @@ def _audit_safe(value: Any) -> Any:
 
 
 def _memory_day(raw: str, *, end: bool) -> datetime | None:
-    """`memory_search`'s `since` (`end=False`) or `until` (`end=True`) as an"""
+    """`graph_search`'s `since` (`end=False`) or `until` (`end=True`) as an"""
     text = str(raw).strip()
     try:
         day = date.fromisoformat(text)

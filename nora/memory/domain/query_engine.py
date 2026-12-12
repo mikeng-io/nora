@@ -1,0 +1,234 @@
+"""Authority-bound graph reads and their work receipts."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Generic, Literal, Protocol, TypeVar
+
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.memory.domain.graph import EdgeType, Kind, PointerKind
+from nora.memory.domain.retrieval import ReadingRoom
+
+ReadAuthority = Literal["audience", "subject", "mechanical", "operator"]
+ReadStatus = Literal["ok", "partial", "unavailable"]
+ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
+ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
+                    "breadth"]
+ReadProjection = Literal["structure", "content"]
+OutsideSeedWindow = Literal["none", "witness", "unproved"]
+
+EXACT_VECTOR_SCOPE_ROWS = 9100
+LEXICAL_SCOPE_ROWS = 13_000
+
+
+@dataclass(frozen=True, slots=True)
+class SeedWindow:
+    since: datetime
+    until: datetime
+
+    def __post_init__(self) -> None:
+        if (self.since.utcoffset() is None or self.until.utcoffset() is None
+                or self.since > self.until):
+            raise ValueError("invalid graph seed window")
+
+
+@dataclass(frozen=True, slots=True)
+class GraphReadTime:
+    clock: datetime
+    event_ceiling: datetime | None = None
+    system_at: datetime | None = None
+    seed_window: SeedWindow | None = None
+
+    def __post_init__(self) -> None:
+        times = (self.clock, self.event_ceiling, self.system_at)
+        if any(at is not None and at.utcoffset() is None for at in times):
+            raise ValueError("graph read time must be timezone-aware")
+        if self.event_ceiling is not None and self.system_at is not None:
+            raise ValueError("graph read takes one time domain")
+
+    @property
+    def seed_end(self) -> datetime | None:
+        if self.seed_window is None:
+            return self.event_ceiling
+        if self.event_ceiling is None:
+            return self.seed_window.until
+        return min(self.seed_window.until, self.event_ceiling)
+
+    def admits_seed(self, at: datetime | None) -> bool:
+        window = self.seed_window
+        end = self.seed_end
+        return window is None or (
+            at is not None and end is not None and window.since <= at <= end
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class GraphReadBudget:
+    anchors: int
+    candidates: int
+    revision_hops: int
+    edges: int
+    rows: int
+    seconds: float
+
+    def __post_init__(self) -> None:
+        if min(self.anchors, self.candidates, self.revision_hops, self.edges, self.rows) < 1:
+            raise ValueError("graph read bounds must be positive")
+        if not 0 < self.seconds < float("inf"):
+            raise ValueError("graph read time budget must be finite and positive")
+
+
+@dataclass(frozen=True, slots=True)
+class GraphStop:
+    operation: ReadOperation
+    bound: ReadBound
+
+
+_Row = TypeVar("_Row")
+
+
+@dataclass(frozen=True, slots=True)
+class GraphReadResult(Generic[_Row]):
+    status: ReadStatus
+    values: tuple[_Row, ...] = ()
+    stop: GraphStop | None = None
+    cause: str | None = None
+    outside_seed_window: OutsideSeedWindow = "none"
+
+    def __post_init__(self) -> None:
+        if (self.status == "partial") != (self.stop is not None):
+            raise ValueError("a partial graph read names its stopping bound")
+        if (self.status == "unavailable") != (self.cause is not None):
+            raise ValueError("an unavailable graph read names its cause")
+
+
+@dataclass(frozen=True, slots=True)
+class GraphRow:
+    unit: str
+    graph_id: str
+    kind: Kind
+    source: str
+    state: str
+    event_time: datetime | None
+    replaces: str | None = None
+    deleted_source: bool = False
+    edge: GraphEdge | None = None
+    image: Mapping[str, object] | None = None
+    pointer: tuple[PointerKind, str] | None = None
+    asserted_at: datetime | None = None
+    origin_room: str | None = None
+    exposure: str | None = None
+    possible_successor: bool | None = None
+    content_hash: str | None = None
+    # Removed by a revocation: its content, origin room and time are withheld.
+    revoked: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GraphEdge:
+    source: str
+    target: str
+    type: EdgeType
+    excluded_identities: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MessageGraphKey:
+    native_id: int
+    graph_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class EntityGraphKey:
+    kind: PointerKind
+    ref: str
+    graph_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReadyGraphInput:
+    event_time: datetime
+    graph_id: str
+    source: str
+    stimulus: GraphStimulus | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UnknownReplayInputs:
+    """Registered inputs readiness could not prove, grouped by what bounds them."""
+
+    source: str
+    origin_room: str | None
+    located: bool  # False: the row could not be read, so no slice bound excludes it.
+    in_window: bool
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayReadyPage:
+    items: tuple[ReadyGraphInput, ...]
+    after: tuple[datetime, str] | None
+    stale_membership: tuple[str, ...]
+
+
+class GraphReadSession(Protocol):
+    @property
+    def unit(self) -> str: ...
+
+    async def open_rows(
+        self,
+        graph_ids: tuple[str, ...],
+        *,
+        projection: ReadProjection = "content",
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def resolve_rows(
+        self,
+        graph_ids: tuple[str, ...],
+        *,
+        retain_inactive_anchor: bool = True,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def edges(
+        self,
+        endpoints: tuple[str, ...],
+        types: tuple[EdgeType, ...] = (),
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def lexical(self, query: str) -> GraphReadResult[GraphRow]: ...
+
+    async def vector(self, embedding: list[float], model: str) -> GraphReadResult[GraphRow]: ...
+
+    async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]: ...
+
+    async def entity_keys(
+        self,
+        pointers: tuple[tuple[PointerKind, str], ...],
+    ) -> GraphReadResult[EntityGraphKey]: ...
+
+    async def later_items(self, claim: str, until: datetime) -> GraphReadResult[GraphRow]: ...
+
+    async def room_item_count(
+        self, room: str, since: datetime, until: datetime,
+    ) -> GraphReadResult[int]: ...
+
+
+class GraphQueryEngine(Protocol):
+    def open_audience(
+        self,
+        room: ReadingRoom,
+        concerns: frozenset[str],
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+    ) -> AbstractAsyncContextManager[GraphReadSession]: ...
+
+    def open_mechanical(
+        self, unit: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AbstractAsyncContextManager[GraphReadSession]: ...
+
+    def open_operator(
+        self, unit: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AbstractAsyncContextManager[GraphReadSession]: ...

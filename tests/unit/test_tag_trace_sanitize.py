@@ -40,7 +40,7 @@ def test_real_content_survives_untouched():
         {"role": "user", "content": [{"text": "what's the weather"}]},
         {"role": "assistant", "content": [
             {"reasoningContent": {"reasoningText": {"text": "let me check"}}},
-            {"toolUse": {"name": "weather", "toolUseId": "1", "input": {}}},
+            {"toolUse": {"name": "weather_read", "toolUseId": "1", "input": {}}},
         ]},
     ]
     assert strip_synthetic_artifacts(messages) == messages

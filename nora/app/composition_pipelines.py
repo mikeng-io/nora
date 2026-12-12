@@ -13,8 +13,9 @@ from nora.app.dispatch import Dispatcher
 from nora.app.raw_clients import _DebriefModelClient
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.engagement.pipeline import EngagementPipeline
+from nora.engagement.stages.graph_debrief import Assembler as DebriefAssembler
 from nora.engagement.stages.graph_debrief import Wiring as GraphDebriefWiring
-from nora.infra.sql.record_query import SqlRecordQuery
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
 
 """Ingest and engagement pipeline wiring steps."""
@@ -38,7 +39,7 @@ def build_shared(
     unit_rooms: Any,
 ) -> SharedWiring:
     action_state = shared_reader(
-        record_query=SqlRecordQuery(engine), traces=tag_trace_store,
+        transcript_history=SqlTranscriptHistory(engine), traces=tag_trace_store,
         ai_peer=cfg.agent.name, rooms_of_unit=lambda unit: unit_rooms.get(unit, ()),
     )
     assembler = build_assembler(
@@ -136,7 +137,7 @@ def _debrief_client(cfg: Any) -> _DebriefModelClient:
 
 def build_graph_debrief(
     memory_wire: Any, objective: Any, cfg: Any, engine: Any,
-    access: Any, lineage: Any,
+    access: Any, assembler: DebriefAssembler,
     persons: Any, policy: Any, doctrine_store: Any, content_checks: bool, clock: Any,
     metrics: Any, slots: Any, model_client_for: Any,
 ) -> GraphDebriefWiring:
@@ -150,7 +151,7 @@ def build_graph_debrief(
                 cfg, doctrine_store, objective, model_client_for, metrics,
             ),
         ),
-        assembler=memory_wire.pass_assembler(engine, access, lineage, None, None),
+        assembler=assembler,
         client=_debrief_client(cfg), objective=objective, clock=clock,
         revisions=engine.get_execution_options()["item_registration"].revisions,
         metrics=metrics, timeout_seconds=cfg.standing.timeout_seconds,
@@ -228,7 +229,7 @@ class DispatcherWiring:
 
 
 def build_dispatcher(
-    background: Any, engagement: Any, ingest: Any, participation_trigger: Any,
+    background: Any, engagement: Any, ingest: Any,
     room_command: Any = None,
 ) -> DispatcherWiring:
 
@@ -236,7 +237,6 @@ def build_dispatcher(
         ingest=ingest,
         engagement=engagement,
         background=background,
-        participation=participation_trigger,
         room_command=room_command,
     )
     return DispatcherWiring(dispatcher=dispatcher)

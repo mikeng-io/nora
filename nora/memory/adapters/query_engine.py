@@ -1,0 +1,222 @@
+"""Mint graph readers from trusted entry points and hold their read snapshots."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, _rooms
+from nora.memory.domain.query_engine import (
+    GraphReadBudget,
+    GraphReadTime,
+    ReadAuthority,
+)
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
+
+_REQUIRED_TABLES = ("registry", "claim", "entity", "edge", "intention")
+_bound_snapshot: ContextVar[tuple[asyncio.Task, AsyncConnection] | None] = ContextVar(
+    "graph_read_snapshot", default=None,
+)
+
+
+class SqlGraphQueryEngine:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        access: IdentityAccess,
+        lineage: LineagePolicy,
+    ) -> None:
+        self._engine = engine
+        self._access = RetrievalAccess(access, lineage)
+
+    @asynccontextmanager
+    async def request_snapshot(self) -> AsyncIterator[None]:
+        task = asyncio.current_task()
+        if task is None:
+            raise RetrievalUnavailableError("snapshot_unavailable")
+        try:
+            async with _read_snapshot(self._engine) as conn:
+                token = _bound_snapshot.set((task, conn))
+                try:
+                    yield
+                finally:
+                    _bound_snapshot.reset(token)
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("snapshot_unavailable") from exc
+
+    @asynccontextmanager
+    async def open_audience(
+        self,
+        room: ReadingRoom,
+        concerns: frozenset[str],
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+        *,
+        consume_request_snapshot: bool = False,
+    ) -> AsyncIterator[SqlGraphRead]:
+        deadline = asyncio.get_running_loop().time() + budget.seconds
+        try:
+            async with asyncio.timeout_at(deadline):
+                target, scope, dm_rooms = await self._access.authority(
+                    room, concerns, time.system_at
+                )
+            if target.room is None:
+                raise RetrievalUnavailableError("reading_room_unavailable")
+            aliases = (
+                (scope.search_rooms or frozenset()) if scope.whole_unit else _rooms(target.room)
+            )
+            authority = _Audience(self._access.access, target, scope, dm_rooms, aliases, room)
+            async with _read_snapshot(self._engine, consume_bound=consume_request_snapshot) as conn:
+                session = SqlGraphRead(
+                    conn, scope.unit, "audience", time, budget, deadline, authority
+                )
+                try:
+                    yield session
+                finally:
+                    session.close()
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("snapshot_unavailable") from exc
+
+    @asynccontextmanager
+    async def open_mechanical(
+        self,
+        unit: str,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+        *,
+        transaction: AsyncConnection | None = None,
+    ) -> AsyncIterator[SqlGraphRead]:
+        async with open_mechanical_graph(
+            self._engine, unit, time, budget, transaction,
+        ) as session:
+            yield session
+
+    @asynccontextmanager
+    async def open_operator(
+        self,
+        unit: str,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+        *,
+        transaction: AsyncConnection | None = None,
+    ) -> AsyncIterator[SqlGraphRead]:
+        async with self._open_unit(unit, "operator", time, budget, transaction) as session:
+            yield session
+
+    @asynccontextmanager
+    async def _open_unit(
+        self,
+        unit: str,
+        authority: ReadAuthority,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+        transaction: AsyncConnection | None = None,
+        *,
+        subject: str | None = None,
+    ) -> AsyncIterator[SqlGraphRead]:
+        async with _unit_session(
+            self._engine, unit, authority, time, budget, transaction, subject=subject,
+        ) as session:
+            yield session
+
+    @asynccontextmanager
+    async def audience_in(
+        self,
+        transaction: AsyncConnection,
+        unit: str,
+        room: ReadingRoom,
+        time: GraphReadTime,
+        budget: GraphReadBudget,
+    ) -> AsyncIterator[SqlGraphRead]:
+        deadline = asyncio.get_running_loop().time() + budget.seconds
+        async with asyncio.timeout_at(deadline):
+            target, scope, rooms = await self._access.authority(room, frozenset(), time.system_at)
+        if target.room is None or scope.unit != unit:
+            raise RetrievalUnavailableError("reading_room_unavailable")
+        aliases = (scope.search_rooms or frozenset()) if scope.whole_unit else _rooms(target.room)
+        audience = _Audience(self._access.access, target, scope, rooms, aliases, room)
+        async with _read_snapshot(self._engine, transaction) as conn:
+            session = SqlGraphRead(conn, unit, "audience", time, budget, deadline, audience)
+            try:
+                yield session
+            finally:
+                session.close()
+
+
+@asynccontextmanager
+async def open_mechanical_graph(
+    engine: AsyncEngine, unit: str, time: GraphReadTime, budget: GraphReadBudget,
+    transaction: AsyncConnection | None = None,
+) -> AsyncIterator[SqlGraphRead]:
+    async with _unit_session(engine, unit, "mechanical", time, budget, transaction) as session:
+        yield session
+
+
+@asynccontextmanager
+async def _unit_session(
+    engine: AsyncEngine, unit: str, authority: ReadAuthority,
+    time: GraphReadTime, budget: GraphReadBudget, transaction: AsyncConnection | None,
+    *, subject: str | None = None,
+) -> AsyncIterator[SqlGraphRead]:
+    if not unit or authority == "audience" or (authority == "subject" and not subject):
+        raise RetrievalUnavailableError("reading_authority_unavailable")
+    deadline = asyncio.get_running_loop().time() + budget.seconds
+    try:
+        async with _read_snapshot(engine, transaction) as conn:
+            session = SqlGraphRead(conn, unit, authority, time, budget, deadline, subject=subject)
+            try:
+                yield session
+            finally:
+                session.close()
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        raise RetrievalUnavailableError("snapshot_unavailable") from exc
+
+
+@asynccontextmanager
+async def _read_snapshot(
+    engine: AsyncEngine,
+    transaction: AsyncConnection | None = None,
+    *,
+    consume_bound: bool = False,
+) -> AsyncIterator[AsyncConnection]:
+    bound = _bound_snapshot.get()
+    if transaction is None and bound is not None:
+        task, conn = bound
+        if task is asyncio.current_task() and conn.engine is engine and conn.in_transaction():
+            if consume_bound:
+                # The anchors and first retrieval are one read. Another acquisition
+                # in this request must see forgets committed since that read began.
+                _bound_snapshot.set(None)
+            yield conn
+            return
+    if transaction is not None:
+        isolation = await transaction.get_isolation_level()
+        if (
+            transaction.engine is not engine
+            or not transaction.in_transaction()
+            or isolation not in ("REPEATABLE READ", "SERIALIZABLE")
+        ):
+            raise RetrievalUnavailableError("transaction_snapshot_unavailable")
+        yield transaction
+        return
+    async with engine.connect() as raw:
+        read = await raw.execution_options(
+            isolation_level="REPEATABLE READ", postgresql_readonly=True,
+        )
+        async with read.begin():
+            snapshot = sa.select(
+                sa.func.pg_current_snapshot(),
+                *(sa.func.to_regclass(table).is_not(None) for table in _REQUIRED_TABLES),
+            )
+            ready = (await read.execute(snapshot)).one()
+            if not all(ready[1:]):
+                raise RetrievalUnavailableError("graph_schema_unavailable")
+            yield read

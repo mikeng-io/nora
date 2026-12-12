@@ -284,9 +284,7 @@ class TranscriptRow:
     quoted_ts: int | None = None
     # The raw `messages.media_json` text — a JSON array of the `MediaBlob`s
     # Nora holds for this row, or None when she holds none. Returned as stored,
-    # not as objects: nothing renders it today, and a decoded shape nobody
-    # consumes would be an invented contract. `nora.domain.media` is what a
-    # retrieval tool would decode it through when one exists.
+    # not as objects. Media readers decode it through `nora.domain.media`.
     media_json: str | None = None
     # The raw `messages.external_files_json` text: the file links recognised
     # in this row at ingest, or None. Decoded only by
@@ -302,7 +300,7 @@ class TranscriptRow:
     # Signal profile name — group-authored, spoofable, and the thing R-13 escapes
     # on the way into the prefill. `person_name` is operator-authored, so it is
     # the one the transcript renders and the one every OTHER surface (the
-    # `tag_message from=`, `group_members`, `lookup_person`) already used. Keeping
+    # `tag_message from=`, `member_list`, `member_search`) already used. Keeping
     # both is what makes the projection auditable instead of a silent rewrite.
     person_name: str | None = None
     # The RESOLVED person, or None when the sender mapped to nobody at ingest.
@@ -317,14 +315,11 @@ class TranscriptRow:
     # platform handle from. What it first said and the latest envelope ride
     # here.
     edit: RowEdit | None = None
-    # The reactions recorded against this row, folded to now by the ONE fold
-    # (`fold_reactions`, the definition `record_query` established). None
-    # means the read carried none — nothing recorded, or a read that does
-    # not populate it — and renderers show NOTHING either way: «reaction
-    # state unknown» and «no reactions» are never collapsed into a zero.
+    # None means the read did not supply a reaction count.
     reactions: RowReactions | None = None
     turn_id: int | None = None
     mention_persons: tuple[str, ...] = ()
+    unit: str | None = None
 
     @property
     def turn_handle(self) -> str | None:
@@ -350,23 +345,8 @@ class RowEdit:
 
 @dataclass(frozen=True)
 class ReactionRow:
-    """One `message_reaction` row as the fold reads it.
-
-    `sender_id` is the actor the platform named — the fold's per-actor key is
-    this id, exactly as `SqlRecordQuery`'s distinct-on grouped it, so one
-    person reacting from two accounts counts twice (the same definition
-    `record_query` has always returned). `ts` is the platform's time for the
-    event (arrival when it gives none); `id` is arrival order, the tie-break
-    the append-only table resolves latest by.
-
-    `created_at` is the row's DURABLE COMMIT CLOCK — the value the store
-    stamped when it made the row (the `created_at` column, or an equivalent
-    commit-order stamp a fake supplies). `fold_target_reactions` uses it to
-    interleave this legacy delta with typed `platform_observation` rows by
-    genuine system ordering: the ingest lock serializes the writers, so the
-    stamp is the row's position in durable commit order — never a source
-    clock and never a fabricated cross-store revision. None means the store
-    did not supply it, and the union fold must flag the order as unproven.
+    """One reaction event. The platform actor ID identifies an account, and
+    the row ID breaks ties between events with the same timestamp.
     """
 
     id: int
@@ -501,22 +481,7 @@ class RowReactions:
 
 
 def fold_reactions(rows: Iterable[ReactionRow]) -> dict[int, RowReactions]:
-    """The `message_reaction` rows of a batch of messages, folded to each
-    target's current state. THE ONE FOLD: `record_query` established it
-    (latest per actor+emoji, `removed` wins, counts by emoji), and every
-    read that annotates a target uses it — a second implementation would
-    produce a second count for the same record.
-
-    Latest is by `id` (arrival order), not `ts`: ingest appends source
-    events, and a skewed platform clock cannot let an older event's row
-    outrank the one appended after it — the same reason the edit fold is
-    newest-by-arrival. Replay of the same recorded row folds identically;
-    it cannot inflate a count.
-
-    Returns only message ids that HAVE recorded rows: a message with none
-    stays absent, so its `TranscriptRow.reactions` stays None and reads
-    «nothing recorded», never a fabricated empty set.
-    """
+    """Fold each message's newest event per actor and emoji into current counts."""
     latest: dict[tuple[int, str, str], ReactionRow] = {}
     recorded: dict[int, int] = {}
     observed: dict[int, int] = {}
@@ -697,6 +662,7 @@ class UnattributedRow:
     # what a photo showed lives behind a join keyed on this column, not in
     # `body`. Defaulted, so every existing construction stays valid.
     media_json: str | None = None
+    unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -800,10 +766,8 @@ class TagContext:
     # while `[subagent]` is off, in a room with no job in the window, and in every harness
     # that wires no reader: the block then renders nothing.
     subagents: SubagentsView | None = None
-    # The rows READ, when the prompt shows fewer of them (`[store] prompt_window`).
-    # `transcript` is what `<group_transcript>` renders and what `#n` / `reply_to`
-    # index; this is the deeper read a LOOKUP (`who_said`) searches. Empty means
-    # the two are the same rows: use `transcript`.
+    # The deeper quote-read rows when the prompt shows fewer. Empty means use
+    # `transcript`.
     lookup_transcript: tuple[TranscriptRow, ...] = ()
 
 
@@ -827,10 +791,10 @@ class WeatherObservation:
 
     Region-neutral on purpose (the port has more than one provider ahead): a
     provider fills what it has and leaves the rest empty (`""`/`None`/`()`), and
-    the `weather` tool renders whatever is present. `temperatures` is (place, °C)
+    the `weather_read` tool renders whatever is present. `temperatures` is (place, °C)
     pairs — a region may report many stations (HK reports 26) or one; the MODEL
     picks the station nearest the place it was asked about (DEC-24, the division
-    `where_is`/`transit` draw). `warnings` and `typhoon` are always carried
+    `location_read`/`transit_read` draw). `warnings` and `typhoon` are always carried
     because a signal in force is relevant to EVERY weather answer — Nora must not
     say 「天氣幾好」 with a T8 up. `forecast_days` is empty unless the caller asked
     for the multi-day forecast (`forecast=True`), keeping the default payload lean."""

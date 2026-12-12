@@ -320,7 +320,7 @@ async def arrive(
     layer needs both and may import neither store directly, so both live here.
 
     Untagged by construction: nothing here mentions her, which is what makes
-    the line a participation candidate rather than a tag.
+    the line untagged for a directly driven ambient case.
 
     `person` is `deliver()`'s: WHO said it, as a `person_id` the roster
     knows, with the sender id the roster maps to them on this platform.
@@ -521,8 +521,8 @@ async def heard(
     Both are returned because they must never collapse: *she said nothing* and
     *the wire refused what she said* are different facts, and a suite that maps
     the second onto the first grades a healthy Nora as silent. A well-formed
-    Signal send lands in the sandbox (`nora.subject.sandbox_signal`), so the
-    status reads `sent` as production's does.
+    Signal send reaches the case-owned bridge, so the status reads `sent` as
+    production's does.
     """
     _, conversation_id = room or subject.room
     rows = await subject.deps.audit.recent(

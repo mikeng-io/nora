@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.toolkit.rooms import ROOM_ACTIVITY_WINDOW_HOURS
 from nora.agent.tools import build_tools
 from nora.app.fire_engagement import AmbientEngagement
 from nora.domain.blocks import ContextBlock
@@ -19,19 +20,34 @@ from nora.domain.events import Event
 from nora.domain.lineage import ROW, Lineage, message
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.culture import SqlCultureStore
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import CULTURE_REVISION
 from nora.memory import AnchorItem, CalledInput, DebriefInput, ReviewInput, wire
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.app.retrieval import RetrievalService
 from nora.obs.metrics import Metrics
+from nora.subject import sandbox_as_of
 from nora.testing import FakeAdapter, FakeAgentRunner, FakeRecordStore
 from nora.testing.context_blocks import compose_fixture
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.fakes import SinkSender
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader
-from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, Scenario, write_edge
+from tests.infra.test_retrieval_scope import (
+    AT,
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    ROOM,
+    UNIT,
+    Scenario,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 from tests.infra.test_situation_staleness import intention, refuse_count
 from tests.unit.test_fire_path import _fire_path, _send_turns
@@ -66,13 +82,58 @@ def _counted(scenario: Scenario) -> tuple[PassAssembler, CountedRetrieval]:
     return PassAssembler(reader(scenario), service), retrieval
 
 
+class ControlledClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.timeouts = 0
+
+    def time(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+    def timeout(self, seconds: float):
+        return ControlledTimeout(self, seconds)
+
+
+class ControlledTimeout:
+    def __init__(self, clock: ControlledClock, seconds: float) -> None:
+        self._clock = clock
+        self._seconds = seconds
+
+    async def __aenter__(self):
+        self._clock.timeouts += 1
+        self._started = self._clock.time()
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        if exc_type is None and self._clock.time() - self._started >= self._seconds:
+            raise TimeoutError
+        return False
+
+
 class DelayedRetrieval(RetrievalService):
-    def __init__(self, retrieval: SqlRetrieval, delay: float) -> None:
+    def __init__(self, retrieval: SqlRetrieval, delay: float,
+                 clock: ControlledClock | None = None) -> None:
         super().__init__(retrieval, FakeQueryEmbedder())
         self._delay = delay
+        self._clock = clock
+
+    async def read_claims(self, *args, **kwargs):
+        result = await super().read_claims(*args, **kwargs)
+        await self._delay_read()
+        return result
 
     async def retrieve(self, *args, **kwargs):
         result = await super().retrieve(*args, **kwargs)
+        await self._delay_read()
+        return result
+
+    async def _delay_read(self):
+        if self._clock is not None:
+            self._clock.advance(self._delay)
+            return
         loop = asyncio.get_running_loop()
         ready = asyncio.Event()
         completion = loop.time() + self._delay
@@ -80,7 +141,6 @@ class DelayedRetrieval(RetrievalService):
         with patch.object(loop, "time", return_value=completion):
             loop.call_at(completion, ready.set)
             await ready.wait()
-        return result
 
 
 def _floor() -> tuple[ContextBlock, ...]:
@@ -136,7 +196,7 @@ async def test_called_retrieves_once_and_excludes_presented_claims_from_related(
     elements = _elements(context)
     assert "presented-claim" in elements[7].text
     assert "related-claim" in elements[-1].text
-    assert "presented-claim" not in elements[-1].text
+    assert "claim: presented-claim" not in elements[-1].text
 
 
 async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor(scenario) -> None:
@@ -144,7 +204,7 @@ async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor
     floor = _floor()
     assembler, adapter = _counted(scenario)
     assert (await assembler.assemble("called", data, floor, SCOPE, NOW)).status == "ok"
-    with refuse_count(scenario.engine, "AS pointer_kind"):
+    with refuse_count(scenario.engine, "(entity.pointer_kind, entity.pointer_ref) IN"):
         context = await assembler.assemble("called", data, floor, SCOPE, NOW)
     assert (context.status, context.cause) == (
         "unavailable", "anchor_read_failed",
@@ -197,13 +257,14 @@ async def test_as_of_passes_through_to_the_real_retrieval(scenario) -> None:
     assert "later-quote" not in body
 
 
-def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None):
+def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, store=None):
     persons, policy = scenario.persons, scenario.policy
     directory = PresenceReader(
         policy=policy, adapters={"signal": FakeAdapter(account="fixture")}, rosters={},
     )
     tools = build_tools(
-        store=FakeRecordStore(), persons=persons, conversation_id=ROOM,
+        store=store if store is not None else FakeRecordStore(), persons=persons,
+        conversation_id=ROOM,
         conversation_type="group", deliverer=SinkSender(), metrics=Metrics(),
         room=Room(platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
         transit_source=_UNREACHABLE_TRANSIT, rooms=directory,
@@ -211,6 +272,47 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None):
         clock=lambda: NOW,
     )
     return next(t._tool_func for t in tools if t.tool_name == "room_list")
+
+
+@pytest.mark.parametrize("mode", ["live", "restored"])
+async def test_called_room_list_omits_forgotten_message_activity(
+    scenario, clean_pg_url, pg_template, mode,
+):
+    await scenario.item("retained-local-activity", person=OTHER)
+    await scenario.item("forgotten-room-activity", at=AT + timedelta(minutes=45))
+    await scenario.item("retained-other-activity", room=OTHER_ROOM, person=OTHER)
+    cut = await scenario.now()
+    count = f"messages_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"
+    speakers = f"speakers_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"
+
+    async def activity(engine):
+        result = await _room_list(scenario, store=SqlRecordStore(engine))()
+        assert result["status"] == "ok"
+        here = next(room for room in result["rooms"] if room["here"])
+        other = next(room for room in result["rooms"] if not room["here"])
+        return (here[count], here[speakers], here["last_message"]), other
+
+    before, other = await activity(scenario.engine)
+    assert before[:2] == (2, 2) and other[count] == 1
+    await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
+        unit=UNIT, author=PERSON, targets=("forgotten-room-activity",), at=NOW,
+    )
+    if mode == "restored":
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
+            restored = create_sql_engine(url)
+            try:
+                after, retained = await activity(restored)
+            finally:
+                await restored.dispose()
+    else:
+        after, retained = await activity(scenario.engine)
+    assert after[:2] == (1, 1) and after[2] != before[2]
+    assert retained == other
 
 
 async def _trait(scenario: Scenario, key: str, subject: str, body: str, **fields) -> None:
@@ -428,7 +530,8 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
 ) -> None:
     await pointers(scenario)
     await _trait(scenario, "room-culture", "room-here", "Room observation")
-    retrieval = DelayedRetrieval(CountedRetrieval(scenario), 6.0)
+    retrieval_clock = ControlledClock()
+    retrieval = DelayedRetrieval(CountedRetrieval(scenario), 6.0, clock=retrieval_clock)
     calls = []
     fire = _fire_path(
         doctrine_store=doctrine_store, persons=scenario.persons, metrics=Metrics(),
@@ -437,6 +540,7 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
         ambient=AmbientEngagement(EngagementGraph(
             IdentityAccess.for_files(scenario.persons, scenario.policy),
             assembler=PassAssembler(reader(scenario), retrieval),
+            timeout=retrieval_clock.timeout,
         )),
         clock=lambda: NOW,
     )
@@ -445,6 +549,7 @@ async def test_fire_prefill_keeps_profiles_after_the_standing_deadline(
         lambda _ref, _now: "A reminder is due.",
     ))
     assert outcome == "sent"
+    assert retrieval_clock.timeouts == 1
     (call,) = calls
     assert "Room observation" in call["tag_message"]
 
@@ -502,3 +607,58 @@ async def test_wake_profile_needs_live_roster_evidence_for_audience_exclusions(s
     profile = restricted["nora", "nora"].block().body.text
     assert "public-profile" in profile
     assert "exclusion-sensitive-profile" not in profile
+
+
+async def test_profile_has_complete_claim_coverage_despite_thousands_of_item_edges(scenario):
+    import sqlalchemy as sa
+
+    from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
+    from tests.infra.test_retrieval_scope import READ, UNIT
+
+    await pointers(scenario)
+    await scenario.item("item:profile-noise")
+    edges = [f"generated-edge:{index}" for index in range(2500)]
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": edge, "unit": UNIT, "kind": "edge", "table_name": "edge"} for edge in edges
+        ])
+        await conn.execute(sa.insert(EDGE), [
+            {"id": edge, "unit": UNIT, "kind": "edge", "basis": "computed", "type": "about",
+             "src_id": "item:profile-noise", "dst_id": "person-here", "state": "live",
+             "exposure": "external", "writer": "SqlCognitiveGraph"} for edge in edges
+        ])
+    key = ("identity", PERSON)
+    assembler = _assembler(scenario)
+    profiles = await assembler.read_profiles(READ, {key: "Fixture reader"}, NOW)
+    assert profiles[key].profile.status == "nothing_found"
+    assert profiles[key].profile.cause is None
+    assert all(not rows for _, rows in profiles[key].profile.parts)
+    await scenario.claim("claim:positive-control", exposure="external")
+    await write_edge(scenario, "claim:positive-control", "person-here", "about")
+    profiles = await assembler.read_profiles(READ, {key: "Fixture reader"}, NOW)
+    assert profiles[key].profile.status == "ok"
+    assert "claim:positive-control" in str(profiles[key].block())
+
+
+async def test_profile_uses_incoming_about_edges_to_probe_claims(scenario):
+    import sqlalchemy as sa
+
+    from tests.infra.test_retrieval_scope import READ
+
+    await pointers(scenario)
+    await scenario.claim("claim:profile-about", exposure="external")
+    await write_edge(scenario, "claim:profile-about", "person-here", "about")
+    statements = []
+
+    def capture(_conn, _cursor, statement, *_args):
+        statements.append(statement)
+
+    engine = scenario.engine.sync_engine
+    sa.event.listen(engine, "before_cursor_execute", capture)
+    key = ("identity", PERSON)
+    try:
+        profiles = await _assembler(scenario).read_profiles(READ, {key: "Fixture reader"}, NOW)
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", capture)
+    assert "claim:profile-about" in str(profiles[key].block())
+    assert any("SELECT DISTINCT edge.src_id" in sql and "JOIN LATERAL" in sql for sql in statements)

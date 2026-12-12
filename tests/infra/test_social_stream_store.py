@@ -4,16 +4,39 @@ rows, and nothing is ever updated."""
 
 from __future__ import annotations
 
+from asyncio import gather
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.lineage import RoomFacts
+from nora.domain.media import MediaObject
 from nora.domain.social_stream import Counts, MediaItem, SocialItem
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.item_retention import tombstone_items
+from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.migrations_runner import run_migrations
-from nora.infra.sql.schema import SOCIAL_ITEM
+from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM, SOCIAL_ITEM_STATE, SOCIAL_PERCEPTION
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+from nora.memory import wire
+from nora.memory.adapters.graph_row_render import render_graph_row
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.persons import Life360Membership
+from nora.policy import Policy
+from tests.infra.test_item_registration import (
+    _PERSON,
+    _SECOND,
+    _UNIT,
+    _FixedRevisions,
+    _registration,
+)
+from tests.infra.test_retrieval_scope import OTHER_ROOM, PERSON, READ, ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
 
@@ -202,3 +225,226 @@ async def test_a_place_row_does_not_settle_a_read_whose_item_waits_for_perceptio
     units = {"ada": ("u1",)}
     assert await store.settled_reads(require_perceived=False, units=units, since=since)
     assert await store.settled_reads(require_perceived=True, units=units, since=since) == []
+
+
+async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
+    engine = scenario.engine
+    scenario.policy = Policy(tuple(
+        replace(room, location=room.primary_id == ROOM, persons=frozenset({PERSON}))
+        for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)
+    ))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),
+    ))
+    registration = SqlItemRegistration(RegistrationScope(scenario.policy, scenario.persons),
+                                       _FixedRevisions())
+    store = SqlSocialStreamStore(engine, registration=registration)
+    media = SqlMediaObjectStore(engine)
+    taken = await store.now()
+    photo, clip, unread = "a1" * 32, "b2" * 32, "c3" * 32
+    for sha, mime in ((photo, "image/png"), (clip, "video/mp4"), (unread, "image/jpeg")):
+        assert await media.save(obj=MediaObject(
+            sha256=sha, media_type=mime, size=8, source="inbound",
+            description="", created_at_ms=int(taken.timestamp() * 1000),
+        ))
+    story = replace(item("carousel", kind="story_frame", caption="An evening out"), taken_at=taken,
+                    alt_text="Generated alt text", expires_at=taken + timedelta(hours=24))
+    await store.insert_item(story, person=PERSON, origin="poll", seen_at=taken,
+                            media_ref=f"{photo},{clip},{unread}", location="Old tag")
+    await store.insert_item(replace(item("empty", kind="reel"), taken_at=taken),
+                            person=PERSON, origin="poll", seen_at=taken)
+    await store.insert_item(replace(item("forgotten-reel", kind="reel"), taken_at=taken),
+                            person=PERSON, origin="poll", seen_at=taken, media_ref=clip)
+    [record] = await rows(engine, "carousel")
+    [empty] = await rows(engine, "empty")
+    [forgotten_reel] = await rows(engine, "forgotten-reel")
+    before = await store.now()
+
+    async def rendered(graph_id, clock=None, *, reading=READ, system_time=False):
+        now = clock or await store.now()
+        ceiling = None if system_time else clock
+        kind = "wake" if ceiling is None else "wake_history"
+        result = await scenario.service().retrieve(
+            reading, RetrievalAnchors(graph_ids=(graph_id,)),
+            declaration(kind).bounds(now, clock=ceiling), as_of=clock if system_time else None,
+        )
+        [row] = [row for row in result.rows if row.graph_id == graph_id]
+        room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
+        return render_graph_row(row, now=now, reading_room=room, dm_rooms=frozenset())
+
+    first = await rendered(record.graph_id, before)
+    for fragment in ("story_frame", "An evening out", "Generated alt text", "Old tag"):
+        assert fragment in first
+    assert first.count("not read yet") == 3
+    restricted = await rendered(record.graph_id, before,
+                                reading=replace(READ, conversation_id=OTHER_ROOM))
+    assert "An evening out" in restricted and "Old tag" not in restricted
+    no_media = await rendered(empty.graph_id)
+    assert "reel" in no_media and "media were not kept" in no_media
+
+    await store.record_place(network="instagram", item_id=story.item_id, place="New tag")
+    async with engine.begin() as conn:
+        planes = await registration.planes(conn, SOCIAL_ITEM_STATE, unit="other-unit",
+                                           occurred_at=taken, stimulate=False)
+        await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+            network="instagram", item_id=story.item_id, source_state="place",
+            place="Another unit tag", **planes,
+        ))
+    attempt = {"network": "instagram", "item_id": story.item_id, "person": PERSON,
+               "units": (UNIT,), "origin": "poll"}
+    await store.record_perception(**attempt, outcome="capped", calls=0, at=await store.now())
+    capped = await store.now()
+    assert (await rendered(record.graph_id, capped)).count("not read yet") == 3
+
+    assert await media.comprehend(sha256=photo, title="A plate", description="A blue plate",
+                                  content="", model="fixture")
+    assert await media.comprehend(sha256=clip, title="", description="",
+                                  content="A kettle steaming", model="fixture")
+    await store.record_perception(**attempt, outcome="failed", calls=2, at=await store.now())
+    read_at = await store.now()
+    await store.record_tombstone(sha256=photo, reason="hard_limit", deleted_at=read_at)
+    live = await rendered(record.graph_id)
+    assert "New tag" in live and "Another unit tag" not in live and "Old tag" not in live
+    assert live.index("A blue plate") < live.index("A kettle steaming") < live.index(
+        "could not be read",
+    )
+    assert live.count("image") == 2 and "video" in live and "media were not kept" not in live
+    assert await rendered(record.graph_id, before) == first
+    at_read = await rendered(record.graph_id, read_at)
+    assert "A blue plate" in at_read and "A kettle steaming" in at_read and "New tag" in at_read
+    historical = await rendered(record.graph_id, read_at, system_time=True)
+    assert "A blue plate" in historical and "A kettle steaming" in historical
+    assert "New tag" in historical and "could not be read" in historical
+
+    await store.record_place(network="instagram", item_id=story.item_id, place=None)
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO graph_media_revocation (unit, sha256, owner_kind, owner_id) "
+            "VALUES (:unit, :sha256, 'social_item', :owner)",
+        ), {"unit": UNIT, "sha256": clip, "owner": str(record.id)})
+    for clock in (None, read_at):
+        rendered_row = await rendered(record.graph_id, clock)
+        assert "A kettle steaming" not in rendered_row and "A blue plate" in rendered_row
+        assert rendered_row.count("could not be read") == 1 and "video" not in rendered_row
+        all_forgotten = await rendered(forgotten_reel.graph_id, clock)
+        assert "reel" in all_forgotten and '"media"' not in all_forgotten
+    assert "New tag" not in await rendered(record.graph_id)
+    await store.record_state(network="instagram", item_id=story.item_id, state="hidden")
+    for clock in (None, read_at):
+        hidden = await rendered(record.graph_id, clock)
+        assert "A blue plate" not in hidden and "New tag" not in hidden
+
+
+@pytest.mark.parametrize("later", ("delete", "save"))
+async def test_a_posts_media_matches_its_live_read_at_the_clock(scenario, later) -> None:
+    engine = scenario.engine
+    registration = SqlItemRegistration(RegistrationScope(scenario.policy, scenario.persons),
+                                       _FixedRevisions())
+    store = SqlSocialStreamStore(engine, registration=registration)
+    media = SqlMediaObjectStore(engine)
+    taken = await store.now()
+    obj = MediaObject(sha256="d4" * 32, media_type="video/mp4", size=8, source="inbound",
+                      description="", created_at_ms=int(taken.timestamp() * 1000))
+    if later == "delete":
+        assert await media.save(obj=obj)
+        assert await media.comprehend(sha256=obj.sha256, title="A kettle", description="Boiling",
+                                      content="", model="fixture")
+    post = replace(item("clock-post"), taken_at=taken)
+    assert await store.insert_item(post, person=PERSON, origin="poll", seen_at=taken,
+                                   media_ref=obj.sha256)
+    [record] = await rows(engine, post.item_id)
+    anchors = RetrievalAnchors(graph_ids=(record.graph_id,))
+
+    async def read(clock=None):
+        bounds = declaration("wake").bounds(await store.now(), clock=clock)
+        result = await scenario.service().retrieve(READ, anchors, bounds)
+        [row] = [row for row in result.rows if row.graph_id == record.graph_id]
+        return row.content
+
+    at = await store.now()
+    first = await read()
+    if later == "delete":
+        assert first["media"] == [{"kind": "video", "title": "A kettle", "description": "Boiling"}]
+        async with engine.begin() as conn:
+            await conn.execute(sa.delete(MEDIA_OBJECTS).where(MEDIA_OBJECTS.c.sha256 == obj.sha256))
+    else:
+        assert first["media"] == [{"kind": "media", "status": "not read yet"}]
+        assert await media.save(obj=obj)
+    assert await read() != first
+    assert await read(at) == first
+
+
+async def test_a_reading_raises_only_the_copy_that_has_not_been_forgotten(stores) -> None:
+    _, engine = stores
+    registration = _registration(multiple=True)
+    store = SqlSocialStreamStore(engine, registration=registration)
+    post = item("forgotten-post")
+    assert await store.insert_item(post, person=_PERSON, origin="poll", seen_at=T0,
+                                   media_ref="a1" * 32)
+    copies = {r.unit: r.graph_id for r in await rows(engine, post.item_id)}
+    await wire.memory_intake(engine, registration).forget(
+        unit=_SECOND, author=_PERSON, targets=(copies[_SECOND],), at=T0,
+    )
+    await store.record_perception(network="instagram", item_id=post.item_id, person=_PERSON,
+                                  units=(_UNIT, _SECOND), origin="poll", outcome="ok", calls=1,
+                                  at=T0 + timedelta(minutes=40))
+    stimuli = SqlGraphStimuli(engine)
+    for unit, expected in ((_UNIT, ["", "media_reading"]), (_SECOND, [""])):
+        assert [s.occurrence for s in await stimuli.read(unit)
+                if s.graph_id == copies[unit]] == expected
+
+
+async def test_a_reading_that_lands_later_is_a_change(stores) -> None:
+    _, engine = stores
+    store = SqlSocialStreamStore(engine, registration=_registration(multiple=True))
+    earlier, read_at = T0, T0 + timedelta(minutes=40)
+    media = "a1" * 32
+    for key in ("post", "retired", "hidden", "opted-out"):
+        assert await store.insert_item(item(key), person=_PERSON, origin="poll", seen_at=T0,
+                                       media_ref=media)
+    retired = {r.unit: r.graph_id for r in await rows(engine, "retired")}
+    async with engine.begin() as conn:
+        await tombstone_items(conn, SOCIAL_ITEM, sa.and_(SOCIAL_ITEM.c.item_id == "retired",
+                                                       SOCIAL_ITEM.c.unit == _SECOND))
+    await store.record_state(network="instagram", item_id="hidden", state="hidden")
+    assert await SqlSocialStreamStore(engine).insert_item(
+        item("post"), person=_PERSON, origin="poll", seen_at=T0, media_ref=media,
+    )
+    posts = {r.unit: r.graph_id for r in await rows(engine, "post") if r.graph_id is not None}
+    stimuli = SqlGraphStimuli(engine)
+
+    async def scheduled(unit):
+        return {(row.graph_id, row.eligible_at, row.occurrence) for row in await stimuli.read(unit)
+                if row.source == "social_item" and row.graph_id in {posts[unit], retired[unit]}}
+
+    assert (posts[_UNIT], earlier, "") in await scheduled(_UNIT)
+    assert (posts[_SECOND], earlier, "") in await scheduled(_SECOND)
+    attempt = {"network": "instagram", "person": _PERSON, "units": ("uncharged-unit",),
+               "origin": "poll"}
+    for outcome in ("failed", "capped", "unavailable"):
+        await store.record_perception(**attempt, item_id="post", outcome=outcome, calls=0,
+                                      at=read_at)
+    assert all(at == earlier for _, at, _ in await scheduled(_UNIT) | await scheduled(_SECOND))
+
+    await gather(*(store.record_perception(**attempt, item_id="post", outcome="ok", calls=1,
+                                          at=read_at) for _ in range(2)))
+    await store.record_perception(**attempt, item_id="retired", outcome="ok", calls=1, at=read_at)
+    await store.record_perception(**attempt, item_id="hidden", outcome="ok", calls=1, at=read_at)
+    opted_out = SqlSocialStreamStore(engine, opted_out=frozenset({_PERSON}))
+    await opted_out.record_perception(**attempt, item_id="opted-out", outcome="ok", calls=1,
+                                      at=read_at)
+    attempts = SOCIAL_PERCEPTION.c
+    async with engine.connect() as conn:
+        landed = dict((await conn.execute(sa.select(
+            attempts.item_id, sa.func.min(attempts.recorded_at),
+        ).where(attempts.outcome == "ok").group_by(attempts.item_id))).all())
+    for unit, expected in ((_UNIT, {posts[_UNIT], retired[_UNIT]}), (_SECOND, {posts[_SECOND]})):
+        raised = [row for row in await stimuli.read(unit) if row.source == "social_item"
+                  and row.eligible_at != earlier]
+        assert {row.graph_id for row in raised} == expected
+        assert len(raised) == len(expected)
+        assert all(row.source == "social_item" and row.occurrence for row in raised)
+        for row in raised:
+            key = "post" if row.graph_id == posts[unit] else "retired"
+            assert row.eligible_at == landed[key] > read_at
+    assert await stimuli.read("uncharged-unit") == ()

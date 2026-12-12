@@ -19,8 +19,11 @@ from typing import Any
 
 from .models import TranscriptRow
 
+# This persisted SQL outcome identifies a delivery, including fallbacks.
+TOOL_DELIVERY_OUTCOME = "send_reply"
+
 VALID_OUTCOMES = frozenset({
-    "send_reply",
+    TOOL_DELIVERY_OUTCOME,
     "recovered",
     "silent",
     "vetoed",

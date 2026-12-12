@@ -65,11 +65,11 @@ def reply_service(cfg, requests, errors):
                      for tool in body.get("tools", [])}
             assert "Generated bridge admission input." in json.dumps(body["messages"])
             arguments = {"text": "Generated protocol acknowledgement."}
-            validate(arguments, tools["send_reply"]["parameters"])
+            validate(arguments, tools["message_send"]["parameters"])
             result = completion(cfg.llm.model, "", stream=True)["response"]
             result["chunks"][0]["choices"][0]["delta"] = {"role": "assistant",
                 "tool_calls": [{"index": 0, "id": "generated-reply", "type": "function",
-                    "function": {"name": "send_reply", "arguments": json.dumps(arguments)}}]}
+                    "function": {"name": "message_send", "arguments": json.dumps(arguments)}}]}
             result["chunks"][1]["choices"][0]["finish_reason"] = "tool_calls"
         except (AssertionError, KeyError) as exc:
             errors.append((position, body.get("model"), type(exc).__name__))
@@ -104,7 +104,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
     cfg = build_config(spec)
     requests, actions, errors, owners = [], [], [], {}
     daemon = FakeSignalDaemon(sent_at_ms=int(time.time() * 1000) + 10000)
-    apps = services(cfg, requests)
+    apps = services(cfg, requests, daemon)
     if tagged:
         model = reply_service(cfg, requests, errors)
         for key in tuple(apps):

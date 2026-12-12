@@ -13,8 +13,8 @@ from nora.agent.ports import adapt
 from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
-from nora.memory.adapters.tools.intentions import submit_operations
-from nora.memory.adapters.tools.search import GraphReadTools, _make_memory_read, _make_memory_search
+from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
+from nora.memory.adapters.tools.search import GraphReadTools, _make_graph_read, _make_graph_search
 from nora.memory.app.act_scope import active_act_authority, pass_shown
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
@@ -41,11 +41,11 @@ WAKE_VERB_NAMES = {
         4, side_effect_state="confirmed", idempotency="non_idempotent",
         retry="never", output_contract="three_state", level=3,
     ),
-    "intention_commit": AGENDA_TOOLS["intention_commit"],
+    "graph_commit": AGENDA_TOOLS["graph_commit"],
 }
-WAKE_READ_TOOLS = frozenset({"memory_search", "memory_read"})
+WAKE_READ_TOOLS = frozenset({"graph_search", "graph_read"})
 WAKE_HISTORY_TOOLS = WAKE_READ_TOOLS | {"graph_propose"}
-WAKE_TOOLS = WAKE_HISTORY_TOOLS | {"intention_commit"}
+WAKE_TOOLS = WAKE_HISTORY_TOOLS | {"graph_commit"}
 
 _ProposalInput = Annotated[
     GraphOperation, WrapValidator(lambda raw, _validate: raw),
@@ -88,7 +88,8 @@ class WakeToolSurface:
         stage: Callable[[list[Proposal | Refusal], set[str]], bool] | None = None,
     ) -> list[Any]:
         reading = scope.room
-        room = self._room_for(reading.platform, reading.conversation_id)
+        room = (None if reading.whole_unit
+                else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
             authority = active_act_authority()
             context = authority.pass_context if authority is not None else None
@@ -128,7 +129,7 @@ class WakeToolSurface:
                 rediscover=rediscover, room_busy=room_busy,
             )
 
-        async def intention_commit(operations: list[_CommitInput]) -> dict:
+        async def graph_commit(operations: list[_CommitInput]) -> dict:
             """Commit intentions and read their neighbours. Call this when an
             intention needs to be opened, revised, dropped or closed.
 
@@ -141,7 +142,7 @@ class WakeToolSurface:
                     owner and owed_to. Use shown graph IDs for references.
             """
             return await submit_operations(
-                operations, self._admission, self._metrics, "intention_commit", _parse_wake_commit,
+                operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
                 rediscover=rediscover, room_busy=room_busy,
             )
 
@@ -161,7 +162,8 @@ class WakeToolSurface:
             if stage is None or context is None or shown is None:
                 _record(self._metrics, "graph_propose", "unavailable")
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
-            if not stage(self._parse_graph(operations, context), shown):
+            resolved = [resolve_operation_handles(raw) for raw in operations]
+            if not stage(self._parse_graph(resolved, context), shown):
                 _record(self._metrics, "graph_propose", "refused")
                 return {
                     "status": "refused", "note": "Use due targets and evidence shown in this pass.",
@@ -170,16 +172,16 @@ class WakeToolSurface:
             return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
 
         calls = {
-            "memory_read": _make_memory_read(deps),
-            "memory_search": _make_memory_search(deps),
+            "graph_read": _make_graph_read(deps),
+            "graph_search": _make_graph_search(deps),
             "graph_propose": propose_grade if stage is not None else graph_propose,
-            "intention_commit": intention_commit,
+            "graph_commit": graph_commit,
         }
         tools = {
             name: adapt(_spec(name, calls[name], declared=WAKE_VERB_NAMES.get(name)))
             for name in sorted(self._offered)
         }
-        if (commit := tools.get("intention_commit")) is not None:
+        if (commit := tools.get("graph_commit")) is not None:
             definitions = commit.tool_spec["inputSchema"]["json"].get("$defs", {})
             if "Recurrence" in definitions:
                 definitions["Recurrence"]["description"] = "How often the delivery repeats."

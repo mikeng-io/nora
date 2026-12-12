@@ -1,6 +1,6 @@
 """Two operators' wire formats turned into one bounded answer. Pure; never raises.
 
-This is `transit`'s `nora.agent.arithmetic`: no socket, no clock, no injected
+This is `transit_read`'s `nora.agent.arithmetic`: no socket, no clock, no injected
 collaborator, one public entry point (`describe`), and every failure expressed
 as a returned value. `nora.infra.transit.client` does the I/O and hands the
 payloads here.
@@ -75,7 +75,7 @@ HKT = timezone(timedelta(hours=8), "HKT")
 # are sized against the two shapes actually on the wire: 68X has 2 directions,
 # K73 has 2, and a KMB trunk route with peak variants has at most 2 per service
 # type. Four directions x three departures is roughly 700 characters of JSON —
-# the same order as `lookup_person`, an order below `load_transcript(25)`.
+# the same order as `member_search`, an order below `transcript_read(25)`.
 MAX_DIRECTIONS = 4
 MAX_DEPARTURES = 3
 # One operator sentence, long enough for the longest `rmk_en` seen in KMB's own
@@ -462,7 +462,7 @@ def describe(
     axes never blur — `nothing_found` at a resolved stop says the STOP is
     quiet, not that the place or the route is unreal (R-27b).
     """
-    # `route` is echoed only when it IS one; `nora.infra.transit.client` passes
+    # `route_search` is echoed only when it IS one; `nora.infra.transit.client` passes
     # an empty string for a value that never matched a route number, and this
     # drops the key rather than reflecting the model's own string back at it.
     # `near.asked` is the model's word too — rendered here, SCREENED at the

@@ -35,7 +35,7 @@ IDENTITY = (
 
 
 def _says(text: str):
-    return [ScriptedTurn(tool_calls=[("send_reply", {"text": text})], final_text=text)]
+    return [ScriptedTurn(tool_calls=[("message_send", {"text": text})], final_text=text)]
 
 
 #: Who is actually in "g1". A mention is gated on the LIVE roster as well as on
@@ -71,7 +71,7 @@ async def test_a_reply_written_with_emphasis_goes_out_styled_not_asterisked(
 
 async def test_a_reply_naming_someone_here_goes_out_as_a_real_mention(harness_factory):
     """DEC-86 + DEC-88 end to end: the model writes `@Grant` as prose — there
-    is no mentions parameter on `send_reply`, deliberately, so a model can never
+    is no mentions parameter on `reply_send`, deliberately, so a model can never
     hand over an ACI — and the composer turns it into a real range.
 
     She should be able to say she does not know and then ASK the person who
@@ -126,13 +126,13 @@ async def test_a_name_that_is_not_in_this_room_is_never_tagged(harness_factory):
 
 
 async def test_a_turn_can_send_more_than_one_message(harness_factory):
-    """DEC-88's mechanism, end to end. `send_reply`'s budget is 3 and
+    """DEC-88's mechanism, end to end. `reply_send`'s budget is 3 and
     `tool_choice` relaxes to `auto` after the first send, so a turn CAN answer
     in parts — the doctrine decides whether it should."""
     h = await harness_factory(
         script=[ScriptedTurn(
-            tool_calls=[("send_reply", {"text": "我唔知你幾高"}),
-                        ("send_reply", {"text": "@Grant 你幾高?"})],
+            tool_calls=[("message_send", {"text": "我唔知你幾高"}),
+                        ("message_send", {"text": "@Grant 你幾高?"})],
             final_text="ok",
         )],
         identity_toml=IDENTITY, roster=ROOM,

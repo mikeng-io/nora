@@ -37,22 +37,13 @@ AUTHORED = (
 # losing a file to the dedupe — and when they do, this is the side that says
 # what the model was handed.
 #
-# `==`, not a subset, in both directions. A file silently GAINING an audience
-# is the same class of defect as one losing it: `participation.md` is the
-# Relevance Gate's instruction and must never resolve into a turn she reads.
+# Exact equality catches both lost audiences and accidental additions.
 #
 # Deleting `proactive` from identity/voice/conduct/constraints would leave that
 # audience resolving to almost nothing — no identity, no voice, no
 # constraints, on a path that speaks UNCALLED — and deleting `tag` from
 # identity/voice/constraints would gut her primary path. Per-audience routing
 # tests alone would not notice either.
-#
-# HERS, so `relevance_gate` and `dreamer` are deliberately absent — they are
-# instruments, not turns she reads. That leaves the gate's own instruction with
-# NO non-degeneracy floor here: a gutted `participation.md` is caught only by
-# `_has_body` in `nora/ingest/relevance_gate.py` (a "carries any prose" bar) and
-# by its repin-able sha. This file's subject is the doctrine SHE receives; the
-# gate's instrument wants its own floor next to the gate.
 #
 # `tag` and `proactive` assemble to byte-identical text today, so these are
 # four parameters over three distinct assemblies — not four independent checks.
@@ -283,26 +274,6 @@ def test_the_gate_instrument_is_not_in_the_participation_audience(doctrine_store
     text = doctrine_store.get(applies_to="participation").doctrine_text
     assert 'name="participation-conduct"' in text
     assert 'name="participation"' not in text.replace('name="participation-conduct"', "")
-
-
-def test_the_gate_instruction_reaches_no_audience_of_hers(doctrine_store):
-    """`participation.md` is the Relevance Gate's whole system prompt, isolated
-    on an audience no other file declares.
-
-    Both directions matter. Into one of HER audiences it would be a document
-    about when she is worth listening to, which is not doctrine. And the
-    gate's own audience must stay thin: injecting her entire doctrine into the
-    determination makes it behave like a turn (it opens tools).
-    """
-    needle = "You are a relevance gate"
-    for aud in ("tag", "heartbeat", "participation"):
-        assert needle not in _bodies(doctrine_store, aud), f"leaked into {aud}"
-    gate = doctrine_store.get(applies_to="relevance_gate").text
-    assert needle in gate
-    assert gate.count("<section ") == 1
-    for hers in ("identity", "belonging", "voice", "conduct", "pictures",
-                 "constraints"):
-        assert f'name="{hers}"' not in gate
 
 
 def test_the_multi_message_rule_survives_in_both_audiences(doctrine_store):

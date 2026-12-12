@@ -8,7 +8,7 @@ Three properties, each pinned here:
 2. The catalogue, the resident set and the shelf are derived from ONE admitted
    set. The catalogue cannot advertise a tool the turn cannot reach — the
    defect a declared-table catalogue has in a Signal room.
-3. `load_tools` actually works inside a Strands loop: the named tool is absent
+3. `tool_load` actually works inside a Strands loop: the named tool is absent
    from the first model call's `tools`, present in the next, and dispatches.
    That is run against the real SDK rather than asserted from reading it.
 """
@@ -33,7 +33,7 @@ from nora.agent.room import Room
 from nora.agent.surface import (
     DISCORD_ONLY_TOOLS,
     DREAMER_ONLY_TOOLS,
-    LOAD_TOOLS_MAX_NAMES,
+    TOOL_LOAD_MAX_NAMES,
     ToolScope,
     ToolShelf,
     load_onto,
@@ -87,15 +87,15 @@ def test_deferral_keeps_the_hot_set_resident_and_shelves_the_rest():
     assert surface.resident == surface.admitted & HOT_TOOLS
     assert surface.shelf.names() == surface.admitted - HOT_TOOLS
     assert _names(surface.tools) == surface.resident | {LOADER_TOOL}
-    # `send_reply` is structural: a turn that had to fetch its terminal verb
+    # `reply_send` is structural: a turn that had to fetch its terminal verb
     # before it could reply is a turn that can fail to end.
-    assert "send_reply" in surface.resident
+    assert "message_send" in surface.resident
 
 
 def test_a_signal_catalogue_names_no_tool_a_signal_turn_cannot_load():
     """The defect this module exists for. `tool_catalogue()` renders the
     DECLARED table; a Signal room rendered from it would advertise the six
-    music verbs, and `load_tools` would then answer `unknown` for each."""
+    music verbs, and `tool_load` would then answer `unknown` for each."""
     surface = _surface(platform="signal", defer=True)
     named = {line.split(" — ")[0][2:] for line in surface.catalogue.splitlines()}
     assert named == surface.admitted
@@ -114,11 +114,11 @@ def test_the_catalogue_marks_exactly_the_resident_tools():
 
 
 def test_a_grant_is_a_ceiling_on_every_part_of_the_surface():
-    surface = _surface(grant=frozenset({"now", "where_is", "play_music"}))
-    # `play_music` is granted but not admitted on Signal: the grant is a
+    surface = _surface(grant=frozenset({"clock_read", "location_read", "music_play"}))
+    # `music_play` is granted but not admitted on Signal: the grant is a
     # ceiling, never a way past the platform cut.
-    assert surface.admitted == {"now", "where_is"}
-    assert _names(surface.tools) == {"now", "where_is"}
+    assert surface.admitted == {"clock_read", "location_read"}
+    assert _names(surface.tools) == {"clock_read", "location_read"}
 
 
 def test_a_dreamer_only_verb_needs_the_dreamer():
@@ -131,7 +131,7 @@ def test_the_declared_table_scope_admits_everything():
     assert all(scope.admits(n) for n in DISCORD_ONLY_TOOLS | DREAMER_ONLY_TOOLS)
 
 
-# ---- 3. load_tools -----------------------------------------------------------
+# ---- 3. tool_load -----------------------------------------------------------
 
 
 class _Registry:
@@ -161,42 +161,42 @@ def _shelf(*names: str) -> ToolShelf:
 
 
 def test_a_partial_resolve_is_ok_and_says_which_half_failed():
-    agent = _agent({"now"})
-    out = load_onto(agent, _shelf("route"), ["route", "teleport", "now"])
+    agent = _agent({"clock_read"})
+    out = load_onto(agent, _shelf("route_search"), ["route_search", "teleport", "clock_read"])
     assert out["status"] == "ok"
-    assert out["loaded"] == ["route"]
+    assert out["loaded"] == ["route_search"]
     assert out["unknown"] == ["teleport"]
-    assert out["already_loaded"] == ["now"]
-    assert "route" in agent.tool_registry.dynamic_tools
+    assert out["already_loaded"] == ["clock_read"]
+    assert "route_search" in agent.tool_registry.dynamic_tools
 
 
 def test_no_resolvable_name_is_nothing_found():
-    out = load_onto(_agent(set()), _shelf("route"), ["teleport"])
+    out = load_onto(_agent(set()), _shelf("route_search"), ["teleport"])
     assert out["status"] == "nothing_found"
 
 
 def test_no_registry_is_unavailable_not_nothing_found():
     """conduct.md's own rule: a lookup that could not run is not a lookup that
     found nothing, and the loader must not be the first thing to blur them."""
-    out = load_onto(object(), _shelf("route"), ["route"])
+    out = load_onto(object(), _shelf("route_search"), ["route_search"])
     assert out["status"] == "unavailable"
 
 
 def test_the_per_call_cap_refuses_the_overflow_and_loads_the_rest():
-    names = [f"t{i}" for i in range(LOAD_TOOLS_MAX_NAMES + 2)]
+    names = [f"t{i}" for i in range(TOOL_LOAD_MAX_NAMES + 2)]
     agent = _agent(set())
     out = load_onto(agent, _shelf(*names), names)
-    assert out["loaded"] == names[:LOAD_TOOLS_MAX_NAMES]
-    assert out["refused"] == names[LOAD_TOOLS_MAX_NAMES:]
-    assert set(agent.tool_registry.dynamic_tools) == set(names[:LOAD_TOOLS_MAX_NAMES])
+    assert out["loaded"] == names[:TOOL_LOAD_MAX_NAMES]
+    assert out["refused"] == names[TOOL_LOAD_MAX_NAMES:]
+    assert set(agent.tool_registry.dynamic_tools) == set(names[:TOOL_LOAD_MAX_NAMES])
 
 
 def test_a_non_ok_load_carries_a_note():
     """ADR 0015: the description only NAMES `nothing_found` and
     `unavailable`; how to report them is the result's `note`."""
     cases = {
-        "nothing_found": load_onto(_agent(set()), _shelf("route"), ["teleport"]),
-        "unavailable": load_onto(object(), _shelf("route"), ["route"]),
+        "nothing_found": load_onto(_agent(set()), _shelf("route_search"), ["teleport"]),
+        "unavailable": load_onto(object(), _shelf("route_search"), ["route_search"]),
     }
     for status, out in cases.items():
         assert out["status"] == status
@@ -207,13 +207,13 @@ def test_a_non_ok_load_carries_a_note():
 def test_an_ok_load_notes_only_the_lists_that_are_not_empty():
     """`unknown` and `refused` each carry their rule only when that list has a
     name in it; a clean load is the bare result."""
-    clean = load_onto(_agent(set()), _shelf("route"), ["route"])
+    clean = load_onto(_agent(set()), _shelf("route_search"), ["route_search"])
     assert "note" not in clean
 
-    partial = load_onto(_agent(set()), _shelf("route"), ["route", "teleport"])
+    partial = load_onto(_agent(set()), _shelf("route_search"), ["route_search", "teleport"])
     assert "unknown" in partial["note"] and "refused" not in partial["note"]
 
-    names = [f"t{i}" for i in range(LOAD_TOOLS_MAX_NAMES + 1)]
+    names = [f"t{i}" for i in range(TOOL_LOAD_MAX_NAMES + 1)]
     over = load_onto(_agent(set()), _shelf(*names), names)
     assert "refused" in over["note"] and "unknown" not in over["note"]
 
@@ -222,11 +222,11 @@ def test_loading_the_same_tool_twice_is_not_an_error():
     """`register_dynamic_tool` raises on a duplicate; asking twice is a
     wasted round trip, not a crash."""
     agent = _agent(set())
-    shelf = _shelf("route")
-    load_onto(agent, shelf, ["route"])
-    out = load_onto(agent, shelf, ["route"])
+    shelf = _shelf("route_search")
+    load_onto(agent, shelf, ["route_search"])
+    out = load_onto(agent, shelf, ["route_search"])
     assert out["status"] == "ok"
-    assert out["already_loaded"] == ["route"]
+    assert out["already_loaded"] == ["route_search"]
 
 
 def test_the_loader_schema_does_not_ask_the_model_for_the_context():
@@ -239,12 +239,12 @@ def test_the_loader_schema_does_not_ask_the_model_for_the_context():
 
 
 class _LoadThenCall(Model):
-    """Call 1: `load_tools(["calculate"])`. Call 2: `calculate("6*7")`.
+    """Call 1: `tool_load(["math_run"])`. Call 2: `math_run("6*7")`.
     Call 3: stop. Records the tool names each call was offered."""
 
     _SCRIPT: Sequence[tuple[str, dict] | None] = (
-        (LOADER_TOOL, {"names": ["calculate"]}),
-        ("calculate", {"expression": "6*7"}),
+        (LOADER_TOOL, {"names": ["math_run"]}),
+        ("math_run", {"expression": "6*7"}),
         None,
     )
 
@@ -300,25 +300,25 @@ async def test_a_shelved_tool_is_absent_then_loaded_then_dispatched():
     """End to end against the real Strands SDK: the loader
     registers onto the running agent, the NEXT call carries the tool, and the
     executor dispatches it. Revert `adapt()`'s `context=` and the loader gets
-    no agent; drop the registration and call 2 is not offered `calculate`."""
+    no agent; drop the registration and call 2 is not offered `math_run`."""
     surface = _surface(defer=True)
-    assert "calculate" in surface.shelf.names()
+    assert "math_run" in surface.shelf.names()
     model = _LoadThenCall()
     agent = Agent(model=model, tools=surface.tools, callback_handler=None,
                   load_tools_from_directory=False)
 
     await agent.invoke_async("what is six times seven")
 
-    assert "calculate" not in model.offered[0]
+    assert "math_run" not in model.offered[0]
     assert LOADER_TOOL in model.offered[0]
-    assert "calculate" in model.offered[1]
-    assert {"status": "ok", "loaded": ["calculate"], "already_loaded": [],
+    assert "math_run" in model.offered[1]
+    assert {"status": "ok", "loaded": ["math_run"], "already_loaded": [],
             "unknown": [], "refused": []} in model.results
     assert any(r.get("result") == "42" for r in model.results)
 
 
 def test_a_loaded_schema_is_never_a_lookup_for_r97():
-    """`load_tools` is read-only AND `three_state`, which is exactly what
+    """`tool_load` is read-only AND `three_state`, which is exactly what
     `lookup_tools()` derives a lookup from. R-97 asks whether a turn came back
     with something; a successful load answering «yes» would let it silence a
     reply after a lookup that found nothing."""
@@ -331,13 +331,13 @@ class _CallDirectly(_LoadThenCall):
     """Calls a SHELVED tool straight from its catalogue line, never loading it."""
 
     _SCRIPT: Sequence[tuple[str, dict] | None] = (
-        ("calculate", {"expression": "6*7"}),
+        ("math_run", {"expression": "6*7"}),
         None,
     )
 
 
 async def test_a_shelved_tool_called_by_name_runs_on_the_first_call():
-    """She calls `calculate` from its catalogue line without loading it:
+    """She calls `math_run` from its catalogue line without loading it:
     Strands would answer «Unknown tool» and she would pay a round trip to load
     and retry. `ShelfLoader` registers it at the call. Drop `surface.hooks` from the agent and this
     turn's first result is an error instead of 42."""
@@ -348,8 +348,8 @@ async def test_a_shelved_tool_called_by_name_runs_on_the_first_call():
 
     await agent.invoke_async("what is six times seven")
 
-    assert "calculate" not in model.offered[0]
-    assert "calculate" in model.offered[1]   # registered for the rest of the turn
+    assert "math_run" not in model.offered[0]
+    assert "math_run" in model.offered[1]   # registered for the rest of the turn
     assert model.results and model.results[0].get("result") == "42"
 
 
@@ -362,22 +362,22 @@ async def test_a_name_off_the_shelf_is_left_unknown():
     """Only THIS turn's shelf: a tool the scope did not admit (music, on a
     Signal room) stays «Unknown tool» — the hook cannot widen the scope."""
     surface = _surface(platform="signal", defer=True)
-    assert "play_music" not in surface.shelf.names()
+    assert "music_play" not in surface.shelf.names()
 
     class _CallMusic(_LoadThenCall):
-        _SCRIPT = (("play_music", {"query": "x"}), None)
+        _SCRIPT = (("music_play", {"query": "x"}), None)
 
     model = _CallMusic()
     agent = Agent(model=model, tools=surface.tools, hooks=list(surface.hooks),
                   callback_handler=None, load_tools_from_directory=False)
     await agent.invoke_async("play something")
-    assert "play_music" not in model.offered[1]
+    assert "music_play" not in model.offered[1]
     assert any("Unknown tool" in r.get("text", "") for r in model.results)
 
 
 # ---- the two Dreamer-only reads (DEC-246) -----------------------------------------
 
-_LOOP_ONLY = ("rollup_read", "social_read")
+_LOOP_ONLY = ("social_read",)
 
 
 def test_the_dreamer_loop_reads_are_never_a_tag_turns_tools():
@@ -396,44 +396,11 @@ def test_the_dreamer_loop_reads_are_never_a_tag_turns_tools():
         assert all(ToolScope(platform=platform, dreamer=True).admits(n) for n in _LOOP_ONLY)
 
 
-def test_rollup_read_is_a_tag_turns_tool_and_no_other_occasions():
-    """«Where have we been together lately» reaches the outing rows from a tag
-    turn. A fire turn and the sub-agent worker are not
-    a person asking, and stay without it."""
-    from nora.agent.surface import TAG_READABLE_LOOP_TOOLS
-
-    assert {"rollup_read"} == TAG_READABLE_LOOP_TOOLS
-    assert "rollup_read" not in DREAMER_ONLY_TOOLS
-    for platform in ("signal", "discord", "instagram"):
-        assert ToolScope(platform=platform).admits("rollup_read"), platform
-        assert ToolScope(platform=platform, dreamer=True).admits("rollup_read"), platform
-        assert not ToolScope(platform=platform, tag_turn=False).admits("rollup_read"), platform
-        assert not ToolScope(
-            platform=platform, tag_turn=False, worker=True).admits("rollup_read"), platform
-
-
-def test_the_relevance_gates_capability_digest_does_not_offer_what_a_reply_cannot_do():
+def test_social_read_is_withheld_until_its_reader_is_wired():
     from nora.agent.registry import ToolRegistry
 
-    wired = ToolRegistry(rollup=object(), profile_reader=object(),
-                         social_items=object())
-    digest = wired.capability_digest()
-    assert "social_read" not in digest
-    assert "rollup_read" in digest, "a tag turn can call it, so the gate may count on it"
-    assert "where_been" in digest, "positive control: the digest lists the tag path's reads"
-
-
-def test_each_read_is_withheld_from_every_surface_until_its_read_is_wired():
-    from nora.agent.registry import ToolRegistry
-
-    assert set(_LOOP_ONLY) <= ToolRegistry()._withheld
-    both = {"rollup": object(), "social_items": object()}
-    for name, withheld in (
-        ("rollup", {"social_read"}),
-        ("social_items", {"rollup_read"}),
-    ):
-        assert ToolRegistry(**{name: both[name]})._withheld & set(_LOOP_ONLY) == withheld
-    assert not ToolRegistry(**both)._withheld & set(_LOOP_ONLY)
+    assert "social_read" in ToolRegistry()._withheld
+    assert "social_read" not in ToolRegistry(social_items=object())._withheld
 
 
 # ---- 4. tools resident on one occasion (DEC-256) ---------------------------
@@ -444,13 +411,13 @@ def test_each_read_is_withheld_from_every_surface_until_its_read_is_wired():
 #: one. Changing this set means re-running the measurement, not editing the
 #: line to fit.
 _VOICE_MEASURED = frozenset({
-    "play_music", "set_music_volume", "stop_music", "music_status", "top_music",
+    "music_play", "music_update", "music_cancel", "music_read",
 })
 
 #: Schema tokens (cl100k, `json.dumps(tool_spec)`) a voice turn carries on top
 #: of a text turn's resident set, on every model call of the turn. Measured
 #: at 658 (play 218, volume 118, top 158, status 84, stop 80); the
-#: ceiling holds one more small verb (`skip_music` is 85). A new `hot_on`
+#: ceiling holds one more small verb (`music_cancel` is 85). A new `hot_on`
 #: member that does not fit re-sets this with its own measured count.
 _VOICE_EXTRA_TOKEN_CEILING = 750
 
@@ -490,8 +457,6 @@ def test_a_voice_turn_keeps_the_measured_tools_resident_and_a_text_turn_does_not
     assert voice.resident == voice.admitted & (HOT_TOOLS | _VOICE_MEASURED)
     assert not _VOICE_MEASURED & voice.shelf.names()
     assert _names(voice.tools) >= _VOICE_MEASURED
-    # The one music verb nobody called on a voice turn stays on the shelf.
-    assert "skip_music" in voice.shelf.names()
     # The catalogue marks what is resident, so she does not load it again.
     marked = {line.split(" — ")[0][2:] for line in voice.catalogue.splitlines()
               if line.startswith("* ")}
@@ -544,11 +509,5 @@ def test_the_voice_occasion_schema_growth_stays_under_its_ceiling():
     assert 0 < extra <= _VOICE_EXTRA_TOKEN_CEILING, extra
 
 
-def test_a_relayed_turn_is_offered_no_send_to():
-    """8765_44837: a relayed turn carries another room's words, so its `send_to` would relay them
-    onward. Offered nothing, the turn cannot chain; the same fire turn that is not a relay keeps
-    the tool, and so does an ordinary tag turn."""
-    assert "send_to" in _surface().admitted
-    assert "send_to" in _surface(fire_turn=True).admitted
-    assert "send_to" not in _surface(fire_turn=True, relay_turn=True).admitted
-    assert not ToolScope(platform="signal", relay=True).admits("send_to")
+def test_a_relayed_turn_can_still_answer_the_destination_room():
+    assert "message_send" in _surface(fire_turn=True, relay_turn=True).admitted

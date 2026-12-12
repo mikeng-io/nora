@@ -181,7 +181,7 @@ def test_the_reverse_geocoder_backends_conform_to_the_port():
 
 def test_hko_provider_satisfies_the_weather_provider_port():
     """`HkoWeatherProvider` is `WeatherProvider`'s only implementation; the
-    port exists so another region's provider plugs in behind the `weather` tool
+    port exists so another region's provider plugs in behind the `weather_read` tool
     with a shared contract. `isinstance` against the `runtime_checkable` Protocol
     checks the `current` method name; the behavioural contract (fail-soft, the
     current-required rule) is `tests/test_weather.py`."""
@@ -273,7 +273,7 @@ def test_the_image_generator_adapter_satisfies_the_port():
     assert isinstance(XaiImageGenerator(oauth=oauth), ImageGenerator)
 
 
-def test_the_online_now_ports_conform_in_both_implementations():
+def test_the_activity_read_ports_conform_in_both_implementations():
     """`SteamPresenceProvider` and `VoicePresenceSource`,
     both implementations each — the name-level floor every other port gets.
     `DiscordVoicePresence(adapter=DiscordAdapter("tok"))` constructs without a

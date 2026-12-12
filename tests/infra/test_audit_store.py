@@ -186,23 +186,21 @@ async def test_stats_counts_and_reports_the_schema_revision(store):
     assert s["messages"] == 2
     assert s["conversations"] == 1
     assert s["nora_messages"] == 1
-    assert s["latest_ts"] == 1
     assert s["schema_revision"] == head_revision()
 
 
 async def test_stats_on_an_empty_store(store):
     s = await store.stats()
     assert s["messages"] == 0
-    assert s["latest_ts"] == 0
 
 
-async def test_stats_counts_distinct_conversations_and_the_max_ts(store):
+async def test_stats_keeps_physical_counts_after_hide(store):
     await store.append(message=_msg(conv="a", ts=5))
-    await store.append(message=_msg(conv="b", ts=99))
+    hidden = await store.append(message=_msg(conv="b", ts=99))
     await store.append(message=_msg(conv="b", ts=7))
+    assert await store.hide_message(message_id=hidden, now_ms=100)
     s = await store.stats()
     assert s["conversations"] == 2
-    assert s["latest_ts"] == 99
     assert s["messages"] == 3
 
 

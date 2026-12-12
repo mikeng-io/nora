@@ -72,12 +72,13 @@ from nora.domain.social_stream import (
     Counts,
     ItemState,
     Origin,
-    PerceptionOutcome,
     PollStage,
+    Reading,
     RecordedItem,
     cursor_is_bad,
 )
 from nora.infra.sql.blob_refs import held_elsewhere
+from nora.infra.sql.graph_revocations import graph_visible, visible_media
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
@@ -230,8 +231,6 @@ class Relist:
 
 
 class SqlSocialStreamStore(SocialItemWrites):
-    """Record and read the social stream."""
-
     def _readable(self) -> list[Any]:
         """One readable copy of each logical item, respecting opt-outs and hiding."""
         i, s = SOCIAL_ITEM, SOCIAL_ITEM_STATE
@@ -242,7 +241,7 @@ class SqlSocialStreamStore(SocialItemWrites):
         first = i.alias("original_item")
         copied = sa.exists().where(first.c.network == i.c.network, first.c.item_id == i.c.item_id,
             sa.tuple_(first.c.recorded_at, first.c.id) < sa.tuple_(i.c.recorded_at, i.c.id))
-        where: list[Any] = [~stated, ~copied]
+        where: list[Any] = [~stated, ~copied, graph_visible(i)]
         if self._opted_out:
             where.append(i.c.person.not_in(sorted(self._opted_out)))
         return where
@@ -310,7 +309,8 @@ class SqlSocialStreamStore(SocialItemWrites):
         )
         first = (
             sa.select(p.c.person, sa.func.min(p.c.recorded_at))
-            .where(p.c.person.in_(who), p.c.outcome.not_in(_UNANSWERED), p.c.recorded_at <= at)
+            .where(p.c.person.in_(who), p.c.outcome.not_in(_UNANSWERED),
+                   p.c.recorded_at <= at, graph_visible(p))
             .group_by(p.c.person)
         )
         if network is not None:
@@ -643,18 +643,6 @@ class SqlSocialStreamStore(SocialItemWrites):
                 out.setdefault(u, {})[origin] = int(calls or 0)
         return out
 
-    async def record_perception(
-        self, *, network: str, item_id: str, person: str, units: tuple[str, ...],
-        origin: Origin, outcome: PerceptionOutcome, calls: int, at: datetime,
-        reason: str | None = None,
-    ) -> None:
-        """Append one attempt to perceive an item's media."""
-        async with self._engine.begin() as conn:
-            await conn.execute(sa.insert(SOCIAL_PERCEPTION).values(
-                network=network, item_id=item_id, person=person, units=list(units),
-                origin=origin, outcome=outcome, calls=calls, at=at, reason=reason,
-            ))
-
     async def settled_reads(
         self, *, require_perceived: bool, units: Mapping[str, tuple[str, ...]],
         since: datetime,
@@ -745,14 +733,7 @@ class SqlSocialStreamStore(SocialItemWrites):
     async def items_of(
         self, *, persons: Sequence[str], start: datetime, end: datetime, limit: int,
     ) -> list[RecordedItem]:
-        """One person's readable items posted in `[start, end)`, newest first,
-        at most `limit`: polled and back-filled alike, each with the readings
-        its media already have (`media_objects` title and description, in the
-        item's media order) and its current tagged place (`current_place`).
-        `persons` is every id the person's items may be recorded under, their
-        current id and each retired one. Readable is `_readable`'s: not opted
-        out, and no `gone` or `hidden` state row; a `place` row hides
-        nothing. Each carries its latest counts, None while never counted."""
+        """Visible social items in the interval, with current place, counts and scoped readings."""
         if not persons:
             return []
         i = SOCIAL_ITEM
@@ -761,7 +742,7 @@ class SqlSocialStreamStore(SocialItemWrites):
                 i.c.network, i.c.item_id, i.c.source_kind, i.c.collab, i.c.taken_at, i.c.expires_at,
                 # The place as the author has it now: a tag they changed shows
                 # the new place, one they removed shows none.
-                i.c.caption, current_place(i).label("location"), i.c.media_ref,
+                i.c.caption, current_place(i).label("location"), i.c.media_ref, i.c.unit,
             )
             .where(
                 *self._readable(), i.c.person.in_(sorted(set(persons))),
@@ -772,15 +753,23 @@ class SqlSocialStreamStore(SocialItemWrites):
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
-            shas = sorted({sha for r in rows for sha in _media(r.media_ref)})
+            keys = list({(r.unit, sha) for r in rows for sha in _media(r.media_ref)})
+            requested = sa.values(sa.column("unit", sa.Text), sa.column("sha256", sa.Text),
+                                  name="media_scope").data(keys)
             m = MEDIA_OBJECTS
+            reading = sa.func.nora_media_reading_of(sa.func.to_jsonb(m.table_valued()),
+                                                  type_=pg.JSONB)
             readings = {
-                r.sha256: "\n".join(part for part in (r.title, r.description) if part)
+                (r.unit, r.sha256): Reading(title=r.reading["title"],
+                                            description=r.reading["summary"],
+                                            caveat=r.reading["caveat"])
                 for r in await conn.execute(
-                    sa.select(m.c.sha256, m.c.title, m.c.description)
-                    .where(m.c.sha256.in_(shas)),
+                    sa.select(requested.c.unit, m.c.sha256, reading.label("reading"))
+                    .select_from(requested.join(m, m.c.sha256 == requested.c.sha256))
+                    .where(visible_media(unit=requested.c.unit)),
                 )
-            } if shas else {}
+                if r.reading["title"] or r.reading["description"]
+            } if keys else {}
             # The rows are readable already; their latest counts, if any.
             counts = await latest_counts(conn, [(r.network, r.item_id) for r in rows])
         return [
@@ -788,7 +777,8 @@ class SqlSocialStreamStore(SocialItemWrites):
                 network=r.network, kind=r.source_kind, collab=r.collab, taken_at=r.taken_at,
                 expires_at=r.expires_at, caption=r.caption, location=r.location,
                 perception=tuple(
-                    readings[sha] for sha in _media(r.media_ref) if readings.get(sha)
+                    readings[r.unit, sha] for sha in _media(r.media_ref)
+                    if readings.get((r.unit, sha))
                 ),
                 counts=counts.get((r.network, r.item_id)),
             )

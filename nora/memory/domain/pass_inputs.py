@@ -20,6 +20,7 @@ class PassScope:
     unit_name: str | None = None
     anchor_failure: str | None = None
     show_nora_profile: bool = True
+    read_deadline: float | None = None  # Event-loop time of the enclosing graph read.
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +50,7 @@ class ProactiveInput:
 @dataclass(frozen=True, slots=True)
 class WakeInput:
     stimuli: tuple[GraphStimulus, ...]
+    transcript_claims: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +93,7 @@ class AssembledPass:
     agenda_stimuli: tuple[str, ...] = ()
     review_due: tuple[tuple[str, datetime], ...] = ()
     review_next: ReviewCursor | None = None
+    shown_exclusions: frozenset[str] = frozenset()
 
     def render(self) -> str:
         return render_blocks(tuple(replace(block, order=i) for i, block in enumerate(self.blocks)))

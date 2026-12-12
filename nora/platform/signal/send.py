@@ -240,7 +240,7 @@ _DECORATION_KEYS = ("mention", "textStyle", "previewUrl", "previewTitle",
 #: a megabyte-scale picture is two orders of magnitude more to serialize, ship
 #: and have signal-cli hand to the service. It regularly needs longer than ten
 #: seconds and it is not stuck. A send that times out while the image still
-#: arrives makes `send` return `ok=False`, `send_reply` report a failure, and
+#: arrives makes `send` return `ok=False`, `reply_send` report a failure, and
 #: Nora tell the room the path is broken when it is not.
 #:
 #: 60 s is the wall for "signal-cli is genuinely wedged", not a budget anybody
@@ -286,9 +286,9 @@ class SignalSender:
         `Retry-After`, and the body (read only on a 200).
 
         The wire and nothing else, so every refusal and decoration rule in
-        `send` stays real wherever this is replaced. The eval sandbox replaces
-        it (`nora.subject.sandbox_signal`): it has no signal-cli, and a send
-        that always failed told the model `refused` on every reply.
+        `send` stays real wherever this is replaced: an eval case has no
+        signal-cli, and a send that always failed would tell the model
+        `refused` on every reply.
         """
         async with (
             aiohttp.ClientSession(timeout=client_timeout) as session,

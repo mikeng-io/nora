@@ -1,7 +1,7 @@
 """`DreamGuard` — R-7 default-deny for an agent loop with NO terminal verb.
 
 `ReplyGuard` is the tag path's guard, and every one of its extra powers is
-about a turn that must end in `send_reply`: it holds a `Deliverer`, it relaxes
+about a turn that must end in `reply_send`: it holds a `Deliverer`, it relaxes
 `tool_choice` to `auto` once a terminal verb has run, it cancels the model call
 once the terminal budget is spent, and its `terminal` parameter has no default
 because a guard that ends no turn under `tool_choice="required"` is the ~25s

@@ -141,14 +141,7 @@ def add_subcommands(
     # something other than its own opinion. READ ONLY, and
     # it changes no behaviour: it computes over rows that already exist.
     #
-    # `--refusals` is a FILE and not a Prometheus URL on purpose. Gate
-    # refusals come from a counter that resets with the process, and keeping
-    # the fetch outside this command keeps the weak instrument visibly
-    # separate from the durable rows — `scripts/gate_refusals.py` produces the
-    # file, and the day a durable per-verdict row exists only that script is
-    # replaced. Without the flag the two measures that need refusals report
-    # `considered = 0`, which reads as «did not run» and not as «never
-    # happens».
+    # Historical refusal timestamps are optional input for the two refusal measures.
     measure = subparsers.add_parser(
         "measure", parents=[parent],
         help="measures the rooms produce for free — no model, no behaviour change",
@@ -164,7 +157,7 @@ def add_subcommands(
     )
     measure_participation.add_argument(
         "--refusals", type=Path, default=None,
-        help="JSON from scripts/gate_refusals.py; without it the two "
+        help="Historical refusal JSON; without it the two "
              "refusal-side measures report nothing considered",
     )
     measure_participation.set_defaults(func=cmd_measure_participation)
@@ -731,11 +724,10 @@ async def cmd_measure_participation(args: argparse.Namespace) -> int:
 
 
 def _load_refusals(path: Path, *, since: int) -> tuple[tuple[Refusal, ...], str]:
-    """Read `scripts/gate_refusals.py`'s output.
+    """Read recorded refusal timestamps from a historical report.
 
     `at` and `covers_from` are EPOCH MILLISECONDS, matching every other instant
-    these measures handle. `scripts/gate_refusals.py` converts from
-    Prometheus's float seconds; nothing downstream does a second conversion.
+    these measures handle.
 
     Refused rather than silently dropped when the file predates the window:
     a refusal list that stops short makes both measures that read it look
@@ -756,16 +748,14 @@ def _load_refusals(path: Path, *, since: int) -> tuple[tuple[Refusal, ...], str]
         covers_from = int(payload["covers_from"])
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise CliError(
-            f"could not read refusals from {path}: {type(exc).__name__}: {exc}. "
-            "Produce it with scripts/gate_refusals.py."
+            f"could not read refusals from {path}: {type(exc).__name__}: {exc}"
         ) from exc
     if covers_from > since:
         raise CliError(
             f"{path} only covers from {datetime.fromtimestamp(covers_from / 1000, UTC)}, "
             f"but --days asks for {datetime.fromtimestamp(since / 1000, UTC)}. A short "
             "refusal list makes both refusal-side measures look clean, which is "
-            "what they would also say if nothing had been refused. Re-run "
-            "scripts/gate_refusals.py with a wider range, or lower --days."
+            "what they would also say if nothing had been refused. Lower --days."
         )
     provenance = {r.provenance for r in rows} or {"counter"}
     return rows, "/".join(sorted(provenance))
@@ -853,9 +843,7 @@ def parse_instant(text: str) -> datetime:
 
 
 async def cmd_snapshot(args: argparse.Namespace) -> int:
-    """`nora snapshot --at T` — what every restorable store held at T, what
-    was in force, and what cannot be restored; with `--into`, seeded into
-    that (empty, migrated) database."""
+    """Plan a historical snapshot and optionally seed it into an empty, migrated database."""
     at = parse_instant(str(args.at))
     source_url = args.source or _database_url(_config(args))
     dry = bool(args.dry_run) or (args.into is None and args.files_out is None)
@@ -891,6 +879,7 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
                 f"seeded {_redacted(str(args.into))}: {sum(seeded.copied.values())} rows "
                 f"in {len(seeded.copied)} tables, {seeded.history_rows} history rows"
             )
+            print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
                 print(f"  not copied: {count} {table} rows whose parent was not held at T")
     finally:

@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -23,6 +23,7 @@ from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.debrief_store import SqlDebriefStore
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.graph_clock import SqlDueSchedules
+from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.graph_search import (
     projected_graph_search_rows as projected_graph_search_rows,
 )
@@ -30,9 +31,6 @@ from nora.memory.adapters.graph_search import rebuild_graph_search as rebuild_gr
 from nora.memory.adapters.graph_state import entity_anchor_aliases as entity_anchor_aliases
 from nora.memory.adapters.graph_state import unit_edges as unit_edges
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
-from nora.memory.adapters.legacy_agenda import (
-    SqlLegacyAgenda,
-)
 from nora.memory.adapters.legacy_agenda import (
     seed_scheduled_intention as seed_scheduled_intention,
 )
@@ -44,7 +42,20 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_rows import read_apply_time as read_apply_time
+from nora.memory.adapters.query_engine_rows import read_media_inputs as read_media_inputs
+from nora.memory.adapters.register_stored import (
+    MissingRegistrationGuildError as MissingRegistrationGuildError,
+)
+from nora.memory.adapters.register_stored import (
+    load_registration_policy as load_registration_policy,
+)
+from nora.memory.adapters.register_stored import register_rows as register_rows
+from nora.memory.adapters.register_stored import register_with_policy as register_with_policy
 from nora.memory.adapters.replay_receipts import SqlReplayReceipts
+from nora.memory.adapters.retrieval_load import _content
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
@@ -63,7 +74,6 @@ from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.lesson_review import LessonReview
-from nora.memory.app.migrate_legacy_agenda import MigrateLegacyAgenda
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.app.verify import IntentionVerifier
 from nora.memory.app.watches import WatchPoller
@@ -78,6 +88,17 @@ from nora.policy import Policy
 
 def subject_claims(engine: AsyncEngine) -> SqlSubjectClaims:
     return SqlSubjectClaims(engine)
+
+
+def graph_query_engine(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlGraphQueryEngine:
+    return SqlGraphQueryEngine(engine, access, lineage)
+
+
+def row_text(source: str, image: Mapping[str, object]) -> str:
+    """A graph row's content as retrieval renders it for a reader, from the reader's own image."""
+    return render_graph_content(_content(source, image))
 
 
 def tool_specs(deps):
@@ -109,7 +130,9 @@ def admission(
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
 ) -> AdmissionService:
-    identity = AdmissionIdentity(persons, policy, access=access, nora_accounts=nora_accounts)
+    identity = AdmissionIdentity(
+        persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
+    )
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
         lesson_checker=lesson_checker,
@@ -135,12 +158,6 @@ def intention_verifier(
         SqlIntentionVerification(engine, SqlCognitiveGraph(engine)), SqlRollupStore(engine), clock,
         max_poll_gap_ms=int(max_poll_gap_seconds * 1000), room_slots=room_slots,
     )
-
-
-def legacy_agenda_migration(
-    engine: AsyncEngine, policy: Policy, persons: Persons,
-) -> MigrateLegacyAgenda:
-    return MigrateLegacyAgenda(SqlLegacyAgenda(engine, policy, persons))
 
 
 def graph_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> GraphClock:
@@ -177,14 +194,20 @@ def retrieval(
     return RetrievalService(SqlRetrieval(engine, access, lineage, embedding_model), embedder)
 
 
-def configured_graph_reads(cfg, engine, access, lineage) -> GraphReadTools:
-    index = cfg.memory.index
+def configured_graph_context(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, *,
+    embed: bool, embedder_url: str, embedder_model: str,
+) -> tuple[PassAssembler, GraphReadTools]:
+    """Share the configured query embedder between live prefetch and read tools."""
     embedder = LlamaEmbedder(
-        index.embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
-        query_model_file=model_file(index.embedder_model),
-    ) if index.embed else None
-    model = fingerprint(index.embedder_model) if index.embed else None
-    return graph_read_tools(engine, access, lineage, embedder, model)
+        embedder_url, timeout_seconds=QUERY_TIMEOUT_SECONDS,
+        query_model_file=model_file(embedder_model),
+    ) if embed else None
+    model = fingerprint(embedder_model) if embed else None
+    return (
+        pass_assembler(engine, access, lineage, embedder, model),
+        graph_read_tools(engine, access, lineage, embedder, model),
+    )
 
 
 def graph_read_tools(
@@ -192,7 +215,7 @@ def graph_read_tools(
     embedder: QueryEmbedder | None, embedding_model: str | None,
 ) -> GraphReadTools:
     return GraphReadTools(retrieval(engine, access, lineage, embedder, embedding_model),
-                          engine, access, lineage)
+                          graph_query_engine(engine, access, lineage), access, lineage)
 
 
 def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
@@ -201,8 +224,10 @@ def debrief_store(engine: AsyncEngine) -> SqlDebriefStore:
     ))
 
 
-def message_graph_ids(engine: AsyncEngine) -> SqlMessageGraphIds:
-    return SqlMessageGraphIds(engine)
+def message_graph_ids(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlMessageGraphIds:
+    return SqlMessageGraphIds(graph_query_engine(engine, access, lineage))
 
 
 def pass_assembler(
@@ -220,11 +245,13 @@ def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
     return SqlProactiveClaims(engine)
 
 
-def wake_claims(engine: AsyncEngine) -> SqlWakeClaims:
-    return SqlWakeClaims(engine)
+def wake_claims(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlWakeClaims:
+    return SqlWakeClaims(engine, RetrievalAccess(access, lineage))
 
 
 def replay_receipts(
-    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
 ) -> SqlReplayReceipts:
-    return SqlReplayReceipts(engine, access, lineage, policy)
+    return SqlReplayReceipts(engine, access, lineage)

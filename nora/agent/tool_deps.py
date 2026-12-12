@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from nora.agent.catalog.groups import LOAD_TRANSCRIPT_MAX
+from nora.agent.catalog.groups import TRANSCRIPT_READ_MAX
 from nora.agent.computer_ctx import build_computer_ctx
 from nora.agent.lineage import LineagePolicy
 from nora.agent.links import LinkCarry
@@ -29,8 +29,6 @@ from nora.agent.toolkit.files import (
 )
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
-    RecordQuerySource,
-    RollupReadSource,
     RoomDirectory,
     SocialItemsSource,
 )
@@ -161,7 +159,7 @@ class ToolDeps:
     browser: BrowserRunner | None = None
     computer_admission: Any = None
     browser_manager: Any = None
-    computer_dm_scope_for: Callable[[str, str], str | None] | None = None
+    computer_scope_for: Callable[..., str] | None = None
     computer_context_invalidate: Callable[[str], None] | None = None
     artifact_link_base: str = ""
     relay: Relay | None = None
@@ -178,10 +176,8 @@ class ToolDeps:
     shelf: ToolShelf | None = None
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None
     rooms: RoomDirectory | None = None
-    record: RecordQuerySource | None = None
     observations: Any = None
     lineage: LineagePolicy | None = None
-    rollup: RollupReadSource | None = None
     profile_reader: GraphProfileReader | None = None
     social_items: SocialItemsSource | None = None
     subagent: SubagentDesk | None = None
@@ -255,6 +251,9 @@ class ToolDeps:
             self.link_carry.claim_documents(getattr(self.documents, "link_base", ""))
         bound_conversation_id = self.conversation_id
         object.__setattr__(self, "bound_conversation_id", bound_conversation_id)
+        scope_media = getattr(self.media_store, "for_audience", None)
+        if scope_media is not None and (unit := self._unit()) is not None:
+            object.__setattr__(self, "media_store", scope_media(unit))
         bound_window: tuple[TranscriptRow, ...] = tuple(self.transcript or ())
         object.__setattr__(self, "bound_window", bound_window)
         lookup_rows: tuple[TranscriptRow, ...] = tuple(self.lookup_window or self.bound_window)
@@ -327,7 +326,7 @@ class ToolDeps:
         object.__setattr__(self, "_online_states", _online_states)
         _online_arms = ("online", "playing", "voice")
         object.__setattr__(self, "_online_arms", _online_arms)
-        _media_window = self.context_window + LOAD_TRANSCRIPT_MAX
+        _media_window = self.context_window + TRANSCRIPT_READ_MAX
         object.__setattr__(self, "_media_window", _media_window)
         video_on_tag = not (self.fire_turn or self.dream_adaptor or self.subagent_job)
         object.__setattr__(self, "video_on_tag", video_on_tag)

@@ -14,7 +14,7 @@ from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble_declared
 from nora.domain.composed import Composed, compose_body
 from nora.domain.external_files import render_file_links
 from nora.domain.models import NormalizedMessage, TranscriptRow
-from nora.engagement.stages.debrief import ModelClient, ObjectiveSource
+from nora.engagement.debrief_types import ModelClient, ObjectiveSource
 from nora.memory import (
     ActAuthority,
     AdmissionResult,

@@ -120,11 +120,12 @@ async def test_only_engagement_can_compose_a_delivery(reflection):
         transit_source=None,
     )}
     with act_event("pass-1", _authority(reflection)):
-        assert await tools["send_reply"](text=PUBLIC) == "unavailable"
+        result = await tools["message_send"](text=PUBLIC)
+        assert result["status"] == "unavailable"
     store.reserve.assert_not_awaited()
     assert sink.sent == []
     with act_event("pass-1", _authority("called")):
-        assert await tools["send_reply"](text=PUBLIC) == "sent"
+        assert await tools["message_send"](text=PUBLIC) == {"status": "ok"}
     store.reserve.assert_awaited_once()
     assert sink.sent == [(TARGET, PUBLIC)]
 

@@ -117,6 +117,16 @@ def _affected_target() -> str:
     return repr(target_context(_row(), deleted=False, author="A"))
 
 
+def _render_exchange() -> str:
+    from dataclasses import replace
+
+    from nora.memory.adapters.graph_row_render import render_graph_row
+    from tests.unit.test_graph_row_render import ITEM, RENDER
+
+    exchange = replace(ITEM, kind="aggregate", source="graph_exchange", content=f"Speaker: {URL}")
+    return render_graph_row(exchange, **RENDER)
+
+
 def _judge_lifecycle() -> str:
     """The canonical effects the judge model sees, via `Judge.bind_evidence`."""
     from evals.rebuilt.grading import Judge
@@ -143,6 +153,7 @@ RENDERERS = {
     "reaction.render_recent": _reaction,
     "tools._transcript_messages": _tool_result,
     "observations.target_context": _affected_target,
+    "graph.render_exchange": _render_exchange,
     "grading.bind_evidence": _judge_lifecycle,
 }
 
@@ -192,16 +203,13 @@ HAND_BUILT = {
         "graph debrief evidence and room messages",
     ("nora/agent/prefill.py", "_tag_block"): "<tag_message>, the message she answers",
     ("nora/agent/prefill.py", "_replying_to_block"): "<replying_to>, the quoted parent",
-    ("nora/subject/context_selector_render.py", "selector_prompt"):
-        "the eval selector's <tag_message>",
     ("nora/agent/reaction.py", "render_recent"): "the GIF picker's recent lines",
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
-        "load_transcript / room_read / record_query results",
-    ("nora/conversation/adapters/tools/record.py", "who_said"): "who_said hits",
+        "transcript_read / record_query results",
+    ("nora/conversation/adapters/tools/record.py", "transcript_search"): "transcript_search hits",
     ("nora/domain/blocks.py", "render_rows"): "every line renderer",
     ("nora/domain/blocks.py", "render_elements"): "every element renderer",
     ("nora/domain/blocks.py", "render_bullets"): "every Honcho conclusion and card",
-    ("evals/rebuilt/fold_evidence.py", "render_evidence"): "the fold judge's evidence",
     ("evals/rebuilt/grading.py", "bind_evidence"):
         "the drive judge's bound lifecycle effects (subject_effects rows)",
 }
@@ -248,16 +256,13 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     # ADR 0037 moved the tool sinks: the store reads now live in
     # toolkit/transcript.py (the shared renderer; its callers enrich first)
     # and query.py below; the renderers themselves are in HAND_BUILT above.
-    "nora/conversation/adapters/tools/query.py":
-        "renders record hits through the shared _transcript_messages (HAND_BUILT)",
     "nora/app/fire.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/engagement/context.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
-    "nora/engagement/stages/debrief.py": "blocks: debrief_render.render_elements",
     "nora/memory/adapters/debrief_store.py": "graph_debrief._evidence_body (HAND_BUILT)",
-    "nora/ingest/relevance_gate.py": "blocks: render_messages",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/infra/sql/snapshot.py": "blocks: the snapshot's rows reach the eval subject's renderers",
+    "nora/infra/sql/graph_exchanges.py": "blocks: exchange rows go through render_graph_row",
 }
 
 
@@ -345,9 +350,6 @@ _FSTRING_EXEMPT = {
     ("nora/domain/notes.py", "__post_init__"): "a length in an error message",
     ("nora/domain/standing.py", "__post_init__"): "a length in an error message",
     ("nora/testing/standing_store.py", "write"): "a length in an error message",
-    ("evals/rebuilt/fold_evidence.py", "render_evidence"):
-        "ONE f-string here is her prior Standing (`prior.body`, model-written); "
-        "the room's rows are rendered in their own f-string, checked by HAND_BUILT",
 }
 
 

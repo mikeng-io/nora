@@ -45,11 +45,9 @@ from nora.app.composition_computer import build_computer
 from nora.app.composition_documents import service
 from nora.app.composition_dreamer import enabled
 from nora.app.composition_fire import (
-    build_gate,
     build_recover,
     compute_poller,
     path,
-    trigger,
 )
 from nora.app.composition_models import build_runner, lane, runners, source
 from nora.app.composition_onboarding import onboarding
@@ -107,9 +105,10 @@ from nora.app.voice_events import VoiceEventConsumer
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
-from nora.config_reload import ReloadFiles
+from nora.config_reload import BootConfig, ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.computer_exports import ComputerExportStore
+from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore, RoomKey
 from nora.domain.media_join import MediaJoin
 from nora.domain.ports import (
@@ -131,7 +130,6 @@ from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.ingest.pipeline import IngestPipeline
-from nora.ingest.relevance_gate import RelevanceGate
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.health import LLMState
 from nora.obs.metrics import Metrics
@@ -150,7 +148,6 @@ from .dispatch import Dispatcher
 from .fire import (
     FirePath,
 )
-from .participation import ParticipationTrigger
 from .runtime import BackgroundTasks, ComputerLifecycle
 
 log = logging.getLogger("nora.app.composition")
@@ -236,26 +233,7 @@ class Dependencies:
     bridge_runtime: BridgeRuntime | None
     #: Managed-identity reconciler — None unless managed + collections declared.
     onboarding: Any
-    # The participation occasion's quiescence trigger, None unless
-    # `[participation] enabled` AND a fire path was
-    # built. `nora/__main__.py` spawns `runtime.participation_loop` on it —
-    # the same "dependencies, not config" split every other loop uses.
-    participation_trigger: ParticipationTrigger | None
-    #: The deployed gate, named so it can be reached without a private.
-    #:
-    #: It is BUILT below beside `participation_trigger` and held by it
-    #: (`ParticipationTrigger._gate`); one branch constructs both, so the two
-    #: cannot come apart. This field is not a second instance.
-    #:
-    #: The gate is an ENTRY POINT into Nora and, like every other entry point
-    #: (`dispatcher`, `engagement`, `participation_trigger`,
-    #: `dreamer_runtime`), is an attribute here, so a harness can reach the
-    #: deployed one rather than building a second.
-    relevance_gate: RelevanceGate | None
-    #: The deployed fire path, named for the same reason as `relevance_gate`
-    #: above: it is an ENTRY POINT.
-    #:
-    #: FirePath.speak handles compute results and the ambient trigger.
+    #: Deployed entry point for compute results and explicitly driven ambient passes.
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
     #: The ONE `<presence>` reader the tag path's
@@ -394,8 +372,8 @@ async def build_dependencies(
     cfg: Config,
     *,
     clock: Callable[[], datetime] = wall_clock,
-    operational_clock: Callable[[], datetime] | None = None,
-    include_graph_reads: bool = True,
+    operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
+    eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
     """Build the process graph from cfg and return its runtime Dependencies.
 
@@ -406,23 +384,22 @@ async def build_dependencies(
     `clock` sets the time that passes see. `operational_clock` defaults to it
     and drives deadlines, leases and idle expiry. The eval subject can freeze
     the time a pass sees while maintenance uses wall time.
-
     **Startup failure closes what it built.** Each acquisition registers
     with the `StartupOwner` before the next `await`; a raise or a cancel
     unwinds it in shutdown order and the ORIGINAL error propagates. A
     returned `Dependencies` transfers ownership to `close_dependencies`.
     """
     return await StartupOwner.run(
-        _compose_dependencies, cfg,
-        clock=clock, operational_clock=operational_clock,
-        include_graph_reads=include_graph_reads)
+        _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
+        eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
+        boot_config=boot_config,
+    )
 
 
 async def _compose_dependencies(
     cfg: Config, *, clock: Callable[[], datetime],
-    operational_clock: Callable[[], datetime] | None,
-    include_graph_reads: bool,
-    owner: StartupOwner,
+    operational_clock: Callable[[], datetime] | None, eval_computer: ScopedEndpoint | None,
+    graph_read_timeout_seconds: float | None, owner: StartupOwner, boot_config: BootConfig | None,
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
@@ -444,14 +421,16 @@ async def _compose_dependencies(
     discord_box = _platforms_channels.discord_box
     discord_control = _platforms_channels.discord_control
     owner.own_discord_control(discord_control)
-    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics)
+    _stores_identity = identity(cfg=cfg, channel_directory=channel_directory, metrics=metrics,
+                                strict_boot=boot_config is not None)
     allowlist = _stores_identity.allowlist
     persons = _stores_identity.persons
     reload_files: ReloadFiles = _stores_identity.reload_files
     _stores_backend = await identity_backend(
-        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons,
-        owner=owner)
+        allowlist=allowlist, cfg=cfg, metrics=metrics, persons=persons, owner=owner,
+        semantic_clock=None if clock is wall_clock else clock)
     engine = _stores_backend.database.engine
+    await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view
@@ -478,13 +457,12 @@ async def _compose_dependencies(
         allowlist=allowlist, background=lambda: background, cfg=cfg,
         clock=clock, compute_jobs=compute_jobs,
         computer_context=lambda: computer_context, engine=engine,
-        metrics=metrics, op_clock=op_clock, owner=owner,
+        metrics=metrics, op_clock=op_clock, owner=owner, eval_computer=eval_computer,
     )
     browser_manager = _computer.browser_manager
     computer = _computer.computer
     computer_admission = _computer.computer_admission
     computer_context = _computer.computer_context
-    computer_dm_scope_for = _computer.computer_dm_scope_for
     computer_events = _computer.computer_events
     computer_leases = _computer.computer_leases
     computer_probe = _computer.computer_probe
@@ -529,8 +507,8 @@ async def _compose_dependencies(
     document_service = _documents_service.document_service
     documents_context = _documents_service.documents_context
     _subagents_subjects = _subagents_wire.subjects(
-        cfg=cfg, compute_jobs=compute_jobs, document_service=document_service, metrics=metrics
-    )
+        cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service,
+        metrics=metrics)
     subagents_context = _subagents_subjects.subagents_context
     _media_join = _media_wire.join(cfg=cfg, media_objects=media_objects, metrics=metrics)
     media_join = _media_join.media_join
@@ -591,21 +569,17 @@ async def _compose_dependencies(
     debounce = _runtime_tasks.debounce
     llm_state = _runtime_tasks.llm_state
     _platforms_policies = policies(
-        allowlist=allowlist,
-        cfg=cfg,
-        discord_control=discord_control,
-        discord_token=discord_token,
-        registry=registry,
+        allowlist=allowlist, cfg=cfg, discord_control=discord_control,
+        discord_token=discord_token, registry=registry, metrics=metrics,
+        engine=engine if boot_config else None,  # only the agent's audience is recorded
     )
     policy = _platforms_policies.policy
     presence_reader = _platforms_policies.presence_reader
     rosters = _platforms_policies.rosters
     room_commands = _people_wire.room_management(_stores_managed.services, rosters=rosters)
-
     onboarding_runner = onboarding(
         cfg=cfg, managed_services=_stores_managed.services,
         discord_control=discord_control, discord_token=discord_token).onboarding
-    _people_note_maps = _people_wire.note_maps(allowlist=allowlist)
     _people_unit_rooms = _people_wire.unit_rooms(allowlist=allowlist)
     unit_rooms = _people_unit_rooms.unit_rooms
     _pipelines_shared = build_shared(
@@ -771,17 +745,16 @@ async def _compose_dependencies(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service
     )
     subagent_desk = _agent_desk.subagent_desk
+    graph_assembler, graph_reads = _memory_wire.configured_graph_context(
+        engine, access, lineage, embed=cfg.memory.index.embed,
+        embedder_url=cfg.memory.index.embedder_url, embedder_model=cfg.memory.index.embedder_model)
     graph_debrief = build_graph_debrief(
-        _memory_wire, dreamer_instructions, cfg, engine, access, lineage, persons_view,
+        _memory_wire, dreamer_instructions, cfg, engine, access, graph_assembler, persons_view,
         allowlist, doctrine_store, content_checks, clock, metrics, slots, model_client_for,
     )
-    profile_reader = _memory_wire.pass_assembler(engine, access, lineage, None, None)
     engagement_graph = EngagementGraph(
-        access, _memory_wire.message_graph_ids(engine), profile_reader,
-    )
-    graph_reads = (
-        _memory_wire.configured_graph_reads(cfg, engine, access, lineage)
-        if include_graph_reads else None
+        access, _memory_wire.message_graph_ids(engine, access, lineage), graph_assembler,
+        timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
     )
     _agent_registry = build_registry(
         allowlist=allowlist, blobs=blobs,
@@ -789,11 +762,11 @@ async def _compose_dependencies(
         cfg=cfg,
         clock=clock, computer=computer, computer_admission=computer_admission,
         computer_context=computer_context,
-        computer_dm_scope_for=computer_dm_scope_for, computer_events=computer_events,
+        computer_scope_for=computer_scope_for, computer_events=computer_events,
         computer_exports=computer_exports, computer_leases=computer_leases,
         computer_sessions=computer_sessions, computer_settings=computer_settings,
         content_checks=content_checks,
-        discord_presence=discord_presence, profile_reader=profile_reader,
+        discord_presence=discord_presence, profile_reader=graph_assembler,
         document_service=document_service, engine=engine,
         fetch_client=fetch_client, geocoder=geocoder,
         giphy_client=giphy_client, image_generator=image_generator,
@@ -802,7 +775,6 @@ async def _compose_dependencies(
         media_descriptions=media_descriptions,
         media_join=media_join,
         media_objects=media_objects,
-
         graph_retrieval=graph_reads,
         engagement_graph_retrieval=graph_reads,
         intention_admission=graph_debrief.admission,
@@ -954,14 +926,14 @@ async def _compose_dependencies(
     )
     fire_path = _fire_path.fire_path
     proactive_poller = build_proactive(
-        _memory_wire, engine, cfg.heartbeat, op_clock, slots,
+        _memory_wire, engine, cfg.heartbeat, clock, slots,
         FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
                  registry.adapters, rosters, preview_source),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
                   cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,
                   graph_debrief.revisions, tool_call_log_store, reasoning_strip_store),
-        graph_debrief, lineage,
+        graph_debrief, graph_assembler,
     )
     if cfg.heartbeat.enabled:
         background.spawn(proactive_poller.run())
@@ -1015,28 +987,10 @@ async def _compose_dependencies(
     social_poller = _social_poller.social_poller
     _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
     story_expiry = _social_expiry.story_expiry
-    _fire_trigger = trigger()
-    participation_trigger = _fire_trigger.participation_trigger
-    _fire_gate = build_gate(
-        audit=audit,
-        cfg=cfg,
-        doctrine_store=doctrine_store,
-        engine=engine,
-        fire_path=fire_path,
-        media_join=media_join,
-        metrics=metrics,
-        model_client_for=model_client_for,
-        persons=persons_view,
-        route_model=route_model,
-        slots=slots,
-    )
-    gate = _fire_gate.gate
-    participation_trigger = _fire_gate.participation_trigger
     _pipelines_dispatcher = build_dispatcher(
         background=background,
         engagement=engagement,
         ingest=ingest,
-        participation_trigger=participation_trigger,
         room_command=room_commands.is_command,
     )
     dispatcher = _pipelines_dispatcher.dispatcher
@@ -1046,14 +1000,11 @@ async def _compose_dependencies(
         cfg=cfg,
         engagement=engagement,
         engine=engine,
-        fire_path=fire_path,
         ingest=ingest,
         metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
-        participation_trigger=participation_trigger,
         persons=persons,
-        policy=policy,
         registry=registry,
         slots=slots,
         owner=owner,
@@ -1107,8 +1058,7 @@ async def _compose_dependencies(
     computer_sweeper = _computer_sweeper.computer_sweeper
     return Dependencies(
         config_reload=reload_files, discord_control=discord_control,
-        audit=audit,
-        persons=persons_view, access=access,
+        audit=audit, persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
         managed_link_delivery=link_delivery,
         metrics=metrics,
@@ -1133,8 +1083,6 @@ async def _compose_dependencies(
         registry=registry,
         bridge_runtime=bridge_runtime,
         onboarding=onboarding_runner,
-        participation_trigger=participation_trigger,
-        relevance_gate=gate,
         fire_path=fire_path,
         proactive_poller=proactive_poller,
         self_presence=presence_reader,
@@ -1178,7 +1126,7 @@ async def _compose_dependencies(
         ),
         computer_probe=computer_probe,
         health_recorder=AdapterHealthRecorder(
-            log=SqlSourceHealthLog(engine),
+            log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(),
             metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
@@ -1188,16 +1136,17 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, op_clock, metrics, fetch_client or search_client,
-            analytics=cfg.analytics, room_slots=WakeRoomSlots(policy, slots)),
+        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
+            operational_clock=op_clock, analytics=cfg.analytics,
+            room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(
             MemoryEmbedWorker(
-                engine,
-                LlamaEmbedder(cfg.memory.index.embedder_url),
+                engine, LlamaEmbedder(cfg.memory.index.embedder_url),
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
-                metrics=metrics,
+                metrics=metrics, units=allowlist.unit_workspaces, blobs=blobs,
+                media_inputs=_memory_wire.read_media_inputs,
             )
             if cfg.memory.index.embed
             else None

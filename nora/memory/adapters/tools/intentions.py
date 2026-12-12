@@ -6,7 +6,12 @@ from typing import Annotated, Any
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
-from nora.memory.app.act_scope import active_act_authority, pass_created_intentions, pass_shown
+from nora.memory.app.act_scope import (
+    active_act_authority,
+    pass_created_intentions,
+    pass_shown,
+    resolve_graph_handle,
+)
 from nora.memory.app.admission import AdmissionService, Unavailable
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
@@ -41,6 +46,7 @@ _REFUSALS = {
     "invalid_field": "Fix the named field and submit that operation again.",
     "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
     "citation_not_shown": "Use a citation from this pass's context or graph reads.",
+    "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
     "illegal_endpoints": "Check the referenced IDs and their row kinds.",
     "illegal_basis": "Use a row that supports the requested relation.",
@@ -48,6 +54,8 @@ _REFUSALS = {
     "illegal_transition": "Read the intention and check which operations it permits.",
     "pointer_entity": "Use an intention ID for the base.",
     "duplicate_delivery": "Read the conflicting intention before scheduling another delivery.",
+    "already_delivered": "A matching delivery already happened.",
+    "uncertain_prior": "A matching delivery may already have happened.",
     "stale_base": "Read the current intention and use its current ID.",
     "trigger_without_evidence": "Cite what warrants changing the trigger.",
     "scope_widening": "Use evidence and links that share the intended scope.",
@@ -67,10 +75,10 @@ _OperationInput = Annotated[
 ]
 
 
-def _make_intention_commit(deps):
+def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
 
-    async def intention_commit(operations: list[_OperationInput]) -> dict:
+    async def graph_commit(operations: list[_OperationInput]) -> dict:
         """Commit intentions and return a result for each operation. Call this
         when a commitment needs to be opened, revised, dropped or closed.
 
@@ -86,10 +94,10 @@ def _make_intention_commit(deps):
                 and owed_to. Use graph IDs shown in this pass for references.
         """
         return await submit_operations(
-            operations, admission, metrics, "intention_commit", _parse_commit,
+            operations, admission, metrics, "graph_commit", _parse_commit,
         )
 
-    return intention_commit
+    return graph_commit
 
 
 def _parse_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
@@ -125,6 +133,22 @@ def _limit_passive_commit(entry: IntentionProposal, created: Collection[str]) ->
     return None
 
 
+def resolve_operation_handles(raw: object) -> object:
+    if not isinstance(raw, dict):
+        return raw
+    refs = {"base", "source", "target", "witness", "graph_id"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about"}
+    return {
+        key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
+        else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
+              else resolve_operation_handles(item) for item in value]
+        if key in lists and isinstance(value, list)
+        else resolve_operation_handles(value) if isinstance(value, dict)
+        else value
+        for key, value in raw.items()
+    }
+
+
 async def submit_operations(
     operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
     parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
@@ -146,11 +170,11 @@ async def submit_operations(
                 for _ in operations
             ],
             "note": ("The intention store is unavailable." if admission is None
-                     else "No active pass can submit operations." if name != "intention_commit"
+                     else "No active pass can submit operations." if name != "graph_commit"
                          else "No active pass can commit intentions."),
         }
 
-    parsed = parse(operations, context)
+    parsed = parse([resolve_operation_handles(raw) for raw in operations], context)
     proposals = tuple(entry for entry in parsed if not isinstance(entry, Refusal))
     admitted = await admission.admit(proposals, context, shown) if proposals else None
     admission_outcomes = admitted.outcomes if admitted is not None else ()
@@ -162,7 +186,7 @@ async def submit_operations(
     stored = iter(admission_outcomes)
     created = (
         pass_created_intentions()
-        if name == "intention_commit"
+        if name == "graph_commit"
         and context.occasion == "proactive" and authority.intention is None
         else None
     )

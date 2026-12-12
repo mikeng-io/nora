@@ -134,7 +134,7 @@ async def test_list_for_conversation_scopes_to_conversation(store):
     assert [e.id for e in out] == [here.id]
 
 
-async def test_a_rows_platform_round_trips_and_scopes_its_room_read(store):
+async def test_a_rows_platform_round_trips_and_scopes_its_transcript_read(store):
     """The persisted platform is read back and is part of the room scope: the
     same conversation string on two platforms is two rooms, and a signal read
     does not see the whatsapp row."""

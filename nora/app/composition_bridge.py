@@ -8,7 +8,6 @@ import redis.asyncio as aioredis
 
 from nora.app.bridge_queue import BridgeRuntime, DbSpeakingLocks, StreamReader, WorkRunner
 from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
-from nora.infra.sql.participation_state import SqlParticipationStateStore
 from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.bridge.inspection import prime as prime_queue_metrics
 from nora.platform.registry import bridge_platforms
@@ -23,9 +22,9 @@ class RuntimeWiring:
 
 async def runtime(
     allowlist: Any, cfg: Any, engagement: Any, engine: Any,
-    fire_path: Any, ingest: Any, metrics: Any,
-    observation_store: Any, onboarding: Any, participation_trigger: Any,
-    persons: Any, policy: Any, registry: Any, slots: Any,
+    ingest: Any, metrics: Any,
+    observation_store: Any, onboarding: Any,
+    persons: Any, registry: Any, slots: Any,
     access: Any = None, room_command: Any = None, owner: Any = None,
 ) -> RuntimeWiring:
 
@@ -45,19 +44,6 @@ async def runtime(
             # exists from here on.
             owner.own_bridge(redis=bridge_redis)
         bridge_locks = DbSpeakingLocks(bridge_store)
-        if participation_trigger is not None:
-            # The durable window close lives in the same work ledger as every other obligation:
-            # watermark + candidate folds + fire row in ONE commit, so a force-recreate never finds
-            # a judged window whose turn nobody owns.
-            async def close_participation_window(
-                platform: str, conversation_id: str, window_end_ms: int,
-                conversation_type: str,
-            ) -> None:
-                await bridge_store.close_participation_window(
-                    platform, conversation_id, window_end_ms, conversation_type
-                )
-
-            participation_trigger.set_close_handoff(close_participation_window)
         bridge_runner = WorkRunner(
             store=bridge_store,
             redis=bridge_redis,
@@ -69,9 +55,7 @@ async def runtime(
             # Claims only rows of LIVE platforms: a degraded platform's work
             # stays pending until its identity is registered.
             live_platforms=registry.live_platforms,
-            gate=policy,
             metrics=metrics,
-            participation=participation_trigger,
             # Absorption is a PER-MESSAGE admission fact, never a wiring constant: each obligation
             # carries the value canonical policy computed at ingest, and the deferred executor
             # rechecks the allowlist as it stands when the work actually runs.
@@ -79,8 +63,6 @@ async def runtime(
             allowlist=allowlist,
             persons=persons,
             access=access,
-            fire_speak=fire_path.speak if fire_path else None,
-            participation_state=SqlParticipationStateStore(engine),
             observations=observation_store,
             # The SAME predicate the live dispatcher holds — one command rule.
             room_command=room_command,

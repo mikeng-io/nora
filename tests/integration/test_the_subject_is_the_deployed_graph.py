@@ -47,15 +47,11 @@ def _bridge_app(received: list[dict]) -> web.Application:
         state = "rejected" if body["request"]["text"] == "reject" else "confirmed"
         return web.json_response({"state": state, "platform_ref": f"generated-{len(received)}"})
 
-    async def groups(request: web.Request) -> web.Response:
-        return web.json_response([{"id": "g1", "members": []}])
-
     async def absent(request: web.Request) -> web.Response:
         return web.json_response({"error": "known_missing"}, status=404)
 
     app.router.add_get("/v1/self", identity)
     app.router.add_post("/v1/actions", action)
-    app.router.add_get("/v1/groups", groups)
     app.router.add_get("/known-absent", absent)
     return app
 
@@ -101,11 +97,12 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
         "wake_tick_seconds", "graph_batches", "cognition_runner", "cognition_shutdown",
         "reminders", "events", "proactive_screen", "room_event_shown",
+        "participation_trigger", "relevance_gate",
     }
     assert added | {"access", "managed_services", "managed_session"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 72
+    assert len(fields) == 70
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests
@@ -179,6 +176,35 @@ async def test_database_alias_uses_only_addresses_resolved_before_isolation(monk
         with pytest.raises(PermissionError):
             socket.getaddrinfo("other.invalid", 5432)
         assert len(environment.denied) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("declare_authority", [True, False], ids=["declared", "absent"])
+async def test_trial_admits_only_declared_database_ports(declare_authority: bool) -> None:
+    with socket.socket() as trial, socket.socket() as authority, socket.socket() as unrelated:
+        for listener in (trial, authority, unrelated):
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+        trial_address = trial.getsockname()
+        authority_address = authority.getsockname()
+        authority_url = (
+            f"postgresql://127.0.0.1:{authority_address[1]}/authority"
+            if declare_authority else None
+        )
+        async with IsolatedServices(
+            database_url=f"postgresql://127.0.0.1:{trial_address[1]}/trial",
+            revocation_authority_url=authority_url,
+            applications={},
+        ):
+            with socket.socket() as trial_client, socket.socket() as authority_client:
+                trial_client.connect(trial_address)
+                if declare_authority:
+                    authority_client.connect(authority_address)
+                else:
+                    with pytest.raises(PermissionError, match="not isolated"):
+                        authority_client.connect(authority_address)
+            with socket.socket() as client, pytest.raises(PermissionError, match="not isolated"):
+                client.connect(unrelated.getsockname())
 
 
 @pytest.mark.asyncio
@@ -415,7 +441,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
                  for platform in ("signal", "discord", "whatsapp", "instagram")
                  for key, value in (("enabled", True), ("mode", "bridge"))}
     overrides.update({f"{name}.enabled": True for name in (
-        "cognition", "heartbeat", "compute", "participation", "relevance_gate", "presence")})
+        "cognition", "heartbeat", "compute", "participation", "presence")})
     overrides["memory.index.embed"] = True
     now = datetime(2026, 1, 1, tzinfo=UTC)
     spec = SubjectSpec(database_url=clean_pg_url, workdir=tmp_path,
@@ -440,7 +466,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
         assert all(getattr(subject.cfg.platforms, p).mode == "bridge"
                    for p in subject.deps.registry.adapters)
         assert all(getattr(subject.cfg, name).enabled for name in (
-            "heartbeat", "compute", "participation", "relevance_gate", "presence"))
+            "heartbeat", "compute", "participation", "presence"))
         assert assert_no_egress(subject)["isolated"]
         assert not environment.denied
         # The control uses production's composition root directly. Compare

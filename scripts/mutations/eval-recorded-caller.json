@@ -7,25 +7,25 @@
     "target": "tests/integration/subject/test_sdk_recorded_caller.py::test_sdk_cases_use_real_subjects_in_distinct_owned_services"
   },
   {
-    "name": "SDK position judging binds the recorded service routes",
+    "name": "the draw binds each judge to the composed subject config",
     "file": "evals/backbone.py",
     "old": "                spec = dataclasses.replace(spec, judge=spec.judge.bind(subject.cfg))",
     "new": "                pass",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
+    "target": "tests/unit/test_eval_deployment_binding.py::test_a_draw_grades_against_the_policy_it_composed"
   },
   {
     "name": "bound judge config wins over the original file",
     "file": "evals/rebuilt/grading.py",
     "old": "        if self.config is not None:\n",
     "new": "        if False:\n",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
+    "target": "tests/unit/test_subject_obtain.py::test_judges_keep_the_bound_config_instead_of_reloading_deployment_routes"
   },
   {
     "name": "SDK protocol outcomes cannot claim model behavior",
     "file": "evals/measurement.py",
     "old": "        if not self.behavioral:\n            return UNMEASURED\n        if error:",
     "new": "        if not self.behavioral:\n            return PASS\n        if error:",
-    "target": "tests/integration/subject/test_sdk_position_judge.py::test_sdk_position_judge_retains_recorded_responses[position]"
+    "target": "tests/unit/test_eval_report_accounting.py::test_the_draw_state_stamps_the_bound_measurement_not_a_literal"
   },
   {
     "name": "loaded service input bytes survive source changes",

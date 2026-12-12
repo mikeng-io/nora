@@ -3,19 +3,7 @@ from __future__ import annotations
 from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
-    "rollup_read": NativeTool(
-        4,
-        time_shiftable=True,
-        source_tier="confirmed",
-        cacheable=False,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
-    "memory_read": NativeTool(
+    "graph_read": NativeTool(
         8,
         source_tier="remembered",
         read_only=True,
@@ -25,7 +13,7 @@ TOOLS = {
         output_contract="three_state",
         level=3,
     ),
-    "memory_search": NativeTool(
+    "graph_search": NativeTool(
         8,
         source_tier="remembered",
         read_only=True,
@@ -35,7 +23,7 @@ TOOLS = {
         output_contract="three_state",
         level=2,
     ),
-    "profile_dispute": NativeTool(
+    "graph_dispute": NativeTool(
         1,
         side_effect_state="confirmed",
         idempotency="non_idempotent",

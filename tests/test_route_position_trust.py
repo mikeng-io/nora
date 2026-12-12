@@ -1,15 +1,15 @@
-"""R-57: a live position `where_is` disclosed this turn may seed a `route`
+"""R-57: a live position `location_read` disclosed this turn may seed a `route_search`
 argument only where the room already trusts you with location.
 
-The block on a `where_is`-derived address entering `route` must live in CODE,
+The block on a `location_read`-derived address entering `route_search` must live in CODE,
 not only in `nora/skills/navigation/SKILL.md` prose — the skill might not even
 load that turn, so prose alone would not stop a live position from reaching
-Google. `route`'s R-28 screen already catches an
+Google. `route_search`'s R-28 screen already catches an
 identifier, a raw coordinate, and a known person's name; this adds the fourth
 case it never covered — a plain address string, which cannot be told apart
 from a place the user typed by SHAPE alone. The only ground truth is
-provenance: did `where_is` actually say this address, THIS turn. `where_is`
-and `route` share one turn-scoped set for exactly that reason.
+provenance: did `location_read` actually say this address, THIS turn. `location_read`
+and `route_search` share one turn-scoped set for exactly that reason.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ class _CannedPresence:
             recorded_at=FIX_TS, address=None,
         )
 
-    async def places_for(self, *, circle_id: str) -> list[SavedPlace]:
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list[SavedPlace]:
         return []
 
     async def window(self, *, circle_id, person_id, since_ts, until_ts):
@@ -50,7 +50,7 @@ class _CannedPresence:
 
 
 class _RecordingClient:
-    """Records whether `route` reached it — the probe that a refusal reached
+    """Records whether `route_search` reached it — the probe that a refusal reached
     NOTHING, the same shape `tests/test_routes.py` uses for R-28."""
 
     def __init__(self) -> None:
@@ -89,40 +89,40 @@ def _tools(*, location_trusted: bool):
         question="幾點翻到屋企", context_window=40,
     )
     by_name = {t.tool_name: t for t in tools}
-    return by_name["where_is"], by_name["reverse_geocode"], by_name["route"], client
+    return by_name["location_read"], by_name["place_read"], by_name["route_search"], client
 
 
 async def _call(tool, **kwargs):
     return await tool._tool_func(**kwargs)
 
 
-async def _disclose_live_address(where_is, reverse_geocode):
+async def _disclose_live_address(location_read, place_read):
     """The two-step journey R-57 screens (DEC-156).
 
-    `where_is` answers a position (saved place + age + lat/lng) and no address.
-    Naming the street is an explicit second call to `reverse_geocode`, and that
-    tool is what fills the turn-scoped disclosed set `route` screens against.
+    `location_read` answers a position (saved place + age + lat/lng) and no address.
+    Naming the street is an explicit second call to `place_read`, and that
+    tool is what fills the turn-scoped disclosed set `route_search` screens against.
 
     Going through BOTH calls is the point, not ceremony: the coordinate has to
     come from the live fix for the disclosure to be real. Handing
-    `reverse_geocode` a literal lat/lng would prove only that the tool talks to
-    the geocoder, never that a LIVE POSITION is what reached `route`.
+    `place_read` a literal lat/lng would prove only that the tool talks to
+    the geocoder, never that a LIVE POSITION is what reached `route_search`.
     """
-    position = await _call(where_is, person="Fung")
+    position = await _call(location_read, person="Fung")
     assert position["status"] == "ok"
     # No address in this payload — that IS the contract, and a regression that
     # put it back would make the screen below reachable by a path this file does
     # not cover.
     assert "address" not in position
-    named = await _call(reverse_geocode, lat=position["lat"], lng=position["lng"])
+    named = await _call(place_read, lat=position["lat"], lng=position["lng"])
     assert named["status"] == "ok"
     assert named["address"] == "Tsuen Wan Road"
     return named["address"]
 
 
 async def test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_untrusted_room():
-    where_is, reverse_geocode, route, client = _tools(location_trusted=False)
-    address = await _disclose_live_address(where_is, reverse_geocode)
+    location_read, place_read, route, client = _tools(location_trusted=False)
+    address = await _disclose_live_address(location_read, place_read)
 
     out = await _call(route, origin=address, destination="Yoho Mall")
     assert out["status"] == "refused"
@@ -134,8 +134,8 @@ async def test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_un
 
 
 async def test_a_disclosed_live_position_may_route_in_a_trusted_room():
-    where_is, reverse_geocode, route, client = _tools(location_trusted=True)
-    address = await _disclose_live_address(where_is, reverse_geocode)
+    location_read, place_read, route, client = _tools(location_trusted=True)
+    address = await _disclose_live_address(location_read, place_read)
 
     out = await _call(route, origin=address, destination="Yoho Mall")
     assert out["status"] == "ok"
@@ -144,17 +144,17 @@ async def test_a_disclosed_live_position_may_route_in_a_trusted_room():
 
 async def test_an_ordinary_place_name_is_never_screened_by_r57():
     """A place name nobody's live position ever disclosed routes normally in
-    BOTH trust states — R-57 only ever matches an address `where_is` actually
+    BOTH trust states — R-57 only ever matches an address `location_read` actually
     said this turn, never an arbitrary string that merely looks like one."""
     for trusted in (False, True):
-        _where_is, _reverse_geocode, route, client = _tools(location_trusted=trusted)
+        _location_read, _place_read, route, client = _tools(location_trusted=trusted)
         out = await _call(route, origin="天水圍站", destination="Yoho Mall")
         assert out["status"] == "ok", trusted
         assert client.calls == [("天水圍站", "Yoho Mall")], trusted
 
 
 async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_refused():
-    """A presence read binds a place whose label is the same street `where_is`
+    """A presence read binds a place whose label is the same street `location_read`
     just disclosed: the bound name must not skip R-57."""
     from datetime import UTC, datetime
 
@@ -208,7 +208,7 @@ async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_ref
     # the geocoded street and the bound words are «… near Tsuen Wan Road».
     words = "a place they go near Tsuen Wan Road"
     assert words in str(read)
-    await _disclose_live_address(by["where_is"], by["reverse_geocode"])
+    await _disclose_live_address(by["location_read"], by["place_read"])
     for origin in ("Tsuen Wan Road", words):
-        out = await _call(by["route"], origin=origin, destination="Yoho Mall")
+        out = await _call(by["route_search"], origin=origin, destination="Yoho Mall")
         assert out["status"] == "refused" and client.calls == [], origin

@@ -28,6 +28,6 @@ class RoomLine:
 class TranscriptLine:
     row: TranscriptRow
     room: str
-    item: int | None = None
+    item: str | None = None
     platform: str = ""
     conversation_id: str = ""

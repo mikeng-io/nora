@@ -140,23 +140,18 @@ class JourneyState:
                 copied=dict(report.copied) if report is not None else {},
                 orphaned=dict(report.orphaned) if report is not None else {},
                 history_rows=report.history_rows if report is not None else 0,
+                replay_readiness=report.replay_readiness if report is not None else None,
                 room_message_ids=sorted(restored))
 
 
 async def _held_ids(source_url: str, anchor: Anchor) -> set[int]:
     source = create_readonly_sql_engine(source_url)
     try:
-        held: set[int] = set()
         async with source.connect() as conn:
-            async for batch in history.as_of(conn, "messages", anchor.at):
-                held |= {
-                    int(image["id"]) for image in batch
-                    if image.get("platform") == anchor.platform
-                    and image.get("conversation_id") == anchor.conversation_id
-                }
+            return await history.message_ids_as_of(conn, anchor.platform, anchor.conversation_id,
+                                                   anchor.at)
     finally:
         await source.dispose()
-    return held
 
 
 def _anchor(snapshot: Any, case_name: str, *, live_ms: int) -> Anchor | None:
@@ -203,6 +198,7 @@ def _anchor(snapshot: Any, case_name: str, *, live_ms: int) -> Anchor | None:
 async def journey_initial_state(
     snapshot: Any, *, case_name: str, source_url: str,
     template: str | None, full_restore: bool, now: datetime,
+    revocation_authority_url: str | None = None,
 ) -> AsyncGenerator[JourneyState]:
     """Open the case's store for a live-clock journey.
 
@@ -228,5 +224,6 @@ async def journey_initial_state(
         return
     async with sandbox_as_of(
         source_url, anchor.at, template=template,
+        revocation_authority_url=revocation_authority_url,
     ) as (url, report):
         yield JourneyState(url, anchor, report, source_url, live_ms)

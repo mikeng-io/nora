@@ -9,7 +9,7 @@ from nora.domain.presence import PresenceFix, WireState
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
 from nora.web.api import register_web_routes
-from tests.conftest import build_test_doctrine_store
+from tests.doctrine_helpers import build_test_doctrine_store
 from tests.web.test_memory import _claim, _Claims
 
 MILES = PersonRef(person_id="miles", name="Miles")
@@ -40,7 +40,7 @@ class FakePresenceReader:
     async def latest_fix(self, *, circle_id: str, person_id: str) -> PresenceFix | None:
         return self._fixes.get(person_id)
 
-    async def places_for(self, *, circle_id: str) -> list:
+    async def places_for(self, *, circle_id: str, unit: str | None = None) -> list:
         return []
 
     async def window(

@@ -3,9 +3,9 @@
 `nora/subject/obtain.py` builds the subject from this config rather than
 from `config.example.toml`, whose job is to be a safe template for a NEW
 deployment — so it ships with almost everything off, and with a different
-`llm.model`, `llm.reasoning_effort`, and `relevance_gate`, `participation`,
-`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather`,
-`route` and `preview` disabled. A case run against the template would measure
+`llm.model`, `llm.reasoning_effort`, and `participation`,
+`standing`, `culture`, `notes`, `dreamer`, `search`, `online`, `weather_read`,
+`route_search` and `preview` disabled. A case run against the template would measure
 a different model, at a different reasoning effort, with most of Nora switched
 off.
 
@@ -28,15 +28,59 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 import tomllib
+from collections.abc import Collection
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
+import tomlkit
+
+from evals.approvals import _checkout_local
 from nora.subject import (
     UNRESOLVED,
     config_default,
     config_member_of_runtime_map,
 )
+from nora.subject.config_schema import (
+    validate_config,
+    validate_identity,
+    validate_lesson_judge,
+)
+
+CUTOVER_REMOVED = (
+    "honcho",
+    "memory.graph",
+    "memory.profile",
+    "culture",
+    "notes",
+    "reminders",
+    "dreamer.budgets.culture",
+    "memory.index.read",
+    "memory.index.embed_images_per_hour",
+    "cognition.enabled",
+    "dreamer.enabled",
+    "lessons.render",
+    "standing.enabled",
+    "standing.fold_batch",
+    "standing.max_chars",
+    "standing.working_set_max_items",
+    "standing.working_set_max_chars",
+    "dreamer.batch_limit",
+    "dreamer.max_age_seconds",
+    "dreamer.quiet_seconds",
+    "dreamer.safety_lag",
+    "dreamer.tick_seconds",
+    "analytics.stimulus_horizon_seconds",
+    "analytics.deviation_stimuli_per_person_per_day",
+    "model_routes.context_filter",
+)
+CUTOVER_RENAMED = {"lessons.check_model": "judge.model"}
+CUTOVER_REMOVED_IDENTITY = ("workspaces",)
+_TRIAL_PATHS = {"identity_file": "identity.toml", "policy_file": "policy.toml"}
 
 # Measurement sinks are isolated separately from the subject's functional config.
 SKIP_PREFIX: tuple[str, ...] = ("obs.", "evals.langfuse.", "store.data_dir")
@@ -225,7 +269,9 @@ ALLOWED_TO_DIFFER: dict[str, str] = dict.fromkeys(
     FORCE_OFF, "measurement uses private sinks rather than production telemetry")
 
 
-def divergences(generated_toml: str, deployment_toml: str) -> dict[str, tuple]:
+def divergences(
+    generated_toml: str, deployment_toml: str, *, changed: Collection[str] = (),
+) -> dict[str, tuple]:
     """Settings the generated config holds differently from the deployment.
 
     **Both directions are checked.**
@@ -247,7 +293,7 @@ def divergences(generated_toml: str, deployment_toml: str) -> dict[str, tuple]:
     out: dict[str, tuple] = {}
 
     def exempt(key: str) -> bool:
-        return _exempt(key) or key in ALLOWED_TO_DIFFER
+        return _exempt(key) or key in ALLOWED_TO_DIFFER or key in changed
 
     for key, value in deployment.items():
         if not exempt(key) and generated.get(key) != value:
@@ -326,3 +372,144 @@ def load_overrides(path: Path) -> tuple[dict, str]:
         raise ValueError("--subject-overrides must be a JSON object of dotted keys")
     validate_subject_overrides(parsed)
     return parsed, hashlib.sha256(raw).hexdigest()
+
+
+class CutoverError(ValueError):
+    """A subject input or output was refused without exposing settings."""
+
+
+def _load_toml(text: str, name: str) -> dict[str, Any]:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        raise CutoverError(f"{name} is invalid TOML") from None
+
+
+def _drop(tree: dict[str, Any], path: str) -> bool:
+    parent, _, leaf = path.rpartition(".")
+    table: Any = tree
+    for key in parent.split(".") if parent else ():
+        table = table.get(key) if isinstance(table, dict) else None
+    if not isinstance(table, dict) or leaf not in table:
+        return False
+    del table[leaf]
+    return True
+
+
+def _set(tree: dict[str, Any], path: str, value: object) -> bool:
+    *parents, leaf = path.split(".")
+    table = tree
+    for key in parents:
+        table = table.setdefault(key, {})
+        if not isinstance(table, dict):
+            raise CutoverError(path)
+    if leaf in table and table[leaf] == value:
+        return False
+    table[leaf] = value
+    return True
+
+
+def _cutover_config(
+    text: str, *, judge_model: str | None = None,
+) -> tuple[dict[str, Any], set[str]]:
+    tree = _load_toml(text, "config.toml")
+    changed = {path for path in CUTOVER_REMOVED if _drop(tree, path)}
+    for old, new in CUTOVER_RENAMED.items():
+        parent, _, key = old.rpartition(".")
+        table = tree.get(parent)
+        if isinstance(table, dict) and key in table:
+            value = table.pop(key)
+            changed.add(old)
+            destination, _, leaf = new.rpartition(".")
+            current = tree.get(destination)
+            if (judge_model is None and isinstance(current, dict)
+                    and leaf in current and current[leaf] != value):
+                raise CutoverError(f"{old} conflicts with {new}")
+            if _set(tree, new, value):
+                changed.add(new)
+    if judge_model is not None:
+        if _set(tree, "judge.model", judge_model):
+            changed.add("judge.model")
+        routes = tree.get("model_routes")
+        route = routes.get("lesson_check") if isinstance(routes, dict) else None
+        if (isinstance(route, dict) and "model" in route
+                and _set(tree, "model_routes.lesson_check.model", judge_model)):
+            changed.add("model_routes.lesson_check.model")
+    return tree, changed
+
+
+def _cutover_identity(text: str) -> tuple[str, set[str]]:
+    tree = _load_toml(text, "identity.toml")
+    changed = {path for path in CUTOVER_REMOVED_IDENTITY if _drop(tree, path)}
+    rendered = tomlkit.dumps(tree) if changed else text
+    validate_identity(rendered)
+    return rendered, changed
+
+
+def cutover_restored_files(directory: Path) -> None:
+    """Validate and adapt the two recorded inputs for block comparison."""
+    config, identity = directory / "config.toml", directory / "identity.toml"
+    tree, changed = _cutover_config(config.read_text(encoding="utf-8"))
+    validate_config(tree, base=directory.resolve())
+    rendered_identity, identity_changes = _cutover_identity(identity.read_text(encoding="utf-8"))
+    if changed:
+        rendered_config = tomlkit.dumps(tree)
+        validate_config(_load_toml(rendered_config, "config.toml"), base=directory.resolve())
+        config.write_text(rendered_config, encoding="utf-8")
+    if identity_changes:
+        identity.write_text(rendered_identity, encoding="utf-8")
+
+
+def materialise_cutover(
+    *, example: Path, deployment: Path, identity: Path, out: Path,
+    judge_model: str | None, subject_model: str | None, embedder_url: str | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """Generate and fingerprint the private config and identity for one subject."""
+    out = out.expanduser().resolve()
+    if os.path.lexists(out / ".git") or _checkout_local(out):
+        raise CutoverError("--out must be outside a git work tree")
+    if {out / "config.toml", out / "identity.toml"} & {
+            deployment.expanduser().resolve(), identity.expanduser().resolve()}:
+        raise CutoverError("--out must not overwrite deployment inputs")
+
+    deployment = deployment.expanduser().resolve()
+    tree, changed = _cutover_config(deployment.read_text(encoding="utf-8"), judge_model=judge_model)
+    validate_config(tree, base=deployment.parent)
+    rendered_identity, identity_changes = _cutover_identity(
+        identity.expanduser().read_text(encoding="utf-8"))
+    transformed = tomlkit.dumps(tree)
+    binding_changes = {key for key, value in _TRIAL_PATHS.items() if _set(tree, key, value)}
+    # The deployment reaches its embedder on the container network; the host
+    # suite reaches it where it is published, and the plan binds that address.
+    if embedder_url is not None and _set(tree, "memory.index.embedder_url", embedder_url):
+        binding_changes.add("memory.index.embedder_url")
+    generated = build(example.read_text(encoding="utf-8"), tomlkit.dumps(tree))
+    rendered = _load_toml(generated, "config.toml")
+    cfg = validate_config(rendered, base=out)
+    bad_bindings = sorted(key for key, value in _TRIAL_PATHS.items() if rendered.get(key) != value)
+    if bad_bindings:
+        raise CutoverError("config path binding failed at " + ", ".join(bad_bindings))
+    drift = divergences(generated, transformed, changed=binding_changes)
+    if drift:
+        raise CutoverError("config drift at " + ", ".join(sorted(drift)))
+    validate_lesson_judge(cfg, subject_model=subject_model)
+
+    files = {"config.toml": generated.encode(), "identity.toml": rendered_identity.encode()}
+    _write_private_pair(out, files)
+    return sorted(changed | identity_changes | binding_changes), {
+        name: hashlib.sha256(data).hexdigest() for name, data in files.items()
+    }
+
+
+def _write_private_pair(out: Path, files: dict[str, bytes]) -> None:
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = out.stat()
+    if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise CutoverError("--out must be owned by the caller and have mode 0700")
+    with TemporaryDirectory(prefix=".subject-config-", dir=out) as staging:
+        for name, data in files.items():
+            target = Path(staging) / name
+            target.write_bytes(data)
+            target.chmod(0o600)
+        for name in files:
+            os.replace(Path(staging) / name, out / name)

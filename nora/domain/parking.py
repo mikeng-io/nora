@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class NearbyParking:
-    """One nearby car park, as `find_parking` renders it.
+    """One nearby car park, as `parking_search` renders it.
 
     Coordinates are Nora's working state (DEC-24) — the model never sees them;
     `distance_m` is the human proxy (「300 米」).
@@ -30,7 +30,7 @@ class NearbyParking:
 
 @dataclass(frozen=True)
 class StreetParking:
-    """What `find_parking` renders for on-street metered parking near a point."""
+    """What `parking_search` renders for on-street metered parking near a point."""
 
     total: int
     vacant: int

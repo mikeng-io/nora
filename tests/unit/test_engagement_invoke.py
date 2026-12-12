@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.notes import Note
-from nora.domain.tag_trace import TagTrace
+from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.engagement.stages import invoke
 from nora.obs.metrics import Metrics
 
@@ -70,10 +70,10 @@ class _FakeRunner:
         trace = TagTrace(
             tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,
             messages=({"role": "assistant", "content": []},), transcript=(),
-            outcome="send_reply", created_at=0,
+            outcome=TOOL_DELIVERY_OUTCOME, created_at=0,
         )
         # `(stop_reason, final_text, trace)` — the prose
-        # the model wrote WITHOUT calling send_reply (empty on every healthy
+        # the model wrote WITHOUT calling reply_send (empty on every healthy
         # turn) and the TagTrace this invocation produced.
         return self.stop_reason, self.final_text, trace
 
@@ -111,7 +111,7 @@ async def test_invoke_run_returns_a_tag_trace_on_success():
     assert ok is True
     assert trace.tag_id == "tag-99"
     assert trace.conversation_id == "g5"
-    assert trace.outcome == "send_reply"
+    assert trace.outcome == TOOL_DELIVERY_OUTCOME
     assert trace.messages != ()
 
 

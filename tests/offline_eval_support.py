@@ -17,7 +17,6 @@ case with a SCRIPTED model and the rebuilt layer cannot.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
 import uuid
@@ -34,7 +33,6 @@ from nora.agent import tool_choice as tool_choice_module
 from nora.agent.factory import create_client, create_model_provider
 from nora.agent.guards import LeakGuard
 from nora.agent.registry import ToolRegistry
-from nora.agent.structured import ask_structured, build_structured_model
 from nora.agent.whereis import Circle
 from nora.app.agent_runner import LiveAgentRunner
 from nora.app.fire import FirePath, proactive_occasion
@@ -42,18 +40,12 @@ from nora.app.proactive_screen import ProactiveScreen
 from nora.config import Config, ConfigError
 from nora.config import load as load_config
 from nora.doctrine.loader import Doctrine, DoctrineStore
-from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, TranscriptRow
+from nora.domain.models import DeliveryStatus, PersonRef, TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
 from nora.engagement.stages.deliver import BUDGET_STOP_REASONS as _BUDGET_STOP_REASONS
 from nora.infra.sql.engine import create_sql_engine
-from nora.ingest.relevance_gate import (
-    GATE_AUDIENCE,
-    GateVerdictSchema,
-    RelevanceGate,
-)
-from nora.ingest.relevance_gate import Completion as GateCompletion
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
 from nora.policy import permissive_policy
@@ -83,7 +75,7 @@ from nora.testing.fakes import FakeRecordStore
 #: actual Honcho card/conclusions instead of a synthetic "miles" that has none).
 #: The eval `Circle`'s roster is exactly this,
 #: so the harness room (also just this person) is a verified subset and the
-#: R-31 disclosure gate PERMITS `where_is`/`saved_places`.
+#: R-31 disclosure gate PERMITS `location_read`/`place_list`.
 _EVAL_PERSON_ID = "miles_novak"
 
 #: The unit `nora.policy.permissive_policy()` resolves EVERY conversation
@@ -274,7 +266,7 @@ def build_live_participation_runner(
     because a determination must be able to end in SILENCE and the tag tier's
     `FIRST_CALL` ("required") pin makes that inexpressible — under it the
     model must call something on the first pass and the only terminal call is
-    `send_reply`. An eval that graded participation on the tag runner would be
+    `reply_send`. An eval that graded participation on the tag runner would be
     measuring a model forbidden from the outcome the suite exists to grade.
 
     `model` overrides `cfg.llm.model` the way `effort` overrides the effort.
@@ -315,17 +307,17 @@ def build_eval_tool_registry(
     clock: Any | None = None,
     observations: Any | None = None,
 ) -> ToolRegistry:
-    """A `ToolRegistry` wired with the canned eval backends (F4): `weather`,
-    `web_search`, `place_info`, `route`, `transit`, `where_is` and `saved_places`
+    """A `ToolRegistry` wired with the canned eval backends (F4): `weather_read`,
+    `web_search`, `place_read`, `route_search`, `transit_read`, `location_read` and `place_list`
     answer `ok` instead of `unavailable`, so the live routing gate no longer
     confounds a real leak with a fallback-on-failure. `BACKED_TOOLS` names exactly
     what this backs. The presence tools clear the R-31 subset gate because the
     eval `Circle`'s roster is the one eval person and the harness room is that same
     person (a verified subset).
 
-    `route`/`transit` are `cast` because `ToolRegistry` types them as the concrete
+    `route_search`/`transit_read` are `cast` because `ToolRegistry` types them as the concrete
     `RouteClient`/`TransitClient`, not a port — the canned doubles match the one
-    method each tool calls (`place_info`/`route`, `arrivals`) but not the class.
+    method each tool calls (`place_read`/`route_search`, `arrivals`) but not the class.
 
     `notes` is the harness's note store. Without one both note readers are
     registered with a `None` store, so `note_read` and `note_search` answer
@@ -351,11 +343,7 @@ def build_eval_tool_registry(
         transit=cast(Any, CannedTransitSource()),
         presence=CannedPresenceReader(),
         circles=(Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),),
-        # The observation Record's reads (`poll_list`, `poll_read`,
-        # `room_state_read`, `record_query`'s kind branch): wired whenever the
-        # caller holds a store — production always does — so a live run's
-        # routing is measured against the same wired surface, `nothing_found`
-        # over an empty room rather than `unavailable` for a missing seam.
+        # Production-shaped object reads distinguish an empty room from a missing store.
         observations=observations,
         **extra,
     )
@@ -624,277 +612,6 @@ def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> Product
     return ProductionSeed(recents=tuple(recents), standing=standing, notes=tuple(notes))
 
 
-# --- the Relevance Gate's eval seam -----------------------------------------
-#
-# The gate's construction lives HERE because its consumers are tests. The suite
-# keeps what is genuinely its own — the cases, the four measurements, the report.
-
-
-@dataclass(frozen=True)
-class GateProbeResult:
-    """One gate call, as the suite needs to read it."""
-
-    verdict: str
-    score: float | None
-    source: str
-    error_kind: str | None
-    prompt_tokens: int | None
-    completion_tokens: int | None
-    total_tokens: int | None
-
-
-#: The conversation the gate probe's rows are written under AND read back
-#: under. One constant: if the store were filled under one id and `decide`
-#: called with another, `recent` would match nothing and every case would
-#: silently judge an EMPTY ROOM. The gate is fail-closed and an empty room is a
-#: legitimate no_go, so the suite would still report verdicts.
-GATE_PROBE_CONVERSATION = "gate-eval"
-
-
-async def _gate_records(bodies: tuple[str, ...]) -> FakeRecordStore:
-    """`nora.testing.fakes.FakeRecordStore`, filled — NOT a hand-rolled store.
-
-    That fake PASSES `tests/contract/test_audit_store_contract.py`, which pins
-    the two properties this suite depends on: `recent` returns rows
-    OLDEST-first and its `limit` takes the NEWEST. A local fake that
-    gets the first one wrong renders every conversation backwards while a test
-    fed rows in that wrong order still passes. A store that a contract
-    suite has already judged is the only kind worth measuring against.
-    """
-    store = FakeRecordStore()
-    names = ("Kit", "Sam", "Aaron")
-    # REAL-LOOKING TIMES, not `timestamp=i`. The renderer prints an age per row
-    # (`(2h ago)`), and `i` milliseconds after the epoch would
-    # print «20000d ago» on every line of every case — a fixture artefact the
-    # model would have to reason around, in the one suite that exists to grade
-    # its reasoning.
-    #
-    # The shape mirrors a closed quiescence window: the last line just landed
-    # and the ones before it walk back a few minutes each, which is what makes
-    # a case's «has the room moved past this?» answerable at all.
-    now_ms = int(datetime.now(UTC).timestamp() * 1000)
-    step_ms = 3 * 60_000
-    total = len(bodies)
-    for i, body in enumerate(bodies, 1):
-        await store.append(
-            message=NormalizedMessage(
-                platform="discord", conversation_id=GATE_PROBE_CONVERSATION,
-                conversation_type="group", sender_id=f"p{i % 3}",
-                sender_name=names[i % 3],
-                timestamp=now_ms - (total - i) * step_ms, body=body, raw={},
-            ),
-        )
-    return store
-
-
-class _GateStanding:
-    """Satisfies `RelevanceGate`'s `StandingReader` — `read` and nothing else.
-
-    A `write` method is deliberately absent: it would have no production
-    counterpart and would make the name ambiguous to
-    `tests/architecture/test_store_methods_have_production_callers.py`,
-    which notices a store method losing its last real caller.
-    """
-
-    def __init__(self, body: str | None) -> None:
-        self._body = body
-
-    async def read(self, *, platform: str, conversation_id: str) -> Standing | None:
-        if self._body is None:
-            return None
-        return Standing(
-            platform=platform, conversation_id=conversation_id,
-            body=self._body, fold_count=1, updated_at=1,
-        )
-
-
-class _MeasuringGateClient:
-    """The gate's real call, plus the token usage the suite must report.
-
-    NOT a wrapper around the composition root's client: that one returns the
-    gate's `Completion`, which carries `content` and `finish_reason` and
-    deliberately nothing else — usage is the provider's fact and the gate has
-    no use for it, so adding a field there to serve an eval would be the
-    measurement changing the thing it measures.
-    """
-
-    def __init__(self, *, client: Any, gate_cfg: Any, reasoning_effort: Any) -> None:
-        self._client = client
-        self._cfg = gate_cfg
-        self._reasoning_effort = reasoning_effort
-        self.usage: tuple[int, int, int] | None = None
-
-    @property
-    def model(self) -> str:
-        return str(self._cfg.model)
-
-    async def complete(self, *, system: str, prompt: str) -> GateCompletion:
-        response = await asyncio.wait_for(
-            self._client.chat.completions.create(
-                model=self._cfg.model,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": prompt},
-                ],
-                response_format={"type": "json_object"},
-                max_tokens=self._cfg.max_tokens,
-                temperature=self._cfg.temperature,
-                reasoning_effort=self._reasoning_effort,
-            ),
-            timeout=self._cfg.timeout_seconds,
-        )
-        usage = response.usage
-        if usage is not None:
-            self.usage = (
-                usage.prompt_tokens, usage.completion_tokens, usage.total_tokens,
-            )
-        choice = response.choices[0]
-        return GateCompletion(
-            content=(choice.message.content or "").strip(),
-            finish_reason=choice.finish_reason or "",
-        )
-
-
-class _StrandsGateClient:
-    """The gate's model call through the Agent SDK instead of a raw completion.
-
-    Satisfies the SAME `nora.ingest.relevance_gate.ModelClient` and returns a
-    `Completion` whose `content` is the verdict JSON, so the gate's own parsing,
-    fail-closed rules and metrics are byte-for-byte the path the deployed gate
-    runs. The only variable is how the bytes were obtained — a comparison that
-    also changed the parser would measure two things and attribute the
-    difference to one.
-
-    The SDK call itself lives in `nora.agent.structured`, because `strands`
-    may only be imported from `nora/agent/` (`tests/test_boundaries.py`).
-
-    `GateVerdictSchema` is `nora.ingest.relevance_gate`'s, not a copy declared
-    here: two schemas is two questions, and this class exists to vary the CALL
-    and nothing else.
-    """
-
-    def __init__(self, *, base_url: str, api_key: str, gate_cfg: Any) -> None:
-        self._cfg = gate_cfg
-        self._model = build_structured_model(
-            base_url=base_url, api_key=api_key, model_id=str(gate_cfg.model),
-            reasoning_effort=str(gate_cfg.reasoning_effort),
-            default_headers=NO_CACHE_HEADERS,
-            max_tokens=gate_cfg.max_tokens, temperature=gate_cfg.temperature,
-        )
-        self.usage: tuple[int, int, int] | None = None
-
-    @property
-    def model(self) -> str:
-        return str(self._cfg.model)
-
-    async def complete(self, *, system: str, prompt: str) -> GateCompletion:
-        got = await ask_structured(
-            model=self._model, prompt=prompt, schema=GateVerdictSchema,
-            timeout_seconds=self._cfg.timeout_seconds, system_prompt=system,
-            # Name the eval arm's Strands agent so its traces are filterable
-            # apart from the production gate's raw `json_object` call — this
-            # one goes through the SDK, which the production gate must not.
-            agent_name="gate-measuring",
-        )
-        self.usage = got.usage
-        return GateCompletion(
-            content=got.content, finish_reason=got.finish_reason,
-        )
-
-
-@dataclass(frozen=True)
-class GateProbe:
-    """A built gate, plus the instruction provenance a run is read against."""
-
-    _cfg: Any
-    _client: Any
-    _doctrine: Any
-    _effort: Any
-    base_url: str
-    instruction_version: int | None
-    instruction_sha256: str
-    #: Which client the probe drives. False is production's raw completion;
-    #: True is the same gate through the Agent SDK's structured output.
-    via_sdk: bool = False
-    _api_key_env: str = ""
-    #: `ToolRegistry.capability_digest()`, or empty. The deployed gate reads the
-    #: instruction plus this digest; empty measures the instruction alone and is
-    #: the default.
-    capabilities: str = ""
-
-    async def run(
-        self, *, transcript: tuple[str, ...], standing: str | None, label: str,
-    ) -> GateProbeResult:
-        model: Any = (
-            _StrandsGateClient(
-                base_url=self.base_url,
-                api_key=os.environ.get(self._api_key_env, ""),
-                gate_cfg=self._cfg,
-            )
-            if self.via_sdk else
-            _MeasuringGateClient(
-                client=self._client, gate_cfg=self._cfg, reasoning_effort=self._effort,
-            )
-        )
-        gate = RelevanceGate(
-            client=model, prompts=self._doctrine,
-            records=await _gate_records(transcript), metrics=Metrics(),
-            standing=_GateStanding(standing),
-            transcript_limit=self._cfg.transcript_rows,
-            # The deployment's own ceiling, so a suite run cannot report a
-            # verdict production would have cut short. Both probe
-            # clients bound themselves too; this is the gate holding the same
-            # number, as the composition root does.
-            call_timeout_seconds=self._cfg.timeout_seconds,
-            capabilities=self.capabilities,
-        )
-        got = await gate.decide(
-            platform="discord", conversation_id=GATE_PROBE_CONVERSATION,
-        )
-        p, c, t = model.usage if model.usage else (None, None, None)
-        return GateProbeResult(
-            verdict=got.verdict, score=got.score, source=got.source,
-            error_kind=got.error_kind,
-            prompt_tokens=p, completion_tokens=c, total_tokens=t,
-        )
-
-
-def build_gate_probe(
-    cfg: Config, *, via_sdk: bool = False, capabilities: bool = False,
-) -> GateProbe:
-    """The real `RelevanceGate`, on the real `participation.md`, no turn.
-
-    Reports the base url it used (see `eval_base_url`) so a misconfigured run
-    is legible rather than a bare connection error.
-    """
-    base_url = eval_base_url(cfg.llm.base_url)
-    client = create_client(
-        base_url=base_url, api_key=os.environ.get(cfg.llm.api_key_env, ""),
-    ).with_options(default_headers=NO_CACHE_HEADERS)
-    doctrine = DoctrineStore(
-        cfg.doctrine.dir, strict=cfg.doctrine.strict, reload="never",
-        canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-        trigger=cfg.engagement.trigger.text, metrics=Metrics(),
-    )
-    assembled = doctrine.get(applies_to=GATE_AUDIENCE)
-    return GateProbe(
-        _cfg=cfg.relevance_gate, _client=client, _doctrine=doctrine,
-        _effort=cast(Any, cfg.relevance_gate.reasoning_effort),
-        base_url=base_url,
-        instruction_version=(
-            assembled.sections[0].version if assembled.sections else None
-        ),
-        instruction_sha256=assembled.sha256,
-        via_sdk=via_sdk,
-        _api_key_env=cfg.llm.api_key_env,
-        # Built HERE and not by the caller: `evals` may only reach `nora.app`
-        # and `nora.testing` (the import contract), so the registry has to be
-        # read on this side of that line.
-        capabilities=ToolRegistry().capability_digest() if capabilities else "",
-    )
-
-
-# ---------------------------------------------------------------------------
 # The proactive ACT suite: the REAL FirePath
 # over one `kind="proactive"` row with the REAL ProactiveScreen in front of it,
 # graded on what the room heard (speak with must_cite, or silent).

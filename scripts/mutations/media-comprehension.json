@@ -9,15 +9,15 @@
  {
   "name": "K3 the join's query is bounded",
   "file": "nora/domain/media_join.py",
-  "old": "        return await asyncio.wait_for(\n            self._store.lookup(sha256s=shas), timeout=self._timeout,\n        )",
-  "new": "        return await self._store.lookup(sha256s=shas)",
+  "old": "        return await asyncio.wait_for(\n            store.lookup(sha256s=shas), timeout=self._timeout,\n        )",
+  "new": "        return await store.lookup(sha256s=shas)",
   "target": "tests/unit/test_media_join.py::test_a_hanging_store_costs_the_join_and_not_the_turn"
  },
  {
   "name": "K4 every blob is joined, in bounded batches",
   "file": "nora/domain/media_join.py",
-  "old": "        for start in range(0, len(shas), self._query_blobs):\n            found = await self._lookup(shas[start:start + self._query_blobs])",
-  "new": "        for start in range(0, min(len(shas), self._query_blobs), self._query_blobs):\n            found = await self._lookup(shas[start:start + self._query_blobs])",
+  "old": "        for start in range(0, len(shas), self._query_blobs):\n            found = await self._lookup(store, shas[start:start + self._query_blobs])",
+  "new": "        for start in range(0, min(len(shas), self._query_blobs), self._query_blobs):\n            found = await self._lookup(store, shas[start:start + self._query_blobs])",
   "target": "tests/unit/test_media_join.py::test_every_blob_in_a_backfill_is_joined_in_bounded_batches"
  },
  {
@@ -51,8 +51,8 @@
  {
   "name": "K9a the outer except is counted, not only logged",
   "file": "nora/domain/media_join.py",
-  "old": "            self._count(path, \"unavailable\", \"error\")\n            return tuple(rows)",
-  "new": "            return tuple(rows)",
+  "old": "            self._count(path, \"unavailable\", \"error\")\n            return tuple(_without_media(row, frozenset(shas_in(row.media_json))) for row in rows)",
+  "new": "            return tuple(_without_media(row, frozenset(shas_in(row.media_json))) for row in rows)",
   "target": "tests/unit/test_media_join.py::test_a_store_that_raises_is_counted_not_only_logged"
  },
  {
@@ -119,11 +119,11 @@
   "target": "tests/test_media_fetch.py::test_a_second_look_at_a_capped_clip_still_admits_what_it_missed"
  },
  {
-  "name": "R3 load_transcript joins",
+  "name": "R3 transcript_read joins",
   "file": "nora/conversation/adapters/tools/record.py",
-  "old": "if c.media_join is not None:\n        c.rows = list(await c.media_join.enrich(c.rows, path=\"load_transcript\"))",
+  "old": "if c.media_join is not None:\n        c.rows = list(await c.media_join.enrich(c.rows, path=\"transcript_read\"))",
   "new": "        # difference.\n        if c.media_join is not None:\n            pass",
-  "target": "tests/test_media_fetch.py::test_load_transcript_renders_media_the_way_the_prefill_does"
+  "target": "tests/test_media_fetch.py::test_transcript_read_renders_media_the_way_the_prefill_does"
  },
  {
   "name": "R3 a forged label cannot switch off the bound",

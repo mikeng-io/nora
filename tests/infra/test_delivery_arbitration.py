@@ -12,16 +12,20 @@ import sqlalchemy as sa
 
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import PersonRef
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.memory import ActAuthority, act_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
-from nora.memory.adapters.tools.intentions import _make_intention_commit
+from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.proactive_claims import SqlProactiveClaims
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
@@ -33,6 +37,7 @@ from nora.memory.wire import admission, delivery_arbitration
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.subject import sandbox_as_of
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_act_envelope import _Revisions
 from tests.infra.test_cognitive_graph_admission import (
@@ -44,7 +49,7 @@ from tests.infra.test_cognitive_graph_admission import (
     _rows,
     engine,  # noqa: F401
 )
-from tests.infra.test_intention_commit import _open
+from tests.infra.test_graph_commit import _open
 from tests.test_room_tools import _call
 
 _RECIPIENT = PersonRef("second-recipient", "Generated Recipient")
@@ -56,10 +61,14 @@ _TRIGGER = {"kind": "time", "at": "2026-01-01T12:00:00Z", "zone": "UTC"}
 
 def _policy(*, enabled=True, second_unit=PASS.unit):
     _, base, _ = _authority()
+    people = frozenset({PERSON.person_id, _RECIPIENT.person_id})
     rooms = (
-        *(replace(room, proactive=enabled) for room in base.conversations),
+        *(replace(
+            room, proactive=enabled,
+            persons=people if room.primary_id == "room-1" else room.persons,
+        ) for room in base.conversations),
         Conversation(
-            "signal", frozenset({"room-b"}), None, primary_id="room-b",
+            "signal", frozenset({"room-b"}), people, primary_id="room-b",
             unit=second_unit, proactive=enabled,
         ),
     )
@@ -87,7 +96,7 @@ def _tool(engine, graph=None):
             identity, guard, content_checks=False,
             room_slots=FakeRoomSlots({}),
         )
-    return _make_intention_commit(SimpleNamespace(intention_admission=service, metrics=Metrics()))
+    return _make_graph_commit(SimpleNamespace(intention_admission=service, metrics=Metrics()))
 
 
 def _scheduled(*parents, **fields):
@@ -153,15 +162,75 @@ async def test_second_open_conflicts_and_its_sibling_is_admitted(engine):
     assert set(await _rows(engine, INTENTION)) == {parent, first, sibling["id"]}
 
 
+@pytest.mark.parametrize("mode", ["live", "restored"])
+@pytest.mark.parametrize("outcome", ["done", "uncertain", "unsent"])
+async def test_intend_commit_applies_current_forget_to_matching_deliveries(
+    engine, clean_pg_url, pg_template, mode, outcome,
+):
+    tool = _tool(engine)
+    parent = await _opened(tool)
+    sentinel = "Generated private scheduling condition"
+    details = {**_open()["condition"], "value": {**_open()["condition"]["value"], "text": sentinel}}
+    first = await _opened(tool, _scheduled(parent, condition=details), shown=(parent,))
+    [control] = await _commit(tool, _scheduled(parent), shown=(parent,))
+    _duplicate(control, first)
+    due_at = datetime.fromisoformat(_TRIGGER["at"])
+    await SqlGraphStimuli(engine).append(GraphStimulus(
+        PASS.unit, "intention_due", first, due_at, "clock", occurrence=due_at.isoformat(),
+    ))
+    claims = SqlProactiveClaims(engine)
+    [old_due] = await claims.due_intentions(due_at)
+    assert (await _recheck(engine, first)).status == "deliver"
+    if outcome != "unsent":
+        await _act(engine, first, outcome)
+    async with engine.connect() as conn:
+        cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    registration = SqlItemRegistration(RegistrationScope(_policy(), _people()), _Revisions())
+    intake = SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine))
+    await intake.forget(unit=PASS.unit, author=PERSON.person_id, targets=(first,), at=cut)
+
+    async def check(db):
+        [result] = await _commit(_tool(db), _scheduled(parent), shown=(parent,))
+        assert first not in str(result) and sentinel not in str(result), result
+        if outcome == "unsent":
+            assert result["status"] == "admitted", result
+            assert result["id"] != first
+        else:
+            reason = "already_delivered" if outcome == "done" else "uncertain_prior"
+            assert (result["status"], result["reason"]) == ("refused", reason), result
+            assert not result.get("field") and "read the" not in result["note"].casefold(), result
+        assert (await _recheck(db, first)).status == "withhold"
+        queued = SqlProactiveClaims(db)
+        assert not await queued.due_intentions(due_at)
+        assert await queued.claim(old_due, due_at) is None
+
+    if mode == "restored":
+        async with sandbox_as_of(
+            clean_pg_url,
+            cut,
+            revocation_authority_url=clean_pg_url,
+            template=pg_template,
+        ) as (url, _report):
+            restored = create_sql_engine(url)
+            try:
+                await check(restored)
+            finally:
+                await restored.dispose()
+    else:
+        await check(engine)
+
+
 class _ConcurrentGraph(SqlCognitiveGraph):
-    def __init__(self, engine, barrier, locked):
+    def __init__(self, engine, barrier, joined, locked):
         super().__init__(engine)
         self._barrier = barrier
+        self._joined = joined
         self._locked = locked
 
     async def write_admission(self, *args, after_write=None, **kwargs):
         async def coordinated(conn):
             await self._barrier.wait()
+            self._joined.set()
             await after_write(conn)
             self._locked.append(await conn.scalar(sa.text(
                 "SELECT EXISTS (SELECT 1 FROM pg_locks "
@@ -175,16 +244,25 @@ async def test_two_connections_admit_one_delivery(engine, clean_pg_url):
     parent = await _opened(_tool(engine))
     other_engine = create_sql_engine(clean_pg_url)
     barrier, locked = asyncio.Barrier(2), []
-    try:
-        first, second = await asyncio.gather(*(
-            _commit(
-                _tool(db, _ConcurrentGraph(db, barrier, locked)),
+    joined = asyncio.Event()
+
+    async def compete(db, room):
+        try:
+            return await _commit(
+                _tool(db, _ConcurrentGraph(db, barrier, joined, locked)),
                 _scheduled(parent), room=room, shown=(parent,),
             )
-            for db, room in ((engine, _A), (other_engine, _B))
-        ))
+        finally:
+            if not joined.is_set():
+                await barrier.abort()
+
+    try:
+        first, second = await asyncio.gather(
+            compete(engine, _A), compete(other_engine, _B), return_exceptions=True,
+        )
     finally:
         await other_engine.dispose()
+    assert isinstance(first, list) and isinstance(second, list), (first, second)
     winner, loser = sorted([*first, *second], key=lambda entry: entry["status"])
     assert winner["status"] == "admitted"
     _duplicate(loser, winner["id"])
@@ -319,7 +397,7 @@ async def test_only_an_explicit_rooms_list_admits_a_shared_identity_for_two_room
     refused, = await _commit(tool, _scheduled(parent), room=_B, shown=(parent,))
     _duplicate(refused, first)
     await _drop(tool, first)
-    wrapped = adapt(_spec("intention_commit", tool))
+    wrapped = adapt(_spec("graph_commit", tool))
     with act_pass(
         ActAuthority(PASS.unit, pass_context=_CONTEXT), shown=frozenset((parent, "item-1")),
     ):
@@ -410,7 +488,8 @@ async def test_recheck_reports_a_failed_read_as_unavailable(engine):
 async def test_merged_entities_and_revised_parents_keep_one_live_subject(engine):
     _, policy, guard = _authority()
     service = admission(
-        engine, _people(), policy, guard, content_checks=False, room_slots=FakeRoomSlots({}),
+        engine, _people(), policy, guard, content_checks=False,
+        room_slots=FakeRoomSlots({(PASS.unit, _A): _A}),
     )
     tool = _tool(engine)
     parent = await _opened(tool)

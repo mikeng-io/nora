@@ -121,7 +121,7 @@ func TestRosterCanonicalizesTheRoomID(t *testing.T) {
 // MEASURED: `Users[]` does not include the viewer. Nora absent from her own
 // room's roster is CORRECT — she is the one asking, and counted as a member
 // she resolves to nobody in identity.toml and becomes a stranger in the room,
-// which alone makes `where_is` refuse.
+// which alone makes `location_read` refuse.
 //
 // This pins that the route does not synthesize her back in. It is the test a
 // future "the roster is missing Nora" bug report would break.

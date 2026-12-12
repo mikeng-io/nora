@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,6 +19,7 @@ from nora.domain.tool_call_log import ToolCallLogStore
 from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
 from nora.infra.sql.decision_log import SqlDecisionLogStore
+from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -46,7 +48,9 @@ class IdentityWiring:
     reload_files: Any
 
 
-def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
+def identity(
+    cfg: Any, channel_directory: Any, metrics: Any, *, strict_boot: bool = False,
+) -> IdentityWiring:
 
     try:
         reload_files = ReloadFiles(
@@ -55,6 +59,7 @@ def identity(cfg: Any, channel_directory: Any, metrics: Any)-> IdentityWiring:
             ai_peer=cfg.agent.name,
             metrics=metrics,
             policy_channels=channel_directory,
+            strict_boot=strict_boot,  # the agent: a boot file that fails to read refuses start
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise StartupError(f"identity/policy error: {exc}") from exc
@@ -73,9 +78,10 @@ class DatabaseWiring:
     engine: Any
 
 
-def database(allowlist: Any, cfg: Any, metrics: Any, persons: Any)-> DatabaseWiring:
-
-
+def database(
+    allowlist: Any, cfg: Any, metrics: Any, persons: Any,
+    *, semantic_clock: Callable[[], datetime] | None = None,
+) -> DatabaseWiring:
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
         raise StartupError(
@@ -91,10 +97,16 @@ def database(allowlist: Any, cfg: Any, metrics: Any, persons: Any)-> DatabaseWir
     # `PresenceStore`'s own docstring asks for. `audit.aclose()` (in
     # `nora.__main__.App.shutdown`) disposes it for both; `PresenceStore.aclose` is…
     engine = create_sql_engine(database_url)
-    engine.update_execution_options(item_registration=SqlItemRegistration(
-        RegistrationScope(allowlist, persons),
-        RuntimeRevisions(cfg.model_dump(), allowlist, persons),
-    ))
+    if semantic_clock is not None:
+        bind_sql_clock(engine, semantic_clock)
+    engine.update_execution_options(
+        semantic_clock=semantic_clock,
+        item_registration=SqlItemRegistration(
+            RegistrationScope(allowlist, persons),
+            RuntimeRevisions(cfg.model_dump(), allowlist, persons),
+            clock=semantic_clock,
+        ),
+    )
     return DatabaseWiring(engine=engine)
 
 
@@ -212,7 +224,7 @@ def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring
 
     # `[speech.tts]`'s speaker: wired ONLY when enabled AND a provider is named AND that
     # provider's key is present — the same inert-ship rule as the transcriber above, plus
-    # the keyless- `route`/`search` shape. Off (or providerless, or keyless) leaves no…
+    # the keyless- `route_search`/`search` shape. Off (or providerless, or keyless) leaves no…
     try:
         doctrine_store = DoctrineStore(
             cfg.doctrine.dir,
@@ -311,6 +323,7 @@ class IdentityBackendWiring:
 
 async def identity_backend(
     allowlist: Any, cfg: Any, metrics: Any, persons: Any, owner: Any = None,
+    *, semantic_clock: Callable[[], datetime] | None = None,
 ) -> IdentityBackendWiring:
     """Select one authority, building its database before identity services.
 
@@ -321,6 +334,7 @@ async def identity_backend(
     stores_database = database(
         allowlist=allowlist, cfg=cfg, metrics=metrics,
         persons=persons if cfg.identity.backend == "file" else EmptyPersons(),
+        semantic_clock=semantic_clock,
     )
     managed = await managed_identity(
         cfg, persons, allowlist, stores_database.engine, owner=owner)
@@ -330,6 +344,7 @@ async def identity_backend(
         stores_database.engine.update_execution_options(item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, None, access=access),
             RuntimeRevisions(cfg.model_dump(), allowlist, None),
+            clock=semantic_clock,
         ))
     return IdentityBackendWiring(
         database=stores_database,

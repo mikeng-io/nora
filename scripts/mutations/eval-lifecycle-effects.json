@@ -9,15 +9,15 @@
   {
     "name": "append-only history excludes earlier versions",
     "file": "nora/subject/effects.py",
-    "old": "query = query.where(lower, _scope(owner, unit, rooms))",
-    "new": "query = query.where(_scope(owner, unit, rooms))",
+    "old": "lower, _scope(owner, unit, rooms), _visible_effect_source(source.table),",
+    "new": "_scope(owner, unit, rooms), _visible_effect_source(source.table),",
     "target": "tests/integration/subject/test_canonical_effects.py::test_versions_survive_creation_retirement_withdrawal_and_deletion"
   },
   {
     "name": "append-only effects cannot disclose a foreign unit",
     "file": "nora/subject/effects.py",
-    "old": "query = query.where(lower, _scope(owner, unit, rooms))",
-    "new": "query = query.where(lower)",
+    "old": "lower, _scope(owner, unit, rooms), _visible_effect_source(source.table),",
+    "new": "lower, _visible_effect_source(source.table),",
     "target": "tests/integration/subject/test_canonical_effects.py::test_versions_survive_creation_retirement_withdrawal_and_deletion"
   },
   {
@@ -51,8 +51,8 @@
   {
     "name": "HTML renders the same canonical effects",
     "file": "scripts/cognition_loop/html.py",
-    "old": "_block(\"effects\", trajectory.get(\"effects\") or {",
-    "new": "_block(\"effects\", None or {",
+    "old": "block(\"effects\", trajectory.get(\"effects\") or {",
+    "new": "block(\"effects\", None or {",
     "target": "tests/integration/subject/test_canonical_effects.py::test_versions_survive_creation_retirement_withdrawal_and_deletion"
   },
   {

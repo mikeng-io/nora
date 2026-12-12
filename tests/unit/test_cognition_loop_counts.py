@@ -22,7 +22,7 @@ _AGENDA = (
 )
 
 
-def _read(keys: list[list[str]], tool: str = "memory_search") -> dict[str, Any]:
+def _read(keys: list[list[str]], tool: str = "graph_search") -> dict[str, Any]:
     return {
         "tool": tool,
         "status": "ok",
@@ -84,7 +84,7 @@ def test_an_unavailable_read_counts_nothing():
         "blocks": {"agenda": _AGENDA},
         "tool_calls": [
             {
-                "tool": "memory_read",
+                "tool": "graph_read",
                 "status": "unavailable",
                 "result": {"content": [{"json": {"status": "unavailable"}}]},
             }

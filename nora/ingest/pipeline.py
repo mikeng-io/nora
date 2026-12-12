@@ -324,12 +324,13 @@ class IngestPipeline:
             return IngestResult(message=None, decision=None,
                                 outcome="scope_refused")
         # Whether this room's traffic is absorbed into ambient processing
-        # (the stimulus). `Conversation.absorbed` is the one definition — a
+        # for this room. `Conversation.absorbed` is the one definition — a
         # mention-only server-entry channel answers tags and keeps its
         # transcript without it.
         room = self._allowlist.conversation(message.platform, message.conversation_id)
         absorbed = room is not None and room.absorbed
         message = dataclasses.replace(message, admitted_unit=room.unit if room else "")
+        ambient = room is not None and room.ambient
 
         # Edits belong beside their existing target.
         if message.edit_of is not None:
@@ -389,14 +390,8 @@ class IngestPipeline:
             )
         decision: EngageDecision | None = None
         if durable:
-            # Under `durable` the gate runs BEFORE the audit: the caller's
-            # `tx_hook` writes its handoff snapshot inside the row's own
-            # commit, and the snapshot must carry the admission decision —
-            # otherwise a crash between audit and handoff could only resume by
-            # re-deciding (a second model admission). The gate is a pure
-            # function of the message and policy — nothing it reads exists
-            # only after the row — so the order is interchangeable here.
-            decision = await self._decide(message=message, person=person, m=m)
+            # Commit the decision with the row so a retry can resume the handoff.
+            decision = await self._decide(message=message, person=person, ambient=ambient, m=m)
             if decision.reason == "sender_unavailable":
                 return IngestResult(message=None, decision=decision,
                                     outcome="sender_unavailable")
@@ -411,7 +406,7 @@ class IngestPipeline:
             return IngestResult(message=None, decision=None,
                                 outcome="audit_refused")
         if not durable:
-            decision = await self._decide(message=message, person=person, m=m)
+            decision = await self._decide(message=message, person=person, ambient=ambient, m=m)
         if decision is None:
             raise AssertionError("gate did not run before the outcome")
         return IngestResult(message=message, decision=decision,
@@ -420,8 +415,10 @@ class IngestPipeline:
                             row_id=row_id, person=person, absorbed=absorbed,
                             unit=room.unit if room is not None else None)
 
-    async def _decide(self, *, message: NormalizedMessage,
-                      person: PersonRef | None, m: Any) -> EngageDecision:
+    async def _decide(
+        self, *, message: NormalizedMessage, person: PersonRef | None,
+        ambient: bool, m: Any,
+    ) -> EngageDecision:
         """The gate plus the SENDER gate — one decision, called once per run
         whether it sits before the audit (durable) or after it (inline)."""
         with span("ingest.gate"):
@@ -438,18 +435,14 @@ class IngestPipeline:
 
         # The SENDER gate. Only consulted once something would actually be
         # answered, so an unrecognised sender in an allowed room is still
-        # audited — which is exactly what `nora persons pending` reads. A
-        # relevance-gate candidate counts as "would be answered": the quiescence
-        # window will speak for it, so an excluded sender must not become one
-        # (8765_44874). Without this the window's burst carries their words to
-        # the gate and, on GO, into a turn.
+        # audited — which is what `nora persons pending` reads.
         verdict = (
             await self._access.permitted(
                 platform=message.platform,
                 conversation_id=message.conversation_id,
                 person_id=person.person_id if person else None,
             )
-            if (decision.engage or decision.relevance_gate)
+            if decision.engage
             else None
         )
         if verdict is not None and not verdict.allowed:
@@ -469,7 +462,9 @@ class IngestPipeline:
             # The ambient majority ends `recorded`, so a message that passed
             # cleanly still says how it ended.
             _outcome(m, message, "engaged" if decision.engage else "recorded")
-        return decision
+        return dataclasses.replace(
+            decision, ambient=ambient and decision.reason == "no_trigger",
+        )
 
     async def _run_edit(
         self, *, message: NormalizedMessage, original: EditedMessage,

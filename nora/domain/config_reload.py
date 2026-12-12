@@ -2,7 +2,7 @@
 
 from typing import Any, Literal, get_args
 
-ReloadOutcome = Literal["applied", "refused", "restart_required"]
+ReloadOutcome = Literal["applied", "refused", "restart_required", "unrecorded"]
 RELOAD_OUTCOMES = get_args(ReloadOutcome)
 
 

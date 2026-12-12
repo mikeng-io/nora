@@ -110,7 +110,7 @@ def test_known_spec_tools_are_covered() -> None:
     docs = dict(_model_facing_docstrings())
     # A representative set must be present so a `_spec` rename or a docstring
     # that drops below the extraction floor turns this file red loudly.
-    assert {"send_reply", "weather", "intention_commit", "media_fetch",
+    assert {"message_send", "weather_read", "graph_commit", "media_fetch",
             "version_list", "version_read"} <= set(docs)
 
 
@@ -284,17 +284,6 @@ def test_the_opening_paragraph_is_an_l1(tool: str, doc: str) -> None:
 #: with a measurement recorded beside it.
 LEVEL_CEILINGS = {1: 80, 2: 160, 3: 320}
 
-#: The tools not yet rewritten to ADR 0015. It only SHRINKS: it must stay a
-#: subset of the digest-pinned name snapshot, so a tool added after the ADR can
-#: never be exempted here. A rewrite batch removes its tools in the same commit
-#: that rewrites them.
-#:
-#: EMPTY: every rule below covers every tool. The name is kept so the
-#: shrink-only test still has something to hold: adding a tool back here is an
-#: exemption, and that test refuses any name newer than the snapshot.
-_NOT_YET_REWRITTEN: frozenset[str] = frozenset()
-
-
 #: A run of CJK, kana or hangul. ADR 0015 §3's unit: a distinct maximal run,
 #: counted once however often it repeats. Punctuation such as 「」 separates runs.
 _NON_LATIN_RUN = re.compile(r"[㐀-䶿一-鿿぀-ヿ가-힯]+")
@@ -312,36 +301,19 @@ def _rewritten() -> list[str]:
 
     # A plugin tool (`skills`) is built and described by its plugin, not by
     # this repo, so there is no text of ours for these rules to govern.
-    return sorted(
-        n for n, spec in NATIVE_TOOLS.items()
-        if n not in _NOT_YET_REWRITTEN and not spec.plugin
-    )
+    return sorted(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
 
 
-def test_the_allowlist_only_shrinks() -> None:
-    from tests.architecture.test_tool_names import _SNAPSHOT_2026_09_24
+def test_reply_send_is_held_to_the_policy_like_every_other_tool() -> None:
+    """A reply is covered by the same description checks as other native tools.
 
-    extra = sorted(_NOT_YET_REWRITTEN - _SNAPSHOT_2026_09_24)
-    assert not extra, (
-        f"{extra} added to _NOT_YET_REWRITTEN: a tool added after ADR 0015 "
-        "meets it from its first commit and is never exempted"
-    )
-
-
-def test_send_reply_is_held_to_the_policy_like_every_other_tool() -> None:
-    """POSITIVE CONTROL for the empty allowlist. With nothing exempt, a bug in
-    `_rewritten()` that dropped tools would make every rule below pass on less
-    than it claims, so `send_reply` is asserted present. Its description is
-    Level 3: delivery (ADR 0007 §5a's MUST) plus its
-    `sent`/`held_for_review`/`refused` contract, which stays in the
-    description because the tool returns a bare string and has no `note` to
-    carry it."""
+    The catalog gives the calling-room default and the relay condition."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
-    assert "send_reply" in _rewritten()
-    assert NATIVE_TOOLS["send_reply"].level == 3
-    sent = " ".join(_sent_descriptions()["send_reply"].split())
-    for status in ("`sent`", "`held_for_review`", "`refused`"):
+    assert "message_send" in _rewritten()
+    assert NATIVE_TOOLS["message_send"].level == 2
+    sent = " ".join(_sent_descriptions()["message_send"].split())
+    for status in ("`ok`", "`held_for_review`", "`refused`"):
         assert status in sent, status
     assert "You MUST call" in sent
 
@@ -441,7 +413,7 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 #
 # WHAT THIS CHECKS: every `ast.Return` belonging to a Level 3,
 # `output_contract="three_state"` tool's OWN closure in nora/agent/tools.py
-# -- not a nested helper's returns (`generate_image`'s `_made_note`/
+# -- not a nested helper's returns (`image_create`'s `_made_note`/
 # `_canonical_self`/`resolve` return bytes, a marker, `str | None`, never the
 # tool's own status dict). Each own return's value is classified into one of
 # the shapes below:
@@ -491,7 +463,7 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 # return's `note` must be present and PROVABLY a non-empty string (a
 # `Constant`, an f-string, string concatenation, an `if`/`else` expression,
 # or a `{...}.get(key, default)` lookup resolved through local assignments
-# and same-tool nested closures -- `generate_image`'s `note = {...}.get(
+# and same-tool nested closures -- `image_create`'s `note = {...}.get(
 # reason, "...")` and `note = _made_note("...")`), checked on EVERY such
 # return INDEPENDENTLY, never "at least one covers it".
 #
@@ -516,7 +488,7 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 # return(s) stood in the caller's place -- because that is a pure refactor
 # of an existing literal return, not a new shape.
 #
-# `send_reply` is excluded: its `output_contract` is `None`, ADR 0015 §3's
+# `reply_send` is excluded: its `output_contract` is `None`, ADR 0015 §3's
 # own documented exception (it returns a bare string, not a dict, so it has
 # no `note` to carry).
 #
@@ -548,8 +520,7 @@ def test_no_text_after_args_is_silently_dropped(tool: str, doc: str) -> None:
 #: for a handle or link input, not only through the tool's own
 #: person-resolution branch. A tool absent here has no delegate return.
 _DELEGATE_REACHABLE_STATUSES: dict[str, frozenset[str]] = {
-    "memory_read": frozenset({"ok", "partial", "nothing_found", "unavailable"}),
-    "send_to": frozenset({"ok", "ambiguous", "refused", "unavailable"}),
+    "graph_read": frozenset({"ok", "partial", "nothing_found", "unavailable"}),
     "x_read": frozenset({"ok", "nothing_found", "unavailable"}),
     "x_search": frozenset({"ok", "nothing_found", "unavailable"}),
     "linkedin_read": frozenset({"ok", "nothing_found", "unavailable"}),
@@ -599,14 +570,14 @@ def _required_statuses(doc: str) -> set[str]:
         # ", with a `note`" specifically so it cannot swallow prose from the
         # rest of the paragraph the way a plain word scan over the whole
         # window did (it once read `nothing_found`'s "the prompt was
-        # `refused`" as a fourth status of `generate_image`, which lists
+        # `refused`" as a fourth status of `image_create`, which lists
         # only three besides `ok`).
         clause = window[bare_anchor.end():]
         clause = clause.split(", with a")[0].split(".")[0]
         listed = {w for w in re.findall(r"[a-z_]+", clause) if w in OUTPUT_STATUSES}
     else:
         # The backtick-quoted shapes: "`status` is `ok`, `nothing_found`...
-        # or `refused`." and generate_image's bulleted "`status` is one of:
+        # or `refused`." and image_create's bulleted "`status` is one of:
         # \n- `ok`: ...". Only a BACKTICKED word counts as a listed status,
         # so a status word used in ordinary prose ("the prompt was refused")
         # is not read as a fourth status.
@@ -620,7 +591,7 @@ def _required_statuses(doc: str) -> set[str]:
 
 def _local_closures(fn: ast.AST) -> dict[str, ast.AST]:
     """Nested `def`/`async def`s declared directly in `fn`'s OWN top-level
-    body (`generate_image`'s `_made_note`, `_canonical_self`, `resolve`) --
+    body (`image_create`'s `_made_note`, `_canonical_self`, `resolve`) --
     used only to follow a call to one when resolving whether a `note` value
     is provably non-empty (`note = _made_note("...")`)."""
     return {
@@ -685,7 +656,7 @@ def _resolve_nonempty_str(
     string (`None`). `None`: cannot tell statically -- a caller must treat
     that as "not proven", never as a pass. `local_funcs` (nested closures in
     the SAME tool, from `_local_closures`) lets a note value that calls one
-    of them (`generate_image`'s `note = _made_note("...")`) be followed, with
+    of them (`image_create`'s `note = _made_note("...")`) be followed, with
     its parameters substituted by the actual arguments at the call site."""
     if depth > 5:
         return None
@@ -722,7 +693,7 @@ def _resolve_nonempty_str(
         return _resolve_nonempty_str(rhs, assigns, depth + 1, local_funcs)
     if (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute)
             and expr.func.attr == "get" and len(expr.args) == 2):
-        # `{...}.get(key, default)` -- generate_image's `note = {"quota":
+        # `{...}.get(key, default)` -- image_create's `note = {"quota":
         # "...", ...}.get(reason, "I can't make images right now...")`.
         mapping = expr.func.value
         if isinstance(mapping, ast.Name):
@@ -739,7 +710,7 @@ def _resolve_nonempty_str(
         return None
     if (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name)
             and local_funcs and expr.func.id in local_funcs and not expr.keywords):
-        # A call to a NESTED closure of the same tool (`generate_image`'s
+        # A call to a NESTED closure of the same tool (`image_create`'s
         # `note = _made_note("The picture is already in this chat...")`):
         # followed with its parameters substituted by the actual arguments,
         # then every one of ITS OWN return values resolved the same way.
@@ -791,7 +762,7 @@ def _resolve_dict_note_ok(
 
 def _own_returns(fn: ast.AST) -> list[ast.Return]:
     """Every `ast.Return` belonging to `fn` ITSELF, never a nested closure's
-    (`generate_image`'s `_made_note`/`_canonical_self`/`resolve` return
+    (`image_create`'s `_made_note`/`_canonical_self`/`resolve` return
     unrelated things entirely)."""
     out: list[ast.Return] = []
 
@@ -812,7 +783,7 @@ def _local_assigns(fn: ast.AST) -> dict[str, ast.expr]:
     """name -> its most recent own-body RHS (a plain `ast.Assign` or
     `ast.AnnAssign` to a bare `Name`, not into a nested closure) -- resolves
     a `note` value that is itself a variable back to the expression that
-    built it (`generate_image`'s `note = {...}.get(reason, "...")`,
+    built it (`image_create`'s `note = {...}.get(reason, "...")`,
     `remind`'s `result: dict[str, object] = {...}`)."""
     out: dict[str, ast.expr] = {}
 
@@ -994,9 +965,6 @@ def _backend_notes() -> dict[str, set[str]]:
     # `_LINKEDIN_READ_NOTES` / `_LINKEDIN_SEARCH_NOTES` via `_with_note`).
     bridge = {"nothing_found", "unavailable"}
     return {
-        # Relay.send's dynamic notes are covered by tests/test_relay.py's
-        # every-non-ok-note test and its successful-delivery note control.
-        "send_to": {"ok", "ambiguous", "refused", "unavailable"},
         "x_read": set(bridge),
         "x_search": set(bridge),
         "linkedin_read": set(bridge),
@@ -1364,4 +1332,4 @@ def test_the_wake_verb_uses_its_own_catalogue_text_and_level(name):
     assert len(tiktoken.get_encoding("cl100k_base").encode(doc)) <= LEVEL_CEILINGS[metadata.level]
     assert all(status in doc for status in ("ok", "refused", "unavailable"))
     assert "your reply promises" not in doc
-    assert not _check_tool("intention_commit", doc)
+    assert not _check_tool("graph_commit", doc)

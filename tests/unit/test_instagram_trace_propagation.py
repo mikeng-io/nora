@@ -13,7 +13,6 @@ from __future__ import annotations
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from opentelemetry.sdk.trace import TracerProvider
 
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment
@@ -25,10 +24,6 @@ from nora.platform.instagram.send import InstagramSender
 
 ROOM = "1183780976338188"
 GROUP = ConversationTarget("instagram", ROOM, "group")
-
-# A local provider, not the global one: installing a global provider in a unit
-# test would leak into every other test in the process.
-_tracer = TracerProvider().get_tracer("test")
 
 
 @pytest.fixture
@@ -72,8 +67,8 @@ def test_no_current_span_propagates_nothing():
     assert "traceparent" not in propagation_headers()
 
 
-def test_the_header_names_the_current_span():
-    with _tracer.start_as_current_span("turn") as span:
+def test_the_header_names_the_current_span(local_tracer):
+    with local_tracer.start_as_current_span("turn") as span:
         header = propagation_headers()["traceparent"]
     ctx = span.get_span_context()
     version, trace_id, span_id, flags = header.split("-")
@@ -82,34 +77,34 @@ def test_the_header_names_the_current_span():
     assert int(flags, 16) & 0x01
 
 
-async def test_a_send_carries_the_turns_trace(bridge):
+async def test_a_send_carries_the_turns_trace(bridge, local_tracer):
     base_url, seen = bridge
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         await InstagramSender(base_url).send(GROUP, "hello")
     assert seen and seen[0][0] == f"/threads/{ROOM}/messages"
     assert seen[0][1] is not None and _trace_id(span) in seen[0][1]
 
 
-async def test_a_media_send_carries_the_turns_trace(bridge):
+async def test_a_media_send_carries_the_turns_trace(bridge, local_tracer):
     base_url, seen = bridge
     png = OutboundAttachment(content=b"x", media_type="image/png", filename="a.png")
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         await InstagramSender(base_url).send(GROUP, "", attachments=(png,))
     assert seen and seen[0][0] == f"/threads/{ROOM}/messages"
     assert seen[0][1] is not None and _trace_id(span) in seen[0][1]
 
 
-async def test_a_reaction_carries_the_turns_trace(bridge):
+async def test_a_reaction_carries_the_turns_trace(bridge, local_tracer):
     base_url, seen = bridge
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         await InstagramReactor(base_url).react(target=GROUP, emoji="❤️", to_message_id="mid.$m")
     assert seen and seen[0][0] == f"/threads/{ROOM}/messages/mid.$m/reaction"
     assert seen[0][1] is not None and _trace_id(span) in seen[0][1]
 
 
-async def test_a_roster_read_carries_the_turns_trace(bridge):
+async def test_a_roster_read_carries_the_turns_trace(bridge, local_tracer):
     base_url, seen = bridge
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         await InstagramRoster(base_url).roster(conversation_id=ROOM)
     assert seen and seen[0][0].endswith("/members")
     assert seen[0][1] is not None and _trace_id(span) in seen[0][1]
@@ -124,10 +119,10 @@ async def test_a_roster_read_carries_the_turns_trace(bridge):
         ("search", "/accounts"),
     ],
 )
-async def test_a_social_read_carries_the_turns_trace(bridge, what, path):
+async def test_a_social_read_carries_the_turns_trace(bridge, what, path, local_tracer):
     base_url, seen = bridge
     client = InstagramSocialClient(base_url=base_url)
-    with _tracer.start_as_current_span("turn") as span:
+    with local_tracer.start_as_current_span("turn") as span:
         await client.read(platform="instagram", what=what, target="10000001", limit=1)
     assert seen and seen[0][0] == path
     assert seen[0][1] is not None and _trace_id(span) in seen[0][1]

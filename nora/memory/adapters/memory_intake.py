@@ -11,10 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, content_digest, dependent_claims
+from nora.infra.sql.graph_exchanges import SqlExchanges
+from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
@@ -61,17 +63,16 @@ class SqlMemoryIntake:
         tombstoned: list[str] = []
         blocked: list[BlockedTarget] = []
         async with self._engine.begin() as conn:
+            await lock_claim_unit(conn, unit)
+            exchange_sources = await self._lock_exchange_sources(conn, unit, targets)
             planes = await self._registration.planes(
                 conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
             )
-            await conn.execute(sa.insert(FORGET_REQUEST).values(
-                **planes, author=author, targets=list(targets), delete_now=delete_now,
-            ))
             graph_id: str = planes["graph_id"]
             await conn.execute(sa.update(CLAIM).where(
                 CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
                 sa.any_(CLAIM.c.identities) == author,
-                CLAIM.c.state != "tombstoned",
+                CLAIM.c.state.not_in(("superseded", "tombstoned")),
             ).values(state="hidden"))
             if delete_now:
                 # ponytail: a blocked target waits for its blocker to go.
@@ -82,15 +83,38 @@ class SqlMemoryIntake:
                         tombstoned.append(target)
                     else:
                         blocked.append(failure)
-                await conn.execute(sa.update(FORGET_REQUEST).where(
-                    FORGET_REQUEST.c.graph_id == graph_id, FORGET_REQUEST.c.unit == unit,
-                ).values(blocked=[asdict(target) for target in blocked]))
+            # Finish source writes before taking the search eviction locks. A
+            # searchable writer already holding its source row needs the same lock.
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                **planes, author=author, targets=list(targets), delete_now=delete_now,
+                blocked=[asdict(target) for target in blocked],
+            ))
+            exchanges = SqlExchanges()
+            await exchanges.refresh_removed(
+                conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
+            )
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
+
+    @staticmethod
+    async def _lock_exchange_sources(
+        conn: AsyncConnection, unit: str, targets: tuple[str, ...],
+    ) -> list[sa.RowMapping]:
+        m = MESSAGES.c
+        selected = sa.select(m.unit, m.platform, m.conversation_id, m.ts, m.id, m.graph_id).where(
+            m.unit == unit, m.graph_id.in_(targets),
+        )
+        rows = (await conn.execute(selected)).mappings().all()
+        if not rows:
+            return []
+        for platform, room in sorted({(row["platform"], row["conversation_id"]) for row in rows}):
+            await SqlExchanges.lock(conn, (unit, platform, room))
+        return list((await conn.execute(selected)).mappings())
 
     async def dispute(
         self, *, unit: str, author: str, claim_id: str, at: datetime,
     ) -> str:
         async with self._engine.begin() as conn:
+            await lock_claim_unit(conn, unit)
             claim = (await conn.execute(sa.select(
                 CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
             ).where(CLAIM.c.unit == unit, CLAIM.c.id == claim_id).with_for_update()

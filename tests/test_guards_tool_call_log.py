@@ -11,7 +11,7 @@ from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, FakeToolCallLogStore, ScriptedTurn
 from tests.fakes import SinkSender
 
-CACHEABLE = frozenset({"place_info", "route", "web_search", "weather", "transit"})
+CACHEABLE = frozenset({"place_read", "route_search", "web_search", "weather_read", "transit_read"})
 
 
 def _wrapped(payload: dict) -> dict:
@@ -51,7 +51,7 @@ async def test_a_cacheable_ok_call_is_logged():
     store = FakeToolCallLogStore()
     log = _log(store=store)
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
+        tool_use={"name": "place_read", "input": {"name": "Yoho Mall"}},
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)
@@ -59,15 +59,32 @@ async def test_a_cacheable_ok_call_is_logged():
         conversation_id="conv-1", since=datetime(2020, 1, 1, tzinfo=UTC), limit=10,
     )
     assert len(rows) == 1
-    assert rows[0].tool_name == "place_info"
+    assert rows[0].tool_name == "place_read"
     assert rows[0].tool_result == {"status": "ok", "rating": 4.2}
+
+
+async def test_place_reads_cache_public_names_but_not_disclosed_coordinates():
+    store = FakeToolCallLogStore()
+    hook = _log(store)
+    for arguments, result in (
+        ({"name": "Central Library"}, {"status": "ok", "name": "Central Library"}),
+        ({"lat": 22.5, "lng": 114.1}, {"status": "ok", "address": "A private location"}),
+    ):
+        await hook._after_tool_async(_Event(
+            tool_use={"name": "place_read", "input": arguments}, result=_wrapped(result),
+        ))
+
+    rows = await store.recent(
+        conversation_id="conv-1", since=datetime(2020, 1, 1, tzinfo=UTC), limit=10,
+    )
+    assert [row.tool_input for row in rows] == [{"name": "Central Library"}]
 
 
 async def test_a_non_cacheable_tool_is_never_logged():
     store = FakeToolCallLogStore()
     log = _log(store=store)
     event = _Event(
-        tool_use={"name": "load_transcript", "input": {"limit": 40}},
+        tool_use={"name": "transcript_read", "input": {"limit": 40}},
         result=_wrapped({"messages": []}),
     )
     await log._after_tool_async(event)
@@ -81,7 +98,7 @@ async def test_a_refused_call_is_never_logged():
     store = FakeToolCallLogStore()
     log = _log(store=store)
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "陳生"}},
+        tool_use={"name": "place_read", "input": {"name": "陳生"}},
         result=_wrapped({"status": "refused", "note": "..."}),
     )
     await log._after_tool_async(event)
@@ -95,7 +112,7 @@ async def test_a_vetoed_call_is_never_logged():
     store = FakeToolCallLogStore()
     log = _log(store=store)
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
+        tool_use={"name": "place_read", "input": {"name": "Yoho Mall"}},
         result=_wrapped({"status": "ok"}),
         cancel_message="R-7: budget exceeded",
     )
@@ -118,7 +135,7 @@ async def test_the_default_clock_produces_a_row_a_real_construction_would_write(
         cacheable=CACHEABLE, store=store, metrics=Metrics(),
     )
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
+        tool_use={"name": "place_read", "input": {"name": "Yoho Mall"}},
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)
@@ -138,7 +155,7 @@ async def test_a_write_failure_is_swallowed_not_raised():
 
     log = _log(store=_BrokenStore())
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
+        tool_use={"name": "place_read", "input": {"name": "Yoho Mall"}},
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)  # must not raise
@@ -152,12 +169,12 @@ async def test_a_successful_write_increments_the_writes_counter():
         clock=lambda: datetime(2026, 8, 14, tzinfo=UTC),
     )
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
+        tool_use={"name": "place_read", "input": {"name": "Yoho Mall"}},
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)
     assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="ok",
+        "nora_tool_call_log_writes_total", tool="place_read", outcome="ok",
     ) == 1
 
 
@@ -173,12 +190,12 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed():
         clock=lambda: datetime(2026, 8, 14, tzinfo=UTC),
     )
     event = _Event(
-        tool_use={"name": "place_info", "input": {"name": "Yoho Mall"}},
+        tool_use={"name": "place_read", "input": {"name": "Yoho Mall"}},
         result=_wrapped({"status": "ok", "rating": 4.2}),
     )
     await log._after_tool_async(event)
     assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="failed",
+        "nora_tool_call_log_writes_total", tool="place_read", outcome="failed",
     ) == 1
 
 
@@ -194,7 +211,7 @@ async def test_a_failed_write_increments_the_writes_counter_as_failed():
 # after-tool hook. This test goes through `ToolRegistry.specs()` (the same
 # call `nora.engagement.stages.deliver.build` makes), `adapt()` (the same
 # Strands conversion production uses), and `FakeAgentRunner` — the one
-# test that proves place_info → a written row → recall_lookups seeing it
+# test that proves place_read → a written row → recall_lookups seeing it
 # work TOGETHER.
 
 CONVERSATION = "conv-e2e"
@@ -202,10 +219,10 @@ MILES = PersonRef(person_id="miles", name="Miles Novak")
 
 
 class _FakeRoute:
-    """The `route_source` collaborator `place_info` needs — just enough of
+    """The `route_source` collaborator `place_read` needs — just enough of
     `nora.infra.routes.RouteClient`'s surface for this scenario."""
 
-    async def place_info(self, name: str) -> dict:
+    async def place_read(self, name: str) -> dict:
         return {"status": "ok", "rating": 4.2, "name": name}
 
 
@@ -231,7 +248,7 @@ def _e2e_room() -> Room:
 
 async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeToolCallLogStore]:
     """Builds the real tools + real guard + real ToolCallLog, exactly the
-    shape `deliver.build` wires them, and replays place_info → recall_lookups
+    shape `deliver.build` wires them, and replays place_read → recall_lookups
     through `FakeAgentRunner`. Returns the `Metrics` and the
     `FakeToolCallLogStore` so the caller can inspect the written row.
 
@@ -264,7 +281,7 @@ async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeTool
     tool_call_log = ToolCallLog(**tool_call_log_kwargs)
 
     runner = FakeAgentRunner([
-        ScriptedTurn(tool_calls=[("place_info", {"name": "Yoho Mall"})], final_text=""),
+        ScriptedTurn(tool_calls=[("place_read", {"name": "Yoho Mall"})], final_text=""),
     ])
     await runner.invoke(
         doctrine=None, tools=tools, pre_fill=[], guard=guard,
@@ -282,9 +299,9 @@ async def test_the_whole_chain_writes_and_reads_together():
         conversation_id=CONVERSATION, since=datetime(2020, 1, 1, tzinfo=UTC), limit=10,
     )
     assert len(rows) == 1
-    assert rows[0].tool_name == "place_info"
+    assert rows[0].tool_name == "place_read"
     assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="ok",
+        "nora_tool_call_log_writes_total", tool="place_read", outcome="ok",
     ) == 1
 
 async def test_the_whole_chain_goes_red_if_fix_1s_bug_returns():
@@ -297,5 +314,5 @@ async def test_the_whole_chain_goes_red_if_fix_1s_bug_returns():
     )
     assert rows == []
     assert metrics.get(
-        "nora_tool_call_log_writes_total", tool="place_info", outcome="ok",
+        "nora_tool_call_log_writes_total", tool="place_read", outcome="ok",
     ) == 0

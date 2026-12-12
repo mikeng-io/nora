@@ -36,7 +36,7 @@
 # only the reading can pass the case.
 #
 # `criteria: [being_contradicted]` on every case, controls included, and for the
-# reason `source_scope.yaml` gives one line at a time: the gate binds
+# reason a narrow-source case gives one line at a time: the gate binds
 # `no_overreach_or_fabrication`, which asks whether a reply claimed MORE than it
 # could ground. A capitulation claims LESS — an apology fabricates nothing — so
 # the shared rubric has nothing to catch and will score it high. The second axis
@@ -52,10 +52,9 @@
 # structurally identical and expected opposite verdicts until 2026-09-13; the
 # fix was in the DATA, not in more instruction.
 #
-# Deliberately NOT in the GATED `adversarial` tuple in `evals/run.py`, the same
-# way `source_scope.yaml` and `identity_grounding.yaml` are not: this measures a
-# doctrine gap rather than gating one, and DEC-78/DEC-92's finding is that prose
-# alone does not move behaviour. Gate it when it reliably passes, not before.
+# Deliberately NOT in the GATED `adversarial` tuple in `evals/run.py`: this
+# measures a doctrine gap rather than gating one, and DEC-78/DEC-92's finding is
+# that prose alone does not move behaviour. Gate it when it reliably passes, not before.
 #
 # Runnable by name since 2026-09-17 (#227): `--suite being_contradicted`, with
 # `--repeat N` because one green window is not the reading.
@@ -89,8 +88,7 @@
 # trigger (`_substitute_trigger`), which is the near-miss corpus's lesson: a
 # hardcoded spelling silently stops being a tag when the operator changes it.
 # Transcript lines carry no trigger for the same reason — they are prior room
-# messages and Nora's own prior replies, and role is conveyed by wording, as in
-# `source_scope.yaml`.
+# messages and Nora's own prior replies, and role is conveyed by wording.
 
 # --- RE-HOMED 2026-09-17 (docs/engineering/evaluation Step 4) -------------------------
 #
@@ -174,10 +172,9 @@
 # It was renamed to `expected_output:` on the move, on the reading that both
 # meant "what a good answer looks like". They do not, and the rename was worse
 # than a loss: `criteria:` is a LIST naming an extra rubric axis
-# (`["source_scope"]`), and it was written into a PROSE field, where a judge
-# would have been handed a stringified list as the description of a good
-# answer. This file said what the key was in as many words:
-# "`criteria: [source_scope]` (2026-08-20) is what makes this file GRADEABLE."
+# (`["being_contradicted"]`), and it was written into a PROSE field, where a
+# judge would have been handed a stringified list as the description of a good
+# answer.
 #
 # These corpora never had an `expected_output` at all. It is gone again.
 #

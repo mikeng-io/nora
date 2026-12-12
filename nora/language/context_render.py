@@ -73,7 +73,6 @@ def transcript_rows(
     *,
     display_name: str,
     now: datetime,
-    source_ids: bool = False,
 ) -> str:
     # A quote timestamp is meaningful within its source room only.
     def room_scope(line: TranscriptLine) -> str:
@@ -114,12 +113,11 @@ def transcript_rows(
             else None
         ),
         extra=lambda x: (
-            ("source_id", str(x.row.id) if source_ids else None),
             ("author_id", "nora" if x.row.is_nora else x.row.person_id or "unknown"),
             ("room", x.room or None),
             ("room_id", f"{x.platform}:{x.conversation_id}" if x.platform else None),
             ("at", datetime.fromtimestamp(x.row.ts / 1000, now.tzinfo).isoformat()),
-            ("item", str(x.item) if x.item is not None else None),
+            ("item", x.item),
             (
                 "delivery",
                 ("delivered" if x.row.delivery_status is DeliveryStatus.SENT else "not delivered")
@@ -146,7 +144,6 @@ def render_transcript(
                 rows,
                 display_name=display_name,
                 now=now,
-                source_ids=True,
             )
         ),
         attrs=(
@@ -181,7 +178,9 @@ def render_clock(
     )
 
 
-def render_reads(bindings: Sequence[tuple[str, str]]) -> ContextBlock:
+def render_reads(
+    bindings: Sequence[tuple[str, str]], *, whole_unit: bool = False,
+) -> ContextBlock:
     return ContextBlock(
         name="reads",
         body=compose_body(
@@ -192,5 +191,6 @@ def render_reads(bindings: Sequence[tuple[str, str]]) -> ContextBlock:
                 body=lambda _: "",
             )
         ),
+        attrs=(("scope", "unit"),) if whole_unit else (),
         when_empty="self_close",
     )

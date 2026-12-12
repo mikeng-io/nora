@@ -79,8 +79,8 @@ class _RecordingStore:
 
 
 async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
-    tools = _Tools(["lookup_person"])
-    model = _ReasoningModel(reasons=reasons, script=["lookup_person", None])
+    tools = _Tools(["member_search"])
+    model = _ReasoningModel(reasons=reasons, script=["member_search", None])
     store = _RecordingStore()
     metrics = Metrics()
     runtime = DreamerRuntime(
@@ -92,7 +92,7 @@ async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
     )
     await runtime.run_agent(
         system_prompt="Use the scoped read tool.", prompt="Read this room.",
-        tools=tools.build(key="friends", names=frozenset({"lookup_person"})),
+        tools=tools.build(key="friends", names=frozenset({"member_search"})),
         budget=BUDGET, agent_name="cognition",
     )
     return store, metrics
@@ -101,7 +101,7 @@ async def _run(*, reasons: bool) -> tuple[_RecordingStore, Metrics]:
 async def test_a_tool_using_dreamer_run_that_reasons_is_recorded_by_adaptor():
     """THE DREAMER PROBE.
 
-    Two model calls: the first asks `lookup_person`, the second answers. The second is
+    Two model calls: the first asks `member_search`, the second answers. The second is
     the continuation, and it carries the first's reasoning into a request the
     Chat Completions transport will not take it in.
 

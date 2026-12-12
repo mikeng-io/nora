@@ -2,6 +2,7 @@
 class: design
 subject: "sources, aggregates and stimuli"
 owns:
+  - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
   - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict or a correction; code surfaces it and the model decides what it means"
 area: cognition
 links:
@@ -21,6 +22,7 @@ recorded.
 | platform events: messages and their edits, reactions, deletions; online status; social items; play and listening | the platform pushes | items |
 | platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
 | sources that cannot push | a collector polls | items |
+| presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | probes | items |
@@ -64,14 +66,26 @@ written in orient and cited to the item.
 ## Aggregates
 
 An aggregate is a pure function of observed and computed rows at a logical
-watermark: episodes (stays, co-locations, outings, response windows),
-aggregates (routines, relationships, counts) and baselines.
+watermark: computed episodes (exchanges, stays, trips, co-locations, outings,
+response windows), aggregates (routines, relationships, counts) and baselines.
+The presence events that bound a stay or a trip are items, not aggregates; the
+stay or trip cites them.
 
 - An incremental build and a full rebuild at the same watermark agree.
 - Projection time advances by observed events and healthy probes, never by an
   unobserved wall clock.
 - A citation of an aggregate resolves by its semantic key and interval, so it
   survives a rebuild.
+- An **exchange** is a room's consecutive messages read as one unit: one
+  person's burst of fragments, or a back-and-forth. Code cuts it at a quiet gap
+  or a size bound and carries who spoke and when. Every message confirmed to
+  have reached the room belongs to an exchange at once: the newest stays open
+  until a quiet gap or the bound closes it. A send that failed, or whose
+  delivery stays uncertain, belongs to none. It cites its messages, and
+  edits and deletions fold in on rebuild. Its semantic key is its room and
+  first message, so edges to and from it survive a rebuild. Search and the
+  reflection loop read exchanges, so "hi" "?" "ap?" "en?" is one question, not
+  four rows.
 - A **current head** — a poll's tally, a room's membership, its pins — is an
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
@@ -95,9 +109,10 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | stimulus | from |
 |---|---|
 | a new item | record |
+| the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
 | a watched source changed | a watch result item |
 | an aggregate crossed its baseline | compute |
-| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | compute |
+| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record, by an addressing or self-reference cue; a **strong cue**, so a wake follows quickly |
@@ -107,8 +122,13 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 
 - Absence is a stimulus only when every source needed to prove it was healthy
   over the interval.
+- A presence change is a stimulus only when the collector kept its person
+  locatable across the event's proof interval; a co-location or other computed
+  episode is context, never a stimulus.
 - Nora's own acts never stimulate by themselves; what people do next does. A
   revision's dependency stimulus is the exception: it names work the revision
   made due.
 - An aggregate change rides with a wake started for any reason; it is context
   for judgement, never a rule that forces speech.
+- Source health is an item and never a stimulus: a probe or a transition is
+  context for a wake started for any reason.

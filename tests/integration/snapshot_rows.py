@@ -54,6 +54,14 @@ def _ledger_row(kind: str, i: int) -> dict[str, Any]:
 
 #: A valid row per in-place table, for key `i`.
 ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
+    "graph_exchange": lambda i: {
+        "unit": "u", "graph_id": f"generated-exchange-{i}", "basis": "computed",
+        "platform": "signal", "conversation_id": "room", "first_ts": MS0 + i,
+        "first_id": i, "last_ts": MS0 + i, "last_id": i,
+        "text": f"Fixture: exchange {i}", "members": [f"generated-message-{i}"],
+        "asserted_at": T0, "occurred_at": T0, "valid_from": T0, "valid_to": T0,
+        "lineage": {}, "exposure": "internal", "state": "live",
+    },
     **managed_rows.ROWS,
     "graph_stimulus_claim": lambda n: {
         "unit": "u", "kind": "intention_due", "graph_id": f"generated-due-{n}",
@@ -69,9 +77,14 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "watch_edge": f"generated-watch-edge-{n}", "content_hash": f"generated-watch-hash-{n}",
         "occurred_at": T0 + timedelta(seconds=n), "valid_from": T0 + timedelta(seconds=n),
     },
+    "presence_event": lambda n: {
+        "id": 94000 + n, "subject_id": "generated-person", "person_id": "generated-person",
+        "circle_id": "generated-circle", "event": "stay_began", "episode_ts": MS0 + n,
+        "at_ts": MS0 + n, "source_healthy": True, "proof_from_ts": MS0, "proof_to_ts": MS0 + n,
+    },
     "tool_call_log": lambda n: {
         "id": _uuid("tc", n), "conversation_id": "g1", "conversation_type": "group",
-        "tag_id": f"t{n}", "tool_name": "now", "tool_input": {}, "tool_result": {"n": n},
+        "tag_id": f"t{n}", "tool_name": "clock_read", "tool_input": {}, "tool_result": {"n": n},
     },
     "intention_verdict": lambda i: {
         "intention_id": f"cg-verdict-parent-{i}", "unit": "u", "graph_id": f"generated-verdict-{i}",
@@ -121,7 +134,7 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     # nothing references; the kind tables' registry parents are seeded by
     # `_write` — the same registry+row write the store makes.
     "registry": lambda i: {
-        "id": f"cg-spare-{i}", "unit": "u", "kind": "entity",
+        "id": f"cg-spare-{i}", "unit": "u", "kind": "entity", "table_name": "entity",
     },
     "entity": lambda i: {
         "id": f"cg-entity-{i}", "kind": "entity", "basis": "computed", "unit": "u",
@@ -182,6 +195,10 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     "message_delete": lambda i: {
         "id": 5000 + i, "message_id": 1000, "sender_id": "", "ts": MS0 + i,
     },
+    # A visual attachment's item, keyed by its message and digest.
+    "media_item": lambda i: {
+        "message_id": 1000, "sha256": f"{i:064x}", "media_type": "image/png",
+    },
     "note_candidate": lambda i: {
         "id": _uuid("nc", i), "unit": "u", "kind": "miss", "probe": f"p{i}",
         "first_seen_at": MS0, "last_seen_at": MS0, "occurrence_count": 1,
@@ -216,9 +233,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     "version_announcements": lambda i: {
         "version": f"V{i}", "platform": "signal", "conversation_id": "g1",
         "announced_at": T0, "state": "announcing",
-    },
-    "participation_window_state": lambda i: {
-        "platform": "signal", "conversation_id": f"g{i}", "last_window_end_at": MS0,
     },
     "dream_schedule_state": lambda i: {
         "adaptor_name": "a", "scope_id": f"s{i}", "last_fired_at": MS0,
@@ -410,6 +424,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "graph_stimulus_claim": ("settled", lambda n: T0 + timedelta(seconds=n)),
     "tool_call_log": ("tool_result", lambda i: {"revised": i}),
     "watch_result": ("content_hash", lambda i: f"generated-watch-hash-revised-{i}"),
+    "presence_event": ("state", lambda i: "tombstoned"),
     "claim_support": ("support_count", lambda i: i + 2),
     "lesson_tally": ("contradiction", lambda i: i + 2),
     "intention_verdict": ("state", lambda i: "tombstoned"),
@@ -423,6 +438,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "legacy_relation_evidence": ("span", lambda i: f"Revised generated span {i}"),
     "legacy_memory_work_item": ("attempts", lambda i: 1),
     "registry": ("content_hash", lambda i: f"hash-{i}"),
+    "graph_exchange": ("text", lambda i: f"Fixture: revised exchange {i}"),
     "entity": ("name", lambda i: f"Revised entity {i}"),
     "claim": ("content", lambda i: {"text": f"Revised claim {i}"}),
     "intention": ("review_time", lambda i: T0 + timedelta(hours=100 + i)),
@@ -441,6 +457,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "message_edit": ("body", lambda i: f"re-edited {i}"),
     "message_reaction": ("removed", lambda i: 1),
     "message_delete": ("ts", lambda i: MS0 + 100 + i),
+    "media_item": ("filename", lambda i: f"revised-{i}.png"),
     "note_candidate": ("occurrence_count", lambda i: 10 + i),
     "note": ("strikes", lambda i: 1 + i),
     "culture": ("updated_at", lambda i: MS0 + 1000 + i),
@@ -451,7 +468,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "compute_jobs": ("state", lambda i: "firing"),
     "instagram_summons": ("state", lambda i: "published"),
     "version_announcements": ("state", lambda i: "done"),
-    "participation_window_state": ("last_window_end_at", lambda i: MS0 + 5 + i),
     "dream_schedule_state": ("last_fired_at", lambda i: MS0 + 5 + i),
     "consolidation_watermark": ("last_message_id", lambda i: 100 + i),
     "analytics_watermark": ("last_fix_id", lambda i: 100 + i),
@@ -500,6 +516,10 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "graph_replay_receipt": lambda n: {
         "unit": "u", "pass_id": f"generated-replay-{n}", "clock": T0,
         "inputs": {f"generated-item-{n}": "generated-digest"},
+    },
+    "room_roster": lambda n: {
+        "platform": "signal", "conversation_id": f"generated-room-{n}", "status": "ok",
+        "members": [[f"generated-member-{n}"]], "observed_at": T0,
     },
     "graph_stimulus": lambda n: {
         "unit": "u", "kind": "new_item", "graph_id": f"generated-stimulus-item-{n}",
@@ -654,6 +674,10 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "revision_blob": lambda n: {"sha256": f"{n:064x}", "content": f"text {n}"},
     "doctrine_revision": lambda n: {
         "corpus": "doctrine", "content_sha256": f"{n:064x}", "files": {}, "loaded_at": T0,
+    },
+    "presence_member_state": lambda n: {
+        "circle_id": "generated-circle", "person_id": "generated-person", "state": "live",
+        "at_ms": MS0 + n,
     },
     "config_revision": lambda n: {
         "file": "policy.toml", "path": "/p", "content_sha256": f"{n:064x}", "loaded_at": T0,

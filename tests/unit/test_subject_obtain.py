@@ -25,7 +25,7 @@ from nora.subject.obtain import SubjectSpec, _conversation_for, build_config, de
 _DEPLOYMENT_SHAPED = (
     'default = "deny"\n'
     '[[conversations]]\nplatform = "signal"\nid = "ridgeline-sig"\n'
-    'label = "Ridgeline"\npersons = ["miles_novak"]\nunit = "ridgeline"\nrelevance_gate = true\n'
+    'label = "Ridgeline"\npersons = ["miles_novak"]\nunit = "ridgeline"\nambient = true\n'
     '[[conversations]]\nplatform = "signal"\nid = "friends-sig"\n'
     'label = "Friends"\ndescription = "the friends"\npersons = "*"\n'
     'unit = "friends"\nhome_room = true\n'
@@ -101,7 +101,6 @@ def test_subject_consumers_read_the_pytest_owned_config(
     copied = tomllib.loads((tmp_path / "config.toml").read_text(encoding="utf-8"))
     assert copied == stated
     assert cfg.llm.model == stated["llm"]["model"] == "nora"
-    assert cfg.relevance_gate.enabled is True
 
 
 def test_each_spec_composes_its_own_declared_config(

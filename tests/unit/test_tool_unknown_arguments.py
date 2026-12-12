@@ -93,7 +93,7 @@ def test_conversation_id_alone_is_still_tolerated_by_r99():
     """R-3's tolerance (DEC-24) must survive R-99 unchanged: a model that
     cannot help inventing a conversation id must still be able to reply."""
     assert _guard().evaluate(
-        "send_reply", {"text": "hi", "conversation_id": "g2"},
+        "message_send", {"text": "hi", "conversation_id": "g2"},
     ) is None
 
 

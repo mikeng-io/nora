@@ -72,22 +72,22 @@
  {
   "name": "unlinked scoped hits remain readable",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "anchors=RetrievalAnchors(query=query), depth=depth,",
-  "new": "anchors=RetrievalAnchors(), depth=depth,",
+  "old": "anchors=RetrievalAnchors(query=query.strip(), exact_terms=terms, kind=kind),",
+  "new": "anchors=RetrievalAnchors(),",
   "target": "tests/infra/test_graph_read_tools.py::test_search_reads_claim_text_and_never_returns_another_units_row"
  },
  {
   "name": "graph read results carry structured row keys",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "\"keys\": [[row.kind, row.graph_id] for row in result.rows],",
+  "old": "\"keys\": [[row.kind, handles[row.graph_id]] for row in result.rows],",
   "new": "\"keys\": [],",
   "target": "tests/infra/test_graph_read_tools.py::test_read_returns_neighbours_only_up_to_the_requested_depth"
  },
  {
-  "name": "memory_read uses the bound reading room outside an active pass",
+  "name": "graph_read uses the bound reading room outside an active pass",
   "file": "nora/memory/adapters/tools/search.py",
-  "old": "            room.platform, conversation_id,",
-  "new": "            room.platform, \"outside-bound-room\",",
+  "old": "        bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))\n        view = await room.scope() if room is not None else None\n        if scope is None and (room is None or view is None):\n            return {\"status\": \"unavailable\", \"note\": \"The graph reader is unavailable.\"}\n        reading = scope.room if scope is not None else ReadingRoom(\n            room.platform, conversation_id,\n            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,\n                     view.available, view.degraded),\n        )\n        concerns = scope.concerns if scope is not None else frozenset()\n        subject_note = \"\"",
+  "new": "        bounds = replace(bounds, since=start, until=end, depth=min(max(depth, 0), bounds.depth))\n        view = await room.scope() if room is not None else None\n        if scope is None and (room is None or view is None):\n            return {\"status\": \"unavailable\", \"note\": \"The graph reader is unavailable.\"}\n        reading = scope.room if scope is not None else ReadingRoom(\n            room.platform, \"outside-bound-room\",\n            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,\n                     view.available, view.degraded),\n        )\n        concerns = scope.concerns if scope is not None else frozenset()\n        subject_note = \"\"",
   "target": "tests/infra/test_graph_read_tools.py::test_read_outside_a_pass_uses_the_bound_room_without_creating_a_shown_set"
  },
  {
@@ -99,17 +99,10 @@
  },
  {
   "name": "a read rechecks row visibility after an earlier search",
-  "file": "nora/memory/adapters/retrieval_scope.py",
-  "old": "        row.exposure != \"operator\",\n",
+  "file": "nora/memory/adapters/query_engine_session.py",
+  "old": "        if image.get(\"exposure\") == \"operator\" and self._authority != \"operator\":\n            return False\n",
   "new": "",
   "target": "tests/infra/test_graph_read_tools.py::test_read_rechecks_visibility_when_a_previous_search_showed_the_row"
- },
- {
-  "name": "a narrowed search applies the lower time bound",
-  "file": "nora/memory/adapters/tools/search.py",
-  "old": "start = max(bounds.since, since) if since is not None else bounds.since",
-  "new": "start = bounds.since",
-  "target": "tests/infra/test_graph_read_tools.py::test_search_narrows_the_time_window"
  },
  {
   "name": "person hubs do not bridge the scoped walk",

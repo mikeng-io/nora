@@ -1,7 +1,7 @@
 """How Nora states the time: ONE formatter for every place she is told it.
 
 Two surfaces tell her when it is: the clock line at the top of every turn
-(`nora.agent.prefill._now_line`) and the `now` tool, which she may call in
+(`nora.agent.prefill._now_line`) and the `clock_read` tool, which she may call in
 the middle of one. Both read `local_now()` and render through `state_time`, so
 they cannot disagree about anything but the minute that passed between them.
 

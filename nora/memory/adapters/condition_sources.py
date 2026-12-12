@@ -5,8 +5,10 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import ROW, Lineage, split_room
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT
 from nora.infra.sql.cognitive_graph_store import RowData
+from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_DERIVED_PLACES,
@@ -34,7 +36,7 @@ class ConditionSources:
             return {(condition.platform, "")}
         if isinstance(condition, (ActEvent, OwnDelivery)):
             stmt = sa.select(_ACT.executor, _ACT.destination).where(
-                _ACT.unit == intention["unit"], _ACT.state == "live",
+                _ACT.unit == intention["unit"], _ACT.state == "live", graph_visible(NORA_ACT),
                 self.act_match(intention, condition),
             ).order_by(_ACT.asserted_at.desc(), _ACT.id.desc()).limit(1)
             act = (await self._conn.execute(stmt)).mappings().one_or_none()
@@ -65,9 +67,11 @@ class ConditionSources:
         for name in AGGREGATE_FAMILIES:
             table = METADATA.tables[name]
             c = table.c
-            stmt = sa.select(table).where(c.unit == unit, c.graph_id == graph_id, c.state == "live")
+            stmt = sa.select(table).where(
+                c.unit == unit, c.graph_id == graph_id, c.state == "live", graph_visible(table),
+            )
             if "build_id" in c:
-                stmt = stmt.where(c.build_id == _CURRENT_BUILD)
+                stmt = stmt.where(c.build_id == _CURRENT_BUILD, ~aggregate_unavailable(table))
             result = await self._conn.execute(stmt.with_for_update(read=True))
             row = result.mappings().one_or_none()
             if row is not None:
@@ -79,11 +83,14 @@ class ConditionSources:
             return {(row["platform"], "")}
         if table.name.startswith("presence_"):
             circle = row.get("circle_id")
-            if circle is None and "place_id" in row:
-                p = PRESENCE_DERIVED_PLACES.c
-                circle = await self._conn.scalar(sa.select(p.circle_id).where(
-                    p.unit == row["unit"], p.id == row["place_id"],
+            if circle is None and (place_id := row.get("place_id")) is not None:
+                place = PRESENCE_DERIVED_PLACES
+                circle = await self._conn.scalar(sa.select(place.c.circle_id).where(
+                    place.c.unit == row["unit"], place.c.id == place_id,
+                    place.c.state == "live", place.c.build_id == row["build_id"],
+                    graph_visible(place), ~aggregate_unavailable(place),
                 ))
+                return {("presence", circle)} if circle else set()
             if circle:
                 return {("presence", circle)}
             subject = row.get("subject_id")
@@ -105,6 +112,7 @@ class ConditionSources:
                 s = SOCIAL_ITEM.c
                 networks = set(await self._conn.scalars(sa.select(s.network).where(
                     s.unit == row["unit"], s.person == entry.subject, s.state == "live",
+                    graph_visible(SOCIAL_ITEM),
                 ).distinct()))
                 if not networks:
                     return set()

@@ -1,19 +1,12 @@
 """Typed Identity and recoverable oldest-first evidence through real Postgres."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.profile import (
-    AddOp,
-    ProfileView,
-    ReviseOp,
-    identity_text,
-)
+from nora.domain.profile import AddOp, ReviseOp, identity_text
 from nora.infra.sql.schema import PROFILE_LINE
-from nora.language.profile_render import account_text
 from tests.infra.test_profile_store import ACCOUNT, CITABLE, KIT, NOW, _write
 from tests.infra.test_profile_store import env as env
 
@@ -58,13 +51,8 @@ async def test_typed_values_round_trip_and_override_conflicting_model_text(env, 
     assert line.as_of == CITABLE.messages[101].ts and line.written_at == NOW
     rendered = identity_text(line)
     assert "conflicting model prose" not in rendered
-    body = account_text(
-        ProfileView(entity="person", of="Kit", lines=(line,)),
-        name_of=lambda _: "Kit",
-        now=datetime.fromtimestamp(NOW / 1000, UTC),
-    )
     from nora.domain.character_card import format_line
-    assert body and format_line(line, name_of=lambda _: "Kit") in body[0]
+    assert format_line(line, name_of=lambda _: "Kit")
     if key == "birthday":
         assert "birthday: 02-29" in rendered and "2000-02-29" not in rendered
     if key == "dietary_restrictions":
@@ -165,14 +153,7 @@ async def test_legacy_prose_is_retained_but_not_promoted(env):
         )
     [line] = await env.store.account_heads(key=ACCOUNT.key)
     assert identity_text(line) == "" and line.fact_value is None
-    assert (
-        account_text(
-            ProfileView(entity="person", of="Kit", lines=(line,)),
-            name_of=lambda _: "Kit",
-            now=datetime.fromtimestamp(NOW / 1000, UTC),
-        )
-        is None
-    )
+    assert identity_text(line) == ""
 
 
 async def test_a_current_singleton_requires_explicit_correction_and_old_claims_stay_history(env):

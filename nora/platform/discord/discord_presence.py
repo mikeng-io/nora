@@ -3,7 +3,7 @@ implementation.
 Answers "what is this person's Discord presence right now" — per-person
 status (`online` / `idle` / `dnd` / `offline`) plus rich presence (game
 title, listening activity) — from the LIVE client's guild cache, pointed
-at every guild the client can see because the `online_now` question is
+at every guild the client can see because the `activity_read` question is
 room-scoped, not channel-scoped.
 
 "Discord online" is `member.status` and
@@ -30,6 +30,7 @@ from collections.abc import Iterable
 import discord
 
 from nora.domain.ports import DiscordPresenceState
+from nora.platform.bridge.cache import find_members
 from nora.platform.discord.adapter import DiscordAdapter
 
 log = logging.getLogger("nora.presence")
@@ -59,23 +60,14 @@ class DiscordPresence:
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None:
         client = self._adapter.current_client()
-        if client is None:
+        members = find_members(client, member_ids, accepts=lambda _: True)
+        if members is None:
             return None
-        wanted = set(member_ids)
         out: dict[str, DiscordPresenceState] = {}
-        for guild in client.guilds:
-            for member_id in sorted(wanted):
-                try:
-                    member = guild.get_member(int(member_id))
-                except ValueError:
-                    continue  # not a Discord snowflake at all
-                if member is None:
-                    continue
-                out[member_id] = DiscordPresenceState(
-                    status=str(member.status),
-                    **_rich_presence(member.activities),
-                )
-                wanted.discard(member_id)
+        for member_id, member in members.items():
+            out[member_id] = DiscordPresenceState(
+                status=str(member.status), **_rich_presence(member.activities),
+            )
         return out
 
 

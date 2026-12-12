@@ -59,6 +59,7 @@ __all__ = [
     "SAFE_TEXT_CHARS",
     "SERVED_MODEL_TTL_SECONDS",
     "TOKEN_BUDGET",
+    "EmbedInputRejectedError",
     "EmbedderRejectedError",
     "EmbedderUnavailableError",
     "LlamaEmbedder",
@@ -129,6 +130,10 @@ class EmbedderRejectedError(RuntimeError):
     """This input cannot be embedded: refused by the server, or undecodable."""
 
 
+class EmbedInputRejectedError(EmbedderRejectedError):
+    """The input's own bytes cannot be decoded for embedding, before any embedder call."""
+
+
 def fingerprint(model_id: str) -> str:
     """What `memory_node.embedding_model` records: the configured model id
     (`<gguf file name>@<sha256 prefix>`) plus the formatter's version. A
@@ -161,19 +166,25 @@ def _normalised(raw: Any) -> list[float]:
     return [x / norm for x in floats]
 
 
+#: Pillow's own words for bytes that end early or contradict their format.
+_PILLOW_FAULTS = ("truncated", "broken", "corrupt")
+
+
+def _pillow_input_fault(exc: Exception) -> bool:
+    """Whether Pillow named a fault in the bytes; an unidentified format may be this host's."""
+    return isinstance(exc, (OSError, SyntaxError)) and any(
+        fault in str(exc).lower() for fault in _PILLOW_FAULTS)
+
+
 def _as_sendable(data: bytes) -> bytes:
-    """`data` decoded and re-encoded as the PNG of its first frame, at most
-    `MAX_SEND_PIXELS`. ANY failure is this input's rejection: Pillow raises
-    far more than `OSError` on a crafted file (`DecompressionBombError`,
-    `SyntaxError`, `struct.error`, ...), and one that escaped would leave the
-    node unrecorded, first in every pick, wedging the worker."""
+    """`data` decoded and re-encoded as the PNG of its first frame, at most `MAX_SEND_PIXELS`."""
     from PIL import Image
 
     try:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
             if width * height > MAX_DECODE_PIXELS:
-                raise EmbedderRejectedError(f"image of {width}x{height} pixels refused")
+                raise EmbedInputRejectedError(f"image of {width}x{height} pixels refused")
             img.seek(0)
             frame = img.convert("RGBA" if "A" in img.getbands() else "RGB")
         if width * height > MAX_SEND_PIXELS:
@@ -187,8 +198,9 @@ def _as_sendable(data: bytes) -> bytes:
         return out.getvalue()
     except EmbedderRejectedError:
         raise
-    except Exception as exc:  # any decode failure is this input's
-        raise EmbedderRejectedError(f"undecodable image ({type(exc).__name__})") from exc
+    except Exception as exc:  # an escape would wedge the worker on this row
+        kind = EmbedInputRejectedError if _pillow_input_fault(exc) else EmbedderRejectedError
+        raise kind(f"undecodable image ({type(exc).__name__})") from exc
 
 
 class LlamaEmbedder:
