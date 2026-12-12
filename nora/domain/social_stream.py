@@ -590,7 +590,7 @@ class RecordedItem:
     expires_at: datetime | None
     caption: str | None
     location: str | None
-    perception: tuple[str, ...] = ()
+    perception: tuple[Reading, ...] = ()
     #: Its latest counts, None while it was never counted.
     counts: RecordedCounts | None = None
 
@@ -603,6 +603,7 @@ class Reading:
     title: str = ""
     description: str = ""
     content: str = ""
+    caveat: str = ""
 
 
 @dataclass(frozen=True)

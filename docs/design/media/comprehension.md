@@ -30,7 +30,11 @@ A reading is a perception claim, inferred and cited to its item
 |---|---|---|
 | **title** | what the thing is, a few words, as a person would name it | transcripts, search |
 | **description** | what it shows, a sentence or two | transcripts, the read tool |
-| **content** | everything legible or audible in it, in full: the writing on a whiteboard, the words in a voice note | the read tool |
+| **content** | everything legible or audible in it, in full: the writing on a whiteboard, the words in a voice note | the read tool in full, the shared reading summary as a bounded fallback for an empty description |
+
+Graph rows, the graph search index and recorded social reads use the same
+summary of a held reading. It gives the title and description, marks shortened
+content, and appends the full coverage caveat last.
 
 Reading the bytes is the cost; asking the same call for all three is nearly
 free, so the stored reading is unbounded and the bound lives at render. The

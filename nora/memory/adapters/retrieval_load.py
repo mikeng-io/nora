@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from nora.agent.social_read import location_shown
+from nora.domain.lineage import RenderRoom
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
 
@@ -29,7 +31,7 @@ def _instant(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value is not None else None
 
 
-def _content(source: str, image: Mapping[str, Any]) -> object:
+def _content(source: str, image: Mapping[str, Any], target: RenderRoom) -> object:
     if source in ROLLUP_CONTENT_FIELDS:
         kind = {"presence_stays": "stay", "presence_trips": "trip"}.get(
             source, source.removeprefix("rollup_"),
@@ -56,6 +58,8 @@ def _content(source: str, image: Mapping[str, Any]) -> object:
             "media_fetch": sha256[:6],
             "message_id": image.get("message_id"),
         }
+    if source == "social_item":
+        return _social_content(image, target)
     if source in ("claim", "nora_pass_output"):
         return image.get("content")
     if source == "edge":
@@ -72,6 +76,29 @@ def _content(source: str, image: Mapping[str, Any]) -> object:
     if source == "lesson_tally":
         return {field: image[field] for field in ("claim_id", "support", "contradiction")}
     return {name: image[name] for name in SEARCHABLE_SOURCES.get(source, ()) if name in image}
+
+
+def _social_content(image: Mapping[str, Any], target: RenderRoom) -> dict[str, object]:
+    kind = image.get("source_kind")
+    content: dict[str, object] = {"kind": kind}
+    content.update({key: image[key] for key in ("caption", "alt_text") if image.get(key)})
+    if image.get("media_withheld"):
+        return content
+    if ((place := image.get("location")) and (person := image.get("person"))
+            and location_shown(person, target)):
+        content["location"] = place
+    if media := image.get("media"):
+        unread = ("not read yet" if image.get("media_outcome") in (None, "capped")
+                  else "could not be read")
+        content["media"] = [
+            {"kind": (item.get("media_type") or "media").partition("/")[0],
+             **({key: item[key] for key in ("title", "description") if item.get(key)}
+                or {"status": unread})}
+            for item in media
+        ]
+    elif kind in ("story_frame", "post", "reel"):
+        content["media"] = "media were not kept"
+    return content
 
 
 def _staleness_cause(

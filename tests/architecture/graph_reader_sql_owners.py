@@ -18,6 +18,7 @@ ENGINE_SQL_OWNERS = (
             "read_known_live_rows",
             "read_media_inputs",
             "media_reading",
+            "_social_content",
             "apply_time_bounds",
             "read_apply_time",
             # The clock projection: a row's versions, text and later touches at a replay clock.
@@ -110,6 +111,9 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.media_items", "derive_media_items"),
     # Copies a message's stimulus keys and instant to its new media items.
     ("nora.infra.sql.media_items", "_raise_stimuli"),
+    # Resolves the visible post placements for recording its first reading stimulus.
+    ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
+    ("nora.infra.sql.social_item_writes", "social_item_hidden"),
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),

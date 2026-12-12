@@ -10,22 +10,25 @@ from functools import lru_cache
 from typing import Any, cast
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
-from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.graph_revocations import visible_media, visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
+    MEDIA_OBJECTS,
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGES,
     METADATA,
     PRESENCE_DERIVED_PLACES,
     ROW_HISTORY,
+    SOCIAL_PERCEPTION,
 )
+from nora.infra.sql.social_item_writes import current_place, social_item_hidden
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.registration import (
@@ -359,6 +362,43 @@ def _without(image: Any, fields: Iterable[str]) -> Any:
     return image
 
 
+_SOCIAL_CONTENT = ("network", "item_id", "unit", "location", "media_ref")
+
+
+def _social_content(c: Any, at: datetime | None) -> sa.ColumnElement[Any]:
+    kept = sa.func.unnest(sa.func.string_to_array(c["media_ref"], ",")).table_valued(
+        sa.column("sha256", sa.Text), with_ordinality="position",
+    ).render_derived()
+    m, p = MEDIA_OBJECTS.c, SOCIAL_PERCEPTION.c
+    visible = kept.outerjoin(MEDIA_OBJECTS, sa.and_(
+        m.sha256 == kept.c.sha256, visible_media(m.sha256, unit=c["unit"]),
+    ))
+    # A kept key can lack index metadata. Preserve its slot without inferring its type.
+    reading = media_reading(m.sha256, at).op("||")(
+        sa.func.jsonb_build_object("media_type", m.media_type),
+    )
+    media = (
+        sa.select(sa.func.jsonb_agg(aggregate_order_by(reading, kept.c.position)))
+        .select_from(visible).where(kept.c.sha256 != "")
+        .correlate_except(visible).scalar_subquery()
+    )
+    attempts = sa.select(p.outcome).where(p.network == c["network"], p.item_id == c["item_id"])
+    if at is not None:
+        attempts = attempts.where(p.recorded_at <= at)
+    outcome = (
+        attempts.order_by(p.recorded_at.desc(), p.id.desc()).limit(1)
+        .correlate_except(SOCIAL_PERCEPTION).scalar_subquery()
+    )
+    details = sa.func.jsonb_build_object(
+        "location", current_place(c, at=at), "media", media, "media_outcome", outcome, type_=JSONB,
+    )
+    return sa.case(
+        (social_item_hidden(c["network"], c["item_id"]),
+         sa.cast({"media_withheld": True, "location": None}, JSONB)),
+        else_=details,
+    )
+
+
 def content_image(
     source: str, table: Any, unit: Any, at: datetime | None, held: Held | None = None,
 ) -> Any:
@@ -374,6 +414,8 @@ def content_image(
             else sa.func.nora_media_reading_of(held.reading, type_=JSONB)
         )
         image = image.op("||")(reading)
+    if source == "social_item":
+        image = image.op("||")(_social_content(c, at))
     if source == "presence_stays":
         label = (
             sa.func.coalesce(_stay_label(c, unit), "unlabelled place") if at is None
@@ -664,6 +706,9 @@ def _history_rows(
         revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))
     if content and source == "media_item":
         image = image.op("||")(media_reading(digest, at))
+    if content and source == "social_item":
+        social_fields = {field: image.op("->>")(field) for field in _SOCIAL_CONTENT}
+        image = image.op("||")(_social_content(social_fields, at))
     if not content:
         fields = (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
         pairs: list[Any] = [value for name in fields for value in (name, image[name])]

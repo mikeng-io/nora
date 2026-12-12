@@ -126,7 +126,7 @@ async def load_selected(
                 cast(str | None, image.get("origin_room")),
                 str(image.get("exposure", "internal")),
                 await _people(read, row) if unavailable is None else (),
-                _content(row.source, image) if unavailable is None else None,
+                _content(row.source, image, audience.target) if unavailable is None else None,
                 relations,
                 evidence,
                 close_when,

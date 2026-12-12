@@ -109,6 +109,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | stimulus | from |
 |---|---|
 | a new item | record |
+| the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
 | a watched source changed | a watch result item |
 | an aggregate crossed its baseline | compute |
 | a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |

@@ -72,8 +72,8 @@ from nora.domain.social_stream import (
     Counts,
     ItemState,
     Origin,
-    PerceptionOutcome,
     PollStage,
+    Reading,
     RecordedItem,
     cursor_is_bad,
 )
@@ -643,18 +643,6 @@ class SqlSocialStreamStore(SocialItemWrites):
                 out.setdefault(u, {})[origin] = int(calls or 0)
         return out
 
-    async def record_perception(
-        self, *, network: str, item_id: str, person: str, units: tuple[str, ...],
-        origin: Origin, outcome: PerceptionOutcome, calls: int, at: datetime,
-        reason: str | None = None,
-    ) -> None:
-        """Append one attempt to perceive an item's media."""
-        async with self._engine.begin() as conn:
-            await conn.execute(sa.insert(SOCIAL_PERCEPTION).values(
-                network=network, item_id=item_id, person=person, units=list(units),
-                origin=origin, outcome=outcome, calls=calls, at=at, reason=reason,
-            ))
-
     async def settled_reads(
         self, *, require_perceived: bool, units: Mapping[str, tuple[str, ...]],
         since: datetime,
@@ -769,13 +757,18 @@ class SqlSocialStreamStore(SocialItemWrites):
             requested = sa.values(sa.column("unit", sa.Text), sa.column("sha256", sa.Text),
                                   name="media_scope").data(keys)
             m = MEDIA_OBJECTS
+            reading = sa.func.nora_media_reading_of(sa.func.to_jsonb(m.table_valued()),
+                                                  type_=pg.JSONB)
             readings = {
-                (r.unit, r.sha256): "\n".join(part for part in (r.title, r.description) if part)
+                (r.unit, r.sha256): Reading(title=r.reading["title"],
+                                            description=r.reading["summary"],
+                                            caveat=r.reading["caveat"])
                 for r in await conn.execute(
-                    sa.select(requested.c.unit, m.c.sha256, m.c.title, m.c.description)
+                    sa.select(requested.c.unit, m.c.sha256, reading.label("reading"))
                     .select_from(requested.join(m, m.c.sha256 == requested.c.sha256))
                     .where(visible_media(unit=requested.c.unit)),
                 )
+                if r.reading["title"] or r.reading["description"]
             } if keys else {}
             # The rows are readable already; their latest counts, if any.
             counts = await latest_counts(conn, [(r.network, r.item_id) for r in rows])
