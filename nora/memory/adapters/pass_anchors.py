@@ -146,8 +146,9 @@ class SqlPassAnchors:
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
-            at = ceiling or scope.as_of or now
-            time = GraphReadTime(at, ceiling, scope.as_of if ceiling is None else None)
+            time = GraphReadTime(
+                ceiling or scope.as_of or now, ceiling, scope.as_of if ceiling is None else None
+            )
             async with self._engine.open_audience(
                 reading, scope.concerns, time, _ANCHOR_BUDGET,
             ) as read:
