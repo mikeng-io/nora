@@ -105,7 +105,8 @@ Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
 - **called, ambient, proactive, wake**: the input, its room, its people, the
-  open intentions they touch and the entities the presentations need; a wake
+  open intentions they touch, the most recently settled ones and the entities the
+  presentations need; a wake
   on a verdict adds the earlier verdicts of the same class.
 - **debrief**: the pass's items, its room and the open intentions for the room
   and unit ([loop](loop.md#the-debrief)).
@@ -156,7 +157,8 @@ the read partial.
   write tool resolves inside the pass. An open intention also carries what
   would close or end it, and a situation claim its staleness. A verdict carries
   the intention it settled, by content and handle, and the witness that closed
-  it: an outcome without its subject teaches nothing. Basis,
+  it, if any: an outcome without its subject teaches nothing. They are read with
+  the verdict under the same scope, never copied into it. Basis,
   confidence, assertion time, state and edges appear only when they differ
   from an observed, live item's defaults: an inferred claim shows its
   reasoning and confidence, a retired row its state. A full row id or a store

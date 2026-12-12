@@ -207,7 +207,8 @@ review is unavailable and writes nothing. It has no verdict of its own: its
 track record is its children's verdicts.
 
 **Conditions** are one of a closed set of forms, each evaluated by code to
-true, false or unknown. The form decides the witness and who writes the ending:
+true, false or unknown; a person's response only once a pass has named it. The
+form decides the witness and who writes the ending:
 
 | what it waits for | form | closing witness | written by |
 |---|---|---|---|
@@ -218,12 +219,13 @@ true, false or unknown. The form decides the witness and who writes the ending:
 | nothing code can evaluate | untyped | none | study's verify, at its deadline |
 
 **An answer is named, never matched by its words.** Nobody can predict how a
-person will say yes. The condition names only the person and the room. The pass
-that reads the answer closes the intention by naming that item as the witness,
-and code accepts it only if that person wrote it, in that room, after the
-intention was opened. Whether it says yes is Nora's reading; that they said it
-is observed. A no drops the intention, citing the item. Nothing else ends the
-wait, so an intention waiting on a person carries a deadline.
+person will say yes. Only an achieve intention waits this way, and its condition
+names just the person and the room. The pass that reads the answer proposes the
+close and names that item as the witness; code derives the closed-by edge only
+if that person wrote it, in that room, after the intention was opened, and it
+still stands. Whether it says yes is Nora's reading; that they said it is
+observed. A no is a drop citing the item. Nothing else ends the wait, so such an
+intention carries a deadline, and one nobody answers leaks like any other.
 
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.

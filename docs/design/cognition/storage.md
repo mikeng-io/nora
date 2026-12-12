@@ -75,8 +75,8 @@ is in.
     read answers from ([retrieval](retrieval.md#what-the-index-holds)),
     media embedded from their bytes;
   - keyed lookups and ranges on a kind's or a source's table, such as
-    admitted entity pointers, a room's open intentions, the reviews now due,
-    earlier verdicts of the same class, a revision's successor, a subject's
+    admitted entity pointers, a room's open and newest settled intentions, the
+    reviews now due, earlier verdicts of the same class, a revision's successor, a subject's
     or room's items over a time range, or the inputs no replay receipt covers
     yet;
   - recorded history by unit, row identity and the system time each version
