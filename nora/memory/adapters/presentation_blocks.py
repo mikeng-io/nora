@@ -120,10 +120,12 @@ class GraphPresentationBlocks:
                 if whole_unit and row.origin_room:
                     line += f" | room={escape(self.room_label(row.origin_room))}"
                 lines.append(line)
-        if selected.situation:
+        # A position written in a direct room stays there, whatever rooms it is about.
+        situations = tuple(entry.row for entry in selected.situation
+                           if not whole_unit or entry.row.origin_room not in self._dm_rooms)
+        if situations:
             lines.append("Situation:")
-            for situation in selected.situation:
-                row = situation.row
+            for row in situations:
                 rows.append(row)
                 subjects = dict.fromkeys(edge.target for edge in row.edges
                                          if edge.type == "about" and edge.target in room_entities)

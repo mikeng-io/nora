@@ -14,6 +14,7 @@ from nora.domain.models import Quote
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_store import pointer_id
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -30,6 +31,9 @@ from tests.infra.test_situation_staleness import intention
 from tests.unit.test_engagement_pipeline import _msg, _request
 
 scenario = scope_scenario
+
+# The entity a stored message registers for its room.
+ROOM_ENTITY = pointer_id(UNIT, "room", ROOM)
 
 
 def elements(rendered):
@@ -63,7 +67,6 @@ async def build_called_context(scenario, *, clock=None, stored_row=None):
         await scenario.claim("sender-claim", content={"text": "Generated sender fact"})
         await scenario.claim("room-claim", content={"text": "Generated room fact"})
         await write_edge(scenario, "sender-claim", "person-here", "about")
-        await write_edge(scenario, "room-claim", "room-here", "about")
     inbound = _msg(ROOM)
     index = {**scenario.persons.index, ("signal", inbound.sender_id): PERSON}
     persons = replace(scenario.persons, index=index)
@@ -83,6 +86,7 @@ async def build_called_context(scenario, *, clock=None, stored_row=None):
     if stored_row is None:
         await records.append(message=parent, person_id=PERSON)
         stored_row = await records.append(message=msg, person_id=PERSON)
+        await write_edge(scenario, "room-claim", ROOM_ENTITY, "about")
     assembler = TranscriptInjection(
         audit=records, persons=persons, context_window=10,
         metrics=Metrics(), policy=scenario.policy, access=access,
@@ -106,7 +110,7 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
         "members", "clock", "presence", "tool_catalogue", "transcript",
         "replying_to", "tag_message", "profile", "standing", "related",
     ]
-    assert blocks[2].get("of") == "room-here"
+    assert blocks[2].get("of") == ROOM_ENTITY
     assert "Generated room fact" in (blocks[2].text or "")
     assert blocks[11].get("of") == "person-here"
     assert "Generated sender fact" in (blocks[11].text or "")
@@ -182,7 +186,7 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     access, ctx, row, now = called
     await intention(scenario, "unit-standing", origin_room=None, asserted_at=now)
     await scenario.claim("room-situation", part="situation", asserted_at=now)
-    await write_edge(scenario, "room-situation", "room-here", "about")
+    await write_edge(scenario, "room-situation", ROOM_ENTITY, "about")
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(

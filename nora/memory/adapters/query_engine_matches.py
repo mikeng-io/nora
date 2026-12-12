@@ -333,13 +333,14 @@ async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int)
         e.unit == read.unit, e.dst_id.in_(subjects), e.type == "about",
         e.state == "live", graph_visible(EDGE),
     ).distinct().subquery()
-    claim = sa.select(c.id, c.asserted_at).where(
+    claim = sa.select(c.id, c.part, c.asserted_at).where(
         c.unit == read.unit, c.id == about.c.src_id, c.state.in_(("live", "awaiting_weighing")),
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
         graph_visible(CLAIM),
     ).limit(1).lateral()
+    # Where a quiet room stands is old by nature, so newer facts never push it past the limit.
     query = sa.select(claim.c.id).select_from(about.join(claim, sa.true())).order_by(
-        claim.c.asserted_at.desc(), claim.c.id,
+        (claim.c.part == "situation").desc(), claim.c.asserted_at.desc(), claim.c.id,
     )
     found: list[str] = []
     async with asyncio.timeout_at(read._deadline):

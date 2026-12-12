@@ -49,7 +49,7 @@ def reader(scenario: Scenario) -> SqlPassAnchors:
 async def pointers(scenario: Scenario) -> None:
     for kind, ref, key in (
         ("identity", PERSON, "person-here"), ("identity", OTHER, "person-other"),
-        ("room", f"signal:{ROOM}", "room-here"), ("room", f"signal:{OTHER_ROOM}", "room-other"),
+        ("room", ROOM, "room-here"), ("room", OTHER_ROOM, "room-other"),
         ("unit", UNIT, "unit-pointer"), ("nora", "nora", "nora-pointer"),
     ):
         await scenario.entity(key, pointer_kind=kind, pointer_ref=ref)

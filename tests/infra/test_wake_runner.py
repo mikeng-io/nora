@@ -684,11 +684,12 @@ async def test_a_first_claim_links_to_the_person_it_is_about(scenario):
 async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
     await pointers(scenario)
     direct = f"signal:{DM}"
-    await scenario.entity("room-direct", pointer_kind="room", pointer_ref=direct)
+    await scenario.entity("room-direct", pointer_kind="room", pointer_ref=DM, origin_room=DM)
     await _stored_message(scenario, "woke", "The lantern plan moved.")
     for key, room, age in (("here", "room-here", 1), ("quiet", "room-other", 2),
-                           ("sealed", "room-direct", 1)):
+                           ("sealed", "room-direct", 1), ("told", "room-here", 1)):
         await scenario.claim(f"stands-{key}", part="situation",
+                             origin_room=direct if key == "told" else None,
                              content={"text": f"Fixture position {key}"},
                              asserted_at=AT - timedelta(days=age))
         await write_edge(scenario, f"stands-{key}", room, "about")
@@ -703,6 +704,20 @@ async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
     assert f"room=signal:{OTHER_ROOM}" in lines["quiet"]
     assert "(25h ago)" in lines["here"] and "items_since=" in lines["here"]
     assert "Fixture position sealed" not in model.prompt()
+    assert "Fixture position told" not in standing
+
+
+async def test_newer_facts_do_not_push_out_where_a_quiet_room_stands(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "woke", "The lantern plan moved.")
+    await scenario.claim("stands-quiet", part="situation", asserted_at=AT - timedelta(days=60))
+    await write_edge(scenario, "stands-quiet", "room-other", "about")
+    for n in range(81):
+        await scenario.claim(f"newer-{n}")
+        await write_edge(scenario, f"newer-{n}", "room-here", "about")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
+    assert "stands-quiet" in _block(model.prompt(), "standing")
 
 
 async def test_a_first_note_links_to_the_conversation_it_is_about(scenario):
