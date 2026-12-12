@@ -6,6 +6,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM_SUPPORT,
     EDGE,
@@ -15,7 +16,9 @@ from nora.infra.sql.cognitive_graph_schema import (
     LESSON_TALLY,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_STAYS, ROLLUP_COLOCATION
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -178,4 +181,38 @@ async def preceding_verdict_ids(
     statement = sa.select(previous.c.graph_id).select_from(
         INTENTION_VERDICT.join(previous, sa.true()),
     ).where(seed.unit == unit, seed.graph_id.in_(claimed)).limit(cap)
+    return tuple(await conn.scalars(statement))
+
+
+async def preceding_gathering_ids(
+    conn: AsyncConnection, unit: str, triggers: tuple[tuple[str, int], ...], cap: int,
+) -> tuple[str, ...]:
+    """Three stays and three co-locations per person and event time, in the current build."""
+    if not triggers:
+        return ()
+    targets = sa.values(
+        sa.column("person", sa.Text), sa.column("at_ms", sa.BigInteger),
+        name="gathering_triggers",
+    ).data(triggers)
+    stay, colocation = PRESENCE_STAYS.c, ROLLUP_COLOCATION.c
+    paths = []
+    for family, (table, started, member) in enumerate((
+        (PRESENCE_STAYS, stay.started_ts, stay.subject_id == targets.c.person),
+        (ROLLUP_COLOCATION, colocation.valid_from_ms,
+         targets.c.person == sa.any_(colocation.persons)),
+    )):
+        row = table.c
+        nearest = sa.select(row.graph_id, started.label("started")).where(
+            row.unit == unit, row.build_id == current_build_id(), row.state == "live",
+            row.graph_id.is_not(None), started <= targets.c.at_ms, member,
+            visible_to_reads(table), graph_visible(table), ~aggregate_unavailable(table),
+        ).order_by(started.desc(), row.graph_id).limit(3).correlate(targets).lateral()
+        paths.append(
+            sa.select(nearest.c.graph_id, nearest.c.started, sa.literal(family).label("family"))
+            .select_from(targets.join(nearest, sa.true()))
+        )
+    candidates = sa.union(*paths).subquery()
+    statement = sa.select(candidates.c.graph_id).order_by(
+        candidates.c.family, candidates.c.started.desc(), candidates.c.graph_id,
+    ).limit(cap)
     return tuple(await conn.scalars(statement))

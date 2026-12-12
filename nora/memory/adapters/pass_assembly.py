@@ -113,11 +113,7 @@ class PassAssembler:
         clock = context.clock if context is not None else None
         if clock is not None:
             scope = replace(scope, as_of=None)
-        bounds = choice.bounds(scope.as_of or now, clock=clock)
-        if clock is not None and isinstance(data, WakeInput) and data.stimuli:
-            since = min(stimulus.eligible_at for stimulus in data.stimuli)
-            bounds = replace(bounds, since=min(bounds.since, since),
-                             rows=max(bounds.rows, len(data.stimuli)))
+        bounds = choice.bounds(scope.as_of or now, clock=clock, data=data)
         seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)

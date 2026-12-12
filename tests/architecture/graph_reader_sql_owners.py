@@ -71,6 +71,7 @@ ENGINE_SQL_OWNERS = (
             "room_item_ids",
             "standing_candidates",
             "preceding_verdict_ids",
+            "preceding_gathering_ids",
         )
     }
     | {
