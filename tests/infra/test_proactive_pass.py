@@ -376,7 +376,7 @@ def _group_with_roster(scenario, members, *, listed=frozenset({PERSON})):
         ("signal", PERSON): PERSON,
         ("signal", OTHER): OTHER,
     })
-    groups = {ROOM: tuple(frozenset({member}) for member in members)} if members else {}
+    groups = {ROOM: tuple(frozenset({member}) for member in members)} if members is not None else {}
     return replace(scenario, persons=people, policy=Policy(rooms)), FakeRosterSource(groups=groups)
 
 
