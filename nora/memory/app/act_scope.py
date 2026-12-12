@@ -33,6 +33,13 @@ class ActPass:
 _active_pass: ContextVar[ActPass | None] = ContextVar("act_pass", default=None)
 
 
+#: What a reflection may do: work on her own computer and browser, seen by nobody.
+_PRIVATE_EFFECTS = frozenset({
+    "computer.dispatch", "computer.run", "computer.workspace", "computer.lifecycle",
+    "browser.connect", "browser.mutation", "browser.stop",
+})
+
+
 class ActRefused(RuntimeError):  # noqa: N818
     """A declaration that cannot enter the act envelope."""
 
@@ -201,7 +208,7 @@ def declare_act(
         context = authority.pass_context
         if context is not None and context.occasion in {
             "debrief", "wake", "wake_history", "review",
-        }:
+        } and not (context.occasion == "wake" and executor in _PRIVATE_EFFECTS):
             raise ActRefused("non_engagement_pass")
         event = active.trigger_id
         request = (executor, request_id) if request_id else None

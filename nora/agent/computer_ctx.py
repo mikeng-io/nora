@@ -433,6 +433,8 @@ def _cctx__computer_queued__decorate(c):
                 "fire": bool(c.fire_turn),
                 "relay": bool(c.relay_turn),
                 "worker": c.subagent_job or "",
+                # A background pass reads its own result; no room is told.
+                **({"deliver": "job"} if c.dream_adaptor else {}),
             }
             submitted = await c.computer_admission.submit(
                 scope=c.bound_computer_scope,
@@ -477,6 +479,10 @@ def _cctx__computer_queued__decorate(c):
                 if c.dirty:
                     c._computer_dirty()
                 return dict(reply)
+            if c.dream_adaptor:
+                # The pass ends before a queued task could answer it.
+                await c.computer_admission.cancel(submitted.task.id)
+                return {"status": "unavailable", "note": "Your computer is busy with other work."}
             return {
                 "status": "queued",
                 "task": str(submitted.task.id),

@@ -79,6 +79,18 @@ class WakeRoomFloor:
         _, keys, direct = await self._authority.unit_room_index(unit)
         return keys, direct
 
+    async def shared_rooms(self, unit: str) -> dict[str, Conversation]:
+        """Return the unit's shared rooms by the name she is shown for each."""
+        keys, direct = await self.room_keys(unit)
+        rooms = {}
+        for key in sorted({key for ref, key in keys.items() if ref not in direct}):
+            platform, id_ = split_room(key)
+            room = self._policy.conversation(platform, id_) if platform is not None else None
+            if room is not None and room.unit == unit and room.absorbed:
+                label = room.label or key
+                rooms[f"{label} ({platform})" if label in rooms else label] = room
+        return rooms
+
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
         if reading_room is None:
             return PassScope(
@@ -220,8 +232,10 @@ class WakeRoomFloor:
             presence.result(),
             transcript,
             directory.result(),
-            render_reads(tuple((key, room.label or key) for key, room in rooms.items()),
-                         whole_unit=True),
+            render_reads(
+                tuple((label, label) for label in await self.shared_rooms(scope.unit)),
+                whole_unit=True,
+            ),
         ), frozenset(shown)
 
     async def _unit_room(

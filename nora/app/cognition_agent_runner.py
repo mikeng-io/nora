@@ -58,7 +58,7 @@ class CognitionAgentRunner(Protocol):
     out its clock must not read as a pass that returned."""
 
     async def run(
-        self, *, system_prompt: str, prompt: str, tools: list[Any],
+        self, *, system_prompt: str, prompt: str, tools: list[Any] | ToolSurface,
         budget: AdaptorBudget, trace_attributes: Mapping[str, str],
     ) -> CognitionRunResult: ...
 
@@ -109,14 +109,14 @@ class DreamerAgentRunner:
         *,
         system_prompt: str,
         prompt: str,
-        tools: list[Any],
+        tools: list[Any] | ToolSurface,
         budget: AdaptorBudget,
         trace_attributes: Mapping[str, str],
     ) -> CognitionRunResult:
         tool_names = [getattr(t, "tool_name", None) or t.__name__ for t in tools]
         surface = tools if isinstance(tools, ToolSurface) else None
         strands_tools = (
-            list(surface.tools) if surface is not None else as_strands_tools(tools)
+            list(surface.tools) if surface is not None else as_strands_tools(list(tools))
         )
         param_names = self._param_names
         if self._bound_tool_arguments:
@@ -124,7 +124,7 @@ class DreamerAgentRunner:
                 tool.tool_name: frozenset(
                     tool.tool_spec["inputSchema"]["json"].get("properties", {}),
                 )
-                for tool in strands_tools
+                for tool in (surface if surface is not None else strands_tools)
             }
         guard = self._guard(tool_names, param_names)
         with span(

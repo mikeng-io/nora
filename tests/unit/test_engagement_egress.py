@@ -63,10 +63,14 @@ def test_act_construction_has_one_declaration_and_one_store_reader():
     ]
 
 
-@pytest.mark.parametrize("occasion", ["debrief", "wake", "review"])
-def test_non_engagement_refuses_every_executor(occasion):
+@pytest.mark.parametrize("occasion", ["debrief", "wake", "wake_history", "review"])
+def test_non_engagement_refuses_every_executor_a_person_could_notice(occasion):
+    own_computer = {name for name in EXECUTORS if name.split(".")[0] in ("computer", "browser")}
+    assert own_computer
     with act_event("pass-1", _authority(occasion)):
-        for executor in EXECUTORS:
+        for executor in own_computer if occasion == "wake" else ():
+            assert _declare(executor).identity.executor == executor
+        for executor in EXECUTORS.keys() - (own_computer if occasion == "wake" else set()):
             with pytest.raises(ActRefused, match=r"^non_engagement_pass$"):
                 _declare(executor)
 

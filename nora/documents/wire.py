@@ -5,6 +5,7 @@ from typing import Any
 from nora.agent.egress import LeakGuard, scan_reply
 from nora.app.startup import StartupError
 from nora.documents.adapters.tools import build as _build
+from nora.documents.adapters.tools import room_document_read as room_document_read
 from nora.domain.documents import DocumentStore
 from nora.infra.sql.documents import SqlDocumentStore
 

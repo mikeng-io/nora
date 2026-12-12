@@ -38,6 +38,20 @@ person's request as an item.
 
 `graph_dispute` is offered on called and ambient passes, never on reflection.
 
+**What reflection holds.** A shared unit's reflection looks with everything an
+engagement pass looks with: every read tool, and Nora's own computer and
+browser. It holds no tool a person would notice: nothing that sends, publishes,
+plays, edits a member or hands work to a sub-agent, and no lookup that tells
+someone they were looked at.
+
+- A lookup whose answer depends on the room takes the room's name as she is
+  shown it; a call without a known room is refused, never guessed.
+- Work on her computer answers the pass alone and is never reported to a room.
+  When the computer is busy the pass is told so and nothing is left queued.
+- The graph tools are loaded from the start; the rest are listed in the
+  catalogue and loaded when she wants them.
+- A direct room's reflection holds the graph tools alone.
+
 **Names.** Every tool Nora defines is named `<domain>_<verb>` from one
 canonical table, with no exemptions and no aliases; a tool a framework vends
 under its own fixed name is outside the rule ([ADR 0042](../../adr/0042-every-tool-name-is-canonical.md)).
@@ -62,7 +76,7 @@ the tool is, never which store or legacy subsystem serves it.
 | called, ambient | yes | no | only what the reply promises | yes |
 | proactive | yes | no | only revising the intention it delivers | yes |
 | debrief, closing every engagement pass | its pass's items and the open intentions | no | yes, as its structured output; after a proactive pass, no new delivery | no |
-| wake | yes | yes | yes | no |
+| wake | yes, and her own computer and browser | yes | yes | no |
 | wake, over history | yes | yes, never lessons | no | no |
 | review (the judge) | the graded rows and their later evidence | grades only | no | no |
 

@@ -93,7 +93,7 @@
   {
     "name": "Only engagement model passes can compose a delivery act",
     "file": "nora/memory/app/act_scope.py",
-    "old": "        if context is not None and context.occasion in {\n            \"debrief\", \"wake\", \"wake_history\", \"review\",\n        }:\n            raise ActRefused(\"non_engagement_pass\")\n",
+    "old": "        if context is not None and context.occasion in {\n            \"debrief\", \"wake\", \"wake_history\", \"review\",\n        } and not (context.occasion == \"wake\" and executor in _PRIVATE_EFFECTS):\n            raise ActRefused(\"non_engagement_pass\")\n",
     "new": "",
     "target": "tests/unit/test_engagement_egress.py::test_only_engagement_can_compose_a_delivery"
   }

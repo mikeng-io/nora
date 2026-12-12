@@ -21,6 +21,7 @@ from nora.agent.whereis import circles_from_persons
 from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_floor import WakeRoomFloor
+from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
@@ -109,6 +110,7 @@ class WakeModel(_ScriptedModel):
 def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None, occasion="wake",
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
+    lookup_source=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -152,6 +154,8 @@ def runner(
         ),
         instructions=instructions, budget=AdaptorBudget(turns, 5000, 1000, 30.0),
         model="scripted", revisions=revisions.current, occasion=occasion,
+        lookups=(WakeLookups(lookup_source, floor.shared_rooms)
+                 if lookup_source is not None else None),
     )
 
 
@@ -422,7 +426,7 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     [post] = prompt.findall("agenda/item")
     assert post.get("room") == "unit"
     assert "shared-post" in "".join(prompt.find("agenda").itertext())
-    rooms = {room.get("label") for room in prompt.findall("reads/binding")}
+    rooms = {room.get("room") for room in prompt.findall("reads/binding")}
     assert len(rooms) == 2
     for block in ("members", "documents"):
         assert {room.get("room") for room in prompt.findall(f"{block}/room")} == rooms

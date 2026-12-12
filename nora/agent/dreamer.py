@@ -73,9 +73,10 @@ class HomeRoom:
 
 @dataclass(frozen=True)
 class AdaptorGrant:
-    """Permission to bind read tools to the agenda room."""
+    """Permission to bind read tools to the agenda room, and the private acts named here."""
 
     home_room: bool = False
+    acts: frozenset[str] = frozenset()
 
 
 class DreamToolSource(Protocol):
@@ -150,7 +151,7 @@ class RegistryToolSource:
                     "is not a conversation in policy.toml; building without a room",
                     adaptor, key,
                 )
-        wanted = frozenset(names) & self.read_only()
+        wanted = frozenset(names) & (self.read_only() | allowance.acts)
         if not wanted:
             return []
         if home is not None:

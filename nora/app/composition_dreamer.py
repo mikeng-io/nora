@@ -23,6 +23,7 @@ log = logging.getLogger("nora.app.composition")
 @dataclass(frozen=True)
 class EnabledWiring:
     dreamer_runtime: Any
+    dream_tools: Any
     review: Any = None
 
 
@@ -43,7 +44,9 @@ def enabled(
     review = build_review_runner(
         cfg, dreamer_instructions, rt.dream_tools, model_client_for, metrics,
     )
-    return EnabledWiring(dreamer_runtime=rt.dreamer_runtime, review=review)
+    return EnabledWiring(
+        dreamer_runtime=rt.dreamer_runtime, dream_tools=rt.dream_tools, review=review,
+    )
 
 
 @dataclass(frozen=True)

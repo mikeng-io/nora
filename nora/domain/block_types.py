@@ -399,10 +399,11 @@ BLOCK_TYPES: dict[str, BlockType] = {
     ),
     _t(
         "reads",
-        "what your read tools can see. With scope=unit, the listed bindings are "
-        "rooms on the agenda and graph reads cover the whole unit outside sealed "
-        "direct rooms. Otherwise reads use the listed room's view. Code wrote it.",
+        "what your read tools can see. With scope=unit, a tool that asks for a `room` "
+        "takes one of the listed names and graph reads cover the whole unit outside "
+        "sealed direct rooms. Otherwise reads use the listed room's view. Code wrote it.",
         store="reads", agenda_room="binding key a scoped read accepts",
+        room="the name to give a tool that asks which room",
         label="readable name; the unit is the data boundary",
     ),
     _t(

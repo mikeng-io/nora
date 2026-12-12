@@ -666,6 +666,27 @@ def _make_session_document_revise(service, target, read_revisions, document_id_o
     return document_revise
 
 
+def room_document_read(service, authority, platform, conversation_id) -> Any:
+    """A background pass's read of one room's shared documents, under its own authority."""
+    read = _make_session_document_read(
+        service, _session_target(lambda: authority), {}, _make__document_id(None),
+    )
+
+    async def document_read(document_id: str) -> dict:
+        """Read a shared document in full. Call this when the documents list names one
+        whose contents bear on what you are judging.
+
+        Returns `status`: ok with document_id, revision and spec, nothing_found or unavailable.
+
+        Args:
+            document_id: The document's ID from the documents list.
+        """
+        out = await read(document_id, f"{platform}:{conversation_id}")
+        return {**out, "note": "This is the saved revision."} if out["status"] == "ok" else out
+
+    return _spec("document_read", document_read)
+
+
 def session_tool_specs(service, reader, authority) -> list[Any]:
     """Bind the shared document service to a session capability, never a human identity."""
     from nora.language.documents_render import render_documents

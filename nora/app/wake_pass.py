@@ -78,12 +78,17 @@ class WakeSurface(Protocol):
     ) -> Sequence[Any]: ...
 
 
+class WakeLookupTools(Protocol):
+    async def bind(self, scope: PassScope, now: datetime) -> Sequence[Any]: ...
+
+
 class WakePassRunner:
     def __init__(
         self, *, rooms: WakeRooms, assembler: WakeAssembler, surface: WakeSurface,
         agent: CognitionAgentRunner, instructions: DreamerInstructions, budget: AdaptorBudget,
         model: str, revisions: Callable[[], Mapping[str, str | None]],
         occasion: PassName = "wake", clock: Callable[[], datetime] | None = None,
+        lookups: WakeLookupTools | None = None,
     ) -> None:
         self._rooms = rooms
         self._assembler = assembler
@@ -95,6 +100,7 @@ class WakePassRunner:
         self._revisions = revisions
         self._occasion = occasion
         self._clock = clock
+        self._lookups = lookups
 
     async def run(self, claimed: WakeClaim) -> WakeOutcome:
         try:
@@ -146,7 +152,10 @@ class WakePassRunner:
                     return WakeFailed("error")
             seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
-            surface = deferred_surface(tools, resident=(tool.tool_name for tool in tools))
+            lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()
+            surface = deferred_surface(
+                (*tools, *lookups), resident=(tool.tool_name for tool in tools),
+            )
             blocks = (*assembled.blocks, render_tool_catalogue(surface.catalogue))
             deadline = asyncio.timeout(self._budget.timeout_seconds)
             try:
@@ -156,7 +165,7 @@ class WakePassRunner:
                         prompt=assemble(tuple(
                             replace(block, order=_ORDER[block.name]) for block in blocks
                         )),
-                        tools=tools, budget=self._budget,
+                        tools=surface, budget=self._budget,
                         trace_attributes={
                             "wake.unit": scope.unit, "wake.pass_id": context.pass_id,
                             "wake.lane": wake_lane(scope.unit),

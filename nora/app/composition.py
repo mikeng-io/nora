@@ -1032,9 +1032,9 @@ async def _compose_dependencies(
     dreamer_runtime = _dreamer_wiring.dreamer_runtime
     wake_poller = build_wake(
         cfg, dreamer_runtime, dreamer_instructions, engine, access, lineage, allowlist,
-        graph_debrief, slots, audit, presence_reader, documents_context, cognition_context_screen,
-        graph_reads, metrics, clock, rosters, registry, content_checks, media_join,
-        review=_dreamer_wiring.review,
+        graph_debrief, slots, audit, presence_reader, documents_context, document_service,
+        cognition_context_screen, graph_reads, metrics, clock, rosters, registry, content_checks,
+        media_join, review=_dreamer_wiring.review, lookup_source=_dreamer_wiring.dream_tools,
     )
     _stores_otp = build_otp(
         audit=audit,

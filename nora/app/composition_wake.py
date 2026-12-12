@@ -9,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.memory as memory
 from nora.access import IdentityAccess
-from nora.agent.dreamer import TOOL_RESULT_CAPS, AdaptorBudget, DreamerRuntime
+from nora.agent.dreamer import (
+    TOOL_RESULT_CAPS,
+    AdaptorBudget,
+    DreamerRuntime,
+    DreamToolSource,
+)
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.app.cognition_agent_runner import CognitionAgentRunner, DreamerAgentRunner
@@ -17,6 +22,7 @@ from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
 from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_floor import WakeRoomFloor
+from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner, WakeRooms
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
@@ -37,11 +43,12 @@ def build_wake(
     cfg: Config, runtime: DreamerRuntime, instructions: DreamerInstructions,
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
     debrief: Any, slots: ConversationSlots, audit: SqlRecordStore,
-    presence: PresenceReader, documents: DocumentsContextReader | None,
+    presence: PresenceReader, documents: DocumentsContextReader | None, document_service: Any,
     screen: Callable[[str], str | None], graph_reads: Any,
     metrics: Metrics, clock: Callable[[], datetime], rosters: Mapping[str, Any], registry: Any,
     content_checks: bool, media_join: MediaJoin | None,
-    *, review: tuple[CognitionAgentRunner, str] | None = None,
+    *, lookup_source: DreamToolSource,
+    review: tuple[CognitionAgentRunner, str] | None = None,
 ) -> WakePoller:
     try:
         instructions.for_objective("wake")
@@ -69,6 +76,9 @@ def build_wake(
     runner = build_wake_runner(
         cfg, runtime, instructions, floor, debrief.assembler, surface, metrics,
         revisions=debrief.revisions, clock=lambda: clock().astimezone(zone), model=model,
+        lookups=WakeLookups(
+            lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
+        ),
     )
     room_slots = WakeRoomSlots(policy, slots)
     retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots)
@@ -106,6 +116,7 @@ def build_wake_runner(
     assembler: Any, surface: memory.wire.WakeToolSurface, metrics: Metrics, *,
     revisions: Callable[[], Mapping[str, str | None]], model: str,
     occasion: memory.PassName = "wake", clock: Callable[[], datetime] | None = None,
+    lookups: WakeLookups | None = None,
 ) -> WakePassRunner:
     return WakePassRunner(
         rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,
@@ -113,4 +124,5 @@ def build_wake_runner(
                                  result_caps=TOOL_RESULT_CAPS, bound_tool_arguments=True),
         budget=pass_budget(cfg),
         model=model, revisions=revisions, occasion=occasion, clock=clock,
+        lookups=lookups,
     )

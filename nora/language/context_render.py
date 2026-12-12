@@ -185,7 +185,9 @@ def render_reads(
             render_elements(
                 bindings,
                 tag="binding",
-                attrs=lambda x, _: (("agenda_room", x[0]), ("label", x[1])),
+                attrs=lambda x, _: (
+                    (("room", x[1]),) if whole_unit else (("agenda_room", x[0]), ("label", x[1]))
+                ),
                 body=lambda _: "",
             )
         ),

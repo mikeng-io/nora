@@ -111,7 +111,7 @@ connects or a bound stops it. Study repeats on its timescales.
 | observe | shared: ingest records every item, the pass's own tool calls and sends included | shared |
 | orient | reads only: prefetch and pull over understanding | forms and revises understanding: entities, claims |
 | decide | commit for what the reply promises; debrief for everything the pass left | commits and revises intentions: reconsider, close stale, schedule, watch |
-| act | the only loop that delivers | none |
+| act | the only loop that delivers | none a person sees; it may work on her own [computer and browser](surface.md) |
 | study | none | learn; the review pass verifies, grades and reports |
 | writes | committed rows | inferred rows; committed rows through its own decide |
 | executor | conscious turn, fire path | Dreamer runtime: reflection session, verifier, judge |
