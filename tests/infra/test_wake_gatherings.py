@@ -130,7 +130,7 @@ async def test_a_post_brings_the_gathering_it_belongs_to(scenario):
     assert "open since" in related and "Fixture other reader" in related
     assert "generated-peer-post" in related
     assert "fourth" not in related and "future" not in related
-    assert "person-other" not in {block.get("of") for block in prompt.findall("profile")}
+    assert "person-other" not in {block.get("of") for block in prompt.iter("profile")}
 
     restricted = await reader(scenario).build(
         declaration("wake"), WakeInput((post,)), PassScope(READ, UNIT), NOW,

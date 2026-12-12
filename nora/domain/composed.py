@@ -43,6 +43,7 @@ COMPOSERS = frozenset(
         "nora.language.context_render:render_transcript",
         "nora.language.note_render:today_block",
         "nora.language.presence_render:render_presence",
+        "nora.language.presence_render:render_unit_presence",
         "nora.language.subagent_render:render_brief",
         "nora.language.subagents_render:render_subagents",
         "nora.language.topic_render:render_topics",

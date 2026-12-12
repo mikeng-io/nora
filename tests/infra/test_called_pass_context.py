@@ -106,16 +106,15 @@ async def test_called_presents_the_floor_and_scoped_profiles_in_assembled_order(
 
     blocks = elements(rendered)
     assert [b.tag for b in blocks] == [
-        "profile", "lessons", "profile", "profile",
+        "lessons", "profiles",
         "members", "clock", "presence", "tool_catalogue", "transcript",
-        "replying_to", "tag_message", "profile", "standing", "related",
+        "replying_to", "tag_message", "standing", "related",
     ]
-    assert blocks[2].get("of") == ROOM_ENTITY
-    assert "Generated room fact" in (blocks[2].text or "")
-    assert blocks[11].get("of") == "person-here"
-    assert "Generated sender fact" in (blocks[11].text or "")
+    profiles = {profile.get("of"): profile.text or "" for profile in blocks[1]}
+    assert "Generated room fact" in profiles[ROOM_ENTITY]
+    assert "Generated sender fact" in profiles["person-here"]
     assert {"sender-claim", "room-claim", item_graph_id("messages", (row,), UNIT)} <= shown
-    assert blocks[9].text.strip() == "A recorded question"
+    assert blocks[7].text.strip() == "A recorded question"
     assert len(retrieval.reads) == 1
 
 

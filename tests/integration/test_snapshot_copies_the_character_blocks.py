@@ -223,18 +223,13 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
     ):
         blocks = await render_tag_blocks(restored, message=tag, now=NOW, row_id=row_id)
 
-    assert "a close group of cyclists" in blocks[
-        "profile of=" + UNIT_ENTITY]
-    assert "(5h ago)" in blocks[
-        "profile of=" + UNIT_ENTITY], blocks
-    assert "she answers short and dry" in blocks[
-        "profile of=" + NORA_ENTITY]
-    assert "(3h ago)" in blocks[
-        "profile of=" + NORA_ENTITY], blocks
-    assert "Miles plans, then waits" in blocks[
-        "profile of=" + MILES_ENTITY]
-    assert "(2h ago)" in blocks[
-        "profile of=" + MILES_ENTITY], blocks
+    for entity, body, age in (
+        (UNIT_ENTITY, "a close group of cyclists", "(5h ago)"),
+        (NORA_ENTITY, "she answers short and dry", "(3h ago)"),
+        (MILES_ENTITY, "Miles plans, then waits", "(2h ago)"),
+    ):
+        profile = blocks["profiles"].split(f'<profile of="{entity}"', 1)[1].split("</profile>")[0]
+        assert body in profile and age in profile, profile
     rendered = "\n".join(blocks.values())
     for absent in ("AFTER:", "UNLISTED:", "OTHER UNIT:"):
         assert absent not in rendered, absent

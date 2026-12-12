@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from nora.domain.blocks import ContextBlock
+from nora.domain.blocks import ContextBlock, render_group
 from nora.domain.composed import compose_body
 from nora.domain.lineage import RoomFacts
 from nora.domain.prompt import escape
@@ -13,6 +13,7 @@ from nora.memory.adapters.graph_row_render import (
     render_graph_rows,
     render_open_intention,
     render_related_rows,
+    when,
 )
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
@@ -55,6 +56,9 @@ class GraphPresentationBlocks:
     def room_label(self, ref: str | None) -> str:
         return (self._names or {}).get(ref, ref) if ref is not None else "unit"
 
+    def when(self, at: datetime) -> str:
+        return when(at, self._now)
+
     def origin_marker(self, row: RetrievedRow) -> str:
         return origin_marker(row, self._room, self._dm_rooms)
 
@@ -71,24 +75,33 @@ class GraphPresentationBlocks:
         block = _graph_block(result, self.graph_rows(rows), name="due_intention")
         return block, frozenset(row.graph_id for row in rows)
 
-    def profile_block(
-        self, result: RetrievalResult, subject: EntityAnchor, names: Mapping[str, str],
+    def profiles_block(
+        self, result: RetrievalResult, subjects: Sequence[EntityAnchor], names: Mapping[str, str],
     ) -> tuple[ContextBlock, tuple[str, ...]]:
-        selected = profile(result, subject, names)
-        return self.render_profile(subject, selected)
+        return self.render_profiles(result, tuple(
+            (subject, profile(result, subject, names)) for subject in subjects
+        ))
 
-    def render_profile(
-        self, subject: EntityAnchor, selected: Profile,
+    def render_profiles(
+        self, result: RetrievalResult | Profile, selected: Sequence[tuple[EntityAnchor, Profile]],
     ) -> tuple[ContextBlock, tuple[str, ...]]:
-        subject_id = subject.graph_id or subject.pointer_ref or ""
-        attrs: tuple[tuple[str, str], ...] = (("of", subject_id),)
-        if selected.name is not None:
-            attrs += (("name", selected.name),)
-        sections = [(part, rows) for part, rows in selected.parts
-                    if rows and selected.status != "unavailable"]
-        body = "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections)
-        block = _graph_block(selected, body, name="profile", attrs=attrs)
-        return block, tuple(row.graph_id for _, rows in sections for row in rows)
+        """One block holding every subject, so its description and read status are said once."""
+        elements: list[str] = []
+        shown: list[str] = []
+        for subject, entry in selected:
+            sections = [(part, rows) for part, rows in entry.parts
+                        if rows and entry.status != "unavailable"]
+            shown.extend(row.graph_id for _, rows in sections for row in rows)
+            elements.append(render_group(
+                "profile",
+                (("of", subject.graph_id or subject.pointer_ref), ("name", entry.name)),
+                "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections),
+            ))
+        empty = not shown and result.status not in ("unavailable", "partial")
+        return _graph_block(
+            result, "\n".join(elements), name="profiles",
+            attrs=(("status", "empty"),) if empty and elements else (),
+        ), tuple(shown)
 
     def standing_block(
         self, result: RetrievalResult, room: str, room_entities: Mapping[str, str],
@@ -160,4 +173,6 @@ class ProfileRead:
         return self.renderer.origin_marker(row)
 
     def block(self) -> ContextBlock:
-        return self.renderer.render_profile(self.subject, self.profile)[0]
+        return self.renderer.render_profiles(
+            self.profile, ((self.subject, self.profile),),
+        )[0]

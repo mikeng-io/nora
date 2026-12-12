@@ -15,13 +15,14 @@ from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.presentations import OpenIntention
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow
+from nora.memory.domain.time_trigger import aware_instant
 
 
 def _age(at: datetime | None, now: datetime) -> str:
     return "unknown" if at is None else age(int(at.timestamp() * 1000), now)
 
 
-def _when(at: datetime | None, now: datetime) -> str:
+def when(at: datetime | None, now: datetime) -> str:
     """The calendar day as well as the age, as the transcript shows it: a reply
     that dates a row must not do the arithmetic from «23d ago» itself."""
     return "unknown" if at is None else stamp(int(at.timestamp() * 1000), now.astimezone(_HKT))
@@ -78,7 +79,10 @@ def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
 
 
 def _intention(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
-    conditions = {key: value for key, value in row.close_when.items() if value is not None}
+    conditions = {
+        key: f"{at.astimezone(_HKT):%Y-%m-%d %a %H:%M}" if (at := aware_instant(value)) else value
+        for key, value in row.close_when.items() if value is not None
+    }
     return (
         f"content={render_graph_content(row.content) or 'unknown'}",
         f"close when={render_graph_content(conditions) or 'unknown'}",
@@ -99,11 +103,11 @@ def _still_open(row: RetrievedRow) -> bool:
 def _aggregate(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
     if row.valid_from is not None and row.valid_to is not None:
         return (
-            f"{_when(row.valid_from, _now)} to {_when(row.valid_to, _now)}",
+            f"{when(row.valid_from, _now)} to {when(row.valid_to, _now)}",
             render_graph_content(row.content),
         )
     if _still_open(row):
-        return (f"open since {_when(row.valid_from, _now)}", render_graph_content(row.content))
+        return (f"open since {when(row.valid_from, _now)}", render_graph_content(row.content))
     return (render_graph_content(row.content),)
 
 
@@ -168,8 +172,8 @@ def _line(
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
             references.append(reference)
-    event = _when(row.occurred_at or row.asserted_at, now)
-    assertion = _when(row.asserted_at, now)
+    event = when(row.occurred_at or row.asserted_at, now)
+    assertion = when(row.asserted_at, now)
     if row.exposure == "internal":
         for text in (*text_fragments(row.content), render_graph_content(row.content), *details):
             remember_internal(mask_coordinates(text))

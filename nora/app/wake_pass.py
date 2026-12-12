@@ -33,18 +33,24 @@ from nora.obs.tracing import current_trace_id
 
 log = logging.getLogger(__name__)
 
+# Read in this order: who is here and what is known of them, what she already holds,
+# what changed and what it connects to, then what she can use.
 _BLOCKS: tuple[BlockDeclaration, ...] = (
-    BlockDeclaration("agenda", 0, "Orient around the changes and open intentions."),
-    BlockDeclaration("clock", 1, "Interpret evidence at the pass instant."),
-    BlockDeclaration("members", 2, "Identify the people in the reading room."),
-    BlockDeclaration("presence", 3, "Read the presence visible in this room."),
-    BlockDeclaration("transcript", 4, "Read the room's recent conversation."),
-    BlockDeclaration("rooms", 5, "Locate the conversation in its unit."),
-    BlockDeclaration("reads", 6, "Know where the read tools look."),
-    BlockDeclaration("documents", 7, "Find documents available in the reading room."),
-    BlockDeclaration("lesson_evidence", 8, "Read claimed verdicts and corrections."),
-    BlockDeclaration("tool_catalogue", 9, "Choose from the offered tools."),
+    BlockDeclaration("presence", 0, "Know which rooms this pass covers."),
+    BlockDeclaration("rooms", 1, "Know what each room is for."),
+    BlockDeclaration("members", 2, "Identify the people in each room."),
+    BlockDeclaration("clock", 5, "Interpret evidence at the pass instant."),
+    BlockDeclaration("agenda", 7, "Orient around the changes and open intentions."),
+    BlockDeclaration("transcript", 8, "Read each room's recent conversation."),
+    BlockDeclaration("lesson_evidence", 10, "Read claimed verdicts and corrections."),
+    BlockDeclaration("documents", 11, "Find documents available in each room."),
+    BlockDeclaration("reads", 12, "Know where the read tools look."),
+    BlockDeclaration("tool_catalogue", 13, "Choose from the offered tools."),
 )
+# The assembler's own blocks take the places left free above.
+_ORDER = {block.name: block.order for block in _BLOCKS} | {
+    "profiles": 3, "lessons": 4, "standing": 6, "related": 9,
+}
 
 
 def wake_lane(unit: str) -> str:
@@ -148,7 +154,7 @@ class WakePassRunner:
                     result = await self._agent.run(
                         system_prompt=instruction.text,
                         prompt=assemble(tuple(
-                            replace(block, order=i) for i, block in enumerate(blocks)
+                            replace(block, order=_ORDER[block.name]) for block in blocks
                         )),
                         tools=tools, budget=self._budget,
                         trace_attributes={

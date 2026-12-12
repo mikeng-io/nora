@@ -170,15 +170,16 @@ async def test_called_renders_steady_blocks_floor_people_standing_and_related_in
     context = await _assembler(scenario).assemble("called", data, floor, SCOPE, NOW)
     elements = _elements(context)
     assert [(element.tag, element.get("of")) for element in elements] == [
-        ("profile", "nora-pointer"), ("lessons", None),
-        ("profile", "room-here"), ("profile", "unit-pointer"),
+        ("lessons", None), ("profiles", None),
         ("members", None), ("transcript", None),
-        ("profile", "person-other"), ("profile", "person-here"),
         ("standing", None), ("related", None),
+    ]
+    assert [profile.get("of") for profile in elements[1]] == [
+        "nora-pointer", "room-here", "unit-pointer", "person-other", "person-here",
     ]
     assert "called-item" in elements[-1].text
     assert "local-intention" in elements[-2].text
-    assert context.blocks[4:6] == floor
+    assert context.blocks[2:4] == floor
 
 
 async def test_called_retrieves_once_and_excludes_presented_claims_from_related(scenario) -> None:
@@ -194,7 +195,7 @@ async def test_called_retrieves_once_and_excludes_presented_claims_from_related(
     assert read[0] == SCOPE.room
     assert read[1] == frozenset({PERSON, OTHER})
     elements = _elements(context)
-    assert "presented-claim" in elements[7].text
+    assert "presented-claim" in "".join(elements[1].itertext())
     assert "related-claim" in elements[-1].text
     assert "claim: presented-claim" not in elements[-1].text
 
@@ -215,7 +216,7 @@ async def test_failed_anchors_mark_every_presentation_unavailable_and_keep_floor
         "members", "transcript",
     }]
     assert {element.tag for element in blocks} == {
-        "profile", "lessons", "standing", "related",
+        "profiles", "lessons", "standing", "related",
     }
     assert {element.attrib["status"] for element in blocks} == {"unavailable"}
     assert {element.attrib["cause"] for element in blocks} == {"anchor_read_failed"}
@@ -514,8 +515,6 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
     assert lesson < prefill.index('<profile of="room-here"') < prefill.index(
         '<profile of="unit-pointer"'
     )
-    if show_nora:
-        assert prefill.index('<profile of="nora-pointer"') < lesson
     assert "Unrelated person observation" not in prefill
     assert "<culture" not in prefill
     assert prefill.count("<standing ") == 1

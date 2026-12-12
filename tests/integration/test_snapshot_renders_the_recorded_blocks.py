@@ -32,7 +32,7 @@ from nora.domain.media_join import HANDLE_CHARS
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.subject import Knowledge, Message, SubjectSpec, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
 from scripts.snapshot_block_equivalence import OFFLINE_GRAPH_READ_TIMEOUT_SECONDS
@@ -45,7 +45,7 @@ NOW = datetime.fromtimestamp(BEFORE_MS / 1000, tz=UTC)
 
 #: The graph ids of the pointer entities the seed writes — the subjects the
 #: profile presentations are rendered `of`.
-ROOM_ENTITY = "nora:room:signal:g1"
+ROOM_ENTITY = pointer_id("nora", "room", "g1")
 UNIT_ENTITY = "nora:unit:nora"
 
 #: Blocks that must be COMPARED, not merely allowed to match: a restore that
@@ -54,9 +54,7 @@ UNIT_ENTITY = "nora:unit:nora"
 #: `standing`, `culture` and `unit_culture` became (design/cognition/context.md's
 #: «Today's blocks» table).
 MUST_COMPARE = {
-    "transcript", "standing",
-    "profile of=" + ROOM_ENTITY,
-    "profile of=" + UNIT_ENTITY,
+    "transcript", "standing", "profiles",
 }
 
 
@@ -144,7 +142,6 @@ async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
     # The pointers the pass's anchors resolve by (pointer_kind, pointer_ref):
     # the room is a seed, the unit and Nora are subjects the walk must reach.
     await entity("nora:nora:nora", "Nora", pointer="nora", ref="nora")
-    await entity(ROOM_ENTITY, "g1", pointer="room", ref="signal:g1")
     await entity(UNIT_ENTITY, "nora", pointer="unit", ref="nora")
     # The folded position and the room's account.
     await claim("claim:situation:friday", "situation",
@@ -295,7 +292,7 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
         assert "they are deciding whether friday still works" in recorded[
             "standing"]
         assert ("they confirm plans late and nobody minds"
-                in recorded["profile of=" + ROOM_ENTITY])
+                in recorded["profiles"])
         at = await _clock(engine)
 
         # THE SOURCE MOVES ON, in every tier the blocks read.
@@ -353,15 +350,14 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
 def test_blocks_of_cuts_a_prefill_into_its_blocks() -> None:
     text = (
         "Right now it is noon.\n"
-        '<profile of="a:room:b">\na &lt;/profile&gt; line\n'
-        '</profile>\n'
-        '<profile of="a:unit:c">\nunit account\n</profile>\n'
+        '<profiles>\n<profile of="a:room:b">\na &lt;/profiles&gt; line\n'
+        '</profile>\n</profiles>\n'
         '<transcript description="y">\n<m id="1">hi</m>\n</transcript>\n'
     )
     blocks = blocks_of(text)
     assert list(blocks) == [
-        "profile of=a:room:b", "profile of=a:unit:c", "transcript"]
-    assert blocks["profile of=a:room:b"].endswith("</profile>")
+        "profiles", "transcript"]
+    assert blocks["profiles"].endswith("</profiles>")
     with pytest.raises(ValueError, match="twice"):
         blocks_of(text + '<transcript description="y">\nagain\n</transcript>\n')
 

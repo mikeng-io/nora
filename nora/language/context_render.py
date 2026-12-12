@@ -115,8 +115,6 @@ def transcript_rows(
         extra=lambda x: (
             ("author_id", "nora" if x.row.is_nora else x.row.person_id or "unknown"),
             ("room", x.room or None),
-            ("room_id", f"{x.platform}:{x.conversation_id}" if x.platform else None),
-            ("at", datetime.fromtimestamp(x.row.ts / 1000, now.tzinfo).isoformat()),
             ("item", x.item),
             (
                 "delivery",
@@ -170,11 +168,11 @@ def render_clock(
         name="clock",
         body=compose_body(
             escape(
-                f"It is {now:%A %-d %B %Y, %H:%M} "
+                f"It is {now:%Y-%m-%d %a %H:%M} "
                 f"({getattr(now.tzinfo, 'key', None) or now.tzname()}).{since}"
             )
         ),
-        attrs=(("as_of", now.isoformat()),),
+        attrs=(("as_of", now.isoformat(timespec="seconds")),),
     )
 
 

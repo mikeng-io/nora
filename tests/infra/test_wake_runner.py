@@ -29,6 +29,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.media import MediaObject
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import EditTarget, NormalizedMessage, Touch
+from nora.domain.prompt import HKT, stamp
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
@@ -286,7 +287,7 @@ async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, 
     agenda = _block(model.prompt(), "agenda").partition(">")[2]
     items = re.findall(r'<item kind="([^"]+)" time="([^"]+)"[^>]*>(.*?)</item>', agenda, re.S)
     assert [(kind, time) for kind, time, _ in items] == [
-        (s.kind, s.eligible_at.isoformat())
+        (s.kind, stamp(int(s.eligible_at.timestamp() * 1000), NOW.astimezone(HKT)))
         for s in ((base, target_stimulus) if kind == "direct" else (target_stimulus,))
     ]
     handle = re.search(r"(?:item|event): ([^ |]+) \|", items[-1][2])
@@ -421,10 +422,13 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     [post] = prompt.findall("agenda/item")
     assert post.get("room") == "unit"
     assert "shared-post" in "".join(prompt.find("agenda").itertext())
-    for block in ("members", "presence", "documents"):
-        assert {room.get("binding") for room in prompt.findall(f"{block}/room")} == {
-            ORIGIN, f"signal:{OTHER_ROOM}",
-        }
+    rooms = {room.get("label") for room in prompt.findall("reads/binding")}
+    assert len(rooms) == 2
+    for block in ("members", "documents"):
+        assert {room.get("room") for room in prompt.findall(f"{block}/room")} == rooms
+    assert "not standing in one of its rooms" in (prompt.findtext("presence") or "")
+    assert {line.get("room") for line in transcript} == rooms
+    assert all("room_id" not in line.attrib for line in transcript)
     assert {person.get("id") for person in prompt.findall("members/room/person")} == {PERSON, OTHER}
 
 
@@ -542,11 +546,10 @@ async def test_the_same_waiting_changes_give_the_same_input(scenario, monkeypatc
     for block in (live, history):
         for name in ("presence", "tool_catalogue"):
             if block is history and name == "presence":
-                assert all(
-                    room.get("status") == "unavailable"
-                    and room.get("cause")
-                    == composition_wake_history.REPLAY_PRESENCE_UNAVAILABLE_CAUSE
-                    for room in block.findall("presence/room")
+                presence = block.find(name)
+                assert presence.get("status") == "unavailable"
+                assert presence.get("cause") == (
+                    composition_wake_history.REPLAY_PRESENCE_UNAVAILABLE_CAUSE
                 )
             block.remove(block.find(name))
     assert replay.models[0].tools == model.tools - {"graph_commit"}

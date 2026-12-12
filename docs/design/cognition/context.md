@@ -29,7 +29,7 @@ bounds. Passes differ only in those.
 
 | block | presents |
 |---|---|
-| **profile**, one per subject among the anchors | the claims about that entity — a person present, the room, the unit, Nora — in its [parts](claims.md) |
+| **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block says once what a profile is and how its read went |
 | **Standing** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
 | **related** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
@@ -44,9 +44,11 @@ occasion and read tool result.
 before the items they cite ([retrieval](retrieval.md#rules)), then distance
 from the anchor, then state (due, then open, then closed), then recency.
 
-**Order between blocks** follows how often they change: steady blocks (Nora's
-profile, lessons, members, the room's profile) first, so the cached prefix
-holds; Standing and related last.
+**Order between blocks** follows how often they change: steady blocks (lessons,
+the profiles from Nora's to the people's, members) first, so the cached prefix
+holds; Standing and related last. A wake reads in its own order: the rooms, their
+people and what is known of them; what she already holds; what changed and what it
+connects to; what she can use.
 
 ## Per pass
 

@@ -340,7 +340,7 @@ def test_a_multi_line_message_keeps_its_shape_and_its_sender():
     # The line break SURVIVES, inside Grant's own element and nobody else's.
     assert 'from="Grant"' in msgs[1] and msgs[1].endswith('>I will go\nto school by bus</m>')
     for m in msgs:
-        assert re.match(r'^<m n="\d+" age="[^"]+" from="[^"]+"', m), m
+        assert re.match(r'^<m n="\d+" at="[^"]+" from="[^"]+"', m), m
 
 
 def test_no_separator_can_end_a_message_early():
@@ -806,8 +806,8 @@ def test_the_newest_message_is_last_and_carries_the_smallest_age():
     handles = [int(h) for h in re.findall(r'<m n="(\d+)"', window)]
     assert handles == sorted(handles), f"handles out of order: {handles}"
     assert window.rstrip().endswith("the judged line</m>")
-    ages = re.findall(r'age="([^"]+)"', window)
-    assert ages[-1] == "just now" and "d ago" not in ages[-1], ages
+    times = re.findall(r' at="([^"]+)"', window)
+    assert times[-1] == "2026-09-12 Sat 11:59 (just now)", times
 
 
 def test_a_reply_points_backwards_or_at_nothing_and_never_down_the_page():
@@ -908,7 +908,7 @@ async def test_a_bare_graph_context_still_declares_its_empty_blocks(exported_spa
     await _called_prompt(_ctx())
     (recorded,) = exported_spans.get_finished_spans()
     assert recorded.attributes["nora.prefill.blocks_declared"] > 0
-    assert "profile" in recorded.attributes["nora.prefill.blocks_empty"].split(",")
+    assert "profiles" in recorded.attributes["nora.prefill.blocks_empty"].split(",")
 
 
 # -- the whole turn, not one message of it -----------------------------------

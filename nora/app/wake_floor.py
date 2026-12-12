@@ -33,7 +33,7 @@ from nora.language.context_render import (
     transcript_rows,
 )
 from nora.language.documents_render import render_documents
-from nora.language.presence_render import render_presence
+from nora.language.presence_render import render_presence, render_unit_presence
 from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
 from nora.policy import Conversation, Policy
 
@@ -175,9 +175,8 @@ class WakeRoomFloor:
                 for key, room in rooms.items()
             }
             directory = tasks.create_task(self._unit_directory(allowed, claim, now))
-        sections: dict[str, list[ContextBlock]] = {
-            "members": [], "presence": [], "documents": [],
-        }
+            presence = tasks.create_task(self._unit_presence(allowed))
+        sections: dict[str, list[ContextBlock]] = {"members": [], "documents": []}
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
         shown: set[str] = set()
@@ -218,6 +217,7 @@ class WakeRoomFloor:
                 )), when_empty="self_close")
                 for name, blocks in sections.items()
             ),
+            presence.result(),
             transcript,
             directory.result(),
             render_reads(tuple((key, room.label or key) for key, room in rooms.items()),
@@ -233,19 +233,12 @@ class WakeRoomFloor:
         label = room.label or key
         view = await self._room(platform, id_, now).scope()
         unavailable = not view.available or view.degraded
-        members = render_members(MembersView(label, view.people, unavailable, view.unnamed,
-                                             binding=key))
-        if self._presence_unavailable_cause is None:
-            presence = render_presence(await self._presence.read(
-                platform=platform, conversation_id=id_, allowed_rooms=allowed,
-            ), room_is=room.description)
-        else:
-            presence = _unavailable("presence", cause=self._presence_unavailable_cause)
+        members = render_members(MembersView(label, view.people, unavailable, view.unnamed))
         now_ms = int(now.timestamp() * 1000)
         documents = await self._document_index(room, id_, room.unit, now_ms)
-        blocks = (members, *(replace(
-            block, attrs=tuple({**dict(block.attrs), "binding": key, "label": label}.items()),
-        ) for block in (presence, documents)))
+        blocks = (members, replace(documents, attrs=tuple(
+            {**dict(documents.attrs), "room": label}.items(),
+        )))
         message_claims = {
             s.graph_id for s in stimuli
             if s.source == "messages" and s.kind in ("new_item", "strong_cue")
@@ -260,6 +253,16 @@ class WakeRoomFloor:
             )
         except (OSError, LookupError, RuntimeError, SQLAlchemyError):
             return blocks, None
+
+    async def _unit_presence(self, allowed: frozenset[str]) -> ContextBlock:
+        if self._presence_unavailable_cause is not None:
+            return _unavailable("presence", cause=self._presence_unavailable_cause)
+        platform, id_ = split_room(min(allowed, default=""))
+        if platform is None:
+            return _unavailable("presence")
+        return render_unit_presence(await self._presence.read(
+            platform=platform, conversation_id=id_, allowed_rooms=allowed,
+        ))
 
     async def _unit_directory(
         self, allowed: frozenset[str], claim: WakeClaim, now: datetime,

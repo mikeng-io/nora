@@ -1271,9 +1271,6 @@
  "nora/language/presence_render.py": {
   "internal_docstrings": 2
  },
- "nora/memory/adapters/graph_row_render.py": {
-  "internal_docstrings": 1
- },
  "nora/obs/determination.py": {
   "comment_blocks": 3,
   "internal_docstrings": 1

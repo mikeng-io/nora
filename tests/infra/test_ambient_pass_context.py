@@ -51,14 +51,14 @@ async def test_ambient_presents_window_people_and_the_room_floor_in_assembled_or
     (call,) = runner_calls
     blocks = elements(call["tag_message"])
     assert [b.tag for b in blocks] == [
-        "profile", "lessons", "profile", "profile",
+        "lessons", "profiles",
         "members", "clock", "presence", "tool_catalogue", "subagents", "transcript",
-        "tag_message", "profile", "standing", "related",
+        "tag_message", "standing", "related",
     ]
     assert blocks.find("subagents") is not None
     assert "Generated task in this room" in call["tag_message"]
     assert "Generated task in another room" not in call["tag_message"]
-    assert blocks[11].get("of") == "person-here"
-    assert "Generated sender fact" in (blocks[11].text or "")
-    assert blocks[11].get("cause") is None
+    profiles = {profile.get("of"): profile.text or "" for profile in blocks[1]}
+    assert "Generated sender fact" in profiles["person-here"]
+    assert blocks[1].get("cause") is None
     assert len(retrieval.reads) == 1

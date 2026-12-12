@@ -231,29 +231,21 @@ def _presentation_order(
     shown: set[str] = set(floor_ids)
     hidden: set[str] = set()
     chosen = choice.presentations
-    lesson_slot = 0
-    if "profile" in chosen:
-        for subject in seeds.collective:
-            block, ids = builder.profile_block(claims, subject, seeds.names)
-            if subject.pointer_ref == "nora" and not show_nora_profile:
-                hidden.update(ids)
-                continue
-            early.append(block)
-            shown.update(ids)
-            if subject.pointer_ref == "nora":
-                lesson_slot = 1
-            if claims.status != "unavailable" and subject.graph_id:
-                shown.add(subject.graph_id)
-        for subject in seeds.people:
-            block, ids = builder.profile_block(claims, subject, seeds.names)
-            late.append(block)
-            shown.update(ids)
-            if claims.status != "unavailable" and subject.graph_id:
-                shown.add(subject.graph_id)
     if "lessons" in chosen:
         rows = lessons(claims)
-        early.insert(lesson_slot, builder.lessons_block(claims, rows))
+        early.append(builder.lessons_block(claims, rows))
         shown.update(row.graph_id for row in rows)
+    if "profile" in chosen:
+        subjects = (*seeds.collective, *seeds.people)
+        if not show_nora_profile:
+            nora = tuple(subject for subject in subjects if subject.pointer_ref == "nora")
+            hidden.update(builder.profiles_block(claims, nora, seeds.names)[1])
+            subjects = tuple(subject for subject in subjects if subject not in nora)
+        block, ids = builder.profiles_block(claims, subjects, seeds.names)
+        early.append(block)
+        shown.update(ids)
+        if claims.status != "unavailable":
+            shown.update(subject.graph_id for subject in subjects if subject.graph_id)
     if "standing" in chosen:
         standing = replace(result, rows=(
             *(row for row in result.rows if row.kind != "claim"),

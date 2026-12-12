@@ -438,7 +438,7 @@ async def test_replay_wake_renders_the_live_blocks(scenario):
         rooms=replay_rooms,
     ).run(batch), WakeClosed)
 
-    floor_names = ("clock", "members", "presence", "transcript", "rooms", "reads", "documents")
+    floor_names = ("presence", "rooms", "members", "clock", "transcript", "documents", "reads")
     live_prompt = live_model.prompt()
     replay_prompt = replay_model.prompt()
     live_order = [
@@ -449,7 +449,7 @@ async def test_replay_wake_renders_the_live_blocks(scenario):
     ]
     assert live_order == list(floor_names)
     assert replay_order == live_order
-    presence_tag = re.search(r"<presence\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
+    presence_tag = re.search(r"(<presence\b[^>]*>)", replay_prompt)
     assert presence_tag is not None
     assert 'status="unavailable"' in presence_tag.group(1)
     assert f'cause="{REPLAY_PRESENCE_UNAVAILABLE_CAUSE}"' in presence_tag.group(1)

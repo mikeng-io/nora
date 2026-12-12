@@ -43,7 +43,7 @@ from nora.domain.blocks_declared import (
 )
 from nora.domain.composed import Composed, compose_body
 from nora.domain.external_files import render_file_links
-from nora.domain.prompt import age, escape, escape_attr, one_line
+from nora.domain.prompt import age, escape, escape_attr, one_line, stamp
 
 #: The record being rendered. A TypeVar rather than a Protocol bound because
 #: the nine renderers read three unrelated dataclasses — `TranscriptRow`, the
@@ -775,7 +775,7 @@ def render_messages(
         changed = edited(row)
         return (
             ("n", str(i)),
-            ("age", age(ts, clock) if ts is not None else None),
+            ("at", stamp(ts, clock) if ts is not None else None),
             ("from", one_line(speaker(row))),
             ("turn", turn(row)),
             ("replying_to", None if parent is None else str(parent)),
