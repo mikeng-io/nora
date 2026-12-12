@@ -21,7 +21,8 @@ from nora.domain.audience import PROACTIVE
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView
-from nora.domain.lineage import room_key
+from nora.domain.identity import PlatformIdentity
+from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
@@ -50,6 +51,7 @@ from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
 from nora.persons import Persons
+from nora.platform.whatsapp.jid import LID_SERVER, PHONE_SERVER, lid_form, parse_jid, phone_form
 from nora.policy import Policy
 
 _BLOCKS: tuple[BlockDeclaration, ...] = (
@@ -209,13 +211,13 @@ class ProactiveFire:
                         authority = self._authority(claim, target, doctrine.sha256)
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
-                        ctx = await self._context(claim, target, frozenset(identity.aliases))
+                        ctx = await self._context(claim, target, identity.aliases)
                         obligation = graph_debrief.obligation(
                             authority, ctx.message, ctx.transcript, self._clock(),
                         )
                         if await self._claims.stage_debrief(claim, obligation):
                             await self._turn(
-                                claim, ctx, authority, doctrine, adapter, identity.primary,
+                                claim, ctx, authority, doctrine, adapter, identity,
                             )
                 finally:
                     settled = await agent.wait_for(
@@ -275,15 +277,22 @@ class ProactiveFire:
 
     async def _turn(
         self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
-        doctrine: Doctrine, adapter: PlatformAdapter, sender: str,
+        doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
     ) -> None:
         agent, room = self._agent, self._room
         registry, message = agent.registry, ctx.message
         target = message.target()
         platform, room_id = target.platform, target.conversation_id
         now = self._clock()
-        scope = PassScope(ReadingRoom(platform, room_id), claim.due.unit,
-                          nora_name=agent.display_name)
+        destination_room = Room(
+            platform=platform, conversation_id=room_id, access=room.access,
+            roster_source=room.rosters.get(platform), tagger=None, self_ids=identity.aliases,
+        )
+        live = await self._live_room(target, destination_room)
+        scope = PassScope(
+            ReadingRoom(platform, room_id, live=live, require_live_for_exclusions=True),
+            claim.due.unit, nora_name=agent.display_name,
+        )
         if getattr(room.records, "delivery_acts", None) is None:
             raise RuntimeError("a due reply requires a durable act envelope")
         admission = _ReplyAdmission(
@@ -299,7 +308,7 @@ class ProactiveFire:
             seed_pass_shown(assembled.shown)
             handle = deliver.build(
                 store=room.records, adapter=adapter, target=target, doctrine=doctrine,
-                canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=sender,
+                canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
                 conversation_id=room_id, budgets=registry.budgets(),
                 terminal=registry.terminal_tools(),
                 metrics=agent.metrics, audience=PROACTIVE, param_names=registry.tool_param_names(),
@@ -317,8 +326,7 @@ class ProactiveFire:
                 store=room.records, conversation_id=room_id,
                 conversation_type=message.conversation_type, persons=room.persons,
                 deliverer=handle.deliverer, metrics=agent.metrics,
-                room=Room(platform=platform, conversation_id=room_id, access=room.access,
-                          roster_source=room.rosters.get(platform), tagger=None),
+                room=destination_room,
                 transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
                 location_trusted=bool(policy_room and policy_room.location), links=handle.links,
                 supplied_unit=claim.due.unit, grant=PROACTIVE_TOOLS, defer=agent.defer_tools,
@@ -342,6 +350,23 @@ class ProactiveFire:
                 await self._acts.record_silence(
                     authority, reason=handle.deliverer.last_outcome or None,
                 )
+
+    async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
+        if target.conversation_type != "dm":
+            view = await room.scope()
+            # A platform's empty member list is a failed read: somebody is there to deliver to.
+            return LiveRoom(frozenset(person.person_id for person in view.people),
+                            view.unnamed, view.available and bool(view.people), view.degraded)
+        address = target.conversation_id
+        if target.platform == "whatsapp":
+            jid = parse_jid(address)
+            if jid is None or jid.server not in (PHONE_SERVER, LID_SERVER):
+                return LiveRoom(frozenset(), available=False)
+            address = phone_form(jid.user) if jid.server == PHONE_SERVER else lid_form(jid.user)
+        person = await self._room.access.resolve_ref(target.platform, address)
+        if person is None:
+            return LiveRoom(frozenset(), available=False)
+        return LiveRoom(frozenset({person.person_id}))
 
 
 def _floor(
