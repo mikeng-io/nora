@@ -80,11 +80,3 @@ written merely because a wake ran; a grounded fact need not become a particular
 storage kind unless the product requires it. A passed date, unconfirmed plan or
 unrelated photo cannot establish that an event completed. The production loops,
 passes and executors are owned by [Cognition](../design/cognition/README.md).
-
-The reflection replay measures one pass differently: it replays a real slice's
-wakes into a disposable clone and scores the graph they write against a
-known-answer key, rather than against a case's expectations. Two models
-propose the key from each day's rows, and the operator confirms it. Only
-confirmed candidates count, and the judge model also proposes the key, so the
-confirmation is the guard. The procedure is in the
-[evaluation run procedure](../operations/eval-sop.md#reflection-replay-l1).

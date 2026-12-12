@@ -4,7 +4,6 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -131,20 +130,6 @@ async def _graph_reads(
     return policy, persons, engine, access, LineagePolicy.from_policy(policy, access=access)
 
 
-async def read_key_days(
-    cfg: Config, *, unit: str, room: str, since: datetime, until: datetime,
-) -> list[dict[str, Any]]:
-    """The reflection key's days over a read-only engine; unreadable days raise ValueError."""
-    async with AsyncExitStack() as stack:
-        policy, _, engine, access, lineage = await _graph_reads(stack, cfg, inspect=True)
-        try:
-            days: list[dict[str, Any]] = await memory.wire.key_days(
-                engine, access, lineage, policy).days(unit, room, since, until)
-            return days
-        except memory.RetrievalUnavailableError as exc:
-            raise ValueError(f"key days unavailable: {exc}") from exc
-
-
 @asynccontextmanager
 async def replay_dependencies(
     cfg: Config, *, inspect: bool,
@@ -205,22 +190,3 @@ async def replay_dependencies(
             revisions=revisions.current, model=model, occasion="wake_history",
         )
         yield store, wake, cfg.cognition.batch_max
-
-
-@asynccontextmanager
-async def row_reader(
-    cfg: Config, database_url: str,
-) -> AsyncIterator[tuple[AsyncEngine, memory.wire.SqlGraphQueryEngine, LineagePolicy]]:
-    """A read-only graph reader over the database at `database_url`, for the replay's scorer."""
-    async with AsyncExitStack() as stack:
-        policy = _policy(cfg)
-        persons = _persons(cfg) if cfg.identity.backend == "file" else None
-        engine = create_readonly_sql_engine(database_url)
-        stack.push_async_callback(engine.dispose)
-        managed = await managed_identity(cfg, persons, policy, engine)
-        if managed.session is not None:
-            stack.push_async_callback(managed.session.close)
-        access: IdentityAccess = managed.services.access
-        await access.refresh_aliases(ttl_seconds=0)
-        lineage = LineagePolicy.from_policy(policy, access=access)
-        yield engine, memory.wire.graph_query_engine(engine, access, lineage), lineage

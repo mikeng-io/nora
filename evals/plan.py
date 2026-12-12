@@ -10,7 +10,6 @@ import os
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -18,7 +17,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy.engine import make_url
 
-from evals.approvals import ApprovalError, require_approval
+from evals.approvals import ApprovalError
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
 from nora.app.composition_media import _describe_models
@@ -35,14 +34,9 @@ REPO = CORPORA.parent.parent
 _FILE_FLAGS = {"--prefill", "--services"}
 _DIAGNOSTIC_FLAGS = _FILE_FLAGS | {"--at", "--message-id", "--set"}
 
-#: The selector that plans a reflection replay, and the attempts per wake assumed until measured.
-REFLECTION = "reflection"
-REPLAY_ATTEMPTS_PER_WAKE = 10
-
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Positive = Annotated[int, Field(gt=0)]
 Nonnegative = Annotated[int, Field(ge=0)]
-_INSTANT = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
 
 
 class _PlanRecord(BaseModel):
@@ -100,32 +94,6 @@ class PlannedCorpus(_PlanRecord):
     cases: Annotated[list[str], Field(min_length=1)]
 
 
-class ReflectionSlice(_PlanRecord):
-    """One room's slice for the reflection replay; the room is bound by digest, never named."""
-
-    unit: Annotated[str, Field(min_length=1)]
-    room_digest: Digest
-    since: Annotated[str, Field(pattern=_INSTANT)]
-    until: Annotated[str, Field(pattern=_INSTANT)]
-    spike_until: Annotated[str, Field(pattern=_INSTANT)]
-    stage_until: Annotated[str, Field(pattern=_INSTANT)]
-    wakes: Positive
-    key_digest: Digest
-
-    @model_validator(mode="after")
-    def _ordered(self) -> ReflectionSlice:
-        bounds = [datetime.fromisoformat(value) for value in (
-            self.since, self.spike_until, self.stage_until, self.until)]
-        if bounds != sorted(set(bounds)):
-            raise ValueError("a slice runs spike, stage and rest in order, each ending later")
-        return self
-
-    def stage_end(self, stage: str) -> datetime:
-        """The instant a named stage replays up to; the rest ends with the slice."""
-        end = {"spike": self.spike_until, "stage": self.stage_until, "rest": self.until}[stage]
-        return datetime.fromisoformat(end)
-
-
 class RestoreCheck(_PlanRecord):
     argv: list[str]
     inputs: dict[str, Digest]
@@ -163,16 +131,15 @@ class Plan(_PlanRecord):
     restore_check: RestoreCheck | None
     embedder: EmbedderDependency | None = None
     revocation_authority: RevocationAuthority | None = None
-    reflection: ReflectionSlice | None = None
 
     @model_validator(mode="after")
     def _one_subject(self) -> Plan:
-        if bool(self.corpora) == (self.reflection is not None):
-            raise ValueError("a plan names corpora or one reflection slice, not both or neither")
+        if not self.corpora:
+            raise ValueError("a plan names at least one corpus")
         return self
 
     def canonical(self) -> bytes:
-        omitted = {name for name in ("embedder", "revocation_authority", "reflection")
+        omitted = {name for name in ("embedder", "revocation_authority")
                    if getattr(self, name) is None}
         return canonical_bytes(self.model_dump(exclude=omitted))
 
@@ -334,30 +301,6 @@ def _selection(
     return planned, estimate
 
 
-def reflection_slice(
-    args: argparse.Namespace, approvals_path: Path | None = None,
-) -> ReflectionSlice | None:
-    """The slice a `reflection` selector plans; refuses these flags on any other selector."""
-    flags = (args.unit, args.room, args.since, args.until, args.spike_until, args.stage_until,
-             args.key, args.wakes)
-    if args.selector != REFLECTION:
-        if any(flag is not None for flag in flags):
-            raise ValueError(f"reflection flags need the `{REFLECTION}` selector")
-        return None
-    if any(flag is None for flag in flags) or args.exclude:
-        raise ValueError("reflection needs --unit --room --since --until --spike-until "
-                         "--stage-until --key --wakes only")
-    if args.max_requests is None:
-        raise ValueError("reflection requires an explicit --max-requests")
-    key_digest = file_digest(Path(args.key))
-    require_approval("reflection-key", key_digest, path=approvals_path)
-    return ReflectionSlice(
-        unit=args.unit, room_digest=hashlib.sha256(args.room.encode()).hexdigest(),
-        since=args.since, until=args.until, spike_until=args.spike_until,
-        stage_until=args.stage_until, wakes=args.wakes,
-        key_digest=key_digest)
-
-
 def source_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--source-url", default=os.environ.get("NORA_EVAL_SOURCE_URL"),
                         help="source database URL (or NORA_EVAL_SOURCE_URL)")
@@ -372,7 +315,6 @@ def plan_main(
     argv: Sequence[str], *, root: Path = REPO, corpora: Path = CORPORA,
     lock_path: Path | None = None,
     read_cut: Callable[[str], Awaitable[SourceCut]] = read_source_cut,
-    approvals_path: Path | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals plan")
     parser.add_argument("selector")
@@ -386,20 +328,12 @@ def plan_main(
     parser.add_argument("--max-requests", type=int)
     parser.add_argument("--max-output-tokens", type=int, default=40_000)
     parser.add_argument("--restore-check", nargs=argparse.REMAINDER, metavar="ARG")
-    reflection = parser.add_argument_group("reflection", f"for the `{REFLECTION}` selector only")
-    for flag in ("--unit", "--room", "--since", "--until", "--spike-until", "--stage-until",
-                 "--key"):
-        reflection.add_argument(flag)
-    reflection.add_argument("--wakes", type=int)
     args = parser.parse_args(argv)
     try:
         if args.live and args.max_requests is None:
             raise ValueError("--live requires an explicit --max-requests")
         sha = clean_head(root)
-        slice_ = reflection_slice(args, approvals_path)
-        planned, estimate = (
-            ([], args.wakes * REPLAY_ATTEMPTS_PER_WAKE) if slice_ is not None
-            else _selection(args.selector, discover_corpora(corpora), args.exclude))
+        planned, estimate = _selection(args.selector, discover_corpora(corpora), args.exclude)
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
         cfg = read_eval_model_config(args.config, lock.subject_model)
         gateway = live_gateway(cfg, lock) if args.live else None
@@ -424,8 +358,7 @@ def plan_main(
             budget=Budget(estimated_requests=estimate,
                           max_requests=max(1, estimate) if args.max_requests is None
                           else args.max_requests, max_output_tokens=args.max_output_tokens),
-            model_gateway=gateway, corpora=planned, restore_check=restore, embedder=embedder,
-            reflection=slice_)
+            model_gateway=gateway, corpora=planned, restore_check=restore, embedder=embedder)
         data = plan.canonical()
         args.out.write_bytes(data)
     except (OSError, ValidationError, yaml.YAMLError):
