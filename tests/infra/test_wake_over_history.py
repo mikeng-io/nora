@@ -52,11 +52,9 @@ from tests.infra.test_retrieval_scope import AT, DM, OTHER, UNIT, write_edge
 from tests.infra.test_retrieval_scope import PERSON as AUTHOR
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP
+from tests.infra.test_wake_gatherings import _gathering_build, _gathering_post, _gathering_spans
 from tests.infra.test_wake_runner import (
     WakeModel,
-    _gathering_build,
-    _gathering_post,
-    _gathering_spans,
     _prompt_blocks,
     claim,
     observation,

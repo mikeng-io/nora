@@ -85,6 +85,9 @@ def _make_graph_commit(deps):
         On a call or an offered floor, commit only what your reply promises.
         A proactive pass without a delivered intention can open passive
         intentions and revise them during the same pass.
+        Open and revise require content saying what you intend and why.
+        To wait for a person, give an achieve identity_event with their identity,
+        platform, room and a deadline. Name their answer as the close witness.
         For choose_moment, use a time trigger or a condition trigger with the
         act_event, identity_event or predicate form.
         Returns `status`: ok, refused or unavailable, with a `note`.

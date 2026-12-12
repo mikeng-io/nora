@@ -89,6 +89,7 @@ def wiring(scenario, *answers, clock=lambda: WALL + timedelta(hours=1), service=
 
 def opening(**changes):
     return {
+        "content": "Follow up on the generated commitment.",
         "op": "open", "form": "achieve", "delivery": "when_it_comes_up",
         "owner": "nora", "owed_to": "nora",
         "condition": {"form": "act_event", "value": {"own_delivery": True}},

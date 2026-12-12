@@ -19,6 +19,7 @@ _WITNESS = "item:witness"
 _SHOWN = frozenset({_OTHER, _WITNESS})
 
 _OPEN = {
+    "content": "Follow up on the generated commitment.",
     "op": "open", "form": "achieve", "owner": "nora", "owed_to": "nora",
     "condition": {"form": "untyped", "value": "The room settles the open question."},
     "deadline": "2027-01-02T10:00:00+08:00",

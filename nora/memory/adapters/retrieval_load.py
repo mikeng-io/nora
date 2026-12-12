@@ -22,7 +22,8 @@ _ROLE = {
     "author": "author",
 }
 _CONDITION_FIELDS = (
-    "done_when", "drop_when", "deadline", "review_time", "trigger", "ending", "ended_at",
+    "done_when", "holds_while", "drop_when", "deadline", "review_time", "trigger",
+    "ending", "ended_at",
 )
 _VALIDITY_FIELDS = ("valid_to", "window_end")
 
@@ -60,13 +61,13 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
         }
     if source == "social_item":
         return _social_content(image, target)
-    if source in ("claim", "nora_pass_output"):
+    if source in ("claim", "intention", "nora_pass_output"):
         return image.get("content")
     if source == "edge":
         return {field: image[field] for field in ("type", "src_id", "dst_id")}
     if source == "intention_verdict":
         return {field: image[field] for field in (
-            "intention_id", "ending", "ended_at", "witness_id", "form", "condition_form",
+            "ending", "ended_at", "form", "condition_form",
         )}
     if source == "presence_event":
         # Who and when ride on the row's planes; a place is never on the event.

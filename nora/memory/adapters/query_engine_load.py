@@ -1,5 +1,6 @@
 """Serialize the graph selected by a bounded audience read."""
 
+from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -27,6 +28,7 @@ from nora.memory.domain.retrieval import (
     RetrievedEdge,
     RetrievedIdentity,
     RetrievedLessonTally,
+    RetrievedReference,
     RetrievedRow,
     RetrievedSupport,
 )
@@ -48,30 +50,21 @@ async def load_selected(
     base = {row.graph_id: row for row in result.values}
     if base.keys() != distances.keys():
         raise RetrievalUnavailableError("revision_unavailable")
-    selected = tuple(base.values())
     linked, endpoints = await read.edge_batch(tuple(base))
     if linked.status == "unavailable":
         raise RetrievalUnavailableError(linked.cause or "evidence_unavailable")
     all_edges = tuple(row.edge for row in linked.values if row.edge is not None)
     citation_state = {key: row.deleted_source for key, row in endpoints.items()}
-    keys = await enrichment_keys(
-        read._conn,
-        read.unit,
-        tuple(row.graph_id for row in selected if row.kind == "claim" and not row.deleted_source),
-    )
-    sr = await read.open_rows(keys)
-    if sr.status == "unavailable":
-        raise RetrievalUnavailableError(sr.cause or "support_unavailable")
-    support = {(row.source, str(row.image["claim_id"])): row for row in sr.values if row.image}
+    support = await _claim_enrichment(read, base)
     current_grades = await _current_grades(read, all_edges)
+    references, reference_rows = await _reference_rows(read, base, all_edges)
     scheduled = tuple(
         row.graph_id
-        for row in selected
+        for row in base.values()
         if row.kind == "intention" and row.image is not None and _has_time_trigger(row.image)
     )
     ceiling = read._time.event_ceiling or read._time.system_at
-    published: dict[str, int] = {}
-    publication_partial = False
+    published, publication_partial = {}, False
     if scheduled:
         published, publication_partial = await occurrence_counts(
             read._conn,
@@ -81,9 +74,8 @@ async def load_selected(
         )
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
-    for row in selected:
-        graph_id = row.graph_id
-        image = row.image or {}
+    for row in base.values():
+        graph_id, image = row.graph_id, row.image or {}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
@@ -95,8 +87,12 @@ async def load_selected(
         grade, grade_exclusions = current_grades.get(
             graph_id, (cast(str | None, image.get("grade")), ()),
         )
+        refs = tuple(_reference(label, key, reference_rows)
+                     for label, key in references.get(graph_id, ()))
         excluded = tuple(dict.fromkeys((
             *exclusions(image), *edge_exclusions, *grade_exclusions,
+            *(identity for ref in refs if ref.graph_id
+              for identity in exclusions(reference_rows[ref.graph_id].image or {})),
             *(exclusions(support_row.image or {}) if claim_support and support_row else ()),
             *(exclusions(tally_row.image or {}) if lesson_tally and tally_row else ()),
         )))
@@ -146,9 +142,55 @@ async def load_selected(
                 grade=grade,
                 prediction=cast(str | None, image.get("prediction")),
                 excluded_identities=excluded,
+                references=refs,
             )
         )
     return tuple(rows)
+
+
+async def _claim_enrichment(
+    read: SqlGraphRead, selected: Mapping[str, GraphRow],
+) -> dict[tuple[str, str], GraphRow]:
+    claim_ids = tuple(row.graph_id for row in selected.values()
+                      if row.kind == "claim" and not row.deleted_source)
+    result = await read.open_rows(await enrichment_keys(read._conn, read.unit, claim_ids))
+    if result.status == "unavailable":
+        raise RetrievalUnavailableError(result.cause or "support_unavailable")
+    return {(row.source, str(row.image["claim_id"])): row for row in result.values if row.image}
+
+
+async def _reference_rows(
+    read: SqlGraphRead, selected: Mapping[str, GraphRow], links: tuple[GraphEdge, ...],
+) -> tuple[dict[str, list[tuple[str, str | None]]], dict[str, GraphRow]]:
+    refs: dict[str, list[tuple[str, str | None]]] = defaultdict(list)
+    for row in selected.values():
+        if row.source == "intention_verdict" and row.image is not None:
+            refs[row.graph_id].extend((
+                ("intention", row.image["intention_id"]), ("witness", row.image.get("witness_id")),
+            ))
+    for link in links:
+        source = selected.get(link.source)
+        if (source is not None and source.kind == "intention" and source.state == "ended"
+                and link.type == "rests_on"):
+            refs[link.source].append(("rests on", link.target))
+    wanted = tuple(dict.fromkeys(key for specs in refs.values() for _, key in specs if key))
+    result = await read.open_rows(tuple(key for key in wanted if key not in selected))
+    if result.status == "unavailable" and result.cause != "tombstoned_since":
+        raise RetrievalUnavailableError(result.cause or "reference_read_unavailable")
+    return refs, {**selected, **{row.graph_id: row for row in result.values}}
+
+
+def _reference(
+    label: str, key: str | None, rows: Mapping[str, GraphRow],
+) -> RetrievedReference:
+    if key is None:
+        return RetrievedReference(label)
+    row = rows.get(key)
+    if row is None or row.deleted_source or row.image is None or row.state == "hidden":
+        return RetrievedReference(label, withheld=True)
+    image = row.image
+    content = image.get("content") if label != "witness" else None
+    return RetrievedReference(label, key, content, internal=image.get("exposure") == "internal")
 
 
 async def _current_grades(
@@ -183,6 +225,8 @@ def _row_relations(
             )
             if target_selected or outgoing:
                 relations.append(RetrievedEdge(edge.type, edge.source, edge.target))
+                exclusions.extend(edge.excluded_identities)
+            elif row.kind == "intention" and row.state == "ended" and edge.type == "rests_on":
                 exclusions.extend(edge.excluded_identities)
             if edge.type == "cites" and edge.target in tombstones:
                 handles.append(EvidenceHandle(edge.target, tombstones[edge.target]))

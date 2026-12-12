@@ -1,7 +1,7 @@
 ---
 name: debrief
 kind: objective
-version: 1
+version: 2
 applies_to: [standing_debrief]
 description: Re-judge open intentions using one finished engagement pass.
 change_policy: operator-only
@@ -17,10 +17,11 @@ name `base` and the pass item id in `witness` that meets its typed closing condi
 The matcher checks that witness. A send attempt or an uncertain outcome proves
 no delivery.
 
-An open or revision supplies `form` (achieve or maintain), `condition` with a
-`form` and `value`, `owner`, `owed_to`, and `delivery`. Use person ids or `nora` for
-the principals. Give `deadline` for an untyped achieve condition and a
-deadline-form `drop_when` for an untyped maintain condition. Times are ISO 8601
+An open or revision supplies `content`, `form` (achieve or maintain), `condition` with a
+`form` and `value`, `owner`, `owed_to`, and `delivery`. `content` is one plain sentence:
+what Nora means to do and why, clear to a reader who saw none of this pass.
+Use person ids or `nora` for the principals. Give `deadline` for an untyped achieve
+condition and a deadline-form `drop_when` for an untyped maintain condition. Times are ISO 8601
 with offsets. Use `when_it_comes_up` or `choose_moment`. The latter supplies
 `trigger` with kind `time`, `at`, and IANA `zone`. Add `citations` for evidence and
 `serves` for the open intention a child supports.

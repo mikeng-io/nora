@@ -79,9 +79,10 @@ def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
 
 def _intention(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
     conditions = {key: value for key, value in row.close_when.items() if value is not None}
-    if isinstance(row.content, dict) and row.content.get("holds_while") is not None:
-        conditions["holds_while"] = row.content["holds_while"]
-    return (f"close when={render_graph_content(conditions) or 'unknown'}",)
+    return (
+        f"content={render_graph_content(row.content) or 'unknown'}",
+        f"close when={render_graph_content(conditions) or 'unknown'}",
+    )
 
 
 def _entity(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:
@@ -144,6 +145,7 @@ def _line(
         f"{edge.type} to {handles[edge.target]}" if edge.source == row.graph_id
         else f"{edge.type} from {handles[edge.source]}"
         for edge in row.edges
+        if not (edge.type == "rests_on" and edge.source == row.graph_id and row.state == "ended")
     )
     citations = ", ".join(
         f"{handles[handle.graph_id]} (deleted-source)" if handle.deleted_source
@@ -151,6 +153,21 @@ def _line(
         for handle in row.evidence
     )
     details = _DETAILS[row.kind](row, now)
+    references = []
+    for ref in row.references:
+        if ref.withheld:
+            references.append(f"{ref.label}=withheld")
+        elif ref.graph_id is None:
+            references.append("no witness closed it")
+        else:
+            value = render_graph_content(ref.content)
+            if ref.internal and value:
+                for text in (*text_fragments(ref.content), value):
+                    remember_internal(mask_coordinates(text))
+            reference = f"{ref.label}={handles[ref.graph_id]}"
+            if value or ref.label == "intention":
+                reference += f" ({value or 'content unknown'})"
+            references.append(reference)
     event = _when(row.occurred_at or row.asserted_at, now)
     assertion = _when(row.asserted_at, now)
     if row.exposure == "internal":
@@ -172,6 +189,7 @@ def _line(
         origin_marker(row, room, dm_rooms),
         f"unavailable={row.unavailable}" if row.unavailable else "",
         *details,
+        *references,
     ) if field)
     return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
 
@@ -180,7 +198,7 @@ _GRAPH_ID = re.compile(r"(?<![\w:])(?:[a-zA-Z0-9_-]+:)*(?:[0-9a-f]{64}|[0-9a-f]{
 
 
 def row_handles(rows: Sequence[RetrievedRow]) -> dict[str, str]:
-    ids = {row.graph_id for row in rows}
+    ids = {key for row in rows for key in row.shown_ids()}
     ids.update(cite.graph_id for row in rows for cite in row.evidence)
     ids.update(key for row in rows for edge in row.edges for key in (edge.source, edge.target))
     return graph_handles(ids)

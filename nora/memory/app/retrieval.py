@@ -91,7 +91,9 @@ class RetrievalService:
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
                 degraded = await self._seed(graph, anchors, walk, embedding_deadline)
-                if not walk.distances:
+                settled = await graph.recent_settled() if anchors.include_settled else Candidates()
+                walk.cause = walk.cause or settled.cause
+                if not walk.distances and not settled.ids:
                     return RetrievalResult(
                         "partial" if walk.limits or walk.cause else "nothing_found", bounds,
                         limits=tuple(walk.limits), cause=walk.cause, claims=claims,
@@ -108,6 +110,8 @@ class RetrievalService:
                     walk.cause = fresh.cause
                 if fresh.outside_window:
                     walk.limits["time_window"] = None
+                for graph_id in settled.ids:
+                    walk.distances.setdefault(graph_id, 0)
                 rows = await graph.load(walk.distances, already_shown)
         except RetrievalUnavailableError as exc:
             return RetrievalResult("unavailable", bounds, cause=str(exc), claims=claims)

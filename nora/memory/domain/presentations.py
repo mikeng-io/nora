@@ -267,6 +267,9 @@ def _open_intentions(
     )
 
 
+SETTLED_LIMIT = 10
+
+
 def standing(
     result: RetrievalResult, room: str, room_entity: str, now: datetime,
     *, open_room_and_unit: bool = False, whole_unit: bool = False,
@@ -275,7 +278,7 @@ def standing(
     room_intentions = tuple(
         row for row in result.rows if row.kind == "intention" and (
             (whole_unit or _in_room(row, room) or row.origin_room is None)
-            and (not (open_room_and_unit or whole_unit) or row.state == "open")
+            and (not open_room_and_unit or row.state == "open")
         )
     )
     due = {row.graph_id for row in room_intentions if intention_is_due(row, now)}
@@ -284,9 +287,16 @@ def standing(
     end = result.bounds.until
     if result.bounds.ceiling is not None:
         end = min(end, result.bounds.ceiling)
-    for row in intentions:
+    endings = []
+    for row in room_intentions:
         ended_at = aware_instant(row.close_when.get("ended_at"))
-        if ended_at is not None and result.bounds.since <= ended_at <= end:
+        if row.state == "ended" and ended_at is not None and ended_at <= end:
+            endings.append((ended_at, row))
+    # Stable graph ID order breaks ties in the same direction as the SQL index.
+    endings.sort(key=lambda entry: entry[1].graph_id)
+    endings.sort(key=lambda entry: entry[0], reverse=True)
+    for _, row in endings[:SETTLED_LIMIT]:
+        if row.unavailable is None:
             ending = row.close_when.get("ending")
             witness = next(iter(_outgoing(row, "closed_by")), None)
             settled.append(SettledIntention(

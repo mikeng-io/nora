@@ -59,13 +59,14 @@ CLAIM = replace(
         ),
         pytest.param(
             replace(ITEM, kind="intention", basis="committed", state="open", identities=(),
-                    content={"holds_while": "the room stays open"},
-                    close_when={"drop_when": "the pass is cancelled", "deadline": None}),
+                    content="keep the room warm",
+                    close_when={"holds_while": "the room stays open",
+                                "drop_when": "the pass is cancelled", "deadline": None}),
             "intention: row-1 | 2026-11-02 Mon 18:00 (2h ago)"
             " | asserted=2026-11-02 Mon 20:00 (just now)"
-            ' | state=open | exposure=internal'
-            ' | close when={"drop_when": '
-            '"the pass is cancelled", "holds_while": "the room stays open"}',
+            ' | state=open | exposure=internal | content=keep the room warm'
+            ' | close when={"holds_while": '
+            '"the room stays open", "drop_when": "the pass is cancelled"}',
             id="intention",
         ),
         pytest.param(

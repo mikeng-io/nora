@@ -97,7 +97,7 @@ def test_presentations_leave_grade_claims_out_of_profile_standing_and_lessons() 
     assert lessons(result) == (lesson,)
 
 
-def test_standing_includes_a_recently_ended_unit_owned_intention() -> None:
+def test_standing_shows_ended_room_and_unit_intentions_newest_first_at_any_age() -> None:
     local = replace(
         ITEM, graph_id="local", kind="intention", state="ended", origin_room="room",
         close_when={"ended_at": NOW.isoformat(), "ending": "achieved"},
@@ -112,5 +112,5 @@ def test_standing_includes_a_recently_ended_unit_owned_intention() -> None:
         (local, shared, old, other),
     )
     assert tuple(entry.row for entry in standing(result, "room", "entity", NOW).settled) == (
-        local, shared,
+        local, shared, old,
     )

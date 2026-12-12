@@ -9,6 +9,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.conditions import (
     ConditionValue,
     Ending,
+    IdentityEvent,
     Truth,
     decode_condition,
     decode_condition_trigger,
@@ -36,6 +37,10 @@ class IntentionBatch(Protocol):
     async def evaluate(
         self, intention: Mapping[str, object], condition: ConditionValue, *, trigger: bool = False,
     ) -> Evaluation: ...
+
+    async def named_answer(
+        self, intention: Mapping[str, object], condition: IdentityEvent, witness_id: str,
+    ) -> Witness | None: ...
 
     async def end(
         self, intention: Mapping[str, object], ending: Ending, witness: Witness,
@@ -66,6 +71,14 @@ class ConditionMatcher:
             return Refusal("not_open", "base")
         if "untyped" in (intention.get("done_when_form"), intention.get("holds_while_form")):
             return Refusal("untyped_condition", "base")
+        if intention.get("done_when_form") == "identity_event":
+            answer = decode_condition("identity_event", intention.get("done_when"))
+            if isinstance(answer, IdentityEvent) and answer.text is None:
+                witness = await batch.named_answer(intention, answer, witness_id)
+                if witness is None:
+                    return Refusal("witness_not_met", "witness")
+                await batch.end(intention, "achieved", witness)
+                return None
         ending, witness = await self._ending(batch, intention)
         if (ending not in ("achieved", "ceased") or witness is None
                 or witness.graph_id != witness_id):

@@ -111,16 +111,22 @@ class GraphPresentationBlocks:
 
         for entry in selected.open:
             add_open(entry, 0)
-        for heading, group in (
-            ("Recently settled", tuple(entry.row for entry in selected.settled)),
-            ("Situation", tuple(entry.row for entry in selected.situation)),
-        ):
-            if group:
-                rows.extend(group)
-                lines.extend((heading + ":", self.graph_rows(group)))
+        if selected.settled:
+            lines.append("Recently settled:")
+            for entry in selected.settled:
+                row = entry.row
+                rows.append(row)
+                line = self.graph_rows((row,))
+                if whole_unit and row.origin_room:
+                    line += f" | room={escape(self.room_label(row.origin_room))}"
+                lines.append(line)
+        if selected.situation:
+            group = tuple(entry.row for entry in selected.situation)
+            rows.extend(group)
+            lines.extend(("Situation:", self.graph_rows(group)))
         return (
             _graph_block(result, "\n".join(lines), name="standing"),
-            tuple(row.graph_id for row in rows),
+            tuple(key for row in rows for key in row.shown_ids()),
         )
 
     def lessons_block(self, result: RetrievalResult, rows: Sequence[RetrievedRow]) -> ContextBlock:

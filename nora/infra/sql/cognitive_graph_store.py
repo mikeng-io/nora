@@ -66,6 +66,7 @@ _CONTENT: dict[sa.Table, tuple[str, ...]] = {
     ),
     CLAIM: ("content", "prediction", "window_end", "grade"),
     INTENTION: (
+        "content",
         "done_when_form",
         "done_when",
         "holds_while_form",
@@ -492,21 +493,18 @@ class SqlCognitiveGraph:
         witness_id: str, witness_at: datetime, witness_scope: Mapping[str, Any],
         witness_source: str,
     ) -> None:
-        raw = witness_scope["lineage"]
-        if intention["origin_room"] is None:
-            origin = witness_scope.get("origin_room")
-            platform = witness_scope.get("platform")
-            if origin and platform and split_room(origin)[0] is None:
-                origin = room_key(platform, origin)
-            lineage = Lineage.from_json(raw, origin=origin)
-            if not lineage.sections:
-                lineage = Lineage.from_json(witness_scope.get("build_lineage"), origin=origin)
-            lineage = source_lineage(
-                witness_source, origin=origin, lineage=lineage, unit_pass=True,
-                is_dm=witness_scope.get("conversation_type") == "dm",
-            )
-        else:
-            lineage = Lineage.from_json(raw)
+        origin = witness_scope.get("origin_room") or witness_scope.get("conversation_id")
+        platform = witness_scope.get("platform")
+        if origin and platform and split_room(origin)[0] is None:
+            origin = room_key(platform, origin)
+        lineage = Lineage.from_json(witness_scope["lineage"], origin=origin)
+        if not lineage.sections:
+            lineage = Lineage.from_json(witness_scope.get("build_lineage"), origin=origin)
+        is_dm = witness_scope.get("conversation_type") == "dm"
+        lineage = source_lineage(
+            witness_source, origin=origin, lineage=lineage,
+            unit_pass=intention["origin_room"] is None or is_dm, is_dm=is_dm,
+        )
         scope = inherited_scope(
             (
                 InputScope(tuple(intention["excluded_identities"]), intention["exposure"],
@@ -519,10 +517,13 @@ class SqlCognitiveGraph:
         unit, intention_id = intention["unit"], intention["id"]
         clock = self._engine.get_execution_options().get("semantic_clock")
         stamp = clock() if clock is not None else sa.func.clock_timestamp()
+        limits = {
+            "exposure": scope.exposure, "lineage": scope.lineage.to_json(),
+            "excluded_identities": list(scope.excluded_identities),
+        }
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
-        ).values(state="ended", ending=ending, ended_at=stamp,
-                 excluded_identities=intention["excluded_identities"])
+        ).values(state="ended", ending=ending, ended_at=stamp, **limits)
           .returning(INTENTION.c.ended_at))
         if ended is None:
             return
@@ -532,8 +533,7 @@ class SqlCognitiveGraph:
             "basis": "computed", "state": "live", "writer": "ConditionMatcher",
             "origin_room": intention["origin_room"], "occurred_at": witness_at,
             "asserted_at": ended, "identities": intention["identities"],
-            "exposure": scope.exposure, "lineage": scope.lineage.to_json(),
-            "excluded_identities": list(scope.excluded_identities),
+            **limits,
         })
         await self._retire_watches(conn, intention)
 

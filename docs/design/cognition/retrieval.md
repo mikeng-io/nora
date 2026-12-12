@@ -105,10 +105,10 @@ Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
 - **called, ambient, proactive, wake**: the input, its room, its people, the
-  open intentions they touch and the entities the presentations need; a wake
-  on a verdict adds the earlier verdicts of the same class. A claimed post,
-  place change or chat picture or video also anchors the stays and co-locations
-  that began nearest before it, and the co-locations' members.
+  open intentions they touch, the most recently settled ones and the entities the
+  presentations need. A wake on a verdict adds the earlier verdicts of the same
+  class. A claimed post, place change or chat picture or video also anchors the
+  stays and co-locations that began nearest before it, and the co-locations' members.
 - **debrief**: the pass's items, its room and the open intentions for the room
   and unit ([loop](loop.md#the-debrief)).
 - **review**: the rows due for verification or grading and a bounded window
@@ -156,7 +156,10 @@ the read partial.
   content, who it concerns and how (author, depicted, participant), when it
   happened as a calendar time, and one short handle that every graph read and
   write tool resolves inside the pass. An open intention also carries what
-  would close or end it, and a situation claim its staleness. Basis,
+  would close or end it, and a situation claim its staleness. A verdict carries
+  the intention it settled, by content and handle, and the witness that closed
+  it, if any: an outcome without its subject teaches nothing. They are read with
+  the verdict under the same scope, never copied into it. Basis,
   confidence, assertion time, state and edges appear only when they differ
   from an observed, live item's defaults: an inferred claim shows its
   reasoning and confidence, a retired row its state. A full row id or a store

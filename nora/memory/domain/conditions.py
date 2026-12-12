@@ -24,7 +24,7 @@ class IdentityEvent:
     identity_id: str
     platform: str
     room: str
-    text: str
+    text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,10 +65,14 @@ def decode_condition(form: str | None, value: object) -> ConditionValue | None:
     if form == "act_event" and value == {"own_delivery": True} and value["own_delivery"] is True:
         return OwnDelivery()
     if form == "identity_event" and (
-        parts := _strings(value, "identity_id", "platform", "room", "text")
+        parts := _strings(value, "identity_id", "platform", "room")
     ):
-        identity, platform, room, text = parts
-        return IdentityEvent(identity, platform, room, text)
+        identity, platform, room = parts
+        if "text" not in value:
+            return IdentityEvent(identity, platform, room)
+        if text := _strings(value, "text"):
+            return IdentityEvent(identity, platform, room, text[0])
+        return None
     if form == "predicate" and (parts := _strings(value, "graph_id")):
         path = value.get("path")
         target = value.get("equals")
@@ -84,7 +88,10 @@ def decode_condition_trigger(trigger: object) -> ConditionValue | None:
     if not isinstance(trigger, Mapping) or trigger.get("kind") != "condition":
         return None
     form = trigger.get("form")
-    return decode_condition(form if isinstance(form, str) else None, trigger.get("value"))
+    condition = decode_condition(form if isinstance(form, str) else None, trigger.get("value"))
+    if isinstance(condition, IdentityEvent) and condition.text is None:
+        return None
+    return condition
 
 
 def ending_for(
