@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import uuid4
 
+import sqlalchemy as sa
+
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
+from nora.infra.sql.schema import SOCIAL_ITEM_STATE
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.persons import Life360Membership
 from nora.policy import Policy
 from tests.infra.test_retrieval_scope import (
+    AT,
     BOUNDS,
     OTHER_ROOM,
     PERSON,
@@ -16,6 +22,17 @@ from tests.infra.test_retrieval_scope import (
     references,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
+
+
+async def social_state(scenario, item_id: str, state: str, place: str | None = None) -> None:
+    async with scenario.engine.begin() as conn:
+        graph_id = (await conn.execute(sa.insert(REGISTRY).values(
+            id=str(uuid4()), unit=UNIT, kind="item",
+        ).returning(REGISTRY.c.id))).scalar_one()
+        await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+            graph_id=graph_id, network="instagram", item_id=item_id, unit=UNIT,
+            source_state=state, place=place, occurred_at=AT, asserted_at=AT,
+        ))
 
 
 async def test_a_claim_citing_a_place_tagged_post_keeps_presence_limits(scenario) -> None:
@@ -30,12 +47,12 @@ async def test_a_claim_citing_a_place_tagged_post_keeps_presence_limits(scenario
     await scenario.social("untagged-post", PERSON)
     # The pass read each tag; the source took it away before the claim was written.
     await scenario.social("removed-tag-post", PERSON, location="Generated Pier")
-    await scenario.social_state("removed-tag-post", "place")
+    await social_state(scenario, "removed-tag-post", "place")
     await scenario.social("later-tag-post", PERSON)
-    await scenario.social_state("later-tag-post", "place", "Generated Hill")
-    await scenario.social_state("later-tag-post", "place", "")
+    await social_state(scenario, "later-tag-post", "place", "Generated Hill")
+    await social_state(scenario, "later-tag-post", "place", "")
     await scenario.social("hidden-post", PERSON, location="Generated Pier")
-    await scenario.social_state("hidden-post", "hidden")
+    await social_state(scenario, "hidden-post", "hidden")
     limited = {"tagged", "removed-tag", "later-tag", "hidden"}
     for name in (*sorted(limited), "untagged"):
         await scenario.inferred_claim(f"{name}-claim", f"{name}-post")

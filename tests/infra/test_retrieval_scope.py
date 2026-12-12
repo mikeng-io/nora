@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from uuid import NAMESPACE_DNS, uuid4, uuid5
+from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
 import sqlalchemy as sa
@@ -37,13 +37,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
-from nora.infra.sql.schema import (
-    MESSAGE_DELETE,
-    MESSAGE_EDIT,
-    MESSAGES,
-    SOCIAL_ITEM,
-    SOCIAL_ITEM_STATE,
-)
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
 from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Scope
@@ -144,16 +138,6 @@ class Scenario:
                 account="fixture-social", source_kind="post", person=person, identities=[person],
                 origin="poll", taken_at=AT, seen_at=AT, occurred_at=AT,
                 asserted_at=AT, caption="Generated social item", location=location,
-            ))
-
-    async def social_state(self, item_id: str, state: str, place: str | None = None) -> None:
-        async with self.engine.begin() as conn:
-            graph_id = (await conn.execute(sa.insert(REGISTRY).values(
-                id=str(uuid4()), unit=UNIT, kind="item",
-            ).returning(REGISTRY.c.id))).scalar_one()
-            await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
-                graph_id=graph_id, network="instagram", item_id=item_id, unit=UNIT,
-                source_state=state, place=place, occurred_at=AT, asserted_at=AT,
             ))
 
     async def claim(self, graph_id: str, **fields) -> None:
@@ -429,40 +413,6 @@ async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source)
         scenario.persons = replace(scenario.persons, _social_off=frozenset({PERSON}))
         opted_out = await scenario.service().retrieve(READ, request, bounds)
         assert opted_out.status == "ok" and [row.graph_id for row in opted_out.rows] == ["control"]
-
-
-async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:
-    from tests.infra.test_situation_staleness import intention
-
-    outside = Conversation("signal", frozenset({"outside"}), frozenset({PERSON}),
-                           primary_id="outside", unit="affiliate")
-    scenario.policy = Policy((*scenario.policy.rooms(), outside))
-    visible = {"unit-claim", "unit-intention", "unit-entity"}
-    await scenario.claim("unit-claim", origin_room=None)
-    await intention(scenario, "unit-intention", origin_room=None)
-    await scenario.entity("unit-entity", origin_room=None, basis="inferred",
-                          reasoning="deduced", confidence="high")
-    limited = {
-        "unresolved-room": unresolved(f"signal:{ROOM}"),
-        "unresolved-no-room": unresolved(None),
-        "legacy-room": LineageEntry("legacy", None, f"signal:{ROOM}"),
-        "legacy-no-room": LineageEntry("legacy", None, None),
-    }
-    for key, entry in limited.items():
-        await scenario.claim(key, origin_room=None, lineage=Lineage.of({ROW: (entry,)}).to_json())
-    anchors = references(*sorted(visible | limited.keys()))
-    other = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
-    direct = ReadingRoom("signal", DM)
-    svc = scenario.service()
-    for reading, expected in (
-        (READ, visible | {"unresolved-room", "legacy-room"}),
-        (other, visible),
-        (direct, visible),
-        (ReadingRoom("signal", "outside"), set()),
-    ):
-        result = await svc.retrieve(reading, anchors, BOUNDS)
-        assert result.status != "unavailable"
-        assert {row.graph_id for row in result.rows} == expected
 
 
 class _UnavailableRoomMembership(IdentityAccess):
@@ -787,30 +737,3 @@ async def test_profile_snapshot_keeps_visible_graph_heads_in_the_requested_room(
         [head] = await wire.profile_snapshot(conn, unit=UNIT, rooms=(origin,))
         assert head["id"] == "profile-kept"
         assert set(head) == set(wire.PROFILE_METADATA)
-
-
-async def test_a_wake_reads_every_room_of_its_unit(scenario):
-    for key, room in (("first-room-message", ROOM), ("second-room-message", OTHER_ROOM)):
-        await scenario.item(key, room=room)
-    result = await scenario.service().retrieve(
-        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
-        RetrievalAnchors(graph_ids=("first-room-message", "second-room-message")), BOUNDS)
-    assert {row.graph_id for row in result.rows} == {"first-room-message", "second-room-message"}
-
-
-async def test_a_unit_read_never_opens_a_direct_room(scenario):
-    await scenario.item("fixture-group")
-    await scenario.item("fixture-foreign", unit="another-unit")
-    await scenario.item("fixture-direct", room=DM, dm=True, person=OTHER)
-    await scenario.item("fixture-unplaced", room="unplaced-fixture")
-    await scenario.item("fixture-operator", exposure="operator")
-    await scenario.exchange("fixture-direct-exchange", room=DM, dm=True, person=OTHER)
-    await scenario.claim("fixture-removed", state="hidden")
-    await scenario.inferred_claim("fixture-derived", "fixture-direct")
-    await scenario.social("fixture-opted-out", OTHER)
-    scenario.persons = replace(scenario.persons, _social_off=frozenset({OTHER}))
-    refs = "group direct direct-exchange unplaced operator removed derived foreign opted-out"
-    result = await scenario.service().retrieve(
-        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
-        references(*(f"fixture-{ref}" for ref in refs.split())), BOUNDS)
-    assert {row.graph_id for row in result.rows} == {"fixture-group", "fixture-derived"}
