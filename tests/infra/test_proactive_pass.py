@@ -392,6 +392,8 @@ async def _assert_delivery(scenario, worker, sender, runner, target, *, delivers
     pytest.param((PERSON, OTHER), {PERSON, OTHER}, False, id="excluded-listed"),
     pytest.param((PERSON, OTHER), {PERSON}, False, id="excluded-unlisted"),
     pytest.param(None, {PERSON}, False, id="unreadable"),
+    pytest.param((), {PERSON}, False, id="empty"),
+    pytest.param(("generated-nora-alias",), {PERSON}, False, id="only-nora"),
     pytest.param((PERSON, "generated-unknown"), {PERSON}, False, id="unnamed"),
     pytest.param((PERSON, "generated-nora-alias"), {PERSON}, True, id="nora-alias"),
 ])

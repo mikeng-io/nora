@@ -354,8 +354,9 @@ class ProactiveFire:
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":
             view = await room.scope()
+            # A platform's empty member list is a failed read: somebody is there to deliver to.
             return LiveRoom(frozenset(person.person_id for person in view.people),
-                            view.unnamed, view.available, view.degraded)
+                            view.unnamed, view.available and bool(view.people), view.degraded)
         address = target.conversation_id
         if target.platform == "whatsapp":
             jid = parse_jid(address)
