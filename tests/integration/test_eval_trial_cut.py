@@ -43,7 +43,7 @@ from nora.subject.journey import envelope
 from nora.subject.obtain import default_policy
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import RegisteredTemplates, _registration_inputs
-from nora.subject.sandbox_trial import trim_trial, verify_trial_cut
+from nora.subject.sandbox_trial import _prune_exchange_edges, trim_trial, verify_trial_cut
 from tests.integration.subject.eval_runner_support import evidence_run
 from tests.integration.trial_catalog_rows import seed_catalog_cut
 
@@ -386,6 +386,48 @@ async def test_chained_rewind_prunes_a_registered_birth_without_history(register
             assert await conn.scalar(sa.select(GRAPH_SEARCH.c.asserted_at).where(
                 GRAPH_SEARCH.c.graph_id == projected,
             )) == T1
+
+
+async def test_pruning_drops_an_exchange_edge_when_its_key_or_an_endpoint_goes(clean_pg_url):
+    rows = [
+        ("gone-edge", "u", "SqlExchanges", "kept-a", "kept-b"),
+        ("e-src", "u", "SqlExchanges", "gone", "kept-b"),
+        ("e-dst", "u", "SqlExchanges", "kept-a", "gone"),
+        ("e-kept", "u", "SqlExchanges", "kept-a", "kept-b"),
+        ("e-restored", "u", "SqlExchanges", "restored", "kept-b"),
+        ("e-other-unit", "v", "SqlExchanges", "gone", "kept-b"),
+        ("e-other-writer", "u", "SqlCognitiveGraph", "gone", "kept-b"),
+    ]
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            await conn.execute(sa.text("""
+                CREATE TEMP TABLE trial_delta (
+                    table_name text, row_key jsonb, image jsonb, PRIMARY KEY (table_name, row_key)
+                ) ON COMMIT DROP
+            """))
+            await conn.execute(sa.text("""
+                INSERT INTO trial_delta VALUES
+                    ('registry', '{"id": "gone-edge", "unit": "u"}', NULL),
+                    ('registry', '{"id": "gone", "unit": "u"}', NULL),
+                    ('registry', '{"id": "restored", "unit": "u"}', '{}')
+            """))
+            await conn.execute(sa.insert(EDGE), [
+                {"id": key, "unit": unit, "kind": "edge", "basis": "computed", "state": "live",
+                 "writer": writer, "exposure": "external", "type": "about",
+                 "src_id": src, "dst_id": dst}
+                for key, unit, writer, src, dst in rows
+            ])
+            await _prune_exchange_edges(conn)
+            assert set(await conn.scalars(sa.select(EDGE.c.id))) == {
+                "e-kept", "e-restored", "e-other-unit", "e-other-writer",
+            }
+            dropped = set(await conn.scalars(sa.text(
+                "SELECT row_key->>'id' FROM trial_delta WHERE image IS NULL")))
+            assert dropped == {"gone", "gone-edge", "e-src", "e-dst"}
+    finally:
+        await engine.dispose()
 
 
 async def test_chained_rewind_drops_future_mobility_and_its_graph_rows(registered_trial, tmp_path):
