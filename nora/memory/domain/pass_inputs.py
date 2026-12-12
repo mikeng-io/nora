@@ -75,7 +75,6 @@ class ReviewCursor:
 class ReviewInput:
     lessons: tuple[str, ...] = ()
     after: ReviewCursor | None = None
-    include_roomless: bool = False
     guesses: tuple[str, ...] | None = None
 
 

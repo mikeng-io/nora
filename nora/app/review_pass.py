@@ -14,7 +14,6 @@ from nora.agent.surface import deferred_surface
 from nora.app.cognition_agent_runner import CognitionAgentRunner
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
 from nora.domain.lineage import room_key
-from nora.engagement.slot_keys import resolve_slot_room
 from nora.instructions.dreamer import DreamerInstructions
 from nora.language.catalogue_render import render_tool_catalogue
 from nora.memory import (
@@ -53,7 +52,9 @@ class ReviewTargets(Protocol):
 
 
 class ReviewRooms(Protocol):
-    async def scope_for(self, unit: str, reading_room: str) -> tuple[PassScope, bool]: ...
+    async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]: ...
+
+    async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]: ...
 
 
 class ReviewAssembler(Protocol):
@@ -78,7 +79,7 @@ class ReviewAdmission(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class _UnitAttempt:
-    room: str
+    room: str | None
     due: frozenset[tuple[str, datetime]]
     retry_at: datetime
 
@@ -121,7 +122,7 @@ class ReviewPass:
         self._revisions, self._policy, self._clock = revisions, policy, clock
         # ponytail: retry and rotation state is in memory, so a restart resets both.
         self._attempts: dict[str, _UnitAttempt] = {}
-        self._cursors: dict[tuple[str, str], ReviewCursor] = {}
+        self._cursors: dict[tuple[str, str | None], ReviewCursor] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
 
     def poll(self, now: datetime) -> None:
@@ -138,7 +139,7 @@ class ReviewPass:
 
     async def _tick(self, unit: str, now: datetime) -> None:
         try:
-            targets = await self._due_rooms(unit, now)
+            targets = await self._due_scopes(unit, now)
             due = frozenset((target.graph_id, target.revision)
                             for entries in targets.values() for target in entries)
             previous = self._attempts.get(unit)
@@ -148,42 +149,50 @@ class ReviewPass:
                 return
             if previous is not None and previous.blocks(due, now):
                 return
-            rooms = sorted(targets)
-            start = bisect_right(rooms, previous.room if previous is not None else "")
+            rooms = sorted(targets, key=lambda room: room or "")
+            start = (
+                bisect_right(rooms, previous.room or "", key=lambda room: room or "")
+                if previous is not None else 0
+            )
             for room in (*rooms[start:], *rooms[:start]):
-                if await self._review_room(unit, room, now, targets[room], due):
+                if await self._review_scope(unit, room, now, targets[room], due):
                     return
         except Exception:
             log.exception("Review pass failed")
         finally:
             self._running.pop(unit)
 
-    async def _due_rooms(self, unit: str, now: datetime) -> dict[str, list[ReviewTarget]]:
-        allowed = self._policy.rooms()
-        home = self._policy.home_rooms().get(unit)
-        rooms: dict[str, list[ReviewTarget]] = {}
-        for target in await self._targets.due_review_targets(unit, now):
+    async def _due_scopes(self, unit: str, now: datetime) -> dict[str | None, list[ReviewTarget]]:
+        targets = await self._targets.due_review_targets(unit, now)
+        if not targets:
+            return {}
+        keys, direct = await self._rooms.room_keys(unit)
+        allowed = {room_key(room.platform, room.primary_id) for room in self._policy.rooms()
+                   if room.unit == unit and room.absorbed}
+        groups: dict[str | None, list[ReviewTarget]] = {}
+        for target in targets:
             origin = target.origin_room
-            room = home if origin is None else resolve_slot_room(allowed, origin, unit=unit)
-            if room is not None and room.absorbed:
-                rooms.setdefault(room_key(room.platform, room.primary_id), []).append(target)
-        return rooms
+            if origin is not None and keys.get(origin) not in allowed:
+                continue
+            room = keys[origin] if origin is not None and origin in direct else None
+            groups.setdefault(room, []).append(target)
+        return groups
 
-    async def _review_room(
-        self, unit: str, room: str, now: datetime, targets: list[ReviewTarget],
+    async def _review_scope(
+        self, unit: str, room: str | None, now: datetime, targets: list[ReviewTarget],
         due: frozenset[tuple[str, datetime]],
     ) -> bool:
-        """Return whether to stop scanning rooms this tick."""
+        """Return whether to stop scanning scopes this tick."""
         try:
             scope, direct = await self._rooms.scope_for(unit, room)
         except LookupError:
             return False
-        home = self._policy.home_rooms().get(unit)
+        if room is not None and not direct:
+            return False
         key = unit, room
         data = ReviewInput(
             tuple(target.graph_id for target in targets if target.part == "lesson"),
             after=self._cursors.get(key),
-            include_roomless=home is not None and room == room_key(home.platform, home.primary_id),
             guesses=tuple(target.graph_id for target in targets if target.part == "guess"),
         )
         with act_event("review-prefill", ActAuthority(unit)) as prefill:
@@ -215,8 +224,10 @@ class ReviewPass:
     ) -> None:
         instruction = self._instructions.for_objective("review")
         revs = self._revisions()
+        reading = scope.room
+        room = None if reading.whole_unit else room_key(reading.platform, reading.conversation_id)
         context = PassContext(
-            scope.unit, room_key(scope.room.platform, scope.room.conversation_id), direct,
+            scope.unit, room, direct,
             "review", "reflection", f"review:{uuid4().hex}", current_trace_id() or "",
             self._model, revs.get("rev_code") or "", instruction.sha256,
             revs.get("rev_skill") or "", revs.get("rev_config") or "",

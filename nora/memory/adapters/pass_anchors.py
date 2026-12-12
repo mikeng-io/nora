@@ -398,10 +398,7 @@ class _AnchorQueries:
         )
 
     async def review(self, data: ReviewInput, now: datetime) -> _Seeds:
-        aliases = tuple(
-            ref for ref, key in self._scope.room_keys.items() if key == self._scope.room
-        )
-        selected = await review_anchors(self._read, data, now, aliases)
+        selected = await review_anchors(self._read, data, now, self._scope)
         return _Seeds(
             (*selected.due, *(ref for ref, _ in selected.evidence)),
             review_due=selected.due,

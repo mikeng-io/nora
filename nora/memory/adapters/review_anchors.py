@@ -11,7 +11,7 @@ from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import ReviewCursor, ReviewInput, ReviewTarget
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
-from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.domain.retrieval import RetrievalScope, RetrievalUnavailableError
 
 _STATES = ("live", "awaiting_weighing")
 # ponytail: show the lesson tally and at most three counted verdicts, contradictions first.
@@ -41,15 +41,19 @@ async def review_anchors(
     read: SqlGraphRead,
     data: ReviewInput,
     now: datetime,
-    room_aliases: tuple[str, ...],
+    scope: RetrievalScope,
 ) -> ReviewAnchors:
+    room_aliases = (
+        tuple(sorted(scope.search_rooms or ())) if scope.whole_unit else
+        tuple(ref for ref, key in scope.room_keys.items() if key == scope.room)
+    )
     guessed = await audience_guess_ids(
         read._conn,
         read.unit,
         now,
         room_aliases,
         data.guesses,
-        include_roomless=data.include_roomless,
+        include_roomless=scope.whole_unit,
         cap=read._budget.candidates + 1,
     )
     cap = read._budget.candidates
@@ -65,7 +69,7 @@ async def review_anchors(
         and row.image is not None
         and (
             row.image.get("origin_room") in room_aliases
-            or (row.image.get("origin_room") is None and data.include_roomless)
+            or (row.image.get("origin_room") is None and scope.whole_unit)
         )
     ]
     priority = {
