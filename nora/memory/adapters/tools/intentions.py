@@ -46,6 +46,7 @@ _REFUSALS = {
     "invalid_field": "Fix the named field and submit that operation again.",
     "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
     "citation_not_shown": "Use a citation from this pass's context or graph reads.",
+    "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
     "illegal_endpoints": "Check the referenced IDs and their row kinds.",
     "illegal_basis": "Use a row that supports the requested relation.",

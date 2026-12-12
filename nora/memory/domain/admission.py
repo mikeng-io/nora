@@ -146,6 +146,7 @@ _ENDINGS = {
     "maintain": get_args(graph.MaintainEnding),
 }
 _SPEECH_SOURCES = frozenset({"messages", "message_edit", "message_reaction"})
+_SOURCE_LINKS = frozenset({"draws_on", "rests_on", "serves"})
 
 
 def fields(proposal: Proposal) -> ProposalFields:
@@ -289,7 +290,8 @@ class _Admission:
                 and data.part not in allowed_parts):
             raise _RefusalError("occasion_part", "part")
         evidence = self._citations(data, base.kind if survivor and base else kind)
-        if isinstance(data, CreateClaim) and (
+        unit_pass = self.context.room is None
+        if isinstance(data, CreateClaim) and (not unit_pass or data.part == "grade") and (
             claim_refusal := claim_evidence_refusal(data, self.context, self.rows, self.shown,
                                                    evidence)
         ):
@@ -314,11 +316,28 @@ class _Admission:
             form=data.form if isinstance(data, CreateIntention) else None,
         )
         links, endpoints = self._relations(data, candidate, evidence, base, survivor)
-        if isinstance(data, CreateEntity) and not topic_evidence and (
+        sourced_row = unit_pass and isinstance(data, (CreateClaim, CreateEntity, CreateIntention))
+        base_is_source = base is not None and (
+            base.origin_room is not None or bool(base.lineage.sections)
+        )
+        sources = tuple(source for source in (
+            *grounding,
+            *(self.rows[link.target] for link in links
+              if link.type in _SOURCE_LINKS and link.source == data.id and link.target != data.id),
+            *((base,) if base is not None and base_is_source else ()),
+        ) if source.pointer_kind is None)
+        if sourced_row and not sources:
+            raise _RefusalError("missing_evidence", "citations")
+        if isinstance(data, CreateEntity) and not (
+            topic_evidence or (sourced_row and base_is_source)
+        ) and (
             not evidence or not any(link.type != "cites" for link in links)
         ):
             raise _RefusalError("orphan_entity", "links")
-        row = self._scope(data, kind, state, grounding, endpoints, base)
+        inputs = (*grounding, *endpoints, *((base,) if base is not None else ()))
+        if not sourced_row:
+            sources = tuple(row for row in inputs if row.pointer_kind is None)
+        row = self._scope(data, kind, state, inputs, sources, base)
         row = replace(
             row,
             source_ref=source_ref,
@@ -509,8 +528,8 @@ class _Admission:
         data: ProposalFields,
         kind: graph.Kind,
         state: str,
-        evidence: tuple[RowFacts, ...],
-        endpoints: tuple[RowFacts, ...],
+        inputs: tuple[RowFacts, ...],
+        sources: tuple[RowFacts, ...],
         base: RowFacts | None,
     ) -> RowFacts:
         scope = data.scope
@@ -518,55 +537,52 @@ class _Admission:
         if base is not None:
             room, dm = base.origin_room, base.room_is_dm
         delivers = isinstance(data, CreateIntention) and data.delivery_mode == "choose_moment"
-        if self.context.room is None and evidence and not delivers:
-            rooms = {
-                r.origin_room for r in evidence
-                if r.origin_room is not None and r.pointer_kind != "room"
-            }
-            if base is not None:
-                if base.origin_room is not None:
-                    rooms.add(base.origin_room)
-                else:
-                    rooms.update(
-                        entry.origin for entry in base.lineage.entries() if entry.origin is not None
-                    )
+        unit_pass = self.context.room is None
+        infer_room = unit_pass and not delivers and isinstance(
+            data, (CreateClaim, CreateEntity, CreateIntention),
+        )
+        if infer_room:
+            rooms = {r.origin_room for r in sources if r.origin_room is not None}
+            if rooms:
+                rooms.update(
+                    entry.origin for r in sources if r.origin_room is None
+                    for entry in r.lineage.entries() if entry.origin is not None
+                )
             room, dm = next(iter(rooms)) if len(rooms) == 1 else None, False
-        if scope.origin_room is not None:
-            answer = self.refs.rooms.get(scope.origin_room)
-            if answer is None:
-                raise _RefusalError("unresolved_room", "origin_room")
+        answer = self.refs.rooms.get(scope.origin_room) if scope.origin_room is not None else None
+        if scope.origin_room is not None and answer is None:
+            raise _RefusalError("unresolved_room", "origin_room")
+        if answer is not None:
             if answer.unit != self.context.unit:
                 raise _RefusalError("wrong_unit", "origin_room")
-            room, dm = answer.id, answer.is_dm
+            if not infer_room:
+                room, dm = answer.id, answer.is_dm
         ranked = ExposureOrder
         if scope.exposure is not None and scope.exposure not in ranked:
             raise _RefusalError("invalid_field", "exposure")
         excluded = tuple(
             self._identity(ref, "excluded_identities") for ref in scope.excluded_identities
         )
-        inputs = (*evidence, *endpoints)
-        inherited = (*inputs, base) if base is not None else inputs
-        private_rooms = {
-            r.origin_room for r in inherited if r.room_is_dm and r.pointer_kind != "room"
-        }
+        private_rooms = {r.origin_room for r in sources if r.room_is_dm}
         if len(private_rooms) > 1:
             raise _RefusalError("scope_widening", "origin_room")
         if private_rooms:
             room, dm = next(iter(private_rooms)), True
             if room is None:
                 raise _RefusalError("unresolved_room", "origin_room")
-        written_in = Lineage()
+        if infer_room and answer is not None and answer.id != room:
+            raise _RefusalError("scope_widening", "origin_room")
+        lineage = Lineage()
         if room is not None and room == self.context.room:
-            written_in = Lineage.of({ROW: (unresolved(room) if dm else message(room),)})
+            lineage = Lineage.of({ROW: (unresolved(room) if dm else message(room),)})
+        for source in sources:
+            lineage = lineage.union(_lineage(source, unit_pass=unit_pass))
         restrictions = inherited_scope(
             (
-                InputScope(
-                    r.excluded_identities, cast(Exposure, r.exposure),
-                    _lineage(r, unit_pass=self.context.room is None),
-                )
-                for r in inherited
+                InputScope(r.excluded_identities, cast(Exposure, r.exposure), r.lineage)
+                for r in inputs
             ),
-            build_lineage=written_in,
+            build_lineage=lineage,
             minimum="external",
         )
         exposure = scope.exposure or restrictions.exposure
@@ -588,7 +604,7 @@ class _Admission:
             identities,
             excluded,
             exposure,
-            restrictions.lineage,
+            lineage,
             form=data.form if isinstance(data, CreateIntention) else None,
             trigger=data.trigger if isinstance(data, CreateIntention) else None,
             delivery_mode=data.delivery_mode if isinstance(data, CreateIntention) else None,
