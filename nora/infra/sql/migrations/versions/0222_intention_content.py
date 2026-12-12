@@ -26,9 +26,6 @@ def _projection(fields: str) -> None:
             ))
         $$
     """)  # noqa: S608 -- the field expression is fixed by this migration.
-    op.execute("""
-        SELECT nora_graph_search_refresh(unit, id, 'intention') FROM intention
-    """)
 
 
 def upgrade() -> None:
@@ -43,5 +40,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     _projection("p_fields")
+    op.execute("SELECT nora_graph_visibility_hold()")
+    op.execute("""
+        SELECT nora_graph_search_refresh(unit, id, 'intention')
+        FROM intention WHERE content IS NOT NULL
+    """)
     op.drop_index("idx_intention_settled", table_name="intention")
     op.drop_column("intention", "content")

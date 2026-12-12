@@ -521,3 +521,34 @@ async def test_an_answer_requires_an_achieve_condition_and_deadline(engine, case
         result = await _tool(engine)([raw])
     verdict, = result["operations"]
     assert (verdict.get("reason"), verdict.get("field")) == ("invalid_field", field)
+
+
+@pytest.mark.parametrize(("operation", "room", "with_rooms", "field"), [
+    ("open", "signal:room-1", True, None),
+    ("open", "signal:room-1", False, None),
+    ("revise", "signal:room-1", False, None),
+    ("open", "discord:room-1", False, "condition.value.platform"),
+    ("open", None, False, "condition.value"),
+])
+def test_a_named_answer_room_key_is_normalized(operation, room, with_rooms, field):
+    from nora.memory.domain.admission import Refusal
+    from nora.memory.domain.admission_proposals import Revise
+    from nora.memory.domain.intention_operations import parse_intention_operation
+
+    raw = _open(op=operation)
+    if operation == "revise":
+        raw["base"] = "fixture-base"
+    if with_rooms:
+        raw.update(rooms=["signal:room-1"], delivery="choose_moment", trigger=_TRIGGER)
+    value = raw["condition"]["value"]
+    if room is None:
+        del value["room"]
+    else:
+        value["room"] = room
+    parsed = parse_intention_operation(raw, _CONTEXT)
+    if field is not None:
+        assert parsed == Refusal("invalid_field", field)
+        return
+    assert not isinstance(parsed, Refusal)
+    proposal = parsed.replacement if isinstance(parsed, Revise) else parsed
+    assert proposal.condition.value["room"] == "room-1"

@@ -282,6 +282,12 @@ def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condi
     if form == "identity_event" and isinstance(value, Mapping):
         if "text" in value:
             raise InvalidFieldError(f"{field}.value.text")
+        room = value.get("room")
+        if isinstance(room, str):
+            platform, room = split_room(room)
+            if platform is not None and platform != value.get("platform"):
+                raise InvalidFieldError(f"{field}.value.platform")
+            value = {**value, "room": room}
         if len(rooms) == 1:
             platform, room = split_room(rooms[0])
             if platform is not None and platform != value.get("platform"):

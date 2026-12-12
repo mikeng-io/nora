@@ -30,10 +30,14 @@ def test_intention_content_migration_round_trips_an_older_row(clean_pg_url):
         with conn.begin():
             row = conn.execute(sa.text("SELECT content, state FROM intention")).one()
             assert row == (None, "open")
+            search = sa.text("SELECT text FROM graph_search WHERE graph_id = 'older-intention'")
+            legacy_index = conn.execute(search).scalar_one()
             conn.execute(sa.text("""
-                UPDATE intention SET state = 'ended', ending = 'leaked', ended_at = now()
+                UPDATE intention SET state = 'ended', ending = 'leaked', ended_at = now(),
+                    content = 'Return the generated lantern.'
                 WHERE id = 'older-intention'
             """))
+            assert "Return the generated lantern." in conn.execute(search).scalar_one()
         command.downgrade(cfg, prior)
         with conn.begin():
             columns = sa.inspect(conn).get_columns("intention")
@@ -41,4 +45,5 @@ def test_intention_content_migration_round_trips_an_older_row(clean_pg_url):
             assert conn.execute(sa.text("SELECT state, ending FROM intention")).one() == (
                 "ended", "leaked",
             )
+            assert conn.execute(search).scalar_one() == legacy_index
     command.upgrade(cfg, "head")

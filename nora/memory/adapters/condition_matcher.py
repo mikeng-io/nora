@@ -7,6 +7,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_registration import InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ROW, Lineage
 from nora.infra.sql.cognitive_graph_schema import (
@@ -218,7 +219,11 @@ class SqlIntentionBatch:
             return _witness(message, message["asserted_at"])
         newer = MESSAGE_REACTION.alias("later_reaction").c
         clear = PLATFORM_OBSERVATION.c
-        reaction = (await self._conn.execute(sa.select(MESSAGE_REACTION).join(
+        reaction = (await self._conn.execute(sa.select(
+            MESSAGE_REACTION, m.platform, m.conversation_type, m.conversation_id,
+            m.origin_room.label("parent_origin"), m.lineage.label("parent_lineage"),
+            m.exposure.label("parent_exposure"), m.excluded_identities.label("parent_exclusions"),
+        ).join(
             MESSAGES, m.id == r.message_id,
         ).where(
             *parent, r.unit == unit, r.graph_id == witness_id, r.person_id == condition.identity_id,
@@ -239,7 +244,16 @@ class SqlIntentionBatch:
         ).with_for_update(read=True))).mappings().one_or_none()
         if reaction is None:
             return None
-        return _witness(reaction, reaction["asserted_at"], source=MESSAGE_REACTION.name)
+        scope = inherited_scope((
+            InputScope(tuple(reaction["excluded_identities"]), reaction["exposure"],
+                       Lineage.from_json(reaction["lineage"])),
+            InputScope(tuple(reaction["parent_exclusions"]), reaction["parent_exposure"],
+                       Lineage.from_json(reaction["parent_lineage"])),
+        ), build_lineage=Lineage(), minimum="external")
+        return _witness({
+            **reaction, "origin_room": reaction["parent_origin"], "exposure": scope.exposure,
+            "lineage": scope.lineage.to_json(), "excluded_identities": scope.excluded_identities,
+        }, reaction["asserted_at"], source=MESSAGE_REACTION.name)
 
     async def _predicate(self, intention: Mapping[str, Any], condition: Predicate) -> Evaluation:
         unit = intention["unit"]

@@ -159,7 +159,7 @@ async def test_failed_act_ends_maintain_intention_with_its_outcome_as_witness(en
     assert closed_by["maintaining"]["dst_id"] == outcome["graph_id"]
 
 
-async def test_the_explicit_message_must_come_from_the_awaited_person(engine):
+async def test_a_legacy_text_condition_still_closes_on_the_exact_message(engine):
     text = "I accept the generated option."
     await _intention(engine, "waiting", "identity_event", {
         "identity_id": _PERSON, "platform": "signal", "room": _ROOM, "text": text,
@@ -177,6 +177,7 @@ async def test_the_explicit_message_must_come_from_the_awaited_person(engine):
     matching = await store.append(message=message, person_id=_PERSON)
     await matcher.run_once()
     assert await _endings(engine) == {"waiting": "achieved"}
+    assert (await _rows(engine, INTENTION))["waiting"]["content"] is None
     assert (await _edges(engine))["waiting"]["dst_id"] == (
         await _rows(engine, MESSAGES)
     )[matching]["graph_id"]
@@ -492,7 +493,7 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
 
 @pytest.mark.parametrize("case", [
     "message", "reaction", "wrong-person", "wrong-room", "opening-message",
-    "deleted", "hidden", "withdrawn", "cleared", "revised", "unhealthy",
+    "deleted", "hidden", "withdrawn", "readded", "cleared", "revised", "unhealthy",
 ])
 async def test_an_answer_closes_only_when_named(engine, case):
     from nora.domain.models import EditTarget, Touch
@@ -519,17 +520,24 @@ async def test_an_answer_closes_only_when_named(engine, case):
         person_id="generated-other-person" if case == "wrong-person" else _PERSON,
     )
     witness = (await _rows(engine, MESSAGES))[target]["graph_id"]
-    if case in ("reaction", "withdrawn", "cleared"):
+    withdrawn = None
+    if case in ("reaction", "withdrawn", "readded", "cleared"):
         touch = Touch("reaction", EditTarget(sent_ts=message.timestamp), emoji="👍")
         reaction = await records.append_reaction(
             message_id=target, message=replace(message, touch=touch), person_id=_PERSON,
         )
         witness = (await _rows(engine, MESSAGE_REACTION))[reaction]["graph_id"]
-        if case == "withdrawn":
+        if case in ("withdrawn", "readded"):
             await records.append_reaction(
                 message_id=target, message=replace(message, touch=replace(touch, removed=True)),
                 person_id=_PERSON,
             )
+        if case == "readded":
+            withdrawn = witness
+            reaction = await records.append_reaction(
+                message_id=target, message=replace(message, touch=touch), person_id=_PERSON,
+            )
+            witness = (await _rows(engine, MESSAGE_REACTION))[reaction]["graph_id"]
         if case == "cleared":
             await SqlObservationStore(engine, registration=writer.registration).append(
                 observation=Observation(
@@ -554,11 +562,15 @@ async def test_an_answer_closes_only_when_named(engine, case):
         ))
     await condition_matcher(engine).run_once()
     assert (await _endings(engine))[key] is None
-    accepted = case in ("message", "reaction", "revised", "unhealthy")
+    accepted = case in ("message", "reaction", "readded", "revised", "unhealthy")
     async with engine.begin() as conn:
         batch = SqlIntentionBatch(conn, graph)
         waiting = await batch.one(_UNIT, key)
-        decision = await ConditionMatcher().close(batch, waiting, witness)
+        matcher = ConditionMatcher()
+        if withdrawn is not None:
+            decision = await matcher.close(batch, waiting, withdrawn)
+            assert decision is not None and decision.reason == "witness_not_met"
+        decision = await matcher.close(batch, waiting, witness)
         if accepted:
             assert decision is None
         else:

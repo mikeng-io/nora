@@ -253,3 +253,29 @@ async def test_the_newest_settled_intentions_come_back(scenario):
                     state="ended", ending="dropped", ended_at=AT)
     result = await assembler.assemble("wake", WakeInput(()), (), direct, NOW)
     assert "direct-settled" in result.shown and "settlement-00" not in result.shown
+
+
+async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenario):
+    from nora.infra.sql.cognitive_graph_schema import INTENTION
+    from nora.memory.domain.retrieval import RetrievalAnchors
+
+    for i in range(10):
+        await intention(scenario, f"visible-{i}", state="ended", ending="achieved", ended_at=AT)
+    later = AT + timedelta(minutes=1)
+    # Give the first candidate page only inadmissible endings.
+    for i in range(128):
+        await intention(scenario, f"withheld-{i:03d}", state="ended", ending="achieved",
+                        ended_at=later, excluded_identities=[PERSON])
+    await intention(scenario, "tombstoned", state="ended", ending="achieved", ended_at=later)
+    await scenario.graph.tombstone(
+        INTENTION, row_id="tombstoned", unit=UNIT, content_hash="fixture-digest",
+    )
+
+    result = await scenario.service().retrieve(
+        READ, RetrievalAnchors(include_settled=True), BOUNDS, now=NOW,
+    )
+    assert result.status == "ok"
+    selected = standing(result, ROOM_KEY, ROOM_ENTITY, NOW)
+    assert [entry.row.graph_id for entry in selected.settled] == [
+        f"visible-{i}" for i in range(10)
+    ]

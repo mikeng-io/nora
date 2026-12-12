@@ -170,8 +170,7 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
     tool = _tool(engine)
     parent = await _opened(tool)
     sentinel = "Generated private scheduling condition"
-    details = {**_open()["condition"], "value": {**_open()["condition"]["value"], "text": sentinel}}
-    first = await _opened(tool, _scheduled(parent, condition=details), shown=(parent,))
+    first = await _opened(tool, _scheduled(parent, content=sentinel), shown=(parent,))
     [control] = await _commit(tool, _scheduled(parent), shown=(parent,))
     _duplicate(control, first)
     due_at = datetime.fromisoformat(_TRIGGER["at"])

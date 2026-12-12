@@ -494,3 +494,37 @@ async def test_an_intention_is_found_by_what_it_says(scenario):
             ("intention", "open-here"), ("intention", "settled-here"),
         }
         assert "Reserve the copper lantern" in found["rows"]
+
+
+async def test_a_forgotten_intention_is_no_longer_found_by_what_it_says(scenario):
+    from nora.infra.sql.item_registration import (
+        RegistrationScope,
+        RuntimeRevisions,
+        SqlItemRegistration,
+    )
+    from nora.memory.adapters.memory_intake import SqlMemoryIntake
+    from tests.infra.test_graph_read_tools import specs
+    from tests.infra.test_pass_anchors import NOW
+    from tests.infra.test_retrieval_scope import PERSON, UNIT
+    from tests.infra.test_situation_staleness import intention
+
+    phrase = "Reserve the copper lantern"
+    await intention(scenario, "forgotten-intention", content=phrase)
+    await intention(scenario, "search-control", content=phrase)
+    search = specs(scenario)["graph_search"]
+    filters = {"kind": "intention", "exact_terms": [phrase]}
+    before = await search(**filters)
+    assert {tuple(key) for key in before["keys"]} == {
+        ("intention", "forgotten-intention"), ("intention", "search-control"),
+    }
+
+    registration = SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons),
+        RuntimeRevisions({}, scenario.policy, scenario.persons),
+    )
+    intake = SqlMemoryIntake(scenario.engine, registration, scenario.graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten-intention",), at=NOW)
+
+    after = await search(**filters)
+    assert after["status"] == "ok"
+    assert after["keys"] == [["intention", "search-control"]]
