@@ -19,11 +19,7 @@ from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_clock import at_clock, shown_assertion
 from nora.memory.adapters.query_engine_edges import read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
-from nora.memory.adapters.query_engine_ranges import (
-    room_item_ids,
-    settled_candidates,
-    standing_candidates,
-)
+from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse
@@ -520,29 +516,6 @@ class SqlGraphRead:
             stop = GraphStop("range", "rows")
             return GraphReadResult("partial", keys[: self._budget.rows], stop), ()
         return GraphReadResult("ok", keys), standing
-
-    async def recent_settled(self, limit: int) -> tuple[str, ...]:
-        if self._audience is None:
-            raise GraphReadError("reading_room_unavailable")
-        scope = self._audience.scope
-        rooms = scope.search_rooms if scope.whole_unit else self._audience.aliases
-        origins = tuple(sorted(rooms or ()))
-        cap = self._budget.candidates
-        at = self._time.event_ceiling or self._time.system_at or self._time.clock
-        after = None
-        settled: list[str] = []
-        async with asyncio.timeout_at(self._deadline):
-            while len(settled) < limit:
-                page = await settled_candidates(self._conn, self._unit, origins, at, cap,
-                                                after=after)
-                keys = tuple(key for key, _ in page)
-                admitted = self._structural_rows(await self._read_structure(keys))
-                settled.extend(key for key in keys
-                               if key in admitted and admitted[key].state == "ended")
-                if len(page) < cap:
-                    break
-                after = page[-1]
-        return tuple(settled[:limit])
 
     async def _anchor_rows(
         self, selected: sa.Select[Any], cap: int, rooms: tuple[str, ...] | None,

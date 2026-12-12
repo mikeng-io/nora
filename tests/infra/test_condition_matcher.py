@@ -10,7 +10,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry
-from nora.domain.observations import Observation, Operation, PollPayload, SourceScope
+from nora.domain.observations import (
+    Observation,
+    Operation,
+    PollPayload,
+    ReactionPayload,
+    SourceScope,
+)
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -486,7 +492,7 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
 
 @pytest.mark.parametrize("case", [
     "message", "reaction", "wrong-person", "wrong-room", "opening-message",
-    "deleted", "hidden", "withdrawn", "revised", "unhealthy",
+    "deleted", "hidden", "withdrawn", "cleared", "revised", "unhealthy",
 ])
 async def test_an_answer_closes_only_when_named(engine, case):
     from nora.domain.models import EditTarget, Touch
@@ -513,7 +519,7 @@ async def test_an_answer_closes_only_when_named(engine, case):
         person_id="generated-other-person" if case == "wrong-person" else _PERSON,
     )
     witness = (await _rows(engine, MESSAGES))[target]["graph_id"]
-    if case in ("reaction", "withdrawn"):
+    if case in ("reaction", "withdrawn", "cleared"):
         touch = Touch("reaction", EditTarget(sent_ts=message.timestamp), emoji="👍")
         reaction = await records.append_reaction(
             message_id=target, message=replace(message, touch=touch), person_id=_PERSON,
@@ -523,6 +529,17 @@ async def test_an_answer_closes_only_when_named(engine, case):
             await records.append_reaction(
                 message_id=target, message=replace(message, touch=replace(touch, removed=True)),
                 person_id=_PERSON,
+            )
+        if case == "cleared":
+            await SqlObservationStore(engine, registration=writer.registration).append(
+                observation=Observation(
+                    object_kind="reaction", scope=SourceScope("signal", "fixture-account", _ROOM),
+                    object_ref="fixture-target", operation="clear",
+                    payload=ReactionPayload(covered_emojis=(touch.emoji,)),
+                    actor_status="not_supplied", time_quality="unknown", target=touch.target,
+                ),
+                event_id="fixture-cleared", source_digest="fixture-cleared",
+                target_message_id=target,
             )
     if case == "deleted":
         await records.append_delete(message_id=target, message=message, person_id=_PERSON)

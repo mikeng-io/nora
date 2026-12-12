@@ -25,6 +25,7 @@ from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_REACTION,
     MESSAGES,
+    PLATFORM_OBSERVATION,
     ROW_HISTORY,
     SOURCE_HEALTH,
 )
@@ -216,6 +217,7 @@ class SqlIntentionBatch:
         if message is not None:
             return _witness(message, message["asserted_at"])
         newer = MESSAGE_REACTION.alias("later_reaction").c
+        clear = PLATFORM_OBSERVATION.c
         reaction = (await self._conn.execute(sa.select(MESSAGE_REACTION).join(
             MESSAGES, m.id == r.message_id,
         ).where(
@@ -226,6 +228,13 @@ class SqlIntentionBatch:
                 newer.message_id == r.message_id,
                 sa.or_(newer.sender_id == r.sender_id, newer.person_id == r.person_id),
                 newer.emoji == r.emoji, newer.id > r.id, newer.removed != 0,
+            ),
+            ~sa.exists().where(
+                clear.unit == unit, clear.target_message_id == r.message_id,
+                clear.source_kind == "reaction", clear.operation == "clear",
+                clear.recorded_at >= sa.cast(r.created_at, sa.DateTime(timezone=True)),
+                _covers(clear.payload["covered_emojis"], r.emoji),
+                _covers(clear.payload["covered_actors"], r.sender_id),
             ),
         ).with_for_update(read=True))).mappings().one_or_none()
         if reaction is None:
@@ -294,6 +303,11 @@ class SqlIntentionBatch:
             "condition_matcher", intention["origin_room"], intention["owed_to"],
             occurrence=witness.graph_id,
         ))
+
+
+def _covers(scope: Any, value: Any) -> sa.ColumnElement[bool]:
+    return sa.or_(sa.func.jsonb_array_length(scope) == 0,
+                  scope.contains(sa.func.jsonb_build_array(value)))
 
 
 def _witness(row: RowData, recorded_at: datetime, *, source: str = MESSAGES.name) -> Witness:
