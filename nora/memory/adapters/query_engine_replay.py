@@ -5,6 +5,8 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI, GraphStimulus
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
     GRAPH_REPLAY_READY_STATE,
@@ -43,10 +45,22 @@ def ready_page_statement(
         .limit(1)
         .lateral()
     )
+    stimuli = GRAPH_STIMULUS.c
+    recorded = sa.select(
+        stimuli.kind, stimuli.room, stimuli.identity, stimuli.cues,
+        stimuli.revision_id, stimuli.dependents, stimuli.occurrence,
+    ).where(
+        stimuli.unit == unit, stimuli.kind.in_(REPLAY_ITEM_STIMULI),
+        stimuli.graph_id == seek.c.graph_id, stimuli.source == seek.c.source,
+        stimuli.eligible_at == seek.c.event_time,
+    ).correlate(seek).order_by(stimuli.kind, stimuli.occurrence).limit(1).lateral()
     return sa.select(
         seek.c.event_time, seek.c.graph_id, seek.c.source,
         sa.func.coalesce(membership.c.graph_id == seek.c.graph_id, False).label("covered"),
-    ).outerjoin(membership, sa.true()).order_by(seek.c.event_time, seek.c.graph_id)
+        *recorded.c,
+    ).select_from(
+        seek.outerjoin(membership, sa.true()).outerjoin(recorded, sa.true()),
+    ).order_by(seek.c.event_time, seek.c.graph_id)
 
 
 async def ready_page(
@@ -60,7 +74,13 @@ async def ready_page(
     result = await conn.execute(ready_page_statement(unit, until, after, limit, since))
     examined = result.all()
     admitted = tuple(
-        ReadyGraphInput(row.event_time, row.graph_id, row.source)
+        ReadyGraphInput(
+            row.event_time, row.graph_id, row.source,
+            GraphStimulus(
+                unit, row.kind, row.graph_id, row.event_time, row.source, row.room, row.identity,
+                tuple(row.cues), row.revision_id, tuple(row.dependents), row.occurrence,
+            ) if row.kind is not None else None,
+        )
         for row in examined[:limit]
         if not row.covered
     )

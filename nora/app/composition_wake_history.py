@@ -4,9 +4,11 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+import nora.documents as document_area
 import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent import factory
@@ -25,11 +27,13 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.domain.blocks import ContextBlock
 from nora.domain.ports import Roster
+from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.item_registration import RuntimeRevisions
 from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -69,12 +73,20 @@ class WakeHistoryRooms:
         self._floor = floor
 
     async def scope(self, claim: memory.WakeClaim) -> tuple[memory.PassScope, bool]:
+        if claim.group.room is None:
+            unit = claim.group.unit
+            return memory.PassScope(
+                memory.ReadingRoom("", "", expected_unit=unit, whole_unit=True), unit,
+                nora_name=self._display_name,
+            ), False
         room = resolve_slot_room(
-            self._policy.rooms(), claim.reading_room, unit=claim.group.unit,
+            self._policy.rooms(), claim.group.room, unit=claim.group.unit,
         )
         if room is None or not room.absorbed:
             raise LookupError("Historical wake reading room unavailable")
         direct = bool(room.ids & await self._access.direct_addresses(room.platform))
+        if not direct:
+            raise LookupError("Historical direct wake room unavailable")
         return memory.PassScope(
             memory.ReadingRoom(room.platform, room.primary_id),
             room.unit, nora_name=self._display_name,
@@ -92,6 +104,7 @@ def replay_wake_rooms(
     policy: Policy, access: IdentityAccess, engine: AsyncEngine, *,
     display_name: str, record_chars: int = 4000, prompt_window: int = 20,
     screen: Callable[[str], str | None] = lambda _: None,
+    documents: DocumentsContextReader | None = None,
 ) -> WakeHistoryRooms:
     """Build replay wake rooms backed by WakeRoomFloor with as-of readers."""
     def room_for(platform: str, id_: str) -> Room:
@@ -106,7 +119,7 @@ def replay_wake_rooms(
 
     floor = WakeRoomFloor(
         policy, access, room_for, SqlTranscriptHistory(engine), SqlRecordStore(engine),
-        PresenceReader(policy=policy, adapters={}), None, screen,
+        PresenceReader(policy=policy, adapters={}), documents, screen,
         display_name=display_name, record_chars=record_chars,
         prompt_window=prompt_window, room_at=room_at,
         presence_unavailable_cause=REPLAY_PRESENCE_UNAVAILABLE_CAUSE,
@@ -138,7 +151,7 @@ async def replay_dependencies(
         metrics = Metrics()
         policy, persons, engine, access, lineage = await _graph_reads(
             stack, cfg, inspect=inspect)
-        store = memory.wire.replay_receipts(engine, access, lineage, policy)
+        store = memory.wire.replay_receipts(engine, access, lineage)
         if inspect:
             yield store, None, cfg.cognition.batch_max
             return
@@ -177,17 +190,34 @@ async def replay_dependencies(
             offered=memory.wire.WAKE_HISTORY_TOOLS, allowed_operations=memory.wire.WAKE_OPERATIONS,
         )
         revisions = RuntimeRevisions(cfg.model_dump(), policy, persons)
+        zone = ZoneInfo(cfg.cognition.timezone)
+
+        def clock() -> datetime:
+            return datetime.now(zone)
+
+        def screen(text: str) -> str | None:
+            return scan_reply(text, content_checks=content_checks) or guard.check(text)
+
+        def room_ids(platform: str, ref: str) -> frozenset[str]:
+            room = policy.conversation(platform, ref)
+            return room.ids if room is not None else frozenset()
+
+        documents = DocumentsContextReader(
+            store=SqlDocumentStore(engine), room_ids=room_ids, clock=clock, metrics=metrics,
+            shared_room=document_area.wire.shared_document_room(
+                allowlist=policy, persons=persons, access=access,
+            ),
+            autonomous_screen=screen,
+        ) if cfg.documents.enabled else None
         rooms = replay_wake_rooms(
             policy, access, engine, display_name=cfg.doctrine.display_name,
             record_chars=cfg.cognition.record_chars,
             prompt_window=cfg.store.effective_prompt_window,
-            screen=lambda text: (
-                scan_reply(text, content_checks=content_checks) or guard.check(text)
-            ),
+            screen=screen, documents=documents,
         )
         wake = build_wake_runner(
             cfg, runtime, corpus, rooms,
             memory.wire.pass_assembler(engine, access, lineage, None, None), surface, metrics,
-            revisions=revisions.current, model=model, occasion="wake_history",
+            revisions=revisions.current, model=model, occasion="wake_history", clock=clock,
         )
         yield store, wake, cfg.cognition.batch_max

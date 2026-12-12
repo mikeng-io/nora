@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from uuid import NAMESPACE_DNS, uuid5
+from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 import pytest
 import sqlalchemy as sa
@@ -37,7 +37,13 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
+from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGES,
+    SOCIAL_ITEM,
+    SOCIAL_ITEM_STATE,
+)
 from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Scope
@@ -130,14 +136,24 @@ class Scenario:
         await write_edge(self, graph_id, message_id, "cites")
         return message_id
 
-    async def social(self, graph_id: str, person: str) -> None:
+    async def social(self, graph_id: str, person: str, *, location: str | None = None) -> None:
         async with self.engine.begin() as conn:
             await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=UNIT, kind="item"))
             await conn.execute(sa.insert(SOCIAL_ITEM).values(
                 graph_id=graph_id, unit=UNIT, network="instagram", item_id=graph_id,
                 account="fixture-social", source_kind="post", person=person, identities=[person],
                 origin="poll", taken_at=AT, seen_at=AT, occurred_at=AT,
-                asserted_at=AT, caption="Generated social item",
+                asserted_at=AT, caption="Generated social item", location=location,
+            ))
+
+    async def social_state(self, item_id: str, state: str, place: str | None = None) -> None:
+        async with self.engine.begin() as conn:
+            graph_id = (await conn.execute(sa.insert(REGISTRY).values(
+                id=str(uuid4()), unit=UNIT, kind="item",
+            ).returning(REGISTRY.c.id))).scalar_one()
+            await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+                graph_id=graph_id, network="instagram", item_id=item_id, unit=UNIT,
+                source_state=state, place=place, occurred_at=AT, asserted_at=AT,
             ))
 
     async def claim(self, graph_id: str, **fields) -> None:
@@ -188,11 +204,9 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
         PERSON: PersonRef(PERSON, "Fixture reader"),
         OTHER: PersonRef(OTHER, "Fixture other reader"),
     }
-    rooms = (
-        Conversation("signal", frozenset({ROOM}), frozenset({PERSON}), primary_id=ROOM, unit=UNIT),
-        Conversation("signal", frozenset({OTHER_ROOM}), frozenset({OTHER}), primary_id=OTHER_ROOM,
-                     unit=UNIT),
-        Conversation("signal", frozenset({DM}), frozenset({OTHER}), primary_id=DM, unit=UNIT),
+    rooms = tuple(
+        Conversation("signal", frozenset({key}), frozenset({person}), primary_id=key, unit=UNIT)
+        for key, person in ((ROOM, PERSON), (OTHER_ROOM, OTHER), (DM, OTHER))
     )
     policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
     try:
@@ -415,6 +429,41 @@ async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source)
         scenario.persons = replace(scenario.persons, _social_off=frozenset({PERSON}))
         opted_out = await scenario.service().retrieve(READ, request, bounds)
         assert opted_out.status == "ok" and [row.graph_id for row in opted_out.rows] == ["control"]
+
+
+async def test_a_claim_citing_a_place_tagged_post_keeps_presence_limits(scenario) -> None:
+    scenario.policy = Policy(tuple(
+        replace(room, location=room.primary_id == ROOM, persons=frozenset({PERSON}))
+        for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)
+    ))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),
+    ))
+    await scenario.social("tagged-post", PERSON, location="Generated Pier")
+    await scenario.social("untagged-post", PERSON)
+    # The pass read each tag; the source took it away before the claim was written.
+    await scenario.social("removed-tag-post", PERSON, location="Generated Pier")
+    await scenario.social_state("removed-tag-post", "place")
+    await scenario.social("later-tag-post", PERSON)
+    await scenario.social_state("later-tag-post", "place", "Generated Hill")
+    await scenario.social_state("later-tag-post", "place", "")
+    await scenario.social("hidden-post", PERSON, location="Generated Pier")
+    await scenario.social_state("hidden-post", "hidden")
+    limited = {"tagged", "removed-tag", "later-tag", "hidden"}
+    for name in (*sorted(limited), "untagged"):
+        await scenario.inferred_claim(f"{name}-claim", f"{name}-post")
+    claims = {f"{name}-claim" for name in limited}
+    request = references(*sorted(claims), "untagged-claim")
+
+    async def shown(room):
+        result = await scenario.service().retrieve(room, request, replace(BOUNDS, depth=0))
+        assert result.status in ("ok", "partial") and result.cause is None, result
+        return {row.graph_id for row in result.rows}
+
+    assert await shown(READ) == {*claims, "untagged-claim"}
+    assert await shown(replace(READ, conversation_id=OTHER_ROOM)) == {"untagged-claim"}
+    scenario.persons = replace(scenario.persons, life360=())
+    assert await shown(READ) == {"untagged-claim"}
 
 
 async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:
@@ -773,3 +822,46 @@ async def test_profile_snapshot_keeps_visible_graph_heads_in_the_requested_room(
         [head] = await wire.profile_snapshot(conn, unit=UNIT, rooms=(origin,))
         assert head["id"] == "profile-kept"
         assert set(head) == set(wire.PROFILE_METADATA)
+
+
+async def test_a_wake_reads_every_room_of_its_unit(scenario):
+    for key, room in (("first-room-message", ROOM), ("second-room-message", OTHER_ROOM)):
+        await scenario.item(key, room=room)
+    result = await scenario.service().retrieve(
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
+        RetrievalAnchors(graph_ids=("first-room-message", "second-room-message")), BOUNDS)
+    assert {row.graph_id for row in result.rows} == {"first-room-message", "second-room-message"}
+
+
+async def test_a_unit_read_shows_where_a_post_was_taken(scenario):
+    scenario.policy = Policy(tuple(
+        replace(room, location=False) for room in scenario.policy.rooms()
+    ))
+    await scenario.social("tagged-post", PERSON, location="Generated Pier")
+
+    async def content(room):
+        result = await scenario.service().retrieve(room, references("tagged-post"), BOUNDS)
+        (row,) = result.rows
+        return row.content
+
+    unit = await content(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
+    assert unit["location"] == "Generated Pier"
+    assert "location" not in await content(READ)
+
+
+async def test_a_unit_read_never_opens_a_direct_room(scenario):
+    await scenario.item("fixture-group")
+    await scenario.item("fixture-foreign", unit="another-unit")
+    await scenario.item("fixture-direct", room=DM, dm=True, person=OTHER)
+    await scenario.item("fixture-unplaced", room="unplaced-fixture")
+    await scenario.item("fixture-operator", exposure="operator")
+    await scenario.exchange("fixture-direct-exchange", room=DM, dm=True, person=OTHER)
+    await scenario.claim("fixture-removed", state="hidden")
+    await scenario.inferred_claim("fixture-derived", "fixture-direct")
+    await scenario.social("fixture-opted-out", OTHER)
+    scenario.persons = replace(scenario.persons, _social_off=frozenset({OTHER}))
+    refs = "group direct direct-exchange unplaced operator removed derived foreign opted-out"
+    result = await scenario.service().retrieve(
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
+        references(*(f"fixture-{ref}" for ref in refs.split())), BOUNDS)
+    assert {row.graph_id for row in result.rows} == {"fixture-group", "fixture-derived"}

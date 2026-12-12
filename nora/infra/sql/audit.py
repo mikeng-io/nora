@@ -120,14 +120,15 @@ def turn_id_for_message(messages: Any = MESSAGES) -> Any:
 
 def transcript_select(
     *, edits_before: int | None = None, known_before: int | None = None,
-    kind: TranscriptKind = "all",
+    kind: TranscriptKind = "all", latest: Any = None,
 ) -> Any:
     """Select visible transcript rows with the latest edit at the requested instant.
 
     Withdrawal is current even for historical production reads. A sandbox
     snapshot carries its own historical row image and uses this same select.
     """
-    latest = _latest_edit(edits_before=edits_before, known_before=known_before)
+    if latest is None:
+        latest = _latest_edit(edits_before=edits_before, known_before=known_before)
     turn_id = turn_id_for_message()
     hidden = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     if known_before is not None:

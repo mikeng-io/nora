@@ -138,7 +138,10 @@ pass's input**; everything after the input is the same run.
 - **One unit has one reflection loop.** A wake takes the unit's waiting changes
   together: every room's messages, a post, an arrival, a verdict. Rooms are how
   people gather, not how events divide: a message, a photo and someone leaving a
-  place can be one story, and a wake split by room would never see it whole. A
+  place can be one story, and a wake split by room would never see it whole.
+  Whatever change starts it, the same waiting changes make the same input, and
+  one scope, the unit's, holds for everything the wake claims, reads, is shown
+  and writes. A
   [direct room](../identity/direct-messages.md) is sealed, so its changes wake the
   same loop in a wake of their own.
 - The engagement loop never writes understanding; the reflection loop writes it

@@ -33,6 +33,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Set
 from typing import Protocol
 
+from nora.domain.lineage import room_key
 from nora.domain.ports import AdapterHealth, RosterSource
 from nora.domain.self_presence import (
     KnownRoom,
@@ -95,6 +96,7 @@ class PresenceReader:
 
     def _resolve(
         self, platform: str, conversation_id: str, direct: bool,
+        allowed_rooms: frozenset[str] | None,
     ) -> tuple[Conversation | None, tuple[Conversation, ...] | None, bool]:
         """This room in policy, its unit's OTHER rooms, and whether any room
         lies outside the unit. The one resolution `read()` and `rooms()`
@@ -107,6 +109,7 @@ class PresenceReader:
             unit_convos = tuple(
                 c for c in self._policy.rooms()
                 if c.unit == convo.unit and c != convo
+                and (allowed_rooms is None or room_key(c.platform, c.primary_id) in allowed_rooms)
             )
             # D1 = B: THAT other groups exist, never which. Nothing about them
             # leaves this line — not a label, not a count.
@@ -115,10 +118,11 @@ class PresenceReader:
 
     async def read(
         self, *, platform: str, conversation_id: str, direct: bool = False,
+        allowed_rooms: frozenset[str] | None = None,
     ) -> Presence:
         """Where she is, standing in `(platform, conversation_id)`, now."""
         convo, unit_convos, other_groups = self._resolve(
-            platform, conversation_id, direct,
+            platform, conversation_id, direct, allowed_rooms,
         )
 
         networks = {platform, *(c.platform for c in unit_convos or ())}
@@ -142,6 +146,7 @@ class PresenceReader:
 
     async def rooms(
         self, *, platform: str, conversation_id: str, direct: bool = False,
+        allowed_rooms: frozenset[str] | None = None,
     ) -> UnitRooms:
         """Every room of this turn's unit, this one included, for the room
         tools.
@@ -152,7 +157,7 @@ class PresenceReader:
         whether one exists, the same D1 = B line `<presence>` renders.
         """
         convo, unit_convos, other_groups = self._resolve(
-            platform, conversation_id, direct,
+            platform, conversation_id, direct, allowed_rooms,
         )
         if convo is None or unit_convos is None:
             return UnitRooms(rooms=None, direct=direct, other_groups=other_groups)

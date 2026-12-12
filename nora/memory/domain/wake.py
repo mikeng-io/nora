@@ -39,7 +39,6 @@ class WakeGroup:
 @dataclass(frozen=True, slots=True)
 class WakeClaim:
     group: WakeGroup
-    reading_room: str
     stimuli: tuple[GraphStimulus, ...]
     claimed: datetime
     reason: WakeReason
@@ -181,11 +180,8 @@ def next_wake(
     return None
 
 
-#: `audience_unreconstructable`: a presence input whose reading audience at its source
-#: time is not recorded (past rosters, circles and room settings are not kept), so it is
-#: neither admitted nor read as out of scope.
 NotObservable = Literal[
-    "operator_exposure", "outside_reading_scope", "no_home_room", "audience_unreconstructable",
+    "operator_exposure", "outside_reading_scope",
     "revoked",
 ]
 
@@ -196,11 +192,12 @@ class ReplayItem:
     source: str
     clock: datetime
     origin: str | None
+    stimulus: GraphStimulus | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ReplayCoverage:
-    pending: tuple[tuple[ReplayItem, str], ...]
+    pending: tuple[tuple[ReplayItem, str | None], ...]
     not_observable: dict[str, NotObservable]
     unavailable_inputs: dict[str, int] = field(default_factory=dict)
     # Unprovable inputs outside the replay's bounds: reported, never a reason to stop.

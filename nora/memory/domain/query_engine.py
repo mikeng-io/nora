@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Generic, Literal, Protocol, TypeVar
 
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.retrieval import ReadingRoom
 
@@ -131,6 +132,7 @@ class GraphEdge:
     source: str
     target: str
     type: EdgeType
+    excluded_identities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +153,7 @@ class ReadyGraphInput:
     event_time: datetime
     graph_id: str
     source: str
+    stimulus: GraphStimulus | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,12 +6,14 @@ from datetime import timedelta
 
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
-from nora.memory.adapters.wake_claims import NO_READING_ROOM, SqlWakeClaims
 from nora.memory.domain.wake import WakeClosed, WakeGroup, WakePolicy
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_proactive_claims import DUE, claim_rows, seed_due
@@ -20,11 +22,18 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 
 ORIGIN = f"signal:{ROOM}"
 OTHER_ORIGIN = f"signal:{OTHER_ROOM}"
-GROUP = WakeGroup(UNIT, ORIGIN)
+GROUP = WakeGroup(UNIT, None)
 POLICY = WakePolicy(
     quiet_seconds=1, cue_quiet_seconds=1, batch_max=4, max_age_seconds=120,
     cooldown_seconds=0, max_concurrent_sessions=3, backoff_max_seconds=0,
 )
+
+
+def claim_store(scenario):
+    access = IdentityAccess.for_files(scenario.persons, scenario.policy)
+    return wire.wake_claims(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+    )
 
 
 async def stimulus(scenario, graph_id, *, kind="new_item", room=ORIGIN, age=5, unit=UNIT):
@@ -39,7 +48,7 @@ async def test_two_evaluators_claim_one_set_once(scenario):
     await stimulus(scenario, "first")
     await stimulus(scenario, "second")
     claims = await asyncio.gather(
-        *(SqlWakeClaims(scenario.engine).claim(GROUP, ORIGIN, AT, POLICY) for _ in range(2)),
+        *(claim_store(scenario).claim(GROUP, AT, POLICY) for _ in range(2)),
         return_exceptions=True,
     )
     assert all(not isinstance(claim, BaseException) for claim in claims), claims
@@ -50,22 +59,11 @@ async def test_two_evaluators_claim_one_set_once(scenario):
     }
 
 
-async def test_two_evaluators_claim_one_set_across_disjoint_groups_in_one_unit(scenario):
-    await stimulus(scenario, "first")
-    await stimulus(scenario, "second", room=OTHER_ORIGIN)
-    claims = await asyncio.gather(*(SqlWakeClaims(scenario.engine).claim(
-        WakeGroup(UNIT, room), room, AT, POLICY,
-    ) for room in (ORIGIN, OTHER_ORIGIN)))
-    [claimed] = [claim for claim in claims if claim is not None]
-    [row] = await claim_rows(scenario)
-    assert row["pass_id"] == claimed.pass_id
-
-
 async def test_intention_due_is_exclusive_to_proactive(scenario):
     await seed_due(scenario)
     await stimulus(scenario, "message", room=None)
-    store = SqlWakeClaims(scenario.engine)
-    claim = await store.claim(WakeGroup(UNIT, None), ORIGIN, DUE, POLICY)
+    store = claim_store(scenario)
+    claim = await store.claim(GROUP, DUE, POLICY)
     assert claim is not None
     assert [s.kind for s in claim.stimuli] == ["new_item"]
     proactive = SqlProactiveClaims(scenario.engine)
@@ -78,12 +76,12 @@ async def test_intention_due_is_exclusive_to_proactive(scenario):
 
 async def test_aggregate_crossing_only_rides_with_a_room_stimulus(scenario):
     await stimulus(scenario, "crossing", kind="aggregate_crossing", room=None)
-    store = SqlWakeClaims(scenario.engine)
-    assert await store.groups(AT) == ()
-    assert await store.claim(WakeGroup(UNIT, None), ORIGIN, AT, POLICY) is None
+    store = claim_store(scenario)
+    assert await store.groups(AT) == ((), 0)
+    assert await store.claim(GROUP, AT, POLICY) is None
     await stimulus(scenario, "message")
-    assert await store.groups(AT) == (GROUP,)
-    claim = await store.claim(GROUP, ORIGIN, AT, POLICY)
+    assert await store.groups(AT) == ((GROUP,), 0)
+    claim = await store.claim(GROUP, AT, POLICY)
     assert claim is not None
     assert {(row["graph_id"], row["pass_id"]) for row in await claim_rows(scenario)} == {
         ("message", claim.pass_id), ("crossing", claim.pass_id),
@@ -93,17 +91,17 @@ async def test_aggregate_crossing_only_rides_with_a_room_stimulus(scenario):
 async def test_batches_drain_oldest_eligible_stimuli_first(scenario):
     for graph_id, age in (("middle", 6), ("future", -1), ("oldest", 7), ("newest", 5)):
         await stimulus(scenario, graph_id, age=age)
-    store = SqlWakeClaims(scenario.engine)
+    store = claim_store(scenario)
     policy = replace(POLICY, batch_max=2)
-    first = await store.claim(GROUP, ORIGIN, AT, policy)
+    first = await store.claim(GROUP, AT, policy)
     assert first is not None
     assert [s.graph_id for s in first.stimuli] == ["oldest", "middle"]
     await store.settle(first, WakeClosed(), AT)
-    second = await store.claim(GROUP, ORIGIN, AT, policy)
+    second = await store.claim(GROUP, AT, policy)
     assert second is not None
     assert [s.graph_id for s in second.stimuli] == ["newest"]
     await store.settle(second, WakeClosed(), AT)
-    assert await store.groups(AT) == ()
+    assert await store.groups(AT) == ((), 0)
 
 
 async def test_wake_does_not_claim_a_revoked_item_or_block_its_visible_peer(scenario):
@@ -112,78 +110,72 @@ async def test_wake_does_not_claim_a_revoked_item_or_block_its_visible_peer(scen
     intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
 
-    store = SqlWakeClaims(scenario.engine)
-    assert GROUP in await store.groups(AT)
-    claim = await store.claim(GROUP, ORIGIN, AT, replace(POLICY, batch_max=1))
+    store = claim_store(scenario)
+    assert GROUP in (await store.groups(AT))[0]
+    claim = await store.claim(GROUP, AT, replace(POLICY, batch_max=1))
     assert claim is not None
     assert [row.graph_id for row in claim.stimuli] == ["visible"]
     await store.settle(claim, WakeClosed(), AT)
-    assert GROUP not in await store.groups(AT)
+    remaining = await store.claim(GROUP, AT, POLICY)
+    assert remaining is None or all(row.graph_id != "forgotten" for row in remaining.stimuli)
 
 
 async def test_a_parked_row_is_never_reclaimed(scenario):
     await stimulus(scenario, "parked")
-    store = SqlWakeClaims(scenario.engine)
-    parked = await store.claim(GROUP, ORIGIN, AT, POLICY)
+    store = claim_store(scenario)
+    parked = await store.claim(GROUP, AT, POLICY)
     assert parked is not None
     table = GRAPH_STIMULUS_CLAIM
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(table).where(table.c.pass_id == parked.pass_id)
                            .values(state="parked", settled=AT, attempts=3))
     await stimulus(scenario, "fresh")
-    fresh = await store.claim(GROUP, ORIGIN, AT, POLICY)
+    fresh = await store.claim(GROUP, AT, POLICY)
     assert fresh is not None
     assert [s.graph_id for s in fresh.stimuli] == ["fresh"]
 
 
-async def test_two_rooms_form_separate_claim_sets(scenario):
-    await stimulus(scenario, "first")
-    await stimulus(scenario, "second", room=OTHER_ORIGIN)
-    store = SqlWakeClaims(scenario.engine)
-    assert set(await store.groups(AT)) == {GROUP, WakeGroup(UNIT, OTHER_ORIGIN)}
-    first = await store.claim(GROUP, ORIGIN, AT, POLICY)
-    assert first is not None
-    assert [s.graph_id for s in first.stimuli] == ["first"]
-    await store.settle(first, WakeClosed(), AT)
-    second = await store.claim(WakeGroup(UNIT, OTHER_ORIGIN), OTHER_ORIGIN, AT, POLICY)
-    assert second is not None
-    assert [s.graph_id for s in second.stimuli] == ["second"]
-
-async def test_roomless_input_waits_and_counts_when_its_unit_has_no_home(scenario):
+async def test_one_wake_claims_every_room_of_the_unit(scenario):
     from tests.infra.test_wake_pass import tick, worker
 
-    await stimulus(scenario, "roomless", room=None)
-    await stimulus(scenario, "room-bearing")
-    script = {("room-bearing",): WakeClosed(), ("roomless",): WakeClosed()}
-    poller, (runner, metrics) = worker(scenario, script)
-    for _ in range(2):
-        await tick(poller)
-    assert [claim.reading_room for claim in runner.seen] == [ORIGIN]
-    assert [row["graph_id"] for row in await claim_rows(scenario)] == ["room-bearing"]
-    assert metrics.get("nora_errors_total", stage="wake_no_home_room") == 2
-
-    scenario.policy = replace(scenario.policy, conversations=tuple(
-        replace(room, home_room=True) if room.primary_id == ROOM else room
-        for room in scenario.policy.conversations
-    ))
-    poller, (runner, _) = worker(scenario, script)
+    await stimulus(scenario, "first", age=9)
+    await stimulus(scenario, "second", room=OTHER_ORIGIN, age=8)
+    await stimulus(scenario, "crossing", kind="aggregate_crossing", room=None, age=7)
+    await stimulus(scenario, "roomless", room=None, age=6)
+    await stimulus(scenario, "later", age=5)
+    expected = ("first", "second", "crossing", "roomless")
+    poller, (runner, _) = worker(scenario, {expected: WakeClosed()}, batch_max=4)
     await tick(poller)
-    [claimed] = runner.seen
-    assert claimed.group.room is None and claimed.reading_room == ORIGIN
-
-
-async def test_narrowing_closes_unread_presence_and_keeps_the_rest_under_one_pass(scenario):
-    await stimulus(scenario, "message", room=None)
-    await stimulus(scenario, "arrival", kind="presence_change", room=None)
-    store = SqlWakeClaims(scenario.engine)
-    claim = await store.claim(WakeGroup(UNIT, None), ORIGIN, AT, POLICY)
-    assert claim is not None
-    [arrival] = [s for s in claim.stimuli if s.kind == "presence_change"]
-    narrowed = await store.narrow(claim, (arrival,), AT)
-    assert narrowed is not None
-    assert [s.graph_id for s in narrowed.stimuli] == ["message"]
-    await store.settle(narrowed, WakeClosed(), AT)
+    [claim] = runner.seen
+    assert tuple(s.graph_id for s in claim.stimuli) == expected
     rows = await claim_rows(scenario)
-    assert {(row["graph_id"], row["state"], row["pass_id"]) for row in rows} == {
-        ("message", "closed", narrowed.pass_id), ("arrival", "closed", NO_READING_ROOM),
+    assert {(row["graph_id"], row["pass_id"]) for row in rows} == {
+        (key, claim.pass_id) for key in expected
     }
+
+
+async def test_a_direct_room_wakes_apart(scenario):
+    from tests.infra.test_retrieval_scope import DM
+    from tests.infra.test_wake_pass import tick, worker
+
+    await stimulus(scenario, "direct-bare", room=DM, age=9)
+    await stimulus(scenario, "direct-qualified", room=f"signal:{DM}", age=8)
+    await stimulus(scenario, "ordinary", age=7)
+    await stimulus(scenario, "crossing", kind="aggregate_crossing", room=None, age=6)
+    expected = (("direct-bare", "direct-qualified"), ("ordinary", "crossing"))
+    poller, (runner, _) = worker(scenario, {batch: WakeClosed() for batch in expected})
+    await tick(poller)
+    await tick(poller)
+    assert tuple(tuple(s.graph_id for s in claim.stimuli) for claim in runner.seen) == expected
+
+
+async def test_an_unplaced_room_never_joins_a_unit_wake(scenario):
+    from tests.infra.test_wake_pass import tick, worker
+
+    await stimulus(scenario, "unknown", room="signal:unplaced-fixture", age=9)
+    await stimulus(scenario, "known", age=8)
+    poller, (runner, metrics) = worker(scenario, {("known",): WakeClosed()})
+    await tick(poller)
+    [claim] = runner.seen
+    assert [s.graph_id for s in claim.stimuli] == ["known"]
+    assert metrics.get("nora_errors_total", stage="wake_unplaced_room") == 1

@@ -1125,7 +1125,7 @@
   "internal_docstrings": 6
  },
  "nora/infra/sql/social_stream.py": {
-  "file_lines": 892,
+  "file_lines": 885,
   "internal_docstrings": 1
  },
  "nora/infra/sql/standing.py": {

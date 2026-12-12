@@ -12,29 +12,68 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.cues import graph_item_cues
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_stream import (
+    HIDING_STATES,
     PLACE_STATE,
     BackfillEnd,
     ItemState,
     Origin,
+    PerceptionOutcome,
     PollStage,
     RecordedCounts,
     SocialItem,
     counts_changed,
 )
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
-from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL
+from nora.infra.sql.schema import (
+    SOCIAL_ITEM,
+    SOCIAL_ITEM_COUNT,
+    SOCIAL_ITEM_STATE,
+    SOCIAL_PERCEPTION,
+    SOCIAL_POLL,
+)
 
 
-def current_place(i: Any) -> Any:
+def current_place(i: Any, *, at: datetime | None = None) -> Any:
     """The item's current tagged place: the latest place state row's, else the recorded one."""
+    fields = i.c if isinstance(i, sa.FromClause) else i
     st = SOCIAL_ITEM_STATE
-    placed = sa.and_(st.c.network == i.c.network, st.c.item_id == i.c.item_id,
-                     st.c.source_state == PLACE_STATE, graph_visible(st))
-    latest = (sa.select(st.c.place).where(placed)
+    placed = [st.c.network == fields["network"], st.c.item_id == fields["item_id"],
+              st.c.unit.is_not_distinct_from(fields["unit"]), st.c.source_state == PLACE_STATE,
+              graph_visible(st)]
+    if at is not None:
+        placed.append(st.c.recorded_at <= at)
+    latest = (sa.select(st.c.place).where(*placed).correlate_except(st)
               .order_by(st.c.recorded_at.desc(), st.c.id.desc()).limit(1).scalar_subquery())
-    return sa.case((sa.exists().where(placed), latest), else_=i.c.location)
+    return sa.case((sa.exists().where(*placed).correlate_except(st), latest),
+                   else_=fields["location"])
+
+
+def held_place(item: sa.FromClause) -> sa.ColumnElement[bool]:
+    """Whether this unit's copy ever held a place tag.
+
+    A citing row may be written after its pass read the tag, so the latest tag is not enough.
+    """
+    i, st = item.c, SOCIAL_ITEM_STATE
+    return sa.or_(
+        sa.func.coalesce(i.location, "") != "",
+        sa.exists().where(
+            st.c.network == i.network, st.c.item_id == i.item_id,
+            st.c.unit.is_not_distinct_from(i.unit), st.c.source_state == PLACE_STATE,
+            sa.func.coalesce(st.c.place, "") != "",
+        ).correlate_except(st),
+    )
+
+
+def social_item_hidden(network: Any, item_id: Any) -> sa.ColumnElement[bool]:
+    """A source removal applies across the copies of one logical post."""
+    st = SOCIAL_ITEM_STATE.c
+    return sa.exists().where(st.network == network, st.item_id == item_id,
+                             st.source_state.in_(HIDING_STATES))
 
 
 class SocialItemWrites:
@@ -167,6 +206,50 @@ class SocialItemWrites:
             await self._append_item_state(
                 conn, network, item_id, {"source_state": PLACE_STATE, "place": place},
             )
+
+    async def record_perception(
+        self, *, network: str, item_id: str, person: str, units: tuple[str, ...],
+        origin: Origin, outcome: PerceptionOutcome, calls: int, at: datetime,
+        reason: str | None = None,
+    ) -> None:
+        """Append an attempt and raise the visible copies at its first successful read."""
+        p = SOCIAL_PERCEPTION.c
+        async with self._engine.begin() as conn:
+            first_read = False
+            if outcome == "ok":
+                # Concurrent completions must agree which recorded attempt was first.
+                key = sa.cast(sa.func.jsonb_build_array("social perception", network, item_id),
+                              sa.Text)
+                await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                    sa.func.hashtextextended(key, 0),
+                )))
+                first_read = not await conn.scalar(sa.select(sa.exists().where(
+                    p.network == network, p.item_id == item_id, p.outcome == "ok",
+                )))
+            landed = (await conn.execute(sa.insert(SOCIAL_PERCEPTION).values(
+                network=network, item_id=item_id, person=person, units=list(units),
+                origin=origin, outcome=outcome, calls=calls, at=at, reason=reason,
+            ).returning(p.recorded_at))).scalar_one()
+            if first_read:
+                await self._raise_reading(conn, network, item_id, landed)
+
+    async def _raise_reading(
+        self, conn: AsyncConnection, network: str, item_id: str, landed: datetime,
+    ) -> None:
+        i, r = SOCIAL_ITEM.c, REGISTRY.c
+        placements = sa.select(i.unit, i.graph_id, i.person).join_from(
+            SOCIAL_ITEM, REGISTRY, sa.and_(r.unit == i.unit, r.id == i.graph_id),
+        ).where(
+            i.network == network, i.item_id == item_id, i.state == "live", r.state == "live",
+            r.kind == "item", r.table_name == SOCIAL_ITEM.name, graph_visible(SOCIAL_ITEM),
+            ~social_item_hidden(i.network, i.item_id),
+            i.person.not_in(sorted(self._opted_out)),
+        ).order_by(i.unit)
+        for unit, graph_id, person in await conn.execute(placements):
+            await SqlGraphStimuli.append_in(conn, GraphStimulus(
+                unit, "new_item", graph_id, landed, SOCIAL_ITEM.name, identity=person,
+                occurrence="media_reading",
+            ))
 
     async def record_counts(
         self, *, network: str, items: Sequence[SocialItem], read_id: str | None,

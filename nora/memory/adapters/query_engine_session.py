@@ -42,7 +42,7 @@ from nora.memory.adapters.query_engine_search import (
     vector_ids,
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
-from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows
+from nora.memory.adapters.retrieval_scope import _permits, exclusions, opted_out_rows, unit_permits
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
@@ -430,7 +430,9 @@ class SqlGraphRead:
         m = MESSAGES.c
         keys = sa.select(m.graph_id).where(
             m.id.in_(ids[:cap]), m.unit == self._unit, m.graph_id.is_not(None),
-            m.platform == room.platform, m.conversation_id == room.conversation_id,
+            m.origin_room.in_(sorted(self._audience.aliases)) if room.whole_unit else sa.and_(
+                m.platform == room.platform, m.conversation_id == room.conversation_id,
+            ),
         )
         try:
             async with asyncio.timeout_at(self._deadline):
@@ -706,8 +708,8 @@ class SqlGraphRead:
             return self._authority in ("mechanical", "operator")
         audience = self._audience
         scope = audience.scope
-        exclusions = frozenset(image.get("excluded_identities") or ())
-        if exclusions and (not scope.audience_complete or scope.audience & exclusions):
+        excluded = frozenset(image.get("excluded_identities") or ())
+        if excluded and (not scope.audience_complete or scope.audience & excluded):
             return False
         origin = image.get("origin_room")
         dm = origin in audience.dm_rooms or image.get("conversation_type") == "dm"
@@ -716,6 +718,8 @@ class SqlGraphRead:
             return False
         if social_blocked:
             return False
+        if scope.whole_unit:
+            return unit_permits(scope, route.source, origin, image.get("lineage"))
         return _permits(
             image.get("lineage"),
             audience.target,
@@ -740,7 +744,10 @@ class SqlGraphRead:
             )
         edge = None
         if route.kind == "edge" and (not removed or image.get("type") in _STRUCTURAL):
-            edge = GraphEdge(image["src_id"], image["dst_id"], cast(EdgeType, image["type"]))
+            edge = GraphEdge(
+                image["src_id"], image["dst_id"], cast(EdgeType, image["type"]),
+                () if removed else exclusions(image),
+            )
         occurred = (
             _datetime(image.get("occurred_at") or image.get("asserted_at")) or route.occurred_at
         )

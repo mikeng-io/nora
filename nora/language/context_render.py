@@ -178,7 +178,9 @@ def render_clock(
     )
 
 
-def render_reads(bindings: Sequence[tuple[str, str]]) -> ContextBlock:
+def render_reads(
+    bindings: Sequence[tuple[str, str]], *, whole_unit: bool = False,
+) -> ContextBlock:
     return ContextBlock(
         name="reads",
         body=compose_body(
@@ -189,5 +191,6 @@ def render_reads(bindings: Sequence[tuple[str, str]]) -> ContextBlock:
                 body=lambda _: "",
             )
         ),
+        attrs=(("scope", "unit"),) if whole_unit else (),
         when_empty="self_close",
     )

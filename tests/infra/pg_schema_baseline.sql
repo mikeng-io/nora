@@ -58,12 +58,14 @@ $_$;
 'SELECT to_jsonb(s) FROM %I s WHERE s.unit = $1 AND s.%I = $2',
 'SELECT unit, graph_id FROM %I WHERE build_id = %s '
 'WHERE episode.unit = search.unit '
+'caveat', coalesce(caveat, '')
 'conversation_id', parent->>'conversation_id',
-'description', coalesce(p_object->>'description', '')
+'description', concat_ws(E'\n', summary, caveat),
 'forget'::text AS owner_kind,
 'hide'::text AS owner_kind,
 'place_label', coalesce((
 'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
+'summary', coalesce(summary, ''),
 'text', CASE
 'title', coalesce(p_object->>'title', ''),
 'ts', item->>'ts');
@@ -94,6 +96,7 @@ $_$;
 )
 )
 ) AS item WHERE item->>'sha256' ~ '^[0-9a-f]{64}$'
+) AS reading
 ) INTO image USING p_unit, p_id;
 ) LOOP
 ) OR EXISTS (
@@ -1448,6 +1451,7 @@ CASE
 CASE
 CASE
 CASE WHEN jsonb_typeof(data) = 'array' THEN data ELSE '[]'::jsonb END
+CASE WHEN length(p_object->>'content') > 1000
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
 CONSTRAINT ck_assess_report_kind CHECK ((kind = 'nightly_dq'::text)),
@@ -2625,7 +2629,7 @@ CREATE TRIGGER graph_receipt_membership AFTER INSERT OR UPDATE OF inputs ON publ
 CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_evict_forgotten();
 CREATE TRIGGER graph_search_graph_exchange AFTER INSERT OR DELETE OR UPDATE ON public.graph_exchange FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id');
 CREATE TRIGGER graph_search_media_item AFTER INSERT OR DELETE OR UPDATE ON public.media_item FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id');
-CREATE TRIGGER graph_search_media_reading AFTER INSERT OR UPDATE OF title, description ON public.media_objects FOR EACH ROW EXECUTE FUNCTION public.nora_media_reading_search_sync();
+CREATE TRIGGER graph_search_media_reading AFTER INSERT OR UPDATE OF title, description, content, provenance ON public.media_objects FOR EACH ROW EXECUTE FUNCTION public.nora_media_reading_search_sync();
 CREATE TRIGGER graph_search_media_revocation AFTER INSERT OR DELETE OR UPDATE ON public.graph_media_revocation FOR EACH ROW EXECUTE FUNCTION public.nora_media_revocation_search_sync();
 CREATE TRIGGER graph_search_room_key BEFORE INSERT OR UPDATE ON public.graph_search FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_room_key();
 CREATE TRIGGER graph_search_short_vector BEFORE INSERT OR UPDATE OF embedding, embedding_prefix ON public.graph_search FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_short_vector();
@@ -2897,6 +2901,7 @@ ELSE ((due_ms / 60000) +
 ELSE ((prediction IS NULL) AND (prediction_observable IS NULL) AND (prediction_window_end IS NULL))
 ELSE (grade IS NULL)
 ELSE 0
+ELSE nullif(p_object->>'content', '') END) AS summary,
 ELSIF NEW.unit IS NOT NULL THEN
 ELSIF TG_TABLE_NAME = 'messages' THEN
 ELSIF source = 'source_health' THEN
@@ -3013,6 +3018,7 @@ FOR target_id IN SELECT DISTINCT unnest(NEW.targets) ORDER BY 1 LOOP
 FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOOP
 FOREACH col IN ARRAY TG_ARGV LOOP
 FOREACH target IN ARRAY NEW.targets LOOP
+FROM (SELECT
 FROM (SELECT coalesce(lineage->'row'->0, lineage->0) AS entry) head
 FROM (SELECT pg_advisory_xact_lock_shared(781507, 0)) AS every_item
 FROM (public.forget_request f
@@ -3639,6 +3645,7 @@ THEN graph_search.embedding END,
 THEN graph_search.embedding_model END,
 THEN graph_search.embedding_model END,
 THEN jsonb_array_length(entry) = 3 ELSE false END
+THEN left(p_object->>'content', 1000) || '…'
 THEN nora_graph_search_text(p_image, p_fields)
 THEN p_media::jsonb END AS data
 UNION
@@ -4043,6 +4050,7 @@ closing_condition text NOT NULL,
 closing_condition text,
 coalesce(item->>'ended_ts', item->>'last_seen_ts')::bigint,
 coalesce(item->>'started_ts', item->>'first_seen_ts')::bigint,
+coalesce(nullif(p_object->>'description', ''),
 code_hash text NOT NULL,
 code_version text NOT NULL,
 col text;
@@ -5167,6 +5175,7 @@ notify_channel_id text NOT NULL,
 now_playing_locator text,
 now_playing_source text,
 now_playing_title text,
+nullif(p_object->'provenance'->>'media_caveat', '') AS caveat
 object text NOT NULL,
 object_entity_id uuid,
 object_literal text NOT NULL,

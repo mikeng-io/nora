@@ -14,7 +14,6 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.app.composition_wake_history import WakeHistoryRooms
-from nora.domain.lineage import room_key
 from nora.memory.domain.wake import WakeClaim, WakeGroup
 from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
@@ -101,26 +100,14 @@ def test_static_room_ambient_preserves_legacy_grants(tmp_path, old, new, grant):
             load(old)
 
 
-async def test_wake_history_uses_the_guild_ambient_grant(tmp_path):
-    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(
-        extra='ambient = ["general"]\n',
-    ), DISCOVERED)
+async def test_history_unit_scope_does_not_need_a_guild_home_room(tmp_path):
+    policy = _policy(tmp_path, 'default = "deny"\n' + _entry(), DISCOVERED)
     access = IdentityAccess.for_files(Persons(by_person={}, index={}), policy)
     rooms = WakeHistoryRooms(policy, access, "Nora")
-    ambient = f"{GUILD}/{CHANNEL_A}"
-    mention_only = f"{GUILD}/{CHANNEL_B}"
     now = datetime(2026, 1, 1, tzinfo=UTC)
-    group = WakeGroup("nora", None)
-
-    scope, direct = await rooms.scope(WakeClaim(
-        group, room_key("discord", ambient), (), now, "settled",
-    ))
-    assert scope.room.conversation_id == ambient
+    scope, direct = await rooms.scope(WakeClaim(WakeGroup("nora", None), (), now, "settled"))
+    assert scope.room.whole_unit and scope.unit == "nora"
     assert not direct
-    with pytest.raises(LookupError, match="reading room unavailable"):
-        await rooms.scope(WakeClaim(
-            group, room_key("discord", mention_only), (), now, "settled",
-        ))
 
 
 def test_a_server_entry_admits_a_discovered_channel_by_guild_id(tmp_path):

@@ -27,8 +27,6 @@ from typing import TYPE_CHECKING, Any
 import sqlalchemy as sa
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-import nora.memory as memory
-from nora.app.wake_poller import wake_policy
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
@@ -404,15 +402,12 @@ class JourneyDriver:
         if poller is None:
             raise EvidenceError("wake_closed: wake poller unavailable")
         unit = self.subject.unit
-        claims = memory.wire.wake_claims(self.engine)
         config = self.subject.cfg.cognition
-        policy = wake_policy(config)
-        has_home = poller.has_home(unit)
         try:
             while True:
                 self._require_running()
-                if await claims.advance_to_admission(
-                    unit, target, clock, policy, advance, has_home=has_home,
+                if await poller.advance_to_admission(
+                    unit, target, clock, advance,
                 ):
                     return
                 await asyncio.sleep(min(config.tick_seconds, 1.0))

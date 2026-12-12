@@ -4,12 +4,12 @@ import argparse
 import asyncio
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import batched, groupby
+from itertools import batched
 from typing import Protocol
 
 from nora.domain.graph_stimuli import ITEM_STIMULUS, GraphStimulus
@@ -42,16 +42,22 @@ class ReplayReport:
 
 
 def _batches(
-    unit: str, pending: Sequence[tuple[ReplayItem, str]], batch_max: int,
+    unit: str, pending: Sequence[tuple[ReplayItem, str | None]], batch_max: int,
 ) -> Iterator[WakeClaim]:
-    for (origin, room), group in groupby(pending, key=lambda pair: (pair[0].origin, pair[1])):
-        for items in batched((item for item, _ in group), batch_max):
-            stimuli = tuple(GraphStimulus(
-                unit, ITEM_STIMULUS.get(item.source, "new_item"), item.graph_id, item.clock,
-                item.source,
-                room=item.origin, occurrence="history",
-            ) for item in items)
-            yield WakeClaim(WakeGroup(unit, origin), room, stimuli, items[-1].clock, "batch")
+    groups: dict[str | None, list[GraphStimulus]] = defaultdict(list)
+    for item, direct in pending:
+        groups[direct].append(item.stimulus or GraphStimulus(
+            unit, ITEM_STIMULUS.get(item.source, "new_item"), item.graph_id, item.clock,
+            item.source, room=item.origin,
+        ))
+    batches = [
+        WakeClaim(WakeGroup(unit, direct), items, items[-1].eligible_at, "batch")
+        for direct, stimuli in groups.items()
+        for items in batched(sorted(stimuli, key=lambda s: (
+            s.eligible_at, s.kind, s.graph_id, s.occurrence,
+        )), batch_max)
+    ]
+    yield from sorted(batches, key=lambda batch: (batch.claimed, batch.stimuli[0].graph_id))
 
 
 class GraphReplay:

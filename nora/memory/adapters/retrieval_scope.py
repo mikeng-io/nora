@@ -1,5 +1,6 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -30,10 +31,40 @@ class RetrievalAccess:
         self.access = access
         self._lineage = replace(lineage, mode="on", _access=access)
 
+    async def unit_room_index(
+        self, unit: str,
+    ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
+        rooms = tuple(r for r in self._lineage.rooms if r.unit == unit and r.primary_id)
+        addresses = {p: await self.access.direct_addresses(p) for p in {r.platform for r in rooms}}
+        refs: dict[str, set[str]] = defaultdict(set)
+        direct: set[str] = set()
+        for room in rooms:
+            key = room_key(room.platform, room.primary_id)
+            for alias in _rooms(room):
+                refs[alias].add(key)
+            if room.ids & addresses[room.platform]:
+                direct.add(key)
+        keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
+        return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
+
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
     ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
         try:
+            if room.whole_unit:
+                if not room.expected_unit or room.conversation_id or room.platform:
+                    raise RetrievalUnavailableError("unit_authority_unavailable")
+                unit = room.expected_unit
+                rooms, keys, dm_rooms = await self.unit_room_index(unit)
+                # This view has no human audience. Reads carry exclusions into admission.
+                facts = RoomFacts("", frozenset(), unit, frozenset())
+                target = RenderRoom(facts, rooms=rooms, mode="on")
+                scope = RetrievalScope(
+                    unit, "", False, frozenset(), frozenset(), as_of, keys,
+                    search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
+                    whole_unit=True,
+                )
+                return target, scope, dm_rooms
             rendered = await self._lineage.read_room(
                 platform=room.platform, conversation_id=room.conversation_id, live=room.live,
             )
@@ -86,6 +117,26 @@ class RetrievalAccess:
             raise
         except Exception as exc:
             raise RetrievalUnavailableError("access_view_unavailable") from exc
+
+
+def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: Any) -> bool:
+    if origin is None and source in ("messages", "graph_exchange"):
+        return False
+    rooms = scope.search_rooms or frozenset()
+    if source == "claim":
+        rooms |= scope.search_dm_rooms
+    return (origin is None or origin in rooms) and all(
+        (entry.origin in rooms if entry.origin is not None else entry.kind != UNRESOLVED)
+        for entry in Lineage.from_json(raw, origin=origin).entries()
+    )
+
+
+def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
+    lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+    return tuple(dict.fromkeys((
+        *(image.get("excluded_identities") or ()),
+        *(person for entry in lineage.entries() for person in entry.exclude_persons),
+    )))
 
 
 async def opted_out_rows(

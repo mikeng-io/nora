@@ -269,13 +269,13 @@ def _open_intentions(
 
 def standing(
     result: RetrievalResult, room: str, room_entity: str, now: datetime,
-    *, open_room_and_unit: bool = False,
+    *, open_room_and_unit: bool = False, whole_unit: bool = False,
 ) -> Standing:
     """Read the room's open intentions, recent endings and situation claims."""
     room_intentions = tuple(
         row for row in result.rows if row.kind == "intention" and (
-            (_in_room(row, room) or row.origin_room is None)
-            and (not open_room_and_unit or row.state == "open")
+            (whole_unit or _in_room(row, room) or row.origin_room is None)
+            and (not (open_room_and_unit or whole_unit) or row.state == "open")
         )
     )
     due = {row.graph_id for row in room_intentions if intention_is_due(row, now)}
