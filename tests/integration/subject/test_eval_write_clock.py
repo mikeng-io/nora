@@ -105,3 +105,21 @@ async def test_clockless_channel_observation_is_covered_by_the_trial_cut(clean_p
             assert "resource_channel_observation" not in counts
     finally:
         await engine.dispose()
+
+
+async def test_a_wake_scheduled_before_the_cut_may_be_due_after_it(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    bound = datetime.fromtimestamp(1_800_000_000, UTC)
+    bound_ms = int(bound.timestamp() * 1000)
+    try:
+        async with engine.connect() as conn:
+            for offset, expected in ((-1, 0), (1, 1)):
+                await conn.execute(sa.text(
+                    "INSERT INTO cognition_self_wake (unit, verb, transition, subject_rows, why, "
+                    "at_ms, outcome, recorded_at) VALUES "
+                    "('room', 'wake_at', 'created', '[]', 'later', :due, 'recorded', :recorded)"
+                ), {"due": bound_ms + 3_600_000, "recorded": bound + timedelta(minutes=offset)})
+                counts, _ = await future_rows(conn, bound, bound_ms, bound)
+                assert counts.get("cognition_self_wake", 0) == expected
+    finally:
+        await engine.dispose()

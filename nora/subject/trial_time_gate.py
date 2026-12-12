@@ -18,6 +18,7 @@ _FUTURE_DATES = {
     "artifacts": {"expires_at"},  # Published expiry.
     "bridge_work": {"due_at", "leased_until"},  # Scheduled work and lease expiry.
     "claim": {"window_end"},  # End of the claim's evidence window.
+    "cognition_self_wake": {"at_ms"},  # Scheduled wake.
     "computer_tasks": {"deadline_at"},  # Requested task deadline.
     "event_revision": {"when", "end"},  # Scheduled event.
     "events": {"when", "end"},  # Scheduled event.
