@@ -136,7 +136,8 @@ class SqlIntentionBatch:
         ):
             return Evaluation("unknown")
         return Evaluation(
-            "true" if done else "false", _witness(row, row["asserted_at"], NORA_ACT_OUTCOME.name),
+            "true" if done else "false",
+            _witness(row, row["asserted_at"], source=NORA_ACT_OUTCOME.name),
         )
 
     async def _series_pending(self, intention: Mapping[str, Any]) -> bool:
@@ -185,7 +186,7 @@ class SqlIntentionBatch:
                 sources=("messages",), identities=(condition.identity_id,),
             )))
             return Evaluation("unknown" if expired else "false")
-        return Evaluation("true", _witness(row, row["asserted_at"], MESSAGES.name))
+        return Evaluation("true", _witness(row, row["asserted_at"]))
 
     async def _predicate(self, intention: Mapping[str, Any], condition: Predicate) -> Evaluation:
         unit = intention["unit"]
@@ -202,7 +203,7 @@ class SqlIntentionBatch:
         stamp = await self._revision_time(table, row)
         if stamp is None:
             return Evaluation("unknown")
-        return Evaluation(condition.measure(dict(row)), _witness(row, stamp, table.name))
+        return Evaluation(condition.measure(dict(row)), _witness(row, stamp, source=table.name))
 
     async def _has_expired_inputs(self, table: sa.Table, row: RowData) -> bool:
         at = row["occurred_at"] or row["asserted_at"]
@@ -251,5 +252,5 @@ class SqlIntentionBatch:
         ))
 
 
-def _witness(row: RowData, recorded_at: datetime, source: str) -> Witness:
+def _witness(row: RowData, recorded_at: datetime, *, source: str = MESSAGES.name) -> Witness:
     return Witness(row["graph_id"], recorded_at, dict(row), source)
