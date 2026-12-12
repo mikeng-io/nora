@@ -226,7 +226,7 @@ class ReviewPass:
         with act_pass(
             ActAuthority(context.unit, room=context.room, pass_context=context), handles=handles,
         ):
-            seed_pass_shown(assembled.shown)
+            seed_pass_shown(assembled.shown, assembled.shown_exclusions)
             tools = as_strands_tools(
                 self._surface.bind(scope, now, lambda: None, stage=batch.stage),
             )

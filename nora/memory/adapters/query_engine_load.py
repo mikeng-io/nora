@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from nora.domain.graph_registration import identities_column
+from nora.domain.lineage import Lineage
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -38,8 +39,7 @@ async def load_selected(
 ) -> tuple[RetrievedRow, ...]:
     if not distances:
         return ()
-    audience = read._audience
-    if audience is None:
+    if read._audience is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
     result = await read.open_rows(tuple(distances))
     if result.status == "unavailable" and result.cause != "tombstoned_since":
@@ -148,9 +148,18 @@ async def load_selected(
                 ),
                 grade=current_grades.get(graph_id, cast(str | None, image.get("grade"))),
                 prediction=cast(str | None, image.get("prediction")),
+                excluded_identities=_exclusions(image),
             )
         )
     return tuple(rows)
+
+
+def _exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
+    lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+    return tuple(dict.fromkeys((
+        *(image.get("excluded_identities") or ()),
+        *(person for entry in lineage.entries() for person in entry.exclude_persons),
+    )))
 
 
 def _row_relations(row, selected, links, tombstones):

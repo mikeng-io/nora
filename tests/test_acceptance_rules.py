@@ -50,6 +50,7 @@ RULE_TESTS = {
     "R-142": "test_compare_refuses_incomparable_arms",
     "R-143": "test_silence_binds_only_if_every_planned_trial_passes",
     "R-144": "test_a_wake_shows_each_claimed_message_once",
+    "R-145": "test_replay_batches_the_unit_not_the_room",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_no_act_verb_is_ever_read_only",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

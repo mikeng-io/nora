@@ -37,8 +37,8 @@
   {
     "name": "3b last round (c): the reads description no longer says what a read tool's `room` takes",
     "file": "nora/domain/block_types.py",
-    "old": "as `platform:conversation_id` beside \"\n        \"its label. Code wrote it;",
-    "new": "as its key beside \"\n        \"its label. Code wrote it;",
+    "old": "        \"rooms on the agenda and graph reads cover the whole unit outside sealed \"\n        \"direct rooms. Otherwise reads use the listed room's view. Code wrote it.\",",
+    "new": "        \"rooms on the agenda. Otherwise reads use the listed room's view. Code wrote it.\",",
     "target": "tests/unit/test_wake_block_type_text.py::test_the_block_type_keeps_the_sentence_a_reader_needs"
   },
   {

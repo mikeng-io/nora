@@ -773,3 +773,28 @@ async def test_profile_snapshot_keeps_visible_graph_heads_in_the_requested_room(
         [head] = await wire.profile_snapshot(conn, unit=UNIT, rooms=(origin,))
         assert head["id"] == "profile-kept"
         assert set(head) == set(wire.PROFILE_METADATA)
+
+
+async def test_a_wake_reads_every_room_of_its_unit(scenario):
+    for key, room in (("first-room-message", ROOM), ("second-room-message", OTHER_ROOM)):
+        await scenario.item(key, room=room)
+    result = await scenario.service().retrieve(
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
+        RetrievalAnchors(graph_ids=("first-room-message", "second-room-message")), BOUNDS)
+    assert {row.graph_id for row in result.rows} == {"first-room-message", "second-room-message"}
+
+
+async def test_a_unit_read_never_opens_a_direct_room(scenario):
+    await scenario.item("fixture-group")
+    await scenario.item("fixture-direct", room=DM, dm=True, person=OTHER)
+    await scenario.item("fixture-unplaced", room="unplaced-fixture")
+    await scenario.item("fixture-operator", exposure="operator")
+    await scenario.exchange("fixture-direct-exchange", room=DM, dm=True, person=OTHER)
+    await scenario.claim("fixture-removed", state="hidden")
+    await scenario.inferred_claim("fixture-derived", "fixture-direct")
+    refs = ("fixture-group", "fixture-direct", "fixture-direct-exchange", "fixture-unplaced",
+            "fixture-operator", "fixture-removed", "fixture-derived")
+    result = await scenario.service().retrieve(
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), RetrievalAnchors(graph_ids=refs),
+        BOUNDS)
+    assert {row.graph_id for row in result.rows} == {"fixture-group", "fixture-derived"}

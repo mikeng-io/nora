@@ -88,7 +88,8 @@ class WakeToolSurface:
         stage: Callable[[list[Proposal | Refusal], set[str]], bool] | None = None,
     ) -> list[Any]:
         reading = scope.room
-        room = self._room_for(reading.platform, reading.conversation_id)
+        room = (None if reading.whole_unit
+                else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
             authority = active_act_authority()
             context = authority.pass_context if authority is not None else None

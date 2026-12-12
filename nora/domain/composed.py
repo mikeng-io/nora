@@ -24,6 +24,7 @@ COMPOSERS = frozenset(
         "nora.domain.blocks_declared:assemble_declared",
         "nora.domain.decision_log:render_decisions",
         "nora.app.wake_floor:_unavailable",
+        "nora.app.wake_floor:WakeRoomFloor._unit_floor",
         "nora.memory.adapters.wake_blocks:wake_blocks",
         "nora.memory.adapters.review_blocks:review_block",
         "nora.domain.summons:_social_post",

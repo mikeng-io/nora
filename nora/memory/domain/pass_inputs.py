@@ -93,6 +93,7 @@ class AssembledPass:
     agenda_stimuli: tuple[str, ...] = ()
     review_due: tuple[tuple[str, datetime], ...] = ()
     review_next: ReviewCursor | None = None
+    shown_exclusions: frozenset[str] = frozenset()
 
     def render(self) -> str:
         return render_blocks(tuple(replace(block, order=i) for i, block in enumerate(self.blocks)))

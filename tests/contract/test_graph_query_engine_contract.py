@@ -60,7 +60,10 @@ def query_backend(request, scenario):
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
         return graph_query_engine(scenario.engine, access, lineage)
-    return FakeGraphQueryEngine({("signal", ROOM): UNIT})
+    return FakeGraphQueryEngine(
+        {("signal", room): UNIT for room in (ROOM, OTHER_ROOM, DM)},
+        direct_rooms=frozenset({("signal", DM)}),
+    )
 
 
 async def _put(
@@ -667,3 +670,48 @@ async def test_revision_appended_after_forgetting_predecessor_inherits_hide(scen
             )
         )
         assert set(indexed) == {_CONTROL}
+
+
+async def _scoped_message(scenario, backend, key, room, *, dm=False):
+    if isinstance(backend, FakeGraphQueryEngine):
+        backend.versions.append(FakeGraphVersion(
+            GraphRow(UNIT, key, "item", "messages", "live", AT, origin_room=room,
+                     image={"conversation_type": "dm" if dm else "group"}),
+            recorded_at=AT,
+        ))
+    else:
+        await scenario.item(key, room=room, dm=dm, person=OTHER if dm else PERSON)
+
+
+async def test_a_wake_reads_every_room_of_its_unit(query_backend, scenario):
+    await _scoped_message(scenario, query_backend, "first", ROOM)
+    await _scoped_message(scenario, query_backend, "second", OTHER_ROOM)
+    reading = ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
+    try:
+        time = GraphReadTime(AT)
+        async with query_backend.open_audience(reading, frozenset(), time, _BUDGET) as read:
+            result = await read.open_rows(("first", "second"))
+    except RetrievalUnavailableError as exc:
+        pytest.fail(f"unit read unavailable: {exc}")
+    assert tuple(row.graph_id for row in result.values) == ("first", "second")
+
+
+async def test_a_unit_read_never_opens_a_direct_room(query_backend, scenario):
+    await _scoped_message(scenario, query_backend, "allowed", ROOM)
+    await _scoped_message(scenario, query_backend, "private", DM, dm=True)
+    await _scoped_message(scenario, query_backend, "unplaced", "unplaced-fixture")
+    if isinstance(query_backend, FakeGraphQueryEngine):
+        query_backend.versions.append(FakeGraphVersion(
+            GraphRow(UNIT, "private-exchange", "aggregate", "graph_exchange", "live", AT,
+                     origin_room=DM), recorded_at=AT,
+        ))
+    else:
+        await scenario.exchange("private-exchange", room=DM, dm=True, person=OTHER)
+    reading = ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
+    try:
+        time = GraphReadTime(AT)
+        async with query_backend.open_audience(reading, frozenset(), time, _BUDGET) as read:
+            result = await read.open_rows(("allowed", "private", "private-exchange", "unplaced"))
+    except RetrievalUnavailableError as exc:
+        pytest.fail(f"unit read unavailable: {exc}")
+    assert tuple(row.graph_id for row in result.values) == ("allowed",)

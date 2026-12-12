@@ -34,6 +34,7 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.review_grades import check_grade
+from nora.memory.app.act_scope import pass_exclusions
 from nora.memory.app.condition_matcher import ConditionMatcher
 from nora.memory.domain.admission import Admitted, Refusal, fields
 from nora.memory.domain.admission_ports import (
@@ -88,6 +89,10 @@ class SqlAdmissionStore:
                 row = await batch.one(context.unit, intention)
                 if row is None:
                     return Refusal("stale_base", "base")
+                if exclusions := pass_exclusions(context):
+                    row = {**row, "excluded_identities": list(dict.fromkeys((
+                        *cast(list[str], row["excluded_identities"]), *exclusions,
+                    )))}
                 refusal = await self._matcher.close(batch, row, witness)
                 if refusal is not None:
                     return refusal

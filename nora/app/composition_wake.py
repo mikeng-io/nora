@@ -16,7 +16,7 @@ from nora.app.cognition_agent_runner import CognitionAgentRunner, DreamerAgentRu
 from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
 from nora.app.wake_debrief import WakeDebriefRetry
-from nora.app.wake_floor import WakePresenceReading, WakeRoomFloor
+from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_pass import WakePassRunner, WakeRooms
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
@@ -86,9 +86,10 @@ def build_wake(
             instructions=instructions, budget=pass_budget(cfg),
             model=judge_model, revisions=debrief.revisions, policy=policy, clock=clock,
         )
-    return WakePoller(memory.wire.wake_claims(engine), runner, retry, policy, metrics, clock,
-                      config=cfg.cognition, review=review_pass,
-                      presence=WakePresenceReading(floor, lineage))
+    return WakePoller(
+        memory.wire.wake_claims(engine, access, lineage), runner, retry, metrics, clock,
+        config=cfg.cognition, review=review_pass,
+    )
 
 
 def pass_budget(cfg: Config) -> AdaptorBudget:
