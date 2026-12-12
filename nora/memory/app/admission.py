@@ -46,6 +46,7 @@ from nora.memory.domain.admission_proposals import (
     ResolvedReferences,
     Retire,
     Revise,
+    RoomReference,
     RowFacts,
     SourceReference,
 )
@@ -190,7 +191,7 @@ class AdmissionService:
                            else data.source if isinstance(data, AddEdge) else None)
                 if subject is not None and (refusal := self._wake_room(rows.get(subject))):
                     return refusal, ()
-            choice = self._choose(
+            choice = await self._choose(
                 proposal, context, shown, rows, ResolvedReferences(rooms, identities), topics,
             )
             if isinstance(choice, Refusal):
@@ -239,14 +240,29 @@ class AdmissionService:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
 
-    def _choose(
+    async def _choose(
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
-            return decide_admission(
+            choice = decide_admission(
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
             )
+            if isinstance(choice, Refusal) or choice.row.delivery_mode != "choose_moment":
+                return choice
+            data = fields(proposal)
+            prior = choice.base.origin_room if choice.base is not None else context.room
+            if data.scope.origin_room is not None:
+                destination = refs.rooms[data.scope.origin_room]
+                if choice.base is not None and not data.citations and (
+                    destination is None or destination.id != prior
+                ):
+                    return Refusal("scope_widening", "origin_room")
+            else:
+                destination = await self._identity.room(prior, context.unit) if prior else None
+            if destination is None or destination.unit != context.unit:
+                return Refusal("unresolved_room", "origin_room")
+            return await self._check_destination(choice, destination, "origin_room")
         choices: list[Admitted] = []
         destinations: set[str] = set()
         for index, room in enumerate(proposal.rooms):
@@ -258,13 +274,25 @@ class AdmissionService:
             if isinstance(choice, Refusal):
                 return choice
             destination = refs.rooms[room]
-            if destination is None or choice.row.origin_room != destination.id:
-                return Refusal("scope_widening", "rooms")
+            if destination is None or destination.unit != context.unit:
+                return Refusal("unresolved_room", "rooms")
+            checked = await self._check_destination(choice, destination, "rooms")
+            if isinstance(checked, Refusal):
+                return checked
             if destination.id in destinations:
                 return Refusal("invalid_field", "rooms")
             destinations.add(destination.id)
             choices.append(choice)
         return replace(choices[0], deliveries=tuple(choices[1:]))
+
+    async def _check_destination(
+        self, choice: Admitted, destination: RoomReference, field: str,
+    ) -> Admitted | Refusal:
+        if destination.id != choice.row.origin_room or not await self._identity.delivery_permits(
+            choice.row, destination,
+        ):
+            return Refusal("scope_widening", field)
+        return choice
 
     async def _close(
         self, proposal: CloseIntention, context: PassContext, shown: set[str],

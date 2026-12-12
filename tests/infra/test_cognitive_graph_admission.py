@@ -18,8 +18,8 @@ from nora.doctrine.loader import Doctrine
 from nora.domain import graph_registration
 from nora.domain.models import PersonRef
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, REGISTRY
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
+from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES, SOCIAL_ITEM
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
@@ -28,8 +28,10 @@ from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     AddEdge,
+    Condition,
     CreateClaim,
     CreateEntity,
+    CreateIntention,
     Link,
     MergeEntities,
     PassContext,
@@ -156,6 +158,92 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
 async def _rows(engine: AsyncEngine, table: sa.Table) -> dict[str, sa.RowMapping]:
     async with engine.connect() as conn:
         return {row["id"]: row for row in (await conn.execute(sa.select(table))).mappings()}
+
+
+@pytest.mark.parametrize(
+    ("destination", "citation", "excluded", "refusal"),
+    [
+        (None, "item-1", (), Refusal("unresolved_room", "origin_room")),
+        ("missing", "item-1", (), Refusal("unresolved_room", "origin_room")),
+        ("room-2", "item-1", (), Refusal("wrong_unit", "origin_room")),
+        ("room-denied", "item-1", (), Refusal("scope_widening", "origin_room")),
+        ("room-open", "item-1", (), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "item-1", (PERSON.person_id,), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "dm-source", (), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "social-source", (), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "place-source", (), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "item-1", (), None),
+        (ACCOUNT, "dm-source", (), None),
+    ],
+)
+async def test_a_delivery_without_an_admitted_room_is_refused(
+    engine, destination, citation, excluded, refusal,
+) -> None:
+    from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
+    from nora.persons import Life360Membership
+
+    persons, policy, guard = _authority()
+    people = frozenset({PERSON.person_id})
+    other = PersonRef("fixture-second-person", "Fixture Second Person")
+    persons = replace(
+        persons, by_person={**persons.by_person, other.person_id: other},
+        life360=(Life360Membership(PERSON.person_id, "fixture-member", "fixture-circle"),),
+        _social_off=people if citation == "social-source" else frozenset(),
+    )
+    existing = tuple(replace(room, persons=people) if room.primary_id == "room-1" else room
+                     for room in policy.rooms())
+    rooms = tuple(Conversation("signal", frozenset({key}), members, primary_id=key, unit=PASS.unit)
+                  for key, members in (("room-allowed", people), ("room-open", None),
+                                       ("room-denied", people | {other.person_id})))
+    service = admission(
+        engine, persons, Policy((*existing, *rooms)), guard,
+        content_checks=destination != ACCOUNT, room_slots=FakeRoomSlots({}),
+    )
+    at = datetime(2026, 11, 1, tzinfo=UTC)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values([
+            {"id": key, "unit": PASS.unit, "kind": "item"}
+            for key in ("dm-source", "social-source", "place-source")
+        ]))
+        await conn.execute(sa.insert(MESSAGES).values(
+            graph_id="dm-source", unit=PASS.unit, platform="signal", conversation_id=ACCOUNT,
+            conversation_type="dm", origin_room=ACCOUNT, sender_id=ACCOUNT, ts=2000,
+            identities=[PERSON.person_id],
+        ))
+        place_lineage = Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON.person_id),)})
+        for key, lineage in (
+            ("social-source", {}),
+            ("place-source", place_lineage.to_json()),
+        ):
+            # The second source is a post with location lineage already recorded.
+            await conn.execute(sa.insert(SOCIAL_ITEM).values(
+                graph_id=key, unit=PASS.unit, network="instagram", item_id=key,
+                account="fixture-social", source_kind="post", person=PERSON.person_id,
+                identities=[PERSON.person_id], origin="poll", taken_at=at, seen_at=at,
+                occurred_at=at, asserted_at=at, lineage=lineage,
+            ))
+    proposal = CreateIntention(
+        id="delivery", basis="committed", owner="nora", owed_to=PERSON.person_id, form="achieve",
+        condition=Condition("act_event", {"own_delivery": True}), delivery_mode="choose_moment",
+        trigger={"kind": "time", "at": "2099-11-01T12:00:00Z", "zone": "UTC"},
+        scope=Scope(PASS.unit, origin_room=destination, excluded_identities=excluded),
+        citations=(citation,),
+    )
+    context = replace(PASS, room=None, occasion="called")
+    result = await service.admit((proposal,), context, (citation,))
+    if refusal is not None:
+        assert result.outcomes == (refusal,)
+        assert await _rows(engine, INTENTION) == {}
+        return
+    assert result.outcomes == (Stored(proposal.id),)
+    revision = Revise(base=proposal.id, replacement=replace(
+        proposal, id="revision", citations=(), scope=Scope(PASS.unit),
+    ))
+    result = await service.admit((revision,), context, (proposal.id,))
+    assert result.outcomes == (Stored("revision", proposal.id),)
+    rows = await _rows(engine, INTENTION)
+    assert rows["delivery"]["origin_room"] == f"signal:{destination}"
+    assert rows["revision"]["origin_room"] == f"signal:{destination}"
 
 
 async def test_interest_edge_type_is_refused(engine) -> None:

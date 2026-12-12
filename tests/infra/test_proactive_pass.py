@@ -19,6 +19,7 @@ from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.block_types import BLOCK_TYPES
+from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry
 from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
@@ -32,8 +33,10 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
+    REGISTRY,
 )
 from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.schema import FETCHED_PAGES
 from nora.memory import ActAuthority, ActEnvelope, DebriefObligation, act_pass, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
@@ -179,7 +182,8 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
 
 
 async def test_a_unit_scope_intention_lands_in_the_owed_to_persons_dm(scenario):
-    await seed_due(scenario, origin_room=None, owed_to=OTHER)
+    lineage = Lineage.of({ROW: (LineageEntry(PLAY, OTHER),)})
+    await seed_due(scenario, origin_room=None, owed_to=OTHER, lineage=lineage.to_json())
     runner = ScriptedRunner(())
     poller, _, debrief = setup(scenario, runner, [])
     await poller.poll()
@@ -584,7 +588,13 @@ async def test_an_uncertain_proactive_send_cannot_be_repeated(scenario):
 
 async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_first(scenario):
     source = "generated-room-request"
-    await scenario.item(source)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(id=source, unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(FETCHED_PAGES).values(
+            conversation_id=ROOM, url="https://example.test/fixture", blob_key="fixture",
+            fetched_at=AT, expires_at=AT + timedelta(days=1), graph_id=source, unit=UNIT,
+            origin_room=None, occurred_at=AT, asserted_at=AT,
+        ))
     await intention(scenario, "shared-subject", origin_room=None)
     room_slots = slots()
     second_key = ("signal", OTHER_ROOM)

@@ -1,12 +1,18 @@
 """Resolve graph references through the selected identity backend and room topology."""
 
 from collections.abc import Collection, Iterable
+from dataclasses import replace
 
 from nora.access import IdentityAccess
-from nora.domain.lineage import room_key, split_room
+from nora.agent.lineage import LineagePolicy, excluded, section_permits
+from nora.agent.whereis import circles_from_persons
+from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.live import LiveSequence
+from nora.memory.domain.admission import social_subjects
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
-from nora.memory.domain.admission_proposals import RoomReference
+from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.persons import Persons
+from nora.platform.whatsapp.jid import is_lid_jid, is_phone_jid, lid_form, parse_jid, phone_form
 from nora.policy import Policy
 
 
@@ -18,6 +24,7 @@ class AdmissionIdentity:
         *,
         access: IdentityAccess | None = None,
         nora_accounts: Iterable[tuple[str, str]] = (),
+        content_checks: bool = False,
     ) -> None:
         if access is None:
             if persons is None:
@@ -27,6 +34,10 @@ class AdmissionIdentity:
         self._units = frozenset(policy.unit_workspaces())
         self._rooms = policy.rooms()
         self._nora_accounts = frozenset(nora_accounts)
+        self._lineage = LineagePolicy.from_policy(
+            policy, access=access, mode="on", content_checks=content_checks,
+            circles=LiveSequence(lambda: circles_from_persons(persons) if persons else ()),
+        )
 
     def resolve_admission_unit(self, ref: str) -> str | None:
         return ref if ref in self._units else None
@@ -62,6 +73,43 @@ class AdmissionIdentity:
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         return person.person_id if person is not None else None
+
+    async def delivery_permits(self, row: RowFacts, destination: RoomReference) -> bool:
+        platform, room_id = split_room(destination.id)
+        if platform is None:
+            return False
+        try:
+            target = await self._lineage.read_room(platform=platform, conversation_id=room_id)
+            if target.room is None or target.room.unit != row.unit:
+                return False
+            people = target.room.persons
+            if destination.is_dm:
+                holder = await self._dm_holder(platform, room_id)
+                if holder is None:
+                    return False
+                people = frozenset({holder})
+                target = replace(target, room=replace(target.room, persons=people))
+            # Admission checks the configured audience. Delivery checks the live room again.
+            target = target.with_live(LiveRoom(people) if people is not None else None)
+            exclusions = (self._access.subject_id_for(person) for person in row.excluded_identities)
+            if excluded(exclusions, target) or not all(
+                section_permits(entries, target, origin=row.origin_room)
+                for _, entries in row.lineage.sections
+            ):
+                return False
+            subjects = social_subjects(row.lineage)
+            return not subjects or not await self._access.social_off_ids(subjects)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def _dm_holder(self, platform: str, address: str) -> str | None:
+        if platform == "whatsapp" and (jid := parse_jid(address)) is not None:
+            if is_phone_jid(address):
+                address = phone_form(jid.user)
+            elif is_lid_jid(address):
+                address = lid_form(jid.user)
+        holder = await self._access.resolve_ref(platform, address)
+        return holder.person_id if holder is not None else None
 
     def is_nora(self, platform: str | None, sender: str | None) -> bool:
         if platform is None or not sender:

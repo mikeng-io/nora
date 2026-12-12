@@ -206,12 +206,13 @@ def _shows_handle(rows, kind, graph_id):
 class _CognitionModel(GeneratedModel):
     """Return generated tool operations specifically for the stimulus the pass saw."""
 
-    def __init__(self, *, review_at=None):
+    def __init__(self, *, review_at=None, room=ROOM):
         super().__init__()
         self.original_claim = None
         self.current_claim = None
         self.reminder = None
         self.review_at = review_at
+        self.room = room
 
     async def __call__(self, request):
         body = await request.json()
@@ -261,6 +262,7 @@ class _CognitionModel(GeneratedModel):
             operation = {
                 "op": "open", "form": "achieve", "delivery": "choose_moment",
                 "owner": "nora", "owed_to": MILES.person_id,
+                "rooms": [f"{self.room[0]}:{self.room[1]}"],
                 "condition": {"form": "act_event", "value": {"own_delivery": True}},
                 "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
                 "citations": [observations[_REMINDER]],
@@ -456,7 +458,7 @@ async def test_commitment_comes_due_and_the_proactive_pass_settles(
                 "text": f"{_DELIVERY} https://preview.example.test/due?key=generated",
             })
 
-    model = WithPreview() if with_url else _CognitionModel()
+    model = (WithPreview if with_url else _CognitionModel)(room=(platform, room))
     run = _proactive_runner(clean_pg_url, pg_template, model, tmp_path)
     if with_url:
         run.spec = replace(

@@ -129,7 +129,9 @@ def admission(
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
 ) -> AdmissionService:
-    identity = AdmissionIdentity(persons, policy, access=access, nora_accounts=nora_accounts)
+    identity = AdmissionIdentity(
+        persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
+    )
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
         lesson_checker=lesson_checker,

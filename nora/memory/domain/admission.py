@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Literal, cast, get_args
 
 from nora.domain.graph_registration import Exposure, InputScope, SourceKind, inherited_scope
-from nora.domain.lineage import ROW, Lineage, unresolved
+from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
 from nora.memory.domain import graph
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -140,6 +140,9 @@ _ENDINGS = {
     "maintain": get_args(graph.MaintainEnding),
 }
 _SPEECH_SOURCES = frozenset({"messages", "message_edit", "message_reaction"})
+_SOCIAL_SOURCES = frozenset({
+    "social_item", "social_item_count", "social_item_state", "social_poll",
+})
 
 
 def fields(proposal: Proposal) -> ProposalFields:
@@ -312,7 +315,7 @@ class _Admission:
             not evidence or not any(link.type != "cites" for link in links)
         ):
             raise _RefusalError("orphan_entity", "links")
-        row = self._scope(data, kind, state, (*grounding, *endpoints), base)
+        row = self._scope(data, kind, state, grounding, endpoints, base)
         row = replace(
             row,
             source_ref=source_ref,
@@ -503,13 +506,18 @@ class _Admission:
         data: ProposalFields,
         kind: graph.Kind,
         state: str,
-        inputs: tuple[RowFacts, ...],
+        evidence: tuple[RowFacts, ...],
+        endpoints: tuple[RowFacts, ...],
         base: RowFacts | None,
     ) -> RowFacts:
         scope = data.scope
         room, dm = self.context.room, self.context.room_is_dm
         if base is not None:
             room, dm = base.origin_room, base.room_is_dm
+        delivers = isinstance(data, CreateIntention) and data.delivery_mode == "choose_moment"
+        if self.context.room is None and evidence and not delivers:
+            rooms = {r.origin_room for r in evidence if r.origin_room is not None}
+            room, dm = next(iter(rooms)) if len(rooms) == 1 else None, False
         if scope.origin_room is not None:
             answer = self.refs.rooms.get(scope.origin_room)
             if answer is None:
@@ -523,8 +531,11 @@ class _Admission:
         excluded = tuple(
             self._identity(ref, "excluded_identities") for ref in scope.excluded_identities
         )
+        inputs = (*evidence, *endpoints)
         inherited = (*inputs, base) if base is not None else inputs
-        private_rooms = {r.origin_room for r in inherited if r.room_is_dm}
+        private_rooms = {
+            r.origin_room for r in inherited if r.room_is_dm and r.pointer_kind != "room"
+        }
         if len(private_rooms) > 1:
             raise _RefusalError("scope_widening", "origin_room")
         if private_rooms:
@@ -702,6 +713,31 @@ def _source_reference(
 
 
 def _lineage(row: RowFacts) -> Lineage:
+    if row.kind == "item":
+        if row.source in _SPEECH_SOURCES | {"message_delete"} and not row.room_is_dm:
+            entry = message(row.origin_room) if row.origin_room else unresolved(None)
+        elif row.source in _SOCIAL_SOURCES or row.source == "presence_event":
+            kind = PRESENCE if row.source == "presence_event" else SOCIAL
+            subject = row.identities[0] if len(row.identities) == 1 else None
+            entry = LineageEntry(kind, subject, row.origin_room)
+        else:
+            entry = None
+        if entry is not None:
+            return row.lineage.union(Lineage.of({ROW: (entry,)}))
+    if row.pointer_kind == "room":
+        return row.lineage
     if row.origin_room is not None and not row.lineage.sections:
         return Lineage.of({ROW: (unresolved(row.origin_room),)})
     return row.lineage
+
+
+def social_subjects(lineage: Lineage) -> frozenset[str]:
+    """Every post author reached by the row, including nested reads."""
+    pending = [entry for _, entries in lineage.sections for entry in entries]
+    subjects: set[str] = set()
+    while pending:
+        entry = pending.pop()
+        if entry.kind == SOCIAL and entry.subject is not None:
+            subjects.add(entry.subject)
+        pending.extend(entry.reads)
+    return frozenset(subjects)

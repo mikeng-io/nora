@@ -333,6 +333,40 @@ def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:
     ) == Refusal("wrong_unit", "citations")
 
 
+@pytest.mark.parametrize(
+    ("origins", "context_room", "revision", "expected"),
+    [
+        (("group",), None, False, "group"),
+        (("group", None), None, False, "group"),
+        (("group", "other"), None, False, None),
+        ((None,), None, False, None),
+        (("group", "dm"), None, False, "dm"),
+        (("other",), "group", False, "group"),
+        (("other",), None, True, "other"),
+        (("group", "other"), None, True, None),
+    ],
+)
+def test_origin_room_follows_the_evidence(origins, context_room, revision, expected) -> None:
+    evidence = tuple(
+        replace(ITEM, id=f"source-{index}", origin_room=origin, room_is_dm=origin == "dm")
+        for index, origin in enumerate(origins)
+    )
+    room_topic = replace(
+        ENTITY, basis="computed", pointer_kind="room", pointer_ref="topic-room",
+        origin_room="topic-room", room_is_dm=True,
+    )
+    data = replace(NEW_CLAIM, citations=tuple(row.id for row in evidence), links=(
+        replace(ENTITY_LINK, source=NEW_CLAIM.id, target=room_topic.id),
+    ))
+    proposal = Revise(base=CLAIM.id, replacement=data) if revision else data
+    decision = _one(
+        proposal, extra=(*evidence, room_topic, replace(CLAIM, origin_room="group")),
+        context=replace(PASS, room=context_room),
+    )
+    assert isinstance(decision, Admitted)
+    assert (decision.row.origin_room, decision.row.room_is_dm) == (expected, expected == "dm")
+
+
 def test_named_origin_must_resolve_and_unknown_person_stays_unresolved() -> None:
     scope = replace(SCOPE, origin_room="dm", identities=("author", "unknown"))
     decision = _one(replace(NEW_CLAIM, scope=scope))
