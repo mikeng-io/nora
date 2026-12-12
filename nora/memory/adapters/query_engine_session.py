@@ -723,9 +723,6 @@ class SqlGraphRead:
             source=route.source,
             dm_rooms=audience.dm_rooms,
             reading_room=scope.room,
-            derived=route.kind in ("claim", "intention") or (
-                route.kind == "entity" and image.get("pointer_kind") is None
-            ),
         )
 
     def _project(

@@ -164,7 +164,6 @@ class Scenario:
         await self.graph.create(ENTITY, {
             "id": graph_id, "unit": UNIT, "kind": "entity", "basis": "computed",
             "state": "admitted", "exposure": "internal", "writer": "fixture",
-            "origin_room": ROOM if fields.get("pointer_kind") is None else None,
             "asserted_at": AT, "name": graph_id, **fields,
         })
 
@@ -418,22 +417,38 @@ async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source)
         assert opted_out.status == "ok" and [row.graph_id for row in opted_out.rows] == ["control"]
 
 
-async def test_a_derived_row_without_room_or_lineage_is_not_shown(scenario) -> None:
+async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:
     from tests.infra.test_situation_staleness import intention
 
-    unknown = {"unknown-claim", "unknown-intention", "unknown-entity"}
-    visible = {"room-claim", "roomless-item", "computed-entity"}
-    await scenario.claim("unknown-claim", origin_room=None)
-    await intention(scenario, "unknown-intention", origin_room=None)
-    await scenario.entity("unknown-entity", origin_room=None, basis="inferred", reasoning="deduced",
-                          confidence="high")
-    await scenario.claim("room-claim")
-    await scenario.item("roomless-item", origin_room=None)
-    await scenario.entity("computed-entity", pointer_kind="unit", pointer_ref=UNIT)
-    for reading in (READ, ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))):
-        result = await scenario.service().retrieve(reading, references(*sorted(unknown | visible)),
-                                                   BOUNDS)
-        assert result.status == "ok" and {row.graph_id for row in result.rows} == visible
+    outside = Conversation("signal", frozenset({"outside"}), frozenset({PERSON}),
+                           primary_id="outside", unit="affiliate")
+    scenario.policy = Policy((*scenario.policy.rooms(), outside))
+    visible = {"unit-claim", "unit-intention", "unit-entity"}
+    await scenario.claim("unit-claim", origin_room=None)
+    await intention(scenario, "unit-intention", origin_room=None)
+    await scenario.entity("unit-entity", origin_room=None, basis="inferred",
+                          reasoning="deduced", confidence="high")
+    limited = {
+        "unresolved-room": unresolved(f"signal:{ROOM}"),
+        "unresolved-no-room": unresolved(None),
+        "legacy-room": LineageEntry("legacy", None, f"signal:{ROOM}"),
+        "legacy-no-room": LineageEntry("legacy", None, None),
+    }
+    for key, entry in limited.items():
+        await scenario.claim(key, origin_room=None, lineage=Lineage.of({ROW: (entry,)}).to_json())
+    anchors = references(*sorted(visible | limited.keys()))
+    other = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
+    direct = ReadingRoom("signal", DM)
+    svc = scenario.service()
+    for reading, expected in (
+        (READ, visible | {"unresolved-room", "legacy-room"}),
+        (other, visible),
+        (direct, visible),
+        (ReadingRoom("signal", "outside"), set()),
+    ):
+        result = await svc.retrieve(reading, anchors, BOUNDS)
+        assert result.status != "unavailable"
+        assert {row.graph_id for row in result.rows} == expected
 
 
 class _UnavailableRoomMembership(IdentityAccess):

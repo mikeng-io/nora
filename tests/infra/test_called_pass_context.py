@@ -26,7 +26,7 @@ from tests.infra.test_pass_anchors import pointers
 from tests.infra.test_pass_assembly import _counted
 from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
-from tests.infra.test_situation_staleness import unit_intention
+from tests.infra.test_situation_staleness import intention
 from tests.unit.test_engagement_pipeline import _msg, _request
 
 scenario = scope_scenario
@@ -180,7 +180,7 @@ async def test_a_called_pass_carries_the_graph_lesson_and_no_legacy_block(scenar
 
 async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     access, ctx, row, now = called
-    await unit_intention(scenario, "unit-standing", asserted_at=now)
+    await intention(scenario, "unit-standing", origin_room=None, asserted_at=now)
     await scenario.claim("room-situation", part="situation", asserted_at=now)
     await write_edge(scenario, "room-situation", "room-here", "about")
     assembler, _retrieval = _counted(scenario)
@@ -205,8 +205,8 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
 ], ids=["unit-boundary", "excluded-identity"])
 async def test_called_standing_omits_unreadable_unit_intentions(scenario, called, scope):
     access, ctx, row, now = called
-    await unit_intention(scenario, "visible-standing", asserted_at=now)
-    await unit_intention(scenario, "unreadable-standing", asserted_at=now, **scope)
+    await intention(scenario, "visible-standing", origin_room=None, asserted_at=now)
+    await intention(scenario, "unreadable-standing", origin_room=None, asserted_at=now, **scope)
     assembler, _retrieval = _counted(scenario)
 
     _, rendered, shown = await _prompt(

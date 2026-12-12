@@ -49,7 +49,7 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
-from tests.infra.test_situation_staleness import intention, refuse_count, unit_intention
+from tests.infra.test_situation_staleness import intention, refuse_count
 from tests.unit.test_fire_path import _fire_path, _send_turns
 from tests.unit.test_room_list_and_read import _UNREACHABLE_TRANSIT
 
@@ -478,7 +478,7 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
         await _trait(scenario, f"trait-{pointer}", pointer, body)
     await scenario.claim("fixture-lesson", part="lesson")
     await write_edge(scenario, "fixture-lesson", "nora-pointer", "about")
-    await unit_intention(scenario, "fire-unit-standing")
+    await intention(scenario, "fire-unit-standing", origin_room=None)
     await scenario.claim("fire-room-situation", part="situation")
     await write_edge(scenario, "fire-room-situation", "room-here", "about")
     calls = []

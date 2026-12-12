@@ -183,7 +183,7 @@ def _face(entry: LineageEntry, target: RenderRoom) -> bool:
 
 
 #: kind -> predicate. A kind absent here is unknown, and `entry_permits`
-#: denies it outside the row's origin room.
+#: keeps it in the rooms named by the row and the entry.
 PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
     MESSAGE: _message,
     PRESENCE: _presence,
@@ -204,8 +204,10 @@ def entry_permits(entry: LineageEntry, target: RenderRoom, *, origin: str | None
     predicate = PREDICATES.get(entry.kind)
     if predicate is None:
         room = target.room
-        return room is not None and room.is_room(origin) and (
-            room.is_room(entry.origin) if entry.origin is not None else entry.kind != UNRESOLVED
+        return room is not None and (origin is None or room.is_room(origin)) and (
+            room.is_room(entry.origin)
+            if entry.origin is not None
+            else origin is not None and entry.kind != UNRESOLVED
         )
     return predicate(entry, target)
 

@@ -117,11 +117,11 @@ async def opted_out_rows(
 
 def _permits(
     raw: Any, target: RenderRoom, *, origin: str | None, source: str,
-    dm_rooms: frozenset[str], reading_room: str, derived: bool,
+    dm_rooms: frozenset[str], reading_room: str,
 ) -> bool:
-    lineage = Lineage.from_json(raw, origin=origin)
     if raw in ({}, []):
-        return not derived or origin is not None
+        return True
+    lineage = Lineage.from_json(raw, origin=origin)
     if not lineage.sections:
         return section_permits((), target, origin=origin)
     if source != "claim" or origin not in dm_rooms:

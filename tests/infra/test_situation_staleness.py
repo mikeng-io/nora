@@ -8,7 +8,7 @@ from datetime import timedelta
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, RoomFacts
+from nora.domain.lineage import RoomFacts
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.retrieval import ReadingRoom, RetrievedEdge
@@ -39,11 +39,6 @@ async def intention(scenario: Scenario, graph_id: str, **fields) -> None:
         "form": "achieve", "done_when_form": "act_event", "done_when": {"act": "fixture"},
         "delivery_mode": "when_it_comes_up", **fields,
     })
-
-
-async def unit_intention(scenario: Scenario, graph_id: str, **fields) -> None:
-    lineage = Lineage.of({ROW: (LineageEntry(PLAY, PERSON),)})
-    await intention(scenario, graph_id, origin_room=None, lineage=lineage.to_json(), **fields)
 
 
 async def serves(scenario: Scenario, child: str, parent: str) -> None:

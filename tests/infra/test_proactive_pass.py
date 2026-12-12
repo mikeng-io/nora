@@ -21,7 +21,7 @@ from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.block_types import BLOCK_TYPES
-from nora.domain.lineage import PLAY, PRESENCE, ROW, Lineage, LineageEntry, message
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
@@ -194,8 +194,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
 
 
 async def test_a_unit_scope_intention_lands_in_the_owed_to_persons_dm(scenario):
-    lineage = Lineage.of({ROW: (LineageEntry(PLAY, OTHER),)})
-    await seed_due(scenario, origin_room=None, owed_to=OTHER, lineage=lineage.to_json())
+    await seed_due(scenario, origin_room=None, owed_to=OTHER)
     runner = ScriptedRunner(())
     poller, _, debrief = setup(scenario, runner, [])
     await poller.poll()
