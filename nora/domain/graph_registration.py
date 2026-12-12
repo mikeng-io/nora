@@ -31,7 +31,7 @@ def identities_column(table: str) -> str:
 
 def source_lineage(
     source: str, *, origin: str | None, lineage: Lineage, unit_pass: bool,
-    subject: str | None = None, is_dm: bool = False,
+    subject: str | None = None, is_dm: bool = False, has_place_tag: bool = False,
 ) -> Lineage:
     """Resolve the limits carried by a graph source."""
     if source in _SPEECH and (not is_dm or unit_pass):
@@ -46,7 +46,10 @@ def source_lineage(
         entry = unresolved(origin)
     else:
         return lineage
-    return lineage.union(Lineage.of({ROW: (entry,)}))
+    entries: tuple[LineageEntry, ...] = (entry,)
+    if source == "social_item" and has_place_tag:
+        entries += (LineageEntry(PRESENCE, subject, origin),)
+    return lineage.union(Lineage.of({ROW: entries}))
 
 
 class StaleBaseError(Exception):

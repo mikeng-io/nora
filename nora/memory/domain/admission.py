@@ -753,4 +753,5 @@ def _lineage(row: RowFacts, *, unit_pass: bool = False) -> Lineage:
         row.table or row.source or row.kind, origin=row.origin_room, lineage=row.lineage,
         unit_pass=unit_pass, is_dm=row.room_is_dm,
         subject=row.identities[0] if len(row.identities) == 1 else None,
+        has_place_tag=row.has_place_tag,
     )

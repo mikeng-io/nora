@@ -130,14 +130,14 @@ class Scenario:
         await write_edge(self, graph_id, message_id, "cites")
         return message_id
 
-    async def social(self, graph_id: str, person: str) -> None:
+    async def social(self, graph_id: str, person: str, *, location: str | None = None) -> None:
         async with self.engine.begin() as conn:
             await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=UNIT, kind="item"))
             await conn.execute(sa.insert(SOCIAL_ITEM).values(
                 graph_id=graph_id, unit=UNIT, network="instagram", item_id=graph_id,
                 account="fixture-social", source_kind="post", person=person, identities=[person],
                 origin="poll", taken_at=AT, seen_at=AT, occurred_at=AT,
-                asserted_at=AT, caption="Generated social item",
+                asserted_at=AT, caption="Generated social item", location=location,
             ))
 
     async def claim(self, graph_id: str, **fields) -> None:
@@ -415,6 +415,31 @@ async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source)
         scenario.persons = replace(scenario.persons, _social_off=frozenset({PERSON}))
         opted_out = await scenario.service().retrieve(READ, request, bounds)
         assert opted_out.status == "ok" and [row.graph_id for row in opted_out.rows] == ["control"]
+
+
+async def test_a_claim_citing_a_place_tagged_post_keeps_presence_limits(scenario) -> None:
+    scenario.policy = Policy(tuple(
+        replace(room, location=room.primary_id == ROOM, persons=frozenset({PERSON}))
+        for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)
+    ))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),
+    ))
+    await scenario.social("tagged-post", PERSON, location="Generated Pier")
+    await scenario.social("untagged-post", PERSON)
+    await scenario.inferred_claim("tagged-claim", "tagged-post")
+    await scenario.inferred_claim("untagged-claim", "untagged-post")
+    request = references("tagged-claim", "untagged-claim")
+
+    async def shown(room):
+        result = await scenario.service().retrieve(room, request, replace(BOUNDS, depth=0))
+        assert result.status in ("ok", "partial") and result.cause is None, result
+        return {row.graph_id for row in result.rows}
+
+    assert await shown(READ) == {"tagged-claim", "untagged-claim"}
+    assert await shown(replace(READ, conversation_id=OTHER_ROOM)) == {"untagged-claim"}
+    scenario.persons = replace(scenario.persons, life360=())
+    assert await shown(READ) == {"untagged-claim"}
 
 
 async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:

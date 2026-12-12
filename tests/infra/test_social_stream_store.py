@@ -20,8 +20,9 @@ from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistrat
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.migrations_runner import run_migrations
-from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_ITEM_STATE, SOCIAL_PERCEPTION
+from nora.infra.sql.schema import MEDIA_OBJECTS, SOCIAL_ITEM, SOCIAL_ITEM_STATE, SOCIAL_PERCEPTION
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+from nora.memory import wire
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
@@ -252,8 +253,11 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
                             media_ref=f"{photo},{clip},{unread}", location="Old tag")
     await store.insert_item(replace(item("empty", kind="reel"), taken_at=taken),
                             person=PERSON, origin="poll", seen_at=taken)
+    await store.insert_item(replace(item("forgotten-reel", kind="reel"), taken_at=taken),
+                            person=PERSON, origin="poll", seen_at=taken, media_ref=clip)
     [record] = await rows(engine, "carousel")
     [empty] = await rows(engine, "empty")
+    [forgotten_reel] = await rows(engine, "forgotten-reel")
     before = await store.now()
 
     async def rendered(graph_id, clock=None, *, reading=READ, system_time=False):
@@ -321,11 +325,73 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
     for clock in (None, read_at):
         rendered_row = await rendered(record.graph_id, clock)
         assert "A kettle steaming" not in rendered_row and "A blue plate" in rendered_row
+        assert rendered_row.count("could not be read") == 1 and "video" not in rendered_row
+        all_forgotten = await rendered(forgotten_reel.graph_id, clock)
+        assert "reel" in all_forgotten and '"media"' not in all_forgotten
     assert "New tag" not in await rendered(record.graph_id)
     await store.record_state(network="instagram", item_id=story.item_id, state="hidden")
     for clock in (None, read_at):
         hidden = await rendered(record.graph_id, clock)
         assert "A blue plate" not in hidden and "New tag" not in hidden
+
+
+@pytest.mark.parametrize("later", ("delete", "save"))
+async def test_a_posts_media_matches_its_live_read_at_the_clock(scenario, later) -> None:
+    engine = scenario.engine
+    registration = SqlItemRegistration(RegistrationScope(scenario.policy, scenario.persons),
+                                       _FixedRevisions())
+    store = SqlSocialStreamStore(engine, registration=registration)
+    media = SqlMediaObjectStore(engine)
+    taken = await store.now()
+    obj = MediaObject(sha256="d4" * 32, media_type="video/mp4", size=8, source="inbound",
+                      description="", created_at_ms=int(taken.timestamp() * 1000))
+    if later == "delete":
+        assert await media.save(obj=obj)
+        assert await media.comprehend(sha256=obj.sha256, title="A kettle", description="Boiling",
+                                      content="", model="fixture")
+    post = replace(item("clock-post"), taken_at=taken)
+    assert await store.insert_item(post, person=PERSON, origin="poll", seen_at=taken,
+                                   media_ref=obj.sha256)
+    [record] = await rows(engine, post.item_id)
+    anchors = RetrievalAnchors(graph_ids=(record.graph_id,))
+
+    async def read(clock=None):
+        bounds = declaration("wake").bounds(await store.now(), clock=clock)
+        result = await scenario.service().retrieve(READ, anchors, bounds)
+        [row] = [row for row in result.rows if row.graph_id == record.graph_id]
+        return row.content
+
+    at = await store.now()
+    first = await read()
+    if later == "delete":
+        assert first["media"] == [{"kind": "video", "title": "A kettle", "description": "Boiling"}]
+        async with engine.begin() as conn:
+            await conn.execute(sa.delete(MEDIA_OBJECTS).where(MEDIA_OBJECTS.c.sha256 == obj.sha256))
+    else:
+        assert first["media"] == [{"kind": "media", "status": "not read yet"}]
+        assert await media.save(obj=obj)
+    assert await read() != first
+    assert await read(at) == first
+
+
+async def test_a_reading_raises_only_the_copy_that_has_not_been_forgotten(stores) -> None:
+    _, engine = stores
+    registration = _registration(multiple=True)
+    store = SqlSocialStreamStore(engine, registration=registration)
+    post = item("forgotten-post")
+    assert await store.insert_item(post, person=_PERSON, origin="poll", seen_at=T0,
+                                   media_ref="a1" * 32)
+    copies = {r.unit: r.graph_id for r in await rows(engine, post.item_id)}
+    await wire.memory_intake(engine, registration).forget(
+        unit=_SECOND, author=_PERSON, targets=(copies[_SECOND],), at=T0,
+    )
+    await store.record_perception(network="instagram", item_id=post.item_id, person=_PERSON,
+                                  units=(_UNIT, _SECOND), origin="poll", outcome="ok", calls=1,
+                                  at=T0 + timedelta(minutes=40))
+    stimuli = SqlGraphStimuli(engine)
+    for unit, expected in ((_UNIT, ["", "media_reading"]), (_SECOND, [""])):
+        assert [s.occurrence for s in await stimuli.read(unit)
+                if s.graph_id == copies[unit]] == expected
 
 
 async def test_a_reading_that_lands_later_is_a_change(stores) -> None:

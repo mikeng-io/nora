@@ -283,12 +283,15 @@ def media_reading(sha256: Any, at: datetime | None) -> sa.ColumnElement[Any]:
     The current head with no `at`; at a past `at`, the version `held_at` it, else empty."""
     if at is None:
         return sa.func.nora_media_reading(sha256, type_=JSONB)
+    return sa.func.nora_media_reading_of(_held_media(sha256, at).scalar_subquery(), type_=JSONB)
+
+
+def _held_media(sha256: Any, at: datetime) -> sa.Select[Any]:
     history = ROW_HISTORY.c
-    held = sa.select(sa.case((history.op != "delete", history.image))).where(
+    return sa.select(sa.case((history.op != "delete", history.image)).label("image")).where(
         held_at("media_objects", at),
         history.row_key == sa.func.jsonb_build_object("sha256", sha256, type_=JSONB),
-    ).order_by(history.recorded_at.desc(), history.id.desc()).limit(1).scalar_subquery()
-    return sa.func.nora_media_reading_of(held, type_=JSONB)
+    ).order_by(history.recorded_at.desc(), history.id.desc()).limit(1)
 
 
 #: What an episode's end determines: gone while the episode is still open at the clock.
@@ -369,19 +372,25 @@ def _social_content(c: Any, at: datetime | None) -> sa.ColumnElement[Any]:
     kept = sa.func.unnest(sa.func.string_to_array(c["media_ref"], ",")).table_valued(
         sa.column("sha256", sa.Text), with_ordinality="position",
     ).render_derived()
-    m, p = MEDIA_OBJECTS.c, SOCIAL_PERCEPTION.c
-    visible = kept.outerjoin(MEDIA_OBJECTS, sa.and_(
-        m.sha256 == kept.c.sha256, visible_media(m.sha256, unit=c["unit"]),
-    ))
+    digest = kept.c.sha256
+    image: sa.ColumnElement[Any]
     # A kept key can lack index metadata. Preserve its slot without inferring its type.
-    reading = media_reading(m.sha256, at).op("||")(
-        sa.func.jsonb_build_object("media_type", m.media_type),
+    if at is None:
+        source = kept.outerjoin(MEDIA_OBJECTS, MEDIA_OBJECTS.c.sha256 == digest)
+        image = sa.func.to_jsonb(MEDIA_OBJECTS.table_valued(), type_=JSONB)
+    else:
+        version = _held_media(digest, at).lateral()
+        source = kept.outerjoin(version, sa.true())
+        image = version.c.image
+    reading = sa.func.nora_media_reading_of(image, type_=JSONB).op("||")(
+        sa.func.jsonb_build_object("media_type", image.op("->>")("media_type")),
     )
     media = (
         sa.select(sa.func.jsonb_agg(aggregate_order_by(reading, kept.c.position)))
-        .select_from(visible).where(kept.c.sha256 != "")
-        .correlate_except(visible).scalar_subquery()
+        .select_from(source).where(digest != "", visible_media(digest, unit=c["unit"]))
+        .correlate_except(source).scalar_subquery()
     )
+    p = SOCIAL_PERCEPTION.c
     attempts = sa.select(p.outcome).where(p.network == c["network"], p.item_id == c["item_id"])
     if at is not None:
         attempts = attempts.where(p.recorded_at <= at)

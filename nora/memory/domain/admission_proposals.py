@@ -99,6 +99,7 @@ class RowFacts:
     part: str | None = None
     asserted_at: datetime | None = None
     window_end: datetime | None = None
+    has_place_tag: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -96,7 +96,7 @@ def _social_content(image: Mapping[str, Any], target: RenderRoom) -> dict[str, o
                 or {"status": unread})}
             for item in media
         ]
-    elif kind in ("story_frame", "post", "reel"):
+    elif kind in ("story_frame", "post", "reel") and not image.get("media_ref"):
         content["media"] = "media were not kept"
     return content
 

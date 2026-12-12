@@ -280,6 +280,17 @@ async def test_a_videos_reading_shows_everywhere(scenario):
     assert await _indexed_text(engine, graph_id) == f"A video A short description\n{caveat}"
 
 
+async def test_exactly_a_thousand_characters_of_media_content_are_not_marked_cut(scenario):
+    sha256 = _digest("exact content boundary")
+    graph_id = await _visual(scenario, "exact content boundary", media_type="video/mp4")
+    content = "雪" * 1000
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values({
+            **_object(sha256, ""), "media_type": "video/mp4", "description": "", "content": content,
+        }))
+    assert await _indexed_text(scenario.engine, graph_id) == content
+
+
 @pytest.mark.fresh_database
 async def test_the_media_reading_migration_refreshes_an_existing_video_both_ways(
     scenario, clean_pg_url,

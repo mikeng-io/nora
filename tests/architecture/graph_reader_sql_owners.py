@@ -18,6 +18,7 @@ ENGINE_SQL_OWNERS = (
             "read_known_live_rows",
             "read_media_inputs",
             "media_reading",
+            "_held_media",
             "_social_content",
             "apply_time_bounds",
             "read_apply_time",
