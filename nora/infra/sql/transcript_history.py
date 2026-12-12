@@ -5,13 +5,15 @@ Lexical matches use the current edit and exclude withdrawn words.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.lineage import UNRESOLVED, Lineage
+from nora.domain.models import RowReactions
 from nora.domain.transcript_history import (
     RECORD_QUERY_MAX,
     RECORD_REF_TABLES,
@@ -20,6 +22,7 @@ from nora.domain.transcript_history import (
     RecordRefHit,
 )
 from nora.infra.sql.audit import (
+    _latest_edit,
     reaction_states,
     transcript_row,
     transcript_select,
@@ -57,12 +60,14 @@ class SqlTranscriptHistory:
         *,
         as_of_ms: int,
         unit: str | None = None,
+        wake_rooms: frozenset[str] | None = None,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         """Code-selected context read. Its dynamic limit comes from the rendered
         character budget; model-facing query retains its existing row ceiling.
         """
         return await self._query(
             q, as_of_ms=as_of_ms, limit=max(0, q.limit), known_before=as_of_ms, unit=unit,
+            wake_rooms=wake_rooms,
         )
 
     async def _query(
@@ -73,6 +78,7 @@ class SqlTranscriptHistory:
         limit: int,
         known_before: int | None = None,
         unit: str | None = None,
+        wake_rooms: frozenset[str] | None = None,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         if not q.rooms or limit == 0 or q.end_ms <= q.start_ms:
             return (), False, frozenset()
@@ -82,10 +88,14 @@ class SqlTranscriptHistory:
         ))
         if unit is not None:
             in_rooms = sa.and_(in_rooms, MESSAGES.c.unit == unit)
+        latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
+        fields, filters = _wake_projection(latest, wake_rooms)
         stmt = (
-            transcript_select(edits_before=as_of_ms, known_before=known_before)
-            .add_columns(MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.graph_id)
-            .where(in_rooms, MESSAGES.c.ts >= q.start_ms, MESSAGES.c.ts < q.end_ms)
+            transcript_select(edits_before=as_of_ms, known_before=known_before, latest=latest)
+            .add_columns(
+                MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.graph_id, *fields,
+            )
+            .where(in_rooms, MESSAGES.c.ts >= q.start_ms, MESSAGES.c.ts < q.end_ms, *filters)
         )
         if as_of_ms is not None:
             stmt = stmt.where(MESSAGES.c.ts < as_of_ms + 1)
@@ -167,17 +177,7 @@ class SqlTranscriptHistory:
             gone = await self._deleted(conn, ids, before_ms=as_of_ms)
         near = frozenset(r.id for r in rows if needle and not r.contains)
         hits = sorted(
-            (
-                RecordHit(
-                    platform=r.platform, conversation_id=r.conversation_id,
-                    row=with_reactions([transcript_row(r)], reactions)[0],
-                    reactions=(
-                        reactions[r.id].counts if r.id in reactions else ()
-                    ),
-                    deleted=r.id in gone, graph_id=r.graph_id,
-                )
-                for r in rows
-            ),
+            _record_hits(rows, reactions, gone, wake_rooms),
             key=lambda h: (h.row.ts, h.row.id),
         )
         return tuple(hits), more, near
@@ -325,3 +325,47 @@ class SqlTranscriptHistory:
             .distinct()
         )
         return frozenset(r[0] for r in rows)
+
+
+
+def _wake_projection(
+    latest: Any, rooms: frozenset[str] | None,
+) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    if rooms is None:
+        return (), ()
+    return (
+        MESSAGES.c.excluded_identities, MESSAGES.c.lineage, MESSAGES.c.origin_room,
+        latest.c.excluded_identities.label("edit_exclusions"),
+        latest.c.lineage.label("edit_lineage"),
+    ), (
+        MESSAGES.c.conversation_type == "group", MESSAGES.c.origin_room.in_(sorted(rooms)),
+        MESSAGES.c.state == "live", MESSAGES.c.exposure != "operator",
+        sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
+    )
+
+
+def _record_hits(
+    rows: Sequence[sa.Row[Any]], reactions: Mapping[int, RowReactions],
+    gone: frozenset[int], wake_rooms: frozenset[str] | None,
+) -> Iterator[RecordHit]:
+    for row in rows:
+        exclusions = ()
+        if wake_rooms is not None:
+            lineage = tuple(Lineage.from_json(row.lineage, origin=row.origin_room).union(
+                Lineage.from_json(row.edit_lineage, origin=row.origin_room),
+            ).entries())
+            if any(
+                ref not in wake_rooms if (ref := entry.origin) is not None
+                else entry.kind == UNRESOLVED for entry in lineage
+            ):
+                continue
+            exclusions = tuple(dict.fromkeys((
+                *(row.excluded_identities or ()), *(row.edit_exclusions or ()),
+                *(person for entry in lineage for person in entry.exclude_persons),
+            )))
+        yield RecordHit(
+            platform=row.platform, conversation_id=row.conversation_id,
+            row=with_reactions([transcript_row(row)], reactions)[0],
+            reactions=reactions[row.id].counts if row.id in reactions else (),
+            deleted=row.id in gone, graph_id=row.graph_id, excluded_identities=exclusions,
+        )

@@ -521,7 +521,8 @@ class SqlCognitiveGraph:
         stamp = clock() if clock is not None else sa.func.clock_timestamp()
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
-        ).values(state="ended", ending=ending, ended_at=stamp)
+        ).values(state="ended", ending=ending, ended_at=stamp,
+                 excluded_identities=intention["excluded_identities"])
           .returning(INTENTION.c.ended_at))
         if ended is None:
             return

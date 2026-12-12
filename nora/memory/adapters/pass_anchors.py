@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
-from nora.domain.lineage import RoomFacts, split_room
+from nora.domain.lineage import RoomFacts, room_key, split_room
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
@@ -61,6 +61,8 @@ class AnchorRead:
     review_next: ReviewCursor | None = None
     required_since: datetime | None = None
     partial: str | None = None
+    wake_anchors: tuple[str, ...] = ()
+    whole_unit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +154,15 @@ class SqlPassAnchors:
                     room_ref: room.label or (room.primary_id or reading.conversation_id),
                     room.unit: scope.unit_name or room.unit,
                 }
+                if authority.whole_unit:
+                    labels = {
+                        room_key(fact.platform, fact.primary_id): fact.label
+                        for fact in audience.target.rooms
+                    }
+                    names.update({
+                        ref: labels.get(key) or key for ref, key in authority.room_keys.items()
+                        if ref not in dm_rooms
+                    })
                 queries = _AnchorQueries(read, authority)
                 seeds = await queries.build(data, now)
                 people = await self._identity_people(seeds.people, authority)
@@ -167,7 +178,10 @@ class SqlPassAnchors:
                     standing_limit = declaration.window[2] + 1
                 elif isinstance(data, DebriefInput):
                     standing_limit = _ANCHOR_BUDGET.rows
+                elif isinstance(data, WakeInput) and authority.whole_unit:
+                    standing_limit = declaration.window[2]
                 pointers, standing = await queries.pass_keys(rooms, tuple(people), standing_limit)
+                wake_anchors = seeds.ids
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
             names.update(people)
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError) as exc:
@@ -209,7 +223,7 @@ class SqlPassAnchors:
             review_evidence=seeds.review_evidence,
             review_next=seeds.review_next,
             required_since=seeds.required_since,
-            partial=seeds.partial,
+            partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
         )
 
     async def _identity_people(
@@ -219,9 +233,12 @@ class SqlPassAnchors:
     ) -> dict[str, str]:
         names: dict[str, str] = {}
         platform, room = split_room(authority.room)
-        if platform is None:
+        if authority.whole_unit:
+            room_scope = Scope(ScopeKind.UNIT, authority.unit)
+        elif platform is not None:
+            room_scope = Scope(ScopeKind.ROOM, room_scope_id(platform, room))
+        else:
             raise RetrievalUnavailableError("reading_room_unavailable")
-        room_scope = Scope(ScopeKind.ROOM, room_scope_id(platform, room))
         try:
             for ref in dict.fromkeys(people):
                 person = await self._authority.access.person_ref(ref, scope=room_scope)
@@ -240,6 +257,7 @@ def _collective(
     return tuple(
         EntityAnchor(pointers.get((kind, ref), ""), ref)
         for kind, ref in (("nora", "nora"), ("room", room), ("unit", unit))
+        if ref
     )
 
 
@@ -410,12 +428,14 @@ class _AnchorQueries:
         aliases = tuple(
             ref for ref, key in self._scope.room_keys.items() if key == self._scope.room
         )
+        if self._scope.whole_unit:
+            aliases = tuple(sorted(self._scope.search_rooms or ()))
         result, standing = await self._read.anchor_keys(
             tuple(
                 dict.fromkeys(
                     (
                         *(("identity", ref) for ref in people),
-                        *(("room", ref) for ref in (*rooms, self._scope.room)),
+                        *(("room", ref) for ref in (*rooms, self._scope.room) if ref),
                         ("unit", self._scope.unit),
                         ("nora", "nora"),
                     )

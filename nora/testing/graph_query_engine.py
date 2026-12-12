@@ -45,8 +45,12 @@ class FakeGraphVersion:
 
 
 class FakeGraphQueryEngine:
-    def __init__(self, rooms: Mapping[tuple[str, str], str]) -> None:
+    def __init__(
+        self, rooms: Mapping[tuple[str, str], str], *,
+        direct_rooms: frozenset[tuple[str, str]] = frozenset(),
+    ) -> None:
         self._rooms = dict(rooms)
+        self._direct_rooms = direct_rooms
         self.versions: list[FakeGraphVersion] = []
         self.revocations: set[tuple[str, str]] = set()
         self.history_available = True
@@ -60,7 +64,10 @@ class FakeGraphQueryEngine:
         time: GraphReadTime,
         budget: GraphReadBudget,
     ) -> AsyncIterator[_FakeGraphRead]:
-        unit = self._rooms.get((room.platform, room.conversation_id))
+        unit = (
+            room.expected_unit if room.whole_unit
+            else self._rooms.get((room.platform, room.conversation_id))
+        )
         if unit is None or room.expected_unit not in (None, unit):
             raise RetrievalUnavailableError("reading_room_unavailable")
         audience = concerns | (room.live.person_ids if room.live is not None else frozenset())
@@ -74,6 +81,15 @@ class FakeGraphQueryEngine:
             frozenset(self.revocations),
             self.history_available,
             self.search_available,
+            room_keys=frozenset(
+                key for (platform, ref), owner in self._rooms.items() if owner == unit
+                for key in (ref, f"{platform}:{ref}")
+            ) if room.whole_unit else None,
+            direct_keys=frozenset(
+                key for platform, ref in self._direct_rooms
+                if self._rooms.get((platform, ref)) == unit
+                for key in (ref, f"{platform}:{ref}")
+            ),
         )
         try:
             yield read
@@ -146,8 +162,12 @@ class _FakeGraphRead:
         *,
         authority: ReadAuthority = "audience",
         subject: str | None = None,
+        room_keys: frozenset[str] | None = None,
+        direct_keys: frozenset[str] = frozenset(),
     ) -> None:
         self._authority = authority
+        self._room_keys = room_keys
+        self._direct_keys = direct_keys
         self._subject = subject
         self._unit = unit
         self._room = room
@@ -194,10 +214,22 @@ class _FakeGraphRead:
             return None
         if (
             self._authority == "audience"
+            and self._room_keys is None
             and version.audience_rooms is not None
             and self._room not in version.audience_rooms
         ):
             return None
+        if self._room_keys is not None:
+            origin = row.origin_room
+            if origin is not None and origin not in self._room_keys:
+                return None
+            if origin is None and row.source in ("messages", "graph_exchange"):
+                return None
+            direct = origin in self._direct_keys or (
+                (row.image or {}).get("conversation_type") == "dm"
+            )
+            if direct and row.kind != "claim":
+                return None
         if self._audience & version.excluded_identities:
             return None
         return version

@@ -7,21 +7,15 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
 from nora.agent.whereis import Circle
-from nora.app.wake_floor import WakePresenceReading, WakeRoomFloor
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
-from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import LiveRoom, room_key
+from nora.domain.lineage import LiveRoom
 from nora.domain.mobility import DWELL_CAP_MS
-from nora.engagement.self_presence import PresenceReader
 from nora.infra.life360 import PlacesRead, ReadStatus
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
-    GRAPH_STIMULUS_CLAIM,
     PRESENCE_EVENT,
     REGISTRY,
 )
@@ -29,16 +23,13 @@ from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import MESSAGES, PRESENCE_STAYS, ROLLUP_COLOCATION
-from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_COLOCATION
 from nora.memory import WakeClosed, wire
-from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.memory.domain.wake import WakeGroup, WakePolicy
 from nora.obs.metrics import Metrics
 from nora.presence.collector import CircleSpec, PresenceCollector
-from nora.testing.fakes import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.unit.test_presence_collector_synthetic import FakeLife360, member, ok
@@ -259,15 +250,14 @@ async def test_a_presence_change_wakes_the_unit_pass_holding_the_event_and_coloc
     [colocation] = await _rows(record, ROLLUP_COLOCATION, ROLLUP_COLOCATION.c.state == "live")
     platform, room = record.rooms[0]
     now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
-    claim = await SqlWakeClaims(engine).claim(
-        WakeGroup(record.unit, None), room_key(platform, room), now, _WAKE,
-    )
-    assert claim is not None
-    assert {s.kind for s in claim.stimuli} == {"presence_change"}
     access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
     lineage = LineagePolicy.from_policy(
         record.policy, circles=(Circle(record.circle, frozenset(record.people)),), access=access,
     )
+    claims = wire.wake_claims(engine, access, lineage)
+    claim = await claims.claim(WakeGroup(record.unit, None), now, _WAKE)
+    assert claim is not None
+    assert {s.kind for s in claim.stimuli} == {"presence_change"}
     assembler = wire.pass_assembler(engine, access, lineage, FakeQueryEmbedder(), None)
     reading = ReadingRoom(platform, room, LiveRoom(frozenset(record.people)))
     context = await assembler.assemble(
@@ -304,11 +294,10 @@ async def test_a_rebuild_makes_each_arrival_a_replay_input_in_source_order_with_
     assert [row for row in ready if row[0] == "presence_event"] == queued
     access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
     coverage = await wire.replay_receipts(
-        engine, access, LineagePolicy.from_policy(record.policy, access=access), record.policy,
+        engine, access, LineagePolicy.from_policy(record.policy, access=access),
     ).coverage(record.unit, arrival + timedelta(hours=2))
-    # No past roster, circle or room setting is recorded: reported, never silently dropped.
-    assert sorted(coverage.not_observable.values()) == ["audience_unreconstructable"] * len(queued)
-    assert [item.source for item, _ in coverage.pending] == ["messages", "messages"]
+    assert not coverage.not_observable
+    assert [item.source for item, _ in coverage.pending] == [source for source, _ in ready]
     assert ready[0][0] == ready[-1][0] == "messages"
     assert ready[1] == ("presence_event", arrival)
     assert {source for source, _ in ready[1:-1]} == {"presence_event"}
@@ -319,34 +308,16 @@ class _NoDebrief:
         return None
 
 
-def _wake_poller(record, *, roster_lists_room, cooldown_seconds=0):
-    platform, room = record.rooms[0]
-    access = IdentityAccess(file_persons=record.persons, file_policy=record.policy)
-    roster = FakeRosterSource(
-        groups={room: (*(frozenset({p}) for p in record.people),)} if roster_lists_room else {},
-    )
-
-    def room_for(platform_, id_):
-        return Room(platform=platform_, conversation_id=id_, roster_source=roster, access=access)
-
-    floor = WakeRoomFloor(
-        record.policy, access, room_for, SqlTranscriptHistory(record.engine),
-        SqlRecordStore(record.engine),
-        PresenceReader(policy=record.policy, adapters={}, rosters={platform: roster}), None,
-        lambda _: None, display_name="Nora", record_chars=4000, prompt_window=20,
-    )
-    lineage = LineagePolicy.from_policy(
-        record.policy, circles=(Circle(record.circle, frozenset(record.people)),), access=access,
-    )
+def _wake_poller(record):
+    access = IdentityAccess.for_files(record.persons, record.policy)
+    lineage = LineagePolicy.from_policy(record.policy, access=access)
     runner = _Closes()
-    metrics = Metrics()
     now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
     poller = WakePoller(
-        SqlWakeClaims(record.engine), runner, _NoDebrief(), record.policy, metrics,
-        lambda: now, config=CognitionConfig(quiet_seconds=1, cooldown_seconds=cooldown_seconds),
-        presence=WakePresenceReading(floor, lineage),
+        wire.wake_claims(record.engine, access, lineage), runner, _NoDebrief(), Metrics(),
+        lambda: now, config=CognitionConfig(quiet_seconds=1),
     )
-    return poller, runner, metrics
+    return poller, runner
 
 
 class _Closes:
@@ -358,46 +329,11 @@ class _Closes:
         return WakeClosed()
 
 
-@pytest.mark.parametrize(("location", "roster"), [(True, True), (False, True), (True, False)])
-async def test_a_presence_change_wakes_the_home_room_only_where_its_lineage_admits_it(
-    engine, location, roster,
-):
-    record = await _together(engine, location=location)
-    changes = {s.graph_id for s in await _changes(record)}
-    poller, runner, metrics = _wake_poller(record, roster_lists_room=roster)
-    await poller.poll()
-    await poller.drain()
-    async with engine.connect() as conn:
-        claims = (await conn.execute(sa.select(
-            GRAPH_STIMULUS_CLAIM.c.graph_id, GRAPH_STIMULUS_CLAIM.c.state,
-            GRAPH_STIMULUS_CLAIM.c.pass_id,
-        ))).all()
-    if location and roster:
-        [claim] = runner.seen
-        assert {s.graph_id for s in claim.stimuli} == changes
-        assert {(g, s) for g, s, _ in claims} == {(g, "closed") for g in changes}
-        return
-    # Closed before any pass runs, counted, and never a failed pass.
-    assert runner.seen == []
-    assert set(claims) == {(g, "closed", "no_reading_room") for g in changes}
-    assert metrics.get("nora_errors_total", stage="wake_no_reading_room") == len(changes)
-
-
-async def test_an_unread_presence_close_starts_no_cooldown_for_the_next_real_wake(engine):
+async def test_location_off_does_not_remove_a_unit_presence_stimulus(engine):
     record = await _together(engine, location=False)
-    poller, runner, _ = _wake_poller(record, roster_lists_room=True, cooldown_seconds=300)
-    await poller.poll()
-    await poller.drain()
-    assert runner.seen == []
-    now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
-    message = await record.message("signal", _T0 + 29 * _MIN, person=record.people[0])
-    async with engine.connect() as conn:
-        graph_id = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == message))
-    async with engine.begin() as conn:
-        await SqlGraphStimuli.append_in(conn, GraphStimulus(
-            record.unit, "new_item", graph_id, now - timedelta(minutes=1), "messages",
-        ))
+    changes = {s.graph_id for s in await _changes(record)}
+    poller, runner = _wake_poller(record)
     await poller.poll()
     await poller.drain()
     [claim] = runner.seen
-    assert [s.graph_id for s in claim.stimuli] == [graph_id]
+    assert {s.graph_id for s in claim.stimuli} == changes

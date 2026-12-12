@@ -222,11 +222,12 @@ def render_graph_row(
 
 def render_open_intention(
     entry: OpenIntention, *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
+    names: Mapping[str, str] | None = None,
 ) -> str:
     """Render an intention with the due judgment made by Standing."""
     due = frozenset({entry.row.graph_id}) if entry.due else frozenset()
     return render_graph_rows(
-        (entry.row,), now=now, reading_room=reading_room, dm_rooms=dm_rooms, due=due,
+        (entry.row,), now=now, reading_room=reading_room, dm_rooms=dm_rooms, due=due, names=names,
     )
 
 

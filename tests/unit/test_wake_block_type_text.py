@@ -16,7 +16,7 @@ from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 
 PHRASES = [
     ("notes", "its handle in this list; real note id when id_kind is real"),
-    ("reads", "as `platform:conversation_id` beside its label. Code wrote it;"),
+    ("reads", "graph reads cover the whole unit outside sealed direct rooms."),
 ]
 
 
@@ -45,7 +45,7 @@ def test_agenda_glosses_match_the_rendered_item_attributes():
     opening = re.search(r"<item ([^>]+)>", str(agenda.body))
     assert opening is not None
     attrs = set(re.findall(r'(\w+)="[^"]*"', opening[1]))
-    assert attrs == dict(BLOCK_TYPES["agenda"].annotations).keys() == {"kind", "time"}
+    assert attrs == dict(BLOCK_TYPES["agenda"].annotations).keys() == {"kind", "time", "room"}
     assert "when the change became due for a look" in _text("agenda")
     for retired in ("m elements", "marked `own`", "rollup", "Decided", "Owed", "Ruled out"):
         assert retired not in _text("agenda")

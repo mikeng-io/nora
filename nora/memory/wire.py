@@ -55,6 +55,7 @@ from nora.memory.adapters.register_stored import register_rows as register_rows
 from nora.memory.adapters.register_stored import register_with_policy as register_with_policy
 from nora.memory.adapters.replay_receipts import SqlReplayReceipts
 from nora.memory.adapters.retrieval_load import _content
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.review_anchors import SqlReviewTargets as SqlReviewTargets
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
@@ -244,11 +245,13 @@ def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
     return SqlProactiveClaims(engine)
 
 
-def wake_claims(engine: AsyncEngine) -> SqlWakeClaims:
-    return SqlWakeClaims(engine)
+def wake_claims(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlWakeClaims:
+    return SqlWakeClaims(engine, RetrievalAccess(access, lineage))
 
 
 def replay_receipts(
-    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
 ) -> SqlReplayReceipts:
-    return SqlReplayReceipts(engine, access, lineage, policy)
+    return SqlReplayReceipts(engine, access, lineage)

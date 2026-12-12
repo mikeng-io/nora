@@ -40,7 +40,7 @@ def test_the_poller_recovers_stale_claims_when_asked_at_startup():
 
     store = _Store()
     poller = WakePoller(
-        store, None, None, None, Metrics(), lambda: datetime(2026, 1, 1, tzinfo=UTC),
+        store, None, None, Metrics(), lambda: datetime(2026, 1, 1, tzinfo=UTC),
         config=CognitionConfig(),
     )
     asyncio.run(poller.recover())

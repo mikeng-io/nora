@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.security import looks_like_coordinate
+from nora.memory.app.act_scope import pass_exclusions
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.domain.admission import (
@@ -198,6 +199,8 @@ class AdmissionService:
                 return choice, ()
             if context.occasion == "wake":
                 for entry in (choice, *choice.topics, *choice.deliveries):
+                    if refusal := self._wake_room(entry.row):
+                        return refusal, ()
                     for link in entry.links:
                         if link.source != entry.row.id and (
                             refusal := self._wake_room(rows.get(link.source))
@@ -244,9 +247,11 @@ class AdmissionService:
         self, proposal: Proposal, context: PassContext, shown: set[str],
         rows: Mapping[str, RowFacts], refs: ResolvedReferences, topics: tuple[Proposal, ...],
     ) -> Admitted | Refusal:
+        exclusions = pass_exclusions(context)
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
             choice = decide_admission(
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
+                shown_exclusions=exclusions,
             )
             if isinstance(choice, Refusal) or choice.row.delivery_mode != "choose_moment":
                 return choice
@@ -270,6 +275,7 @@ class AdmissionService:
             part = _in_room(proposal, room, graph_id)
             choice = decide_admission(
                 part, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
+                shown_exclusions=exclusions,
             )
             if isinstance(choice, Refusal):
                 return choice

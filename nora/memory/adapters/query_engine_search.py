@@ -109,9 +109,17 @@ def _room_lineage_scope(audience: RetrievalScope) -> tuple[Any, ...]:
     room = s.lineage_room
     permitted = (audience.search_rooms or frozenset()) | {""}
     dm_exceptions = audience.search_dm_rooms - permitted
+    origin = s.origin_room
+    origin_filter = ()
+    if audience.whole_unit:
+        origin_filter = (sa.or_(
+            origin.is_(None), origin.in_(sorted(permitted - {""})),
+            sa.and_(s.table_name == "claim", origin.in_(sorted(dm_exceptions))),
+        ),)
     if not dm_exceptions:
-        return (room.in_(sorted(permitted)),)
+        return (*origin_filter, room.in_(sorted(permitted)),)
     return (
+        *origin_filter,
         sa.or_(
             room.in_(sorted(permitted)),
             sa.and_(
