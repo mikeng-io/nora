@@ -156,15 +156,16 @@ def test_perception_passes_where_the_item_it_reads_passes():
 
 
 @pytest.mark.parametrize("kind", [UNRESOLVED, "memory", "rollup", ""])
-def test_an_unknown_kind_shows_only_in_the_rows_origin_room(kind):
-    """The revert-and-red target for «deny unknown kinds»: B is a subset room of
-    A, so every KNOWN predicate would let it through; an unknown one must not."""
+def test_an_unknown_kind_respects_row_and_entry_rooms(kind):
     entry = LineageEntry(kind=kind, subject="a", origin="a")
     assert entry_permits(entry, _in(A), origin="a")
     assert not entry_permits(entry, _in(B), origin="a")
     assert not entry_permits(entry, _in(B), origin="b")
-    assert not entry_permits(entry, _in(A), origin=None)
+    assert not entry_permits(entry, _in(A), origin="b")
+    assert entry_permits(entry, _in(A), origin=None)
+    assert not entry_permits(entry, _in(B), origin=None)
     assert entry_permits(LineageEntry(kind), _in(A), origin="a") == (kind != UNRESOLVED)
+    assert not entry_permits(LineageEntry(kind), _in(A), origin=None)
 
 
 def test_an_empty_section_is_unknown():
