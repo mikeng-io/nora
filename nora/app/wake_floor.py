@@ -69,18 +69,22 @@ class WakeRoomFloor:
         self._media_join = media_join
 
     async def scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
-        unit = claim.group.unit
-        if claim.group.room is None:
+        scope, direct = await self.scope_for(claim.group.unit, claim.group.room)
+        if claim.group.room is not None and not direct:
+            raise LookupError("Direct wake room unavailable")
+        return scope, direct
+
+    async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]:
+        """Return the canonical room for each known alias, and the direct aliases."""
+        _, keys, direct = await self._authority.unit_room_index(unit)
+        return keys, direct
+
+    async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
+        if reading_room is None:
             return PassScope(
                 ReadingRoom("", "", expected_unit=unit, whole_unit=True), unit,
                 nora_name=self._display_name,
             ), False
-        scope, direct = await self.scope_for(unit, claim.group.room)
-        if not direct:
-            raise LookupError("Direct wake room unavailable")
-        return scope, direct
-
-    async def scope_for(self, unit: str, reading_room: str) -> tuple[PassScope, bool]:
         room = resolve_slot_room(self._policy.rooms(), reading_room, unit=unit)
         if room is None or not room.absorbed:
             raise LookupError("Wake reading room unavailable in claim unit")
@@ -150,7 +154,7 @@ class WakeRoomFloor:
     async def _unit_floor(
         self, claim: WakeClaim, scope: PassScope, now: datetime,
     ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
-        _, keys, direct = await self._authority.unit_room_index(scope.unit)
+        keys, direct = await self.room_keys(scope.unit)
         allowed = frozenset(key for ref, key in keys.items() if ref not in direct)
         by_room: dict[str, list[GraphStimulus]] = {}
         for stimulus in claim.stimuli:

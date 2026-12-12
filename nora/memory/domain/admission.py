@@ -146,7 +146,7 @@ _ENDINGS = {
     "maintain": get_args(graph.MaintainEnding),
 }
 _SPEECH_SOURCES = frozenset({"messages", "message_edit", "message_reaction"})
-_SOURCE_LINKS = frozenset({"draws_on", "rests_on", "serves"})
+_SOURCE_LINKS = frozenset({"draws_on", "rests_on", "serves", "grades"})
 
 
 def fields(proposal: Proposal) -> ProposalFields:
