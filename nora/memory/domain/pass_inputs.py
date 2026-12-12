@@ -50,6 +50,7 @@ class ProactiveInput:
 @dataclass(frozen=True, slots=True)
 class WakeInput:
     stimuli: tuple[GraphStimulus, ...]
+    transcript_claims: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

@@ -84,10 +84,10 @@ def graph_handles(ids: set[str]) -> dict[str, str]:
     for key in sorted(ids - handles.keys()):
         handle = key
         token = _handle_token(key)
-        if token != key or len(token) == 64:
+        if token != key or len(token) == 64 or token.isdigit():
             handle = next((
                 prefix for size in range(1, len(token))
-                if (prefix := token[:size]) not in used
+                if (prefix := token[:size]) not in used and not prefix.isdigit()
                 and not any(
                     other != key and _handle_token(other).startswith(prefix) for other in known
                 )

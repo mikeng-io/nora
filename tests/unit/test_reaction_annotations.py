@@ -1,12 +1,7 @@
-"""Recorded reaction state on a target, visible everywhere the target is.
-
-First platform-observations slice: the `message_reaction` rows a platform
-already records fold once (`fold_reactions`, the definition `record_query`
-established) and the result annotates the target in the prompt transcript,
-in `transcript_read`/`transcript_read`/`record_query` output, and in the Cognition
-agenda — with the same counts, the newest recorded SOURCE event's time and
-the `recorded` coverage. A reaction is never a fake utterance, and unknown
-or unread state is never rendered as a complete empty set or a zero.
+"""Reaction folds annotate their target in transcripts and record tools.
+The annotations carry the recorded counts, time and coverage. Missing or
+partial state cannot stand in for a complete empty set, and a reaction
+remains metadata on its message.
 """
 
 from __future__ import annotations
@@ -363,13 +358,11 @@ def test_the_reaction_fields_are_glossed_where_the_model_reads_them():
     """The coverage explanation lives in the block's field glosses, not in a
     docstring: recorded changes include captured clears/snapshots, upstream
     completeness stays unknown, and partial state is explicit."""
-    for name in ("transcript", "agenda"):
-        glosses = dict(BLOCK_TYPES[name].annotations)
-        assert "reactions" in glosses and "reactions_observed" in glosses
-        assert "recorded" in glosses["reactions"]
-        assert "upstream" in glosses["reactions"]
-        assert "partial" in glosses["reactions_observed"]
-    assert "reaction_removed" in dict(BLOCK_TYPES["agenda"].annotations)
+    glosses = dict(BLOCK_TYPES["transcript"].annotations)
+    assert "reactions" in glosses and "reactions_observed" in glosses
+    assert "recorded" in glosses["reactions"]
+    assert "upstream" in glosses["reactions"]
+    assert "partial" in glosses["reactions_observed"]
 
 
 async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_path):

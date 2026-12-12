@@ -190,9 +190,12 @@ def _prompt(body):
     return unescape("\n".join(texts(body["messages"])))
 
 
-def _observation(prompt, value):
-    row = next(line for line in prompt.splitlines() if value in line and ">item: " in line)
-    return row.partition(">item: ")[2].partition(" |")[0]
+def _wake_observations(prompt):
+    transcript = prompt.rpartition("<transcript ")[2].partition("</transcript>")[0]
+    return {
+        value: handle
+        for handle, value in re.findall(r'<m [^>]* item="([^"]+)"[^>]*>(.*?)</m>', transcript, re.S)
+    }
 
 
 def _shows_handle(rows, kind, graph_id):
@@ -243,35 +246,35 @@ class _CognitionModel(GeneratedModel):
 
     async def _reflect(self, request, body, prompt, tools):
         results = [row for row in objects(body["messages"]) if row.get("status") == "admitted"]
-        agenda = prompt.rpartition("<agenda ")[2].partition("</agenda>")[0]
+        observations = _wake_observations(prompt)
         previous = _last_tool(body)
         if previous in {"graph_propose", "graph_commit"}:
             assert results, list(objects(body["messages"][-1].get("content")))
-            if _REMINDER in agenda:
+            if _REMINDER in observations:
                 self.reminder = results[0]["id"]
-            elif _CORRECTION in agenda:
+            elif _CORRECTION in observations:
                 self.current_claim = results[0]["id"]
-            elif _FACT in agenda:
+            elif _FACT in observations:
                 self.original_claim = results[0]["id"]
             return await self._text(request, body)
-        if _REMINDER in agenda and self.reminder is None and "graph_commit" in tools:
+        if _REMINDER in observations and self.reminder is None and "graph_commit" in tools:
             operation = {
                 "op": "open", "form": "achieve", "delivery": "choose_moment",
                 "owner": "nora", "owed_to": MILES.person_id,
                 "condition": {"form": "act_event", "value": {"own_delivery": True}},
                 "trigger": {"kind": "time", "at": _DUE.isoformat(), "zone": "UTC"},
-                "citations": [_observation(agenda, _REMINDER)],
+                "citations": [observations[_REMINDER]],
             }
             if self.review_at is not None:
                 operation["review_time"] = self.review_at.isoformat()
             return await self._tool_call(
                 request, body, "graph_commit", {"operations": [operation]})
         for value in (_CORRECTION, _FACT):
-            if value not in agenda:
+            if value not in observations:
                 continue
             operation = {
                 "op": "create_claim", "part": "fact", "content": value,
-                "citations": [_observation(agenda, value)],
+                "citations": [observations[value]],
                 "reasoning": "told", "confidence": "high",
             }
             if value == _CORRECTION:

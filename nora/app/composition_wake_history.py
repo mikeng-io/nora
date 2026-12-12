@@ -82,7 +82,7 @@ class WakeHistoryRooms:
 
     async def floor(
         self, claim: memory.WakeClaim, scope: memory.PassScope, now: datetime,
-    ) -> tuple[ContextBlock, ...]:
+    ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
         if self._floor is None:
             raise RuntimeError("Replay wake floor is not wired")
         return await self._floor.floor(claim, scope, now)
@@ -90,7 +90,7 @@ class WakeHistoryRooms:
 
 def replay_wake_rooms(
     policy: Policy, access: IdentityAccess, engine: AsyncEngine, *,
-    display_name: str, record_chars: int = 4000,
+    display_name: str, record_chars: int = 4000, prompt_window: int = 20,
     screen: Callable[[str], str | None] = lambda _: None,
 ) -> WakeHistoryRooms:
     """Build replay wake rooms backed by WakeRoomFloor with as-of readers."""
@@ -108,7 +108,7 @@ def replay_wake_rooms(
         policy, access, room_for, SqlTranscriptHistory(engine), SqlRecordStore(engine),
         PresenceReader(policy=policy, adapters={}), None, screen,
         display_name=display_name, record_chars=record_chars,
-        room_at=room_at,
+        prompt_window=prompt_window, room_at=room_at,
         presence_unavailable_cause=REPLAY_PRESENCE_UNAVAILABLE_CAUSE,
     )
     return WakeHistoryRooms(policy, access, display_name, floor=floor)
@@ -180,6 +180,7 @@ async def replay_dependencies(
         rooms = replay_wake_rooms(
             policy, access, engine, display_name=cfg.doctrine.display_name,
             record_chars=cfg.cognition.record_chars,
+            prompt_window=cfg.store.effective_prompt_window,
             screen=lambda text: (
                 scan_reply(text, content_checks=content_checks) or guard.check(text)
             ),

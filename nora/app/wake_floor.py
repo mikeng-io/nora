@@ -28,7 +28,7 @@ from nora.language.context_render import (
 )
 from nora.language.documents_render import render_documents
 from nora.language.presence_render import render_presence
-from nora.memory import PassScope, ReadingRoom, WakeClaim
+from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles
 from nora.policy import Conversation, Policy
 
 
@@ -37,7 +37,8 @@ class WakeRoomFloor:
         self, policy: Policy, access: IdentityAccess, room_for: Callable[[str, str], Room],
         records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
         documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
-        display_name: str, record_chars: int, media_join: MediaJoin | None = None,
+        display_name: str, record_chars: int, prompt_window: int,
+        media_join: MediaJoin | None = None,
         room_at: Callable[[str, str, datetime], Room] | None = None,
         presence_unavailable_cause: str | None = None,
     ) -> None:
@@ -53,6 +54,7 @@ class WakeRoomFloor:
         self._screen = screen
         self._display_name = display_name
         self._record_chars = record_chars
+        self._prompt_window = prompt_window
         self._media_join = media_join
 
     async def scope(self, claim: WakeClaim) -> tuple[PassScope, bool]:
@@ -75,7 +77,7 @@ class WakeRoomFloor:
 
     async def floor(
         self, claim: WakeClaim, scope: PassScope, now: datetime,
-    ) -> tuple[ContextBlock, ...]:
+    ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
         platform, id_ = scope.room.platform, scope.room.conversation_id
         room = self._conversation(platform, id_, scope.unit)
         key = room_key(platform, id_)
@@ -83,6 +85,10 @@ class WakeRoomFloor:
         since = min((s.eligible_at for s in claim.stimuli), default=now)
         now_ms, since_ms = int(now.timestamp() * 1000), int(since.timestamp() * 1000)
         direct = bool(room.ids & await self._access.direct_addresses(platform))
+        message_claims = {
+            s.graph_id for s in claim.stimuli
+            if s.source == "messages" and s.kind in ("new_item", "strong_cue")
+        }
         async with asyncio.TaskGroup() as reads:
             members = reads.create_task(self._room(platform, id_, now).members())
             presence = (
@@ -95,7 +101,9 @@ class WakeRoomFloor:
                 self._presence.rooms(platform=platform, conversation_id=id_, direct=direct),
             )
             transcript = reads.create_task(
-                self._transcript(room, id_, scope.unit, since_ms, now_ms, now, direct),
+                self._transcript(
+                    room, id_, scope.unit, since_ms, now_ms, now, direct, message_claims,
+                ),
             )
             documents = reads.create_task(self._document_index(room, id_, scope.unit, now_ms))
         view = members.result()
@@ -109,6 +117,7 @@ class WakeRoomFloor:
                 platform=entry.platform, as_of_ms=now_ms,
             )
             rooms.append(RoomLine(entry, activity.last_ts))
+        transcript_block, rendered_claims = transcript.result()
         return (
             render_clock(now=now, last_session_ms=None, report_first_look=False),
             render_members(MembersView(label, view.people, not view.available or view.degraded,
@@ -118,11 +127,11 @@ class WakeRoomFloor:
                 if presence is None
                 else render_presence(presence.result(), room_is=room.description)
             ),
-            transcript.result(),
+            transcript_block,
             render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
             render_reads(((key, label),)),
             documents.result(),
-        )
+        ), rendered_claims
 
     def _room(self, platform: str, id_: str, now: datetime) -> Room:
         return self._room_at(platform, id_, now) if self._room_at is not None else self._room_for(
@@ -137,15 +146,20 @@ class WakeRoomFloor:
 
     async def _transcript(
         self, room: Conversation, id_: str, unit: str,
-        since_ms: int, now_ms: int, now: datetime, direct: bool,
-    ) -> ContextBlock:
+        since_ms: int, now_ms: int, now: datetime, direct: bool, message_claims: set[str],
+    ) -> tuple[ContextBlock, frozenset[str]]:
         if direct:
-            return render_transcript((), display_name=self._display_name, now=now)
+            return render_transcript((), display_name=self._display_name, now=now), frozenset()
         keys = tuple((room.platform, id_) for id_ in sorted(room.ids | {id_}))
-        hits, more, _ = await self._records.context_rows(
+        earlier, _, _ = await self._records.context_rows(
+            RecordQuery(keys, -(2**63), since_ms, limit=self._prompt_window),
+            as_of_ms=now_ms, unit=unit,
+        )
+        window, more, _ = await self._records.context_rows(
             RecordQuery(keys, since_ms, now_ms + 1, limit=self._record_chars),
             as_of_ms=now_ms, unit=unit,
         )
+        hits = (*earlier, *window)
         rows = []
         for hit in hits:
             if hit.deleted or hit.row.body is None:
@@ -161,14 +175,25 @@ class WakeRoomFloor:
         )
         if self._media_join is not None:
             named = await self._media_join.enrich(named, path="wake")
-        lines = tuple(
-            TranscriptLine(row, room.label, platform=hit.platform,
-                           conversation_id=hit.conversation_id)
-            for row, hit in zip(named, rows, strict=True)
+        visible = [
+            (row, hit) for row, hit in zip(named, rows, strict=True)
             if not self._screen(row.body or "")
+        ]
+        handles = graph_handles({
+            hit.graph_id for row, hit in visible
+            if not row.is_nora and hit.graph_id is not None and hit.graph_id in message_claims
+        })
+        lines = tuple(
+            TranscriptLine(
+                row, room.label,
+                item=handles.get(hit.graph_id or "") if not row.is_nora else None,
+                platform=hit.platform, conversation_id=hit.conversation_id,
+            )
+            for row, hit in visible
         )
-        return render_transcript(lines, display_name=self._display_name, now=now,
-                                 not_listed=int(more), withheld=len(hits) - len(lines))
+        block = render_transcript(lines, display_name=self._display_name, now=now,
+                                  not_listed=int(more), withheld=len(hits) - len(lines))
+        return block, frozenset(handles)
 
     async def _document_index(
         self, room: Conversation, id_: str, unit: str, now_ms: int,

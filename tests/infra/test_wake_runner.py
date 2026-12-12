@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.dreamer import AdaptorBudget
@@ -23,29 +24,45 @@ from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.models import NormalizedMessage
+from nora.domain.media import MediaObject
+from nora.domain.media_join import MediaJoin
+from nora.domain.models import EditTarget, NormalizedMessage, Touch
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import EDGE, MEDIA_ITEM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.media_items import write_media_items
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActRefused, WakeClaim, WakeClosed, WakeFailed, declare_act, wire
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.act_scope import active_act_authority, pass_shown
 from nora.obs.metrics import Metrics
+from nora.testing import FakeMediaObjectStore
 from nora.testing.fakes import FakeRosterSource
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import dreamer_runtime_for
 from tests.fixtures.dreamer_calls import _ScriptedModel
 from tests.infra.test_graph_debrief import opening, wiring
+from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers
 from tests.infra.test_proactive_claims import claim_rows
-from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import (
+    AT,
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    ROOM,
+    UNIT,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import KEY, SUBJECT, service, slots
 from tests.infra.test_situation_staleness import intention
@@ -79,12 +96,15 @@ class WakeModel(_ScriptedModel):
 
 def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None, occasion="wake",
-    rooms=None,
+    rooms=None, prompt_window=20, media_join=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     metrics = Metrics()
-    roster = FakeRosterSource(groups={ROOM: (frozenset({PERSON}),)})
+    roster = FakeRosterSource(groups={
+        ROOM: (frozenset({PERSON}),),
+        OTHER_ROOM: (frozenset({OTHER}),),
+    })
 
     def room_for(platform, id_):
         return Room(platform=platform, conversation_id=id_, roster_source=roster, access=access)
@@ -95,7 +115,7 @@ def runner(
         scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine), records,
         PresenceReader(policy=scenario.policy, adapters={}, rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
-        display_name="Nora", record_chars=4000,
+        display_name="Nora", record_chars=4000, prompt_window=prompt_window, media_join=media_join,
     )
     instructions = DreamerInstructions(Path("nora/dreamer"), metrics=metrics)
     surface = wire.WakeToolSurface(
@@ -125,6 +145,180 @@ def claim(*stimuli: GraphStimulus) -> WakeClaim:
 
 def observation(id_: str) -> GraphStimulus:
     return GraphStimulus(UNIT, "new_item", id_, AT, "messages", ROOM, PERSON)
+
+
+def _block(prompt: str, name: str) -> str:
+    return prompt.split(f"<{name} ", 1)[1].split(f"</{name}>", 1)[0]
+
+
+async def _stored_message(scenario, graph_id, body, *, at=AT, **fields):
+    await scenario.item(graph_id, body, at=at, created_at=at.isoformat(), **fields)
+
+
+async def test_a_wake_shows_each_claimed_message_once(scenario):
+    early = AT - timedelta(minutes=2)
+    late = AT + timedelta(minutes=1)
+    first_id = "12a" + "0" * 61
+    await _stored_message(scenario, "earlier-context", "We still need a venue.", at=early)
+    await _stored_message(scenario, first_id, "I reserved Cedar Hall.", at=early)
+    await _stored_message(scenario, "nora-context", "Thanks for booking.", is_nora=1)
+    await _stored_message(scenario, "unclaimed-context", "I will bring the projector.")
+    await _stored_message(scenario, "b" * 64, "The doors open at six.", at=late)
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        ("graph_commit", {"operations": [opening(citations=["12a"])]}),
+    ])])
+    later_claim = replace(observation("b" * 64), kind="strong_cue", eligible_at=late)
+    assert await runner(scenario, model).run(
+        WakeClaim(GROUP, ORIGIN, (observation(first_id), later_claim), late, "settled"),
+    ) == WakeClosed()
+
+    agenda = _block(model.prompt(), "agenda").partition(">")[2].strip()
+    assert agenda == "The transcript has 2 new messages marked with `item` as the graph ID to cite."
+    transcript = _block(model.prompt(), "transcript")
+    assert transcript.count(' item="') == 2
+    assert dict(re.findall(r'<m [^>]*item="([^"]+)"[^>]*>([^<]+)</m>', transcript)) == {
+        "12a": "I reserved Cedar Hall.", "b": "The doors open at six.",
+    }
+    for text in ("We still need a venue.", "Thanks for booking.", "I will bring the projector."):
+        assert any(text in line and ' item="' not in line for line in transcript.splitlines()[1:])
+    assert 'source_id="' not in transcript
+    async with scenario.engine.connect() as conn:
+        assert await conn.scalar(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.type == "cites", EDGE.c.dst_id == first_id,
+        )) == first_id
+
+
+@pytest.mark.parametrize("kind", [
+    "attachment", "reaction", "edit", "other_room", "direct", "screened", "screened_after_join",
+    "other_stimulus_on_same_message",
+])
+async def test_a_claim_the_transcript_cannot_show_stays_in_the_agenda(scenario, kind):
+    guide = "fixture-visible"
+    read_room = DM if kind == "direct" else ROOM
+    await _stored_message(
+        scenario, guide, "Generated visible message", room=read_room,
+        dm=kind == "direct", person=OTHER if kind == "direct" else PERSON,
+    )
+    base = replace(observation(guide), room=read_room,
+                   identity=OTHER if kind == "direct" else PERSON)
+    target = f"fixture-{kind}"
+    target_stimulus = replace(base, graph_id=target)
+    media_join = None
+    if kind == "attachment":
+        async with scenario.engine.begin() as conn:
+            message = await visual_message(conn, "fixture-photo", at=AT, stimulus=None)
+            await write_media_items(conn, message, (blob("fixture-photo"),))
+            (target,) = (await conn.scalars(sa.select(MEDIA_ITEM.c.graph_id))).all()
+        target_stimulus = replace(target_stimulus, graph_id=target, source="media_item")
+    elif kind in ("edit", "reaction"):
+        records = SqlRecordStore(scenario.engine, registration=SqlItemRegistration(
+            RegistrationScope(scenario.policy, scenario.persons),
+            RuntimeRevisions({}, scenario.policy, scenario.persons),
+        ))
+        change = NormalizedMessage(
+            "signal", ROOM, "group", PERSON, None, int(AT.timestamp() * 1000),
+            "Generated edit", {},
+        )
+        async with scenario.engine.connect() as conn:
+            message_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
+                MESSAGES.c.graph_id == guide,
+            ))
+        if kind == "edit":
+            await records.append_edit(message_id=message_id, message=change)
+        else:
+            await records.append_reaction(
+                message_id=message_id, message=replace(
+                    change,
+                    touch=Touch("reaction", EditTarget(sent_ts=change.timestamp), emoji="👍"),
+                ),
+                person_id=PERSON,
+            )
+        target_stimulus, = await SqlGraphStimuli(scenario.engine).read(UNIT)
+        target = target_stimulus.graph_id
+    elif kind == "other_stimulus_on_same_message":
+        target_stimulus = replace(base, kind="dependency", eligible_at=AT + timedelta(seconds=1))
+        target = guide
+    else:
+        room = OTHER_ROOM if kind == "other_room" else read_room
+        person = OTHER if room != ROOM else PERSON
+        text = "Generated fallback message"
+        fields = {}
+        if kind == "screened":
+            text = "fixture-secret"
+        if kind == "screened_after_join":
+            media = blob(target)
+            text = f"[image {media.sha256[:6]}]"
+            fields["media_json"] = json.dumps([{
+                "sha256": media.sha256, "media_type": media.media_type, "size": media.size,
+            }])
+            media_join = MediaJoin(
+                store=FakeMediaObjectStore([MediaObject(
+                    sha256=media.sha256, media_type=media.media_type, size=media.size,
+                    source="inbound", title="fixture-secret", description="", content="",
+                    created_at_ms=1,
+                )]),
+                screen=lambda _: None, metrics=Metrics(),
+            )
+        await _stored_message(scenario, target, text, room=room, person=person,
+                              dm=kind == "direct", **fields)
+        target_stimulus = replace(target_stimulus, room=room, identity=person)
+
+    model = WakeModel([])
+    reading_room = f"signal:{read_room}"
+    batch = WakeClaim(GROUP, reading_room, (base, target_stimulus), NOW, "settled")
+    assert await runner(scenario, model, media_join=media_join).run(batch) == WakeClosed()
+    agenda = _block(model.prompt(), "agenda").partition(">")[2]
+    items = re.findall(r'<item kind="([^"]+)" time="([^"]+)"[^>]*>(.*?)</item>', agenda, re.S)
+    assert [(kind, time) for kind, time, _ in items] == [
+        (s.kind, s.eligible_at.isoformat())
+        for s in ((base, target_stimulus) if kind == "direct" else (target_stimulus,))
+    ]
+    handle = re.search(r"(?:item|event): ([^ |]+) \|", items[-1][2])
+    assert handle is not None and target.rsplit(":", 1)[-1].startswith(handle[1])
+    if kind == "direct":
+        assert "The transcript has" not in agenda and "<m " not in model.prompt()
+    else:
+        assert "The transcript has 1 new message" in agenda
+        transcript = _block(model.prompt(), "transcript")
+        assert f'item="{guide}"' in transcript
+        if target != guide:
+            assert f'item="{handle[1]}"' not in transcript
+        if kind.startswith("screened"):
+            assert 'withheld="1"' in transcript
+            assert "fixture-secret" not in transcript
+
+
+async def test_the_wake_transcript_opens_before_the_first_change(scenario):
+    days = AT - timedelta(days=400)
+    await _stored_message(scenario, "farther", "Omitted by the row limit.", at=days)
+    await _stored_message(scenario, "old-first", "Earlier visible message one.",
+                          at=days + timedelta(days=1))
+    await _stored_message(scenario, "old-screened", "fixture-secret",
+                          at=days + timedelta(days=2))
+    await _stored_message(scenario, "old-deleted", "Withdrawn earlier message.",
+                          at=days + timedelta(days=3))
+    await _stored_message(scenario, "old-last", "Earlier visible message two.",
+                          at=days + timedelta(days=4))
+    await _stored_message(scenario, "old-other-room", "Other room's old message.",
+                          at=AT - timedelta(minutes=1), room=OTHER_ROOM, person=OTHER)
+    await _stored_message(scenario, "new-message", "New message at the cutoff.")
+    async with scenario.engine.begin() as conn:
+        message_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
+            MESSAGES.c.graph_id == "old-deleted",
+        ))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=message_id, sender_id="generated-sender", ts=int(AT.timestamp() * 1000),
+        ))
+    model = WakeModel([])
+    assert await runner(scenario, model, prompt_window=4).run(
+        claim(observation("new-message")),
+    ) == WakeClosed()
+    transcript = _block(model.prompt(), "transcript")
+    assert re.findall(r"<m [^>]*>([^<]+)</m>", transcript) == [
+        "Earlier visible message one.", "Earlier visible message two.",
+        "New message at the cutoff.",
+    ]
+    assert 'withheld="2"' in transcript
 
 
 async def test_claimed_items_and_touched_open_intentions_are_in_the_wake_agenda(scenario):
