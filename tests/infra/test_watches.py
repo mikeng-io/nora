@@ -353,6 +353,7 @@ async def test_watch_stops_when_maintain_is_ceased(world):
             witness_id=item["graph_id"],
             witness_at=_AT,
             witness_scope=item,
+            witness_source=FETCHED_PAGES.name,
         )
     assert (await world.rows(EDGE, EDGE.c.id == edge))[0]["state"] == "retired"
     assert (await world.rows(INTENTION))[0]["ending"] == "ceased"
