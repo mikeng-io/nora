@@ -7,8 +7,14 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, cast, get_args
 
-from nora.domain.graph_registration import Exposure, InputScope, SourceKind, inherited_scope
-from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
+from nora.domain.graph_registration import (
+    Exposure,
+    InputScope,
+    SourceKind,
+    inherited_scope,
+    source_lineage,
+)
+from nora.domain.lineage import ROW, Lineage, message, unresolved
 from nora.memory.domain import graph
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -140,9 +146,6 @@ _ENDINGS = {
     "maintain": get_args(graph.MaintainEnding),
 }
 _SPEECH_SOURCES = frozenset({"messages", "message_edit", "message_reaction"})
-_SOCIAL_SOURCES = frozenset({
-    "social_item", "social_item_count", "social_item_state", "social_poll",
-})
 
 
 def fields(proposal: Proposal) -> ProposalFields:
@@ -557,7 +560,10 @@ class _Admission:
             written_in = Lineage.of({ROW: (unresolved(room) if dm else message(room),)})
         restrictions = inherited_scope(
             (
-                InputScope(r.excluded_identities, cast(Exposure, r.exposure), _lineage(r))
+                InputScope(
+                    r.excluded_identities, cast(Exposure, r.exposure),
+                    _lineage(r, unit_pass=self.context.room is None),
+                )
                 for r in inherited
             ),
             build_lineage=written_in,
@@ -725,20 +731,11 @@ def _source_reference(
     raise _RefusalError("unbacked_page_reference", "source_ref")
 
 
-def _lineage(row: RowFacts) -> Lineage:
-    speech = (
-        row.kind == "item" and row.source in _SPEECH_SOURCES | {"message_delete"}
-    ) or row.table == "graph_exchange"
-    if speech and not row.room_is_dm:
-        entry = message(row.origin_room) if row.origin_room else unresolved(None)
-        return row.lineage.union(Lineage.of({ROW: (entry,)}))
-    if row.kind == "item" and (row.source in _SOCIAL_SOURCES or row.source == "presence_event"):
-        kind = PRESENCE if row.source == "presence_event" else SOCIAL
-        subject = row.identities[0] if len(row.identities) == 1 else None
-        entry = LineageEntry(kind, subject, row.origin_room)
-        return row.lineage.union(Lineage.of({ROW: (entry,)}))
+def _lineage(row: RowFacts, *, unit_pass: bool = False) -> Lineage:
     if row.pointer_kind == "room":
         return row.lineage
-    if row.origin_room is not None and not row.lineage.sections:
-        return Lineage.of({ROW: (unresolved(row.origin_room),)})
-    return row.lineage
+    return source_lineage(
+        row.table or row.source or row.kind, origin=row.origin_room, lineage=row.lineage,
+        unit_pass=unit_pass, is_dm=row.room_is_dm,
+        subject=row.identities[0] if len(row.identities) == 1 else None,
+    )

@@ -37,6 +37,8 @@ from nora.memory.domain.admission_proposals import (
     SourceReference,
 )
 
+from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
+
 PASS = PassContext(
     "primary",
     "group",
@@ -411,6 +413,49 @@ def test_a_roomless_exchange_cannot_give_its_claim_a_room() -> None:
     assert isinstance(decision, Admitted)
     assert decision.row.origin_room is None
     assert decision.row.lineage.section(ROW) == (unresolved(None),)
+
+
+_ROOMLESS_ITEMS = {
+    "messages", "message_edit", "message_reaction", "message_delete", "fetched_pages",
+    "social_item", "social_item_count", "social_item_state", "social_poll",
+    "platform_observation", "media_item", "nora_act", "nora_act_outcome",
+    "nora_pass_output", "computer_events", "tool_call_log", "watch_result",
+    "presence_event", "forget_request", "dispute",
+}
+_ROOMLESS_AGGREGATES = {
+    "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
+    "presence_place_rhythm", "presence_corridors", "rollup_colocation", "rollup_outing",
+    "rollup_response", "rollup_tie", "rollup_daybook", "presence_places",
+    "platform_object_state", "graph_exchange",
+}
+
+
+def test_every_source_without_a_room_has_a_known_answer() -> None:
+    assert set(ITEM_SOURCES) == _ROOMLESS_ITEMS | {"source_health"}
+    assert set(AGGREGATE_FAMILIES) == _ROOMLESS_AGGREGATES | {
+        "claim_support", "lesson_tally", "intention_verdict",
+    }
+
+    for table in sorted(ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()):
+        source = (
+            replace(ITEM, origin_room=None, source=table, table=table)
+            if table in ITEM_SOURCES
+            else replace(AGG, source=AGGREGATE_FAMILIES[table], table=table)
+        )
+        proposal = replace(NEW_CLAIM, citations=(source.id,))
+        result = _one(proposal, extra=(source,), context=replace(PASS, room=None))
+        assert isinstance(result, Admitted), (table, result)
+        entries = (unresolved(None),) if table in _ROOMLESS_ITEMS | _ROOMLESS_AGGREGATES else ()
+        assert result.row.lineage.section(ROW) == entries, table
+
+    watch = replace(ITEM, origin_room=None, source="watch_result", table="watch_result")
+    in_room = _one(NEW_CLAIM, extra=(watch,))
+    assert isinstance(in_room, Admitted)
+    room = ReadingRoomFacts("signal", frozenset({"group"}), PASS.unit, frozenset({"person-a"}))
+    assert in_room.row.origin_room == "group"
+    assert section_permits(
+        in_room.row.lineage.section(ROW), RenderRoom(room), origin="group",
+    )
 
 
 def test_named_origin_must_resolve_and_unknown_person_stays_unresolved() -> None:
