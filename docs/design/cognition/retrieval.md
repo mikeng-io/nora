@@ -154,7 +154,9 @@ the read partial.
   content, who it concerns and how (author, depicted, participant), when it
   happened as a calendar time, and one short handle that every graph read and
   write tool resolves inside the pass. An open intention also carries what
-  would close or end it, and a situation claim its staleness. Basis,
+  would close or end it, and a situation claim its staleness. A verdict carries
+  the intention it settled, by content and handle, and the witness that closed
+  it: an outcome without its subject teaches nothing. Basis,
   confidence, assertion time, state and edges appear only when they differ
   from an observed, live item's defaults: an inferred claim shows its
   reasoning and confidence, a retired row its state. A full row id or a store

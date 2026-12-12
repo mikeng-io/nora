@@ -78,6 +78,8 @@ Every write passes code before its table:
 
 - its citations resolve to rows the pass was shown or read, and every chain
   ends in observed or computed rows;
+- an entity a block presents counts as shown even when nothing is known about
+  it yet, so a first claim can be linked to the person it concerns;
 - kind, edge type, endpoints and lifecycle transition are legal;
 - reasoning and confidence are representable, and nothing inferred is promoted
   to told;

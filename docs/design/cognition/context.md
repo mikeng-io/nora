@@ -30,7 +30,7 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profile**, one per subject among the anchors | the claims about that entity — a person present, the room, the unit, Nora — in its [parts](claims.md) |
-| **Standing** | Nora's current position in the room: open intentions with their children, recently settled ones with their outcomes, and the situation claims about where the conversation stands |
+| **Standing** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
 | **related** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
@@ -82,9 +82,9 @@ message read as two pieces of evidence.
   agenda row repeats the reading its message shows, because each is cited by
   its own ID.
 
-**A wake's Standing is the unit's**: the open intentions of every room it may
-read, each naming its room, so a wake never commits what another room already
-holds.
+**A wake's Standing is the unit's**: the open and the most recently settled
+intentions of every room it may read, each naming its room, so a wake never
+commits what another room already holds or repeats what was just done.
 
 **An ID to cite never looks like a message number.** The transcript numbers
 its messages for replies, and a graph handle is never digits alone, so one
