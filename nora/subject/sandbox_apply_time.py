@@ -21,6 +21,7 @@ from nora.subject.eval_evidence import current
 #: own table, then the interval tables whose fields are revised in place.
 APPLY_TIME_TABLES = (
     "media_objects",
+    "social_item_state",
     "presence_derived_places",
     "messages",
     "message_edit",

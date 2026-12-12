@@ -160,6 +160,7 @@ async def test_apply_time_measured_and_receipted(scenario):
 
     assert receipt == {
         "media_objects": {"status": "ok", "apply_time": APPLY.isoformat()},
+        "social_item_state": {"status": "unknown", "cause": "no_captured_version"},
         "presence_derived_places": {"status": "unknown", "cause": "no_captured_version"},
         "messages": {"status": "unknown", "cause": "no_captured_version"},
         "message_edit": {"status": "unknown", "cause": "no_captured_version"},

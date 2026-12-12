@@ -201,8 +201,9 @@
         "edges": [],
         "evidence": [],
         "content": {
+          "kind": "post",
           "caption": "Generated social item",
-          "alt_text": null
+          "media": "media were not kept"
         }
       }
     ]
