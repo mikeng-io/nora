@@ -1,7 +1,7 @@
 """Claim and settle reflection input in Postgres."""
 
-from collections.abc import Callable, Sequence
-from dataclasses import replace
+from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM
 from nora.memory.adapters.graph_clock import next_clock_publication
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
-    WAKE_CLOCK_KINDS,
     WakeClaim,
     WakeGroup,
     WakeHistory,
@@ -31,8 +31,6 @@ _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 
 
 _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
-#: The pass id a presence stimulus closes under when no reading room may show it.
-NO_READING_ROOM = "no_reading_room"
 
 
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
@@ -54,8 +52,6 @@ def _stimulus(row: Any) -> GraphStimulus:
 
 
 async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
-    # A presence change no reading room may show is closed without a pass, and
-    # must not start or extend the unit's cooldown.
     in_flight = await conn.scalar(sa.select(sa.func.count(sa.distinct(C.pass_id))).where(
         C.claimant == "wake", C.state == "claimed",
     ))
@@ -64,7 +60,7 @@ async def _history(conn: AsyncConnection, unit: str) -> WakeHistory:
         sa.func.max(C.claimed),
         sa.func.max(C.claimed).filter(C.state == "closed"),
         sa.func.max(C.settled),
-    ).where(C.claimant == "wake", C.unit == unit, C.pass_id != NO_READING_ROOM))).one()
+    ).where(C.claimant == "wake", C.unit == unit, C.pass_id.startswith("wake:")))).one()
     return WakeHistory(bool(active), in_flight or 0, claimed, closed, settled)
 
 
@@ -75,33 +71,14 @@ async def _lock_claims(conn: AsyncConnection, unit: str) -> None:
         )))
 
 
-def _first_admission(
-    rows: Sequence[tuple[GraphStimulus, int]], target: str, room: str | None,
-    history: WakeHistory, now: datetime, policy: WakePolicy, *, has_home: bool,
-) -> tuple[datetime, str]:
-    own = tuple(row for row in rows if row[0].room == room or row[0].kind == "aggregate_crossing")
-    admission = next_wake(own, history, now, policy, target=target)
-    if admission is None:
-        raise ValueError("target is outside the next admissible batch")
-    clock_rooms = {
-        s.room for s, _ in rows if s.kind in WAKE_CLOCK_KINDS and s.room != room
-        and (s.room is not None or has_home)
-    }
-    for other in clock_rooms:
-        pending = tuple(row for row in rows if row[0].room == other)
-        earlier = next_wake(pending, history, now, policy, target=None)
-        if earlier is not None and earlier[0] < admission[0]:
-            admission = earlier
-    return admission
-
-
 class SqlWakeClaims:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, access: RetrievalAccess) -> None:
         self._engine = engine
+        self._access = access
 
     async def advance_to_admission(
         self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
-        advance: Callable[[datetime, str], None], *, has_home: bool,
+        advance: Callable[[datetime, str], None],
     ) -> bool:
         """Advance one admission step, or report that production owns the target."""
         async with self._engine.begin() as conn:
@@ -119,41 +96,75 @@ class SqlWakeClaims:
             if any(row.state in ("claimed", "closed") for row in owners):
                 return True
             rooms = {row.room for row in owners}
-            if len(rooms) != 1:
-                raise ValueError("message has multiple wake groups")
             history = await _history(conn, unit)
             if history.unit_in_flight or history.in_flight >= policy.max_concurrent_sessions:
                 return False
             # Read schedules first so each clock occurrence is seen here or in the later batch read.
             publication = await next_clock_publication(conn, unit)
             rows = (await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER))).all()
-            pending = tuple((_stimulus(row), row.attempts or 0) for row in rows)
+            _, keys, direct = await self._access.unit_room_index(unit)
+            if any(origin is not None and origin not in keys for origin in rooms):
+                raise ValueError("target room is outside the unit")
+            if len({keys[origin] if origin in direct else None for origin in rooms}) != 1:
+                raise ValueError("message has multiple wake groups")
+            pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
+            for row in rows:
+                if row.room is not None and row.room not in keys:
+                    continue
+                lane = keys[row.room] if row.room in direct else None
+                if lane is None or row.kind != "aggregate_crossing":
+                    pending[lane].append((_stimulus(row), row.attempts or 0))
             now = clock()
-            at, rule = _first_admission(
-                pending, target, rooms.pop(), history, now, policy, has_home=has_home)
+            admissions = tuple(
+                value for batch in pending.values()
+                if (value := next_wake(batch, history, now, policy, target=None)) is not None
+            )
+            if not admissions:
+                raise ValueError("target has no admissible wake batch")
+            at, rule = min(admissions, key=lambda value: value[0])
             if publication is not None and publication <= at:
                 at, rule = publication, "clock_publication"
             if at > now:
                 advance(at, rule)
             return False
 
-    async def groups(self, now: datetime) -> tuple[WakeGroup, ...]:
-        groups = (_available(now, S.kind != "aggregate_crossing")
-                  .with_only_columns(S.unit, S.room)
-                  .group_by(S.unit, S.room)
-                  .order_by(sa.func.min(S.eligible_at), S.unit, S.room))
+    async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]:
+        first = sa.func.min(S.eligible_at).filter(S.kind != "aggregate_crossing")
+        pending = (_available(now)
+                   .with_only_columns(S.unit, S.room, sa.func.count().label("total"), first)
+                   .group_by(S.unit, S.room)
+                   .order_by(first, S.unit, S.room))
         async with self._engine.connect() as conn:
-            return tuple(WakeGroup(*row) for row in await conn.execute(groups))
+            rows = (await conn.execute(pending)).all()
+        units = {row.unit for row in rows}
+        topology = {unit: await self._access.unit_room_index(unit) for unit in units}
+        groups: dict[WakeGroup, None] = {}
+        unplaced = 0
+        for unit, origin, total, first_eligible in rows:
+            _, keys, direct = topology[unit]
+            if origin is not None and origin not in keys:
+                unplaced += total
+                continue
+            if first_eligible is not None:
+                groups[WakeGroup(unit, keys[origin] if origin in direct else None)] = None
+        return tuple(groups), unplaced
 
     async def claim(
-        self, group: WakeGroup, reading_room: str, now: datetime, policy: WakePolicy,
+        self, group: WakeGroup, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None:
         async with self._engine.begin() as conn:
             await _lock_claims(conn, group.unit)
+            _, keys, direct = await self._access.unit_room_index(group.unit)
             history = await _history(conn, group.unit)
-            origin = S.room.is_not_distinct_from(group.room)
-            starter = origin & (S.kind != "aggregate_crossing")
-            eligible = (await conn.execute(_available(now, S.unit == group.unit, starter))).all()
+            if group.room is None:
+                origin = S.room.is_(None) | S.room.in_(sorted(keys.keys() - direct))
+            else:
+                aliases = sorted(ref for ref in direct if keys[ref] == group.room)
+                origin = S.room.in_(aliases) & (S.kind != "aggregate_crossing")
+            available = _available(now, S.unit == group.unit, origin)
+            eligible = (await conn.execute(
+                available.where(S.kind != "aggregate_crossing"),
+            )).all()
             decision = decide_wake(
                 tuple(_stimulus(row) for row in eligible), history, now, policy,
                 attempts=max((row.attempts or 0 for row in eligible), default=0),
@@ -161,8 +172,7 @@ class SqlWakeClaims:
             if decision.reason is None:
                 return None
             rows = (await conn.execute(
-                _available(now, S.unit == group.unit, starter | (S.kind == "aggregate_crossing"))
-                .order_by(*_ORDER).limit(policy.batch_max)
+                available.order_by(*_ORDER).limit(policy.batch_max)
                 .with_for_update(of=GRAPH_STIMULUS, skip_locked=True),
             )).all()
             if not rows:
@@ -170,29 +180,9 @@ class SqlWakeClaims:
             claimed = now
             if history.latest_claim is not None:
                 claimed = max(now, history.latest_claim + timedelta(microseconds=1))
-            claim = WakeClaim(group, reading_room, tuple(map(_stimulus, rows)), claimed,
-                              decision.reason)
+            claim = WakeClaim(group, tuple(map(_stimulus, rows)), claimed, decision.reason)
             await _insert_claim(conn, claim)
             return claim
-
-    async def narrow(
-        self, claim: WakeClaim, unread: tuple[GraphStimulus, ...], now: datetime,
-    ) -> WakeClaim | None:
-        """Close `unread` as no reading room may show them, before any pass runs, and
-        keep the rest claimed under the narrower claim's pass id."""
-        keep = tuple(s for s in claim.stimuli if s not in unread)
-        narrowed = replace(claim, stimuli=keep) if keep else None
-        async with self._engine.begin() as conn:
-            for stimuli, values in (
-                (unread, {"state": "closed", "settled": now, "pass_id": NO_READING_ROOM}),
-                (keep, {"pass_id": narrowed.pass_id if narrowed else ""}),
-            ):
-                for s in stimuli:
-                    await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
-                        *(C[key] == getattr(s, key) for key in KEY), C.claimant == "wake",
-                        C.pass_id == claim.pass_id, C.state == "claimed",
-                    ).values(values))
-        return narrowed
 
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
         attempts: sa.ColumnElement[int] = C.attempts

@@ -49,6 +49,7 @@ _ELEMENT_RENDERERS = ("render_messages", "render_elements", "render_row_window")
 #: **The converted builders.** Module -> what it renders.
 CONVERTED = {
     "nora/agent/prefill.py": "the tag turn's group transcript",
+    "nora/app/wake_floor.py": "unit transcript via transcript_rows and unreadable room notices",
     "nora/language/context_render.py": "shared chronological transcript via render_messages",
 }
 

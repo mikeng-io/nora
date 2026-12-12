@@ -58,7 +58,6 @@ def receipts(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.replay_receipts(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
-        scenario.policy,
     )
 
 
@@ -369,7 +368,7 @@ async def test_social_item_ready_without_stimulus(scenario):
     await bootstrap_ready(scenario.engine)
     coverage = await receipts(scenario).coverage(UNIT, taken)
     assert [(item.graph_id, item.clock, key) for item, key in coverage.pending] == [
-        ("post-visible", taken, room_key("signal", ROOM)),
+        ("post-visible", taken, None),
     ]
     assert coverage.not_observable == {"post-operator": "operator_exposure"}
     assert coverage.unavailable_inputs == {}
@@ -595,42 +594,10 @@ async def test_a_watch_result_has_no_replay_role_and_refuses_the_run(scenario):
     assert await receipt_rows(scenario) == []
 
 
-async def test_items_from_two_rooms_are_batched_and_read_in_their_respective_rooms(scenario):
-    await scenario.item("first", created_at=AT.isoformat())
-    await scenario.item("second", room=OTHER_ROOM, at=LATER, created_at=LATER.isoformat())
-    await bootstrap_ready(scenario.engine)
-    model = ScriptedReplay(scenario, [([], 4), ([], 4)])
-    report = await GraphReplay(receipts(scenario), 4).run(UNIT, LATER, model)
-    assert report.closed == 2 and report.failed is None
-    assert [batch.reading_room for batch in model.calls] == [
-        room_key("signal", ROOM), room_key("signal", OTHER_ROOM),
-    ]
-    transcripts = [call.prompt().split("</transcript>", 1)[0].split("<transcript", 1)[1]
-                   for call in model.models]
-
-    agendas = [call.prompt().split("</agenda>", 1)[0].split("<agenda", 1)[1]
-               for call in model.models]
-    assert "second | " not in agendas[0] and "first | " not in agendas[1]
-    assert 'item="first"' in transcripts[0] and 'item="second"' not in transcripts[0]
-    assert 'item="second"' in transcripts[1] and 'item="first"' not in transcripts[1]
-
-
-async def test_roomless_items_use_the_home_room_and_a_unit_without_one_counts_them(scenario):
-    await scenario.item("roomless")
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "roomless").values(
-            origin_room=None,
-        ))
+async def test_roomless_post_is_observable_without_a_home(scenario):
+    await scenario.social("roomless-post", PERSON)
     await bootstrap_ready(scenario.engine)
     report = await GraphReplay(receipts(scenario), 4).inspect(UNIT, AT)
-    assert report.coverage.not_observable == {"roomless": "no_home_room"}
-    assert report.batches == ()
-    policy_rooms = tuple(
-        replace(room, home_room=True) if room.primary_id == ROOM else room
-        for room in scenario.policy.rooms()
-    )
-    scenario.policy = replace(scenario.policy, conversations=policy_rooms)
-    model = ScriptedReplay(scenario, [([], 4)])
-    report = await GraphReplay(receipts(scenario), 4).run(UNIT, AT, model)
-    assert report.closed == 1 and report.coverage.not_observable == {}
-    assert model.calls[0].reading_room == room_key("signal", ROOM)
+    assert not report.coverage.not_observable
+    [batch] = report.batches
+    assert [stimulus.graph_id for stimulus in batch.stimuli] == ["roomless-post"]

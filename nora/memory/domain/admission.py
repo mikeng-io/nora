@@ -210,11 +210,12 @@ def decide_admission(
     *,
     watch_kinds: Collection[str] = (),
     topics: Iterable[Proposal] = (),
+    shown_exclusions: tuple[str, ...] = (),
 ) -> Admitted | Refusal:
     """Decide a proposal with the evidenced topics it can bring into existence."""
     facts = dict(rows)
     available = set(shown)
-    admission = _Admission(context, available, facts, refs, watch_kinds)
+    admission = _Admission(context, available, facts, refs, watch_kinds, shown_exclusions)
     try:
         data = fields(proposal)
         targets = frozenset(topic_targets(proposal))
@@ -244,12 +245,14 @@ class _Admission:
         rows: Mapping[str, RowFacts],
         refs: ResolvedReferences,
         watch_kinds: Collection[str],
+        shown_exclusions: tuple[str, ...],
     ) -> None:
         self.context = context
         self.shown = shown
         self.rows = rows
         self.refs = refs
         self.watch_kinds = watch_kinds
+        self.shown_exclusions = shown_exclusions
 
     def decide(self, proposal: Proposal, *, topic_evidence: tuple[RowFacts, ...] = ()) -> Admitted:
         data = fields(proposal)
@@ -601,7 +604,7 @@ class _Admission:
             room,
             dm,
             identities,
-            excluded,
+            tuple(dict.fromkeys((*excluded, *self.shown_exclusions))),
             exposure,
             lineage,
             form=data.form if isinstance(data, CreateIntention) else None,

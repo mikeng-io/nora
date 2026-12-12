@@ -6326,7 +6326,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "ede5da391babcded04e5"
+      "owner": "ddca28a9f5b17af6adf4"
     }
   },
   {
@@ -6349,7 +6349,7 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "2e36d921fe9d1d2d50c8",
+    "fingerprint": "aede899b8cfe50db7d99",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6361,12 +6361,14 @@
       "to": "guarded",
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
-    }
+    },
+    "replacement_reason": "Admission evaluates the same pending stimulus read under the unit or its sealed direct room.",
+    "replaces": "2e36d921fe9d1d2d50c8"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "99a9cafb29f1184ad0b9",
+    "fingerprint": "d4ce7f9a2d327caf0e21",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6378,12 +6380,14 @@
       "to": "guarded",
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
-    }
+    },
+    "replacement_reason": "The locked read keeps the same oldest-first selection and applies the claimed scope.",
+    "replaces": "99a9cafb29f1184ad0b9"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.groups",
-    "fingerprint": "39cab7449954d094a7f9",
+    "fingerprint": "dd23c810a42f22bd6727",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligible room/unit groups and pending summaries. **Cross-unit workflow.** Read due groups in each configured unit and merge scalar scheduling keys for the existing global order.",
@@ -6395,7 +6399,9 @@
       "to": "guarded",
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
-    }
+    },
+    "replacement_reason": "Discovery projects only scope, pending counts and the oldest eligible starter.",
+    "replaces": "39cab7449954d094a7f9"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -6425,13 +6431,13 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "6dfdcc1cf7d4e5883a55"
+      "owner": "9a4e02f7f99147c6f5a7"
     }
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "_history",
-    "fingerprint": "1ffec6753bfb75645ab4",
+    "fingerprint": "65a87d5bb5dfb3c0713d",
     "count": 1,
     "tables": "graph_stimulus_claim",
     "purpose": "In-flight distinct pass count and per-unit state maxima; historical growth. **Cross-unit workflow.** Count active claims per authorized unit under the global wake lock. Combine scheduler counts outside the engine and keep claimed/closed/settled maxima in the target unit.",
@@ -6444,10 +6450,10 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "6dfdcc1cf7d4e5883a55"
+      "owner": "9a4e02f7f99147c6f5a7"
     },
-    "replaces": "5d7855dac9388a64f989",
-    "replacement_reason": "The same per-unit lifecycle maxima, leaving out presence changes closed unread under no_reading_room so an input no room may show never starts the cooldown."
+    "replaces": "1ffec6753bfb75645ab4",
+    "replacement_reason": "Wake history uses the same lifecycle columns and counts only real pass IDs."
   },
   {
     "module": "nora.memory.adapters.watch_results",

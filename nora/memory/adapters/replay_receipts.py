@@ -10,18 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import room_key
-from nora.engagement.slot_keys import resolve_slot_room
+from nora.domain.lineage import split_room
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
     GRAPH_REPLAY_RECEIPT,
 )
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine, _read_snapshot
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, ReadyGraphInput
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
 from nora.memory.domain.wake import NotObservable, ReplayCoverage, ReplayItem
-from nora.policy import Policy
 
 
 class SqlReplayReceipts:
@@ -30,11 +29,10 @@ class SqlReplayReceipts:
         engine: AsyncEngine,
         access: IdentityAccess,
         lineage: LineagePolicy,
-        policy: Policy,
     ) -> None:
         self._engine = engine
         self._queries = SqlGraphQueryEngine(engine, access, lineage)
-        self._policy = policy
+        self._access = RetrievalAccess(access, lineage)
 
     @asynccontextmanager
     async def unit_lock(self, unit: str) -> AsyncIterator[None]:
@@ -48,16 +46,6 @@ class SqlReplayReceipts:
             )
             yield
 
-    def _room(self, unit: str, origin: str | None) -> tuple[ReadingRoom, str] | None:
-        room = (
-            self._policy.home_rooms().get(unit)
-            if origin is None
-            else resolve_slot_room(self._policy.rooms(), origin, unit=unit)
-        )
-        if room is None or not room.absorbed:
-            return None
-        return ReadingRoom(room.platform, room.primary_id), room_key(room.platform, room.primary_id)
-
     async def coverage(
         self, unit: str, until: datetime, *, since: datetime | None = None,
         room: str | None = None,
@@ -66,7 +54,8 @@ class SqlReplayReceipts:
         the unprovable ones split by those bounds. Reads stay bounded by `until` only."""
         time = GraphReadTime(until, event_ceiling=until)
         budget = GraphReadBudget(256, 256, 1, 1, 256, 120)
-        pending: list[tuple[ReplayItem, str]] = []
+        pending: list[tuple[ReplayItem, str | None]] = []
+        _, keys, direct = await self._access.unit_room_index(unit)
         excluded: dict[str, NotObservable] = {}
         async with (
             _read_snapshot(self._engine) as conn,
@@ -81,7 +70,7 @@ class SqlReplayReceipts:
             outside: Counter[str] = Counter()
             for unknown in await operator.replay_readiness(since):
                 bounded = not unknown.located or (
-                    unknown.in_window and self._in_room(unit, unknown.origin_room, room)
+                    unknown.in_window and (room is None or keys.get(unknown.origin_room) == room)
                 )
                 (unavailable if bounded else outside)[unknown.source] += unknown.count
             after = None
@@ -97,19 +86,14 @@ class SqlReplayReceipts:
                         budget,
                         excluded,
                         unavailable,
+                        keys, direct,
                     )
-                    if room is None or item[1] == room
+                    if room is None or keys.get(item[0].origin) == room
                 )
                 if batch.after is None:
                     break
                 after = batch.after
         return ReplayCoverage(tuple(pending), excluded, dict(unavailable), dict(outside))
-
-    def _in_room(self, unit: str, origin: str | None, room: str | None) -> bool:
-        if room is None:
-            return True
-        resolved = self._room(unit, origin)
-        return resolved is not None and resolved[1] == room
 
     async def _screen_page(
         self,
@@ -120,14 +104,15 @@ class SqlReplayReceipts:
         budget: GraphReadBudget,
         excluded: dict[str, NotObservable],
         unavailable: Counter[str],
-    ) -> tuple[tuple[ReplayItem, str], ...]:
+        keys: dict[str, str], direct: frozenset[str],
+    ) -> tuple[tuple[ReplayItem, str | None], ...]:
         opened = await operator.open_rows(
             tuple(item.graph_id for item in items), projection="structure"
         )
         if opened.status != "ok":
             raise RetrievalUnavailableError(opened.cause or "replay_candidate_bound")
         rows = {row.graph_id: row for row in opened.values}
-        pending: dict[str, tuple[ReplayItem, str]] = {}
+        pending: dict[str, tuple[ReplayItem, str | None]] = {}
         grouped: dict[ReadingRoom, list[str]] = defaultdict(list)
         for item in items:
             row = rows.get(item.graph_id)
@@ -143,20 +128,23 @@ class SqlReplayReceipts:
             if row.exposure == "operator":
                 excluded[item.graph_id] = "operator_exposure"
                 continue
-            if item.source == "presence_event":
-                excluded[item.graph_id] = "audience_unreconstructable"
+            origin = row.origin_room
+            if origin is not None and origin not in keys:
+                excluded[item.graph_id] = "outside_reading_scope"
                 continue
-            room = self._room(operator.unit, row.origin_room)
-            if room is None:
-                excluded[item.graph_id] = (
-                    "no_home_room" if row.origin_room is None else "outside_reading_scope"
-                )
-                continue
-            reading, key = room
+            lane = keys[origin] if origin in direct else None
+            if lane is None:
+                reading = ReadingRoom("", "", expected_unit=operator.unit, whole_unit=True)
+            else:
+                platform, conversation = split_room(lane)
+                if platform is None:
+                    excluded[item.graph_id] = "outside_reading_scope"
+                    continue
+                reading = ReadingRoom(platform, conversation)
             grouped[reading].append(item.graph_id)
             pending[item.graph_id] = (
-                ReplayItem(item.graph_id, item.source, item.event_time, row.origin_room),
-                key,
+                ReplayItem(item.graph_id, item.source, item.event_time, origin, item.stimulus),
+                lane,
             )
         for reading, ids in grouped.items():
             async with self._queries.audience_in(

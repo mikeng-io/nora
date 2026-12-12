@@ -70,9 +70,10 @@ class SqlGraphQueryEngine:
                 )
             if target.room is None:
                 raise RetrievalUnavailableError("reading_room_unavailable")
-            authority = _Audience(
-                self._access.access, target, scope, dm_rooms, _rooms(target.room), room
+            aliases = (
+                (scope.search_rooms or frozenset()) if scope.whole_unit else _rooms(target.room)
             )
+            authority = _Audience(self._access.access, target, scope, dm_rooms, aliases, room)
             async with _read_snapshot(self._engine, consume_bound=consume_request_snapshot) as conn:
                 session = SqlGraphRead(
                     conn, scope.unit, "audience", time, budget, deadline, authority
@@ -140,7 +141,8 @@ class SqlGraphQueryEngine:
             target, scope, rooms = await self._access.authority(room, frozenset(), time.system_at)
         if target.room is None or scope.unit != unit:
             raise RetrievalUnavailableError("reading_room_unavailable")
-        audience = _Audience(self._access.access, target, scope, rooms, _rooms(target.room), room)
+        aliases = (scope.search_rooms or frozenset()) if scope.whole_unit else _rooms(target.room)
+        audience = _Audience(self._access.access, target, scope, rooms, aliases, room)
         async with _read_snapshot(self._engine, transaction) as conn:
             session = SqlGraphRead(conn, unit, "audience", time, budget, deadline, audience)
             try:

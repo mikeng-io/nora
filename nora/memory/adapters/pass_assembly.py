@@ -130,7 +130,7 @@ class PassAssembler:
             floor = (due, *floor)
         elif isinstance(data, WakeInput):
             agenda, due_ids, agenda_stimuli = wake_blocks(
-                data, result, builder, seeds.anchors.graph_ids,
+                data, result, builder, seeds.wake_anchors,
             )
             floor = (*agenda, *floor)
         elif isinstance(data, ReviewInput) and seeds.review_due:
@@ -155,6 +155,10 @@ class PassAssembler:
             not isinstance(data, ProactiveInput) or data.event is not None
             or data.intention in due_ids, observed,
             agenda_stimuli, review_due, seeds.review_next,
+            frozenset(
+                identity for row in (*result.rows, *claims.rows) if row.graph_id in shown
+                for identity in row.excluded_identities
+            ),
         )
 
     async def _read_pass(
@@ -256,6 +260,7 @@ def _presentation_order(
             standing = replace(standing, status=claims.status, cause=claims.cause)
         block, ids = builder.standing_block(
             standing, seeds.room_ref, seeds.room_entity, open_room_and_unit=open_room_and_unit,
+            whole_unit=seeds.whole_unit,
         )
         late.append(block)
         shown.update(ids)

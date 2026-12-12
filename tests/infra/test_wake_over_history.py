@@ -265,10 +265,10 @@ async def test_replay_wake_renders_the_live_blocks(scenario):
     )
     from nora.memory import WakeClaim
     from tests.infra.test_retrieval_scope import AT
-    from tests.infra.test_wake_claims import GROUP, ORIGIN
+    from tests.infra.test_wake_claims import GROUP
 
     await scenario.item("floor-item", body="Recorded floor message", created_at=AT.isoformat())
-    batch = WakeClaim(GROUP, ORIGIN, (observation("floor-item"),), AT, "settled")
+    batch = WakeClaim(GROUP, (observation("floor-item"),), AT, "settled")
 
     live_model = WakeModel([])
     assert await runner(scenario, live_model).run(batch) == WakeClosed()
@@ -294,18 +294,17 @@ async def test_replay_wake_renders_the_live_blocks(scenario):
     ]
     assert live_order == list(floor_names)
     assert replay_order == live_order
-    presence_tag = re.search(r"<presence\b[^>]*>", replay_prompt)
+    presence_tag = re.search(r"<presence\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
     assert presence_tag is not None
-    assert 'status="unavailable"' in presence_tag.group(0)
-    assert f'cause="{REPLAY_PRESENCE_UNAVAILABLE_CAUSE}"' in presence_tag.group(0)
-    documents_tag = re.search(r"<documents\b[^>]*>", replay_prompt)
-    assert documents_tag is not None and 'status="unavailable"' in documents_tag.group(0)
+    assert 'status="unavailable"' in presence_tag.group(1)
+    assert f'cause="{REPLAY_PRESENCE_UNAVAILABLE_CAUSE}"' in presence_tag.group(1)
+    documents_tag = re.search(r"<documents\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
+    assert documents_tag is not None and 'status="unavailable"' in documents_tag.group(1)
     # No roster snapshot covers AT: <members> fails closed as unavailable and the wake still runs.
-    members_tag = re.search(r"<members\b[^>]*>", replay_prompt)
-    assert members_tag is not None and 'status="unavailable"' in members_tag.group(0)
-    assert "Recorded floor message" in replay_prompt.split("<transcript", 1)[1].split(
-        "</transcript>", 1,
-    )[0]
+    members_tag = re.search(r"<members\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
+    assert members_tag is not None and 'status="unavailable"' in members_tag.group(1)
+    transcript = replay_prompt.split("<transcript", 1)[1].split("</transcript>", 1)[0]
+    assert 'item="floor-item"' in transcript and "Recorded floor message" in transcript
 
 
 async def test_replay_wake_shows_nothing_after_its_clock(scenario):
@@ -320,7 +319,7 @@ async def test_replay_wake_shows_nothing_after_its_clock(scenario):
     from nora.persons import Persons
     from tests.infra.test_retrieval_scope import AT, OTHER, ROOM
     from tests.infra.test_retrieval_scope import PERSON as READER
-    from tests.infra.test_wake_claims import GROUP, ORIGIN
+    from tests.infra.test_wake_claims import GROUP
 
     later = AT + timedelta(seconds=10)
     earlier = AT - timedelta(days=1)
@@ -365,7 +364,7 @@ async def test_replay_wake_shows_nothing_after_its_clock(scenario):
     replay_rooms = replay_wake_rooms(
         scenario.policy, access, scenario.engine, display_name="Nora",
     )
-    batch = WakeClaim(GROUP, ORIGIN, (observation("at-clock"),), AT, "settled")
+    batch = WakeClaim(GROUP, (observation("at-clock"),), AT, "settled")
     assert isinstance(await runner(
         scenario, replay_model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS,
         rooms=replay_rooms,
@@ -381,3 +380,38 @@ async def test_replay_wake_shows_nothing_after_its_clock(scenario):
     assert "Message at wake clock" in at_clock_row and 'item="at-clock"' in at_clock_row
     assert "Future edit body" not in transcript
     assert "Future message body" not in transcript
+
+
+async def test_replay_batches_the_unit_not_the_room(scenario):
+    from datetime import timedelta
+
+    from nora.app.graph_replay import GraphReplay
+    from nora.infra.sql.cognitive_graph_schema import PRESENCE_EVENT, REGISTRY
+    from tests.infra.test_replay_receipt import receipts
+    from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, PERSON, UNIT
+
+    await scenario.item("first-room", at=AT - timedelta(seconds=4))
+    await scenario.item("sealed-room", room=DM, dm=True, person=OTHER,
+                        at=AT - timedelta(seconds=3))
+    await scenario.item("second-room", room=OTHER_ROOM, at=AT - timedelta(seconds=2))
+    at = AT - timedelta(seconds=1)
+    ms = int(at.timestamp() * 1000)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="place-change", unit=UNIT, kind="item", table_name=PRESENCE_EVENT.name,
+        ))
+        await conn.execute(sa.insert(PRESENCE_EVENT).values(
+            graph_id="place-change", unit=UNIT, subject_id=PERSON, person_id=PERSON,
+            circle_id="fixture-circle", event="stay_began", episode_ts=ms, at_ts=ms,
+            source_healthy=True, proof_from_ts=ms - 1000, proof_to_ts=ms,
+            occurred_at=at, asserted_at=at, exposure="internal",
+        ))
+    await bootstrap_ready(scenario.engine)
+    plan = await GraphReplay(receipts(scenario), 4).inspect(UNIT, AT)
+    batches = [(b.group.room, tuple(s.graph_id for s in b.stimuli)) for b in plan.batches]
+    assert batches == [
+        (f"signal:{DM}", ("sealed-room",)),
+        (None, ("first-room", "second-room", "place-change")),
+    ]
+    [unit] = [batch for batch in plan.batches if batch.group.room is None]
+    assert unit.stimuli[-1].kind == "presence_change"

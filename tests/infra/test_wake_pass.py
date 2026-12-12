@@ -11,14 +11,13 @@ from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import CognitionConfig
 from nora.engagement.slots import ConversationSlots
 from nora.memory import WakeClosed, WakeFailed
-from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_wake_pass import ScriptedWakePass
 from tests.infra.test_graph_debrief import wiring
 from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import AT
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_wake_claims import GROUP, ORIGIN, POLICY, stimulus
+from tests.infra.test_wake_claims import GROUP, POLICY, claim_store, stimulus
 
 
 def worker(scenario, script, *, room_slots=None, debrief_wiring=None, clock=lambda: AT, **settings):
@@ -34,9 +33,9 @@ def worker(scenario, script, *, room_slots=None, debrief_wiring=None, clock=lamb
     )
     runner = ScriptedWakePass(script)
     metrics = Metrics()
-    store = SqlWakeClaims(scenario.engine)
+    store = claim_store(scenario)
     config = CognitionConfig(**{"quiet_seconds": 1, "cooldown_seconds": 0, **settings})
-    return WakePoller(store, runner, retry, scenario.policy, metrics, clock, config=config), (
+    return WakePoller(store, runner, retry, metrics, clock, config=config), (
         runner, metrics,
     )
 
@@ -94,11 +93,11 @@ async def test_the_third_counted_failure_parks_the_set(scenario):
 
 async def test_a_late_settlement_cannot_close_a_reclaimed_row(scenario):
     await stimulus(scenario, "generated")
-    store = SqlWakeClaims(scenario.engine)
-    first = await store.claim(GROUP, ORIGIN, AT, POLICY)
+    store = claim_store(scenario)
+    first = await store.claim(GROUP, AT, POLICY)
     later = AT + timedelta(seconds=31)
     await store.recover(later, timedelta(seconds=30))
-    second = await store.claim(GROUP, ORIGIN, later, POLICY)
+    second = await store.claim(GROUP, later, POLICY)
     assert first is not None and second is not None
     assert second.pass_id != first.pass_id
     await store.settle(first, WakeClosed(), later)
@@ -111,8 +110,8 @@ async def test_a_late_settlement_cannot_close_a_reclaimed_row(scenario):
 
 async def test_a_restarted_poller_releases_stale_claims_uncounted(scenario):
     await stimulus(scenario, "generated")
-    store = SqlWakeClaims(scenario.engine)
-    claim = await store.claim(GROUP, ORIGIN, AT, POLICY)
+    store = claim_store(scenario)
+    claim = await store.claim(GROUP, AT, POLICY)
     assert claim is not None
     poller, (runner, _) = worker(scenario, {}, clock=lambda: AT + timedelta(seconds=31),
                                  cooldown_seconds=10, session_timeout_seconds=30)
@@ -126,7 +125,7 @@ async def test_a_restarted_poller_releases_stale_claims_uncounted(scenario):
 
 async def test_running_wakes_never_block_the_next_tick_or_exceed_capacity(scenario):
     for index in range(3):
-        await stimulus(scenario, f"generated-{index}", unit=f"unit-{index}")
+        await stimulus(scenario, f"generated-{index}", unit=f"unit-{index}", room=None)
     started = asyncio.Queue()
     finish = asyncio.Event()
     now = AT

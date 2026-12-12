@@ -8,6 +8,8 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.app.proactive_poller import ProactivePoller
 from nora.app.wake_poller import WakePoller
 from nora.engagement.slots import ConversationSlots
@@ -18,12 +20,13 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.engine import create_async_engine
-from nora.memory import WakeClosed, WakeGroup, WakePolicy
+from nora.memory import WakeClosed, WakeGroup, WakePolicy, wire
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
-from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.graph_clock import GraphClock
 from nora.obs.metrics import Metrics
+from nora.persons import Persons
+from nora.policy import Conversation, Policy
 from nora.subject.obtain import moving_semantic_clock
 from tests.fakes import FakeClock
 
@@ -63,7 +66,12 @@ async def _claims(engine):
 async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
     engine = create_async_engine(clean_pg_url)
     clock = SemanticClock()
-    store = SqlWakeClaims(engine)
+    room = Conversation(
+        "signal", frozenset({"g1"}), frozenset(), primary_id="g1", unit="semantic-unit",
+    )
+    policy = Policy((room,), _by_id={("signal", "g1"): room})
+    access = IdentityAccess.for_files(Persons({}, {}), policy)
+    store = wire.wake_claims(engine, access, LineagePolicy.from_policy(policy, access=access))
     first_eligible = T0 + timedelta(hours=1)
     try:
         async with engine.begin() as conn:
@@ -81,7 +89,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
 
         runner = Pass()
         poller = WakePoller(
-            store, runner, Debrief(), SimpleNamespace(home_rooms=lambda: {}),
+            store, runner, Debrief(),
             Metrics(), clock,
             config=SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,
                 quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
@@ -91,7 +99,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
         await poller.poll()
         assert runner.claims == []
         clock.advance(3601)
-        assert await store.groups(clock.now) != ()
+        assert (await store.groups(clock.now))[0]
         await poller.poll()
         await poller.drain()
         assert len(runner.claims) == 1
@@ -141,13 +149,13 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
             await _registry(conn, "e3")
             await _stimulus(conn, "e3", clock.now)
         admission = WakePolicy(0, 0, 10, 3600, 100, 2, 1000)
-        group = WakeGroup("semantic-unit", "signal:g1")
+        group = WakeGroup("semantic-unit", None)
         clock.advance(99)
-        assert await store.claim(group, "signal:g1", clock.now, admission) is None
+        assert await store.claim(group, clock.now, admission) is None
         rows = await _claims(engine)
         assert hanging_pass in {row["pass_id"] for row in rows}
         clock.advance(2)
-        retry = await store.claim(group, "signal:g1", clock.now, admission)
+        retry = await store.claim(group, clock.now, admission)
         assert retry is not None
         rows = await _claims(engine)
         retried = [row for row in rows if row["pass_id"] == retry.pass_id]

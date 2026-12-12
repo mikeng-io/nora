@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -12,6 +12,7 @@ from typing import Any
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
+from nora.memory.domain.admission_proposals import PassContext
 
 
 @dataclass(slots=True)
@@ -22,6 +23,7 @@ class ActPass:
     ordinals: Counter[str] = field(default_factory=Counter)
     requests: dict[tuple[str, str], int] = field(default_factory=dict)
     shown: set[str] = field(default_factory=set)
+    shown_exclusions: set[str] = field(default_factory=set)
     handles: dict[str, str] = field(default_factory=dict)
     created_intentions: set[str] = field(default_factory=set)
     internal: set[str] = field(default_factory=set)
@@ -126,10 +128,23 @@ def pass_created_intentions() -> set[str] | None:
     return active.created_intentions if active is not None else None
 
 
-def seed_pass_shown(ids: frozenset[str]) -> None:
-    shown = pass_shown()
-    if shown is not None:
-        shown.update(ids)
+def seed_pass_shown(ids: Iterable[str], exclusions: Iterable[str] = ()) -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.shown.update(ids)
+        active.shown_exclusions.update(exclusions)
+
+
+def pass_exclusions(context: PassContext) -> tuple[str, ...]:
+    active = _active_pass.get()
+    held = active.authority.pass_context if active is not None else None
+    if (
+        active is None or held is None or held.pass_id != context.pass_id
+        or held.unit != context.unit or held.occasion != context.occasion
+        or context.occasion not in ("wake", "wake_history", "review")
+    ):
+        return ()
+    return tuple(sorted(active.shown_exclusions))
 
 
 def begin_pass_tool(tool_use: dict[str, Any]) -> None:

@@ -31,7 +31,7 @@ def _instant(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value is not None else None
 
 
-def _content(source: str, image: Mapping[str, Any], target: RenderRoom) -> object:
+def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -> object:
     if source in ROLLUP_CONTENT_FIELDS:
         kind = {"presence_stays": "stay", "presence_trips": "trip"}.get(
             source, source.removeprefix("rollup_"),
@@ -78,14 +78,15 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom) -> objec
     return {name: image[name] for name in SEARCHABLE_SOURCES.get(source, ()) if name in image}
 
 
-def _social_content(image: Mapping[str, Any], target: RenderRoom) -> dict[str, object]:
+def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict[str, object]:
+    """`target` None is a unit read: no room sees it, and a citing row keeps the place limit."""
     kind = image.get("source_kind")
     content: dict[str, object] = {"kind": kind}
     content.update({key: image[key] for key in ("caption", "alt_text") if image.get(key)})
     if image.get("media_withheld"):
         return content
     if ((place := image.get("location")) and (person := image.get("person"))
-            and location_shown(person, target)):
+            and (target is None or location_shown(person, target))):
         content["location"] = place
     if media := image.get("media"):
         unread = ("not read yet" if image.get("media_outcome") in (None, "capped")

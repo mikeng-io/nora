@@ -9,7 +9,6 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION_VERDICT, LESSO
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import ROW_HISTORY
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
-from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
@@ -23,7 +22,7 @@ from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_retrieval_scope import AT, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention, serves
-from tests.infra.test_wake_claims import GROUP, ORIGIN, POLICY
+from tests.infra.test_wake_claims import GROUP, POLICY, claim_store
 
 
 async def resting(scenario, source, target):
@@ -130,8 +129,8 @@ async def test_tally_publishes_the_overtaken_lesson_once_per_counts_and_wake_cla
     await rebuild(scenario, lesson)
     assert await dependencies(scenario) == ((lesson, "0:1"),)
 
-    claim = await SqlWakeClaims(scenario.engine).claim(
-        GROUP, ORIGIN, now + timedelta(seconds=5), POLICY,
+    claim = await claim_store(scenario).claim(
+        GROUP, now + timedelta(seconds=5), POLICY,
     )
     assert claim is not None
     assert any(s.graph_id == lesson and s.occurrence == "0:1" for s in claim.stimuli)

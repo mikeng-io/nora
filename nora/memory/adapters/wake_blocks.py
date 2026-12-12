@@ -30,6 +30,7 @@ def wake_blocks(
     def stimulus_attrs(stimulus: GraphStimulus, _: int) -> tuple[tuple[str, str], ...]:
         return (
             ("kind", stimulus.kind), ("time", stimulus.eligible_at.isoformat()),
+            ("room", builder.room_label(stimulus.room or rows[stimulus.graph_id].origin_room)),
         )
 
     remaining = tuple(

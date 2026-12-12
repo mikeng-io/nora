@@ -45,6 +45,7 @@ class ReadingRoom:
     live: LiveRoom | None = None
     require_live_for_exclusions: bool = False
     expected_unit: str | None = None
+    whole_unit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +60,7 @@ class RetrievalScope:
     audience_complete: bool = True
     search_rooms: frozenset[str] | None = None
     search_dm_rooms: frozenset[str] = frozenset()
+    whole_unit: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +159,7 @@ class RetrievedRow:
     input_digest: str | None = None
     grade: str | None = None
     prediction: str | None = None
+    excluded_identities: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

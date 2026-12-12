@@ -16,7 +16,7 @@ from nora.memory.wire import WAKE_HISTORY_TOOLS
 from tests.infra.test_replay_receipt import receipts
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_wake_claims import GROUP, ORIGIN
+from tests.infra.test_wake_claims import GROUP
 from tests.infra.test_wake_runner import WakeModel, runner
 
 PARENT_BODY = "Generated parent body that was deleted later"
@@ -58,7 +58,7 @@ async def test_replay_wake_observes_touches_of_a_parent_hidden_later(scenario):
     for until, expected in ((REACTED, ("parent-reaction",)),
                             (DELETED, ("parent-reaction", "parent-deletion"))):
         coverage = await receipts(scenario).coverage(UNIT, until)
-        # Observable at its clock, so never screened, least of all as `no_home_room`.
+        # Observable at its clock under unit authority.
         assert coverage.not_observable == {}, (until, coverage.not_observable)
         assert tuple(item.graph_id for item, _ in coverage.pending) == expected
         assert {item.origin for item, _ in coverage.pending} == {ROOM}
@@ -70,7 +70,7 @@ async def test_replay_wake_observes_touches_of_a_parent_hidden_later(scenario):
         model = WakeModel([])
         replay = runner(scenario, model, occasion="wake_history", offered=WAKE_HISTORY_TOOLS)
         stimulus = GraphStimulus(UNIT, "new_item", graph_id, at, table.name, ROOM, PERSON)
-        result = await replay.run(WakeClaim(GROUP, ORIGIN, (stimulus,), at, "settled"))
+        result = await replay.run(WakeClaim(GROUP, (stimulus,), at, "settled"))
 
         assert isinstance(result, WakeClosed), (graph_id, result)
         assert tuple(id_ for id_, _ in result.observed) == (graph_id,)
