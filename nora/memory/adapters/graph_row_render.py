@@ -233,8 +233,10 @@ def render_open_intention(
 
 def render_related_rows(
     rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
+    names: Mapping[str, str] | None = None,
 ) -> str:
     """Render each related row with its distance from an anchor."""
     return render_graph_rows(
-        rows, now=now, reading_room=reading_room, dm_rooms=dm_rooms, show_distance=True,
+        rows, now=now, reading_room=reading_room, dm_rooms=dm_rooms,
+        show_distance=True, names=names,
     )
