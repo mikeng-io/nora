@@ -48,9 +48,10 @@ chooses or widens its authority.
   ([graph](graph.md)). Work that spans units opens one context per unit.
 - The unit authority is not a room's view: nobody reads what reflection reads.
   What may reach a room is decided when a row is shown there, from the lineage
-  it inherited ([boundaries](boundaries.md#scope)). It admits raw items only from
-  rooms known not to be direct; a room it cannot place is refused. A wake of a
-  direct room's own changes reads that room as its holder would.
+  it inherited ([boundaries](boundaries.md#scope)). It admits items and
+  exchanges only from rooms known not to be direct; a room it cannot place is
+  refused. A wake of a direct room's own changes, or a review of its own rows,
+  reads that room as its holder would.
 - No authority receives content that a forget request, a hide or retention
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source
