@@ -536,7 +536,8 @@ class Runner:
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
             seed_cursor = await _write_seed(case, subject, cut)
-            await self._index_restored(subject, custody)
+            with clock.held():
+                await self._index_restored(subject, custody)
             driver = JourneyDriver(subject)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)

@@ -1,5 +1,6 @@
 """Audit the committed writes made by a stubbed trial against its semantic clock."""
 
+import importlib
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from nora.infra.sql import create_sql_engine
 from nora.subject.eval_evidence import read_events
 from nora.subject.trial_time_gate import cut_parameters, future_predicates, future_rows
 from tests.integration.subject.eval_runner_support import (
+    CUT_MS,
     GeneratedModel,
     case,
     evidence_run,
@@ -92,6 +94,38 @@ async def test_trial_writers_use_the_subject_clock(
     assert not future, str(future)
     scan = scan_requests(read_events(evidence.path))
     assert scan.requests and not (scan.leaks or scan.unavailable), scan
+
+
+async def test_building_the_index_takes_no_trial_time(
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    waited = [0.0]
+    monkeypatch.setattr(
+        importlib.import_module("nora.subject.obtain"), "monotonic",
+        lambda: time.monotonic() + waited[0])
+    run = runner(clean_pg_url, pg_template, GeneratedModel(), tmp_path)
+    index, drive = run._index_restored, run._drive
+    started = []
+
+    async def slow(*args):
+        await index(*args)
+        waited[0] += 2_100
+
+    async def first(scenario, driver, facts, seed_cursor, clock):
+        before = clock()
+        waited[0] += 5
+        started.append((before, clock() - before))
+        return await drive(scenario, driver, facts, seed_cursor, clock)
+
+    monkeypatch.setattr(run, "_index_restored", slow)
+    monkeypatch.setattr(run, "_drive", first)
+    with evidence_run(tmp_path):
+        result = await run.run(case((say("ask"),), (judged("ask"),)))
+    assert result.verdict == PASS, result.error
+    (at, moved), = started
+    assert timedelta() <= at - datetime.fromtimestamp(CUT_MS / 1000, UTC) < timedelta(minutes=1)
+    assert moved >= timedelta(seconds=5)
 
 
 async def test_clockless_channel_observation_is_covered_by_the_trial_cut(clean_pg_url):
