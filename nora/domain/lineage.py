@@ -77,6 +77,7 @@ __all__ = [
     "note_revision_lineage",
     "own_room_lineage",
     "room_key",
+    "social_subjects",
     "split_room",
     "unresolved",
 ]
@@ -203,6 +204,14 @@ class Lineage:
                 return entries
         return ()
 
+    def entries(self) -> Iterable[LineageEntry]:
+        """Visit each entry and the evidence it reads."""
+        pending = [entry for _, entries in self.sections for entry in entries]
+        while pending:
+            entry = pending.pop()
+            yield entry
+            pending.extend(entry.reads)
+
     def union(self, other: Lineage) -> Lineage:
         """Every entry of both, section by section: what a row that rests on
         both rests on (a set)."""
@@ -255,6 +264,14 @@ def split_room(ref: str) -> tuple[str | None, str]:
     if sep and platform in PLATFORMS and conversation_id:
         return platform, conversation_id
     return None, ref
+
+
+def social_subjects(lineage: Lineage) -> frozenset[str]:
+    """Every post author reached by the row, including nested reads."""
+    return frozenset(
+        entry.subject for entry in lineage.entries()
+        if entry.kind == SOCIAL and entry.subject is not None
+    )
 
 
 def message(room: str) -> LineageEntry:

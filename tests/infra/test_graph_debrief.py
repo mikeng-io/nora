@@ -37,7 +37,7 @@ from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_situation_staleness import intention
+from tests.infra.test_situation_staleness import intention, unit_intention
 from tests.unit.test_engagement_pipeline import _msg
 
 CONTEXT = replace(PASS, unit=UNIT, room=ROOM, occasion="called", pass_id="finished-pass")  # noqa: S106
@@ -213,7 +213,7 @@ async def test_debrief_standing_includes_unit_and_local_intentions_only(scenario
     w, _ = wiring(scenario, [], clock=lambda: AT + timedelta(hours=2))
     await intention(scenario, "local-open")
     await intention(scenario, "other-room-open", origin_room=OTHER_ROOM)
-    await intention(scenario, "unit-open", origin_room=None)
+    await unit_intention(scenario, "unit-open")
 
     await run(w)
 

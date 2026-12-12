@@ -32,7 +32,7 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
-from tests.infra.test_situation_staleness import intention, refuse_count, serves
+from tests.infra.test_situation_staleness import intention, refuse_count, serves, unit_intention
 
 scenario = scope_scenario
 SCOPE = PassScope(READ, UNIT)
@@ -117,7 +117,7 @@ async def test_wake_anchors_claimed_stimuli_items_rooms_people_and_intentions(sc
 async def test_debrief_anchors_own_items_room_and_open_local_or_unit_intentions(scenario) -> None:
     await pointers(scenario)
     await intention(scenario, "local")
-    await intention(scenario, "unit-wide", origin_room=None)
+    await unit_intention(scenario, "unit-wide")
     await intention(scenario, "other-room", origin_room=OTHER_ROOM)
     await intention(scenario, "closed", state="ended", ending="achieved", ended_at=AT)
     data = DebriefInput(("act", "emitted"))

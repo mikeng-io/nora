@@ -516,7 +516,17 @@ class _Admission:
             room, dm = base.origin_room, base.room_is_dm
         delivers = isinstance(data, CreateIntention) and data.delivery_mode == "choose_moment"
         if self.context.room is None and evidence and not delivers:
-            rooms = {r.origin_room for r in evidence if r.origin_room is not None}
+            rooms = {
+                r.origin_room for r in evidence
+                if r.origin_room is not None and r.pointer_kind != "room"
+            }
+            if base is not None:
+                if base.origin_room is not None:
+                    rooms.add(base.origin_room)
+                else:
+                    rooms.update(
+                        entry.origin for entry in base.lineage.entries() if entry.origin is not None
+                    )
             room, dm = next(iter(rooms)) if len(rooms) == 1 else None, False
         if scope.origin_room is not None:
             answer = self.refs.rooms.get(scope.origin_room)
@@ -542,12 +552,15 @@ class _Admission:
             room, dm = next(iter(private_rooms)), True
             if room is None:
                 raise _RefusalError("unresolved_room", "origin_room")
+        written_in = Lineage()
+        if room is not None and room == self.context.room:
+            written_in = Lineage.of({ROW: (unresolved(room) if dm else message(room),)})
         restrictions = inherited_scope(
             (
                 InputScope(r.excluded_identities, cast(Exposure, r.exposure), _lineage(r))
                 for r in inherited
             ),
-            build_lineage=Lineage(),
+            build_lineage=written_in,
             minimum="external",
         )
         exposure = scope.exposure or restrictions.exposure
@@ -713,31 +726,19 @@ def _source_reference(
 
 
 def _lineage(row: RowFacts) -> Lineage:
-    if row.kind == "item":
-        if row.source in _SPEECH_SOURCES | {"message_delete"} and not row.room_is_dm:
-            entry = message(row.origin_room) if row.origin_room else unresolved(None)
-        elif row.source in _SOCIAL_SOURCES or row.source == "presence_event":
-            kind = PRESENCE if row.source == "presence_event" else SOCIAL
-            subject = row.identities[0] if len(row.identities) == 1 else None
-            entry = LineageEntry(kind, subject, row.origin_room)
-        else:
-            entry = None
-        if entry is not None:
-            return row.lineage.union(Lineage.of({ROW: (entry,)}))
+    speech = (
+        row.kind == "item" and row.source in _SPEECH_SOURCES | {"message_delete"}
+    ) or row.table == "graph_exchange"
+    if speech and not row.room_is_dm:
+        entry = message(row.origin_room) if row.origin_room else unresolved(None)
+        return row.lineage.union(Lineage.of({ROW: (entry,)}))
+    if row.kind == "item" and (row.source in _SOCIAL_SOURCES or row.source == "presence_event"):
+        kind = PRESENCE if row.source == "presence_event" else SOCIAL
+        subject = row.identities[0] if len(row.identities) == 1 else None
+        entry = LineageEntry(kind, subject, row.origin_room)
+        return row.lineage.union(Lineage.of({ROW: (entry,)}))
     if row.pointer_kind == "room":
         return row.lineage
     if row.origin_room is not None and not row.lineage.sections:
         return Lineage.of({ROW: (unresolved(row.origin_room),)})
     return row.lineage
-
-
-def social_subjects(lineage: Lineage) -> frozenset[str]:
-    """Every post author reached by the row, including nested reads."""
-    pending = [entry for _, entries in lineage.sections for entry in entries]
-    subjects: set[str] = set()
-    while pending:
-        entry = pending.pop()
-        if entry.kind == SOCIAL and entry.subject is not None:
-            subjects.add(entry.subject)
-        pending.extend(entry.reads)
-    return frozenset(subjects)

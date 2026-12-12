@@ -63,6 +63,7 @@ from ..domain.lineage import (
     PRESENCE,
     ROW,
     SOCIAL,
+    UNRESOLVED,
     WORKING_SET,
     Lineage,
     LineageEntry,
@@ -195,14 +196,17 @@ PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
 
 def entry_permits(entry: LineageEntry, target: RenderRoom, *, origin: str | None) -> bool:
     """May B be shown something resting on `entry`? `origin` is the room the
-    row carrying it was written in: the only room an unknown kind is shown in."""
+    row carrying it was written in. Unknown evidence also keeps its own room."""
     if excluded(entry.exclude_persons, target):
         return False
     if entry.subject is not None:
         entry = replace(entry, subject=target.canonical(entry.subject))
     predicate = PREDICATES.get(entry.kind)
     if predicate is None:
-        return target.room is not None and target.room.is_room(origin)
+        room = target.room
+        return room is not None and room.is_room(origin) and (
+            room.is_room(entry.origin) if entry.origin is not None else entry.kind != UNRESOLVED
+        )
     return predicate(entry, target)
 
 

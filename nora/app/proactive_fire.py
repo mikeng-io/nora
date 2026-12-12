@@ -51,7 +51,6 @@ from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
 from nora.persons import Persons
-from nora.platform.whatsapp.jid import LID_SERVER, PHONE_SERVER, lid_form, parse_jid, phone_form
 from nora.policy import Policy
 
 _BLOCKS: tuple[BlockDeclaration, ...] = (
@@ -357,16 +356,10 @@ class ProactiveFire:
             # A platform's empty member list is a failed read: somebody is there to deliver to.
             return LiveRoom(frozenset(person.person_id for person in view.people),
                             view.unnamed, view.available and bool(view.people), view.degraded)
-        address = target.conversation_id
-        if target.platform == "whatsapp":
-            jid = parse_jid(address)
-            if jid is None or jid.server not in (PHONE_SERVER, LID_SERVER):
-                return LiveRoom(frozenset(), available=False)
-            address = phone_form(jid.user) if jid.server == PHONE_SERVER else lid_form(jid.user)
-        person = await self._room.access.resolve_ref(target.platform, address)
+        person = await self._room.access.direct_holder(target.platform, target.conversation_id)
         if person is None:
             return LiveRoom(frozenset(), available=False)
-        return LiveRoom(frozenset({person.person_id}))
+        return LiveRoom(frozenset({person}))
 
 
 def _floor(

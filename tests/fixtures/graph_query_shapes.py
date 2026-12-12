@@ -151,12 +151,13 @@ async def seed_review_probe(conn: AsyncConnection, unit: str, first: int, last: 
         sa.text("""
         INSERT INTO claim(id, unit, kind, basis, state, writer, part,
                           reasoning, confidence, exposure, content, prediction, asserted_at,
-                          window_end)
+                          window_end, origin_room)
         SELECT 'fixture-guess:' || n, :unit, 'claim', 'inferred', 'live', 'synthetic', 'guess',
                'abduced', 'low', 'internal', jsonb_build_object('text', CAST(:phrase AS text)),
                'generated prediction', CAST(:now AS timestamptz) - interval '2 days',
                CAST(:now AS timestamptz)
-               + CASE WHEN n = 1 THEN interval '-1 day' ELSE interval '1 day' END
+               + CASE WHEN n = 1 THEN interval '-1 day' ELSE interval '1 day' END,
+               'signal:retrieval-room'
           FROM generate_series(CAST(:first AS integer), CAST(:last AS integer)) n
     """),
         params,

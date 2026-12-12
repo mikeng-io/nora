@@ -22,6 +22,7 @@ from nora.domain.lineage import (
     LineageEntry,
     LiveRoom,
     message,
+    unresolved,
 )
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
@@ -163,6 +164,7 @@ class Scenario:
         await self.graph.create(ENTITY, {
             "id": graph_id, "unit": UNIT, "kind": "entity", "basis": "computed",
             "state": "admitted", "exposure": "internal", "writer": "fixture",
+            "origin_room": ROOM if fields.get("pointer_kind") is None else None,
             "asserted_at": AT, "name": graph_id, **fields,
         })
 
@@ -255,14 +257,22 @@ async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(s
     await scenario.item("dm-evidence", room=DM, dm=True, person=OTHER)
     await scenario.claim(
         "dm-claim", origin_room=f"signal:{DM}",
-        lineage=Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json(),
+        lineage=Lineage.of({ROW: (unresolved(f"signal:{DM}"),)}).to_json(),
+    )
+    await scenario.claim(
+        "mixed-dm-claim", origin_room=f"signal:{DM}",
+        lineage=Lineage.of({ROW: (unresolved(f"signal:{DM}"), unresolved(ROOM))}).to_json(),
     )
     await write_edge(scenario, "dm-claim", "dm-evidence", "cites")
     result = await scenario.service().retrieve(
-        READ, references("dm-claim", "dm-evidence"), BOUNDS,
+        READ, references("dm-claim", "mixed-dm-claim", "dm-evidence"), BOUNDS,
     )
     assert [row.graph_id for row in result.rows] == ["dm-claim"]
     assert result.rows[0].origin_room == f"signal:{DM}"
+    direct = await scenario.service().retrieve(
+        ReadingRoom("signal", DM), references("dm-claim", "mixed-dm-claim"), BOUNDS,
+    )
+    assert [row.graph_id for row in direct.rows if row.kind == "claim"] == ["dm-claim"]
 
 
 @pytest.mark.parametrize("with_lineage", [True, False], ids=["with-lineage", "without-lineage"])
@@ -311,11 +321,15 @@ async def test_lineage_follows_existing_room_and_nested_entry_permits(scenario) 
     assert [row.graph_id for row in result.rows] == ["same-room-lineage"]
 
 
-async def test_a_claim_shows_where_the_speech_it_cites_may_show(scenario) -> None:
+@pytest.mark.parametrize("source", ["message", "exchange"])
+async def test_a_claim_shows_where_the_speech_it_cites_may_show(scenario, source) -> None:
     subset = Conversation("signal", frozenset({"subset-room"}), frozenset({PERSON}),
                           primary_id="subset-room", unit=UNIT)
     scenario.policy = Policy((*scenario.policy.rooms(), subset))
-    await scenario.item("spoken")
+    if source == "exchange":
+        await scenario.exchange("spoken", lineage={})
+    else:
+        await scenario.item("spoken")
     await scenario.inferred_claim("from-speech", "spoken")
     await scenario.claim("control")
     request = references("from-speech", "control")
@@ -411,7 +425,7 @@ async def test_a_derived_row_without_room_or_lineage_is_not_shown(scenario) -> N
     visible = {"room-claim", "roomless-item", "computed-entity"}
     await scenario.claim("unknown-claim", origin_room=None)
     await intention(scenario, "unknown-intention", origin_room=None)
-    await scenario.entity("unknown-entity", basis="inferred", reasoning="deduced",
+    await scenario.entity("unknown-entity", origin_room=None, basis="inferred", reasoning="deduced",
                           confidence="high")
     await scenario.claim("room-claim")
     await scenario.item("roomless-item", origin_room=None)

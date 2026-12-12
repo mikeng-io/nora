@@ -16,8 +16,8 @@ from nora.domain.lineage import (
     RoomFacts,
     message,
     room_key,
+    social_subjects,
 )
-from nora.memory.domain.admission import social_subjects
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
 

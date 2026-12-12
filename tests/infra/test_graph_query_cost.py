@@ -184,7 +184,7 @@ async def test_audience_common_term_search_work_is_bounded(scenario, record_prop
 async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_property):
     term = "Generated foreground room calibration"
     key = "foreground-lexical"
-    await scenario.claim(key, origin_room=None, content={"text": term})
+    await scenario.claim(key, content={"text": term})
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(scenario.engine, access, LineagePolicy.from_policy(
         scenario.policy, access=access,

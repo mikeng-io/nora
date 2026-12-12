@@ -6,13 +6,11 @@ from dataclasses import replace
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, excluded, section_permits
 from nora.agent.whereis import circles_from_persons
-from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.lineage import LiveRoom, room_key, social_subjects, split_room
 from nora.domain.live import LiveSequence
-from nora.memory.domain.admission import social_subjects
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.persons import Persons
-from nora.platform.whatsapp.jid import is_lid_jid, is_phone_jid, lid_form, parse_jid, phone_form
 from nora.policy import Policy
 
 
@@ -84,7 +82,7 @@ class AdmissionIdentity:
                 return False
             people = target.room.persons
             if destination.is_dm:
-                holder = await self._dm_holder(platform, room_id)
+                holder = await self._access.direct_holder(platform, room_id)
                 if holder is None:
                     return False
                 people = frozenset({holder})
@@ -93,7 +91,7 @@ class AdmissionIdentity:
             target = target.with_live(LiveRoom(people) if people is not None else None)
             exclusions = (self._access.subject_id_for(person) for person in row.excluded_identities)
             if excluded(exclusions, target) or not all(
-                section_permits(entries, target, origin=row.origin_room)
+                entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections
             ):
                 return False
@@ -101,15 +99,6 @@ class AdmissionIdentity:
             return not subjects or not await self._access.social_off_ids(subjects)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-
-    async def _dm_holder(self, platform: str, address: str) -> str | None:
-        if platform == "whatsapp" and (jid := parse_jid(address)) is not None:
-            if is_phone_jid(address):
-                address = phone_form(jid.user)
-            elif is_lid_jid(address):
-                address = lid_form(jid.user)
-        holder = await self._access.resolve_ref(platform, address)
-        return holder.person_id if holder is not None else None
 
     def is_nora(self, platform: str | None, sender: str | None) -> bool:
         if platform is None or not sender:

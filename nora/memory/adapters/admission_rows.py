@@ -211,6 +211,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     )
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
+    if table.name == "graph_exchange":
+        needed.append(table.c.platform.label("source_platform"))
     source: FromClause = table
     if table.name in ITEM_SOURCES:
         stimulus = GRAPH_STIMULUS.c
@@ -221,13 +223,11 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         ))
         needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
     if table.name == "message_delete":
-        return sa.select(
-            *needed, MESSAGES.c.platform.label("source_platform"),
+        source = source.join(MESSAGES, MESSAGES.c.id == table.c.message_id)
+        needed.extend((
+            MESSAGES.c.platform.label("source_platform"),
             MESSAGES.c.conversation_type.label("source_room_type"),
-        ).select_from(source.join(
-            MESSAGES,
-            (MESSAGES.c.id == table.c.message_id) & (MESSAGES.c.unit == table.c.unit),
-        )).where(visibility)
+        ))
     if table.name not in _SPEECH:
         stmt = sa.select(*needed).select_from(source)
         return stmt.where(visibility)

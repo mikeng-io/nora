@@ -162,7 +162,9 @@ def test_an_unknown_kind_shows_only_in_the_rows_origin_room(kind):
     entry = LineageEntry(kind=kind, subject="a", origin="a")
     assert entry_permits(entry, _in(A), origin="a")
     assert not entry_permits(entry, _in(B), origin="a")
+    assert not entry_permits(entry, _in(B), origin="b")
     assert not entry_permits(entry, _in(A), origin=None)
+    assert entry_permits(LineageEntry(kind), _in(A), origin="a") == (kind != UNRESOLVED)
 
 
 def test_an_empty_section_is_unknown():
@@ -312,14 +314,15 @@ def test_a_note_is_withheld_in_a_wider_room_and_the_rest_are_visible():
     assert [n.title for n in in_a.notes] == ["raised here", "legacy revision"]
 
 
-def test_a_failing_section_is_withheld_independently():
+@pytest.mark.parametrize("withheld", [LineageEntry(kind="presence", subject="p1"), unresolved("c")])
+def test_a_failing_section_is_withheld_independently(withheld):
     standing = replace(_standing("b"), lineage=Lineage.of({
-        BODY: [message("discord:b")], WORKING_SET: [message("discord:b"), unresolved("c")],
+        BODY: [message("discord:b")], WORKING_SET: [message("discord:b"), unresolved("b")],
     }))
     view = derived_view(notes=(), standing=standing, target=_in(B))
     assert (view.standing, view.standing_working_set) == (True, True)
     split = replace(standing, lineage=Lineage.of({
-        BODY: [message("discord:b")], WORKING_SET: [LineageEntry(kind="presence", subject="p1")],
+        BODY: [message("discord:b")], WORKING_SET: [withheld],
     }))
     split_view = derived_view(notes=(), standing=split, target=_in(B))
     assert (split_view.standing, split_view.standing_working_set) == (True, False)

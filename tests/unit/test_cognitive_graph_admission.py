@@ -6,7 +6,9 @@ from typing import cast, get_args
 
 import pytest
 
-from nora.domain.lineage import ROW, Lineage, message
+from nora.agent.lineage import section_permits
+from nora.domain.lineage import ROW, Lineage, LiveRoom, RenderRoom, message, unresolved
+from nora.domain.lineage import RoomFacts as ReadingRoomFacts
 from nora.memory.domain.admission import (
     Admitted,
     FormRefusal,
@@ -342,7 +344,8 @@ def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:
         ((None,), None, False, None),
         (("group", "dm"), None, False, "dm"),
         (("other",), "group", False, "group"),
-        (("other",), None, True, "other"),
+        (("other",), None, True, None),
+        ((None,), None, True, "group"),
         (("group", "other"), None, True, None),
     ],
 )
@@ -365,6 +368,49 @@ def test_origin_room_follows_the_evidence(origins, context_room, revision, expec
     )
     assert isinstance(decision, Admitted)
     assert (decision.row.origin_room, decision.row.room_is_dm) == (expected, expected == "dm")
+
+
+def test_revision_keeps_the_rooms_of_its_roomless_base() -> None:
+    base = replace(CLAIM, lineage=Lineage.of({ROW: (message("group"), message("other"))}))
+    decision = _one(
+        Revise(base=base.id, replacement=NEW_CLAIM),
+        extra=(base, replace(ITEM, origin_room="other")),
+        context=replace(PASS, room=None),
+    )
+    assert isinstance(decision, Admitted)
+    assert decision.row.origin_room is None
+
+
+@pytest.mark.parametrize("is_dm", [False, True])
+def test_a_written_intention_and_topic_keep_the_pass_room(is_dm: bool) -> None:
+    place = "dm" if is_dm else "small"
+    context = replace(PASS, room=place, room_is_dm=is_dm)
+    decision = _one(replace(NEW_INTENTION, citations=(ITEM.id,)), context=context)
+    assert isinstance(decision, Admitted)
+    claim = _one(TOPIC_CLAIM, context=context, topics=(NEW_ENTITY,))
+    assert isinstance(claim, Admitted)
+    [topic] = claim.topics
+    large = ReadingRoomFacts("signal", frozenset({"group"}), PASS.unit,
+                             frozenset({"person-a", "person-b"}))
+    small = ReadingRoomFacts("signal", frozenset({place}), PASS.unit, frozenset({"person-a"}))
+    for row in (decision.row, topic.row):
+        assert row.origin_room == place
+        for room, allowed in ((small, True), (large, False)):
+            live = LiveRoom(room.persons or frozenset())
+            target = RenderRoom(room, rooms=(large, small), live=live)
+            passes = section_permits(row.lineage.section(ROW), target, origin=row.origin_room)
+            assert passes == allowed
+
+
+def test_a_roomless_exchange_cannot_give_its_claim_a_room() -> None:
+    exchange = replace(AGG, table="graph_exchange")
+    decision = _one(
+        replace(NEW_CLAIM, citations=(exchange.id,)),
+        extra=(exchange,), context=replace(PASS, room=None),
+    )
+    assert isinstance(decision, Admitted)
+    assert decision.row.origin_room is None
+    assert decision.row.lineage.section(ROW) == (unresolved(None),)
 
 
 def test_named_origin_must_resolve_and_unknown_person_stays_unresolved() -> None:

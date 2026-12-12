@@ -19,7 +19,14 @@ from nora.domain import graph_registration
 from nora.domain.models import PersonRef
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES, SOCIAL_ITEM
+from nora.infra.sql.schema import (
+    FETCHED_PAGES,
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGE_REACTION,
+    MESSAGES,
+    SOCIAL_ITEM,
+)
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
@@ -172,6 +179,8 @@ async def _rows(engine: AsyncEngine, table: sa.Table) -> dict[str, sa.RowMapping
         ("room-allowed", "dm-source", (), Refusal("scope_widening", "origin_room")),
         ("room-allowed", "social-source", (), Refusal("scope_widening", "origin_room")),
         ("room-allowed", "place-source", (), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "room-page", (), Refusal("scope_widening", "origin_room")),
+        ("room-allowed", "empty-section", (), Refusal("scope_widening", "origin_room")),
         ("room-allowed", "item-1", (), None),
         (ACCOUNT, "dm-source", (), None),
     ],
@@ -193,7 +202,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     existing = tuple(replace(room, persons=people) if room.primary_id == "room-1" else room
                      for room in policy.rooms())
     rooms = tuple(Conversation("signal", frozenset({key}), members, primary_id=key, unit=PASS.unit)
-                  for key, members in (("room-allowed", people), ("room-open", None),
+                  for key, members in (("room-allowed", people), ("room-also-allowed", people),
+                                       ("room-open", None),
                                        ("room-denied", people | {other.person_id})))
     service = admission(
         engine, persons, Policy((*existing, *rooms)), guard,
@@ -203,8 +213,14 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     async with engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values([
             {"id": key, "unit": PASS.unit, "kind": "item"}
-            for key in ("dm-source", "social-source", "place-source")
+            for key in ("dm-source", "social-source", "place-source", "room-page", "empty-section")
         ]))
+        for key, lineage in (("room-page", {}), ("empty-section", {ROW: []})):
+            await conn.execute(sa.insert(FETCHED_PAGES).values(
+                graph_id=key, unit=PASS.unit, origin_room="room-1", lineage=lineage,
+                conversation_id="room-1", url=f"https://example.test/{key}", blob_key="fixture",
+                fetched_at=at, expires_at=at,
+            ))
         await conn.execute(sa.insert(MESSAGES).values(
             graph_id="dm-source", unit=PASS.unit, platform="signal", conversation_id=ACCOUNT,
             conversation_type="dm", origin_room=ACCOUNT, sender_id=ACCOUNT, ts=2000,
@@ -236,6 +252,12 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
         assert await _rows(engine, INTENTION) == {}
         return
     assert result.outcomes == (Stored(proposal.id),)
+    moved = Revise(base=proposal.id, replacement=replace(
+        proposal, id="moved", citations=(), scope=Scope(PASS.unit, origin_room="room-also-allowed"),
+    ))
+    result = await service.admit((moved,), context, (proposal.id,))
+    assert result.outcomes == (Refusal("scope_widening", "origin_room"),)
+    assert "moved" not in await _rows(engine, INTENTION)
     revision = Revise(base=proposal.id, replacement=replace(
         proposal, id="revision", citations=(), scope=Scope(PASS.unit),
     ))
@@ -244,6 +266,26 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     rows = await _rows(engine, INTENTION)
     assert rows["delivery"]["origin_room"] == f"signal:{destination}"
     assert rows["revision"]["origin_room"] == f"signal:{destination}"
+
+
+async def test_a_delete_can_resolve_its_parent_written_without_a_unit(engine) -> None:
+    async with engine.begin() as conn:
+        parent = await conn.scalar(sa.insert(MESSAGES).values(
+            platform="signal", conversation_id="room-1", conversation_type="group",
+            sender_id=ACCOUNT, ts=3000,
+        ).returning(MESSAGES.c.id))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="delete-source", unit=PASS.unit, kind="item", table_name="message_delete",
+        ))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=parent, sender_id=ACCOUNT, ts=4000, graph_id="delete-source",
+            unit=PASS.unit, origin_room="room-1",
+        ))
+    persons, policy, _ = _authority()
+    rows = await SqlAdmissionRows(engine, AdmissionIdentity(persons, policy)).read(
+        PASS.unit, frozenset({"delete-source"}),
+    )
+    assert rows["delete-source"].origin_room == "signal:room-1"
 
 
 async def test_interest_edge_type_is_refused(engine) -> None:
