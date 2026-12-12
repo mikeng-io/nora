@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
 import sqlalchemy as sa
@@ -14,12 +15,14 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
+from nora.agent.whereis import Circle
 from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.block_types import BLOCK_TYPES
-from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry
+from nora.domain.lineage import PLAY, PRESENCE, ROW, Lineage, LineageEntry, message
+from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
@@ -44,6 +47,8 @@ from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.subject import sandbox_as_of
+from nora.testing import FakeRosterSource
+from nora.testing.memory_index import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
@@ -52,7 +57,6 @@ from tests.infra.test_condition_triggers import _TEXT
 from tests.infra.test_condition_triggers import _schedule as _schedule_condition_trigger
 from tests.infra.test_graph_debrief import CONTEXT, opening, wiring
 from tests.infra.test_item_registration import _registration
-from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_proactive_claims import DUE, claim_rows, publish_due, seed_due, slots
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -90,7 +94,10 @@ class ScriptedRunner:
         )
 
 
-def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room_slots=None):
+def setup(
+    scenario, runner, *answers, proactive=True, sender=None, now=NOW, room_slots=None,
+    roster=None, circles=(),
+):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
         return contextlib.nullcontext()
@@ -100,7 +107,8 @@ def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room
         return await awaitable
 
     rooms = tuple(replace(room, proactive=proactive) for room in scenario.policy.rooms())
-    policy = Policy(rooms, _by_id={(room.platform, room.primary_id): room for room in rooms})
+    policy = Policy(rooms, _by_id={(room.platform, address): room
+                                  for room in rooms for address in room.ids})
     scenario = replace(scenario, policy=policy)
     debrief, act_store = wiring(scenario, *answers, clock=lambda: now)
     acts = ActEnvelope(act_store)
@@ -112,20 +120,24 @@ def setup(scenario, runner, *answers, proactive=True, sender=None, now=NOW, room
     claims = SqlProactiveClaims(scenario.engine)
     sender = sender or SinkSender()
     metrics = debrief.metrics
-    graph = wire.graph_read_tools(scenario.engine, access, LineagePolicy.from_policy(
-        scenario.policy, access=access), None, None)
+    lineage = LineagePolicy.from_policy(scenario.policy, access=access, circles=circles)
+    graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
     registry = ToolRegistry(display_name="Nora", content_checks=False, unit_for=scope.room_unit,
                             engagement_graph_retrieval=graph, intention_admission=debrief.admission)
-    room = FireRoom(access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
-                    None, scenario.policy, {"signal": sender}, {}, None)
+    room = FireRoom(
+        access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
+        None, scenario.policy, {sender.platform: sender},
+        {sender.platform: roster} if roster is not None else {}, None,
+    )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
         "fixture-canary", "Nora", 16, {}, False, 4, metrics, debrief.revisions, None, None,
         timeout=unbounded_timeout, wait_for=immediate_wait_for,
     )
-    turn = ProactiveFire(room, agent, _assembler(scenario), claims, acts, debrief,
+    assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
+    turn = ProactiveFire(room, agent, assembler, claims, acts, debrief,
                          wire.delivery_arbitration(scenario.engine, policy), lambda: now)
-    landing = ProactiveLanding(scenario.policy, access, {"signal"})
+    landing = ProactiveLanding(scenario.policy, access, {sender.platform})
     shared_slots = slots() if room_slots is None else room_slots
     poller = ProactivePoller(claims, shared_slots, landing, turn, lambda: now,
                              tick_seconds=1, timeout_seconds=4)
@@ -359,6 +371,108 @@ async def test_restart_makes_only_completed_claims_ready_for_debrief(scenario, r
 _SEND = ("message_send", {"text": "Generated reminder"})
 
 
+def _group_with_roster(scenario, members, *, listed=frozenset({PERSON})):
+    rooms = tuple(replace(room, persons=listed, location=True) if room.primary_id == ROOM
+                  else room for room in scenario.policy.rooms())
+    people = replace(scenario.persons, index={
+        **scenario.persons.index,
+        ("signal", PERSON): PERSON,
+        ("signal", OTHER): OTHER,
+    })
+    groups = {ROOM: tuple(frozenset({member}) for member in members)} if members is not None else {}
+    return replace(scenario, persons=people, policy=Policy(rooms)), FakeRosterSource(groups=groups)
+
+
+async def _assert_delivery(scenario, worker, sender, runner, target, *, delivers):
+    await worker.poll()
+    [claim] = await claim_rows(scenario)
+    assert claim["state"] == ("closed" if delivers else "released")
+    assert sender.sent == ([(target, "Generated reminder")] if delivers else [])
+    assert len(runner.calls) == int(delivers)
+
+
+@pytest.mark.parametrize(("members", "listed", "delivers"), [
+    pytest.param((PERSON, OTHER), {PERSON, OTHER}, False, id="excluded-listed"),
+    pytest.param((PERSON, OTHER), {PERSON}, False, id="excluded-unlisted"),
+    pytest.param(None, {PERSON}, False, id="unreadable"),
+    pytest.param((), {PERSON}, False, id="empty"),
+    pytest.param(("generated-nora-alias",), {PERSON}, False, id="only-nora"),
+    pytest.param((PERSON, "generated-unknown"), {PERSON}, False, id="unnamed"),
+    pytest.param((PERSON, "generated-nora-alias"), {PERSON}, True, id="nora-alias"),
+])
+async def test_a_delivery_is_withheld_from_an_excluded_person_in_the_room(
+    scenario, members, listed, delivers,
+):
+    scenario, roster = _group_with_roster(scenario, members, listed=frozenset(listed))
+    await seed_due(scenario, excluded_identities=[OTHER],
+                   lineage=Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json())
+
+    class AliasedSender(SinkSender):
+        async def resolve_identity(self):
+            return replace(await super().resolve_identity(),
+                           aliases=frozenset({"generated-nora-alias"}))
+
+    runner = ScriptedRunner((_SEND,))
+    worker, sender, _ = setup(scenario, runner, [], roster=roster, sender=AliasedSender())
+    await _assert_delivery(scenario, worker, sender, runner,
+                           ConversationTarget("signal", ROOM, "group"), delivers=delivers)
+
+
+@pytest.mark.parametrize("basis", [
+    pytest.param(message(f"signal:{OTHER_ROOM}"), id="other-room-speech"),
+    pytest.param(LineageEntry(PRESENCE, OTHER, None), id="place"),
+])
+@pytest.mark.parametrize("delivers", [True, False], ids=["allowed", "withheld"])
+async def test_a_delivery_follows_the_live_room(scenario, basis, delivers):
+    # Both rooms list OTHER. An unlisted PERSON in the destination changes the verdict.
+    members = (OTHER,) if delivers else (OTHER, PERSON)
+    scenario, roster = _group_with_roster(scenario, members, listed=frozenset({OTHER}))
+    await seed_due(scenario, lineage=Lineage.of({ROW: (basis,)}).to_json())
+    runner = ScriptedRunner((_SEND,))
+    circle = Circle("fixture-circle", frozenset({OTHER}))
+    worker, sender, _ = setup(scenario, runner, [], roster=roster, circles=(circle,))
+    await _assert_delivery(scenario, worker, sender, runner,
+                           ConversationTarget("signal", ROOM, "group"), delivers=delivers)
+
+
+class _WhatsAppSender(SinkSender):
+    platform = "whatsapp"
+
+
+_WA_PHONE = str(10**10)
+_WA_LID = str(10**13)
+
+
+@pytest.mark.parametrize(("platform", "address", "account", "unknown"), [
+    pytest.param("signal", DM, DM, str(uuid5(NAMESPACE_DNS, "fixture-unmapped")), id="signal"),
+    pytest.param("whatsapp", f"{_WA_PHONE}@s.whatsapp.net", f"+{_WA_PHONE}",
+                 f"{10**10 + 1}@s.whatsapp.net", id="whatsapp-phone"),
+    pytest.param("whatsapp", f"{_WA_LID}@lid", _WA_LID, f"{10**13 + 1}@lid", id="whatsapp-lid"),
+])
+@pytest.mark.parametrize("case", ["excludes-other", "excludes-holder", "unresolved-address"])
+async def test_a_delivery_to_a_dm_knows_who_is_there(
+    scenario, platform, address, account, unknown, case,
+):
+    # Keep a known alias so landing identifies the unresolved primary address as a DM.
+    destination = unknown if case == "unresolved-address" else address
+    rooms = tuple(replace(room, platform=platform, primary_id=destination,
+                          ids=frozenset({address, destination}), persons=frozenset())
+                  if room.primary_id == DM else room for room in scenario.policy.rooms())
+    people = replace(scenario.persons, index={(platform, account): OTHER})
+    scenario = replace(scenario, persons=people, policy=Policy(rooms))
+    await seed_due(scenario, origin_room=f"{platform}:{destination}", owed_to="nora", identities=[],
+                   excluded_identities=[OTHER if case == "excludes-holder" else PERSON])
+
+    roster = FakeRosterSource()
+    runner = ScriptedRunner((_SEND,))
+    adapter = _WhatsAppSender() if platform == "whatsapp" else SinkSender()
+    worker, sender, _ = setup(scenario, runner, [], roster=roster, sender=adapter)
+    await _assert_delivery(scenario, worker, sender, runner,
+                           ConversationTarget(platform, destination, "dm"),
+                           delivers=case == "excludes-other")
+    assert roster.calls == []
+
+
 @pytest.mark.parametrize("mode", ["live", "restored"])
 async def test_proactive_poll_never_picks_up_a_forgotten_intention(
     scenario, clean_pg_url, pg_template, mode,
@@ -415,12 +529,14 @@ async def test_send_recheck_withholds_an_intention_forgotten_after_it_was_claime
     assert (output["output_kind"], output["silence_reason"]) == ("silence", "not_current")
 
 
-async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once(scenario):
+@pytest.mark.parametrize("members", [None, ("generated-unknown",)], ids=["unreadable", "unnamed"])
+async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once(scenario, members):
     await _schedule_condition_trigger(scenario, origin_room=f"signal:{ROOM}")
     await _health(scenario.engine, "signal", "up", unit=UNIT)
     await scenario.item("witness", _TEXT, at=AT)
     runner = ScriptedRunner((_SEND,))
-    poller, sender, _ = setup(scenario, runner, [])
+    scenario, roster = _group_with_roster(scenario, members)
+    poller, sender, _ = setup(scenario, runner, [], roster=roster)
     observe = graph_observe(scenario.engine, lambda: AT, Metrics(), room_slots=FakeRoomSlots({}))
 
     await observe.tick()
