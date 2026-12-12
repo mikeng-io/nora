@@ -138,8 +138,6 @@ class OfflineRun:
         digest = hashlib.sha256(data).hexdigest()
         require_approval("plan", digest, path=self.approvals_path)
         plan = Plan.read(data)
-        if plan.reflection is not None:
-            raise ValueError("a reflection plan runs through the reflection replay")
         if plan.subject_pins != SUBJECT_PINS:
             raise ValueError("subject pins changed")
         lock = load_lock(self.lock_path)

@@ -29,18 +29,6 @@ class ActPass:
 
 
 _active_pass: ContextVar[ActPass | None] = ContextVar("act_pass", default=None)
-_shown_sink: ContextVar[list[frozenset[str]] | None] = ContextVar("shown_sink", default=None)
-
-
-@contextmanager
-def recording_shown() -> Iterator[list[frozenset[str]]]:
-    """Collect the graph ids each pass entered inside the block had been shown when it closed."""
-    sink: list[frozenset[str]] = []
-    token = _shown_sink.set(sink)
-    try:
-        yield sink
-    finally:
-        _shown_sink.reset(token)
 
 
 class ActRefused(RuntimeError):  # noqa: N818
@@ -68,8 +56,6 @@ def act_event(
     try:
         yield active
     finally:
-        if (sink := _shown_sink.get()) is not None:
-            sink.append(frozenset(active.shown))
         _active_pass.reset(token)
 
 

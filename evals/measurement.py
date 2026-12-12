@@ -1,15 +1,8 @@
 """The one measurement claim a run declares, and its honest result policy.
 
-Protocol rehearsal keeps behavior UNMEASURED, including a fixture served
-through the declared gateway. Behavioral evaluation additionally requires
-that declared claim and a gateway; a gateway alone never selects the claim.
-
-Every surface reads this module, never its own string: the SDK draw's
-`environment_state` (`per_draw`), the retained corpus JSON (`mode`/
-`behavior`), the three-axis rollup (`behavior_status`) and the CLI line.
-The parent's autonomous-journey adapter reads `for_world` and
-`retained_behavior` for the per-case report it owns.
-"""
+Protocol rehearsal keeps behavior UNMEASURED, even through a declared gateway; behavioral
+evaluation needs the declared claim and a gateway. Every surface (the SDK draw, the retained
+corpus JSON, the rollup, the CLI line) reads this module; the journey adapter reads `for_world`."""
 
 from __future__ import annotations
 
@@ -91,11 +84,6 @@ class Measurement:
         if verdicts.get(REVIEW):
             return REVIEW
         return PASS
-
-    def retained_behavior(self, verdict: str) -> str:
-        """What a per-case report may claim for behavior: the verdict under
-        a behavioral measurement, `UNMEASURED` under protocol."""
-        return verdict if self.behavioral else UNMEASURED
 
 
 #: The two bound claims, for callers that select rather than construct.

@@ -31,7 +31,6 @@ from nora.memory.adapters.graph_search import rebuild_graph_search as rebuild_gr
 from nora.memory.adapters.graph_state import entity_anchor_aliases as entity_anchor_aliases
 from nora.memory.adapters.graph_state import unit_edges as unit_edges
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
-from nora.memory.adapters.key_days import SqlKeyDays
 from nora.memory.adapters.legacy_agenda import (
     seed_scheduled_intention as seed_scheduled_intention,
 )
@@ -251,10 +250,3 @@ def replay_receipts(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
 ) -> SqlReplayReceipts:
     return SqlReplayReceipts(engine, access, lineage, policy)
-
-
-def key_days(
-    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
-) -> SqlKeyDays:
-    return SqlKeyDays(replay_receipts(engine, access, lineage, policy),
-                      retrieval(engine, access, lineage, None, None))

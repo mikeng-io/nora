@@ -1,4 +1,4 @@
-"""Build, list and drop kept eval templates and reflection replay sandboxes."""
+"""Build, list and drop kept eval templates."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import os
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -20,7 +20,6 @@ from evals.backbone import _prefill_capture
 from evals.plan import (
     REPO,
     Plan,
-    RevocationAuthority,
     SourceCut,
     clean_head,
     config_option,
@@ -42,11 +41,6 @@ from nora.subject.obtain import (
     subject_identity_backend,
     subject_memory_index,
 )
-from nora.subject.reflection_sandbox import (
-    create_disposable_clone,
-    drop_disposable_clone,
-    require_disposable_clone_name,
-)
 from nora.subject.sandbox import EvalLockHeldError, close_private_blank_templates, eval_host_lock
 from nora.subject.sandbox_registration import (
     RegisteredTemplates,
@@ -54,7 +48,6 @@ from nora.subject.sandbox_registration import (
     kept_templates,
     require_file_identity,
 )
-from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV, require_revocation_authority
 from nora.subject.sandbox_trial import MomentSurvey
 
 _State = TypeVar("_State")
@@ -75,20 +68,6 @@ def _print_survey(results: list[MomentSurvey]) -> None:
 
 _DEFAULT_BATCH_SIZE = 500
 _MAX_BATCH_SIZE = 2000
-
-
-def _parse_until(value: str | datetime) -> datetime:
-    instant = value if isinstance(value, datetime) else datetime.fromisoformat(value)
-    if instant.utcoffset() is None:
-        raise ValueError("--until must be an ISO 8601 timestamp with an offset")
-    return instant.astimezone(UTC)
-
-
-def _until_arg(value: str) -> datetime:
-    try:
-        return _parse_until(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from None
 
 
 def _discord_channels() -> GuildChannels | None:
@@ -202,10 +181,6 @@ async def build(
     template: str | None = None,
 ) -> tuple[str, ...]:
     plan = Plan.read(args.plan.read_bytes())
-    if not plan.corpora:
-        raise ValueError(
-            "templates build requires a corpus plan; use reflection-sandbox for a reflection replay"
-        )
     reuse = getattr(args, "reuse_template", None)
     survey = getattr(args, "survey", False)
     if survey and not reuse:
@@ -239,40 +214,6 @@ async def build(
         prepare=prepare, after_get=after_get, reuse=reuse, commits=commits,
         on_finish=(lambda started: _print_survey(results) if survey and started else None),
         template=template,
-    )
-
-
-async def build_reflection_sandbox(
-    args: argparse.Namespace, *, root: Path = REPO,
-    read_cut: Callable[[str], Awaitable[SourceCut]] = read_source_cut,
-    template: str | None = None,
-) -> tuple[str, str]:
-    """Build or reuse one registered template at `--until` and keep one disposable clone."""
-    code_sha = clean_head(root)
-    authority = require_revocation_authority(args.revocation_authority_url)
-    cut = _parse_until(args.until)
-    metadata = {
-        "subject_sha": code_sha,
-        "revocation_authority": RevocationAuthority.from_url(authority).model_dump(),
-    }
-
-    async def prepare() -> tuple[SubjectSpec, datetime, None]:
-        subject = SubjectSpec(
-            database_url="", workdir=args.evidence_root, config=args.config,
-            identity=args.identity.read_text(encoding="utf-8"),
-            policy=args.policy.read_text(encoding="utf-8"),
-        )
-        return subject, cut, None
-
-    async def after_get(
-        _templates: RegisteredTemplates, registered: str, _state: None,
-    ) -> tuple[str, str]:
-        return registered, await create_disposable_clone(args.source_url, registered)
-
-    return await _run_template_build(
-        args, run_id="reflection-sandbox", metadata=metadata, source_cut=None,
-        read_cut=read_cut, code_sha=code_sha, authority=authority,
-        prepare=prepare, after_get=after_get, template=template,
     )
 
 
@@ -324,56 +265,4 @@ def templates_main(argv: Sequence[str]) -> int:
     print(f"{args.action}: {len(names)} kept {kind}(s)")
     for name in names:
         print(name)
-    return 0
-
-
-def reflection_sandbox_main(argv: Sequence[str]) -> int:
-    """Create or drop a persistent disposable clone for the L1 reflection replay."""
-    if argv and argv[0] == "drop":
-        parser = argparse.ArgumentParser(prog="python -m evals reflection-sandbox drop")
-        parser.add_argument("clone", help="disposable clone database name to drop")
-        source_option(parser)
-        args = parser.parse_args(argv[1:])
-        if not args.source_url:
-            print("refusing: a source URL is required", file=sys.stderr)
-            return 2
-        try:
-            require_disposable_clone_name(args.clone, source_url=args.source_url)
-            with eval_host_lock():
-                asyncio.run(drop_disposable_clone(args.source_url, args.clone))
-        except (ValueError, EvidenceError, EvalLockHeldError, OSError) as exc:
-            print(f"refusing: {exc}", file=sys.stderr)
-            return 2
-        print(f"dropped: {args.clone}")
-        return 0
-
-    parser = argparse.ArgumentParser(
-        prog="python -m evals reflection-sandbox",
-        description="build or reuse a registered template and create one disposable clone; "
-                    "use `reflection-sandbox drop <clone>` to drop a clone",
-    )
-    parser.add_argument("--until", type=_until_arg, required=True,
-                        help="ISO 8601 timestamp with offset for the template cut")
-    _add_build_options(parser)
-    source_option(parser)
-    parser.add_argument("--revocation-authority-url",
-                        default=os.environ.get(REVOCATION_AUTHORITY_ENV),
-                        help=f"revocation authority URL (or {REVOCATION_AUTHORITY_ENV})")
-    args = parser.parse_args(argv)
-    _validate_build_options(parser, args)
-    if not args.source_url:
-        print("refusing: a source URL is required", file=sys.stderr)
-        return 2
-    try:
-        registered, clone = asyncio.run(build_reflection_sandbox(args))
-    except (ValueError, EvidenceError, EvalLockHeldError, OSError) as exc:
-        print(f"refusing: {exc}", file=sys.stderr)
-        return 2
-    except ExceptionGroup as group:
-        # Build failures name their kinds only; their messages may carry private SQL.
-        kinds = sorted({type(exc).__name__ for exc in group.exceptions})
-        print(f"refusing: reflection sandbox failed ({', '.join(kinds)})", file=sys.stderr)
-        return 2
-    print(f"template: {registered}")
-    print(f"clone: {clone}")
     return 0

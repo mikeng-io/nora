@@ -284,16 +284,6 @@ def _sweep_stale_private_blanks(source_url: str) -> None:
         print(f"postgres: swept {len(swept)} stale private blank template(s) left by a killed run")
 
 
-def _case_state(case_row: dict[str, Any], name: str) -> Any:
-    """One named value off a report row's `actual_environment_state`. A row
-    IS the `EvaluationData` the grader saw (`model_dump()`), so the state the
-    task recorded rides on it."""
-    for entry in case_row.get("actual_environment_state") or ():
-        if entry.get("name") == name:
-            return entry.get("state")
-    return None
-
-
 def _run_one(
     name: str, *, source_url: str, judge: Judge | None, sample: int,
     only: frozenset[str] | None = None, all_reasons: bool = False,
@@ -388,18 +378,6 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "plan":
         from evals.plan import plan_main
         return plan_main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == "reflection-key":
-        from evals.reflection_key import reflection_key_main
-        return reflection_key_main(sys.argv[2:])
-    if sys.argv[1:3] == ["run", "reflection"]:
-        from evals.reflection_run import run_reflection_main
-        return run_reflection_main(sys.argv[3:])
-    if sys.argv[1:3] == ["reflection-score", "rows"]:
-        from evals.reflection_rows import reflection_rows_main
-        return reflection_rows_main(sys.argv[3:])
-    if len(sys.argv) > 1 and sys.argv[1] == "reflection-score":
-        from evals.reflection_score import reflection_score_main
-        return reflection_score_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "run":
         from evals.runner_cli import run_main
         previous_sigterm = signal.signal(signal.SIGTERM, _raise_on_sigterm)
@@ -410,9 +388,6 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "templates":
         from evals.templates_cli import templates_main
         return templates_main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == "reflection-sandbox":
-        from evals.templates_cli import reflection_sandbox_main
-        return reflection_sandbox_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "compare":
         from evals.compare import compare_main
         return compare_main(sys.argv[2:])
