@@ -197,6 +197,7 @@ async def test_a_forgotten_intention_contributes_no_published_occurrences(scenar
 
 
 async def test_the_newest_settled_intentions_come_back(scenario):
+    from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import (
         AmbientInput,
         AnchorItem,
@@ -232,7 +233,8 @@ async def test_the_newest_settled_intentions_come_back(scenario):
         result = await assembler.assemble(name, data, (), SCOPE, NOW)
         block, = (b for b in result.blocks if b.name == "standing")
         body = str(block.body)
-        assert "open-00" in body or name in ("wake", "wake_history")
+        expected_open = {f"open-{i:02d}" for i in range(declaration(name).window[2])}
+        assert {key for key in result.shown if key.startswith("open-")} == expected_open
         if name == "debrief":
             assert "settlement-" not in body
             continue
