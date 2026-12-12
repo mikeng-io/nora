@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sqlalchemy.exc import SQLAlchemyError
 
+import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
@@ -34,7 +35,6 @@ from nora.language.context_render import (
 from nora.language.documents_render import render_documents
 from nora.language.presence_render import render_presence
 from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
-from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.policy import Conversation, Policy
 
 TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, frozenset[str]]
@@ -52,7 +52,9 @@ class WakeRoomFloor:
     ) -> None:
         self._policy = policy
         self._access = access
-        self._authority = RetrievalAccess(access, LineagePolicy.from_policy(policy, access=access))
+        self._authority = memory.wire.RetrievalAccess(
+            access, LineagePolicy.from_policy(policy, access=access),
+        )
         self._room_for = room_for
         self._room_at = room_at
         self._records = records

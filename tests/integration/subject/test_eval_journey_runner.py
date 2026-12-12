@@ -390,12 +390,13 @@ async def test_wake_wait_runs_clock_wake_before_configured_quiet(
     events = read_events(evidence.path)
     steps = [e for e in events
              if e["kind"] == "stimulus.advanced" and e["stimulus_id"] == "review_wake"]
-    assert [e["rule"] for e in steps] == ["clock_publication", "settled"]
-    clock_step, quiet_step = steps
+    # The due review claims the waiting fact with it: one unit, one wake.
+    assert [e["rule"] for e in steps] == ["clock_publication"]
+    clock_step, = steps
     assert clock_step["at_ms"] == int(boundary.timestamp() * 1000)
     assert 0 < clock_step["seconds"] < config["cognition"]["quiet_seconds"]
     clock_wake, = [e for e in events if e["kind"] == "span_finished" and e["name"] == "wake"
-                   and clock_step["order"] < e["order"] < quiet_step["order"]]
+                   and clock_step["order"] < e["order"]]
     assert clock_wake["attributes"]["nora.outcome"] == "closed"
     assert any('kind="review_time"' in _prompt(body) for body in model.requests)
 

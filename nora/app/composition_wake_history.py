@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+import nora.documents as document_area
 import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent import factory
@@ -24,7 +25,6 @@ from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_pass import WakePassRunner
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
-from nora.documents.wire import shared_document_room
 from nora.domain.blocks import ContextBlock
 from nora.domain.ports import Roster
 from nora.engagement.documents_context import DocumentsContextReader
@@ -204,7 +204,9 @@ async def replay_dependencies(
 
         documents = DocumentsContextReader(
             store=SqlDocumentStore(engine), room_ids=room_ids, clock=clock, metrics=metrics,
-            shared_room=shared_document_room(allowlist=policy, persons=persons, access=access),
+            shared_room=document_area.wire.shared_document_room(
+                allowlist=policy, persons=persons, access=access,
+            ),
             autonomous_screen=screen,
         ) if cfg.documents.enabled else None
         rooms = replay_wake_rooms(
