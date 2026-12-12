@@ -168,6 +168,7 @@ class Condition:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CreateIntention(ProposalFields):
     kind: ClassVar[Kind] = "intention"
+    content: str
     owner: str
     owed_to: str
     form: str

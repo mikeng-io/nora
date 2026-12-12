@@ -22,11 +22,15 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.item_retention import expired_between
 from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGE_REACTION,
     MESSAGES,
+    PLATFORM_OBSERVATION,
     ROW_HISTORY,
     SOURCE_HEALTH,
 )
 from nora.memory.adapters.condition_sources import ConditionSources, Source
+from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.app.condition_matcher import ConditionMatcher, Evaluation, Witness
 from nora.memory.domain.conditions import (
     ActEvent,
@@ -87,6 +91,8 @@ class SqlIntentionBatch:
         if isinstance(condition, (ActEvent, OwnDelivery)):
             return await self._act(intention, condition, trigger=trigger)
         if isinstance(condition, IdentityEvent):
+            if condition.text is None:
+                return Evaluation("unknown")
             return await self._identity_event(intention, condition, trigger=trigger)
         return await self._predicate(intention, condition)
 
@@ -188,6 +194,53 @@ class SqlIntentionBatch:
             return Evaluation("unknown" if expired else "false")
         return Evaluation("true", _witness(row, row["asserted_at"]))
 
+    async def named_answer(
+        self, intention: Mapping[str, Any], condition: IdentityEvent, witness_id: str,
+    ) -> Witness | None:
+        unit = intention["unit"]
+        i = INTENTION.c
+        lineage = intention_lineages(unit, sa.select(
+            i.id.label("head"), i.replaces, i.asserted_at,
+        ).where(i.unit == unit, i.id == intention["id"]))
+        opened = sa.select(lineage.c.asserted_at).where(
+            lineage.c.replaces.is_(None),
+        ).scalar_subquery()
+        m, d, r = MESSAGES.c, MESSAGE_DELETE.c, MESSAGE_REACTION.c
+        parent = (
+            m.unit == unit, m.platform == condition.platform, m.conversation_id == condition.room,
+            visible_message_parent(), ~sa.exists().where(d.message_id == m.id),
+        )
+        message = (await self._conn.execute(sa.select(MESSAGES).where(
+            *parent, m.graph_id == witness_id, m.person_id == condition.identity_id,
+            m.is_nora == 0, m.asserted_at > opened,
+        ).with_for_update(read=True))).mappings().one_or_none()
+        if message is not None:
+            return _witness(message, message["asserted_at"])
+        newer = MESSAGE_REACTION.alias("later_reaction").c
+        clear = PLATFORM_OBSERVATION.c
+        reaction = (await self._conn.execute(sa.select(MESSAGE_REACTION).join(
+            MESSAGES, m.id == r.message_id,
+        ).where(
+            *parent, r.unit == unit, r.graph_id == witness_id, r.person_id == condition.identity_id,
+            r.state == "live", r.removed == 0, r.asserted_at > opened,
+            graph_visible(MESSAGE_REACTION),
+            ~sa.exists().where(
+                newer.message_id == r.message_id,
+                sa.or_(newer.sender_id == r.sender_id, newer.person_id == r.person_id),
+                newer.emoji == r.emoji, newer.id > r.id, newer.removed != 0,
+            ),
+            ~sa.exists().where(
+                clear.unit == unit, clear.target_message_id == r.message_id,
+                clear.source_kind == "reaction", clear.operation == "clear",
+                clear.recorded_at >= sa.cast(r.created_at, sa.DateTime(timezone=True)),
+                _covers(clear.payload["covered_emojis"], r.emoji),
+                _covers(clear.payload["covered_actors"], r.sender_id),
+            ),
+        ).with_for_update(read=True))).mappings().one_or_none()
+        if reaction is None:
+            return None
+        return _witness(reaction, reaction["asserted_at"], source=MESSAGE_REACTION.name)
+
     async def _predicate(self, intention: Mapping[str, Any], condition: Predicate) -> Evaluation:
         unit = intention["unit"]
         aggregate = await self._sources.aggregate(unit, condition.graph_id)
@@ -250,6 +303,11 @@ class SqlIntentionBatch:
             "condition_matcher", intention["origin_room"], intention["owed_to"],
             occurrence=witness.graph_id,
         ))
+
+
+def _covers(scope: Any, value: Any) -> sa.ColumnElement[bool]:
+    return sa.or_(sa.func.jsonb_array_length(scope) == 0,
+                  scope.contains(sa.func.jsonb_build_array(value)))
 
 
 def _witness(row: RowData, recorded_at: datetime, *, source: str = MESSAGES.name) -> Witness:

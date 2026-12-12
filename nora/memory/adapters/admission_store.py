@@ -410,6 +410,7 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
     guard = "done_when" if proposal.form == "achieve" else "holds_while"
     drop = proposal.drop_when
     return {
+        "content": proposal.content,
         "owner": decision.owner,
         "owed_to": decision.owed_to,
         "form": proposal.form,

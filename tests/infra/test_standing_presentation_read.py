@@ -16,6 +16,7 @@ from nora.memory.domain.presentations import standing
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
+    DM,
     OTHER_ROOM,
     PERSON,
     READ,
@@ -193,3 +194,62 @@ async def test_a_forgotten_intention_contributes_no_published_occurrences(scenar
     assert await counted() == {"recurring": 3}
     (entry,) = (await _standing(scenario, "recurring")).open
     assert (entry.row.close_when["published_occurrences"], entry.due) == (3, False)
+
+
+async def test_the_newest_settled_intentions_come_back(scenario):
+    from nora.memory.domain.pass_declarations import declaration
+    from nora.memory.domain.pass_inputs import (
+        AmbientInput,
+        AnchorItem,
+        CalledInput,
+        DebriefInput,
+        ProactiveInput,
+        WakeInput,
+    )
+    from tests.infra.test_pass_anchors import SCOPE
+    from tests.infra.test_pass_assembly import _assembler
+
+    assembler = _assembler(scenario)
+    for i in range(11):
+        at = AT - timedelta(days=390 + i)
+        condition = {} if i != 1 else {
+            "form": "maintain", "done_when": None, "done_when_form": None,
+            "holds_while": "The generated schedule is still relevant.",
+            "holds_while_form": "untyped",
+            "drop_when": {"at": at.isoformat()}, "drop_when_form": "deadline",
+        }
+        await intention(scenario, f"settlement-{i:02d}", asserted_at=at,
+                        state="ended", ending="dropped", ended_at=at, **condition)
+    for i in range(80):
+        await intention(scenario, f"open-{i:02d}")
+    for name, data in (
+        ("called", CalledInput(AnchorItem(None, "Unrelated question."))),
+        ("ambient", AmbientInput(())),
+        ("proactive", ProactiveInput("open-00")),
+        ("wake", WakeInput(())),
+        ("wake_history", WakeInput(())),
+        ("debrief", DebriefInput(())),
+    ):
+        result = await assembler.assemble(name, data, (), SCOPE, NOW)
+        block, = (b for b in result.blocks if b.name == "standing")
+        body = str(block.body)
+        expected_open = {f"open-{i:02d}" for i in range(declaration(name).window[2])}
+        assert {key for key in result.shown if key.startswith("open-")} == expected_open
+        if name == "debrief":
+            assert "settlement-" not in body
+            continue
+        assert "settlement-10" not in body
+        assert all(f"settlement-{i:02d}" in body for i in range(10)), (
+            name, result.status, result.cause, sorted(k for k in result.shown if "settlement" in k),
+        )
+        positions = [body.index(f"settlement-{i:02d}") for i in range(10)]
+        assert positions == sorted(positions)
+        assert "The generated schedule is still relevant." in body
+
+    from nora.memory.domain.retrieval import ReadingRoom
+
+    direct = replace(SCOPE, room=ReadingRoom("signal", DM))
+    await intention(scenario, "direct-settled", origin_room=DM, owed_to=PERSON,
+                    state="ended", ending="dropped", ended_at=AT)
+    result = await assembler.assemble("wake", WakeInput(()), (), direct, NOW)
+    assert "direct-settled" in result.shown and "settlement-00" not in result.shown

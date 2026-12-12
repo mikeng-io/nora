@@ -135,6 +135,9 @@ class WakeToolSurface:
 
             Use about to link an inferred subject, with reasoning and confidence.
             A new topic can be an evidenced sibling using a batch-local entity ref.
+            Open and revise require content saying what you intend and why.
+            To wait for a person, give an achieve identity_event with their identity,
+            platform, room and a deadline. Name their answer as the close witness.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
@@ -175,10 +178,12 @@ class WakeToolSurface:
             "graph_read": _make_graph_read(deps),
             "graph_search": _make_graph_search(deps),
             "graph_propose": propose_grade if stage is not None else graph_propose,
-            "graph_commit": graph_commit,
         }
+        commit_spec = _spec("graph_commit", graph_commit, declared=WAKE_VERB_NAMES["graph_commit"])
         tools = {
-            name: adapt(_spec(name, calls[name], declared=WAKE_VERB_NAMES.get(name)))
+            name: adapt(commit_spec if name == "graph_commit" else _spec(
+                name, calls[name], declared=WAKE_VERB_NAMES.get(name),
+            ))
             for name in sorted(self._offered)
         }
         if (commit := tools.get("graph_commit")) is not None:

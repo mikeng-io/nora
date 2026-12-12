@@ -240,6 +240,7 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
                 occurred_at=at, asserted_at=at, lineage=lineage,
             ))
     proposal = CreateIntention(
+        content="Follow up on the generated commitment.",
         id="delivery", basis="committed", owner="nora", owed_to=PERSON.person_id, form="achieve",
         condition=Condition("act_event", {"own_delivery": True}), delivery_mode="choose_moment",
         trigger={"kind": "time", "at": "2099-11-01T12:00:00Z", "zone": "UTC"},

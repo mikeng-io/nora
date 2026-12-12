@@ -737,3 +737,22 @@ async def test_profile_snapshot_keeps_visible_graph_heads_in_the_requested_room(
         [head] = await wire.profile_snapshot(conn, unit=UNIT, rooms=(origin,))
         assert head["id"] == "profile-kept"
         assert set(head) == set(wire.PROFILE_METADATA)
+
+
+async def test_a_settled_intention_keeps_its_scope(scenario):
+    from nora.memory.domain.pass_inputs import AnchorItem, CalledInput
+    from tests.infra.test_pass_anchors import NOW, SCOPE
+    from tests.infra.test_pass_assembly import _assembler
+    from tests.infra.test_situation_staleness import intention
+
+    for key, fields in (
+        ("settled-visible", {}),
+        ("settled-excluded", {"excluded_identities": [PERSON]}),
+        ("settled-private", {"origin_room": DM, "exposure": "operator"}),
+    ):
+        await intention(scenario, key, state="ended", ending="dropped", ended_at=AT, **fields)
+    result = await _assembler(scenario).assemble(
+        "called", CalledInput(AnchorItem(None, "")), (), SCOPE, NOW,
+    )
+    assert "settled-visible" in result.shown
+    assert not result.shown & {"settled-excluded", "settled-private"}

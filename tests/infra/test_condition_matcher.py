@@ -10,7 +10,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry
-from nora.domain.observations import Observation, Operation, PollPayload, SourceScope
+from nora.domain.observations import (
+    Observation,
+    Operation,
+    PollPayload,
+    ReactionPayload,
+    SourceScope,
+)
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -482,3 +488,81 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
     await condition_matcher(engine).run_once()
     assert await _endings(engine) == {"waiting": None}
     assert await _edges(engine) == {}
+
+
+@pytest.mark.parametrize("case", [
+    "message", "reaction", "wrong-person", "wrong-room", "opening-message",
+    "deleted", "hidden", "withdrawn", "cleared", "revised", "unhealthy",
+])
+async def test_an_answer_closes_only_when_named(engine, case):
+    from nora.domain.models import EditTarget, Touch
+    from nora.infra.sql.schema import MESSAGE_REACTION
+    from nora.memory.adapters.condition_matcher import SqlIntentionBatch
+    from nora.memory.app.condition_matcher import ConditionMatcher
+
+    graph = SqlCognitiveGraph(engine)
+    identity = {"identity_id": _PERSON, "platform": "signal", "room": _ROOM}
+    await _intention(
+        engine, "waiting", "identity_event", identity, deadline=_AT + timedelta(days=1),
+    )
+    await _health(engine, "signal", "down" if case == "unhealthy" else "up")
+    now = _AT if case == "opening-message" else _AT + timedelta(minutes=1)
+    writer = _Writer(engine, _registration(clock=lambda: now))
+    records = SqlRecordStore(engine, registration=writer.registration)
+    message = replace(
+        writer._message(), body="Let's go with the copper one.",
+        timestamp=int(now.timestamp() * 1000),
+    )
+    target = await records.append(
+        message=(replace(message, conversation_id="another-room")
+                 if case == "wrong-room" else message),
+        person_id="generated-other-person" if case == "wrong-person" else _PERSON,
+    )
+    witness = (await _rows(engine, MESSAGES))[target]["graph_id"]
+    if case in ("reaction", "withdrawn", "cleared"):
+        touch = Touch("reaction", EditTarget(sent_ts=message.timestamp), emoji="👍")
+        reaction = await records.append_reaction(
+            message_id=target, message=replace(message, touch=touch), person_id=_PERSON,
+        )
+        witness = (await _rows(engine, MESSAGE_REACTION))[reaction]["graph_id"]
+        if case == "withdrawn":
+            await records.append_reaction(
+                message_id=target, message=replace(message, touch=replace(touch, removed=True)),
+                person_id=_PERSON,
+            )
+        if case == "cleared":
+            await SqlObservationStore(engine, registration=writer.registration).append(
+                observation=Observation(
+                    object_kind="reaction", scope=SourceScope("signal", "fixture-account", _ROOM),
+                    object_ref="fixture-target", operation="clear",
+                    payload=ReactionPayload(covered_emojis=(touch.emoji,)),
+                    actor_status="not_supplied", time_quality="unknown", target=touch.target,
+                ),
+                event_id="fixture-cleared", source_digest="fixture-cleared",
+                target_message_id=target,
+            )
+    if case == "deleted":
+        await records.append_delete(message_id=target, message=message, person_id=_PERSON)
+    if case == "hidden":
+        assert await records.hide_message(message_id=target, now_ms=message.timestamp)
+    key = "waiting"
+    if case == "revised":
+        first = (await _rows(engine, INTENTION))[key]
+        key = "revised"
+        await graph.revise(INTENTION, dict(
+            first, id=key, replaces=first["id"], asserted_at=now + timedelta(minutes=1),
+        ))
+    await condition_matcher(engine).run_once()
+    assert (await _endings(engine))[key] is None
+    accepted = case in ("message", "reaction", "revised", "unhealthy")
+    async with engine.begin() as conn:
+        batch = SqlIntentionBatch(conn, graph)
+        waiting = await batch.one(_UNIT, key)
+        decision = await ConditionMatcher().close(batch, waiting, witness)
+        if accepted:
+            assert decision is None
+        else:
+            assert decision is not None and decision.reason == "witness_not_met"
+    assert (await _endings(engine))[key] == ("achieved" if accepted else None)
+    if accepted:
+        assert (await _edges(engine))[key]["dst_id"] == witness

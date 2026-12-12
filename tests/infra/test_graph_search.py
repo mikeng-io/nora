@@ -29,6 +29,7 @@ from nora.memory.domain.registration import AGGREGATE_FAMILIES, SEARCHABLE_SOURC
 from nora.obs.metrics import Metrics
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as graph_test_engine
+from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.unit.test_embedder import FakeLlamaServer
 
 MODEL_ID = "model-a.gguf@0000"
@@ -469,3 +470,27 @@ async def test_truncation_is_counted_only_when_the_vector_is_stored(
     assert await worker(engine, url, metrics=metrics).run_once() == 1
     assert (await _graph_row(engine, changed_id))["embedding"] is None
     assert metrics.get("nora_memory_embed_truncated_total", kind="graph_search") == 0
+
+
+async def test_an_intention_is_found_by_what_it_says(scenario):
+    from tests.infra.test_graph_read_tools import specs
+    from tests.infra.test_retrieval_scope import AT, DM
+    from tests.infra.test_situation_staleness import intention
+
+    async def put(key, **fields):
+        await intention(scenario, key, content=f"Reserve the copper lantern {key}.", **fields)
+
+    search = specs(scenario)["graph_search"]
+    rejected = await search("copper lantern", kind="intention")
+    assert rejected["status"] in ("ok", "nothing_found"), rejected
+
+    await put("open-here")
+    await put("settled-here", state="ended", ended_at=AT, ending="achieved")
+    await put("private", origin_room=DM, exposure="operator")
+    for query in ({"query": "copper lantern"}, {"exact_terms": ["copper lantern"]}):
+        found = await search(kind="intention", **query)
+        assert found["status"] == "ok", found
+        assert {tuple(key) for key in found["keys"]} == {
+            ("intention", "open-here"), ("intention", "settled-here"),
+        }
+        assert "Reserve the copper lantern" in found["rows"]

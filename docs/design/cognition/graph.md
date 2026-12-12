@@ -163,6 +163,12 @@ establishes account ownership.
 
 ### Intentions
 
+An intention's **content** is one plain sentence: what Nora means to do and
+why. She writes it when she decides and revises it when the decision changes;
+an intention without one is refused. Its conditions say when it ends, never
+what it is for. The sentence records her decision and is evidence of nothing
+else.
+
 An intention names its **owner** (Nora, or the person whose request she holds)
 and who it is **owed to**, and has one of two **forms**:
 
@@ -201,15 +207,28 @@ review is unavailable and writes nothing. It has no verdict of its own: its
 track record is its children's verdicts.
 
 **Conditions** are one of a closed set of forms, each evaluated by code to
-true, false or unknown. The form decides the witness and who writes the ending:
+true, false or unknown; a person's response only once a pass has named it. The
+form decides the witness and who writes the ending:
 
 | what it waits for | form | closing witness | written by |
 |---|---|---|---|
 | Nora's own work done | event match on her act | the act's outcome item reporting done | observe's compute |
-| a person's response, such as accepting a suggestion | event match on their item | the person's explicit item: the acceptance, the pick, the confirmation | observe's compute |
+| a person's response, such as accepting a suggestion | a named item of theirs | the person's explicit item: the acceptance, the pick, the confirmation | observe's compute, once a pass names the item |
 | a state reached | predicate over an aggregate or current head, such as a poll having a winner | the aggregate revision that meets it | observe's compute |
 | time passing | deadline | the clock instant, with the health of the sources it depended on | study's verify; no closed-by edge |
 | nothing code can evaluate | untyped | none | study's verify, at its deadline |
+
+**An answer is named, never matched by its words.** Nobody can predict how a
+person will say yes. Only an achieve intention waits this way, and its condition
+names just the person and the room. The pass that reads the answer proposes the
+close and names that item as the witness; code derives the closed-by edge only
+if that person wrote it, in that room, after the intention was opened, and it
+still stands. Whether it says yes is Nora's reading; that they said it is
+observed. A no is a drop citing the item. Nothing else ends the wait, so such an
+intention carries a deadline, and one nobody answers leaks like any other.
+
+**The reading that would reopen this**: sampled closes whose named item does not
+say yes; then an independent judge confirms the answer before the verdict counts.
 
 **A deadline never achieves.** Time passing is not the promised thing done: a
 deadline may be a drop-when or the end of an intention's window, never its
@@ -240,7 +259,9 @@ presentation.
   come across.
 - **Standing** — Nora's current position in a room: what she holds open, owes
   and has on offer, what was recently settled and how, and where the
-  conversation stands. It reads intentions and the reflection loop's claims,
+  conversation stands. A settled intention shows its content, what it rested
+  on, its ending and what closed it; how many are shown is bounded by count,
+  newest first, never by age. It reads intentions and the reflection loop's claims,
   showing each situation claim's age and how many items arrived since it was
   asserted, so a stale claim reads as stale. Nothing writes it.
 - **lessons** — the claims about Nora's own practice in a unit.

@@ -241,6 +241,7 @@ INTENTION = sa.Table(
     sa.Column("owner", sa.Text, nullable=False),
     sa.Column("owed_to", sa.Text, nullable=False),
     sa.Column("form", sa.Text, nullable=False),
+    sa.Column("content", sa.Text),
     sa.Column("done_when_form", sa.Text),
     sa.Column("done_when", pg.JSONB(none_as_null=True)),
     sa.Column("holds_while_form", sa.Text),
@@ -785,3 +786,9 @@ for _table_name, _columns in _TOMBSTONE_NULLABLE.items():
             name=f"ck_{_table_name}_tombstone_content",
         )
     )
+
+
+sa.Index(
+    "idx_intention_settled", INTENTION.c.unit, INTENTION.c.ended_at.desc(), INTENTION.c.id,
+    postgresql_where=INTENTION.c.state == "ended",
+)

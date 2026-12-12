@@ -302,8 +302,14 @@ def _tool_view(name: str) -> tuple[ast.AST, dict[str, ast.AST], dict[str, ast.Di
         for c in ast.iter_child_nodes(f)
         if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+    if name == "graph_commit":
+        # The wake registration imports the submission implementation.
+        _, submission = _TOOL_SOURCES[def_path.with_name("intentions.py")]
+        file_defs.update(
+            (n.name, n) for n in ast.iter_child_nodes(submission)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
     fn = _desplit(inner, file_defs)
-    # Both commit surfaces return the results of the same submission routine.
     if name == "graph_commit":
         fn = _submission_body(fn, file_defs)
 

@@ -70,6 +70,7 @@ ENGINE_SQL_OWNERS = (
             "occurrence_counts",
             "room_item_ids",
             "standing_candidates",
+            "settled_candidates",
             "preceding_verdict_ids",
         )
     }
@@ -103,6 +104,8 @@ ENGINE_SQL_OWNERS = (
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
+    # Transaction input for closing one named witness. No row goes to a model.
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_answer"),
     ("nora.infra.sql.audit", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),

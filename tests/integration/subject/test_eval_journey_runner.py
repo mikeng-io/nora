@@ -260,6 +260,7 @@ class _CognitionModel(GeneratedModel):
             return await self._text(request, body)
         if _REMINDER in observations and self.reminder is None and "graph_commit" in tools:
             operation = {
+                "content": "Follow up on the generated commitment.",
                 "op": "open", "form": "achieve", "delivery": "choose_moment",
                 "owner": "nora", "owed_to": MILES.person_id,
                 "rooms": [f"{self.room[0]}:{self.room[1]}"],

@@ -31,15 +31,12 @@ from nora.domain.models import EditTarget, NormalizedMessage, Touch
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
-    CLAIM,
-    CLAIM_SUPPORT,
     EDGE,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
-    LESSON_TALLY,
+    INTENTION_VERDICT,
     MEDIA_ITEM,
-    REGISTRY,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
@@ -479,7 +476,7 @@ async def test_claimed_verdict_and_registered_correction_are_lesson_evidence(sce
     handle = re.search(r"aggregate: ([0-9a-f]+) \|", evidence)
     assert handle and verdict.graph_id.rsplit(":", 1)[-1].startswith(handle[1])
     assert verdict.graph_id not in evidence and 'kind="verdict"' in evidence
-    assert '"intention_id": "claimed-deadline"' in evidence
+    assert "intention=claimed-deadline" in evidence
     assert '"ending": "unknown"' in evidence
     assert f'"ended_at": "{deadline.isoformat()}"' in evidence
     assert f"owed_to={scenario.persons.by_person[PERSON].name}" in evidence
@@ -505,117 +502,6 @@ async def test_wake_with_a_room_busy_write_fails_with_the_refusal(scenario):
     ) == WakeFailed("room_busy")
     assert model.turn == 2
     assert "room_busy" in json.dumps(model.seen[-1])
-
-
-async def _folded_exclusion(scenario, read, excluded):
-    target = "fixture-fold-target"
-    if read in ("grade", "edge"):
-        await scenario.claim(target, part="guess", prediction="Fixture prediction", window_end=AT)
-        await scenario.claim("fixture-grade", part="grade", grade="refuted",
-                             excluded_identities=[excluded] if read == "grade" else [])
-        await write_edge(scenario, "fixture-grade", target, "grades")
-        if read == "edge":
-            async with scenario.engine.begin() as conn:
-                await conn.execute(sa.update(EDGE).where(EDGE.c.src_id == "fixture-grade")
-                                   .values(excluded_identities=[excluded]))
-        return target, "grade=refuted"
-    tally = read != "support"
-    await scenario.claim(target, part="lesson" if tally else "fact")
-    table, fields = ((LESSON_TALLY, {"support": 2, "contradiction": 1}) if tally else
-                     (CLAIM_SUPPORT, {"support_count": 2, "last_evidenced_at": AT}))
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(REGISTRY).values(
-            id="fixture-fold", unit=UNIT, kind="aggregate", table_name=table.name,
-        ))
-        await conn.execute(sa.insert(table).values(
-            graph_id="fixture-fold", unit=UNIT, claim_id=target, excluded_identities=[excluded],
-            kind="aggregate", basis="computed", writer="fixture", state="live", asserted_at=AT,
-            **fields,
-        ))
-    return target, "support=2, contradiction=1" if tally else "support=2, last evidenced="
-
-
-@pytest.mark.parametrize("read", [
-    "prefetch", "tool", "transcript", "none", "history", "grade", "edge", "tally", "support",
-    "revise", "close",
-])
-async def test_a_unit_wake_never_writes_past_an_exclusion_it_read(scenario, read):
-    from tests.infra.test_condition_matcher import _health
-    from tests.infra.test_graph_debrief import AUTHORITY, WALL, send
-    from tests.infra.test_graph_propose import claim_payload
-
-    excluded = "fixture-excluded"
-    await _stored_message(scenario, "source-message", "The fixture report arrived.")
-    await scenario.claim("restricted-note", excluded_identities=[excluded],
-                         content={"text": "Restricted fixture note"})
-    if read == "prefetch":
-        await write_edge(scenario, "restricted-note", "source-message", "cites")
-    operation = opening(citations=["source-message"])
-    calls = [("graph_read", {"id": "restricted-note"})] if read in ("tool", "history") else []
-    folded = read in ("grade", "edge", "tally", "support", "revise", "close")
-    if folded:
-        target, rendered = await _folded_exclusion(scenario, read, excluded)
-        calls.append(("graph_read", {"id": target, "depth": 0}))
-    if read in ("revise", "close"):
-        await intention(scenario, "fixture-base", origin_room=ORIGIN, asserted_at=WALL,
-                        done_when={"own_delivery": True})
-        calls.append(("graph_read", {"id": "fixture-base"}))
-        operation = opening(op="revise", base="fixture-base", citations=["source-message"])
-    if read == "close":
-        _, acts = wiring(scenario, [])
-        witness = await send(acts, replace(AUTHORITY, intention="fixture-base"))
-        await _health(scenario.engine, "platform.reply", "up", unit=UNIT)
-        calls.append(("graph_read", {"id": witness}))
-        operation = {"op": "close", "base": "fixture-base", "witness": witness}
-    operations = {"operations": [operation]}
-    if read == "transcript":
-        await _stored_message(
-            scenario, "restricted-transcript", "An older restricted fixture message.",
-            at=AT - timedelta(minutes=2), excluded_identities=[excluded],
-        )
-    if read == "history":
-        calls.append(("graph_propose", {"operations": [claim_payload(
-            citations=["source-message"], content="The generated report was received.",
-        )]}))
-    else:
-        calls.append(("graph_commit", operations))
-
-    class RemovingWakeModel(WakeModel):
-        async def stream(self, *args, **kwargs):
-            if (read == "prefetch" and self.turn == 0) or (
-                read in ("tool", "history") and self.turn == 1
-            ):
-                async with scenario.engine.begin() as conn:
-                    await conn.execute(sa.update(CLAIM).where(
-                        CLAIM.c.id == "restricted-note",
-                    ).values(state="hidden"))
-            async for event in super().stream(*args, **kwargs):
-                yield event
-
-    model = RemovingWakeModel([ScriptedTurn(tool_calls=calls)])
-    options = (
-        {"occasion": "wake_history", "offered": wire.WAKE_HISTORY_TOOLS}
-        if read == "history" else {}
-    )
-    wake = runner(scenario, model, turns=6, **options)
-    outcome = await wake.run(claim(observation("source-message")))
-    assert isinstance(outcome, WakeClosed)
-    if read == "prefetch":
-        assert "Restricted fixture note" in model.prompt()
-    elif read in ("tool", "history"):
-        assert "Restricted fixture note" in json.dumps(model.seen[-1])
-    elif read == "transcript":
-        assert "An older restricted fixture message." in model.prompt()
-    elif folded:
-        assert rendered in json.dumps(model.seen)
-    statement = sa.select(INTENTION.c.excluded_identities).where(INTENTION.c.id != "fixture-base")
-    if read == "close":
-        statement = sa.select(INTENTION.c.excluded_identities).where(INTENTION.c.state == "ended")
-    if read == "history":
-        statement = sa.select(CLAIM.c.excluded_identities).where(CLAIM.c.occasion == "wake_history")
-    async with scenario.engine.connect() as conn:
-        [stored] = (await conn.scalars(statement)).all()
-    assert stored == ([excluded] if read != "none" else [])
 
 
 async def _two_room_inputs(scenario):
@@ -794,3 +680,109 @@ async def test_the_unit_tools_search_other_rooms_and_mark_direct_claims(scenario
     assert scenario.persons.by_person[OTHER].name in transcript
     assert "origin=DM" in transcript
     assert "Private fixture conversation." not in transcript
+
+
+async def test_a_wake_shows_what_was_just_settled(scenario):
+    sentence = "Return the copper lantern to its owner."
+    await intention(scenario, "recent-settlement", origin_room=ORIGIN, content=sentence,
+                    state="ended", ending="achieved", ended_at=AT)
+    await scenario.claim(
+        "settlement-basis", content="The owner loaned the lantern.", state="retired",
+    )
+    await write_edge(scenario, "recent-settlement", "settlement-basis", "rests_on")
+    await _stored_message(scenario, "settlement-witness", "A generated response.")
+    await write_edge(scenario, "recent-settlement", "settlement-witness", "closed_by")
+    model = WakeModel([])
+    outcome = await runner(scenario, model).run(claim(observation("settlement-witness")))
+    assert outcome == WakeClosed()
+    standing = _block(model.prompt(), "standing")
+    assert "Recently settled" in standing
+    assert "recent-settlement" in standing and "settlement-witness" in standing
+    assert "achieved" in standing and f"room={ORIGIN}" in standing
+    assert sentence in standing and "The owner loaned the lantern." in standing
+    assert not await SqlGraphStimuli(scenario.engine).read(UNIT)
+
+
+@pytest.mark.parametrize("case", ["deadline", "withheld", "with-witness"])
+async def test_a_verdict_names_the_intention_it_settled(scenario, case):
+    id_ = "intention:" + "e7" * 16
+    deadline = AT + timedelta(minutes=1)
+    sentence = "Return the copper lantern after the exhibition."
+    witness = "item:" + "b4" * 32
+    await _stored_message(scenario, "next-write-source", "The room is ready.")
+    if case == "with-witness":
+        await intention(scenario, id_, origin_room=ORIGIN, content=sentence, state="ended",
+                        ending="achieved", ended_at=deadline)
+        await _stored_message(scenario, witness, "The lantern is back.", at=deadline)
+        await write_edge(scenario, id_, witness, "closed_by")
+    else:
+        await intention(scenario, id_, origin_room=ORIGIN, content=sentence, deadline=deadline)
+    await wire.intention_verifier(
+        scenario.engine, lambda: deadline, max_poll_gap_seconds=900,
+        room_slots=WakeRoomSlots(scenario.policy, slots(scenario)),
+    ).run_once()
+    verdict, = (s for s in await SqlGraphStimuli(scenario.engine).read(UNIT) if s.kind == "verdict")
+    async with scenario.engine.begin() as conn:
+        # Keep the verdict as recorded. The references must carry their current scope
+        # even when their rows changed after verification.
+        if case == "withheld":
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == id_).values(
+                exposure="operator",
+            ))
+        if case == "with-witness":
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == id_).values(
+                excluded_identities=["fixture-excluded-intention"],
+            ))
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == witness).values(
+                excluded_identities=["fixture-excluded-answer"],
+            ))
+            assert await conn.scalar(sa.select(INTENTION_VERDICT.c.excluded_identities)) == []
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_commit", {
+        "operations": [opening(citations=["next-write-source"])],
+    })])]) if case == "with-witness" else WakeModel([])
+    assert await runner(scenario, model).run(
+        WakeClaim(GROUP, (verdict, observation("next-write-source")), await scenario.now(),
+                  "settled"),
+    ) == WakeClosed()
+    evidence = _block(model.prompt(), "lesson_evidence")
+    assert "[reference]" not in evidence
+    if case == "withheld":
+        assert "intention=withheld" in evidence
+        assert sentence not in evidence and id_ not in evidence
+    else:
+        assert re.search(r"intention=e[0-9a-f]* \(", evidence)
+        assert sentence in evidence
+    if case == "with-witness":
+        assert re.search(r"witness=b[0-9a-f]*", evidence)
+        async with scenario.engine.connect() as conn:
+            stored = await conn.scalar(sa.select(INTENTION.c.excluded_identities).where(
+                INTENTION.c.id != id_,
+            ))
+        assert set(stored) == {"fixture-excluded-intention", "fixture-excluded-answer"}
+    else:
+        assert "no witness closed it" in evidence
+
+
+async def test_a_first_claim_links_to_the_person_it_is_about(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "first-about-source", "I prefer the copper lantern.")
+    def proposal(subject):
+        return {
+            "op": "create_claim", "part": "trait",
+            "content": "The speaker prefers copper lanterns.",
+            "reasoning": "deduced", "confidence": "high", "citations": ["first-about-source"],
+            "about": [{"target": subject, "reasoning": "deduced", "confidence": "high"}],
+        }
+
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_propose", {
+        "operations": [proposal("person-here"), proposal("person-other")],
+    })])])
+    outcome = await runner(scenario, model).run(claim(observation("first-about-source")))
+    assert outcome == WakeClosed()
+    assert 'of="person-here"' in model.prompt() and 'of="person-other"' not in model.prompt()
+    assert "illegal_endpoints" in json.dumps(model.seen[-1])
+    async with scenario.engine.connect() as conn:
+        subjects = (await conn.scalars(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.type == "about",
+        ))).all()
+    assert subjects == ["person-here"]

@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
 
+from nora.domain.lineage import split_room
 from nora.domain.reminders import Recurrence
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
@@ -45,8 +46,7 @@ class ActEventInput(TypedDict):
 class IdentityEventValue(TypedDict):
     identity_id: str
     platform: str
-    room: str
-    text: str
+    room: NotRequired[str]
 
 
 class IdentityEventInput(TypedDict):
@@ -100,8 +100,17 @@ class ActEventTriggerInput(ActEventInput):
     kind: Literal["condition"]
 
 
-class IdentityEventTriggerInput(IdentityEventInput):
+class IdentityEventTriggerValue(TypedDict):
+    identity_id: str
+    platform: str
+    room: str
+    text: str
+
+
+class IdentityEventTriggerInput(TypedDict):
     kind: Literal["condition"]
+    form: Literal["identity_event"]
+    value: IdentityEventTriggerValue
 
 
 class PredicateTriggerInput(PredicateInput):
@@ -110,6 +119,7 @@ class PredicateTriggerInput(PredicateInput):
 
 class IntentionFields(TypedDict):
     form: IntentionForm
+    content: str
     condition: ConditionInput
     drop_when: NotRequired[ConditionInput]
     deadline: NotRequired[str]
@@ -216,10 +226,12 @@ def limit_to_delivery(proposal: IntentionProposal, intention: str) -> Refusal | 
 def _intention(
     raw: Mapping[str, object], context: PassContext, topics: Mapping[str, str],
 ) -> CreateIntention:
+    content = _string(raw, "content")
     form = raw.get("form")
     if form not in ("achieve", "maintain"):
         raise InvalidFieldError("form")
-    condition = _condition(raw.get("condition"), "condition")
+    rooms = _ids(raw, "rooms")
+    condition = _condition(raw.get("condition"), "condition", rooms=rooms)
     if form == "achieve" and condition.form == "deadline":
         raise InvalidFieldError("condition.form")
     drop = _condition(raw["drop_when"], "drop_when") if "drop_when" in raw else None
@@ -239,7 +251,6 @@ def _intention(
         mode == "when_it_comes_up" and "trigger" in raw
     ):
         raise InvalidFieldError("trigger")
-    rooms = _ids(raw, "rooms")
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")
     owner, owed_to = _string(raw, "owner"), _string(raw, "owed_to")
@@ -251,7 +262,8 @@ def _intention(
     )
     return CreateIntention(
         id=graph_id, basis="committed", scope=Scope(context.unit, identities=people, exposure=None),
-        owner=owner, owed_to=owed_to, form=str(form), condition=condition, drop_when=drop,
+        content=content, owner=owner, owed_to=owed_to, form=str(form),
+        condition=condition, drop_when=drop,
         deadline=deadline, review_time=_instant(raw, "review_time"),
         delivery_mode=str(mode), trigger=trigger, citations=_ids(raw, "citations"),
         links=(*links, *about_links(raw, graph_id, topics)),
@@ -263,10 +275,20 @@ def _id() -> str:
     return f"intention:{uuid4().hex}"
 
 
-def _condition(raw: object, field: str) -> Condition:
+def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condition:
     if not isinstance(raw, Mapping):
         raise InvalidFieldError(field)
     form, value = raw.get("form"), raw.get("value")
+    if form == "identity_event" and isinstance(value, Mapping):
+        if "text" in value:
+            raise InvalidFieldError(f"{field}.value.text")
+        if len(rooms) == 1:
+            platform, room = split_room(rooms[0])
+            if platform is not None and platform != value.get("platform"):
+                raise InvalidFieldError(f"{field}.value.platform")
+            if value.get("room", room) != room:
+                raise InvalidFieldError(f"{field}.value.room")
+            value = {**value, "room": room}
     if form in ("act_event", "identity_event", "predicate"):
         if decode_condition(form, value) is None:
             raise InvalidFieldError(f"{field}.value")

@@ -104,7 +104,7 @@ SEARCHABLE_SOURCES = MappingProxyType({
     "social_item": ("caption", "alt_text"),
     "nora_pass_output": ("content",),
     "claim": ("content",),
-    "intention": ("done_when", "holds_while", "drop_when"),
+    "intention": ("content", "done_when", "holds_while", "drop_when"),
     "entity": ("name", "aliases"),
 })
 

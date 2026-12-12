@@ -79,10 +79,14 @@ async def test_the_first_clock_ending_has_the_deadline_and_no_witness(
     (_DEADLINE + timedelta(seconds=1), True, "leaked"),
     (None, False, "unknown"),
 ])
+@pytest.mark.parametrize("named_answer", [False, True])
 async def test_every_source_must_be_healthy_over_the_whole_lineage_window(
-    engine, outage, has_probe, ending,
+    engine, outage, has_probe, ending, named_answer,
 ):
-    await _intention(engine, "first", "identity_event", _PERSON_EVENT, deadline=_DEADLINE)
+    condition = dict(_PERSON_EVENT)
+    if named_answer:
+        del condition["text"]
+    await _intention(engine, "first", "identity_event", condition, deadline=_DEADLINE)
     first = (await _rows(engine, INTENTION))["first"]
     graph = SqlCognitiveGraph(engine)
     await graph.revise(INTENTION, dict(
