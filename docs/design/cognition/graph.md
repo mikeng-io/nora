@@ -100,10 +100,11 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
   Nora happens in their sealed [direct room](../identity/direct-messages.md) of her
   primary unit.
 - **origin room** — where the row was established, which governs where it may
-  render and where an act about it lands. An inferred row takes the room its
-  evidence shares. Evidence from several rooms, or from none, gives it no origin
-  room: it belongs to the unit and renders through its lineage. An intention that
-  delivers names its destination room itself.
+  render and where an act about it lands. A row reflection writes
+  takes the room its evidence came from; evidence without a room does not change
+  that. Evidence from several rooms, or only from none, gives it no origin room:
+  it belongs to the unit and renders through its lineage. Evidence from a DM
+  always gives it that DM. An intention that delivers names its destination room.
 - **persons** — the people it concerns, by id.
 - **excluded persons** — people it must not be revealed to or through.
 - **lineage** — the source restrictions inherited from what it cites: what a

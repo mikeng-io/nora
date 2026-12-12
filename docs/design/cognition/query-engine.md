@@ -39,17 +39,18 @@ chooses or widens its authority.
 | authority | reads | for |
 |---|---|---|
 | **audience** | what one room may see | engagement passes, the debrief and their read tools |
-| **unit** | every room of one unit, except what is sealed in a direct room | the wake and its read tools |
+| **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
 | **subject** | what is held about one person, for that person | the portal and the service API |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
 - Every context is inside one unit, the read boundary
   ([graph](graph.md)). Work that spans units opens one context per unit.
-- The unit authority is not a room's view: nobody reads what a wake reads. What
-  may reach a room is decided when a row is shown there, from the lineage the row
-  inherited. A wake of a direct room's own changes reads that room as its holder
-  would.
+- The unit authority is not a room's view: nobody reads what reflection reads.
+  What may reach a room is decided when a row is shown there, from the lineage
+  it inherited ([boundaries](boundaries.md#scope)). It admits raw items only from
+  rooms known not to be direct; a room it cannot place is refused. A wake of a
+  direct room's own changes reads that room as its holder would.
 - No authority receives content that a forget request, a hide or retention
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source

@@ -47,7 +47,12 @@ people's responses to her acts, never only her own earlier words.
 - The **origin room** binds where a row may render and where an act about it
   lands; a row whose room does not resolve is refused, never redirected.
 - **Excluded persons** are never revealed to or through: not in a reply, a
-  reminder or its context.
+  reminder or its context. Reflection reads rows that exclude someone, so every
+  row it writes in that pass excludes them too, cited or not.
+- **A row shows where all of its evidence may show.** What was said in a room may
+  show in that room, and in another of its unit whose people were all party to
+  it. A row drawn from rooms that share no such place shows in none: reflection
+  still reads it. A row with neither a room nor a lineage shows nowhere.
 - **Exposure**: external rows may reach a room through the guards; internal
   rows are read by Nora and never egress; operator rows are never read by Nora.
 - A person in two units has independent state in each.
