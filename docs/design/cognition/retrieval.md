@@ -38,7 +38,7 @@ A read searches what Nora can answer from, never the raw record row by row.
 | claims, entities, intentions | their content and names | their content |
 | conversation, as [exchanges](observation.md#aggregates) | who said what, in order | the exchange's text |
 | other computed episodes: stays, trips, co-locations, outings | who, where and when | that text |
-| visual media items: images, stickers, GIFs, video | the reading's title and description ([reading](../media/reading.md)) | the bytes, in the same space as text; a GIF or video by frames sampled from it |
+| visual media items: images, stickers, GIFs, video | the [shared reading summary](../media/comprehension.md#one-read-three-levels-of-detail), including any coverage caveat | the bytes, in the same space as text; a GIF or video by frames sampled from it |
 | other items that are not conversation: social posts, fetched pages, her outputs | their text | their text |
 
 - A single message is evidence, not a search row: a read reaches it through

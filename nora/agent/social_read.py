@@ -39,7 +39,7 @@ from nora.agent.lineage import entry_permits
 from nora.domain.lineage import PRESENCE, LineageEntry, RenderRoom
 from nora.domain.memory_index import social_label
 from nora.domain.prompt import age, stamp
-from nora.domain.social_stream import RecordedCounts, RecordedItem
+from nora.domain.social_stream import Reading, RecordedCounts, RecordedItem
 
 __all__ = [
     "SOCIAL_ITEM_CHARS", "SOCIAL_READ_CHARS", "SOCIAL_READ_MAX", "counts_line",
@@ -69,6 +69,11 @@ def _ms(moment: datetime) -> int:
 def _cut(text: str) -> str:
     text = text.strip()
     return text if len(text) <= _FIELD_CHARS else text[:_FIELD_CHARS].rstrip() + "…"
+
+
+def _reading_text(reading: Reading, *, clip: bool = False) -> str:
+    body = "\n".join(part for part in (reading.title, reading.description) if part)
+    return "\n".join(part for part in (_cut(body) if clip else body, reading.caveat) if part)
 
 
 def _counted(n: int, noun: str) -> str:
@@ -122,15 +127,15 @@ def render_items(
     spent = 0
     for it in items:
         caption = _cut(it.caption) if it.caption and it.caption.strip() else ""
-        readings = [_cut(r) for r in it.perception if r.strip()]
         # Screened whole, before the cut: an identifier straddling the cut
         # would otherwise leave as a fragment the screen cannot recognise.
         if any(
             scan_identifiers(t, content_checks=content_checks) is not None
-            for t in (it.caption or "", *it.perception)
+            for t in (it.caption or "", *(_reading_text(r) for r in it.perception))
         ):
             withheld += 1
             continue
+        readings = [text for r in it.perception if (text := _reading_text(r, clip=True)).strip()]
         location = (it.location or "").strip() if place else ""
         if location and scan_reply(location, content_checks=content_checks) is not None:
             location = ""

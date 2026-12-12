@@ -320,14 +320,16 @@ async def test_retention_removes_the_media_item_and_its_index_row(engine):
         assert await conn.scalar(sa.select(sa.func.count()).select_from(MEDIA_ITEM)) == 0
 
 
-async def _append_scenario_visual(scenario, room: str, person: str, sha256: str) -> int:
+async def _append_scenario_visual(
+    scenario, room: str, person: str, sha256: str, *, media_type: str = "image/png",
+) -> int:
     registration = SqlItemRegistration(
         RegistrationScope(scenario.policy, scenario.persons), _Revisions(),
     )
     timestamp = int(AT.timestamp() * 1000)
     message = NormalizedMessage(
         "signal", room, "group", "fixture-sender", None, timestamp, "", {},
-        media_blobs=(MediaBlob(sha256, "image/png", 8, "generated.png"),),
+        media_blobs=(MediaBlob(sha256, media_type, 8, None),),
     )
     return await SqlRecordStore(scenario.engine, registration=registration).append(
         message=message, person_id=person,

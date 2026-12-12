@@ -3644,20 +3644,24 @@
   {
     "module": "nora.infra.sql.social_item_writes",
     "symbol": "current_place",
-    "fingerprint": "21c1dc8a0c4a301a1189",
+    "fingerprint": "5dede76cb8553ab8ccaa",
     "count": 1,
     "tables": "social_item_state",
     "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item\u2019s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "21c1dc8a0c4a301a1189",
+    "replacement_reason": "A visible place state can replace the original tag only in the post's unit and by the read's clock."
   },
   {
     "module": "nora.infra.sql.social_item_writes",
     "symbol": "current_place",
-    "fingerprint": "88265479a5172484d960",
+    "fingerprint": "7aa91062790263ffa76d",
     "count": 1,
     "tables": "social_item_state",
     "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item\u2019s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "88265479a5172484d960",
+    "replacement_reason": "Select the latest visible place state in the post's unit, up to the read's clock."
   },
   {
     "module": "nora.infra.sql.social_item_writes",
@@ -3808,14 +3812,14 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "4864a3006fc507216b42",
+    "fingerprint": "f69f6bb1fb036386a24b",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
     "approved_rewrite": "social-source-revocations",
     "guard": "guarded",
-    "replaces": "82e2678c3982b58d513c",
-    "replacement_reason": "The social media join tests the shared visibility predicate for each requested unit and digest.",
+    "replaces": "4864a3006fc507216b42",
+    "replacement_reason": "The same unit-and-digest visibility guard covers the shared SQL reading summary.",
     "proof": "The social media join tests the shared visibility predicate for each requested unit and digest."
   },
   {

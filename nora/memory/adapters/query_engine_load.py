@@ -39,8 +39,9 @@ async def load_selected(
 ) -> tuple[RetrievedRow, ...]:
     if not distances:
         return ()
-    if read._audience is None:
+    if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
+    target = None if audience.scope.whole_unit else audience.target
     result = await read.open_rows(tuple(distances))
     if result.status == "unavailable" and result.cause != "tombstoned_since":
         raise RetrievalUnavailableError(result.cause or "row_version_unavailable")
@@ -122,7 +123,7 @@ async def load_selected(
                 cast(str | None, image.get("origin_room")),
                 str(image.get("exposure", "internal")),
                 await _people(read, row) if unavailable is None else (),
-                _content(row.source, image) if unavailable is None else None,
+                _content(row.source, image, target) if unavailable is None else None,
                 relations,
                 evidence,
                 close_when,
