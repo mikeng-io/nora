@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.dreamer import AdaptorBudget
@@ -17,12 +18,17 @@ from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.composition_review import build_review_runner
 from nora.app.review_pass import REVIEW_RETRY_SECONDS, ReviewPass
 from nora.app.startup import StartupError
+from nora.app.wake_floor import WakeRoomFloor
 from nora.config import ModelRoute
 from nora.domain.graph_registration import aggregate_graph_id
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import ROW, Lineage, unresolved
+from nora.engagement.self_presence import PresenceReader
+from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.instructions.dreamer import DreamerInstructions
-from nora.memory import ReadingRoom, ReviewInput, WakeInput, wire
+from nora.memory import ReviewInput, WakeInput, wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
@@ -33,22 +39,21 @@ from tests.infra.test_intention_verdict import _tick, _verdicts
 from tests.infra.test_lesson_tally import ended, resting, tally_rows
 from tests.infra.test_pass_anchors import NOW, SCOPE, reader
 from tests.infra.test_pass_assembly import _assembler
-from tests.infra.test_retrieval_scope import AT, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
+from tests.infra.test_retrieval_scope import (
+    AT,
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    ROOM,
+    UNIT,
+    write_edge,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_review_admission import changed_tally, grade_rows, guess, lesson
 from tests.infra.test_room_busy import service, slots
 from tests.infra.test_situation_staleness import intention
 from tests.infra.test_wake_runner import WakeModel
-
-
-class _Room:
-    async def scope_for(self, unit, room):
-        assert unit == UNIT
-        if room == f"signal:{ROOM}":
-            return SCOPE, False
-        assert room == f"signal:{OTHER_ROOM}"
-        reading = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
-        return replace(SCOPE, room=reading), False
 
 
 class _TruncatedReview(WakeModel):
@@ -78,8 +83,13 @@ def _review(scenario, model, *, turns=4):
         retry=RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
     )
     current = NOW
+    rooms = WakeRoomFloor(
+        scenario.policy, access, room_for, SqlTranscriptHistory(scenario.engine),
+        SqlRecordStore(scenario.engine), PresenceReader(policy=scenario.policy, adapters={}),
+        None, lambda _text: None, display_name="Nora", record_chars=4000, prompt_window=20,
+    )
     review = ReviewPass(
-        targets=wire.SqlReviewTargets(scenario.engine), rooms=_Room(),
+        targets=wire.SqlReviewTargets(scenario.engine), rooms=rooms,
         assembler=wire.pass_assembler(scenario.engine, access, lineage, None, None),
         surface=surface, admission=admission, agent=DreamerAgentRunner(
             runtime=runtime, metrics=metrics, agent_name="review", bound_tool_arguments=True,
@@ -104,9 +114,9 @@ def _model(target, outcome, citation, *, model=WakeModel):
     return model([ScriptedTurn(tool_calls=[("graph_propose", {"operations": [operation]})])])
 
 
-async def _bind_review_subject(scenario, *guesses: str) -> None:
+async def _bind_review_subject(scenario, *guesses: str, person=PERSON) -> None:
     key = "review-evidence-subject"
-    await scenario.entity(key, pointer_kind="identity", pointer_ref=PERSON)
+    await scenario.entity(key, pointer_kind="identity", pointer_ref=person)
     for guess_id in guesses:
         await write_edge(scenario, guess_id, key, "about")
 
@@ -195,21 +205,88 @@ async def test_review_grades_a_guess_and_evidence_older_than_its_default_window(
     assert [row.grade for row in await grade_rows(scenario)] == ["refuted"]
 
 
-async def test_scheduled_review_uses_claim_room_in_unit_without_home(scenario):
-    assert UNIT not in scenario.policy.home_rooms()
+@pytest.mark.parametrize("has_home", [True, False])
+async def test_one_review_covers_the_unit(scenario, has_home):
+    rooms = tuple(replace(room, home_room=has_home and room.primary_id == ROOM)
+                  for room in scenario.policy.rooms())
+    scenario.policy = replace(scenario.policy, conversations=rooms, _by_id={
+        (room.platform, room.primary_id): room for room in rooms
+    })
+    assert (UNIT in scenario.policy.home_rooms()) is has_home
+    expected = set()
+    for name, origin in (("first", ROOM), ("second", f"signal:{OTHER_ROOM}"), ("unit", None)):
+        lesson_id, guess_id = f"{name}-lesson", f"{name}-guess"
+        await scenario.claim(lesson_id, part="lesson", origin_room=origin)
+        await ended(scenario, f"{name}-leak", "leaked", lesson=lesson_id, origin_room=origin)
+        await scenario.claim(guess_id, part="guess", prediction="Generated", window_end=AT,
+                             origin_room=origin)
+        expected.update((lesson_id, guess_id))
+    await _tick(scenario.engine, NOW)
+    model = WakeModel([])
+    review = _review(scenario, model)
+    await review(await scenario.now())
+
+    assert model.turn == 1
+    assert set(re.findall(r'role="due"[^>]*>claim: ([\w-]+)', model.prompt())) == expected
+
+
+@pytest.mark.parametrize("direct_origin", [DM, f"signal:{DM}"])
+async def test_a_direct_rooms_rows_are_reviewed_apart(scenario, direct_origin):
     await guess(scenario)
-    await scenario.claim("roomless-guess", part="guess", prediction="Roomless prediction",
-                         window_end=AT, origin_room=None)
-    await _bind_review_subject(scenario, "guess")
-    await scenario.item("later")
-    model = _model("guess", "refuted", "later")
+    await scenario.claim("direct-guess", part="guess", prediction="Direct fixture prediction",
+                         asserted_at=AT - timedelta(minutes=15), window_end=AT,
+                         origin_room=direct_origin)
+    await scenario.claim("unplaced-guess", part="guess", prediction="Unplaced fixture prediction",
+                         window_end=AT, origin_room="absent-fixture-room")
+    await _bind_review_subject(scenario, "guess", "direct-guess", person=OTHER)
+    await scenario.item("unit-evidence", room=OTHER_ROOM, person=OTHER)
+    await scenario.item(
+        "direct-evidence", "Sealed fixture evidence", room=DM, dm=True, person=OTHER,
+    )
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_read", {"id": "direct-evidence"})])])
     review = _review(scenario, model)
     await review()
-    assert [tuple(row)[1:] for row in await grade_rows(scenario)] == [("refuted", "scripted-judge")]
-    assert "Generated prediction" in model.prompt()
-    assert "Roomless prediction" not in model.prompt()
+    first_pass = json.dumps(model.seen)
+    assert len(_tool_results(model)) == 1
     await review(NOW + timedelta(seconds=REVIEW_RETRY_SECONDS))
-    assert model.turn == 2
+    direct = model.seen[-1][0]["content"][0]["text"]
+
+    assert "Generated prediction" in model.prompt() and "unit-evidence" in model.prompt()
+    assert "Direct fixture prediction" not in first_pass and "direct-evidence" not in model.prompt()
+    assert "Sealed fixture evidence" not in first_pass
+    assert "Direct fixture prediction" in direct and "direct-evidence" in direct
+    assert "Generated prediction" not in direct
+    assert "Unplaced fixture prediction" not in first_pass + direct
+
+
+async def test_a_grade_keeps_the_exclusions_the_review_read(scenario):
+    limit = unresolved(f"signal:{ROOM}")
+    await scenario.claim("guess", part="guess", prediction="Generated prediction", window_end=AT,
+                         asserted_at=AT - timedelta(minutes=15),
+                         lineage=Lineage.of({ROW: (limit,)}).to_json())
+    await scenario.claim("uncited-guess", part="guess", prediction="Restricted docket fixture",
+                         origin_room=OTHER_ROOM, window_end=AT, excluded_identities=[OTHER])
+    await scenario.claim("tool-note", content={"text": "Restricted tool fixture"},
+                         excluded_identities=[PERSON])
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+
+    grade = {"op": "create_claim", "part": "grade", "target": "guess", "grade": "refuted",
+             "content": "Generated assessment", "citations": ["later"], **BASIS}
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        ("graph_read", {"id": "tool-note"}), ("graph_propose", {"operations": [grade]}),
+    ])])
+    await _review(scenario, model)()
+
+    async with scenario.engine.connect() as conn:
+        [stored] = (await conn.execute(sa.select(
+            CLAIM.c.grade, CLAIM.c.excluded_identities, CLAIM.c.lineage,
+        ).where(CLAIM.c.part == "grade"))).all()
+    assert stored.grade == "refuted"
+    assert set(stored.excluded_identities) == {PERSON, OTHER}
+    assert "Restricted docket fixture" in model.prompt()
+    assert "Restricted tool fixture" in str(_tool_results(model))
+    assert limit in Lineage.from_json(stored.lineage).entries()
 
 
 async def test_review_retry_bound_holds_across_rooms_in_one_unit(scenario):
@@ -220,7 +297,7 @@ async def test_review_retry_bound_holds_across_rooms_in_one_unit(scenario):
     review = _review(scenario, model)
     await review()
     assert model.turn == 1 and "Other room prediction" in model.prompt()
-    assert "Generated prediction" not in model.prompt()
+    assert "Generated prediction" in model.prompt()
     await review(NOW + timedelta(seconds=1))
     assert model.turn == 1
     await review(NOW + timedelta(seconds=REVIEW_RETRY_SECONDS))
@@ -230,17 +307,17 @@ async def test_review_retry_bound_holds_across_rooms_in_one_unit(scenario):
 async def test_unit_review_grants_preserve_the_retry_bound_and_rotate_rooms(scenario):
     await guess(scenario)
     await scenario.claim("busy-first", part="guess", prediction="Busy room prediction",
-                         window_end=AT, origin_room=OTHER_ROOM)
+                         window_end=AT, origin_room=DM)
     model = WakeModel([])
     review = _review(scenario, model)
     await review()
-    assert "Busy room prediction" in model.prompt()
+    assert "Generated prediction" in model.prompt()
     for minute in range(1, 7):
         tick = NOW + timedelta(minutes=minute)
         await review(tick)
         assert model.turn == minute, f"unchanged due set at minute {minute}"
         await scenario.claim(f"busy-{minute}", part="guess", prediction="Busy room prediction",
-                             asserted_at=tick, window_end=tick, origin_room=OTHER_ROOM)
+                             asserted_at=tick, window_end=tick, origin_room=DM)
         await review(tick)
         assert model.turn == minute + 1, f"changed due set at minute {minute}"
     latest = NOW + timedelta(minutes=6)
@@ -250,9 +327,9 @@ async def test_unit_review_grants_preserve_the_retry_bound_and_rotate_rooms(scen
     assert model.turn == 8
 
     prompts = [call[0]["content"][0]["text"] for call in model.seen]
-    assert all("Busy room prediction" in prompt for prompt in prompts[::2])
-    assert all("Generated prediction" in prompt for prompt in prompts[1::2])
-    assert all("Busy room prediction" not in prompt for prompt in prompts[1::2])
+    assert all("Busy room prediction" in prompt for prompt in prompts[1::2])
+    assert all("Generated prediction" in prompt for prompt in prompts[::2])
+    assert all("Busy room prediction" not in prompt for prompt in prompts[::2])
 
 
 async def test_review_records_the_tally_refreshed_between_due_read_and_docket(
