@@ -53,6 +53,22 @@ def current_place(i: Any, *, at: datetime | None = None) -> Any:
                    else_=fields["location"])
 
 
+def held_place(item: sa.FromClause) -> sa.ColumnElement[bool]:
+    """Whether this unit's copy ever held a place tag.
+
+    A citing row may be written after its pass read the tag, so the latest tag is not enough.
+    """
+    i, st = item.c, SOCIAL_ITEM_STATE
+    return sa.or_(
+        sa.func.coalesce(i.location, "") != "",
+        sa.exists().where(
+            st.c.network == i.network, st.c.item_id == i.item_id,
+            st.c.unit.is_not_distinct_from(i.unit), st.c.source_state == PLACE_STATE,
+            sa.func.coalesce(st.c.place, "") != "",
+        ).correlate_except(st),
+    )
+
+
 def social_item_hidden(network: Any, item_id: Any) -> sa.ColumnElement[bool]:
     """A source removal applies across the copies of one logical post."""
     st = SOCIAL_ITEM_STATE.c

@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from uuid import NAMESPACE_DNS, uuid5
+from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 import pytest
 import sqlalchemy as sa
@@ -37,7 +37,13 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
+from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGES,
+    SOCIAL_ITEM,
+    SOCIAL_ITEM_STATE,
+)
 from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Scope
@@ -138,6 +144,16 @@ class Scenario:
                 account="fixture-social", source_kind="post", person=person, identities=[person],
                 origin="poll", taken_at=AT, seen_at=AT, occurred_at=AT,
                 asserted_at=AT, caption="Generated social item", location=location,
+            ))
+
+    async def social_state(self, item_id: str, state: str, place: str | None = None) -> None:
+        async with self.engine.begin() as conn:
+            graph_id = (await conn.execute(sa.insert(REGISTRY).values(
+                id=str(uuid4()), unit=UNIT, kind="item",
+            ).returning(REGISTRY.c.id))).scalar_one()
+            await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+                graph_id=graph_id, network="instagram", item_id=item_id, unit=UNIT,
+                source_state=state, place=place, occurred_at=AT, asserted_at=AT,
             ))
 
     async def claim(self, graph_id: str, **fields) -> None:
@@ -427,16 +443,26 @@ async def test_a_claim_citing_a_place_tagged_post_keeps_presence_limits(scenario
     ))
     await scenario.social("tagged-post", PERSON, location="Generated Pier")
     await scenario.social("untagged-post", PERSON)
-    await scenario.inferred_claim("tagged-claim", "tagged-post")
-    await scenario.inferred_claim("untagged-claim", "untagged-post")
-    request = references("tagged-claim", "untagged-claim")
+    # The pass read each tag; the source took it away before the claim was written.
+    await scenario.social("removed-tag-post", PERSON, location="Generated Pier")
+    await scenario.social_state("removed-tag-post", "place")
+    await scenario.social("later-tag-post", PERSON)
+    await scenario.social_state("later-tag-post", "place", "Generated Hill")
+    await scenario.social_state("later-tag-post", "place", "")
+    await scenario.social("hidden-post", PERSON, location="Generated Pier")
+    await scenario.social_state("hidden-post", "hidden")
+    limited = {"tagged", "removed-tag", "later-tag", "hidden"}
+    for name in (*sorted(limited), "untagged"):
+        await scenario.inferred_claim(f"{name}-claim", f"{name}-post")
+    claims = {f"{name}-claim" for name in limited}
+    request = references(*sorted(claims), "untagged-claim")
 
     async def shown(room):
         result = await scenario.service().retrieve(room, request, replace(BOUNDS, depth=0))
         assert result.status in ("ok", "partial") and result.cause is None, result
         return {row.graph_id for row in result.rows}
 
-    assert await shown(READ) == {"tagged-claim", "untagged-claim"}
+    assert await shown(READ) == {*claims, "untagged-claim"}
     assert await shown(replace(READ, conversation_id=OTHER_ROOM)) == {"untagged-claim"}
     scenario.persons = replace(scenario.persons, life360=())
     assert await shown(READ) == {"untagged-claim"}

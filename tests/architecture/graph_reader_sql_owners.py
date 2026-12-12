@@ -115,6 +115,8 @@ WRITE_SQL_OWNERS = {
     # Resolves the visible post placements for recording its first reading stimulus.
     ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
     ("nora.infra.sql.social_item_writes", "social_item_hidden"),
+    # Whether a cited post was ever place-tagged; one boolean limits the citing row.
+    ("nora.infra.sql.social_item_writes", "held_place"),
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),

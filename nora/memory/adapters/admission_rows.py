@@ -25,7 +25,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
-from nora.infra.sql.social_item_writes import current_place, social_item_hidden
+from nora.infra.sql.social_item_writes import held_place
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
@@ -214,10 +214,7 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
     if table.name == "social_item":
-        needed.append(sa.and_(
-            sa.func.nullif(current_place(table), "").is_not(None),
-            ~social_item_hidden(table.c.network, table.c.item_id),
-        ).label("has_place_tag"))
+        needed.append(held_place(table).label("has_place_tag"))
     if table.name == "graph_exchange":
         needed.append(table.c.platform.label("source_platform"))
     source: FromClause = table
