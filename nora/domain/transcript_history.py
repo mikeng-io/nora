@@ -43,6 +43,7 @@ class RecordHit:
     row: TranscriptRow
     reactions: tuple[tuple[str, int], ...] = ()
     deleted: bool = False
+    graph_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

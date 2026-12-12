@@ -28,3 +28,13 @@ def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
         resolved = resolve_operation_handles(operation)
         assert resolved == {"about": [identity], "citations": [identity]}
         assert resolve_operation_handles({"about": ["aa"]}) == {"about": ["aa"]}
+
+
+def test_a_graph_handle_is_never_digits_only():
+    from nora.memory import graph_handles
+
+    ids = {"123a" + "0" * 60, "4" * 64, "123"}
+    handles = graph_handles(ids)
+    assert handles.keys() == ids
+    assert len(set(handles.values())) == len(ids)
+    assert all(handle and not handle.isdigit() for handle in handles.values())

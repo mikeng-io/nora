@@ -84,7 +84,7 @@ class SqlTranscriptHistory:
             in_rooms = sa.and_(in_rooms, MESSAGES.c.unit == unit)
         stmt = (
             transcript_select(edits_before=as_of_ms, known_before=known_before)
-            .add_columns(MESSAGES.c.platform, MESSAGES.c.conversation_id)
+            .add_columns(MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.graph_id)
             .where(in_rooms, MESSAGES.c.ts >= q.start_ms, MESSAGES.c.ts < q.end_ms)
         )
         if as_of_ms is not None:
@@ -174,7 +174,7 @@ class SqlTranscriptHistory:
                     reactions=(
                         reactions[r.id].counts if r.id in reactions else ()
                     ),
-                    deleted=r.id in gone,
+                    deleted=r.id in gone, graph_id=r.graph_id,
                 )
                 for r in rows
             ),

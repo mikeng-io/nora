@@ -32,12 +32,27 @@ def wake_blocks(
             ("kind", stimulus.kind), ("time", stimulus.eligible_at.isoformat()),
         )
 
-    agenda = render_elements(
-        stimuli, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+    remaining = tuple(
+        s for s in stimuli if not (
+            s.source == "messages" and s.kind in ("new_item", "strong_cue")
+            and s.graph_id in data.transcript_claims
+        )
     )
+    count = len(data.transcript_claims)
+    agenda = []
+    if count:
+        messages = "message" if count == 1 else "messages"
+        agenda.append(
+            f"The transcript has {count} new {messages} marked with `item` as the graph ID to cite."
+        )
+    if remaining:
+        agenda.append(render_elements(
+            remaining, tag="item", attrs=stimulus_attrs, body=stimulus_rows,
+        ))
     if open_intentions:
-        agenda += "\nOpen intentions touched by these changes:\n"
-        agenda += builder.graph_rows(open_intentions)
+        agenda.append(
+            "Open intentions touched by these changes:\n" + builder.graph_rows(open_intentions)
+        )
     corrections = tuple(
         s for s in stimuli
         if s.kind == "strong_cue" and s.occurrence == "" and "addresses_nora" in s.cues
@@ -58,7 +73,7 @@ def wake_blocks(
         evidence += "\nEarlier verdicts in the same classes:\n" + builder.graph_rows(previous)
     blocks = (
         ContextBlock(
-            name="agenda", body=compose_body(agenda), when_empty="self_close",
+            name="agenda", body=compose_body("\n".join(agenda)), when_empty="self_close",
         ),
         ContextBlock(
             name="lesson_evidence", body=compose_body(evidence), when_empty="self_close",

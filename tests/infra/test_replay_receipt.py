@@ -596,8 +596,8 @@ async def test_a_watch_result_has_no_replay_role_and_refuses_the_run(scenario):
 
 
 async def test_items_from_two_rooms_are_batched_and_read_in_their_respective_rooms(scenario):
-    await scenario.item("first")
-    await scenario.item("second", room=OTHER_ROOM, at=LATER)
+    await scenario.item("first", created_at=AT.isoformat())
+    await scenario.item("second", room=OTHER_ROOM, at=LATER, created_at=LATER.isoformat())
     await bootstrap_ready(scenario.engine)
     model = ScriptedReplay(scenario, [([], 4), ([], 4)])
     report = await GraphReplay(receipts(scenario), 4).run(UNIT, LATER, model)
@@ -605,10 +605,14 @@ async def test_items_from_two_rooms_are_batched_and_read_in_their_respective_roo
     assert [batch.reading_room for batch in model.calls] == [
         room_key("signal", ROOM), room_key("signal", OTHER_ROOM),
     ]
+    transcripts = [call.prompt().split("</transcript>", 1)[0].split("<transcript", 1)[1]
+                   for call in model.models]
+
     agendas = [call.prompt().split("</agenda>", 1)[0].split("<agenda", 1)[1]
                for call in model.models]
-    assert "first | " in agendas[0] and "second | " not in agendas[0]
-    assert "second | " in agendas[1] and "first | " not in agendas[1]
+    assert "second | " not in agendas[0] and "first | " not in agendas[1]
+    assert 'item="first"' in transcripts[0] and 'item="second"' not in transcripts[0]
+    assert 'item="second"' in transcripts[1] and 'item="first"' not in transcripts[1]
 
 
 async def test_roomless_items_use_the_home_room_and_a_unit_without_one_counts_them(scenario):

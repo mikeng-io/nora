@@ -1,5 +1,6 @@
 """Replay uses the shared wake runner with historical read and write bounds."""
 
+import re
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -322,6 +323,11 @@ async def test_replay_wake_shows_nothing_after_its_clock(scenario):
     from tests.infra.test_wake_claims import GROUP, ORIGIN
 
     later = AT + timedelta(seconds=10)
+    earlier = AT - timedelta(days=1)
+    await scenario.item(
+        "before-clock", body="Recorded earlier message", at=earlier,
+        created_at=earlier.isoformat(),
+    )
     await scenario.item("at-clock", body="Message at wake clock", created_at=AT.isoformat())
     await scenario.item(
         "after-clock", body="Future message body", at=later, created_at=later.isoformat(),
@@ -370,6 +376,8 @@ async def test_replay_wake_shows_nothing_after_its_clock(scenario):
     transcript = prompt.split("<transcript", 1)[1].split("</transcript>", 1)[0]
     assert scenario.persons.by_person[READER].name in members
     assert scenario.persons.by_person[OTHER].name not in members
-    assert "Message at wake clock" in transcript
+    earlier_row, at_clock_row = re.findall(r"<m [^>]*>[^<]+</m>", transcript)
+    assert "Recorded earlier message" in earlier_row and ' item="' not in earlier_row
+    assert "Message at wake clock" in at_clock_row and 'item="at-clock"' in at_clock_row
     assert "Future edit body" not in transcript
     assert "Future message body" not in transcript

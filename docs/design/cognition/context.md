@@ -57,6 +57,32 @@ holds; Standing and related last.
 | pull | read tools | read tools | none | read tools | read tools |
 | settles on | its reply outcome; then the debrief | its reply outcome; then the debrief | its admitted operations | its own commits | its grades and verdicts |
 
+**A wake shows each changed message once.** A message that woke the pass is
+shown in the transcript or in the agenda, never in both: two copies of one
+message read as two pieces of evidence.
+
+- **The transcript is the conversation.** It opens with a fixed number of
+  messages before the oldest claimed change, as many as a called pass is
+  shown, and runs to the pass instant. A claimed message carries the graph ID
+  to cite. A message without one is context: earlier, Nora's own, or not
+  claimed by this wake.
+- **The agenda is every claimed change the transcript did not render** — an
+  attachment, a reaction, an edit, an item from another room, a clock or
+  verdict stimulus — and the open intentions the claims touch. It also says
+  how many claimed messages the transcript holds, so an agenda with no rows
+  never reads as nothing new.
+- What the transcript actually rendered decides which of the two holds a
+  claim, so a claim the transcript withheld or could not reach stays in the
+  agenda. A claim the scoped read cannot return still ends the pass before
+  the model is called.
+- Lesson evidence repeats the corrections it is about, and an attachment's
+  agenda row repeats the reading its message shows, because each is cited by
+  its own ID.
+
+**An ID to cite never looks like a message number.** The transcript numbers
+its messages for replies, and a graph handle is never digits alone, so one
+cannot be taken for the other.
+
 ## Choosing what is shown
 
 Code prefetches from anchors it can resolve without interpreting meaning: the

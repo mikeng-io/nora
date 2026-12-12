@@ -58,7 +58,7 @@ def build_wake(
     floor = WakeRoomFloor(
         policy, access, room_for, SqlTranscriptHistory(engine), audit, presence, documents, screen,
         display_name=cfg.doctrine.display_name, record_chars=cfg.cognition.record_chars,
-        media_join=media_join,
+        prompt_window=cfg.store.effective_prompt_window, media_join=media_join,
     )
     graph = graph_reads or memory.wire.graph_read_tools(engine, access, lineage, None, None)
     surface = memory.wire.WakeToolSurface(

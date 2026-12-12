@@ -333,7 +333,7 @@ def _wake_poller(record, *, roster_lists_room, cooldown_seconds=0):
         record.policy, access, room_for, SqlTranscriptHistory(record.engine),
         SqlRecordStore(record.engine),
         PresenceReader(policy=record.policy, adapters={}, rosters={platform: roster}), None,
-        lambda _: None, display_name="Nora", record_chars=4000,
+        lambda _: None, display_name="Nora", record_chars=4000, prompt_window=20,
     )
     lineage = LineagePolicy.from_policy(
         record.policy, circles=(Circle(record.circle, frozenset(record.people)),), access=access,

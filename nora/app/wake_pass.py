@@ -63,7 +63,7 @@ class WakeRooms(Protocol):
 
     async def floor(
         self, claim: WakeClaim, scope: PassScope, now: datetime,
-    ) -> Sequence[ContextBlock]: ...
+    ) -> tuple[Sequence[ContextBlock], frozenset[str]]: ...
 
 
 class WakeSurface(Protocol):
@@ -120,11 +120,11 @@ class WakePassRunner:
             busy = True
 
         with act_pass(authority):
-            room_inputs = {block.name: block for block in
-                           await self._rooms.floor(claimed, scope, now)}
+            room_blocks, transcript_claims = await self._rooms.floor(claimed, scope, now)
+            room_inputs = {block.name: block for block in room_blocks}
             floor = tuple(room_inputs[spec.name] for spec in _BLOCKS if spec.name in room_inputs)
             assembled = await self._assembler.assemble(
-                self._occasion, WakeInput(claimed.stimuli), floor, scope, now,
+                self._occasion, WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
             )
             if assembled.status == "unavailable":
                 return WakeFailed("error")
