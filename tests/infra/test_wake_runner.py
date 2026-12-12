@@ -18,6 +18,7 @@ from nora.agent.dreamer import AdaptorBudget
 from nora.agent.factory import RetryPolicy
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.whereis import circles_from_persons
 from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.wake_debrief import WakeDebriefRetry
 from nora.app.wake_floor import WakeRoomFloor
@@ -120,7 +121,9 @@ def runner(
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+    lineage = LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
+    )
     metrics = Metrics()
     roster = roster or FakeRosterSource(groups={
         ROOM: (frozenset({PERSON}),),
@@ -453,26 +456,26 @@ def _presence_lineage(people):
     return Lineage.of({ROW: tuple(LineageEntry(PRESENCE, person) for person in people)}).to_json()
 
 
-async def _gathering_build(scenario):
+async def _gathering_build(scenario, *, status="current"):
     async with scenario.engine.begin() as conn:
         return await conn.scalar(sa.insert(ROLLUP_BUILD).values(
-            code_version="fixture", params_sha256="fixture", status="current",
+            code_version="fixture", params_sha256="fixture", status=status,
         ).returning(ROLLUP_BUILD.c.id))
 
 
-async def _gathering_spans(scenario, build, key, people, start, end=None, *, home=False):
+async def _gathering_spans(scenario, build, key, people, start, end=None, *, home=False, unit=UNIT):
     start_ms = int(start.timestamp() * 1000)
     end_ms = int((end or start).timestamp() * 1000)
     stays = tuple(f"{key}-stay-{i}" for i in range(len(people)))
     lineage = _presence_lineage(people)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY), [
-            {"id": id_, "unit": UNIT, "kind": "aggregate", "table_name": table.name}
+            {"id": id_, "unit": unit, "kind": "aggregate", "table_name": table.name}
             for table, ids in ((PRESENCE_STAYS, stays), (ROLLUP_COLOCATION, (key,))) for id_ in ids
         ])
         await conn.execute(sa.insert(PRESENCE_STAYS), [
             {"graph_id": id_, "subject_id": person, "person_id": person, "identities": [person],
-             "unit": UNIT, "circle_id": "fixture-circle", "started_ts": start_ms,
+             "unit": unit, "circle_id": "fixture-circle", "started_ts": start_ms,
              "ended_ts": end_ms,
              "lat": 1.0, "lng": 2.0, "radius_m": 5.0, "fix_count": 3, "build_id": build,
              "build_lineage": _presence_lineage((person,)), "occurred_at": start,
@@ -480,7 +483,7 @@ async def _gathering_spans(scenario, build, key, people, start, end=None, *, hom
             for id_, person in zip(stays, people, strict=True)
         ])
         await conn.execute(sa.insert(ROLLUP_COLOCATION).values(
-            graph_id=key, unit=UNIT, persons=list(people), build_id=build, build_lineage=lineage,
+            graph_id=key, unit=unit, persons=list(people), build_id=build, build_lineage=lineage,
             lat=1.0, lng=2.0, radius_m=5.0, stay_count=len(people), place_label=key,
             at_home_of=[people[0]] if home else [], open=int(end is None), occurred_at=start,
             asserted_at=start, valid_from=start, valid_to=end or start, valid_from_ms=start_ms,
