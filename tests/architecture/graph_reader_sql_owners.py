@@ -72,6 +72,7 @@ ENGINE_SQL_OWNERS = (
             "standing_candidates",
             "settled_candidates",
             "preceding_verdict_ids",
+            "preceding_gathering_ids",
         )
     }
     | {

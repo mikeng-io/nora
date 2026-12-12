@@ -26,10 +26,16 @@ class PassDeclaration:
     pull: tuple[Literal["read"], ...]
     window: tuple[int, int, int, timedelta]
 
-    def bounds(self, at: datetime, *, clock: datetime | None = None) -> RetrievalBounds:
+    def bounds(
+        self, at: datetime, *, clock: datetime | None = None, data: PassInput | None = None,
+    ) -> RetrievalBounds:
         depth, fan_out, rows, age = self.window
         at = clock if clock is not None else at
-        return RetrievalBounds(depth, fan_out, rows, at - age, at, ceiling=clock)
+        since = at - age
+        if clock is not None and isinstance(data, WakeInput) and data.stimuli:
+            since = min(since, min(stimulus.eligible_at for stimulus in data.stimuli))
+            rows = max(rows, len(data.stimuli))
+        return RetrievalBounds(depth, fan_out, rows, since, at, ceiling=clock)
 
 
 # Provisional bounds, measured in phase 8.
