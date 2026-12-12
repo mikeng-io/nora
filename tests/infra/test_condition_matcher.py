@@ -562,7 +562,7 @@ async def test_an_answer_closes_only_when_named(engine, case):
         if accepted:
             assert decision is None
         else:
-            assert decision.reason == "witness_not_met"
+            assert decision is not None and decision.reason == "witness_not_met"
     assert (await _endings(engine))[key] == ("achieved" if accepted else None)
     if accepted:
         assert (await _edges(engine))[key]["dst_id"] == witness
