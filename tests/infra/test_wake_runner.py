@@ -662,6 +662,17 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     assert {person.get("id") for person in prompt.findall("members/room/person")} == {PERSON, OTHER}
 
 
+async def test_a_post_claimed_twice_is_shown_once(scenario):
+    await scenario.social("generated-story", PERSON)
+    recorded = GraphStimulus(UNIT, "new_item", "generated-story", AT, "social_item", identity=PERSON)
+    read = replace(recorded, eligible_at=AT + timedelta(minutes=10), occurrence="reading")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(recorded, read)) == WakeClosed()
+    posts = _prompt_blocks(model).findall("agenda/item")
+    assert len(posts) == 1
+    assert "generated-story" in (posts[0].text or "")
+
+
 async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     stimuli = await _two_room_inputs(scenario)
 
