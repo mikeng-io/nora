@@ -257,6 +257,7 @@ def _collective(
     return tuple(
         EntityAnchor(pointers.get((kind, ref), ""), ref)
         for kind, ref in (("nora", "nora"), ("room", room), ("unit", unit))
+        if ref
     )
 
 
@@ -434,7 +435,7 @@ class _AnchorQueries:
                 dict.fromkeys(
                     (
                         *(("identity", ref) for ref in people),
-                        *(("room", ref) for ref in (*rooms, self._scope.room)),
+                        *(("room", ref) for ref in (*rooms, self._scope.room) if ref),
                         ("unit", self._scope.unit),
                         ("nora", "nora"),
                     )

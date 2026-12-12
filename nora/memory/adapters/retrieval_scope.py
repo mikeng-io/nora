@@ -131,6 +131,14 @@ def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: An
     )
 
 
+def exclusions(image: Mapping[str, Any]) -> tuple[str, ...]:
+    lineage = Lineage.from_json(image.get("lineage"), origin=image.get("origin_room"))
+    return tuple(dict.fromkeys((
+        *(image.get("excluded_identities") or ()),
+        *(person for entry in lineage.entries() for person in entry.exclude_persons),
+    )))
+
+
 async def opted_out_rows(
     access: IdentityAccess,
     versions: Mapping[str, tuple[Mapping[str, Any], bool]],

@@ -5,14 +5,15 @@ Lexical matches use the current edit and exclude withdrawn words.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.lineage import Lineage
+from nora.domain.lineage import UNRESOLVED, Lineage
+from nora.domain.models import RowReactions
 from nora.domain.transcript_history import (
     RECORD_QUERY_MAX,
     RECORD_REF_TABLES,
@@ -333,24 +334,30 @@ def _wake_projection(
     if rooms is None:
         return (), ()
     return (
-        MESSAGES.c.excluded_identities, MESSAGES.c.lineage,
+        MESSAGES.c.excluded_identities, MESSAGES.c.lineage, MESSAGES.c.origin_room,
         latest.c.excluded_identities.label("edit_exclusions"),
         latest.c.lineage.label("edit_lineage"),
     ), (
         MESSAGES.c.conversation_type == "group", MESSAGES.c.origin_room.in_(sorted(rooms)),
-        MESSAGES.c.exposure != "operator",
+        MESSAGES.c.state == "live", MESSAGES.c.exposure != "operator",
         sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
     )
 
 
-def _record_hits(rows, reactions, gone, wake_rooms):
+def _record_hits(
+    rows: Sequence[sa.Row[Any]], reactions: Mapping[int, RowReactions],
+    gone: frozenset[int], wake_rooms: frozenset[str] | None,
+) -> Iterator[RecordHit]:
     for row in rows:
         exclusions = ()
         if wake_rooms is not None:
-            lineage = tuple(Lineage.from_json(row.lineage).union(
-                Lineage.from_json(row.edit_lineage),
+            lineage = tuple(Lineage.from_json(row.lineage, origin=row.origin_room).union(
+                Lineage.from_json(row.edit_lineage, origin=row.origin_room),
             ).entries())
-            if any(ref not in wake_rooms for entry in lineage if (ref := entry.origin) is not None):
+            if any(
+                ref not in wake_rooms if (ref := entry.origin) is not None
+                else entry.kind == UNRESOLVED for entry in lineage
+            ):
                 continue
             exclusions = tuple(dict.fromkeys((
                 *(row.excluded_identities or ()), *(row.edit_exclusions or ()),

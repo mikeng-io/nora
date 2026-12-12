@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
-from nora.domain.blocks import ContextBlock, render_elements
+from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.documents import DocumentAuthority
@@ -178,13 +178,13 @@ class WakeRoomFloor:
         exclusions: set[str] = set()
         more = withheld = 0
         for key, task in views.items():
-            blocks, transcript = task.result()
+            blocks, read = task.result()
             for block in blocks:
                 sections[block.name].append(block)
-            if transcript is None:
+            if read is None:
                 unavailable.append(rooms[key].label or key)
                 continue
-            rows, extra, hidden, excluded = transcript
+            rows, extra, hidden, excluded = read
             lines.extend(rows)
             more += extra
             withheld += hidden
@@ -207,9 +207,8 @@ class WakeRoomFloor:
         return (
             render_clock(now=now, last_session_ms=None, report_first_look=False),
             *(
-                ContextBlock(name, compose_body(render_elements(
-                    blocks, tag="room", attrs=lambda block, _: block.attrs,
-                    body=lambda block: str(block.body),
+                ContextBlock(name, compose_body("\n".join(
+                    render_group("room", block.attrs, str(block.body)) for block in blocks
                 )), when_empty="self_close")
                 for name, blocks in sections.items()
             ),
@@ -247,8 +246,6 @@ class WakeRoomFloor:
         }
         if not message_claims:
             return blocks, ((), 0, 0, frozenset())
-        if unavailable:
-            return blocks, None
         since_ms = min(int(s.eligible_at.timestamp() * 1000) for s in stimuli)
         try:
             return blocks, await self._transcript(

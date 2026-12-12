@@ -1,0 +1,62 @@
+"""Exercise the transcript and roster read boundaries through a unit wake."""
+
+from datetime import timedelta
+
+import pytest
+
+from nora.domain.lineage import UNRESOLVED
+from nora.memory import WakeClosed
+from nora.testing.fakes import FakeRosterSource
+from tests.infra.test_retrieval_scope import AT, OTHER, OTHER_ROOM, PERSON, ROOM
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_wake_runner import (
+    WakeModel,
+    _prompt_blocks,
+    _stored_message,
+    _two_room_inputs,
+    claim,
+    observation,
+    runner,
+)
+
+
+@pytest.mark.parametrize("degraded", [False, True], ids=["unavailable", "degraded"])
+async def test_a_unit_transcript_survives_a_limited_roster(scenario, degraded):
+    stimuli = await _two_room_inputs(scenario)
+    roster = FakeRosterSource(groups={ROOM: (frozenset({PERSON}),)})
+    tagger = scenario.persons.by_person[OTHER] if degraded else None
+    model = WakeModel([])
+    wake = runner(scenario, model, roster=roster, tagger=tagger)
+    assert await wake.run(claim(*stimuli)) == WakeClosed()
+    prompt = _prompt_blocks(model)
+    members = prompt.find(f"members/room[@binding='signal:{OTHER_ROOM}']")
+    assert members is not None and members.get("status") == "unavailable"
+    claimed = prompt.find("transcript/m[@item='second-new']")
+    assert claimed is not None and claimed.text == "New second room."
+    assert "Earlier second room." in [line.text for line in prompt.findall("transcript/m")]
+    assert prompt.find("transcript/room") is None
+
+
+@pytest.mark.parametrize("restriction", ["tombstoned", "unresolved"])
+async def test_a_unit_transcript_withholds_restricted_rows(scenario, restriction):
+    fields = ({"state": "tombstoned"} if restriction == "tombstoned" else
+              {"lineage": [[UNRESOLVED, None, None]]})
+    earlier = AT - timedelta(minutes=2)
+    await _stored_message(scenario, "keep-earlier", "Earlier fixture context.", at=earlier,
+                          lineage=[["legacy malformed entry"]])
+    await _stored_message(scenario, "withhold", "Restricted fixture context.", at=earlier, **fields)
+    await _stored_message(scenario, "keep-new", "Claimed fixture context.")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(observation("keep-new"))) == WakeClosed()
+    assert [line.text for line in _prompt_blocks(model).findall("transcript/m")] == [
+        "Earlier fixture context.", "Claimed fixture context.",
+    ]
+
+
+async def test_a_unit_wake_has_no_synthetic_room_profile(scenario):
+    await _stored_message(scenario, "profile-trigger", "Claimed fixture context.")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(observation("profile-trigger"))) == WakeClosed()
+    profiles = _prompt_blocks(model).findall(".//profile")
+    assert "nora" in {profile.get("of") for profile in profiles}
+    assert all(profile.get("of") for profile in profiles)

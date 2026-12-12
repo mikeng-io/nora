@@ -140,9 +140,6 @@ class ProfileRead:
     profile: Profile
     renderer: GraphPresentationBlocks
 
-    def room_label(self, ref: str | None) -> str:
-        return (self._names or {}).get(ref, ref) if ref is not None else "unit"
-
     def origin_marker(self, row: RetrievedRow) -> str:
         return self.renderer.origin_marker(row)
 

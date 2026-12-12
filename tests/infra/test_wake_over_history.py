@@ -303,9 +303,8 @@ async def test_replay_wake_renders_the_live_blocks(scenario):
     # No roster snapshot covers AT: <members> fails closed as unavailable and the wake still runs.
     members_tag = re.search(r"<members\b[^>]*>\s*(<room[^>]*>)", replay_prompt)
     assert members_tag is not None and 'status="unavailable"' in members_tag.group(1)
-    assert "Recorded floor message" in replay_prompt.split("<agenda", 1)[1].split(
-        "</agenda>", 1,
-    )[0]
+    transcript = replay_prompt.split("<transcript", 1)[1].split("</transcript>", 1)[0]
+    assert 'item="floor-item"' in transcript and "Recorded floor message" in transcript
 
 
 async def test_replay_wake_shows_nothing_after_its_clock(scenario):

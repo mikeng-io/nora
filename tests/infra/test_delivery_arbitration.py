@@ -488,7 +488,8 @@ async def test_recheck_reports_a_failed_read_as_unavailable(engine):
 async def test_merged_entities_and_revised_parents_keep_one_live_subject(engine):
     _, policy, guard = _authority()
     service = admission(
-        engine, _people(), policy, guard, content_checks=False, room_slots=FakeRoomSlots({}),
+        engine, _people(), policy, guard, content_checks=False,
+        room_slots=FakeRoomSlots({(PASS.unit, _A): _A}),
     )
     tool = _tool(engine)
     parent = await _opened(tool)

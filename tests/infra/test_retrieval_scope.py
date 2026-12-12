@@ -188,11 +188,9 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
         PERSON: PersonRef(PERSON, "Fixture reader"),
         OTHER: PersonRef(OTHER, "Fixture other reader"),
     }
-    rooms = (
-        Conversation("signal", frozenset({ROOM}), frozenset({PERSON}), primary_id=ROOM, unit=UNIT),
-        Conversation("signal", frozenset({OTHER_ROOM}), frozenset({OTHER}), primary_id=OTHER_ROOM,
-                     unit=UNIT),
-        Conversation("signal", frozenset({DM}), frozenset({OTHER}), primary_id=DM, unit=UNIT),
+    rooms = tuple(
+        Conversation("signal", frozenset({key}), frozenset({person}), primary_id=key, unit=UNIT)
+        for key, person in ((ROOM, PERSON), (OTHER_ROOM, OTHER), (DM, OTHER))
     )
     policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
     try:
@@ -786,15 +784,17 @@ async def test_a_wake_reads_every_room_of_its_unit(scenario):
 
 async def test_a_unit_read_never_opens_a_direct_room(scenario):
     await scenario.item("fixture-group")
+    await scenario.item("fixture-foreign", unit="another-unit")
     await scenario.item("fixture-direct", room=DM, dm=True, person=OTHER)
     await scenario.item("fixture-unplaced", room="unplaced-fixture")
     await scenario.item("fixture-operator", exposure="operator")
     await scenario.exchange("fixture-direct-exchange", room=DM, dm=True, person=OTHER)
     await scenario.claim("fixture-removed", state="hidden")
     await scenario.inferred_claim("fixture-derived", "fixture-direct")
-    refs = ("fixture-group", "fixture-direct", "fixture-direct-exchange", "fixture-unplaced",
-            "fixture-operator", "fixture-removed", "fixture-derived")
+    await scenario.social("fixture-opted-out", OTHER)
+    scenario.persons = replace(scenario.persons, _social_off=frozenset({OTHER}))
+    refs = "group direct direct-exchange unplaced operator removed derived foreign opted-out"
     result = await scenario.service().retrieve(
-        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), RetrievalAnchors(graph_ids=refs),
-        BOUNDS)
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
+        references(*(f"fixture-{ref}" for ref in refs.split())), BOUNDS)
     assert {row.graph_id for row in result.rows} == {"fixture-group", "fixture-derived"}
