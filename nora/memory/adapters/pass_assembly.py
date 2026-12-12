@@ -179,8 +179,10 @@ class PassAssembler:
                     failure = RetrievalResult("unavailable", bounds, cause=seeds.cause)
                     return seeds, failure, failure
                 ids = tuple(dict.fromkeys(
-                    subject.graph_id for subject in (*seeds.collective, *seeds.people)
-                    if subject.graph_id
+                    key for key in (
+                        *(subject.graph_id for subject in (*seeds.collective, *seeds.people)),
+                        *seeds.room_entities,
+                    ) if key
                 ))
                 result = await self._retrieval.retrieve(
                     scope.room, _render_anchors(choice, data, seeds), bounds,
@@ -211,7 +213,7 @@ def _render_anchors(
     if (
         isinstance(data, ProactiveInput)
         and data.event is not None
-        and (unit := seeds.collective[2].graph_id)
+        and (unit := seeds.collective[-1].graph_id)
     ):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, unit))
     return anchors
@@ -260,7 +262,7 @@ def _presentation_order(
         if claims.status in ("partial", "unavailable") and result.status != "unavailable":
             standing = replace(standing, status=claims.status, cause=claims.cause)
         block, ids = builder.standing_block(
-            standing, seeds.room_ref, seeds.room_entity, open_room_and_unit=open_room_and_unit,
+            standing, seeds.room_ref, seeds.room_entities, open_room_and_unit=open_room_and_unit,
             whole_unit=seeds.whole_unit,
         )
         late.append(block)

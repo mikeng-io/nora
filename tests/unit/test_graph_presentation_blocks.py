@@ -42,7 +42,7 @@ def test_graph_blocks_render_retrieval_status(status) -> None:
     )
     instances = (
         blocks.profile_block(result, SUBJECT, NAMES)[0],
-        blocks.standing_block(result, "signal:room", SUBJECT.graph_id)[0],
+        blocks.standing_block(result, "signal:room", {SUBJECT.graph_id: "signal:room"})[0],
         blocks.lessons_block(result, result.rows),
         blocks.related_block(result, result.rows),
     )
@@ -69,7 +69,7 @@ def test_live_standing_renders_the_base_description_and_fields() -> None:
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     block, _shown = blocks.standing_block(
         RetrievalResult("unavailable", BOUNDS, cause="fixture-read-failed"),
-        "signal:room", SUBJECT.graph_id,
+        "signal:room", {SUBJECT.graph_id: "signal:room"},
     )
     assert block.render() == (
         '<standing status="unavailable" cause="fixture-read-failed" '

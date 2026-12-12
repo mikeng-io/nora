@@ -271,10 +271,10 @@ SETTLED_LIMIT = 10
 
 
 def standing(
-    result: RetrievalResult, room: str, room_entity: str, now: datetime,
+    result: RetrievalResult, room: str, room_entities: Collection[str], now: datetime,
     *, open_room_and_unit: bool = False, whole_unit: bool = False,
 ) -> Standing:
-    """Read the room's open intentions, recent endings and situation claims."""
+    """Read open intentions, recent endings and the rooms' situation claims."""
     room_intentions = tuple(
         row for row in result.rows if row.kind == "intention" and (
             (whole_unit or _in_room(row, room) or row.origin_room is None)
@@ -306,7 +306,7 @@ def standing(
         Situation(row, now - row.asserted_at, row.items_since)
         for row in order_rows(
             row for row in result.rows if row.kind == "claim" and row.part == "situation"
-            and room_entity in _about(row)
+            and not set(room_entities).isdisjoint(_about(row))
         )
     )
     return Standing(

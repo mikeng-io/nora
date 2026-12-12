@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TypeVar
@@ -59,7 +59,7 @@ class AnchorRead:
     anchors: RetrievalAnchors
     room: RoomFacts
     room_ref: str
-    room_entity: str
+    room_entities: Mapping[str, str]  # Each conversation the pass may read, by its graph ID.
     dm_rooms: frozenset[str]
     concerns: frozenset[str]
     collective: tuple[EntityAnchor, ...]
@@ -162,15 +162,12 @@ class SqlPassAnchors:
                     room_ref: room.label or (room.primary_id or reading.conversation_id),
                     room.unit: scope.unit_name or room.unit,
                 }
+                readable = (authority.room,)
                 if authority.whole_unit:
-                    labels = {
-                        room_key(fact.platform, fact.primary_id): fact.label
-                        for fact in audience.target.rooms
-                    }
-                    names.update({
-                        ref: labels.get(key) or key for ref, key in authority.room_keys.items()
-                        if ref not in dm_rooms
-                    })
+                    readable, labels = _unit_rooms(
+                        audience.target.rooms, authority.room_keys, dm_rooms,
+                    )
+                    names.update(labels)
                 queries = _AnchorQueries(read, authority)
                 seeds = await queries.build(data, now)
                 people = await self._identity_people(seeds.people, authority)
@@ -195,7 +192,7 @@ class SqlPassAnchors:
                 elif isinstance(data, WakeInput):
                     standing_limit = declaration.window[2]
                 pointers, standing = await queries.pass_keys(
-                    rooms, (*people, *companions), standing_limit,
+                    (*rooms, *readable), (*people, *companions), standing_limit,
                 )
                 wake_anchors = seeds.ids
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
@@ -206,10 +203,10 @@ class SqlPassAnchors:
                 RetrievalAnchors(),
                 room,
                 room_ref,
-                "",
+                {},
                 dm_rooms,
                 scope.concerns,
-                _collective(room_ref, room.unit, {}),
+                _collective((room_ref,), room.unit, {}),
                 (),
                 names,
                 str(exc) if isinstance(exc, RetrievalUnavailableError) else "anchor_read_failed",
@@ -234,10 +231,14 @@ class SqlPassAnchors:
             RetrievalAnchors(graph_ids=ids, query=seeds.query),
             room,
             room_ref,
-            id_for(("room", room_ref), ""),
+            {pointers["room", ref]: ref for ref in readable if ("room", ref) in pointers},
             dm_rooms,
             concerns,
-            _collective(room_ref, room.unit, pointers),
+            _collective(
+                tuple(ref for ref in rooms if ref in readable)
+                if authority.whole_unit else (room_ref,),
+                room.unit, pointers,
+            ),
             people_subjects,
             names,
             review_due=seeds.review_due,
@@ -291,14 +292,24 @@ class SqlPassAnchors:
         return names
 
 
+def _unit_rooms(
+    rooms: Iterable[RoomFacts], room_keys: Mapping[str, str], dm_rooms: frozenset[str],
+) -> tuple[tuple[str, ...], dict[str, str]]:
+    """Read the unit's rooms outside direct ones, and the name each reference shows."""
+    labels = {room_key(fact.platform, fact.primary_id): fact.label for fact in rooms}
+    shared = {ref: key for ref, key in room_keys.items() if ref not in dm_rooms}
+    names = {ref: labels.get(key) or key for ref, key in shared.items()}
+    return tuple(sorted(set(shared.values()))), names
+
+
 def _collective(
-    room: str,
+    rooms: tuple[str, ...],
     unit: str,
     pointers: Mapping[tuple[str, str], str],
 ) -> tuple[EntityAnchor, ...]:
     return tuple(
         EntityAnchor(pointers.get((kind, ref), ""), ref)
-        for kind, ref in (("nora", "nora"), ("room", room), ("unit", unit))
+        for kind, ref in (("nora", "nora"), *(("room", room) for room in rooms), ("unit", unit))
         if ref
     )
 
@@ -496,7 +507,7 @@ class _AnchorQueries:
                 dict.fromkeys(
                     (
                         *(("identity", ref) for ref in people),
-                        *(("room", ref) for ref in (*rooms, self._scope.room) if ref),
+                        *(("room", ref) for ref in rooms if ref),
                         ("unit", self._scope.unit),
                         ("nora", "nora"),
                     )

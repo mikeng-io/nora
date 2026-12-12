@@ -40,7 +40,7 @@ def _time_trigger(at, recurrence=None):
 
 async def _standing(scenario, *keys, bounds=BOUNDS, now=NOW):
     result = await scenario.service().retrieve(READ, references(*keys), bounds, now=now)
-    return standing(result, ROOM_KEY, ROOM_ENTITY, now)
+    return standing(result, ROOM_KEY, {ROOM_ENTITY}, now)
 
 
 async def test_standing_groups_show_the_room_position(scenario) -> None:
@@ -119,8 +119,8 @@ async def test_same_recurring_trigger_stops_being_due_after_publication(scenario
     # Both occurrences are due at the same pass clock, with and without publication.
     await SqlDueSchedules(scenario.engine).publish_due(tick_of_at(NOW))
     after = await read.retrieve(READ, anchors, BOUNDS, now=NOW)
-    (unpublished,) = standing(before, ROOM_KEY, ROOM_ENTITY, NOW).open
-    (finished,) = standing(after, ROOM_KEY, ROOM_ENTITY, NOW).open
+    (unpublished,) = standing(before, ROOM_KEY, {ROOM_ENTITY}, NOW).open
+    (finished,) = standing(after, ROOM_KEY, {ROOM_ENTITY}, NOW).open
     assert (unpublished.row.close_when["published_occurrences"], unpublished.due) == (0, True)
     assert (finished.row.close_when["published_occurrences"], finished.due) == (2, False)
 
@@ -275,7 +275,7 @@ async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenar
         READ, RetrievalAnchors(include_settled=True), BOUNDS, now=NOW,
     )
     assert result.status == "ok"
-    selected = standing(result, ROOM_KEY, ROOM_ENTITY, NOW)
+    selected = standing(result, ROOM_KEY, {ROOM_ENTITY}, NOW)
     assert [entry.row.graph_id for entry in selected.settled] == [
         f"visible-{i}" for i in range(10)
     ]

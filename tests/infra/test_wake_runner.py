@@ -679,3 +679,45 @@ async def test_a_first_claim_links_to_the_person_it_is_about(scenario):
             EDGE.c.type == "about",
         ))).all()
     assert subjects == ["person-here"]
+
+
+async def test_a_unit_wake_shows_where_each_conversation_stands(scenario):
+    await pointers(scenario)
+    direct = f"signal:{DM}"
+    await scenario.entity("room-direct", pointer_kind="room", pointer_ref=direct)
+    await _stored_message(scenario, "woke", "The lantern plan moved.")
+    for key, room, age in (("here", "room-here", 1), ("quiet", "room-other", 2),
+                           ("sealed", "room-direct", 1)):
+        await scenario.claim(f"stands-{key}", part="situation",
+                             content={"text": f"Fixture position {key}"},
+                             asserted_at=AT - timedelta(days=age))
+        await write_edge(scenario, f"stands-{key}", room, "about")
+    model = WakeModel([])
+    assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
+    standing = _block(model.prompt(), "standing")
+    lines = {key: next((line for line in standing.splitlines()
+                        if f"Fixture position {key}" in line), None)
+             for key in ("here", "quiet", "sealed")}
+    assert lines["here"] is not None and lines["quiet"] is not None
+    assert f"room=signal:{ROOM}" in lines["here"]
+    assert f"room=signal:{OTHER_ROOM}" in lines["quiet"]
+    assert "(25h ago)" in lines["here"] and "items_since=" in lines["here"]
+    assert "Fixture position sealed" not in model.prompt()
+
+
+async def test_a_first_note_links_to_the_conversation_it_is_about(scenario):
+    await pointers(scenario)
+    await _stored_message(scenario, "plan", "Let us plan the lantern walk.")
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_propose", {"operations": [{
+        "op": "create_claim", "part": "situation",
+        "content": "They are planning a lantern walk.",
+        "reasoning": "deduced", "confidence": "high", "citations": ["plan"],
+        "about": [{"target": subject, "reasoning": "deduced", "confidence": "high"}],
+    } for subject in ("room-here", "room-other")]})])])
+    assert await runner(scenario, model).run(claim(observation("plan"))) == WakeClosed()
+    assert 'of="room-here"' in model.prompt()
+    async with scenario.engine.connect() as conn:
+        subjects = (await conn.scalars(sa.select(EDGE.c.dst_id).where(
+            EDGE.c.type == "about",
+        ))).all()
+    assert subjects == ["room-here"]

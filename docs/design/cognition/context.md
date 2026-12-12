@@ -83,8 +83,11 @@ message read as two pieces of evidence.
   its own ID.
 
 **A wake's Standing is the unit's**: the open and the most recently settled
-intentions of every room it may read, each naming its room, so a wake never
-commits what another room already holds or repeats what was just done.
+intentions, and where the conversation stands, for every room it may read. Each
+row with a room names it, so a wake never commits what another room already
+holds, repeats what was just done, or takes one conversation's position for
+another's. Its profiles are the unit's and those of the rooms with a claimed
+change, so a first note about a room has an ID to link to.
 
 **An ID to cite never looks like a message number.** The transcript numbers
 its messages for replies, and a graph handle is never digits alone, so one

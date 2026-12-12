@@ -91,7 +91,7 @@ def test_presentations_leave_grade_claims_out_of_profile_standing_and_lessons() 
     )
     assert tuple(row for _, rows in profile(result, EntityAnchor("entity", None), {}).parts
                  for row in rows) == (guess,)
-    assert tuple(entry.row for entry in standing(result, "room", "entity", NOW).situation) == (
+    assert tuple(entry.row for entry in standing(result, "room", {"entity"}, NOW).situation) == (
         situation,
     )
     assert lessons(result) == (lesson,)
@@ -111,6 +111,6 @@ def test_standing_shows_ended_room_and_unit_intentions_newest_first_at_any_age()
         "ok", RetrievalBounds(1, 4, 10, NOW - timedelta(hours=1), NOW),
         (local, shared, old, other),
     )
-    assert tuple(entry.row for entry in standing(result, "room", "entity", NOW).settled) == (
+    assert tuple(entry.row for entry in standing(result, "room", {"entity"}, NOW).settled) == (
         local, shared, old,
     )

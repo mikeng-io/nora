@@ -91,10 +91,10 @@ class GraphPresentationBlocks:
         return block, tuple(row.graph_id for _, rows in sections for row in rows)
 
     def standing_block(
-        self, result: RetrievalResult, room: str, room_entity: str,
+        self, result: RetrievalResult, room: str, room_entities: Mapping[str, str],
         *, open_room_and_unit: bool = False, whole_unit: bool = False,
     ) -> tuple[ContextBlock, tuple[str, ...]]:
-        selected = standing(result, room, room_entity, self._now,
+        selected = standing(result, room, room_entities, self._now,
                             open_room_and_unit=open_room_and_unit, whole_unit=whole_unit)
         rows: list[RetrievedRow] = []
         lines: list[str] = []
@@ -121,9 +121,16 @@ class GraphPresentationBlocks:
                     line += f" | room={escape(self.room_label(row.origin_room))}"
                 lines.append(line)
         if selected.situation:
-            group = tuple(entry.row for entry in selected.situation)
-            rows.extend(group)
-            lines.extend(("Situation:", self.graph_rows(group)))
+            lines.append("Situation:")
+            for situation in selected.situation:
+                row = situation.row
+                rows.append(row)
+                subjects = dict.fromkeys(edge.target for edge in row.edges
+                                         if edge.type == "about" and edge.target in room_entities)
+                lines.append(self.graph_rows((row,)) + "".join(
+                    f" | room={escape(self.room_label(room_entities[key]))}"
+                    for key in subjects if whole_unit
+                ))
         return (
             _graph_block(result, "\n".join(lines), name="standing"),
             tuple(key for row in rows for key in row.shown_ids()),
