@@ -85,7 +85,10 @@ never reasons to speak.
 **Brakes**: single-flight per unit, global concurrency, cooldown, failure
 backoff, spend limits, and an empty agenda — decided without a model.
 
-A wake claims a set of stimuli. Only a closed outcome consumes its claims; a
+A wake claims the unit's waiting stimuli together, oldest first up to a bound;
+what is over the bound waits for the next wake. A stimulus's room never decides
+which wake takes it, except a [direct room](../identity/direct-messages.md), whose
+stimuli are claimed apart. Only a closed outcome consumes its claims; a
 failed, cancelled, expired or bounded pass leaves them pending. Durable rows,
 never process memory, reconstruct pending and in-flight work after a restart.
 

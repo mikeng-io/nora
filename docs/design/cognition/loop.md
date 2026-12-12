@@ -126,7 +126,7 @@ pass's input**; everything after the input is the same run.
 | **called** | engagement | a person addresses Nora: a tag, mention or reply | the message and what it quotes | tag pipeline | yes; a reply is owed |
 | **ambient** | engagement | a person's conversation, Nora not addressed, admitted as an offer | the room's recent window | fire path | yes; never owed, silence by default |
 | **proactive** | engagement | Nora's own intention: its time is due or its watched condition holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
-| **wake** | reflection | stimuli the wake evaluator claims | the claimed stimuli | Dreamer runtime | never |
+| **wake** | reflection | stimuli the wake evaluator claims | everything waiting in the unit, whichever room it came from or none | Dreamer runtime | never |
 | **review** | reflection | a schedule | the rows due for verification and grading | verifier, judge | never |
 
 - A proactive pass digests its intention: is it still wanted, what does the
@@ -135,6 +135,12 @@ pass's input**; everything after the input is the same run.
 - Only the engagement loop composes deliveries, through the tag pipeline or the
   fire path. Deterministic notifications and public publication have their own
   admitted routes ([acts](acts.md)); every delivery passes the common guards.
+- **One unit has one reflection loop.** A wake takes the unit's waiting changes
+  together: every room's messages, a post, an arrival, a verdict. Rooms are how
+  people gather, not how events divide: a message, a photo and someone leaving a
+  place can be one story, and a wake split by room would never see it whole. A
+  [direct room](../identity/direct-messages.md) is sealed, so its changes wake the
+  same loop in a wake of their own.
 - The engagement loop never writes understanding; the reflection loop writes it
   from the engagement loop's recorded passes.
 - The reflection loop reaches a room only by committing an intention whose

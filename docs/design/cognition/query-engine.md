@@ -38,19 +38,24 @@ chooses or widens its authority.
 
 | authority | reads | for |
 |---|---|---|
-| **audience** | what one room may see | passes and read tools |
+| **audience** | what one room may see | engagement passes, the debrief and their read tools |
+| **unit** | every room of one unit, except what is sealed in a direct room | the wake and its read tools |
 | **subject** | what is held about one person, for that person | the portal and the service API |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
 - Every context is inside one unit, the read boundary
   ([graph](graph.md)). Work that spans units opens one context per unit.
+- The unit authority is not a room's view: nobody reads what a wake reads. What
+  may reach a room is decided when a row is shown there, from the lineage the row
+  inherited. A wake of a direct room's own changes reads that room as its holder
+  would.
 - No authority receives content that a forget request, a hide or retention
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source
   ([storage](storage.md#retention-and-forgetting)).
-- A row a forget request or a hide removed is absent for audience and subject
-  reads. Mechanical and operator reads still see its identity, lifecycle and
+- A row a forget request or a hide removed is absent for audience, unit and
+  subject reads. Mechanical and operator reads still see its identity, lifecycle and
   structural edges (closed-by, cites, replaces, merged-into), so a closure, a
   uniqueness check or a lineage proof still holds; where they need more, the
   answer is unavailable, never false.
