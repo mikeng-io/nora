@@ -55,7 +55,7 @@ def render_rooms(rooms: Sequence[RoomLine], *, now: datetime, withheld: int = 0)
                 tag="room",
                 attrs=lambda x, _: (
                     ("id", f"{x.room.platform}:{x.room.conversation_id}"),
-                    ("name", x.room.label),
+                    ("name", x.room.label or f"{x.room.platform}:{x.room.conversation_id}"),
                     ("platform", x.room.platform),
                     ("purpose", x.room.description),
                     (

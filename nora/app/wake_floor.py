@@ -299,6 +299,9 @@ class WakeRoomFloor:
         for entry in directory.rooms:
             if self._screen(entry.label) or self._screen(entry.description or ""):
                 continue
+            room = self._policy.conversation(entry.platform, entry.conversation_id)
+            if room is None or not room.absorbed:  # list only the rooms she can read
+                continue
             try:
                 activity = await self._audit.room_activity(
                     conversation_id=entry.conversation_id, since_ts=since_ms,
