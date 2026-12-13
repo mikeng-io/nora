@@ -1607,7 +1607,9 @@ class DiscordBridge:
                     conversation_id=str(params.get("conversation_id") or ""))
                 available = roster is not None and roster.available
                 value: Any = None if not available else {
-                    "members": [sorted(ids) for ids in roster.members]}
+                    "members": [sorted(ids) for ids in roster.members],
+                    "member_names": dict(roster.member_names),
+                }
                 return reply(
                     available, value,
                     None if available else "cache_unavailable")

@@ -36,6 +36,7 @@ import logging
 import aiohttp
 
 from ...domain.ports import Roster
+from .mention_resolve import member_names
 
 log = logging.getLogger("nora.discord.roster")
 
@@ -103,6 +104,7 @@ class DiscordRoster:
         return Roster(
             available=True,
             members=tuple(frozenset({row["user"]["id"]}) for row in rows),
+            member_names={row["user"]["id"]: member_names(row) for row in rows},
         )
 
     async def guild_members(self, guild_id: str) -> list[dict] | None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Literal
 
@@ -235,13 +235,12 @@ class PersonRef:
     name: str
     first_name: str = ""
     last_name: str = ""
-    # Other names the GROUP calls this person — 阿Miles, 米高, a handle. Shown to
-    # Nora so she understands who a message is about; NEVER used to resolve who
-    # a message is FROM. That distinction is the whole safety story: a sender is
-    # authenticated by platform id only, because a display name
-    # is spoofable, whereas these are operator-authored and so trustworthy for
-    # comprehension.
+    # Room names and handles help Nora tell who a message is about. Sender
+    # identity always comes from platform IDs because display names are spoofable.
     aliases: tuple[str, ...] = ()
+
+    def with_aliases(self, names: Iterable[str]) -> PersonRef:
+        return replace(self, aliases=tuple(dict.fromkeys((*self.aliases, *names))))
 
 
 class DeliveryStatus(Enum):

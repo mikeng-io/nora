@@ -62,19 +62,18 @@ DEFAULT_API_BASE = "https://discord.com/api/v10"
 MAX_MEMBERS_PER_PAGE = 1000
 
 
-def _member_name(entry: object) -> str | None:
+def member_names(entry: object) -> tuple[str, ...]:
     """`nick` (this guild's override) > `global_name` > `username` — the same
     precedence discord.py's own `Member.display_name` uses client-side; this
     module has to replicate it by hand because it reads the raw REST member
     list, not a `discord.py` object."""
     if not isinstance(entry, dict):
-        return None
+        return ()
     user = entry.get("user")
     if not isinstance(user, dict):
-        return None
-    nick = entry.get("nick")
-    name = nick or user.get("global_name") or user.get("username")
-    return name if isinstance(name, str) and name else None
+        return ()
+    return tuple(name for name in (entry.get("nick"), user.get("global_name"), user.get("username"))
+                 if isinstance(name, str) and name)
 
 
 def _member_id(entry: dict) -> str | None:
@@ -117,7 +116,7 @@ async def fetch_named_members(
 
     by_name: dict[str, list[str]] = {}
     for entry in body:
-        name = _member_name(entry)
+        name = next(iter(member_names(entry)), None)
         member_id = _member_id(entry) if isinstance(entry, dict) else None
         if name is None or member_id is None:
             continue
