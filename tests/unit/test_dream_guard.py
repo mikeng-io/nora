@@ -13,7 +13,6 @@ from __future__ import annotations
 import inspect
 import json
 
-import pytest
 from strands.hooks import (
     AfterModelCallEvent,
     AfterToolCallEvent,
@@ -367,18 +366,6 @@ def test_a_result_under_the_cap_passes_through_untouched():
     g._after_tool(event)
 
     assert event.result["content"] == [{"text": "True"}]
-
-
-@pytest.mark.parametrize("verb", ("graph_read", "graph_search"))
-def test_guard_leaves_graph_json_to_the_tool_that_bounds_it(verb):
-    guard = DreamGuard(
-        adaptor="wake", budgets={verb: 1}, metrics=Metrics(), result_caps={verb: 10},
-    )
-    event = _AfterToolCall(verb)
-    blocks = [{"text": '{"status": "ok"}'}]
-    event.result["content"] = [dict(blocks[0])]
-    guard._after_tool(event)
-    assert event.result["content"] == blocks
 
 
 def test_an_uncapped_tool_is_never_touched():

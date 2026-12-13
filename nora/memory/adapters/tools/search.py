@@ -324,7 +324,6 @@ def _read_page(
         selected = result.rows[:count]
         handles = row_handles(selected, reserve=False)
         citable = (shown or set()) | {key for row in selected for key in row.shown_ids()}
-        citable -= {row.graph_id for row in selected if row.unavailable}
         rows = render_graph_rows(
             selected, now=now, reading_room=room, dm_rooms=dm_rooms, names=names,
             handles=handles, citable=citable,

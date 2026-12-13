@@ -14,7 +14,7 @@ from nora.memory.app.act_scope import (
     resolve_graph_handle,
 )
 from nora.memory.app.admission import AdmissionService, Unavailable
-from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
     CloseIntention,
@@ -268,11 +268,7 @@ async def submit_operations(
         if (created is not None and isinstance(outcome, Stored)
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
-        claim = isinstance(entry, CreateClaim) or (
-            isinstance(entry, Revise) and isinstance(entry.replacement, CreateClaim)
-        ) or (
-            isinstance(entry, Retire) and entry.expected_kind == "claim"
-        )
+        claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
         result = _entry(outcome, claim=claim)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
