@@ -441,6 +441,31 @@ def _rollup_registration() -> SqlItemRegistration:
     return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions())
 
 
+async def test_a_stay_keeps_one_identity_when_its_source_circle_changes(engine):
+    from dataclasses import replace
+
+    from nora.domain.mobility import Stay
+    from nora.domain.rollup import FoldState
+    from nora.infra.sql.mobility import SqlMobilityStore
+    from nora.infra.sql.rollups import SqlRollupStore
+    from nora.infra.sql.schema import PRESENCE_STAYS
+
+    registration = _rollup_registration()
+    rollups = SqlRollupStore(engine, registration=registration)
+    stay = Stay(_PERSON, _PERSON, _CIRCLE, _UPDATED, _END, 1.0, 2.0, 5.0, 2)
+    for circles in ((_CIRCLE, "second-circle"), ("third-circle",)):
+        build = await rollups.create_build(code_version="test", params_sha256="test")
+        await SqlMobilityStore(engine, build_id=build, registration=registration).commit_fold(
+            subject_id=_PERSON, state=FoldState(), trips=[],
+            stays=[replace(stay, circle_id=circle) for circle in circles],
+        )
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.select(PRESENCE_STAYS.c.build_id,
+                                             PRESENCE_STAYS.c.graph_id))).all()
+    assert len({row.graph_id for row in rows}) == 1
+    assert len(rows) == len({row.build_id for row in rows}) == 2
+
+
 @pytest.mark.parametrize("family", _BUILD_FAMILIES)
 @pytest.mark.parametrize("restricted", [False, True], ids=["unrestricted", "restricted"])
 async def test_rollup_registers_and_inherits_actual_input_scope(

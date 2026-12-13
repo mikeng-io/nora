@@ -11,7 +11,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.graph_registration import Exposure, InputScope
+from nora.domain.graph_registration import Exposure, InputScope, stay_identity
 from nora.domain.lineage import ROW, Lineage, split_room
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import graph_visible
@@ -128,7 +128,7 @@ class AggregateWrites:
             conn,
             table,
             unit=unit,
-            key=key,
+            key=(*stay_identity(row).values(), unit) if table is PRESENCE_STAYS else key,
             interval=interval,
             identity_interval=identity_interval,
             occurred_at=occurred_at,
@@ -348,6 +348,13 @@ class AggregateWrites:
         units = await reg.scope.person_units(values["subject_id"]) if reg else ()
         picked = None
         for unit in units or (None,):
+            if table is PRESENCE_STAYS:
+                stay_id = await conn.scalar(sa.select(table.c.id).filter_by(
+                    **stay_identity(values), build_id=values["build_id"], unit=unit, state="live",
+                ).order_by(table.c.id).limit(1))
+                if stay_id is not None:
+                    picked = picked or stay_id
+                    continue
             existing = old if old is not None and old["unit"] == unit else None
             if old is not None and existing is None:
                 columns = _POSITIONS[table.name]
