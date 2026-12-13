@@ -73,6 +73,8 @@ class AnchorRead:
     partial: str | None = None
     wake_anchors: tuple[str, ...] = ()
     whole_unit: bool = False
+    standing: tuple[str, ...] = ()  # a wake's own commitment rows, read apart from the walk
+    standing_cut: bool = False  # that read had more rows than it kept
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +145,8 @@ class SqlPassAnchors:
         room_ref = "room"
         names = {"nora": scope.nora_name}
         dm_rooms: frozenset[str] = frozenset()
+        wake_standing: tuple[str, ...] = ()
+        standing_cut = False
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
@@ -188,11 +192,15 @@ class SqlPassAnchors:
                 elif isinstance(data, DebriefInput):
                     standing_limit = _ANCHOR_BUDGET.rows
                 elif isinstance(data, WakeInput):
-                    standing_limit = declaration.window[2]
+                    standing_limit = declaration.window[2] + 1
                 pointers, room_ids, standing = await queries.pass_keys(
                     (*rooms, *readable), (*people, *companions), standing_limit,
                 )
                 wake_anchors = seeds.ids
+                if isinstance(data, WakeInput):
+                    standing_cut = len(standing) > declaration.window[2]
+                    standing = standing[:declaration.window[2]]
+                    wake_standing = tuple(standing)
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
             names.update(people)
             names.update(companions)
@@ -244,6 +252,7 @@ class SqlPassAnchors:
             review_next=seeds.review_next,
             required_since=seeds.required_since,
             partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
+            standing=wake_standing, standing_cut=standing_cut,
         )
 
     async def _gathering_seeds(

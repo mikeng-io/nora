@@ -251,6 +251,13 @@ def _presentation_order(
             *(row for row in result.rows if row.kind != "claim"),
             *(row for row in claims.rows if row.kind == "claim"),
         ))
+        if seeds.whole_unit and result.status != "unavailable":
+            # A wake reads its commitments apart from the walk: the walk's own limits say
+            # nothing about them, only whether that read was cut or a row did not come back.
+            shown_ids = {row.graph_id for row in result.rows}
+            cut = seeds.standing_cut or any(id_ not in shown_ids for id_ in seeds.standing)
+            standing = replace(standing, status="partial" if cut else "ok", limits=(),
+                               cause="standing_limit" if cut else None)
         if claims.status in ("partial", "unavailable") and result.status != "unavailable":
             standing = replace(standing, status=claims.status, cause=claims.cause)
         block, ids = builder.standing_block(
