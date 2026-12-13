@@ -291,8 +291,8 @@ def _discord_rest_app(state: dict) -> web.Application:
     async def members(req: web.Request) -> web.Response:
         state["member_reads"].append(req.match_info["guild_id"])
         return web.json_response([
-            {"user": {"id": MEMBER, "username": "alice", "bot": False},
-             "nick": "Alice"},
+            {"user": {"id": MEMBER, "username": "alice", "global_name": "Alice", "bot": False},
+             "nick": "Guild Alice"},
             {"user": {"id": "100000000000000005", "username": "bob",
                       "bot": False}, "nick": None},
         ])
@@ -498,6 +498,30 @@ def _app_side(world) -> tuple[BridgeControlClient, BridgeDiscordAdapter]:
         delegate=BridgeAdapter("discord", world["endpoint"]),
         control=control, speaker=_StubSpeaker())
     return control, adapter
+
+
+async def test_guild_nickname_reaches_the_members_block(bridge):
+    from nora.agent.room import Room
+    from nora.domain.context_data import MembersView
+    from nora.domain.models import PersonRef
+    from nora.language.context_render import render_members
+    from nora.persons import Persons
+    from nora.platform.discord.bridge_control import BridgeDiscordRoster
+
+    await bridge["bridge"].start()
+    people = Persons(
+        {"alice": PersonRef("alice", "Alice Example")}, {("discord", MEMBER): "alice"},
+    )
+    control = BridgeControlClient(bridge["endpoint"])
+    try:
+        room = Room(platform="discord", conversation_id=CONV, persons=people,
+                    roster_source=BridgeDiscordRoster(control=control))
+        view = await room.members()
+    finally:
+        await control.close()
+    assert 'aliases="Guild Alice, Alice, alice"' in render_members(
+        MembersView("this room", view.people),
+    ).body.text
 
 
 async def test_the_bridge_owns_the_whole_graph_while_the_app_proxies(bridge):

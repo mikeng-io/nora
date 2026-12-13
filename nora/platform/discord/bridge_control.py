@@ -318,10 +318,14 @@ class BridgeDiscordRoster:
             "roster", {"conversation_id": conversation_id})
         if data is None or not data.get("available"):
             return Roster(available=False)
-        members = (data.get("value") or {}).get("members") or []
+        value = data.get("value") or {}
         return Roster(
             available=True,
-            members=tuple(frozenset(str(i) for i in ids) for ids in members))
+            members=tuple(frozenset(str(i) for i in ids) for ids in value.get("members") or ()),
+            member_names={
+                key: tuple(names) for key, names in (value.get("member_names") or {}).items()
+            },
+        )
 
 
 class BridgeChannelDirectory:

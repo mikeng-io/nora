@@ -1,11 +1,13 @@
 """Serialize a normalised message for the Postgres Record."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from nora.domain.external_files import external_files_json
 from nora.domain.media import media_json
-from nora.domain.models import DeliveryStatus, NormalizedMessage, mentions_json
+from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, mentions_json
+
+MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
 
 
 def record_insert_values(
@@ -33,15 +35,15 @@ def record_insert_values(
     }
 
 
-def resolve_mention_people(
-    message: NormalizedMessage, resolve: Callable[[str, str], str | None] | None,
+async def resolve_mention_people(
+    platform: str, mentions: frozenset[str], resolve: MentionResolver | None,
 ) -> str | None:
     """Serialize the resolved mentions when the platform and resolver know them."""
-    if resolve is None or (message.edit_of is not None and not message.edit_of.mentions_known):
+    if resolve is None:
         return None
     resolved = {
-        person for account in message.mentions
-        if (person := resolve(message.platform, account)) is not None
+        person.person_id for account in sorted(mentions)
+        if (person := await resolve(platform, account)) is not None
     }
     return json.dumps(sorted(resolved))
 

@@ -354,7 +354,8 @@ class Room:
                 continue
             # Keyed by person_id: one human holding two accounts in the same
             # group is one person in the room, not two.
-            people[ref.person_id] = ref
+            names = (name for id_ in sorted(account) for name in roster.member_names.get(id_, ()))
+            people[ref.person_id] = people.get(ref.person_id, ref).with_aliases(names)
         return RoomView(
             available=True,
             people=tuple(sorted(people.values(), key=lambda p: (p.name, p.person_id))),

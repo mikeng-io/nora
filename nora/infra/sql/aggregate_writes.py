@@ -11,7 +11,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.graph_registration import Exposure, InputScope
+from nora.domain.graph_registration import Exposure, InputScope, stay_identity
 from nora.domain.lineage import ROW, Lineage, split_room
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import graph_visible
@@ -36,7 +36,6 @@ _PRESENCE_INTERVAL = frozenset(
 )
 _GROWING_SPANS = frozenset({"presence_derived_places", "presence_corridors"})
 _POSITIONS = {
-    "presence_stays": ("subject_id", "circle_id"),
     "presence_trips": ("subject_id", "circle_id"),
     "presence_derived_places": ("subject_id", "circle_id", "first_seen_ts"),
     "presence_corridors": ("subject_id", "sequence"),
@@ -55,6 +54,12 @@ def rollup_key(table: sa.Table, row: RowData) -> tuple[Any, ...]:
     if table is ROLLUP_RESPONSE:
         return (item_graph_id("messages", (row["message_id"],), row["unit"]),)
     return tuple(row[name] for name in (*_ROLLUP_KEYS[table.name], "valid_from_ms", "valid_to_ms"))
+
+
+def span_key(table: sa.Table, row: RowData) -> tuple[Any, ...]:
+    if table is PRESENCE_STAYS:
+        return tuple(stay_identity(row).values())
+    return tuple(row[name] for name in _POSITIONS[table.name])
 
 
 def content_hash(row: RowData) -> str:
@@ -238,9 +243,6 @@ class AggregateWrites:
                     content_hash=content_hash(row),
                 )
 
-    def _span_key(self, table: sa.Table, row: RowData) -> tuple[Any, ...]:
-        return tuple(row[c] for c in _POSITIONS[table.name])
-
     async def presence_planes(
         self,
         conn: AsyncConnection,
@@ -266,7 +268,7 @@ class AggregateWrites:
                 source.c.circle_id == row["circle_id"],
                 source.c.ts.between(row["started_ts"], row["ended_ts"]),
             )
-            semantic_key = (*self._span_key(table, row), unit)
+            semantic_key = (*span_key(table, row), unit)
         elif family == "presence_corridors":
             source = PRESENCE_TRIPS
             source_query = sa.select(source).where(
@@ -288,7 +290,7 @@ class AggregateWrites:
                 source.c.circle_id == row["circle_id"],
                 source.c.started_ts.between(row["first_seen_ts"], row["last_seen_ts"]),
             )
-            semantic_key = (*self._span_key(table, row), unit)
+            semantic_key = (*span_key(table, row), unit)
         else:
             source = PRESENCE_STAYS
             source_query = sa.select(source).where(
@@ -348,6 +350,13 @@ class AggregateWrites:
         units = await reg.scope.person_units(values["subject_id"]) if reg else ()
         picked = None
         for unit in units or (None,):
+            if table is PRESENCE_STAYS:
+                stay_id = await conn.scalar(sa.select(table.c.id).filter_by(
+                    **stay_identity(values), build_id=values["build_id"], unit=unit, state="live",
+                ).order_by(table.c.id).limit(1))
+                if stay_id is not None:
+                    picked = picked or stay_id
+                    continue
             existing = old if old is not None and old["unit"] == unit else None
             if old is not None and existing is None:
                 columns = _POSITIONS[table.name]

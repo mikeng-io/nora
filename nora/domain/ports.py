@@ -540,6 +540,7 @@ class Roster:
 
     available: bool
     members: tuple[frozenset[str], ...] = ()
+    member_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
 
 
 @dataclass(frozen=True)

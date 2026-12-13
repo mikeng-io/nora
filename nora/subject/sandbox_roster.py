@@ -1,35 +1,17 @@
-"""A room's members in a full-restore sandbox, read from the restored record.
+"""Approximate a restored room roster from the speakers in its record.
 
-The sandbox has no signal-cli daemon and no Instagram bridge, so every roster
-read would answer `available=False`. Every room-scoped tool that runs under
-lineage (`location_query`, `rollup_read`, the presence pre-flight) would then
-answer `unavailable`, so a case asking «where have we been together» would
-measure a Nora who could not look, which production is not.
-
-`RecordedRoster` answers instead with the people who SPOKE in the room in the
-`WINDOW` before the subject's instant, from the restored `messages` rows. Each
-person's sender ids are one member (`Roster.members` pairs a person's id forms,
-as `listGroups` does); a sender no row resolved to a person is a member of
-their own.
-
-This is a declared divergence from production, in both directions:
-
-- a member who never spoke inside the window is missing, so the read is
-  narrower than the platform's, which lineage already treats as safe (a strict
-  subset of the room can never resolve somebody outside it);
-- a person who spoke inside the window and has since LEFT is present, which
-  the platform's read would not say. The window bounds that.
-
-Only for a full restore: a snapshot-seeded sandbox holds synthetic speakers,
-and every other suite's baseline was measured with the roster dark.
+A silent member can be missing and a recent speaker may have since left.
+Use this only in full restores, where the record precedes the subject's clock.
 """
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
+from unittest.mock import patch
 
 import sqlalchemy as sa
 
@@ -88,34 +70,27 @@ class RecordedRoster:
         return Roster(available=True, members=members + tuple(sorted(alone, key=sorted)))
 
 
-@contextlib.contextmanager
+@contextmanager
 def recorded_rosters(*, database_url: str, now: datetime) -> Iterator[None]:
-    """Make every Signal and Instagram roster `build_dependencies` composes
-    inside the block a `RecordedRoster`. Composition holds the instance it built
-    for its life, so the patch is needed only while it composes.
-
-    NOT re-entrant, unlike `landed_signal_sends`: that patch is the same for
-    every subject, and this one names ONE database, so a second subject
-    composing inside the block would read the first one's record. Refused."""
+    """Use one restored record while composing. Refuse overlapping subjects."""
     from nora.app import composition_platforms
+    from nora.platform.discord import roster as discord_roster
     from nora.platform.instagram import roster as instagram_roster
     from nora.platform.signal.roster import SignalRoster
 
     if composition_platforms.SignalRoster is not SignalRoster:
         raise RuntimeError("recorded_rosters is already active for another subject")
 
-    def _signal(**_: Any) -> RecordedRoster:
-        return RecordedRoster(platform="signal", database_url=database_url, now=now)
+    def recorded(platform: str, *_: Any, **__: Any) -> RecordedRoster:
+        return RecordedRoster(platform=platform, database_url=database_url, now=now)
 
-    def _instagram(*_: Any, **__: Any) -> RecordedRoster:
-        return RecordedRoster(platform="instagram", database_url=database_url, now=now)
-
-    signal_was: Any = composition_platforms.SignalRoster
-    instagram_was: Any = instagram_roster.InstagramRoster
-    setattr(composition_platforms, "SignalRoster", _signal)  # noqa: B010
-    setattr(instagram_roster, "InstagramRoster", _instagram)  # noqa: B010
-    try:
+    with ExitStack() as stack:
+        for owner, name, platform in (
+            (composition_platforms, "SignalRoster", "signal"),
+            (composition_platforms, "BridgeDiscordRoster", "discord"),
+            (discord_roster, "DiscordRoster", "discord"),
+            (instagram_roster, "InstagramRoster", "instagram"),
+        ):
+            stack.enter_context(patch.object(owner, name, partial(recorded, platform)))
+        stack.enter_context(patch.object(composition_platforms, "BridgeRoster", recorded))
         yield
-    finally:
-        setattr(composition_platforms, "SignalRoster", signal_was)  # noqa: B010
-        setattr(instagram_roster, "InstagramRoster", instagram_was)  # noqa: B010

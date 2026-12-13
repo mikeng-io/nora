@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -54,6 +54,11 @@ def source_lineage(
 
 class StaleBaseError(Exception):
     """A revision named a base that already has a successor."""
+
+
+def stay_identity(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Identify a stay by its subject, interval and position."""
+    return {name: row[name] for name in ("subject_id", "started_ts", "ended_ts", "lat", "lng")}
 
 
 def aggregate_graph_id(

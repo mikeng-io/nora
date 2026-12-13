@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _otp_secrets
 from nora.app.otp import OtpService
@@ -115,7 +116,9 @@ class AuditWiring:
     audit: Any
 
 
-def build_audit(cfg: Any, engine: Any, metrics: Any, *, self_ids: Any) -> AuditWiring:
+def build_audit(
+    cfg: Any, engine: Any, metrics: Any, *, self_ids: Any, access: IdentityAccess,
+) -> AuditWiring:
 
     import nora.memory as memory
     from nora.agent.delivery_acts import DeliveryActs
@@ -127,6 +130,7 @@ def build_audit(cfg: Any, engine: Any, metrics: Any, *, self_ids: Any) -> AuditW
         horizons=cfg.memory.retention.horizon_days,
         self_ids=self_ids,
         metrics=metrics,
+        mention_persons=access.resolve_ref,
         registration=registration,
         delivery_acts=(
             DeliveryActs(

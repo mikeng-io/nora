@@ -5,7 +5,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
+from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key, span_key
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.item_registration import RegistrationScope, epoch_ms
 from nora.memory.adapters.stored_aggregate_inputs import AggregateInputs, PlacedRows
@@ -86,11 +86,8 @@ class AggregatePlanes:
         subject = row["subject_id"]
         if family == "presence_corridors":
             key = (subject, row["first_seen_ts"], unit)
-        elif family == "presence_derived_places":
-            key = (subject, row["circle_id"], row["first_seen_ts"], unit)
-        elif family in {"presence_stays", "presence_trips"}:
-            # Raw fixes contributed only the minimum internal exposure.
-            key = (subject, row["circle_id"], unit)
+        elif family in {"presence_derived_places", "presence_stays", "presence_trips"}:
+            key = (*span_key(table, row), unit)
         else:
             if (place := batch.places.get(slot)) is None:
                 raise ValueError("a presence bucket has no registered place")
