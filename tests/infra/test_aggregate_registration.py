@@ -9,11 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.graph_registration import identities_column
 from nora.domain.presence import SavedPlace
+from nora.domain.rollup import FoldState
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.schema import PRESENCE_PLACES
+from nora.infra.sql.schema import PRESENCE_PLACES, PRESENCE_STAYS
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
@@ -276,7 +277,6 @@ async def _record(
 
 async def _build_mobility(engine: AsyncEngine, build: int, reg: SqlItemRegistration) -> None:
     from nora.domain.mobility import Stay, Trip
-    from nora.domain.rollup import FoldState
     from nora.infra.sql.mobility import SqlMobilityStore
 
     store = SqlMobilityStore(engine, build_id=build, registration=reg)
@@ -445,10 +445,8 @@ async def test_a_stay_keeps_one_identity_when_its_source_circle_changes(engine):
     from dataclasses import replace
 
     from nora.domain.mobility import Stay
-    from nora.domain.rollup import FoldState
     from nora.infra.sql.mobility import SqlMobilityStore
     from nora.infra.sql.rollups import SqlRollupStore
-    from nora.infra.sql.schema import PRESENCE_STAYS
 
     registration = _rollup_registration()
     rollups = SqlRollupStore(engine, registration=registration)

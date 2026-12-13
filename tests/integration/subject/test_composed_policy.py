@@ -11,7 +11,7 @@ import pytest
 from aiohttp import web
 
 from nora.policy import load_policy
-from nora.subject import SubjectSpec
+from nora.subject import SubjectSpec, obtain
 from nora.subject.environment import IsolatedServices
 from nora.subject.obtain import RoomNotInPolicyError, build_config
 from tests.integration.test_the_subject_is_the_deployed_graph import (
@@ -27,7 +27,7 @@ CHANNEL = "100000000000000002"
 async def test_subject_uses_composed_policy_with_real_guild_directory(
     clean_pg_url, evaluation_config, tmp_path, monkeypatch, available, restored,
 ):
-    from evals.backbone import _obtain_replay
+    from evals.services import obtain_replay
     from nora.agent.room import Room
     from nora.domain.models import NormalizedMessage
     from nora.infra.sql import SqlRecordStore, create_sql_engine
@@ -94,8 +94,8 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
                        '[[persons.ada.discord]]\nuser_id = "100000000000000003"\n')
 
     async def acquire():
-        return await _obtain_replay(replace(spec, environment=environment),
-                                    restored_at=instant if restored else None)
+        return await obtain_replay(obtain, replace(spec, environment=environment),
+                                   instant if restored else None)
 
     async with environment:
         if available:

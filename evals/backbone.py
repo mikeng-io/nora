@@ -59,7 +59,7 @@ from evals.case import substitute_trigger
 from evals.measurement import PROTOCOL, Measurement
 from evals.outcome import ERROR, FAIL, PASS, REVIEW
 from evals.recall import recall_facts
-from evals.services import outcome_with_budget_error, recording_for
+from evals.services import obtain_replay, outcome_with_budget_error, recording_for
 from evals.situation import (
     deployment_handles,
     deployment_networks,
@@ -72,7 +72,6 @@ from nora.domain.block_types import BLOCK_TYPES
 from nora.subject import (
     SNAPSHOT_KEYS,
     IndexCache,
-    Subject,
     SubjectSpec,
     index_sandbox,
     journey_initial_state,
@@ -88,7 +87,6 @@ from nora.subject.effect_capture import subject_effects
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import RoomNotInPolicyError, surface_tool_names
 from nora.subject.recorded_services import RecordedServices
-from nora.subject.sandbox_roster import recorded_rosters
 from nora.subject.transport import held_states
 
 #: Names carried on `environment_state`. A reader must key on these, never on
@@ -1103,13 +1101,6 @@ async def _sandbox_for(spec: Spec, now: datetime) -> AsyncIterator[str]:
             yield url
 
 
-async def _obtain_replay(spec: SubjectSpec, *, restored_at: datetime | None) -> Subject:
-    if restored_at is None:
-        return await obtain(spec)
-    with recorded_rosters(database_url=spec.database_url, now=restored_at):
-        return await obtain(spec)
-
-
 def _measured_result(result: dict[str, Any], measurement: Measurement) -> dict[str, Any]:
     """Stamp the bound measurement's claim onto the draw's native state."""
     states = {e.name: e.state for e in result.get("environment_state", [])}
@@ -1222,9 +1213,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                 environment=environment, overrides=spec.overrides, identity=identity, policy=policy,
                 now=now,
             )
-            subject = await _obtain_replay(
-                drawn_subject, restored_at=now if spec.full_restore else None,
-            )
+            subject = await obtain_replay(obtain, drawn_subject, now if spec.full_restore else None)
             names = surface_tool_names(subject)
             if not {"graph_search", "graph_read"} <= names:
                 raise ValueError("the canonical subject did not compose its memory read tools")
@@ -1506,10 +1495,10 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
                     "a request-aware services plan carrying `subject_spec`")
             start = (initial.anchor.at + timedelta(seconds=1)
                      if initial.anchor is not None else None)
-            subject = await _obtain_replay(
-                plan.subject_spec(initial.database_url, environment, workdir=workdir, start=start),
-                restored_at=(start or now) if spec.full_restore else None,
-            )
+            journey_spec = plan.subject_spec(
+                initial.database_url, environment, workdir=workdir, start=start)
+            subject = await obtain_replay(obtain, journey_spec,
+                                          (start or now) if spec.full_restore else None)
             await initial.verify(subject)
             from nora.subject.eval_evidence import current, fingerprint
 

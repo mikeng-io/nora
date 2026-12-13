@@ -1610,9 +1610,7 @@ class DiscordBridge:
                     "members": [sorted(ids) for ids in roster.members],
                     "member_names": dict(roster.member_names),
                 }
-                return reply(
-                    available, value,
-                    None if available else "cache_unavailable")
+                return reply(available, value, None if available else "cache_unavailable")
             if op == "members":
                 # RAW member rows — `roster` unprojected — `bot`/`system` kept.
                 if self._roster is None:

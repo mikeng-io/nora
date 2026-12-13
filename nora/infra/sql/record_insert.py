@@ -1,6 +1,7 @@
 """Serialize a normalised message for the Postgres Record."""
 
 import json
+import logging
 from collections.abc import Awaitable, Callable
 
 from nora.domain.external_files import external_files_json
@@ -8,6 +9,7 @@ from nora.domain.media import media_json
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, mentions_json
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
+log = logging.getLogger("nora.infra.sql.audit")
 
 
 def record_insert_values(
@@ -46,6 +48,16 @@ async def resolve_mention_people(
         if (person := await resolve(platform, account)) is not None
     }
     return json.dumps(sorted(resolved))
+
+
+async def resolve_live_mentions(
+    message: NormalizedMessage, resolve: MentionResolver | None,
+) -> str | None:
+    try:
+        return await resolve_mention_people(message.platform, message.mentions, resolve)
+    except Exception:  # noqa: BLE001 — retain the message for backfill if identity is unavailable
+        log.warning("mention identity unavailable")
+        return None
 
 
 def edit_mentions_json(message: NormalizedMessage) -> str | None:

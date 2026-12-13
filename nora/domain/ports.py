@@ -522,21 +522,10 @@ class EngagementRequest:
 
 @dataclass(frozen=True)
 class Roster:
-    """Who a platform says is currently in one conversation.
+    """Current platform room membership, or an unavailable read.
 
-    `available` is a SEPARATE axis from emptiness, and that separation is the
-    whole reason this is not a bare list. `RosterSource.roster` never raises —
-    a wedged signal-cli must not take a tag down — so without this flag an
-    unreachable daemon and an empty room produce the same value, and every
-    room-scoped tool would answer "there is nobody here" when the truth is
-    "I could not look".
-
-    `members` is one frozenset of id forms PER member, mirroring
-    `nora.platform.signal.directory.SignalGroup.members`: which ids belong to
-    the same account is the point of reading it (under sealed sender the same
-    account reaches Nora as a phone number on one message and an ACI on
-    another), and a flat set would destroy that pairing.
-    """
+    An available roster can be empty. ID forms such as a phone number and an
+    ACI stay grouped as one member."""
 
     available: bool
     members: tuple[frozenset[str], ...] = ()

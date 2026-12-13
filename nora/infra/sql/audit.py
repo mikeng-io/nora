@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -62,7 +61,7 @@ from nora.infra.sql.record_insert import (
     MentionResolver,
     edit_mentions_json,
     record_insert_values,
-    resolve_mention_people,
+    resolve_live_mentions,
 )
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
@@ -75,7 +74,6 @@ from nora.infra.sql.schema import (
 )
 
 DEFAULT_MAX_PER_CONVERSATION = 500
-log = logging.getLogger(__name__)
 
 
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
@@ -448,15 +446,6 @@ class SqlRecordStore:
         self._self_ids = self_ids
         self._on_evidence_revoked = on_evidence_revoked
 
-    async def _resolved_mentions(self, message: NormalizedMessage) -> str | None:
-        try:
-            return await resolve_mention_people(
-                message.platform, message.mentions, self._mention_persons,
-            )
-        except Exception:  # noqa: BLE001 — retain the message for backfill if identity is unavailable
-            log.warning("mention identity unavailable")
-            return None
-
     async def append(
         self,
         *,
@@ -474,7 +463,7 @@ class SqlRecordStore:
         author = person_id
         if registration is not None and unit is not None and author is None and not is_nora:
             author = await registration.scope.person_id(message.platform, message.sender_id)
-        mentions = await self._resolved_mentions(message)
+        mentions = await resolve_live_mentions(message, self._mention_persons)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
             message, is_nora, delivery_status, person_id, mentions,
         )).returning(MESSAGES.c.id)
@@ -848,7 +837,10 @@ class SqlRecordStore:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
         edited row is never touched."""
         raw_mentions = edit_mentions_json(message)
-        mentions = await self._resolved_mentions(message) if raw_mentions is not None else None
+        mentions = (
+            await resolve_live_mentions(message, self._mention_persons)
+            if raw_mentions is not None else None
+        )
         stmt = sa.insert(MESSAGE_EDIT).values(
             message_id=message_id,
             ts=message.timestamp,
