@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from nora.subject import Subject, SubjectSpec
 from nora.subject.case_world import CaseWorld
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.recorded_services import RecordedServices
+from nora.subject.sandbox_roster import recorded_rosters
 
 #: A manifest entry without `kind` stays the positional recording;
 #: `journey_world` is the declarative plan the live-clock drive opens.
@@ -33,6 +37,17 @@ class ServiceInputs:
         evidence.retain("external-services.json", self.raw)
         evidence.record("external_service_inputs", ref="external-services.json",
                         sha256=hashlib.sha256(self.raw).hexdigest())
+
+
+async def obtain_replay(
+    obtain: Callable[[SubjectSpec], Awaitable[Subject]],
+    spec: SubjectSpec,
+    restored_at: datetime | None,
+) -> Subject:
+    if restored_at is None:
+        return await obtain(spec)
+    with recorded_rosters(database_url=spec.database_url, now=restored_at):
+        return await obtain(spec)
 
 
 def _gateway(name: str, entry: dict[str, Any], judges: list) -> Any:

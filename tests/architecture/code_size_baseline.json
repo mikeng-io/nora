@@ -1368,8 +1368,7 @@
   "internal_docstrings": 1
  },
  "nora/platform/discord/mention_resolve.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "nora/platform/discord/music_commands.py": {
   "comment_blocks": 6,
