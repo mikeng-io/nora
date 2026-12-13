@@ -93,7 +93,6 @@ nora = [
     # not a package — so `packages.find` will not install it. Same failure mode
     # the migrations below are declared for: without these lines a WHEEL ships
     # without the Dreamer's instructions and every adaptor fails at startup.
-    "dreamer/doctrine/*.md",
     "dreamer/objectives/*.md",
     # `nora/subagent/` is data too (no `__init__.py`): the sub-agent worker's doctrine,
     # baked into the image and read by `nora.app.subagent_runner` at startup.

@@ -55,7 +55,7 @@ def test_doctrine_markdown_change_selects_all():
 
 
 def test_dreamer_markdown_change_selects_all():
-    assert select(["nora/dreamer/doctrine/dreamer.md"]) == ALL
+    assert select(["nora/dreamer/objectives/wake.md"]) == ALL
 
 
 def test_doctrine_change_outranks_docs_only_even_when_mixed_with_real_docs():

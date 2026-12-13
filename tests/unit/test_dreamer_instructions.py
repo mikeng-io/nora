@@ -1,11 +1,7 @@
 """`nora.instructions.dreamer.DreamerInstructions` — the Dreamer's own store.
 
-Two halves. The first works over `tmp_path` and pins the mechanism: assembly
-order, what the digest covers, what an unknown name does, hot-reload, last-good.
-The second (`test_the_shipped_*`) reads the real `nora/dreamer/` tree, the way
-`tests/test_doctrine_content.py` reads the real doctrine — structure only, never
-wording: this is prose, and a test that pins a sentence is a test that has to be
-edited every time the sentence improves.
+The `tmp_path` half pins the mechanism; `test_the_shipped_*` reads the real
+`nora/dreamer/` tree for structure only, never wording.
 """
 
 import pytest
@@ -15,17 +11,6 @@ from nora.instructions.frontmatter import InstructionError
 from nora.obs.metrics import Metrics
 from tests.objectives import SHIPPED_DREAMER as SHIPPED
 from tests.objectives import shipped_objectives
-
-DOCTRINE_FM = """\
----
-name: {name}
-kind: dreamer-doctrine
-version: {version}
-applies_to: [dreamer]
-description: {desc}
-change_policy: operator-only
----
-{body}"""
 
 OBJECTIVE_FM = """\
 ---
@@ -48,18 +33,6 @@ def _touch_newer(path, text):
     os.utime(path, (future, future))
 
 
-def write_doctrine(root, *, name="dreamer", version=1, body="Doctrine body.\n",
-                   desc="d", filename="dreamer.md"):
-    d = root / "doctrine"
-    d.mkdir(exist_ok=True)
-    path = d / filename
-    path.write_text(
-        DOCTRINE_FM.format(name=name, version=version, desc=desc, body=body),
-        encoding="utf-8",
-    )
-    return path
-
-
 def write_objective(root, *, name="room-language", version=1, body="Objective body.\n",
                     desc="d", kind="objective", applies="room_language_adaptor",
                     change_policy="operator-only", filename=None):
@@ -78,7 +51,6 @@ def write_objective(root, *, name="room-language", version=1, body="Objective bo
 def tree(tmp_path):
     root = tmp_path / "dreamer"
     root.mkdir()
-    write_doctrine(root)
     write_objective(root)
     write_objective(root, name="room-exchange", body="Second objective.\n")
     return root
@@ -91,21 +63,21 @@ def _store(root, **kw) -> DreamerInstructions:
 # --- assembly -------------------------------------------------------------
 
 
-def test_the_assembly_is_the_doctrine_then_the_objective(tree):
+def test_the_assembly_is_the_objective_alone(tree):
+    """No shared text rides in front of an objective: the prompt is the job's
+    own file, whole."""
     text = _store(tree).for_objective("room-language").text
-    assert text.index("Doctrine body.") < text.index("Objective body.")
+    assert "Objective body." in text
     assert "Second objective." not in text
 
 
-def test_each_half_is_named_by_its_own_tag(tree):
-    """The doctrine and the objective are each wrapped in their own tag, so the
-    second document, with different authority, is visibly marked as having
-    begun (the adaptor's rendered INPUT is XML-framed throughout)."""
+def test_the_objective_is_wrapped_in_its_own_tag(tree):
+    """The authored text is tagged, so the model sees where it ends and the
+    XML-framed input begins."""
     text = _store(tree).for_objective("room-language").text
-    assert text.startswith('<dreamer_doctrine name="dreamer">\n')
+    assert text.startswith('<dreamer_objective name="room-language">\n')
     assert text.endswith("\n</dreamer_objective>")
-    assert text.index("</dreamer_doctrine>") < text.index('<dreamer_objective name=')
-    assert text.count("<dreamer_doctrine") == text.count("<dreamer_objective") == 1
+    assert text.count("<dreamer_objective") == 1
 
 
 def test_the_digest_covers_the_envelope_and_not_only_the_bodies(tree):
@@ -115,13 +87,11 @@ def test_the_digest_covers_the_envelope_and_not_only_the_bodies(tree):
     import hashlib
 
     instructions = _store(tree).for_objective("room-language")
-    bodies_only = hashlib.sha256(
-        b"Doctrine body.\n\nObjective body.\n"
-    ).hexdigest()
+    bodies_only = hashlib.sha256(b"Objective body.\n").hexdigest()
     assert instructions.sha256 != bodies_only
 
 
-def test_renaming_an_objective_changes_the_digest_with_both_bodies_untouched(tree):
+def test_renaming_an_objective_changes_the_digest_with_its_body_untouched(tree):
     """The direct consequence of the line above, and the one an operator can
     actually trip: `name` is rendered into the served tag, so it is part of the
     instruction set's identity even though no body moved."""
@@ -154,42 +124,20 @@ def test_editing_the_objective_changes_the_digest(tree):
     assert _store(tree).for_objective("room-language").sha256 != before
 
 
-def test_editing_the_doctrine_changes_every_adaptors_digest(tree):
-    """The design's own argument, asserted rather than described. A hash of the
-    objective alone would name half the input: a doctrine edit changes the
-    behaviour of EVERY adaptor at once — the largest blast radius in the
-    subsystem — and would leave no trace on any row anywhere."""
-    store = _store(tree)
-    before = {name: store.for_objective(name).sha256
-              for name in ("room-language", "room-exchange")}
-    _touch_newer(
-        tree / "doctrine" / "dreamer.md",
-        DOCTRINE_FM.format(name="dreamer", version=2, desc="d",
-                           body="A different doctrine.\n"),
-    )
-    after = {name: store.for_objective(name).sha256
-             for name in ("room-language", "room-exchange")}
-    assert after["room-language"] != before["room-language"]
-    assert after["room-exchange"] != before["room-exchange"]
-
-
-def test_two_objectives_under_one_doctrine_get_different_digests(tree):
+def test_two_objectives_get_different_digests(tree):
     store = _store(tree)
     assert store.for_objective("room-language").sha256 != \
         store.for_objective("room-exchange").sha256
 
 
-def test_versions_carries_both_parts(tree):
-    write_doctrine(tree, version=7)
+def test_versions_names_the_objective(tree):
     write_objective(tree, name="room-language", version=3)
-    assert _store(tree).for_objective("room-language").versions == \
-        {"dreamer": 7, "room-language": 3}
+    assert _store(tree).for_objective("room-language").versions == {"room-language": 3}
 
 
-def test_an_unknown_objective_raises_rather_than_assembling_the_doctrine_alone(tree):
-    """A run against the doctrine and no objective has no research goal at all:
-    it would produce output that looks ordinary and answers nothing, and stamp
-    those rows with a digest naming an instruction set no adaptor asked for."""
+def test_an_unknown_objective_raises(tree):
+    """A run with no objective has no instruction at all: a loud failure beats
+    output that looks ordinary and answers nothing."""
     with pytest.raises(InstructionError, match="unknown Dreamer objective 'facts'"):
         _store(tree).for_objective("facts")
 
@@ -206,35 +154,15 @@ def test_objective_body_is_the_file_body_untouched(tree):
 # --- corpus rules ---------------------------------------------------------
 
 
-def test_a_second_doctrine_file_is_a_startup_failure(tree):
-    """Not a merge and not first-one-wins: the digest is over doctrine +
-    objective, so a second file would make the assembly order — and therefore
-    the hash — depend on a filename nobody chose deliberately."""
-    write_doctrine(tree, name="other", filename="other.md")
-    with pytest.raises(InstructionError, match="expected exactly one Dreamer doctrine"):
-        _store(tree).for_objective("room-language")
-
-
-def test_no_doctrine_file_at_all_is_a_startup_failure(tmp_path):
-    root = tmp_path / "dreamer"
-    root.mkdir()
-    write_objective(root)
-    with pytest.raises(InstructionError, match="no Dreamer doctrine file"):
-        _store(root).for_objective("room-language")
-
-
-def test_an_objective_in_the_doctrine_directory_is_refused(tmp_path):
-    root = tmp_path / "dreamer"
-    root.mkdir()
-    (root / "doctrine").mkdir()
-    (root / "doctrine" / "oops.md").write_text(
-        OBJECTIVE_FM.format(name="oops", kind="objective", version=1, applies="x",
-                            desc="d", change_policy="operator-only", body="b\n"),
-        encoding="utf-8",
-    )
-    write_objective(root)
-    with pytest.raises(InstructionError, match="does not belong in doctrine/"):
-        _store(root).for_objective("room-language")
+def test_a_left_over_doctrine_directory_changes_nothing(tree):
+    """A bind mount from an older tree can still hold `doctrine/`; nothing reads
+    it, so the served prompt and its digest stay the objective's own."""
+    before = _store(tree).for_objective("room-language")
+    (tree / "doctrine").mkdir()
+    (tree / "doctrine" / "dreamer.md").write_text("Old shared text.\n", encoding="utf-8")
+    after = _store(tree).for_objective("room-language")
+    assert after == before
+    assert "Old shared text." not in after.text
 
 
 SKILL_FM = """\
@@ -363,7 +291,6 @@ def test_a_broken_edit_keeps_the_last_good_set_and_counts_it(tree):
 def test_a_broken_corpus_at_startup_raises_instead_of_running_on_nothing(tmp_path):
     root = tmp_path / "dreamer"
     root.mkdir()
-    write_doctrine(root)
     (root / "objectives").mkdir()
     (root / "objectives" / "room-language.md").write_text("broken", encoding="utf-8")
     with pytest.raises(InstructionError):
@@ -372,8 +299,8 @@ def test_a_broken_corpus_at_startup_raises_instead_of_running_on_nothing(tmp_pat
 
 def test_lenient_mode_skips_a_broken_objective_and_the_adaptor_still_fails_loudly(tree):
     """Skipping is not silent tolerance. A skipped objective is simply absent,
-    and `for_objective` refuses to assemble the doctrine alone — so the adaptor
-    that wanted it fails, rather than running against half its instructions."""
+    and `for_objective` refuses an unknown name — so the adaptor that wanted it
+    fails, rather than running with no instruction."""
     (tree / "objectives" / "room-language.md").write_text("broken", encoding="utf-8")
     store = _store(tree, strict=False)
     assert store.objective_names() == ("room-exchange",)
@@ -384,62 +311,43 @@ def test_lenient_mode_skips_a_broken_objective_and_the_adaptor_still_fails_loudl
 # --- the shipped tree -----------------------------------------------------
 
 
-def test_the_shipped_doctrine_parses_in_strict_mode():
+def test_the_shipped_tree_parses_in_strict_mode():
     """The bind mount is a deploy: `nora/dreamer/` on master is what the running
     container reads, and a file that does not parse there costs a Dreamer tick
     rather than a test run. This is the check that keeps that from reaching it."""
     store = DreamerInstructions(SHIPPED, reload="startup", strict=True, metrics=Metrics())
     # `objective_names()` is what forces the scan: strict mode raises on any
-    # malformed file in either subdirectory, including the doctrine itself.
+    # malformed file in the tree.
     assert isinstance(store.objective_names(), tuple)
 
 
-def test_there_is_exactly_one_shipped_dreamer_doctrine_and_it_is_operator_only():
-    """One doctrine, and not an agent-editable one: this text steers a component
-    that will hold `web_fetch`."""
-    from nora.instructions.frontmatter import parse_document
-
-    files = sorted((SHIPPED / "doctrine").glob("*.md"))
-    assert len(files) == 1
-    doc = parse_document(files[0], required=("name", "kind", "change_policy", "version"))
-    assert doc.meta["kind"] == "dreamer-doctrine"
-    assert doc.meta["change_policy"] == "operator-only"
-    assert doc.body.strip()
+def test_no_shared_doctrine_ships():
+    """Each job's prompt is its own objective; a shared file in front of them
+    would come back as a second voice nobody reviews with the objective."""
+    assert not (SHIPPED / "doctrine").exists()
 
 
-def test_every_shipped_objective_assembles_inside_the_two_tags():
+def test_every_shipped_objective_assembles_inside_its_tag():
     """Over the real tree rather than a fixture: an objective whose body happens
     to open a tag it never closes would leave the seam unreadable for that one
     adaptor only, and nothing in the tmp_path half would see it."""
     store = shipped_objectives()
     for name in store.objective_names():
         text = store.for_objective(name).text
-        assert text.startswith('<dreamer_doctrine name="dreamer">\n'), name
+        assert text.startswith(f'<dreamer_objective name="{name}">\n'), name
         assert text.endswith("\n</dreamer_objective>"), name
-        assert text.count("<dreamer_doctrine") == 1, name
-        assert text.count("</dreamer_doctrine>") == 1, name
         assert text.count(f'<dreamer_objective name="{name}">') == 1, name
         assert text.count("</dreamer_objective>") == 1, name
 
 
 def test_no_shipped_description_reaches_the_model():
-    """`render_part` promotes `name` and stops. These descriptions were authored
-    as repo metadata, not prompt text — the doctrine's ends with a note about
-    which startup gates the repo does not run — so promoting the field would
-    change seven `operator-only` documents' audience without their author's say.
-    Pinned from the other end: the descriptions are checked ABSENT from what is
-    served."""
+    """`render_part` promotes `name` and stops: descriptions are repo metadata,
+    checked ABSENT from what is served."""
     from nora.instructions.frontmatter import parse_document
 
     store = shipped_objectives()
-    doctrine_file = next(iter(sorted((SHIPPED / "doctrine").glob("*.md"))))
-    doctrine_desc = str(parse_document(
-        doctrine_file, required=("name", "description")
-    ).meta["description"])
-    assert len(doctrine_desc) > 60  # exercise prose metadata rather than an empty field
     for name in store.objective_names():
         text = store.for_objective(name).text
-        assert doctrine_desc not in text
         desc = str(parse_document(
             SHIPPED / "objectives" / f"{name}.md", required=("name", "description")
         ).meta["description"])
@@ -456,7 +364,7 @@ NATIVELY_AUTHORED = {
     "wake",
     "wake-history",
     # The doctrine check: an instrument's instruction, read through
-    # `objective_body`, never with the Dreamer doctrine.
+    # `objective_body`.
     "doctrine-check",
 }
 

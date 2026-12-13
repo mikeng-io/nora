@@ -62,13 +62,10 @@ def test_migrations_are_declared_as_package_data():
 
 
 def test_the_dreamer_instructions_are_declared_as_package_data():
-    """`nora/dreamer/` has no `__init__.py` — it is data, not a package — so
-    `packages.find` will not install it, exactly like `migrations/versions/`
-    above. Without these two lines a wheel built from this tree ships without
-    the Dreamer's doctrine and objectives, and every adaptor fails at startup
-    with a missing-file error nobody would trace back to packaging."""
+    """`nora/dreamer/` is data, not a package, so `packages.find` skips it:
+    without this line a wheel ships without the objectives and every adaptor
+    fails at startup."""
     text = (ROOT / "pyproject.toml").read_text()
-    assert "dreamer/doctrine/*.md" in text
     assert "dreamer/objectives/*.md" in text
 
 
