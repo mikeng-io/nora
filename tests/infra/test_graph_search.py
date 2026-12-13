@@ -487,7 +487,7 @@ async def test_an_intention_is_found_by_what_it_says(scenario):
     await put("open-here")
     await put("settled-here", state="ended", ended_at=AT, ending="achieved")
     await put("private", origin_room=DM, exposure="operator")
-    for query in ({"query": "copper lantern"}, {"exact_terms": ["copper lantern"]}):
+    for query in ({"query": "copper lantern"}, {"exact_terms": ["copper lantern"]}, {}):
         found = await search(kind="intention", **query)
         assert found["status"] == "ok", found
         assert {tuple(key) for key in found["keys"]} == {

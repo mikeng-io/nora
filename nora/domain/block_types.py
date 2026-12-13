@@ -175,7 +175,8 @@ BLOCK_TYPES: dict[str, BlockType] = {
         # shared across every audience, and what one audience can DO with it is not.
         # The verb belongs in the tool's own schema (`reply_send`'s `reply_to` says
         # «the `n` of the `m` element you are answering»).
-        n="its handle, the number that points at this message when one is needed",
+        n=("its number in this list, which points at this message when one is needed;"
+           " not a graph ID"),
         replying_to="the `n` of the message it answers",
         edited=("how long ago its sender last changed it; the body is the changed text"),
         edited_after=(

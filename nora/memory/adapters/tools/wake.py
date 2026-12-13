@@ -62,6 +62,20 @@ _CommitInput = Annotated[
 ]
 
 
+_INSTANT = "An ISO timestamp with a UTC offset, such as 2026-10-02T17:45:00+08:00."
+_INSTANT_FIELDS = frozenset(
+    {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
+)
+
+
+def _describe_instants(schema: dict) -> None:
+    """Give every undescribed time field its required format."""
+    for owner in (schema, *schema.get("$defs", {}).values()):
+        for name, field in owner.get("properties", {}).items():
+            if name in _INSTANT_FIELDS:
+                field.setdefault("description", _INSTANT)
+
+
 class WakeToolSurface:
     def __init__(
         self, admission: AdmissionService, graph: GraphReadTools,
@@ -186,6 +200,9 @@ class WakeToolSurface:
             ))
             for name in sorted(self._offered)
         }
+        for name in ("graph_propose", "graph_commit"):
+            if name in tools:
+                _describe_instants(tools[name].tool_spec["inputSchema"]["json"])
         if (commit := tools.get("graph_commit")) is not None:
             definitions = commit.tool_spec["inputSchema"]["json"].get("$defs", {})
             if "Recurrence" in definitions:

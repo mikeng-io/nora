@@ -393,7 +393,8 @@ def _make_graph_search(deps):
 
         Returns ok, partial, nothing_found or unavailable, with a note.
         Exact terms cover exchanges, claims, entities, intentions, episodes,
-        social posts, pages, and her own outputs by default.
+        social posts, pages, and her own outputs by default. A kind with no query
+        lists the rows of that kind.
 
         Args:
             query: Topic or phrase to find.
@@ -446,7 +447,7 @@ def _make_graph_read(deps):
         Returns `status`: ok, partial, nothing_found or unavailable, with a `note`.
 
         Args:
-            id: The short handle shown on a row or citation.
+            id: A graph ID shown on a row or citation. A message's `n` is not one.
             depth: Maximum hops from the requested row.
         """
         if graph is None or (room is None and (scope is None or not scope.room.whole_unit)):

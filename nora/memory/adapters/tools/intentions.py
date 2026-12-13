@@ -43,7 +43,8 @@ _REFUSALS = {
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
-    "invalid_field": "Fix the named field and submit that operation again.",
+    "invalid_field": "Fix the named field and submit that operation again. "
+        "A time needs a date, a time and a UTC offset.",
     "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
     "citation_not_shown": "Use a citation from this pass's context or graph reads.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
