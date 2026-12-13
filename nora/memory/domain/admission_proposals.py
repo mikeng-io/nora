@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar, Literal
 
-from nora.domain.graph_registration import SourceKind
+from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
 from nora.domain.lineage import Lineage
 from nora.memory.domain.graph import Kind
 
-ExposureOrder = ("external", "internal", "operator")
+ExposureOrder = EXPOSURE_ORDER
 Occasion = Literal[
     "called", "ambient", "proactive", "debrief", "wake", "wake_history", "review", "operator",
 ]

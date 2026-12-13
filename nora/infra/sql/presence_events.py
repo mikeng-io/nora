@@ -46,9 +46,9 @@ _EDGE_PLANES = (
 def presence_scope(subject: str) -> dict[str, Any]:
     """The scope a computed stay or trip of `subject` carries (`AggregateWrites`)."""
     scope = inherited_scope(
-        (InputScope((), "internal", Lineage()),),
+        (InputScope((), "location", Lineage()),),
         build_lineage=Lineage.from_json(lineage_json(presence_lineage(subject))),
-        minimum="internal",
+        minimum="location",
     )
     return {
         "excluded_identities": list(scope.excluded_identities),

@@ -74,7 +74,7 @@ class AggregatePlanes:
                 raise ValueError("missing saved-place timestamp")
             return await self.writes.graph.aggregate_planes(
                 conn, table, unit=unit, key=(row["circle_id"], row["place_id"], unit),
-                occurred_at=at, asserted_at=at, minimum="internal",
+                occurred_at=at, asserted_at=at, minimum="location",
                 identities=(await self._places(row["circle_id"]))[unit], register=False,
             )
         if family.startswith("rollup_"):

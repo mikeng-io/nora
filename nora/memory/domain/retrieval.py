@@ -135,7 +135,7 @@ class RetrievedReference:
     graph_id: str | None = None
     content: object = None
     withheld: bool = False
-    internal: bool = False
+    exposure: str = "internal"
 
 
 @dataclass(frozen=True, slots=True)

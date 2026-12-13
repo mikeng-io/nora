@@ -33,6 +33,7 @@ from nora.agent.toolkit.transcript import (
     _transcript_messages,
 )
 from nora.agent.turn_recording import record_requirement
+from nora.domain.graph_registration import may_disclose
 from nora.domain.lineage import (
     LiveRoom,
     room_key,
@@ -97,6 +98,7 @@ def _make_room_list(deps):
         """
         c = SimpleNamespace(
             profile_reader=deps.profile_reader,
+            location=deps.location_trusted,
             pass_scope=deps.pass_scope,
             content_checks=deps.content_checks,
             metrics=deps.metrics,
@@ -447,12 +449,12 @@ async def _room_profiles(c) -> tuple[dict[str, str], ...]:
         c.metrics.inc("nora_errors_total", stage="room_list_culture", platform=c.room.platform)
     return tuple(
         _culture_preview(profiles["room", room_key(r.platform, r.conversation_id)],
-                         content_checks=c.content_checks)
+                         content_checks=c.content_checks, location=c.location)
         for r in c.unit.rooms
     )
 
 
-def _culture_preview(read, *, content_checks: bool) -> dict[str, str]:
+def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str, str]:
     profile = read.profile
     result = {"status": profile.status}
     if profile.status in _PROFILE_NOTES:
@@ -469,7 +471,7 @@ def _culture_preview(read, *, content_checks: bool) -> dict[str, str]:
             summary = mask_coordinates(text.strip().splitlines()[0])
             if scan_identifiers(summary, content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "This room's profile could not be shown."}
-            if row.exposure == "internal":
+            if not may_disclose(row.exposure, location):
                 remember_internal(summary)
             marker = read.origin_marker(row)
             summary = f"{summary} ({marker})" if marker else summary

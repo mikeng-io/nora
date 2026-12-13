@@ -267,7 +267,7 @@ class PresenceStore:
             at = epoch_ms(place.updated_ms)
             planes = await self._aggregate_graph.aggregate_planes(
                 conn, PRESENCE_PLACES, unit=unit, key=(circle_id, place.place_id, unit),
-                occurred_at=at, asserted_at=at, minimum="internal",
+                occurred_at=at, asserted_at=at, minimum="location",
                 identities=persons,
                 inputs=(source for source in inputs if source.get("unit") == unit),
                 revisions=registration.revisions(),

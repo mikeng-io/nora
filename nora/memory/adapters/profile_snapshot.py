@@ -6,6 +6,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.graph_registration import EXPOSURE_ORDER, may_disclose
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 
@@ -24,7 +25,8 @@ async def profile_snapshot(
     ).where(
         CLAIM.c.unit == unit, CLAIM.c.origin_room.in_(tuple(rooms)),
         CLAIM.c.part.in_(PROFILE_PARTS), CLAIM.c.state.in_(("live", "awaiting_weighing")),
-        CLAIM.c.exposure == "external", sa.func.cardinality(CLAIM.c.excluded_identities) == 0,
+        CLAIM.c.exposure.in_(tuple(filter(may_disclose, EXPOSURE_ORDER))),
+        sa.func.cardinality(CLAIM.c.excluded_identities) == 0,
         visible_to_reads(CLAIM),
         sa.true() if people is None else CLAIM.c.identities.contained_by(list(people)),
     ).order_by(CLAIM.c.id))).mappings()

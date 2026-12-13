@@ -19,6 +19,7 @@ from nora.domain.culture import (
     split_culture_key,
     unit_culture_key,
 )
+from nora.domain.graph_registration import EXPOSURE_ORDER, may_disclose
 from nora.domain.lineage import room_key
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.graph_revocations import visible_message_parent
@@ -277,7 +278,7 @@ def _history_scope(table: str, unit: str, rooms: tuple[tuple[str, str], ...],
             image["unit"].astext == unit,
             image["origin_room"].astext.in_(tuple(room_key(p, r) for p, r in rooms)),
             image["part"].astext.in_(memory.wire.PROFILE_PARTS),
-            image["exposure"].astext == "external",
+            image["exposure"].astext.in_(tuple(filter(may_disclose, EXPOSURE_ORDER))),
             image["excluded_identities"] == sa.cast(sa.literal("[]"), image.type),
             image["identities"].contained_by(people),
             ~sa.func.nora_graph_revoked(unit, image["id"].astext),

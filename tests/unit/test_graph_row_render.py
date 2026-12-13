@@ -5,8 +5,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from nora.domain.lineage import RoomFacts
+from nora.domain.graph_registration import InputScope, inherited_scope, may_disclose
+from nora.domain.lineage import Lineage, RoomFacts
+from nora.memory import ActAuthority
 from nora.memory.adapters.graph_row_render import render_graph_row, render_graph_rows
+from nora.memory.app.act_scope import act_event, internal_corpus
 from nora.memory.domain.retrieval import (
     EvidenceHandle,
     RetrievedEdge,
@@ -105,6 +108,28 @@ def test_same_claim_renders_identically_as_a_row_and_among_other_rows() -> None:
     claim_line = render_graph_row(CLAIM, **RENDER)
     _, selected_line = render_graph_rows((ITEM, CLAIM), **RENDER).splitlines()
     assert selected_line == claim_line
+
+
+@pytest.mark.parametrize(
+    ("exposure", "expected"),
+    [("external", (True, True, True)), ("location", (True, False, False)),
+     ("internal", (False, False, False)), ("operator", (False, False, False))],
+)
+def test_exposure_disclosure_by_room(exposure, expected) -> None:
+    assert tuple(may_disclose(exposure, location) for location in (True, False, None)) == expected
+
+
+def test_stay_backed_claim_is_internal_only_where_location_is_off() -> None:
+    stay = InputScope((), "location", Lineage())
+    scope = inherited_scope((stay,), build_lineage=Lineage(), minimum="external")
+    claim = replace(CLAIM, exposure=scope.exposure, content="Often visits the generated pier")
+    for allowed in (True, False):
+        room = replace(GROUP, location=allowed)
+        with act_event("generated", ActAuthority(room.unit)):
+            line = render_graph_row(claim, now=NOW, reading_room=room, dm_rooms=DM_ROOMS)
+            assert claim.content in line
+            assert ("exposure=internal" in line) is not allowed
+            assert (claim.content in internal_corpus()) is not allowed
 
 
 def test_content_and_id_cannot_close_a_tag_or_forge_a_line() -> None:

@@ -11,9 +11,9 @@ from typing import Any, Literal
 
 from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
 
-Exposure = Literal["external", "internal", "operator"]
+Exposure = Literal["external", "location", "internal", "operator"]
 SourceKind = Literal["page", "account", "place"]
-_EXPOSURE = ("external", "internal", "operator")
+EXPOSURE_ORDER = ("external", "location", "internal", "operator")
 DEPLOYED_ROLLUP_PERSONS = frozenset({"rollup_colocation", "rollup_outing"})
 _SPEECH = frozenset({
     "messages", "message_edit", "message_reaction", "message_delete", "graph_exchange",
@@ -23,6 +23,17 @@ _ROOMLESS_WITHOUT_LIMITS = frozenset({
     "claim", "entity", "intention", "source_health", "claim_support", "lesson_tally",
     "intention_verdict",
 })
+
+
+def may_disclose(exposure: str, location: bool | None = None) -> bool:
+    return exposure == "external" or (exposure == "location" and location is True)
+
+
+def aggregate_minimum_exposure(source: str, lineage: Lineage) -> Exposure:
+    if source.startswith("presence_") or source in DEPLOYED_ROLLUP_PERSONS:
+        return "location"
+    has_presence = any(entry.kind == PRESENCE for entry in lineage.section(ROW))
+    return "internal" if has_presence else "external"
 
 
 def identities_column(table: str) -> str:
@@ -92,7 +103,7 @@ def inherited_scope(
     for source in inputs:
         exclusions.update(source.excluded_identities)
         exclusions.update(_excluded(source.lineage.section(ROW)))
-        if _EXPOSURE.index(source.exposure) > _EXPOSURE.index(exposure):
+        if EXPOSURE_ORDER.index(source.exposure) > EXPOSURE_ORDER.index(exposure):
             exposure = source.exposure
         lineage = lineage.union(source.lineage)
     return InputScope(tuple(sorted(exclusions)), exposure, lineage)

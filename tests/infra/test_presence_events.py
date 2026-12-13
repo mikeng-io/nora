@@ -122,6 +122,7 @@ async def test_a_stay_raises_one_change_at_each_end_scoped_like_it_and_a_recompu
     assert sum(s.graph_id in {began["graph_id"], ended["graph_id"]}
                for s in await _changes(record)) == 2
     [stay] = await _rows(record, PRESENCE_STAYS, PRESENCE_STAYS.c.started_ts == _T0)
+    assert stay["exposure"] == "location"
     for event in (began, ended):
         assert {k: event[k] for k in _SCOPE} == {k: stay[k] for k in _SCOPE}
     async with engine.connect() as conn:

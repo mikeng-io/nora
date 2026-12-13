@@ -56,8 +56,9 @@ people's responses to her acts, never only her own earlier words.
   still reads it. A row with no origin room belongs to the unit: it shows in
   every room of the unit its limits allow, and in all of them when it has none.
   A source whose limits are not known is marked so, and shows only in its own room.
-- **Exposure**: external rows may reach a room through the guards; internal
-  rows are read by Nora and never egress; operator rows are never read by Nora.
+- **Exposure**: external rows may reach a room through the guards. Location rows
+  may reach rooms with location enabled and stay internal elsewhere. Nora reads
+  internal rows without sharing them. Operator rows are outside her reads.
 - A person in two units has independent state in each.
 - **Opening a pass's items** re-applies each item's origin rules against where
   it would now be shown: a withheld item is counted, never shown, and an item

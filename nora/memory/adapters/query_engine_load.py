@@ -216,7 +216,7 @@ def _reference(
     if label == "confirmed by" and image.get("part") != "trait":
         return None
     content = image.get("content") if label not in ("witness", "confirmed by") else None
-    return RetrievedReference(label, key, content, internal=image.get("exposure") == "internal")
+    return RetrievedReference(label, key, content, exposure=str(image.get("exposure", "internal")))
 
 
 async def _current_grades(

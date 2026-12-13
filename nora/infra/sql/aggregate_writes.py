@@ -11,7 +11,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.graph_registration import Exposure, InputScope, stay_identity
+from nora.domain.graph_registration import InputScope, aggregate_minimum_exposure, stay_identity
 from nora.domain.lineage import ROW, Lineage, split_room
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import graph_visible
@@ -123,12 +123,6 @@ class AggregateWrites:
         if recorded_at is None:
             recorded_at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
         build_lineage = Lineage.from_json(row.get("build_lineage"))
-        minimum: Exposure = (
-            "internal"
-            if table.name.startswith("presence_")
-            or any(source.kind == "presence" for source in build_lineage.section(ROW))
-            else "external"
-        )
         values = await self.graph.aggregate_planes(
             conn,
             table,
@@ -140,7 +134,7 @@ class AggregateWrites:
             asserted_at=recorded_at,
             room=row.get("conversation_id"),
             identities=_participants(row),
-            minimum=minimum,
+            minimum=aggregate_minimum_exposure(table.name, build_lineage),
             build_lineage=row.get("build_lineage"),
             inputs=inputs,
             revisions=self.registration.revisions() if live and self.registration else None,
@@ -325,7 +319,7 @@ class AggregateWrites:
         ).mappings().all()
         if source is PRESENCE_FIXES:
             inputs = [
-                InputScope((), "internal", Lineage())
+                InputScope((), "location", Lineage())
                 for _ in inputs
             ]
         return await self.annotate(

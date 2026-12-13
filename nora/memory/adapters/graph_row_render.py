@@ -7,6 +7,7 @@ from datetime import datetime
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
 from nora.domain.blocks import RowStyle, render_rows
+from nora.domain.graph_registration import may_disclose
 from nora.domain.lineage import RoomFacts
 from nora.domain.prompt import HKT as _HKT
 from nora.domain.prompt import age, stamp
@@ -172,7 +173,7 @@ def _line(
             references.append("no witness closed it")
         else:
             value = render_graph_content(ref.content)
-            if ref.internal and value:
+            if value and not may_disclose(ref.exposure, room.location):
                 for text in (*text_fragments(ref.content), value):
                     remember_internal(mask_coordinates(text))
             reference = f"{ref.label}={handles[ref.graph_id]}"
@@ -181,7 +182,8 @@ def _line(
             references.append(reference)
     event = when(row.occurred_at or row.asserted_at, now)
     assertion = when(row.asserted_at, now)
-    if row.exposure == "internal":
+    internal = not may_disclose(row.exposure, room.location)
+    if internal:
         for text in (*text_fragments(row.content), render_graph_content(row.content), *details):
             remember_internal(mask_coordinates(text))
     line = " | ".join(field for field in (
@@ -191,7 +193,7 @@ def _line(
         or (row.valid_to is None and not _still_open(row)) else "",
         f"asserted={assertion}" if assertion != event else "",
         f"state={row.state}" if row.state != "live" else "",
-        "exposure=internal" if row.exposure == "internal" else "",
+        "exposure=internal" if internal else "",
         "due" if row.graph_id in due else "",
         f"distance={row.distance}" if show_distance else "",
         people,

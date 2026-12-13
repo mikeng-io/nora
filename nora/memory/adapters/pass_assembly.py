@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from nora.domain.blocks import ContextBlock
+from nora.domain.graph_registration import may_disclose
 from nora.domain.lineage import RoomFacts
 from nora.memory.adapters.pass_anchors import AnchorRead, SqlPassAnchors
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
@@ -91,7 +92,10 @@ class PassAssembler:
             cause = "graph_read_timeout" if isinstance(exc, TimeoutError) else str(exc)
             result = RetrievalResult("unavailable", bounds, cause=cause)
         if authority is None:
-            result = replace(result, rows=tuple(r for r in result.rows if r.exposure != "internal"))
+            location = facts.location if not audience_rooms else None
+            result = replace(result, rows=tuple(
+                row for row in result.rows if may_disclose(row.exposure, location)
+            ))
         renderer = GraphPresentationBlocks(
             clock or as_of or now, facts, dm_rooms,
             {ref: name for (_, ref), name in subjects.items()},
