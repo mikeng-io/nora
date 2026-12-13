@@ -702,3 +702,18 @@ async def test_a_verdict_keeps_the_limits_of_what_closed_it(scenario):
         result = await svc.retrieve(reading, request, replace(BOUNDS, depth=0))
         assert result.status == "ok"
         assert {row.graph_id for row in result.rows} == expected
+
+
+async def test_a_room_is_found_by_the_name_she_is_shown_within_her_unit() -> None:
+    persons, _, _ = _authority()
+    policy = Policy((
+        Conversation("signal", frozenset({"room-1"}), None, primary_id="room-1", unit="u",
+                     label="Friends"),
+        Conversation("signal", frozenset({"room-2"}), None, primary_id="room-2",
+                     unit="affiliate", label="Work"),
+    ))
+    identity = AdmissionIdentity(persons, policy)
+    found = await identity.room("Friends", "u")
+    assert found is not None and found.id == "signal:room-1" and found.unit == "u"
+    assert await identity.room("Work", "u") is None
+    assert await identity.room("Nobody", "u") is None
