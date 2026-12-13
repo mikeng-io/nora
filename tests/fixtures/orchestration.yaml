@@ -1,0 +1,43 @@
+inbox:
+  kind: task
+  status: Inbox
+ready: &ready
+  kind: task
+  issue_ref: https://linear.app/example/issue/SYN-1
+  status: Ready
+  priority: P2
+  execution_tier: scoped
+  review_tier: light
+  acceptance_ref: https://example.invalid/spec/revision-a#acceptance
+running: &running
+  <<: *ready
+  status: Running
+  run_ref: https://example.invalid/runs/build
+review:
+  <<: *running
+  status: Review
+  evidence_refs: [https://example.invalid/runs/build#checks]
+done:
+  <<: *ready
+  status: Done
+  evidence_refs: [https://example.invalid/acceptance/accepted-head]
+blocked:
+  kind: task
+  issue_ref: https://linear.app/example/issue/SYN-1
+  status: Blocked
+  blocked_ref: https://example.invalid/tasks/1#reason-and-unblock
+resolved_run:
+  kind: run
+  issue_ref: https://linear.app/example/issue/SYN-1
+  run_ref: https://example.invalid/runs/build
+  input_revision: synthetic-commit-a
+  selection:
+    provider: example-provider
+    model: example-model
+    toolset: [example-repository-tools]
+    options: {example_effort: deliberate}
+  selection_reason: Finished spec; bounded edit and focused-check capability observed.
+  evidence_refs:
+    - https://example.invalid/catalog/snapshot#capability-probe
+    - https://example.invalid/contracts/revision-a
+    - https://example.invalid/runs/build#head-base-checks-and-limits

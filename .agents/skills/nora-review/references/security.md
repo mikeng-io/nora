@@ -1,12 +1,7 @@
-# Security review
+# Security in the final review
 
-A security review answers: **what new way in does this change open, and can a
-real attacker reach it?** It runs when triage records a security trigger
-(`nora-work/references/lifecycle.md` «Security triggers»), as its own member
-beside the code review on the same head, or alone on a change that earns no
-code review ([council.md](council.md) «Standing roles»). It follows
-`nora-review`'s steps, finding bar and return format; only the question, the
-stance and the surfaces below differ.
+Trace any new exposure from the actual entry point to the affected boundary
+as part of [the review](../SKILL.md).
 
 **Stance.** Every input is untrusted until a check at a real boundary validates
 it. A credible attacker entry is a message sender, a room member, a fetched

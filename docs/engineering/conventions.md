@@ -56,7 +56,7 @@ a nominal maintainer. Do not create releases or milestones just to fill fields.
 The lightweight CI workflow runs static checks and architecture/documentation
 checks on pull requests and pushes to master. It uses hosted runners, read-only
 repository permission and no production secrets. It is a fast baseline, not a
-replacement for the affected-test gate in CONTRIBUTING.md or live evaluations. It does
+replacement for full CI or live evaluations. It does
 not deploy or grant access to a deployment host. Action updates are grouped by Dependabot.
 
 The `Contribution content` workflow checks live PR titles and bodies on opening,
@@ -115,9 +115,8 @@ Linear owns execution priorities, dependencies and completion; a report can link
 copying the task description or status back and forth. Small direct changes
 need no ticket: the PR records the operator's intent and result.
 
-[docs/engineering/orchestration.md](orchestration.md#artifact-ownership) defines artifact
-ownership; `nora-work` routes the lifecycle and `nora-decision` records reports
-or deferred work. Follow the relevant procedure rather than copying it here.
+Follow the [workflow](orchestration.md) and use `nora-decision` for reports
+or deferred work.
 
 Use **Bug report** for a reproducible problem: Description, Steps to reproduce,
 Expected behavior, Actual behavior, and Version and environment. Use **Feature
@@ -190,15 +189,9 @@ forms. Required form fields do not replace review of the issue's substance.
 
 ## The flow: work → branch → PR → merge
 
-Direct operator work goes to a worktree/PR. Work needing durable ownership uses
-one Linear work brief, refined only enough to execute (`nora-dispatch`). An
-architecture change updates its design owner first or in the same PR. The PR
-links the work; review/CI and the authored merge establish source delivery.
-The outcome owner then reads back the required completion conditions.
-
-Use `nora-dispatch` for refinement, scope changes and session handoff; its
-procedure owns those steps. Tracker integrations reflect delivery progress,
-not proof of whole-outcome acceptance.
+Follow the [workflow](orchestration.md) for the working branch, draft PR
+and final review. Link any existing Linear issue to the PR. The owner verifies
+the result against the request after integration.
 
 For a real GitHub report, use `Closes #N` only when the PR fully resolves that
 report; otherwise link it without closing. Close superseded/not-planned reports
@@ -249,8 +242,7 @@ after re-checking HEAD and clean status, and stale worktree registrations by
 deleting only their own `worktrees/<id>` admin dir — never a global `git
 worktree prune`. Each removed ref is appended with its SHA and custody (`pr=#N` or
 `archive=<tag>`) to `${XDG_STATE_HOME:-~/.local/state}/nora/git-gc.log` so it
-can be restored. The orchestrator runs it at intake and after merge
-([docs/engineering/orchestration.md](orchestration.md#artifact-ownership)).
+can be restored. The orchestrator retires settled work after merge or archive.
 
 Work that does not merge is archived first: `make archive BRANCH=<b>
 REASON="..."` pushes an annotated `archive/<branch>` tag on the committed
@@ -310,28 +302,13 @@ Retire only obsolete execution views after preserving owners, holds and evidence
 
 One issue is one bounded executable outcome, not a roadmap capability or copied
 GitHub report. Title the concrete result, not a phase or label. Its description
-is the short work brief from `nora-dispatch`:
-Intent, Done when, Boundaries, References, Current state. Keep current acceptance in that
-body. Current state is at most five lines, replaced rather than appended, and
-links the PR — no commit IDs, receipt paths or review ledgers. The builder's
-delegation prompt (skills to read, selectors, lease rules) belongs in the
-delegation message, not the issue.
+states intent, what will demonstrate completion, boundaries, references and
+current state. Keep it current and link the working PR. Only the operator
+changes the agreed outcome.
 
-Done when is a finite checklist (`.agents/skills/nora-dispatch/references/brief.md`):
-at most 6 yes/no items, each naming the check that decides it, with a threshold
-for any measurement and must-not-happen boundaries where material. "Add a
-function" or "tests green" alone is not acceptance. For example: "an authorized
-caller can complete X; a caller outside the unit cannot read it", with the named
-test. On the standard and full routes a brief review round with no BLOCKER
-locks the list before dispatch. Only the operator changes the locked list.
-
-An outcome that needs several separately owned and verifiable issues (the split
-route) is a Linear **project**: its description holds the Intent, each phase is a
-milestone, and each child brief is an issue in it. Otherwise use one issue. Add
-blocks relations for real ordering. Integration and whole-outcome acceptance
-belong to the project owner. No issue is created merely because a session, test
-command or PR layer exists. Only the orchestrator writes Linear; builders and
-reviewers get the brief as a packet (`nora-dispatch/references/brief.md`).
+Use a project for several separately owned outcomes. Record actual dependencies
+with blocks relations. The project owner checks the integrated result. Only
+the orchestrator writes Linear. See [handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
 
 | property | convention |
 |---|---|

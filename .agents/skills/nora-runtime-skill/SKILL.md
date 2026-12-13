@@ -97,8 +97,7 @@ review now, not by a frontmatter key.
    judgement; English except quoted speech and at most one non-English trigger;
    no em or en dash.
 7. **Humanize, then audit.** Run the humanizer skill where the session has it.
-   A rewrite is then reviewed by someone told to find the rules it LOST (the
-   first rewrite under 0016 had lost three and softened three more).
+   Check the rewrite for lost or softened rules during final review.
 
 ## 5. Check it
 
@@ -113,13 +112,13 @@ uv run pytest -q tests/test_skill_content.py tests/test_skill_loader.py > "${TMP
 echo "RC=$RC"; grep -E 'passed|failed|error' "${TMPDIR:-/tmp}/skill-tests.log"
 ```
 
-PASS is `RC=0` and a passed count. Then `make gate` through `nora-land`.
+PASS is `RC=0` and a passed count. Follow the [workflow](../../../docs/engineering/orchestration.md) for CI.
 
 What is enforced today: the name matches the directory, and no
 `authority_above`/`authority_below`/`change_policy` survives load
 (`nora/skills/loader.py`) — a GATE refusal, live wherever `SkillStore` runs
-strict (this check, and `nora-land`'s gate), not a runtime one: the live
-agent loads skills through Strands' own `AgentSkills(strict=False)`
+strict in tests. The live agent loads skills through Strands' own
+`AgentSkills(strict=False)`
 (`nora/agent/factory.py`), which never calls this loader, and the portal's
 `SkillStore(strict=False)` (`nora/web/skills.py`) drops a keyed skill from
 its listing silently rather than raising. The not-for half, the 80-token

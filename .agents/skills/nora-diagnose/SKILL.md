@@ -40,8 +40,7 @@ case is a missing requirement»).
    on that seam mean the seam is wrong.
    Check: reverting the proposed fix in your head brings the failure back.
 6. **Fix and guard.** Propose or make the fix at the seam, and the test or
-   guard that keeps it fixed (`nora-test`, `nora-prove-fix`). Use the lifecycle
-   (`nora-work`) for anything beyond a direct change.
+   guard that keeps it fixed (`nora-test`, `nora-prove-fix`).
    Check: the fix covers every sibling instance of the seam, not only this one.
 7. **Report.** One line of conclusion, then the cause, the evidence pointers,
    the fix and what it does not cover. Unknown is allowed only with the evidence
@@ -49,9 +48,7 @@ case is a missing requirement»).
 
 ## Architecture verdict
 
-When the lifecycle escalates (a target failed a third round, a finding
-survived its second repair, or a re-check found a new blocker class), run the
-steps above at full scale:
-the evaluated code, the eval or test harness, the runtime, the context the
-model sees and the prompt are all suspects, and step 5 names which design
-assumption is wrong. Bring Mike the cause and the redesign it implies.
+When the evidence points to a design fault, check the code, measurement,
+runtime, model input and prompt. Identify which assumption failed and why.
+Use the [workflow](../../../docs/engineering/orchestration.md#escalation)
+if a correction requires a decision from Mike.

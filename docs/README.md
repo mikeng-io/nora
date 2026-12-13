@@ -148,7 +148,7 @@
 | engineering | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) | what a measurement is and how a verdict is reached |
 | engineering | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) | the isolated subject an evaluation runs against |
 | engineering | [engineering/evaluation.md](engineering/evaluation.md) | how Nora is measured through her production entry points |
-| engineering | [engineering/lessons.md](engineering/lessons.md) | the lessons from merged work that become code standards when seen three times |
+| engineering | [engineering/lessons.md](engineering/lessons.md) | examples of failures found after merge |
 | engineering | [engineering/managed-identity-export.md](engineering/managed-identity-export.md) | how managed identity is exported between installations |
 | engineering | [engineering/managed-identity-handoff.md](engineering/managed-identity-handoff.md) | how managed identity is handed over to a new operator |
 | engineering | [engineering/orchestration.md](engineering/orchestration.md) | how the agents that build Nora split, do and check work |

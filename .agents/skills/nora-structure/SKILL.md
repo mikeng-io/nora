@@ -5,6 +5,7 @@ description: Places Nora code by area and layer (ADR 0037). Finds the area that 
 
 # nora-structure
 
+Use the [workflow](../../../docs/engineering/orchestration.md) for the integrated change.
 The map is `docs/engineering/code-map.md`; the layer rules are `nora/AGENTS.md`;
 the reasons are ADR 0037. This skill is the order and the check after each step.
 

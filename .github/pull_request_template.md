@@ -18,16 +18,9 @@
 
 ## Gate on the merged tree
 
-<!-- Fixes an earlier merge: #N, or none. When not none, this PR adds or extends
-     a lesson in docs/engineering/lessons.md. -->
-
-<!-- Record impact-based validation and why it is sufficient. Small non-runtime
-     docs/skill wording/images need no local gate, and only app code needs an
-     independent code review; a security trigger adds a security review. When a
-     gate is selected, record actual exit code/summary; name failures explicitly.
-     Map original obligations to met/unmet/unavailable evidence and remaining scope.
-     Then the review (code: none / light / full; security: yes / no), actual coverage and the triage line,
-     e.g. "light; 1 BLOCKER fixed, 2 FIX-IF-CHEAP, 1 ISSUE #N, 2 DROP". -->
+<!-- Give the tested commit, checks run, exit codes and limits.
+     Distinguish the automatic baseline from a full CI run.
+     At the end, record the reviewed revision, coverage and any repairs. -->
 
 ## Produced by
 

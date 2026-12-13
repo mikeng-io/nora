@@ -8,13 +8,12 @@ description: Writes and edits Nora's design bundles (docs/design/<topic>/), the 
 The design bundle is the anchor of the system: its high-level architecture,
 precise and concise. Keep the intended architecture explicit before or with its
 implementation. Git is the log; the bundle describes the system, not execution
-progress. `nora-work` owns continuation after design within the authorized task.
+progress. Continue with the [workflow](../../../docs/engineering/orchestration.md).
 
 ## 1. Is this an architecture change?
 
 First compare the relevant bundle promises with current entry points, wiring
-and existing evidence. Use `nora-review`'s acceptance-audit mode if an
-independent comparison is required. A missing proof is not missing code.
+and existing evidence. Use `nora-review` for a requested audit. A missing proof is not missing code.
 
 **`docs/design/` is one design, not a shelf of bundles.** A subject is owned by
 exactly one file in the whole tree: before writing, `git grep -n '<subject
