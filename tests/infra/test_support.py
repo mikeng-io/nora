@@ -4,7 +4,7 @@
 
 import re
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -46,42 +46,6 @@ async def _tally(engine, unit):
         ))).mappings().one()
     assert count == row["support_count"]
     return count, row["last_evidenced_at"]
-
-
-@pytest.mark.parametrize(
-    ("items", "expected", "last"),
-    [
-        pytest.param(
-            [("signal", _AT, "first"), ("signal", _AT + timedelta(seconds=1), "second"),
-             ("signal", _AT + timedelta(seconds=2), "third")],
-            1, _AT, id="same-occasion",
-        ),
-        pytest.param(
-            [("signal", _AT, "copy"), ("discord", _AT + timedelta(seconds=1), "copy")],
-            1, _AT, id="same-content",
-        ),
-        pytest.param(
-            [("signal", _AT, "first"), ("discord", _AT + timedelta(days=1), "second")],
-            2, _AT + timedelta(days=1), id="different-occasions",
-        ),
-    ],
-)
-async def test_rebuild_counts_one_per_unique_occasion_and_content(engine, items, expected, last):
-    record = await _evidence(engine, items)
-    assert await _tally(engine, record.unit) == (expected, last)
-
-
-async def test_tally_days_use_utc_and_roomless_items_share_an_occasion(engine):
-    east = timezone(timedelta(hours=8))
-    before = datetime(2026, 8, 25, 7, 59, tzinfo=east)
-    after = datetime(2026, 8, 25, 8, 0, tzinfo=east)
-    record = await _evidence(engine, [
-        ("signal", before, "one"), ("signal", after, "two"),
-        ("discord", after + timedelta(seconds=1), "three"),
-    ])
-    async with engine.begin() as conn:
-        await conn.execute(sa.update(MESSAGES).values(origin_room=None))
-    assert await _tally(engine, record.unit) == (2, after)
 
 
 @pytest.mark.parametrize("method", ["tombstone", "hidden"])

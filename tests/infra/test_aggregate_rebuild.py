@@ -274,12 +274,12 @@ async def _support_head(record, table):
     from datetime import UTC, datetime, timedelta
 
     at = datetime(2026, 1, 1, tzinfo=UTC)
-    await _evidence(record.engine, [("signal", at, "first"), ("discord", at, "second")])
+    later = at + timedelta(days=1)
+    await _evidence(record.engine, [("signal", at, "first"), ("discord", later, "second")])
     builder = claim_support(record.engine)
-    assert await builder.rebuild(unit=record.unit, claim_id="generated-claim", at=at) == 2
+    assert await builder.rebuild(unit=record.unit, claim_id="generated-claim", at=later) == 2
     async with record.engine.begin() as conn:
         assert await tombstone_items(conn, MESSAGES, MESSAGES.c.body == "second")
-    later = at + timedelta(days=1)
     assert await builder.rebuild(unit=record.unit, claim_id="generated-claim", at=later) == 1
     folded = await _snapshot(record.engine, table)
     await _reset_head(record.engine, table)

@@ -8,16 +8,12 @@ import sqlalchemy as sa
 
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM_SUPPORT, MEDIA_ITEM
-from nora.infra.sql.item_registration import (
-    RegistrationScope,
-    RuntimeRevisions,
-    SqlItemRegistration,
-)
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.domain.retrieval import RetrievedSupport
 from nora.memory.wire import claim_support, memory_intake
 from tests.infra.test_graph_propose import BASIS, claim_payload, propose, wake_scope
+from tests.infra.test_item_registration import _registration
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -66,36 +62,24 @@ async def test_missing_tally_is_unknown(scenario) -> None:
     assert fact.support is None
 
 
-async def test_photo_and_trip_count_as_separate_nights_and_same_night_photos_count_once(scenario):
-    overnight = AT + timedelta(hours=5)
+async def test_a_trait_counts_a_photo_and_a_trip_then_drops_the_revoked_trip(scenario):
     later = AT + timedelta(days=2)
     async with scenario.engine.begin() as conn:
-        for key, at in (("first-photo", AT), ("overnight-photo", overnight)):
-            message = await visual_message(conn, key, at=at, stimulus=None)
-            await write_media_items(conn, message, (blob(key),))
-        first, second = await conn.scalars(sa.select(
-            MEDIA_ITEM.c.graph_id,
-        ).order_by(MEDIA_ITEM.c.occurred_at))
+        message = await visual_message(conn, "first-photo", at=AT, stimulus=None)
+        await write_media_items(conn, message, (blob("first-photo"),))
+        photo = await conn.scalar(sa.select(MEDIA_ITEM.c.graph_id))
     build = await _gathering_build(scenario)
     trip = await _trip(scenario, build, "night-three-trip", later, later + timedelta(minutes=10))
-    with wake_scope(first, second, trip):
-        result = await propose(scenario, [
-            claim_payload(part="trait", citations=[first, second]),
-            claim_payload(part="trait", citations=[first, trip]),
-        ])
-    same_night, separate_nights = result["operations"]
-    assert same_night["status"] == separate_nights["status"] == "admitted", result
-    assert await _stored_support(scenario, same_night["id"]) == (1, overnight)
-    assert await _stored_support(scenario, separate_nights["id"]) == (2, later)
+    with wake_scope(photo, trip):
+        result = await propose(scenario, [claim_payload(part="trait", citations=[photo, trip])])
+    [trait] = result["operations"]
+    assert trait["status"] == "admitted", result
+    assert await _stored_support(scenario, trait["id"]) == (2, later)
 
-    registration = SqlItemRegistration(
-        RegistrationScope(scenario.policy, scenario.persons),
-        RuntimeRevisions({}, scenario.policy, scenario.persons),
-    )
-    await memory_intake(scenario.engine, registration).forget(
+    await memory_intake(scenario.engine, _registration()).forget(
         unit=UNIT, author=PERSON, targets=(trip,), at=later + timedelta(minutes=20),
     )
-    assert await _stored_support(scenario, separate_nights["id"]) == (1, AT)
+    assert await _stored_support(scenario, trait["id"]) == (1, AT)
 
 
 async def test_exchange_citation_counts_as_support_then_loses_its_revoked_message(scenario):
@@ -109,12 +93,9 @@ async def test_exchange_citation_counts_as_support_then_loses_its_revoked_messag
     rows = await _read(scenario, admitted["id"])
     assert rows[admitted["id"]].support == RetrievedSupport(1, AT)
 
-    registration = SqlItemRegistration(
-        RegistrationScope(scenario.policy, scenario.persons),
-        RuntimeRevisions({}, scenario.policy, scenario.persons),
-    )
     record = SqlRecordStore(
-        scenario.engine, registration=registration, claim_support=claim_support(scenario.engine),
+        scenario.engine, registration=_registration(),
+        on_evidence_revoked=claim_support(scenario.engine).rebuild_revoked,
     )
     async with scenario.engine.connect() as conn:
         message_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
@@ -155,11 +136,7 @@ async def test_rebuilt_tally_of_only_hidden_item_is_unknown(scenario) -> None:
     assert await support.rebuild(unit=UNIT, claim_id="trait", at=AT) == 1
     assert (await _read(scenario, "trait"))["trait"].support == RetrievedSupport(1, AT)
 
-    registration = SqlItemRegistration(
-        RegistrationScope(scenario.policy, scenario.persons),
-        RuntimeRevisions({}, scenario.policy, scenario.persons),
-    )
-    await memory_intake(scenario.engine, registration).forget(
+    await memory_intake(scenario.engine, _registration()).forget(
         unit=UNIT, author=PERSON, targets=("evidence",), at=AT,
     )
     rows = await _read(scenario, "trait")

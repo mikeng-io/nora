@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
 
 Exposure = Literal["external", "internal", "operator"]
 SourceKind = Literal["page", "account", "place"]
+
+# A withdrawal and the refresh of its derived rows share a transaction.
+_Transaction = TypeVar("_Transaction")
+EvidenceRevoked = Callable[[_Transaction, str, Sequence[str], datetime], Awaitable[None]]
+
 _EXPOSURE = ("external", "internal", "operator")
 DEPLOYED_ROLLUP_PERSONS = frozenset({"rollup_colocation", "rollup_outing"})
 _SPEECH = frozenset({

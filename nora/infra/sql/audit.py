@@ -19,13 +19,14 @@ import dataclasses
 import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.bounds import cut, over_fetch
+from nora.domain.graph_registration import EvidenceRevoked
 from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind
 from nora.domain.models import (
     DeliveryStatus,
@@ -73,9 +74,6 @@ from nora.infra.sql.schema import (
 )
 
 DEFAULT_MAX_PER_CONVERSATION = 500
-
-if TYPE_CHECKING:
-    from nora.memory.adapters.claim_support import SqlClaimSupport
 
 
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
@@ -435,7 +433,7 @@ class SqlRecordStore:
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
-        claim_support: SqlClaimSupport | None = None,
+        on_evidence_revoked: EvidenceRevoked[AsyncConnection] | None = None,
     ) -> None:
         self._engine = engine
         self._max_per_conversation = max_per_conversation
@@ -446,7 +444,7 @@ class SqlRecordStore:
         self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
-        self._claim_support = claim_support
+        self._on_evidence_revoked = on_evidence_revoked
 
     async def append(
         self,
@@ -941,7 +939,8 @@ class SqlRecordStore:
         """Hide a message once, retaining the first withdrawal time."""
         async with self._engine.begin() as conn:
             return await hide_message_in(
-                conn, message_id, now_ms, exchanges=self._exchanges, support=self._claim_support,
+                conn, message_id, now_ms, exchanges=self._exchanges,
+                on_evidence_revoked=self._on_evidence_revoked,
             )
 
     async def aclose(self) -> None:

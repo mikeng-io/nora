@@ -11,7 +11,9 @@ read time.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta, tzinfo
 from typing import Literal
 
 from nora.domain.graph_registration import (
@@ -193,6 +195,13 @@ def cites_legal(source_basis: str, target: Cited) -> bool:
             "conditions", "rests_on",
         )
     return False
+
+
+def tally_claim_support(instants: Sequence[datetime], zone: tzinfo) -> tuple[int, datetime | None]:
+    """Return the count of local nights ending at 05:00 and the latest evidence time."""
+    night_end = timedelta(hours=5)
+    nights = {(at.astimezone(zone) - night_end).date() for at in instants}
+    return len(nights), max(instants, default=None)
 
 
 def rests_on_legal(source_basis: str, target: Cited) -> bool:

@@ -7,7 +7,9 @@ vocabularies. The first tests here compare both without a database.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime, timedelta
 from typing import get_args
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 
@@ -193,3 +195,13 @@ def test_rests_on_legal() -> None:
         assert graph.rests_on_legal("committed", graph.Cited("claim", basis))
     assert not graph.rests_on_legal("inferred", graph.Cited("item", "observed"))
     assert not graph.rests_on_legal("computed", graph.Cited("item", "observed"))
+
+def test_support_occasions_cross_midnight_and_end_at_five_in_the_given_zone() -> None:
+    before = datetime(2026, 8, 25, 20, 59, tzinfo=UTC)
+    photos = (before - timedelta(hours=6), before)
+    instants = (*photos, before + timedelta(minutes=1))
+    zone = ZoneInfo("Asia/Hong_Kong")
+
+    assert graph.tally_claim_support(photos, zone) == (1, before)
+    assert graph.tally_claim_support(instants, zone) == (2, instants[-1])
+    assert graph.tally_claim_support(instants, UTC) == (1, instants[-1])

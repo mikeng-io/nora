@@ -6,11 +6,12 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import batched
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_registration import EvidenceRevoked
 from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -18,9 +19,6 @@ from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
-
-if TYPE_CHECKING:
-    from nora.memory.adapters.claim_support import SqlClaimSupport
 
 log = logging.getLogger(__name__)
 
@@ -47,12 +45,12 @@ def older_than(table: sa.Table, now: datetime, days: int) -> sa.ColumnElement[bo
 
 async def hide_message_in(
     conn: AsyncConnection, message_id: int, now_ms: int, *,
-    exchanges: SqlExchanges | None, support: SqlClaimSupport | None,
+    exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked[AsyncConnection] | None,
 ) -> bool:
     """Withdraw a registered message and refresh derived reads in the same transaction."""
     c = MESSAGES.c
     scope = None
-    if support is not None:
+    if on_evidence_revoked is not None:
         scope = (await conn.execute(sa.select(c.unit, c.graph_id).where(
             c.id == message_id, c.unit.is_not(None), c.graph_id.is_not(None),
             c.hidden_at.is_(None),
@@ -68,10 +66,9 @@ async def hide_message_in(
         return False
     if exchanges is not None:
         await exchanges.refresh_message(conn, message_id)
-    if support is not None and scope is not None:
-        await support.rebuild_revoked(
-            conn, unit=scope.unit, targets=(scope.graph_id,),
-            at=datetime.fromtimestamp(now_ms / 1000, UTC),
+    if on_evidence_revoked is not None and scope is not None:
+        await on_evidence_revoked(
+            conn, scope.unit, (scope.graph_id,), datetime.fromtimestamp(now_ms / 1000, UTC),
         )
     return True
 
