@@ -149,9 +149,21 @@ class WakeToolSurface:
 
             Use about to link an inferred subject, with reasoning and confidence.
             A new topic can be an evidenced sibling using a batch-local entity ref.
-            Open and revise require content saying what you intend and why.
+            Open and revise require content saying what you intend and why, a form
+            (achieve or maintain) and a condition: identity_event, act_event or
+            predicate, or untyped with a text value. An untyped achieve needs a
+            deadline; an untyped maintain needs a drop_when of form deadline. A
+            deadline is never the condition of an achieve.
+            To speak at a moment, open with delivery choose_moment, rooms naming
+            one shown room (this pass covers every room, so a word with no room has
+            nowhere to go) and a trigger: {kind: time, at, zone} with an optional
+            recurrence {every, count}, or a condition trigger.
+            To raise it when the subject next comes up, use when_it_comes_up with
+            no trigger and no rooms.
+            To look again yourself, set review_time.
             To wait for a person, give an achieve identity_event with their identity,
             platform, room and a deadline. Name their answer as the close witness.
+            Cite evidence when you move a trigger. Close and drop name the base.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
