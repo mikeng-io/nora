@@ -48,7 +48,7 @@ def build_wake(
     metrics: Metrics, clock: Callable[[], datetime], rosters: Mapping[str, Any], registry: Any,
     content_checks: bool, media_join: MediaJoin | None,
     *, lookup_source: DreamToolSource,
-    review: tuple[CognitionAgentRunner, str] | None = None,
+    review: tuple[CognitionAgentRunner, str] | None = None, replaying: bool = False,
 ) -> WakePoller:
     try:
         instructions.for_objective("wake")
@@ -79,6 +79,7 @@ def build_wake(
         lookups=WakeLookups(
             lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
         ),
+        replaying=replaying,
     )
     room_slots = WakeRoomSlots(policy, slots)
     retry = WakeDebriefRetry(debrief, debrief.store, room_slots, slots)
@@ -116,7 +117,7 @@ def build_wake_runner(
     assembler: Any, surface: memory.wire.WakeToolSurface, metrics: Metrics, *,
     revisions: Callable[[], Mapping[str, str | None]], model: str,
     occasion: memory.PassName = "wake", clock: Callable[[], datetime] | None = None,
-    lookups: WakeLookups | None = None,
+    lookups: WakeLookups | None = None, replaying: bool = False,
 ) -> WakePassRunner:
     return WakePassRunner(
         rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,
@@ -124,5 +125,5 @@ def build_wake_runner(
                                  result_caps=TOOL_RESULT_CAPS, bound_tool_arguments=True),
         budget=pass_budget(cfg),
         model=model, revisions=revisions, occasion=occasion, clock=clock,
-        lookups=lookups,
+        lookups=lookups, replaying=replaying,
     )

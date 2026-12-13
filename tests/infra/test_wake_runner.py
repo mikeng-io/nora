@@ -110,7 +110,7 @@ class WakeModel(_ScriptedModel):
 def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None, occasion="wake",
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
-    lookup_source=None,
+    lookup_source=None, replaying=False,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -156,6 +156,7 @@ def runner(
         model="scripted", revisions=revisions.current, occasion=occasion,
         lookups=(WakeLookups(lookup_source, floor.shared_rooms)
                  if lookup_source is not None else None),
+        replaying=replaying,
     )
 
 
@@ -374,7 +375,8 @@ async def test_an_unreadable_claim_releases_then_parks_in_a_live_wake(scenario):
     metrics = Metrics()
     poller = WakePoller(
         claim_store(scenario), runner(scenario, model), retry,
-        metrics, lambda: now, config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0),
+        metrics, lambda: now,
+        config=CognitionConfig(quiet_seconds=1, cooldown_seconds=0, batch_min=1),
     )
 
     for attempts in range(1, 4):

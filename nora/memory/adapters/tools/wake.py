@@ -107,8 +107,8 @@ class WakeToolSurface:
         def read_now() -> datetime:
             authority = active_act_authority()
             context = authority.pass_context if authority is not None else None
-            if context is not None and context.clock is not None:
-                return context.clock
+            if context is not None and context.ceiling is not None:
+                return context.ceiling
             return max(now, self._clock())
 
         deps = SimpleNamespace(

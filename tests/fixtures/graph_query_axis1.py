@@ -123,7 +123,7 @@ async def axis1_search_requests(world, cases, *, above_budget=False, check_linke
         since=bounds.since,
     )
     called_room = f"signal:{ROOM}"
-    called_pass = replace(PASS, unit=UNIT, room=called_room, occasion="called", clock=NOW)
+    called_pass = replace(PASS, unit=UNIT, room=called_room, occasion="called", ceiling=NOW)
 
     async def called():
         with act_pass(ActAuthority(UNIT, room=called_room, pass_context=called_pass)):

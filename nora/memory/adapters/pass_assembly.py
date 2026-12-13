@@ -50,7 +50,7 @@ class PassAssembler:
         room = replace(room, require_live_for_exclusions=True)
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
-        clock = context.clock if context is not None else None
+        clock = context.ceiling if context is not None else None
         if clock is not None:
             as_of = None
         bounds = declaration("called").bounds(as_of or now, clock=clock)
@@ -110,7 +110,7 @@ class PassAssembler:
         choice = declaration(pass_name)
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
-        clock = context.clock if context is not None else None
+        clock = context.ceiling if context is not None else None
         if clock is not None:
             scope = replace(scope, as_of=None)
         bounds = choice.bounds(scope.as_of or now, clock=clock, data=data)

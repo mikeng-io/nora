@@ -336,7 +336,7 @@ async def _legacy_consumer_cases(world):
     async def called_read():
         if current:
             room = f"signal:{ROOM}"
-            context = replace(PASS, unit=UNIT, room=room, occasion="called", clock=NOW)
+            context = replace(PASS, unit=UNIT, room=room, occasion="called", ceiling=NOW)
             with act_pass(ActAuthority(UNIT, room=room, pass_context=context)):
                 _, _, shown = await called_path._prompt(graph, ctx, native, now)
         else:

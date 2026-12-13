@@ -61,7 +61,8 @@ from tests.infra.test_wake_runner import (
     runner,
 )
 
-HISTORICAL = replace(PASS, occasion="wake_history", clock=datetime(2024, 5, 2, tzinfo=UTC))
+_THEN = datetime(2024, 5, 2, tzinfo=UTC)
+HISTORICAL = replace(PASS, occasion="wake_history", clock=_THEN, ceiling=_THEN)
 _COMPANION = "fixture-gathering-companion"
 _COMPANION_NAME = "Fixture gathering companion"
 
@@ -177,6 +178,24 @@ async def test_a_gathering_uses_the_episodes_open_at_the_wake_clock(scenario):
     assert "future-gathering" not in history and "retired-gathering" not in history
     assert not any(key.startswith(("future-gathering", "retired-gathering"))
                    for key in anchors.anchors.graph_ids)
+
+
+async def test_the_live_wake_on_a_replay_clock_sees_episodes_as_they_stood(scenario):
+    """A backfill runs the live wake on a copy that already holds the rest of the day."""
+    post = await _gathering_with_peer(scenario)
+    build = await _gathering_build(scenario)
+    start, end = AT - timedelta(minutes=10), NOW + timedelta(minutes=10)
+    await _gathering_spans(scenario, build, "unfinished-then", (AUTHOR, _COMPANION), start, end)
+    await _gathering_spans(scenario, build, "future-gathering", (AUTHOR, _COMPANION), end)
+    for replaying in (False, True):
+        model = WakeModel([])
+        run = runner(scenario, model, replaying=replaying)
+        assert isinstance(await run.run(WakeClaim(GROUP, (post,), NOW, "settled")), WakeClosed)
+        related = _prompt_blocks(model).findtext("related") or ""
+        [line] = [row for row in related.splitlines()
+                  if row.startswith("aggregate: unfinished-then |")]
+        assert ("open since" in line) is replaying
+    assert "future-gathering" not in related
 
 
 async def test_history_admits_understanding_and_stamps_its_evidence_clock(engine):
@@ -438,7 +457,7 @@ async def test_replay_wake_renders_the_live_blocks(scenario):
         rooms=replay_rooms,
     ).run(batch), WakeClosed)
 
-    floor_names = ("presence", "rooms", "members", "clock", "transcript", "documents", "reads")
+    floor_names = ("clock", "presence", "rooms", "members", "transcript", "documents", "reads")
     live_prompt = live_model.prompt()
     replay_prompt = replay_model.prompt()
     live_order = [
@@ -570,3 +589,4 @@ async def test_replay_batches_the_unit_not_the_room(scenario):
     ]
     [unit] = [batch for batch in plan.batches if batch.group.room is None]
     assert unit.stimuli[-1].kind == "presence_change"
+

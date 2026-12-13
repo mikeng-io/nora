@@ -107,7 +107,9 @@ sends. A replay that closes records one receipt naming the exact inputs it
 observed; a failed replay records none and never takes a live slot. Replay
 starts a wake only from items that would stimulate a live one
 ([observation](observation.md)); source health is read as context, never as a
-replay's reason to wake.
+replay's reason to wake. Any reflection that runs on a replay clock, as an eval
+or a backfill does on a copy that already holds later rows, reads behind that
+clock in the same way.
 
 ## Time
 

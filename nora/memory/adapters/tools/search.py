@@ -70,7 +70,7 @@ class GraphReadTools:
         occasion = context.occasion if context else "called"
         if occasion == "operator":
             return {"status": "unavailable", "note": "No graph read tool on the operator occasion."}
-        clock = context.clock if context is not None else None
+        clock = context.ceiling if context is not None else None
         historical = scope.as_of if scope is not None and clock is None else None
         now = clock or now
         bounds = declaration(occasion).bounds(historical or now, clock=clock)
@@ -203,7 +203,7 @@ class GraphReadTools:
         """Search this room's recorded messages through the scoped query engine."""
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
-        clock = context.clock if context is not None else None
+        clock = context.ceiling if context is not None else None
         historical = scope.as_of if scope is not None and clock is None else None
         now = clock or now
         view = await room.scope()

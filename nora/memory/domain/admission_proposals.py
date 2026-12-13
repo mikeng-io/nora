@@ -39,7 +39,8 @@ class PassContext:
     rev_config: str
     rev_identity: str
     rev_policy: str
-    clock: datetime | None = None
+    clock: datetime | None = None  # a history pass writes at this time
+    ceiling: datetime | None = None  # reads show nothing that happened after this
 
     def provenance(self) -> dict[str, str]:
         return {

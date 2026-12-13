@@ -88,7 +88,7 @@ class WakePassRunner:
         agent: CognitionAgentRunner, instructions: DreamerInstructions, budget: AdaptorBudget,
         model: str, revisions: Callable[[], Mapping[str, str | None]],
         occasion: PassName = "wake", clock: Callable[[], datetime] | None = None,
-        lookups: WakeLookupTools | None = None,
+        lookups: WakeLookupTools | None = None, replaying: bool = False,
     ) -> None:
         self._rooms = rooms
         self._assembler = assembler
@@ -101,6 +101,7 @@ class WakePassRunner:
         self._occasion = occasion
         self._clock = clock
         self._lookups = lookups
+        self._replaying = replaying  # a replay clock: the store holds rows after it
 
     async def run(self, claimed: WakeClaim) -> WakeOutcome:
         try:
@@ -126,6 +127,7 @@ class WakePassRunner:
             instruction.sha256, revs.get("rev_skill") or "", revs.get("rev_config") or "",
             revs.get("rev_identity") or "", revs.get("rev_policy") or "",
             clock=now if self._occasion == "wake_history" else None,
+            ceiling=now if self._replaying or self._occasion == "wake_history" else None,
         )
         authority = ActAuthority(context.unit, room=context.room, pass_context=context)
         busy = False
