@@ -174,7 +174,9 @@ class RetrievedRow:
     references: tuple[RetrievedReference, ...] = ()
 
     def shown_ids(self) -> tuple[str, ...]:
-        return (self.graph_id, *(ref.graph_id for ref in self.references if ref.graph_id))
+        own = (self.graph_id,) if self.unavailable is None else ()
+        references = (ref.graph_id for ref in self.references if not ref.withheld and ref.graph_id)
+        return (*own, *references)
 
 
 @dataclass(frozen=True, slots=True)

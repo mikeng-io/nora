@@ -215,7 +215,7 @@ class DreamGuard(HookProvider):
                 return                       # a vetoed call never ran
             self._ledger.record(name)
             cap = self._result_caps.get(name)
-            if cap is not None:
+            if cap is not None and name not in ("graph_search", "graph_read"):
                 self._clamp_result(event, name, cap)
         except Exception:
             log.exception("DreamGuard._after_tool raised; ignoring")

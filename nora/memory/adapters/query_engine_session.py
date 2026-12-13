@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import islice
+from time import monotonic
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -34,6 +35,7 @@ from nora.memory.adapters.query_engine_rows import (
     read_routes,
     read_versions,
     route_params,
+    statement_failure,
 )
 from nora.memory.adapters.query_engine_search import (
     ROOM_KEY_READY,
@@ -204,13 +206,16 @@ class SqlGraphRead:
         requested = tuple(dict.fromkeys(islice(graph_ids, cap)))
         if not requested:
             return GraphReadResult("ok")
+        started = monotonic()
+        deadline = asyncio.timeout_at(self._deadline)
         try:
-            async with asyncio.timeout_at(self._deadline):
+            async with deadline:
                 rows = await self._open(requested, projection)
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            cause = statement_failure("open_rows", exc, started, expired=deadline.expired())
+            return GraphReadResult("unavailable", cause=cause)
         if any(cause is not None for _, cause in rows):
             cause = next(cause for _, cause in rows if cause is not None)
             return GraphReadResult("unavailable", tuple(row for row, _ in rows), cause=cause)

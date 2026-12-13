@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-import logging
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import replace
 from datetime import UTC, datetime
+from time import monotonic
 
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.agent.dreamer import MAX_MEMORY_RESULT_CHARS
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, find_by_name
 from nora.agent.security import scan_identifiers
@@ -25,6 +27,7 @@ from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
+from nora.memory.adapters.query_engine_rows import statement_failure
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.act_scope import (
     active_act_authority,
@@ -44,10 +47,9 @@ from nora.memory.domain.retrieval import (
     RetrievalBounds,
     RetrievalResult,
     RetrievalUnavailableError,
+    RetrievedRow,
     SearchKind,
 )
-
-log = logging.getLogger("nora.tools")
 
 
 class GraphReadTools:
@@ -95,6 +97,7 @@ class GraphReadTools:
         concerns = scope.concerns if scope is not None else frozenset()
         subject_note = ""
         identity_id = None
+        started = monotonic()
         try:
             target, resolved, dm_rooms = await self._access.authority(
                 reading, concerns, historical,
@@ -153,29 +156,31 @@ class GraphReadTools:
                     reading, anchors, bounds, concerns=concerns, as_of=historical,
                     already_shown=frozenset(shown or ()), now=now,
                 )
-            if result.status == "unavailable":
-                return {"status": "unavailable", "note": f"Graph read unavailable: {result.cause}."}
+                if result.status == "unavailable":
+                    raise RetrievalUnavailableError(result.cause or "read_unavailable")
             names = {p.person_id: p.name for p in view.people} if view is not None else {}
             if resolved.whole_unit:
                 names = await self._unit_names(resolved.unit, result)
-            rows = render_graph_rows(
-                result.rows, now=now, reading_room=target.room, dm_rooms=dm_rooms, names=names,
+            selected, payload = _read_page(
+                result, now=now, room=target.room, dm_rooms=dm_rooms, names=names, shown=shown,
+                start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
+                cap=occasion in ("wake", "wake_history", "review"),
             )
-            if scan_identifiers(rows, content_checks=content_checks) is not None:
+            if scan_identifiers(payload["rows"], content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}
+            row_handles(selected)
             seed_pass_shown(
-                (key for row in result.rows for key in row.shown_ids()),
-                (identity for row in result.rows for identity in row.excluded_identities),
+                (key for row in selected for key in row.shown_ids()),
+                (identity for row in selected for identity in row.excluded_identities),
             )
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
-            cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
-            if cause == "snapshot_unavailable":
-                cause = "statement_failed"
-            return {"status": "unavailable", "note": f"Graph read unavailable: {cause}."}
-
-        return _read_payload(
-            result, rows, start, end, search, subject_note, shown is not None, kind=anchors.kind,
-        )
+            cause = (str(exc) if isinstance(exc, RetrievalUnavailableError)
+                     else statement_failure("graph_tool", exc, started))
+            return {
+                "status": "unavailable", "cause": cause,
+                "note": f"Graph read unavailable: {cause}.",
+            }
+        return payload
 
     async def _unit_matches(
         self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
@@ -310,9 +315,36 @@ _NOT_FOUND_IS_NOT_NEVER = (
 )
 
 
+def _read_page(
+    result: RetrievalResult, *, now: datetime, room: RoomFacts, dm_rooms: Set[str],
+    names: Mapping[str, str], shown: Set[str] | None, start: datetime, end: datetime,
+    search: bool, subject_note: str, kind: SearchKind | None, cap: bool,
+) -> tuple[tuple[RetrievedRow, ...], dict]:
+    def render(count: int) -> dict:
+        selected = result.rows[:count]
+        handles = row_handles(selected, reserve=False)
+        citable = (shown or set()) | {key for row in selected for key in row.shown_ids()}
+        citable -= {row.graph_id for row in selected if row.unavailable}
+        rows = render_graph_rows(
+            selected, now=now, reading_room=room, dm_rooms=dm_rooms, names=names,
+            handles=handles, citable=citable,
+        )
+        return _read_payload(
+            result, selected, handles, rows, start, end, search, subject_note,
+            shown is not None, kind=kind,
+        )
+
+    count = len(result.rows)
+    payload = render(count)
+    if cap and not _fits(payload):
+        count, payload = _bounded_rows(count, render)
+    return result.rows[:count], payload
+
+
 def _read_payload(
-    result: RetrievalResult, rows: str, start: datetime, end: datetime,
-    search: bool, subject_note: str, already_in_pass: bool, *, kind: SearchKind | None,
+    result: RetrievalResult, selected: tuple[RetrievedRow, ...], handles: Mapping[str, str],
+    rows: str, start: datetime, end: datetime, search: bool, subject_note: str,
+    already_in_pass: bool, *, kind: SearchKind | None,
 ) -> dict:
     window = f"{_day(start)} to {_day(end)}"
     if result.coverage is not None:
@@ -353,18 +385,45 @@ def _read_payload(
         note += " Some computed rows depend on evidence that is no longer available."
     if result.raw_fallback:
         note += " Showing items because no derived row matched."
+    omitted = len(result.rows) - len(selected)
     if already_in_pass:
-        note += f" {result.new_count} rows are new to this pass."
-    handles = row_handles(result.rows)
+        note += f" {sum(not row.already_shown for row in selected)} rows are new to this pass."
+    if omitted:
+        note += (
+            f" {omitted} rows left out to fit. Narrow the date range or query, "
+            "or read a specific handle at less depth."
+        )
+        if not selected:
+            note += " The first row alone exceeds the limit."
     payload = {
-        "status": result.status, "note": note + subject_note, "rows": rows,
-        "keys": [[row.kind, handles[row.graph_id]] for row in result.rows],
+        "status": "partial" if omitted else result.status,
+        "note": note + subject_note, "rows": rows,
+        "keys": [[row.kind, handles[row.graph_id]] for row in selected],
+        **({"rows_omitted": omitted} if omitted else {}),
         **({"coverage": result.coverage} if result.coverage is not None else {}),
         **({"match_count": result.match_count} if result.match_count is not None else {}),
         **({"match_count_at_least": result.match_count_at_least}
            if result.match_count_at_least is not None else {}),
     }
-    return _memory_result(payload) if result.rows else payload
+    return _memory_result(payload) if selected else payload
+
+
+def _fits(payload: dict) -> bool:
+    # Strands serializes tool dicts with ensure_ascii=False.
+    return len(json.dumps(payload, ensure_ascii=False)) <= MAX_MEMORY_RESULT_CHARS
+
+
+def _bounded_rows(count: int, render: Callable[[int], dict]) -> tuple[int, dict]:
+    kept, payload = 0, render(0)
+    high = count - 1
+    while kept < high:
+        count = (kept + high + 1) // 2
+        candidate = render(count)
+        if _fits(candidate):
+            kept, payload = count, candidate
+        else:
+            high = count - 1
+    return kept, payload
 
 
 def _day(at: datetime) -> str:

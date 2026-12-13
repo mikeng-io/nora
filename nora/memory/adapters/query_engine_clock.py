@@ -89,10 +89,17 @@ class ClockSearch:
         return ~GRAPH_SEARCH.c.graph_id.in_(sa.select(rows.graph_id).where(~rows.stands))
 
 
-def clock_search(unit: str, at: datetime) -> ClockSearch:
+def clock_search(
+    unit: str, at: datetime, *,
+    sources: tuple[str, ...] = (*sorted(EPISODE_SOURCES), "media_item", "graph_exchange"),
+) -> ClockSearch:
     """The clock state of `unit`'s `graph_search` rows at `at`, as one materialized set."""
-    parts = [_source_rows(source, unit, at) for source in sorted((*EPISODE_SOURCES, "media_item"))]
-    rows = sa.union_all(*parts, _changed_exchanges(unit, at)).cte("clock_search_rows")
+    parts = [
+        _changed_exchanges(unit, at) if source == "graph_exchange"
+        else _source_rows(source, unit, at)
+        for source in sources
+    ]
+    rows = (parts[0] if len(parts) == 1 else sa.union_all(*parts)).cte("clock_search_rows")
     return ClockSearch(rows.prefix_with("MATERIALIZED", dialect="postgresql"))
 
 
@@ -107,6 +114,18 @@ def _held_join(table: str, key: Any, at: datetime, name: str, *, reading: bool =
     return held.lateral(name)
 
 
+def join_held_episode(source: str, table: Any, joined: Any, at: datetime) -> tuple[Any, Held]:
+    """Join the held episode and its place once so clock expressions can reuse them."""
+    key = sa.func.jsonb_build_object("id", table.c.id, type_=JSONB)
+    own = _held_join(source, key, at, f"clock_held_{source}")
+    joined = joined.outerjoin(own, sa.true())
+    if source != "presence_stays":
+        return joined, Held(row=own.c.image)
+    key = sa.func.jsonb_build_object("id", own.c.image["place_id"], type_=JSONB)
+    place = _held_join("presence_derived_places", key, at, "clock_held_place")
+    return joined.outerjoin(place, sa.true()), Held(own.c.image, place.c.image)
+
+
 def _source_rows(source: str, unit: str, at: datetime) -> sa.Select[Any]:
     table = METADATA.tables[source].alias(f"clock_{source}")
     indexed = GRAPH_SEARCH.alias(f"clock_indexed_{source}")
@@ -117,13 +136,7 @@ def _source_rows(source: str, unit: str, at: datetime) -> sa.Select[Any]:
         reading = _held_join("media_objects", sha, at, "clock_reading", reading=True)
         joined, held = joined.outerjoin(reading, sa.true()), Held(reading=reading.c.image)
     else:
-        own = _held_join(source, sa.func.jsonb_build_object("id", c.id, type_=JSONB), at,
-                         f"clock_held_{source}")
-        joined, held = joined.outerjoin(own, sa.true()), Held(row=own.c.image)
-        if source == "presence_stays":
-            key = sa.func.jsonb_build_object("id", own.c.image["place_id"], type_=JSONB)
-            place = _held_join("presence_derived_places", key, at, "clock_held_place")
-            joined, held = joined.outerjoin(place, sa.true()), Held(own.c.image, place.c.image)
+        joined, held = join_held_episode(source, table, joined, at)
     fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
                      ARRAY(sa.Text))
     text = sa.func.nora_graph_search_text(content_image(source, table, c.unit, at, held), fields)

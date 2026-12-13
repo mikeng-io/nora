@@ -2,9 +2,11 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from time import monotonic
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY
 
 from nora.infra.sql.audit import _latest_edit
 from nora.infra.sql.cognitive_graph_schema import (
@@ -17,8 +19,8 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
-from nora.memory.adapters.query_engine_clock import clock_search
-from nora.memory.adapters.query_engine_rows import _stay_label, content_image
+from nora.memory.adapters.query_engine_clock import clock_search, join_held_episode
+from nora.memory.adapters.query_engine_rows import _stay_label, content_image, statement_failure
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
@@ -42,7 +44,9 @@ _INACTIVE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 
 
 def _literal(column: Any, terms: tuple[str, ...]) -> sa.ColumnElement[bool]:
-    return sa.or_(*(sa.func.strpos(sa.func.lower(column), term.lower()) > 0 for term in terms))
+    values = sa.bindparam(None, [term.lower() for term in terms], type_=ARRAY(sa.Text))
+    term = sa.func.unnest(values).column_valued("exact_term")
+    return sa.exists(sa.select(1).where(sa.func.strpos(sa.func.lower(column), term) > 0))
 
 
 def _indexed(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
@@ -150,6 +154,7 @@ async def exact_matches(
 ) -> tuple[tuple[GraphRow, ...], int, bool, bool]:
     if read._time.system_at is not None or read._time.seed_window is None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
+    needs_build = False
     s = GRAPH_SEARCH.c
     messages_only = request.kind == "message" or bool(request.sender_ids)
     kinds = SEARCH_KINDS[request.kind] if request.kind is not None else DEFAULT_EXACT_SEARCH_SOURCES
@@ -170,7 +175,9 @@ async def exact_matches(
     indexed = _indexed(read, request)
     if request.exact_terms and indexed_exact_kinds:
         ceiling = read._time.event_ceiling
-        clock = None if ceiling is None else clock_search(read.unit, ceiling)
+        clock = None if ceiling is None or "media_item" not in indexed_exact_kinds else (
+            clock_search(read.unit, ceiling, sources=("media_item",))
+        )
         indexed = indexed.where(
             _literal(s.text if clock is None else clock.text, request.exact_terms),
             s.table_name.in_(sorted(indexed_exact_kinds)),
@@ -181,13 +188,12 @@ async def exact_matches(
     if messages_only:
         statement = _messages(read, request)
     else:
-        needs_build = rollups and (
-            request.exact_terms or all("build_id" in METADATA.tables[kind].c for kind in kinds)
+        needs_build = (
+            bool(rollups) and set(kinds) == set(rollups)
+            and (
+                bool(request.exact_terms) or all("build_id" in METADATA.tables[k].c for k in kinds)
+            )
         )
-        if needs_build and not indexed_kinds and not (
-            set(kinds) - set(rollups)
-        ) and await read._conn.scalar(sa.select(current_build_id())) is None:
-            raise RetrievalUnavailableError("rollup_build_unavailable")
         if request.exact_terms:
             selects = [_kind_statement(read, kind, request) for kind in rollups]
             if indexed_exact_kinds:
@@ -201,25 +207,31 @@ async def exact_matches(
     count = 0
     scanned = 0
     unavailable = False
+    started = monotonic()
+    # Leave a quarter of the session budget for loading the selected rows.
+    scan = asyncio.timeout_at(read._deadline - read._budget.seconds / 4)
     try:
-        async with asyncio.timeout_at(read._deadline):
+        async with scan:
+            if needs_build and await read._conn.scalar(sa.select(current_build_id())) is None:
+                raise RetrievalUnavailableError("rollup_build_unavailable")
             async for keys in _stream(read, statement.limit(LEXICAL_SCOPE_ROWS + 1)):
                 remaining = LEXICAL_SCOPE_ROWS - scanned
                 scanned += len(keys)
-                keys = keys[:remaining]
-                rows, missing = await _admitted(read, keys)
+                rows, missing = await _admitted(read, keys[:remaining])
                 unavailable |= missing
                 count += len(rows)
                 kept = sorted((*kept, *rows), key=_priority)[:limit]
                 if scanned > LEXICAL_SCOPE_ROWS:
                     return tuple(kept), count, False, unavailable
-    except TimeoutError:
-        return tuple(kept), count, False, unavailable
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        cause = statement_failure("exact_scan", exc, started, expired=scan.expired())
+        raise RetrievalUnavailableError(cause) from exc
     return tuple(kept), count, not unmeasured, unavailable
 
 
 def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) -> sa.Select[Any]:
-    c = METADATA.tables[kind].c
+    table = METADATA.tables[kind]
+    c = table.c
     key = c.graph_id if "graph_id" in c else c.id
     event = sa.func.coalesce(c.occurred_at, c.asserted_at)
     if "valid_from_ms" in c:
@@ -255,13 +267,17 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
                               c.person_b.in_(request.person_ids))
         statement = statement.where(explicit)
     if request.exact_terms and ceiling is not None and kind in EPISODE_SOURCES:
-        image = content_image(kind, METADATA.tables[kind], read.unit, ceiling)
-        fields = tuple(image.op("->>")(field) for field in ROLLUP_CONTENT_FIELDS[kind])
-    elif request.exact_terms:
+        joined, held = join_held_episode(kind, table, table, ceiling)
+        image = content_image(kind, table, read.unit, ceiling, held)
+        fields_at_clock = sa.func.jsonb_each_text(image).table_valued("key", "value")
+        return statement.select_from(joined).where(sa.exists(sa.select(1).where(
+            fields_at_clock.c.key.in_(ROLLUP_CONTENT_FIELDS[kind]),
+            _literal(fields_at_clock.c.value, request.exact_terms),
+        )))
+    if request.exact_terms:
         fields = (_stay_label(c, read.unit),) if kind == "presence_stays" else (
             tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind])
         )
-    if request.exact_terms:
         statement = statement.where(sa.or_(*(
             _literal(sa.cast(field, sa.Text), request.exact_terms) for field in fields
         )))

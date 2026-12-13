@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
+from time import monotonic
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -36,6 +38,8 @@ from nora.memory.domain.registration import (
     EPISODE_SOURCES,
     ITEM_SOURCES,
 )
+
+log = logging.getLogger("nora.memory.query")
 
 _KIND_TABLES = ("entity", "claim", "intention", "edge")
 ROUTE_UNIT = sa.bindparam("graph_route_unit", type_=sa.Text())
@@ -768,3 +772,17 @@ async def read_versions(
             raise GraphReadError("row_version_ambiguous")
         rows[row.graph_id] = (cast(Mapping[str, Any], row.image), bool(row.revoked))
     return rows
+
+
+def statement_failure(phase: str, exc: Exception, started: float, *, expired: bool = False) -> str:
+    sqlstate = getattr(getattr(exc, "orig", exc), "sqlstate", None)
+    cause = (
+        "statement_timeout"
+        if expired or isinstance(exc, TimeoutError) or sqlstate == "57014"
+        else "statement_failed"
+    )
+    log.warning(
+        "graph read phase=%s cause=%s sqlstate=%s duration_ms=%.0f",
+        phase, cause, sqlstate or "-", (monotonic() - started) * 1000,
+    )
+    return cause

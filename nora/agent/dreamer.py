@@ -31,9 +31,6 @@ MAX_MEMORY_RESULT_CHARS = 4000
 _TOOL_RESULT_CAPS: Mapping[str, int] = {
     "web_fetch": MAX_TOOL_RESULT_CHARS,
     "web_search": MAX_TOOL_RESULT_CHARS,
-    # The memory graph's search and read verbs (DEC-316): the tighter number.
-    "graph_search": MAX_MEMORY_RESULT_CHARS,
-    "graph_read": MAX_MEMORY_RESULT_CHARS,
 }
 
 #: The same table under a public name, for the wake and review guards: one table,

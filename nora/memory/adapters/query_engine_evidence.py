@@ -3,12 +3,13 @@
 import asyncio
 from collections import defaultdict
 from datetime import datetime
+from time import monotonic
 from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 
 from nora.memory.adapters.query_engine_ranges import about_items
-from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.adapters.query_engine_rows import GraphReadError, statement_failure
 from nora.memory.domain.query_engine import GraphReadResult, GraphRow, GraphStop
 
 if TYPE_CHECKING:
@@ -25,8 +26,10 @@ async def later_evidence(
     if read._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
     cap = min(read._budget.anchors, read._budget.candidates)
+    started = monotonic()
+    deadline = asyncio.timeout_at(read._deadline)
     try:
-        async with asyncio.timeout_at(read._deadline):
+        async with deadline:
             roots = {
                 row.graph_id: row.asserted_at
                 for row, _ in await read._open(keys[:cap], "structure")
@@ -56,8 +59,9 @@ async def later_evidence(
             }
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc))
-    except (sa.exc.SQLAlchemyError, TimeoutError):
-        return GraphReadResult("unavailable", cause="statement_failed")
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        cause = statement_failure("later_evidence", exc, started, expired=deadline.expired())
+        return GraphReadResult("unavailable", cause=cause)
     selected = sorted(
         (
             (root, item) for root, key in evidence[:cap]
