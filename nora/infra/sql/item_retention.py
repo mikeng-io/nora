@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import batched
 from typing import Any
@@ -11,7 +11,6 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_registration import EvidenceRevoked
 from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -24,6 +23,7 @@ log = logging.getLogger(__name__)
 
 _BATCH = 500
 _Item = tuple[sa.Table, sa.RowMapping]
+EvidenceRevoked = Callable[[AsyncConnection, str, Sequence[str], datetime], Awaitable[None]]
 
 
 def expired_between(
@@ -45,7 +45,7 @@ def older_than(table: sa.Table, now: datetime, days: int) -> sa.ColumnElement[bo
 
 async def hide_message_in(
     conn: AsyncConnection, message_id: int, now_ms: int, *,
-    exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked[AsyncConnection] | None,
+    exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked | None,
 ) -> bool:
     """Withdraw a registered message and refresh derived reads in the same transaction."""
     c = MESSAGES.c

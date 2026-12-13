@@ -104,9 +104,10 @@ class AdmissionService:
         pending = pending_topics({
             index: proposal for index, proposal in enumerate(proposals) if index not in outcomes
         })
+        created_claims = {entry.id for entry in proposals if isinstance(entry, CreateClaim)}
         promotions = {
             index for index, entry in enumerate(proposals)
-            if isinstance(entry, Retire) and entry.promotion_traits is not None
+            if isinstance(entry, Retire) and entry.confirmed_by in created_claims
         }
         deferred = set(pending.values()) | promotions
         for index, proposal in enumerate(proposals):

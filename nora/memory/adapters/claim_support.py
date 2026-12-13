@@ -12,7 +12,7 @@ from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import CLAIM, CLAIM_SUPPORT, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
-from nora.infra.sql.graph_revocations import lock_claim_unit, visible_media
+from nora.infra.sql.graph_revocations import lock_claim_unit, visible_media, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.domain.graph import tally_claim_support
 from nora.memory.domain.registration import (
@@ -97,10 +97,10 @@ def _derived_revoked(source: str) -> sa.ColumnElement[bool]:
         return sa.func.nora_exchange_revoked(c.unit, sa.func.to_jsonb(c.members))
     if source in AGGREGATE_SUPPORT_SOURCES:
         return aggregate_unavailable(table)
-    m = MESSAGES.c
-    return ~visible_media(c.sha256, unit=c.unit) | sa.exists(sa.select(m.graph_id).where(
-        m.id == c.message_id, sa.func.nora_graph_revoked(m.unit, m.graph_id),
-    ))
+    parent = sa.exists().where(
+        MESSAGES.c.id == c.message_id, MESSAGES.c.unit == c.unit, visible_message_parent(),
+    )
+    return ~visible_media(c.sha256, unit=c.unit) | ~parent
 
 
 async def _cited_evidence(conn: AsyncConnection, unit: str, claim_id: str) -> list[RowData]:

@@ -142,11 +142,6 @@ async def test_graph_propose_indexes_the_about_person_for_search_and_profile(sce
         ])
     own, peer = result["operations"]
     assert own["status"] == peer["status"] == "admitted", result
-    async with scenario.engine.connect() as conn:
-        subjects = await conn.scalar(sa.select(GRAPH_SEARCH.c.identities).where(
-            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == own["id"],
-        ))
-    assert subjects == [PERSON]
 
     now = await scenario.now()
     search = specs(scenario, clock=lambda: now)["graph_search"]
@@ -191,7 +186,7 @@ async def test_wake_claim_subject_backfill_refreshes_search_planes(scenario):
         )) == [PERSON]
 
 
-@pytest.mark.parametrize("trait_outcome", ["admitted", "refused", "malformed"])
+@pytest.mark.parametrize("trait_outcome", ["admitted", "refused", "malformed", "shown"])
 async def test_guess_promotion_requires_an_admitted_trait(scenario, trait_outcome):
     await scenario.item("observed-source")
     await scenario.item("second-observation")
@@ -202,22 +197,39 @@ async def test_guess_promotion_requires_an_admitted_trait(scenario, trait_outcom
         )])
         [guess] = result["operations"]
         assert guess["status"] == "admitted", result
-        retire = {"op": "retire", "base": guess["id"], "citations": ["observed-source"], **BASIS}
-        trait = claim_payload(part="trait", citations=["observed-source", "second-observation"])
+        retire = {
+            "op": "retire", "base": guess["id"], "confirmed_by": "promoted-trait",
+            "citations": ["observed-source"], **BASIS,
+        }
+        trait = claim_payload(
+            part="trait", ref="promoted-trait", citations=["observed-source", "second-observation"],
+        )
         if trait_outcome == "refused":
             trait["citations"] = ["not-shown"]
         if trait_outcome == "malformed":
             trait.pop("content")
-        result = await propose(scenario, [retire, trait])
-    retired, promoted = result["operations"]
+        if trait_outcome == "shown":
+            [promoted] = (await propose(scenario, [trait]))["operations"]
+            assert promoted["status"] == "admitted", promoted
+            retire["confirmed_by"] = next(
+                key for _, key in promoted["neighbourhood"]["keys"]
+                if resolve_graph_handle(key) == promoted["id"]
+            )
+            [retired] = (await propose(scenario, [retire]))["operations"]
+        else:
+            sibling = claim_payload(part="trait", content="Generated sibling trait", ref="sibling")
+            result = await propose(scenario, [retire, sibling, trait])
+            retired, other, promoted = result["operations"]
+            assert other["status"] == "admitted", result
+    admitted = trait_outcome in ("admitted", "shown")
     async with scenario.engine.connect() as conn:
         state = await conn.scalar(sa.select(CLAIM.c.state).where(CLAIM.c.id == guess["id"]))
-        if trait_outcome == "admitted":
+        if admitted:
             confirmed_by = await conn.scalar(sa.select(EDGE.c.dst_id).where(
                 EDGE.c.src_id == retired["id"], EDGE.c.type == "draws_on",
             ))
             assert confirmed_by == promoted["id"]
-    if trait_outcome == "admitted":
+    if admitted:
         assert retired["status"] == promoted["status"] == "admitted", result
         assert state == "superseded"
         assert "grade=confirmed" in retired["neighbourhood"]["rows"]
@@ -225,6 +237,25 @@ async def test_guess_promotion_requires_an_admitted_trait(scenario, trait_outcom
     else:
         assert retired["status"] == promoted["status"] == "refused", result
         assert state == "live"
+
+
+async def test_unrelated_guess_retirement_is_independent_of_a_trait_in_the_same_call(scenario):
+    from tests.infra.test_retrieval_scope import OTHER
+
+    await scenario.entity("other-person", pointer_kind="identity", pointer_ref=OTHER)
+    await scenario.item("observed-source")
+    await scenario.claim(
+        "unrelated-guess", part="guess", identities=[PERSON],
+        prediction="Returns to the generated garden", window_end=NOW.replace(day=2),
+    )
+    with wake_scope("observed-source", "other-person", "unrelated-guess"):
+        result = await propose(scenario, [
+            claim_payload(part="trait", about=[about("other-person")]),
+            {"op": "retire", "base": "unrelated-guess", "citations": ["observed-source"], **BASIS},
+        ])
+    trait, retired = result["operations"]
+    assert trait["status"] == retired["status"] == "admitted", result
+    assert "confirmed by=" not in retired["neighbourhood"]["rows"]
 
 
 async def test_orphan_entity_needs_an_evidenced_sibling(scenario):

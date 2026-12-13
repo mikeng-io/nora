@@ -23,10 +23,9 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.bounds import cut, over_fetch
-from nora.domain.graph_registration import EvidenceRevoked
 from nora.domain.media import TRANSCRIPT_MARKER_PATTERN, TranscriptKind
 from nora.domain.models import (
     DeliveryStatus,
@@ -55,7 +54,7 @@ from nora.infra.sql.item_registration import (
     message_graph_cues,
     touch_planes,
 )
-from nora.infra.sql.item_retention import hide_message_in, prune_sources
+from nora.infra.sql.item_retention import EvidenceRevoked, hide_message_in, prune_sources
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.record_insert import (
@@ -433,7 +432,7 @@ class SqlRecordStore:
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
-        on_evidence_revoked: EvidenceRevoked[AsyncConnection] | None = None,
+        on_evidence_revoked: EvidenceRevoked | None = None,
     ) -> None:
         self._engine = engine
         self._max_per_conversation = max_per_conversation

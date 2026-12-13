@@ -206,7 +206,7 @@ class Retire(ProposalFields):
     base: str
     ending: str | None = None
     expected_kind: Kind | None = None
-    promotion_traits: tuple[str] | tuple[()] | None = None
+    confirmed_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

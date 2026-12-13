@@ -40,8 +40,6 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
         return {
             "kind": kind,
             **{name: image[name] for name in ROLLUP_CONTENT_FIELDS[source] if name in image},
-            **{name: image[name] for name in ("address", "from_place", "to_place")
-               if source in ("presence_stays", "presence_trips") and image.get(name)},
         }
     if source == "messages":
         return {

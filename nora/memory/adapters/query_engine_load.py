@@ -87,8 +87,8 @@ async def load_selected(
         grade, grade_exclusions = current_grades.get(
             graph_id, (cast(str | None, image.get("grade")), ()),
         )
-        refs = tuple(_reference(label, key, reference_rows)
-                     for label, key in references.get(graph_id, ()))
+        refs = tuple(ref for label, key in references.get(graph_id, ())
+                     if (ref := _reference(label, key, reference_rows)) is not None)
         if any(ref.label == "confirmed by" and ref.graph_id for ref in refs):
             grade = "confirmed"
         excluded = tuple(dict.fromkeys((
@@ -188,7 +188,7 @@ async def _reference_rows(
 
 def _reference(
     label: str, key: str | None, rows: Mapping[str, GraphRow],
-) -> RetrievedReference:
+) -> RetrievedReference | None:
     if key is None:
         return RetrievedReference(label)
     row = rows.get(key)
@@ -196,7 +196,7 @@ def _reference(
         return RetrievedReference(label, withheld=True)
     image = row.image
     if label == "confirmed by" and image.get("part") != "trait":
-        return RetrievedReference(label, withheld=True)
+        return None
     content = image.get("content") if label not in ("witness", "confirmed by") else None
     return RetrievedReference(label, key, content, internal=image.get("exposure") == "internal")
 

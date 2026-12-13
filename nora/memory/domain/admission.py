@@ -177,8 +177,8 @@ def row_references(proposal: Proposal) -> frozenset[str]:
         ids.update((link.source, link.target))
     if isinstance(proposal, (Revise, Retire)):
         ids.add(proposal.base)
-    if isinstance(proposal, Retire):
-        ids.update(proposal.promotion_traits or ())
+    if isinstance(proposal, Retire) and proposal.confirmed_by is not None:
+        ids.add(proposal.confirmed_by)
     if isinstance(proposal, MergeEntities):
         ids.update((proposal.source, proposal.survivor))
     return frozenset(ids)
@@ -664,9 +664,15 @@ class _Admission:
             endpoints = (survivor,)
         else:
             links = _links(data)
-            if (isinstance(data, Retire) and data.promotion_traits is not None
-                    and base is not None and base.part == "guess"):
-                links = (self._confirmation(data, row, base),)
+            if isinstance(data, Retire) and data.confirmed_by is not None:
+                trait = self._get(data.confirmed_by, "confirmed_by", reason="illegal_transition")
+                if (
+                    base is None or base.part != "guess"
+                    or trait.part != "trait" or trait.state != "live"
+                ):
+                    raise _RefusalError("illegal_transition", "confirmed_by")
+                links = (Link(type="draws_on", source=row.id, target=trait.id, basis=data.basis,
+                              reasoning=data.reasoning, confidence=data.confidence),)
             endpoints = tuple(
                 endpoint
                 for link in links
@@ -687,15 +693,6 @@ class _Admission:
                 for target in evidence
             )
         return links, endpoints
-
-    def _confirmation(self, data: Retire, row: RowFacts, base: RowFacts) -> Link:
-        trait = self.rows.get(data.promotion_traits[0]) if data.promotion_traits else None
-        if (trait is None or trait.part != "trait" or trait.state != "live"
-                or (base.identities and trait.identities
-                    and not set(base.identities).intersection(trait.identities))):
-            raise _RefusalError("illegal_transition", "base")
-        return Link(type="draws_on", source=row.id, target=trait.id, basis=data.basis,
-                    reasoning=data.reasoning, confidence=data.confidence)
 
     def _relation(
         self,

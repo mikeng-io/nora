@@ -149,6 +149,7 @@ class SqlAdmissionStore:
         )
 
         is_lesson = isinstance(data, CreateClaim) and data.part == "lesson"
+        confirmed_by = data.confirmed_by if isinstance(data, Retire) else None
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
@@ -158,13 +159,13 @@ class SqlAdmissionStore:
             if cited_by:
                 await lock_claim_unit(conn, context.unit)
                 return
-            if isinstance(data, Retire) and data.promotion_traits and base and base.part == "guess":
+            if confirmed_by is not None:
                 confirming = await conn.scalar(sa.select(CLAIM.c.id).where(
-                    CLAIM.c.unit == context.unit, CLAIM.c.id.in_(data.promotion_traits),
-                    CLAIM.c.state == "live", visible_to_reads(CLAIM),
+                    CLAIM.c.unit == context.unit, CLAIM.c.id == confirmed_by,
+                    CLAIM.c.part == "trait", CLAIM.c.state == "live", visible_to_reads(CLAIM),
                 ))
                 if confirming is None:
-                    raise AdmissionWriteRefusedError(Refusal("stale_base", "base"))
+                    raise AdmissionWriteRefusedError(Refusal("stale_base", "confirmed_by"))
                 return
             if isinstance(data, CreateClaim) and data.part == "grade":
                 grade_target = await check_grade(conn, unit=context.unit, proposal=data)
@@ -227,7 +228,7 @@ class SqlAdmissionStore:
                 topics=topics,
                 before_write=before_write if (
                     cited_by or is_lesson or context.occasion in ("operator", "review")
-                    or (isinstance(data, Retire) and data.promotion_traits)
+                    or confirmed_by is not None
                 ) else None,
                 after_write=after_write if (
                     derive_about or revisions or scheduled or support_claim is not None

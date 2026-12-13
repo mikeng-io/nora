@@ -259,9 +259,9 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
         image = content_image(kind, METADATA.tables[kind], read.unit, ceiling)
         fields = tuple(image.op("->>")(field) for field in ROLLUP_CONTENT_FIELDS[kind])
     elif request.exact_terms:
-        fields = (_stay_label(c, read.unit),) if kind == "presence_stays" else (
-            tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind])
-        )
+        fields = tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind] if field in c)
+        if kind == "presence_stays":
+            fields = (*fields, _stay_label(c, read.unit))
     if request.exact_terms:
         statement = statement.where(sa.or_(*(
             _literal(sa.cast(field, sa.Text), request.exact_terms) for field in fields
