@@ -1,14 +1,4 @@
-"""`parse_note_body`.
-
-One test per refusal rule, each on a body that breaks that rule and nothing
-else, so a refusal that fires for the wrong reason fails too: every test
-asserts the RULE, not merely that something was refused. Each refusal has a
-positive control beside it (the same body, repaired), so a validator that
-refused everything would fail the controls. The rules are falsified one by
-one in `scripts/mutations/note-body.json`.
-
-Every name, id and fact here is invented.
-"""
+"""Validate note bodies with paired refusal and acceptance cases on synthetic data."""
 
 from __future__ import annotations
 

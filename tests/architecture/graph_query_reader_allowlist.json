@@ -1318,35 +1318,6 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.culture",
-    "symbol": "SqlCultureStore.append",
-    "fingerprint": "2502633d177c332af312",
-    "count": 1,
-    "tables": "messages, legacy claim/culture references",
-    "purpose": "Reads shared source provenance while producing legacy culture evidence",
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Resolves the platform label for the pending room culture write. Returns a platform discriminator only."
-  },
-  {
-    "module": "nora.infra.sql.entries",
-    "symbol": "_citation_lineages",
-    "fingerprint": "bdf4f13be46e2f325d9a",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Visible source ancestry for citation IDs, even through legacy note surface",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
     "module": "nora.infra.sql.event_evidence",
     "symbol": "_message_rooms",
     "fingerprint": "7c65e1d4cf41766cd42f",
@@ -4096,68 +4067,6 @@
       "from": "open",
       "to": "off-e6",
       "reason": "The only runtime store binding calls read_as_of. The legacy write helper is absent from the real E6 entry trace.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.standing_ledger",
-    "symbol": "SqlStandingLedger.span_rows",
-    "fingerprint": "46bfe027f061b5ca2eb3",
-    "count": 1,
-    "census_omission": true,
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.standing_ledger",
-    "symbol": "_evidence",
-    "fingerprint": "5dabc217e93af14cfdd3",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Legacy agenda evidence resolves source rows",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.standing_ledger",
-    "symbol": "_evidence",
-    "fingerprint": "982dedfa44a4f0160c3b",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Legacy agenda evidence resolves source rows",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.standing_ledger",
-    "symbol": "_evidence",
-    "fingerprint": "eaff938e5d3c04b33b06",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Legacy agenda evidence resolves source rows",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
       "proof_kind": "off-e6-static",
       "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
     }

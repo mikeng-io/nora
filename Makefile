@@ -6,7 +6,7 @@
 # so it does not have to be retyped. Edit the docs first if the underlying
 # command changes; this file follows them, not the other way round.
 
-.PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate mutate \
+.PHONY: bridge test test-all test-fast test-affected lint typecheck imports gate gate-fresh gate-reuse _gate full-gate _full-gate \
         setup hooks schema-parity heads decision-numbers \
         eval-participation eval-adversarial-corpora \
         build \
@@ -81,16 +81,6 @@ _full-gate: lint typecheck imports bridge test-all
 # or when that diff cannot be computed (fail closed). Needs a Go toolchain.
 bridge:
 	cd deploy/instagram-bridge && go vet ./... && go test ./...
-
-# --- proving a fix is guarded (scripts/mutate.py) ---------------------------
-# `gate` green says the suite passes. It does not say the suite would have
-# NOTICED the bug you just fixed. Revert each fix, require its test to go RED.
-# Deliberately NOT part of `gate`: a table names exact source text, so it is
-# per-change and disposable, and a stale table failing the gate would teach
-# people to delete tables rather than write them.
-mutate:
-	@test -n "$(TABLE)" || { echo 'usage: make mutate TABLE=scripts/mutations/<name>.json'; exit 2; }
-	uv run python scripts/mutate.py $(TABLE)
 
 # --- fast pass (for the edit-run-edit loop) ---
 # For the edit-run-edit loop only. `make full-gate` above stays serial.

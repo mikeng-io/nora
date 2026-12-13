@@ -149,11 +149,6 @@ _PROFILE_SESSION_READ = (
     "The Profile sessions were its only callers and left in 6c-2b-ii. The method leaves "
     "with `SqlProfileStore` in 6c-2c."
 )
-_GATHERING_READ_PIN = _Pin(
-    "read_back_affordance",
-    "GatheringStore read projections remain contract-tested after the app reader was removed; "
-    "no production reader is designed.",
-)
 # Public store methods with NO production caller, by (module, method).
 #
 # Every row carries the shape and the reason, because a bare list is exactly
@@ -166,16 +161,13 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The removed legacy session was its only production caller. Remove it with the store.",
         )
         for module, name in (
-            ("memo.py", "kept"),
             ("notes.py", "merged_successor_by_title"),
             ("notes.py", "standing"),
-            ("standing_ledger.py", "span_rows"),
             ("transcript_history.py", "by_refs"), ("transcript_history.py", "query"),
             ("tag_traces.py", "by_tag"),
             ("reminders.py", "count_pending"),
             ("reminders.py", "create_many"),
             ("stimuli.py", "existing_id"),
-            ("gatherings.py", "list_for_conversation"),
             ("notes.py", "merge_into"),
             ("stimuli.py", "open_wakes"),
             ("stimuli.py", "record_outcome"),
@@ -187,8 +179,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("stimuli.py", "view"),
         )
     },
-    ("gatherings.py", "list_for_person"): _GATHERING_READ_PIN,
-    ("gatherings.py", "rsvps_for"): _GATHERING_READ_PIN,
     ("memory_graph.py", "topic_activity"): _Pin(
         "scheduled_removal",
         "The Cognition Profile shadow response was its only production caller. "
@@ -286,14 +276,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "production fences carry the generation inline in their UPDATE "
         "predicates, so no production caller needs the row first.",
     ),
-    ("gatherings.py", "revisions_for"): _Pin(
-        "read_back_affordance",
-        "An event's full revision chain (docs/design/cognition/loop.md; migration "
-        "0074_event_revision). No prompt block or tool reads the chain. "
-        "Its consumer is a `History` section on an event "
-        "(docs/design/cognition/loop.md's `Changes`, 'every revision: field, from, to, "
-        "mode, why, when'), not built at step 2b.",
-    ),
     ("social_stream.py", "item_state"): _Pin(
         "deferred_consumer",
         "An item's current state, the join every read of social items makes "
@@ -330,7 +312,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "the legacy tables until their removal.",
         )
         for module, name in (
-            ("gatherings.py", "without_venue_area"),
             ("reminders.py", "all_pending"),
             ("reminders.py", "delivered_subject"),
             ("reminders.py", "due"),
@@ -339,11 +320,13 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             ("reminders.py", "recent_in"),
         )
     },
-    ("notes.py", "append_revision"): _Pin(
-        "scheduled_removal",
-        "The legacy eval reminder screen was the last writer. The method stays with "
-        "the note store until its own removal.",
-    ),
+    **{
+        ("notes.py", name): _Pin(
+            "scheduled_removal",
+            "The retired reminder screen was the last caller. Keep the methods with the store.",
+        )
+        for name in ("append_revision", "revision_chain", "successor")
+    },
     ("lessons.py", "lessons"): _Pin(
         "operator_script",
         "The unit state dump `scripts/cognition_loop/state.py` reads the "
@@ -418,11 +401,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # `SubagentBackend.cancel` is a `ComputeBackend` method, not a store's, and
         # shares its name with a store's.
         "cancel",
-        # `SqlMemoStore.revisions` (DEC-306) shares the name with `SqlLessonStore`'s.
         "revisions",
-        # `SqlEntryStore.held` (the topic-account index) shares the name with
-        # the lesson store's held read; both are driven by contract suites.
-        "held",
         # The graph embedding tick shares its name with other workers.
         "run_once",
         # `SqlObservationStore.current` shares the name with
@@ -474,13 +453,13 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
         "assess.py", "audit.py", "bridge_store.py",
-        "lessons.py", "tension.py", "entries.py",
+        "lessons.py", "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
-        "culture.py", "decision_log.py", "documents.py",
+        "decision_log.py", "documents.py",
         "fetched_pages.py",
-        "gatherings.py", "geocode_cache.py",
-        "media_descriptions.py", "media_objects.py", "memo.py", "memory_embed.py",
+        "geocode_cache.py",
+        "media_descriptions.py", "media_objects.py", "memory_embed.py",
         "graph_read.py", "graph_search_embed.py", "mobility.py",
         "memory_graph.py",
         "music_queue.py", "music_session.py", "notes.py", "observations.py",
@@ -491,7 +470,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "source_health.py", "tag_debounce.py",
-        "standing_ledger.py", "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
+        "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
         "video_readings.py",
     }
 )

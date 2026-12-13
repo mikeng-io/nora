@@ -21,9 +21,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import CULTURE_REVISION
 from nora.memory import AnchorItem, CalledInput, DebriefInput, ReviewInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler
@@ -414,15 +412,6 @@ async def test_room_list_culture_with_no_cited_claim_reads_as_nothing_found(scen
 
 
 async def test_room_list_reports_nothing_found_on_an_empty_graph(scenario) -> None:
-    legacy = SqlCultureStore(scenario.engine)
-    revision = await legacy.append(
-        key=ROOM, body="A legacy account.", written_at=int(NOW.timestamp() * 1000),
-        established_by="fixture", citations=("fixture-citation",),
-    )
-    async with scenario.engine.connect() as conn:
-        body = await conn.scalar(sa.select(CULTURE_REVISION.c.body).where(
-            CULTURE_REVISION.c.id == revision.id))
-    assert body == "A legacy account."
     room_list = _room_list(scenario)
     result = await room_list()
     assert result["status"] == "ok" and result["rooms"]

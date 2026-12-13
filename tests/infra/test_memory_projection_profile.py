@@ -34,7 +34,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.profile import SqlProfileStore
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_NODE, PROFILE_LINE
-from tests.fixtures.legacy_projection import ProjectingCultureStore, ProjectingRecordStore
+from tests.fixtures.legacy_projection import ProjectingLessonStore, ProjectingRecordStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -82,6 +82,7 @@ async def engine(_db: str) -> AsyncIterator[Any]:
         async with eng.begin() as conn:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             for table in (
+                "lesson",
                 "messages", "profile", "profile_line", "profile_dispute",
                 "culture", "culture_revision", "row_history", "memory_node",
                 "memory_edge", "memory_projection_queue",
@@ -109,13 +110,12 @@ async def _said(engine: Any, body: str = "i cycle to work") -> str:
 
 
 async def _unit_proven(engine: Any) -> None:
-    """`_project_profile_line` indexes a person account only when the Record
-    and the stores PROVE its owner is a unit (`_is_a_unit`); the unit's own
-    culture account is that proof."""
-    await ProjectingCultureStore(engine).append(
-        key=unit_culture_key(_UNIT), body="the unit", written_at=10,
-        established_by="dreamer",
+    source = await _said(engine)
+    await ProjectingLessonStore(engine).create(
+        unit=_UNIT, body="the unit", citations=(source,), written_at=10,
+        established_by="fixture",
     )
+
 
 
 def _citable(mid: str, **kw: Any) -> ProfileCitable:

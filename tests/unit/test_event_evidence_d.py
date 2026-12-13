@@ -3,9 +3,6 @@ lineage computed from citations, the citation checker, per-field reasoning, the
 set of statuses a session may still move. No database:
 `tests/infra/test_event_citations.py` is the same behaviours against real
 Postgres.
-
-What each test catches if its fix is reverted is named in
-`scripts/mutations/cognition-d.json`.
 """
 
 from __future__ import annotations

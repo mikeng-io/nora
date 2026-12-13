@@ -21,12 +21,10 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.culture import character_key, nora_character_key, unit_culture_key
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
-from nora.infra.sql.culture import SqlCultureStore
 from nora.subject import (
     Knowledge,
     Message,
@@ -140,38 +138,13 @@ async def _clock(engine: Any) -> datetime:
 @pytest.fixture
 async def source(clean_pg_url: str, pg_template: str, tmp_path: Any, monkeypatch: Any) -> Source:
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    src = await seed_source(
+    return await seed_source(
         clean_pg_url, tmp_path, Knowledge(transcript=(
             Message(body="anyone up for friday", at_ms=BEFORE_MS - 10 * MINUTE),
             Message(body="yes, if it stays dry", at_ms=BEFORE_MS - 5 * MINUTE),
         )),
         template=pg_template, before_ms=BEFORE_MS, policy=POLICY, identity=IDENTITY,
     )
-    engine = create_sql_engine(clean_pg_url)
-    try:
-        store = SqlCultureStore(engine)
-
-        async def write(key: str, body: str, at: int) -> None:
-            await store.append(key=key, body=body, written_at=at, established_by="test")
-
-        await write(unit_culture_key(UNIT), "a close group of cyclists", BEFORE_MS - 5 * HOUR)
-        await write(unit_culture_key(UNIT), "AFTER: the unit changed", BEFORE_MS + HOUR)
-        await write(nora_character_key(UNIT), "she answers short and dry", BEFORE_MS - 3 * HOUR)
-        await write(nora_character_key(UNIT), "AFTER: she changed", BEFORE_MS + HOUR)
-        await write(nora_character_key("elsewhere"), "OTHER UNIT: her", BEFORE_MS - HOUR)
-        await write(
-            character_key(UNIT, "miles_novak"), "Miles plans, then waits", BEFORE_MS - 2 * HOUR,
-        )
-        await write(character_key(UNIT, "miles_novak"), "AFTER: Miles stopped", BEFORE_MS + HOUR)
-        # The room does not list Bo, and Miles's account in another unit is not
-        # this unit's: neither may reach the sandbox.
-        await write(character_key(UNIT, "bo"), "UNLISTED: Bo is loud", BEFORE_MS - HOUR)
-        await write(character_key(
-            "elsewhere", "miles_novak",
-        ), "OTHER UNIT: Miles", BEFORE_MS - HOUR)
-    finally:
-        await engine.dispose()
-    return src
 
 
 async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(

@@ -6,7 +6,6 @@ from uuid import UUID
 
 import pytest
 
-from nora.agent.dream_screen import offence
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.guards import Deliverer
 from nora.agent.registry import ToolRegistry
@@ -24,7 +23,6 @@ from tests.fakes import SinkSender
 
 # Generated fictional contact/position data, never a production row or private config.
 PHONE = f"+1 {202} {555} {101:04d}"
-LONG_PHONE = "+" + "1" * 15
 IDENTIFIER = str(UUID(int=7))
 COORDINATE = ", ".join(f"{n + 0.125:.3f}" for n in (1, 2))
 KEY = "sk-" + "synthetic" * 4
@@ -56,14 +54,6 @@ def test_reply_patterns_are_available_but_optional(text, kind, enabled):
         assert scan_identifiers(text, content_checks=enabled) == (kind if enabled else None)
     assert scan_reply(KEY, content_checks=enabled) == "keylike"
     assert scan_identifiers(KEY, content_checks=enabled) == "keylike"
-
-
-@pytest.mark.parametrize("enabled", [False, True])
-@pytest.mark.parametrize("text", [PHONE, LONG_PHONE, IDENTIFIER, COORDINATE])
-def test_memory_write_screen_obeys_the_switch_and_always_blocks_credentials(text, enabled):
-    item = {"body": text}
-    assert (offence(item, content_checks=enabled) is not None) is enabled
-    assert offence({"body": KEY}, content_checks=enabled) == ("identifier", "body")
 
 
 @pytest.mark.parametrize("enabled", [False, True])

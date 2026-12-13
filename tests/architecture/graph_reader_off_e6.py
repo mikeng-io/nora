@@ -11,31 +11,18 @@ from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nod
 from tests.architecture.test_graph_restore_copy_boundary import _references, production_modules
 
 _LEGACY_IMPLEMENTATIONS = {
-    "nora.infra.sql.entries": "SqlEntryStore",
     "nora.infra.sql.notes": "SqlNoteStore",
-    "nora.infra.sql.standing_ledger": "SqlStandingLedger",
     "nora.infra.sql.memory_graph": "SqlMemoryGraph",
 }
 _LEGACY_HELPERS = {
-    "nora.infra.sql.entries": ("_citation_lineages",),
     "nora.infra.sql.notes": ("_revision_lineage", "_room_key_of"),
-    "nora.infra.sql.standing_ledger": ("_evidence",),
     "nora.infra.sql.memory_graph": (),
 }
-_STANDING_LEDGER_PINS = {"5dabc217e93af14cfdd3", "982dedfa44a4f0160c3b", "eaff938e5d3c04b33b06"}
 _STATE = "scripts.cognition_loop.state"
 _SNAPSHOT_READS = {
-    "nora.infra.sql.entries": {
-        "SqlEntryStore.held": "44721cd85cb294506157",
-        "_revision": "a2e1ba648bc43445981c",
-    },
     "nora.infra.sql.notes": {
         "SqlNoteStore.standing": "963a00c29c2a4fc371f4",
         "_row_to_note": "a667a916dbf6f353ef30",
-    },
-    "nora.infra.sql.standing_ledger": {
-        "SqlStandingLedger.read": "1b7c3b2d8869e684b3b3",
-        "_entry": "90be3d5f2a55a4e4afdf",
     },
     "nora.infra.sql.standing": {
         "SqlStandingStore.read_head": "25519e0d17d9d23667ac",
@@ -104,7 +91,7 @@ def off_path_trace(site: Site) -> str:
 @cache
 def _snapshot_reads_only(module: str, load: Callable[[str], str | None]) -> bool:
     return (
-        node_fingerprint(_STATE, "snapshot", load) == "b236c5e2d7eb6fa734e4"
+        node_fingerprint(_STATE, "snapshot", load) == "974db7d6245bfa28446c"
         and all(node_fingerprint(module, owner, load) == fingerprint
                 for owner, fingerprint in _SNAPSHOT_READS.get(module, {}).items())
         and module in _SNAPSHOT_READS
@@ -139,8 +126,6 @@ def _legacy_reader_is_off_path(module: str, load: Callable[[str], str | None]) -
             if origin not in origins:
                 continue
             names = Counter(alias.name for alias in node.names)
-            if caller == "nora.infra.sql" and module == "nora.infra.sql.entries":
-                names[implementation] -= 1  # The package export never creates an instance.
             if snapshot and origin == module:
                 names[implementation] -= 1
             if names[implementation] > 0 or names["*"]:
@@ -248,10 +233,8 @@ def _legacy_standing_read_only(load: Callable[[str], str | None]) -> bool:
 
 def is_uncomposed_legacy_reader(site: Site, load: Callable[[str], str | None]) -> bool:
     candidates = {
-        Site("nora.infra.sql.entries", "_citation_lineages", "bdf4f13be46e2f325d9a"),
         Site("nora.infra.sql.notes", "_revision_lineage", "0302c76480f2b0f1ff4c"),
         Site("nora.infra.sql.notes", "_room_key_of", "4aed377bf2331c282e33"),
-        *(Site("nora.infra.sql.standing_ledger", "_evidence", fp) for fp in _STANDING_LEDGER_PINS),
         *LEGACY_WALK_SITES,
     }
     return site in candidates and _legacy_reader_is_off_path(site.module, load)

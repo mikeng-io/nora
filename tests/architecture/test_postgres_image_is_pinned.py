@@ -37,7 +37,6 @@ KNOWN_REFERENCE_FILES = {
     "deploy/postgres/image",
     "docker-compose.yml",
     "deploy/memory-graph-spike/compose.yaml",
-    "scripts/mutations/db-repair.json",
 }
 
 

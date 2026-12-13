@@ -59,7 +59,7 @@ The stories behind the rules are in
 
 | Rule | A reviewer checks | Held by |
 |---|---|---|
-| A fix comes with a test that fails without it. | Reverting the production line turns a named test red with a real failure, not a `NameError` or an empty collection. The PR names the test. | `nora-prove-fix`; `make mutate` |
+| A fix comes with a test that fails without it. | Reverting the production line turns a named test red with a real failure, not a `NameError` or an empty collection. The PR names the test. | `nora-prove-fix` |
 | A fake behaves like the real thing. | A fake answers the wrong call the way the real server does. A fake that answers every request the same way is decorative. | `tests/contract/`; `test_port_fakes_live_in_nora_testing` |
 | A port gains a second implementation, a fake included, only with a shared contract suite. | The suite is in `tests/contract/`, its database scoped to the module; the fake lives in `nora/testing/`. | `test_port_fakes_live_in_nora_testing` |
 | A test needs to exist, at the right level. | `nora-test` decided it; a test that stays green with the code reverted is removed or fixed. | `nora-test` |

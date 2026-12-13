@@ -272,11 +272,8 @@ class ContextBlock:
         """
         pairs = BLOCK_TYPES[self.name].annotations
         if any(k == "status" for k, _ in self.attrs):
-            pairs += ((
-                "status",
-                "unavailable means the read failed; empty means a successful read held none; "
-                "partial means the read stopped at a limit and more may exist",
-            ),)
+            pairs += (("status", "unavailable means the read failed; empty means a successful read "
+                       "held none; partial means the read stopped at a limit and more may exist"),)
         if not pairs:
             return ""
         return "; ".join(f"`{field}` is {what}" for field, what in pairs)
@@ -764,12 +761,9 @@ def render_messages(
         when nothing came between. `age` is minute-grained, so a reply and the
         edit that followed it both read «just now», hiding their ORDER — the
         one thing `edited` exists to tell. An index is exact."""
-        last = None
-        for j in range(i - start + 1, len(rows)):  # rows AFTER this one
-            ts_j = stamps[j]
-            if ts_j is not None and ts_j <= changed:
-                last = j + start
-        return str(last) if last is not None else None
+        later = [j + start for j in range(i - start + 1, len(rows))
+                 if stamps[j] is not None and stamps[j] <= changed]  # type: ignore[operator]
+        return str(later[-1]) if later else None
 
     def _attrs(row: Row, i: int) -> tuple[tuple[str, str | None], ...]:
         ts = timestamp(row)

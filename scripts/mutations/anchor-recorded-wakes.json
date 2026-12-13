@@ -1,9 +1,0 @@
-[
-  {
-    "name": "a bare post to chat/completions is a model door the net does not know",
-    "file": "tests/architecture/test_every_model_call_is_a_declared_occasion.py",
-    "old": "        # Plain HTTP model requests name the endpoint at construction or send.\n        if tail in {\"post\", \"build_request\"} and any(\n            isinstance(n, ast.Constant) and isinstance(n.value, str)\n            and \"chat/completions\" in n.value\n            for n in ast.walk(node)\n        ):\n            return True\n",
-    "new": "",
-    "target": "tests/architecture/test_every_model_call_is_a_declared_occasion.py::test_the_net_catches_a_plain_post_to_a_completions_endpoint"
-  }
-]

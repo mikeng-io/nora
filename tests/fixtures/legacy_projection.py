@@ -12,12 +12,9 @@ from typing import Any
 from nora.domain.rollup import episode_key
 from nora.infra.sql import memory_index
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
-from nora.infra.sql.gatherings import SqlGatheringStore
 from nora.infra.sql.lessons import SqlLessonStore
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
-from nora.infra.sql.memo import SqlMemoStore
 from nora.infra.sql.memory_index import social_source_id
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.notes import SqlNoteStore
@@ -118,18 +115,6 @@ class ProjectingNoteStore(SqlNoteStore):
         return revision
 
 
-class ProjectingMemoStore(SqlMemoStore):
-    async def create(self, **kwargs: Any) -> Any:
-        memo = await super().create(**kwargs)
-        await _project(self, "memo", memo.id)
-        return memo
-
-    async def append(self, *, memo_id: str, **kwargs: Any) -> Any:
-        revision = await super().append(memo_id=memo_id, **kwargs)
-        await _project(self, "memo", memo_id)
-        return revision
-
-
 class ProjectingLessonStore(SqlLessonStore):
     async def create(self, **kwargs: Any) -> Any:
         lesson = await super().create(**kwargs)
@@ -140,20 +125,6 @@ class ProjectingLessonStore(SqlLessonStore):
         revision = await super().append(lesson_id=lesson_id, **kwargs)
         await _project(self, "lesson", lesson_id)
         return revision
-
-
-class ProjectingCultureStore(SqlCultureStore):
-    async def append(self, *, key: str, **kwargs: Any) -> Any:
-        revision = await super().append(key=key, **kwargs)
-        await _project(self, "character", key)
-        return revision
-
-
-class ProjectingGatheringStore(SqlGatheringStore):
-    async def update(self, event: Any, **kwargs: Any) -> Any:
-        updated = await super().update(event, **kwargs)
-        await _project(self, "event", str(updated.id))
-        return updated
 
 
 class ProjectingSocialStreamStore(SqlSocialStreamStore):

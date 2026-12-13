@@ -1,6 +1,4 @@
-"""Every GatheringStore implementation passes this. CLAUDE.md: a port never
-gains a second implementation — including a test fake — without a shared
-contract suite both pass."""
+"""The remaining in-memory GatheringStore contract."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta, timezone
@@ -14,10 +12,7 @@ from nora.domain.gatherings import (
     GatheringStatus,
     RSVPResponse,
 )
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import run_migrations
 from nora.testing.gatherings import FakeGatheringStore
-from tests.fixtures.gatherings import SeededGatheringStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,16 +48,9 @@ def _event(**overrides) -> Gathering:
     return Gathering(**defaults)
 
 
-@pytest.fixture(params=["sql", "fake"])
-async def store(_pg_engine_scope, request):
-    if request.param == "sql":
-        clean_pg_url = request.getfixturevalue("clean_pg_url")
-        run_migrations(clean_pg_url)
-        s = SeededGatheringStore(create_sql_engine(clean_pg_url))
-    else:
-        s = FakeGatheringStore()
-    yield s
-    await s.aclose()
+@pytest.fixture
+def store():
+    return FakeGatheringStore()
 
 
 async def test_get_reads_the_seeded_event(store):

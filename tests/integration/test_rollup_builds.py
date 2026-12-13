@@ -47,7 +47,6 @@ from nora.infra.sql.schema import (
     SOURCE_HEALTH,
 )
 from tests.fixtures.legacy_projection import (
-    ProjectingMemoStore,
     ProjectingMobilityStore,
     ProjectingRollupStore,
 )
@@ -527,7 +526,7 @@ async def _seed_with_outing_talk(engine, mobility) -> int:
     return int(talk)
 
 
-async def test_a_switch_replaces_the_episode_nodes_and_keeps_what_cites_them(clean_pg_url):
+async def test_a_switch_replaces_the_episode_nodes(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     mobility = ProjectingMobilityStore(engine)
     talk = await _seed_with_outing_talk(engine, mobility)
@@ -575,15 +574,6 @@ async def test_a_switch_replaces_the_episode_nodes_and_keeps_what_cites_them(cle
     ), "a stay is its person's alone: no unit, no room"
     assert await _episode_nodes(engine, "trip")
 
-    # A memo cites the outing by the key `rollup_read` showed it under.
-    memo = await ProjectingMemoStore(engine).create(
-        unit="friends", platform=ROOM[0], conversation_id=ROOM[1], title="pub night",
-        body="…", citations=[f"rollup(outing|{key})"], mode="told",
-        established_by="a", model=None, now_ms=_t(1, 12),
-    )
-    cites = ("memo", str(memo.id), "cites", "outing", key)
-    assert cites in await _edges(engine, rel="cites")
-
     second = await runner.rebuild(through_ms=_WATERMARK)
     second_rows = await rollups.rows(table=ROLLUP_OUTING, build_id=second)
     assert set(await _episode_nodes(engine, "outing")) == _outing_keys(second_rows)
@@ -593,9 +583,8 @@ async def test_a_switch_replaces_the_episode_nodes_and_keeps_what_cites_them(cle
             sa.table("presence_stays", sa.column("build_id"))
         ).where(sa.column("build_id") == second))).scalar_one()
     assert len(await _episode_nodes(engine, "stay")) == stays_now
-    # The same happening recomputed keeps its key, so the memo still reaches it.
+    # The same happening recomputed keeps its key.
     assert key in await _episode_nodes(engine, "outing")
-    assert cites in await _edges(engine, rel="cites")
     await engine.dispose()
 
 

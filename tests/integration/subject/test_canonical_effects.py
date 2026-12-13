@@ -14,7 +14,6 @@ from nora.domain.notes import NoteSupersedeReason
 from nora.domain.stimuli import NewStimulus
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.memo import SqlMemoStore
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.schema import BRIDGE_ACTION, LEGACY_ENTITY, MESSAGES
 from nora.infra.sql.stimuli import SqlStimulusStore
@@ -29,12 +28,6 @@ from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 NOW = 2_000_000_000_000
-
-
-async def memo(store, *, unit="generated-unit", title="Generated retained fact"):
-    return await store.create(unit=unit, platform="signal", conversation_id="generated-room",
-        title=title, body="## Kept\n- Generated retained fact [1]", citations=("1",), mode="told",
-        established_by="generated-cognition", model=None, now_ms=NOW)
 
 
 async def note(store):
@@ -153,8 +146,7 @@ async def test_journey_startup_does_not_adopt_forgotten_messages(
 async def test_versions_survive_creation_retirement_withdrawal_and_deletion(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     try:
-        notes, memos = SqlNoteStore(engine), SqlMemoStore(engine)
-        prior = await memo(memos, title="Generated prior state")
+        notes = SqlNoteStore(engine)
         boundary = await effect_boundary(engine)
         stimulus = await SqlStimulusStore(engine).append(stimulus=NewStimulus(
             unit="generated-unit", kind="message", item="message", ref="messages:1",
@@ -162,13 +154,7 @@ async def test_versions_survive_creation_retirement_withdrawal_and_deletion(clea
         opened = await note(notes)
         assert await notes.supersede(key="generated-unit", target=opened.id, replaced_by=None,
             because=NoteSupersedeReason.RETIRED_CLOSED, source=None, now_ms=NOW + 1) == 1
-        kept = await memo(memos)
-        await memos.append(unit="generated-unit", memo_id=kept.id, base_revision_id=kept.head.id,
-            title=kept.head.title, body=kept.head.body, citations=kept.head.citations, mode="told",
-            state="withdrawn", established_by="generated-cognition", model=None, now_ms=NOW + 1)
-        foreign = await memo(memos, unit="another-generated-unit", title="Foreign generated fact")
         assert await notes.standing(unit="generated-unit") == ()
-        assert [row.id for row in await memos.kept(unit="generated-unit")] == [prior.id]
         result = await effects(engine, boundary)
         assert result["status"] == "observed"
         assert any(row["source"] == "stimulus" and row["row"]["id"] == stimulus
@@ -178,11 +164,7 @@ async def test_versions_survive_creation_retirement_withdrawal_and_deletion(clea
         assert [row["operation"] for row in history] == ["insert", "update"]
         assert history[0]["row"]["image"]["retired_at"] is None
         assert history[-1]["row"]["image"]["retired_at"] == NOW + 1
-        revisions = [row["row"] for row in result["items"] if row["source"] == "memo_revision"]
-        assert [row["state"] for row in revisions] == ["kept", "withdrawn"]
-        assert {str(row["memo_id"]) for row in revisions} == {kept.id}
         assert any(row["source"] == "note_revision" for row in result["items"])
-        assert foreign.id not in str(result) and prior.id not in str(result)
         await check_consumers(result)
         deletion = await effect_boundary(engine)
         async with engine.begin() as conn:

@@ -97,15 +97,7 @@ observing their behaviour. Reverting production changes left the suite green;
 subsequent mutation checks exposed weak selectors, assertions and fakes. A green
 suite alone could not prove the repaired behaviour was guarded.
 
-Use a hand-picked mutation, or `make mutate TABLE=scripts/mutations/<name>.json`.
-The table records what a branch proved and is deliberately outside `make gate`.
-First establish a collecting, green baseline. Pytest exit 5 means nothing was
-collected, not a failed test. The mutant must fail because the reverted behaviour
-is observed, not through a broken replacement or `NameError`. A `BROKEN ENTRY`
-is a finding about the evidence and must be corrected before claiming that proof.
-Repair this diff's broken guards; compare historical failures with the base and
-keep unrelated existing debt outside the change. Missing required proof remains
-unavailable, never a pass. `nora-prove-fix` owns the bounded table procedure.
+`nora-prove-fix` owns the manual revert and restore procedure.
 
 ## Issues
 

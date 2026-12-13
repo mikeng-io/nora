@@ -18,7 +18,6 @@ from evals.projection import MAX_PROJECTION_BYTES, evidence_text, project
 from evals.projection_schema import PARTS, EvidenceItem
 from evals.rollup import roll_up
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.memo import SqlMemoStore
 from nora.subject.effects import EffectScope, effect_boundary
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 
@@ -63,14 +62,6 @@ async def _measure(evidence, cursor, span, engine, boundary, **items):
     return await project(evidence, cursor=cursor, root=span.get_span_context(), engine=engine,
                          boundary=boundary, effect_scope=EffectScope(UNIT, (("signal", ROOM),), ()),
                          **items)
-
-
-async def _memo(engine, unit, title):
-    return await SqlMemoStore(engine).create(
-        unit=unit, platform="signal", conversation_id=ROOM, title=title,
-        body="## Kept\n- Generated retained fact [1]", citations=("1",), mode="told",
-        established_by="generated-cognition", model=None, now_ms=NOW,
-    )
 
 
 @pytest.mark.asyncio
@@ -152,7 +143,6 @@ async def test_trial_parts_trace_and_citations_are_bound_to_their_sources(tmp_pa
     fact = EvidenceItem("db:fact", "generated oracle fact")
     engine = create_sql_engine(clean_pg_url)
     try:
-        await _memo(engine, UNIT, "generated prior memo")
         boundary = await effect_boundary(engine)
         with _trace(tmp_path) as (evidence, tracer):
             cursor = evidence.cursor()
@@ -176,8 +166,6 @@ async def test_trial_parts_trace_and_citations_are_bound_to_their_sources(tmp_pa
                 }) as judge:
                     judge.add_event("nora.model.request", {"nora.model.request.body": "judge text"})
                     judge_child = _tool(tracer, "generated_judge_child")
-                own = await _memo(engine, UNIT, "generated owned memo")
-                foreign = await _memo(engine, "another-generated-unit", "generated foreign memo")
             measured = await _measure(
                 evidence, cursor, root, engine, boundary, scope=(scope,), facts=(fact,))
             original = evidence.since(cursor)
@@ -212,13 +200,8 @@ async def test_trial_parts_trace_and_citations_are_bound_to_their_sources(tmp_pa
     assert len(boundary_items) == 1
     assert boundary_items[0].citation.startswith("bnd:")
     assert dict(boundary_items[0].fields) == WORLD
-    assert str(own.id) in str(measured.happened)
-    assert str(foreign.id) not in str(measured.happened)
-    assert "generated prior memo" not in str(measured.happened)
     sources = [measured.resolve(citation) for citation in measured.emitted_ids]
-    assert all(source in original or source in (scope, fact)
-               or (source["source"] in {"memo", "memo_revision"}
-                   and str(own.id) in str(source)) for source in sources)
+    assert all(source in original or source in (scope, fact) for source in sources)
     with pytest.raises(KeyError):
         measured.resolve("sp:0000000000000001")
 

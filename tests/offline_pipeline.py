@@ -279,10 +279,7 @@ def build_offline_pipeline(
             policy=room_allowlist(),
             participation_runner=participation_runner,
             # The proactive act turn's runner: its OWN, as the composition root builds
-            # it (a separate runner at `[proactive] reasoning_effort`). The act suite
-            # drives `FirePath.run` through
-            # `tests/offline_eval_support.run_proactive_act_case` rather than this seam,
-            # so this is parity with production's kwarg names.
+            # it (a separate runner at `[proactive] reasoning_effort`).
             proactive_runner=proactive_runner,
             # The shadow mirror, mirrored from the composition root's gating (the parity
             # test pins these kwarg NAMES to production's): an offline/eval run can review

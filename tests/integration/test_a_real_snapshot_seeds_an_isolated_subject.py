@@ -32,10 +32,9 @@ from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
-from nora.infra.sql.schema import CULTURE, CULTURE_REVISION, MESSAGES
+from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.standing import SqlStandingStore
 from nora.subject import (
     Knowledge,
@@ -116,7 +115,6 @@ async def source(
             ),
             standing="they are deciding whether friday still works",
             standing_age_hours=3.0,
-            culture="they confirm plans late and nobody minds",
             notes=(NoteSeed(
                 title="Friday dinner", description="whether friday holds",
                 body="nobody has confirmed friday", uncertainty="open",
@@ -132,11 +130,6 @@ async def source(
         body="friday is off; saturday is the plan", fold_count=4,
         updated_at=BEFORE_MS + 2 * HOUR,
     ))
-    culture_key = ROOM[1]
-    await SqlCultureStore(engine).append(
-        key=culture_key, body="they confirm plans late, and now they say so",
-        written_at=BEFORE_MS + 3 * HOUR, established_by="run-8",
-    )
     notes = SqlNoteStore(engine)
     unit = "nora"
     [note] = await notes.standing(unit=unit)
@@ -281,24 +274,18 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
     one, because the judge is a third-party call."""
     seeded = await _seed(sandbox, source)
     assert seeded.transcript == (
-        '<m n="1" age="10m ago" from="Miles" author_id="miles_novak" '
-        'at="2025-07-08T18:30:00+00:00">are we still on for friday</m>',
-        '<m n="2" age="4m ago" from="Miles" author_id="unknown" '
-        'at="2025-07-08T18:36:00+00:00">i can\'t make it</m>',
-        '<m n="3" age="just now" from="Nora" author_id="nora" '
-        'at="2025-07-08T18:40:00+00:00" delivery="not delivered">want me to move it?</m>',
+        '<m n="1" at="2025-07-08 Tue 18:30 (10m ago)" from="Miles" '
+        'author_id="miles_novak">are we still on for friday</m>',
+        '<m n="2" at="2025-07-08 Tue 18:36 (4m ago)" from="Miles" '
+        'author_id="unknown">i can\'t make it</m>',
+        '<m n="3" at="2025-07-08 Tue 18:40 (just now)" from="Nora" author_id="nora" '
+        'delivery="not delivered">want me to move it?</m>',
     )
     joined = "\n".join(seeded.transcript)
     sender_ids = {r.sender_id for r in await _rows(sandbox)}
     assert sender_ids  # the minted ids exist, and none of them is rendered
     for raw in (*sender_ids, "+88387175396", "+852"):
         assert raw not in joined
-
-
-def _culture_head(key: str) -> sa.Select[tuple[str]]:
-    return sa.select(CULTURE_REVISION.c.body).join(
-        CULTURE, CULTURE.c.head_revision_id == CULTURE_REVISION.c.id,
-    ).where(CULTURE.c.key == key)
 
 
 # --- the source is untouched -------------------------------------------------
@@ -393,7 +380,6 @@ async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
                 sa.select(MESSAGES.c.body).where(MESSAGES.c.conversation_id == ROOM[1])
                 .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
             )).scalars().all())
-            head = (await conn.execute(_culture_head(ROOM[1]))).one()
         standing = await SqlStandingStore(engine).read(platform=ROOM[0], conversation_id=ROOM[1])
         notes = await SqlNoteStore(engine).standing(unit="nora")
         # Reminders too: `_reminders` is the newest read and the only one
@@ -401,7 +387,7 @@ async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
         # `mark`/`cancel` leaking back here is exactly what this catches.
         reminders = await SqlReminderStore(engine).all_pending(limit=50)
         return (
-            bodies, standing.body if standing else None, head.body,
+            bodies, standing.body if standing else None,
             tuple(sorted((n.title, n.head_revision_id) for n in notes)),
             tuple(sorted((r.text, r.state.value) for r in reminders)),
         )

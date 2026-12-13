@@ -128,9 +128,8 @@ async def test_the_real_sdk_retains_the_exchange_and_requirements(occasion):
 class _RecordConnection:
     """Local SQL scaffolding: answer only matching table, handle and unit reads."""
 
-    def __init__(self, trace, memo=None):
+    def __init__(self, trace):
         self.trace = trace
-        self.memo = memo
 
     async def execute(self, stmt):
         from types import SimpleNamespace
@@ -150,57 +149,28 @@ class _RecordConnection:
             return SimpleNamespace(first=lambda: row)
         if "FROM messages" in tables:
             return SimpleNamespace(scalar_one_or_none=lambda: "signal")
-        if "FROM memo" in tables:
-            return SimpleNamespace(one_or_none=lambda: self.memo, all=lambda: [self.memo])
         raise AssertionError(str(stmt))
 
 
-def _record_engine(conn):
-    from contextlib import asynccontextmanager
-    from types import SimpleNamespace
-
-    @asynccontextmanager
-    async def connect():
-        yield conn
-
-    return SimpleNamespace(connect=connect, begin=connect)
-
-
-async def test_turn_citations_derive_note_and_memo_disclosure_and_refuse_unknown_records():
-    from types import SimpleNamespace
-    from uuid import UUID
-
+async def test_turn_citations_derive_note_disclosure():
     from nora.agent.lineage import section_permits
     from nora.domain.lineage import ROW, Lineage, LiveRoom
-    from nora.infra.sql.memo import SqlMemoStore
     from nora.infra.sql.notes import _revision_lineage
 
     req = replace(REQ, location=True, location_subjects=("p2",), exclude_persons=("p2",))
     trace = _trace([[req.to_json()]])
     body = "## Open\n- checked turn(t7)\n"
-    row = SimpleNamespace(
-        mid=str(UUID(int=7)), unit="u1", platform="signal", conversation_id="room-a",
-        created_at=1, id="generated-revision", memo_id="generated-memo", seq=1,
-        title="checked fact", body="## Kept\n- checked turn(t7)", citations=["turn(t7)"],
-        mode="told", state="kept", written_at=1, established_by="cognition:u1", model=None,
-    )
-    conn = _RecordConnection(trace, row)
     note_lineage, _ = await _revision_lineage(
-        conn, body=body, origin="room-a", first=True, unit="u1",
+        _RecordConnection(trace), body=body, origin="room-a", first=True, unit="u1",
     )
     live = LiveRoom(frozenset({"p1"}))
     allowed = _target().with_live(live)
     denied = _target(replace(B, location=False)).with_live(live)
     assert section_permits(note_lineage.section(ROW), allowed, origin="room-a")
     assert not section_permits(note_lineage.section(ROW), denied, origin="room-a")
-    memo = await SqlMemoStore(_record_engine(conn)).get(
-        unit="u1", memo_id=str(UUID(int=7)),
-    )
-    assert memo is not None
-    for lineage in (note_lineage, memo.head.lineage):
-        # The stored JSON round trip preserves exclusions and location together.
-        entries = Lineage.from_json(lineage.to_json()).section(ROW)
-        assert section_permits(entries, allowed, origin=None)
-        assert not section_permits(entries, denied, origin=None)
-        assert not section_permits(entries, _target(replace(B, persons=frozenset({"p2"})))
-                                   .with_live(live), origin=None)
+    # The stored JSON round trip preserves exclusions and location together.
+    entries = Lineage.from_json(note_lineage.to_json()).section(ROW)
+    assert section_permits(entries, allowed, origin=None)
+    assert not section_permits(entries, denied, origin=None)
+    assert not section_permits(entries, _target(replace(B, persons=frozenset({"p2"})))
+                               .with_live(live), origin=None)

@@ -19,10 +19,8 @@ from __future__ import annotations
 
 import logging
 import os
-import uuid
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -35,20 +33,16 @@ from nora.agent.guards import LeakGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.whereis import Circle
 from nora.app.agent_runner import LiveAgentRunner
-from nora.app.fire import FirePath, proactive_occasion
-from nora.app.proactive_screen import ProactiveScreen
 from nora.config import Config, ConfigError
 from nora.config import load as load_config
 from nora.doctrine.loader import Doctrine, DoctrineStore
-from nora.domain.models import DeliveryStatus, PersonRef, TranscriptRow
+from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.notes import Note, NoteRevision
-from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
 from nora.engagement.stages.deliver import BUDGET_STOP_REASONS as _BUDGET_STOP_REASONS
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
-from nora.policy import permissive_policy
 from nora.tag import is_tagged
 from nora.testing import (
     BACKED_TOOLS,
@@ -60,14 +54,8 @@ from nora.testing import (
     CannedStreetParkingProvider,
     CannedTransitSource,
     CannedWeatherProvider,
-    FakeAdapter,
-    FakeObservationStore,
-    FakeRosterSource,
-    InMemoryNoteStore,
-    InMemoryStandingStore,
     transcript_rows,
 )
-from nora.testing.fakes import FakeRecordStore
 
 #: The single person the eval harness identity (`_IDENTITY_TOML`) maps — the
 #: harness's `+852111` sender resolves to this person_id (kept as the REAL
@@ -122,7 +110,6 @@ __all__ = [
     "is_tagged",
     "load_config",
     "load_persons",
-    "run_proactive_act_case",
     "seed_from_dict",
 ]
 
@@ -610,178 +597,3 @@ def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> Product
         notes.append((note, revision))
 
     return ProductionSeed(recents=tuple(recents), standing=standing, notes=tuple(notes))
-
-
-# The proactive ACT suite: the REAL FirePath
-# over one `kind="proactive"` row with the REAL ProactiveScreen in front of it,
-# graded on what the room heard (speak with must_cite, or silent).
-# ---------------------------------------------------------------------------
-
-#: The eval person, as `Persons` — the same `miles_novak`/`+852111` the harness
-#: identity maps, built in memory so the decide drive needs no temp file.
-# A REAL-SHAPED ROOM, not one synthetic member: a roster of one person with no
-# aliases cannot express a note written in the group's own handles with
-# nothing joining those handles to the roster. A fixture that cannot express
-# the defect grades a model on a problem it will never be given.
-#
-# Aliases are what the group actually types — the `@handle` a note's body is
-# written in — so a case can put one in a note and be graded on whether she
-# resolves it from the index or spends a tool call on it.
-_EVAL_PERSONS = Persons(
-    by_person={
-        "miles_novak": PersonRef(
-            person_id="miles_novak", name="Miles",
-            aliases=("熱咖啡", "mapleleaf"),
-        ),
-        "grant": PersonRef(
-            person_id="grant", name="Grant",
-            aliases=("明明",),
-        ),
-        "ada": PersonRef(person_id="ada", name="Ada"),
-        "ben": PersonRef(person_id="ben", name="Ben"),
-    },
-    index={
-        ("signal", "+852111"): "miles_novak",
-        ("signal", "+852222"): "grant",
-        ("signal", "+852333"): "ada",
-        ("signal", "+852444"): "ben",
-        ("discord", "u-miles"): "miles_novak",
-        ("discord", "u-grant"): "grant",
-        ("discord", "u-ada"): "ada",
-        ("discord", "u-ben"): "ben",
-    },
-)
-_EVAL_MEMBER = "+852111"
-@dataclass(frozen=True)
-class ProactiveActDrive:
-    """What one act run did: the fire path's outcome string (`sent`,
-    `silent`, `failed_*`, or the screen's `cancelled_*`), what the room
-    heard, how the loop ended, and whether the silence counter moved.
-    `screened` is the `ProactiveScreen` verdict — `None` when the row was
-    admitted and a model was called."""
-
-    outcome: str
-    sent: tuple[str, ...]
-    stop_reason: str | None
-    silence: int
-    screened: str | None
-    #: `nora_silent_failures_total{audience="proactive"}`, summed: a send the
-    #: guards refused, a budget cut, an invocation error. A `silent` outcome
-    #: with one of these behind it is a malfunction, not a decision.
-    silent_failures: int = 0
-
-
-async def run_proactive_act_case(
-    cfg: Config, *, runner: Any, now: datetime, row: Mapping[str, Any],
-    transcript: Sequence[Any], standing: str | None, notes: Sequence[Mapping[str, Any]],
-    note_moved: bool = False,
-) -> ProactiveActDrive:
-    """One act case: seed the eval room, build the row the Cognition session's
-    `remind` would have written, put it through the REAL `ProactiveScreen`
-    and — if admitted — the REAL `FirePath.run` with the proactive runner
-    (`tool_choice=auto`), and read back what the room heard.
-
-    `row` is `{note: <title>, intent, decided_hours_ago}`; `transcript`,
-    `standing` and `notes` take `seed_from_dict`'s shapes; `note_moved`
-    appends a TAG-PATH revision after the row was linked, which is exactly
-    what the screen cancels on (39 D11) — no model is called for it.
-    """
-    seed = seed_from_dict({
-        "transcript": list(transcript), "standing": standing or "",
-        "notes": [dict(n) for n in notes],
-    })
-    note_store = InMemoryNoteStore()
-    for note, revision in seed.notes:
-        note_store.notes[note.id] = note
-        note_store.revisions[revision.id] = revision
-    linked = next((n for n, _ in seed.notes if n.title == row["note"]), None)
-    if linked is None:
-        raise ValueError(f"act case names note {row['note']!r} that its notes do not seed")
-    reminder = Reminder(
-        id=uuid.uuid4(), requester_person_id="nora", platform="signal",
-        conversation_id="g1", conversation_type="group", text=str(row["intent"]),
-        created_at=now - timedelta(hours=float(row.get("decided_hours_ago", 6))),
-        due_at=now, state=ReminderState.FIRING, fired_at=None, outcome=None,
-        kind="proactive",
-        payload={
-            "note_id": linked.id, "revision_id": linked.head_revision_id,
-            "note_title": linked.title, "intent": str(row["intent"]),
-        },
-    )
-    if note_moved:
-        await note_store.append_revision(
-            unit=_EVAL_UNIT, note_id=linked.id,
-            body=f"{seed.notes[0][1].body}\nSettled by the room.",
-            parent_revision_id=linked.head_revision_id, established_by="tag:eval",
-            now_ms=int(now.timestamp() * 1000) - 60_000,
-        )
-    refusal = await ProactiveScreen(policy=permissive_policy(), notes=note_store).refusal(reminder)
-    if refusal is not None:
-        _state, why = refusal
-        return ProactiveActDrive(outcome=why, sent=(), stop_reason=None, silence=0, screened=why)
-
-    metrics = Metrics()
-    records = FakeRecordStore()
-    for r in seed.recents:
-        records.rows.append({
-            "id": r.id, "platform": "signal", "conversation_id": "g1",
-            "sender_id": r.sender_id, "sender_name": r.sender_name,
-            "person_id": r.person_id, "ts": r.ts, "body": r.body, "is_nora": r.is_nora,
-            "delivery_status": r.delivery_status, "quoted_ts": r.quoted_ts,
-            "raw_json": r.raw_json, "media_json": r.media_json,
-        })
-    standing_store = InMemoryStandingStore()
-    if seed.standing is not None:
-        await standing_store.write(standing=Standing(
-            platform="signal", conversation_id="g1", body=seed.standing.body,
-            fold_count=1, updated_at=int(now.timestamp() * 1000) - 3_600_000,
-        ))
-    doctrine = DoctrineStore(
-        cfg.doctrine.dir, strict=cfg.doctrine.strict, reload="never",
-        canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-        trigger=cfg.engagement.trigger.text, language_hint=cfg.doctrine.language_hint,
-        tool_names=TOOL_NAMES, metrics=metrics,
-    )
-    adapter = FakeAdapter()
-    path = FirePath(
-        persons=_EVAL_PERSONS, records=records,
-        doctrine_store=doctrine, metrics=metrics, runner=runner,
-        adapters={"signal": cast(Any, adapter)},
-        registry=build_eval_tool_registry(
-            notes=note_store,
-            # Production's FirePath registry always holds the observation
-            # Record, so this eval surface must too — empty, since nothing
-            # seeds one, which is `nothing_found` rather than a withheld tool.
-            observations=FakeObservationStore()),
-        canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
-        ai_peer="nora", context_window=cfg.store.context_window,
-        limits=factory.build_limits(
-            output_tokens=cfg.llm.limits.output_tokens, turns=cfg.llm.limits.turns,
-            total_tokens=cfg.llm.limits.total_tokens,
-        ),
-        timeout_seconds=cfg.heartbeat.timeout_seconds, clock=lambda: now,
-        rosters={"signal": FakeRosterSource(groups={"g1": (frozenset({_EVAL_MEMBER}),)})},
-        event_registry={"proactive": proactive_occasion},
-        standing=standing_store, notes=note_store, policy=permissive_policy(),
-        proactive_runner=runner,
-    )
-    outcome = await path.run([reminder])
-    counts: dict[str, float] = {}
-    for (name, labels), value in metrics.snapshot().items():
-        if name == "nora_llm_stop_reason_total" and value:
-            reason = dict(labels).get("reason", "")
-            if reason:
-                counts[reason] = counts.get(reason, 0.0) + value
-    stop_reason = (
-        sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] if counts else None
-    )
-    silent_failures = sum(
-        value for (name, labels), value in metrics.snapshot().items()
-        if name == "nora_silent_failures_total"
-        and dict(labels).get("audience") == "proactive"
-    )
-    return ProactiveActDrive(
-        outcome=outcome, sent=tuple(adapter.texts), stop_reason=stop_reason,
-        silence=int(metrics.get("nora_proactive_silence_total", platform="signal")),
-        screened=None, silent_failures=int(silent_failures),
-    )

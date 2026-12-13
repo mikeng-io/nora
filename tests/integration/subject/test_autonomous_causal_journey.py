@@ -25,7 +25,7 @@ async def _observe_wake(driver, scope, body, ordinal, seen, evidence, output):
     boundary = await effect_boundary(engine)
     before = await snapshot(
         engine, unit=scope.unit, rooms=scope.rooms, profile_keys=scope.profile_keys,
-        now_ms=driver.semantic_now_ms(), metrics=driver.subject.deps.metrics)
+        now_ms=driver.semantic_now_ms())
     incoming, event, _ = await driver.ingress(body, event_id=f"generated-wake-{ordinal}")
     ctx = {"incoming": incoming, "event": event, "at_ms": incoming.sent_ms,
            "boundary": boundary, "engine": engine}

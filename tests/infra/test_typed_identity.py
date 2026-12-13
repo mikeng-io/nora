@@ -211,22 +211,6 @@ async def test_fallback_revision_preserves_same_fact_and_dates_changed_fact(env)
     assert rows == [value, value, changed]
 
 
-@pytest.mark.parametrize("field", ["name", "value", "unit"])
-@pytest.mark.parametrize("unsafe", ["+85291234567", "22.31234, 114.12345"])
-async def test_fallback_all_components_pass_real_egress_screen(env, field, unsafe):
-    from nora.agent.dream_screen import text_offence
-    from nora.infra.sql.profile import SqlProfileStore
-
-    env.store = SqlProfileStore(env.engine, screen=text_offence)
-    value = {"name": "height", "value": 178, "unit": "cm", field: unsafe}
-    op = AddOp(part="facts", kind="attribute", text="safe prose", mode="told",
-               citations=("101",), told_by=KIT, fact_key="attribute", fact_value=value)
-    result = await _write(env, [op])
-    assert result.status == "refused"
-    assert result.refusals[0].reason in {"identifier", "coordinate", "invalid_fact"}
-    assert await env.store.account_heads(key=ACCOUNT.key) == ()
-
-
 async def test_boolean_and_number_are_distinct_fallback_revisions(env):
     first = AddOp(part="facts", kind="attribute", text="explicit value", mode="told",
                   citations=("101",), told_by=KIT, fact_key="attribute",
@@ -238,16 +222,3 @@ async def test_boolean_and_number_are_distinct_fallback_revisions(env):
     [line] = await env.store.account_heads(key=ACCOUNT.key)
     assert type(line.fact_value["value"]) is int
     assert line.as_of == CITABLE.messages[102].ts
-
-
-async def test_numeric_value_and_unit_cannot_assemble_unscreened_coordinates(env):
-    from nora.agent.dream_screen import text_offence
-    from nora.infra.sql.profile import SqlProfileStore
-
-    env.store = SqlProfileStore(env.engine, screen=text_offence)
-    op = AddOp(part="facts", kind="attribute", text="safe prose", mode="told",
-               citations=("101",), told_by=KIT, fact_key="attribute",
-               fact_value={"name": "location", "value": 22.31234, "unit": ", 114.12345"})
-    result = await _write(env, [op])
-    assert result.status == "refused" and result.refusals[0].reason == "coordinate"
-    assert await env.store.account_heads(key=ACCOUNT.key) == ()

@@ -131,8 +131,7 @@ those leak into every imported module and once inflated a count 15x
     and Simplified Chinese, and decoded JSON, URL, HTML and base64 layers. UTF-16, undecodable
     bytes, symlinks and gitlinks stay ERRORs with a declared allowlist, and a
     declared binary is scanned for embedded strings, never skipped. Every
-    rule is guarded by a named test, shown by a mutation table
-    (`scripts/mutations/pii-precommit-detector.json`). Since round 3 it is
+    rule is guarded by a named test. Since round 3 it is
     deterministic end to end -- the model adjudicator and commit judge were
     removed, and a finding clears only by a pushed declaration, the private
     pseudonym registry or a human acknowledgement. It is still not a

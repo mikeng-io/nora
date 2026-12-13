@@ -1,9 +1,0 @@
-[
-  {
-    "name": "A tool report cannot inject markup into the engagement floor",
-    "file": "nora/domain/blocks.py",
-    "old": "        f\"{mark}{escape(text)}\"",
-    "new": "        f\"{mark}{text}\"",
-    "target": "tests/unit/test_subagents_block.py::test_a_report_is_cut_to_its_opening_on_one_line_and_escaped"
-  }
-]

@@ -353,7 +353,6 @@ def test_hosted_go_jobs_cover_each_deployed_module():
 @pytest.mark.parametrize(("paths", "readers", "testmon"), [
     (["nora/app.py"], "DEFERRED", True),
     (["nora/doctrine/core.md"], "ALL", False),
-    (["evals/rebuilt/entry.py"], "NARROWED", True),  # a mutation table names it
     (["tests/conftest.py"], "ALL", False),
     (["uv.lock"], "ALL", False),
     (["unknown.xyz"], "NARROWED", False),
