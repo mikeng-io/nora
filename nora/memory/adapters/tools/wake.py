@@ -62,7 +62,7 @@ _CommitInput = Annotated[
 ]
 
 
-_INSTANT = "An ISO timestamp with a UTC offset, such as 2026-10-02T17:45:00+08:00."
+_INSTANT = "A time as shown in your context, such as 2026-10-02 17:45, Hong Kong time."
 _INSTANT_FIELDS = frozenset(
     {"at", "until", "deadline", "review_time", "window_end", "valid_from", "valid_to"},
 )

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime
 
-from nora.domain.prompt import HKT as _HKT
+from nora.domain.prompt import HKT as _HKT  # noqa: F401  (the tool layer's zone, re-exported)
 
 
 def utc_now() -> datetime:
@@ -16,24 +16,3 @@ def utc_now() -> datetime:
     the tool layer has ONE clock rather than two that can disagree.
     """
     return datetime.now(UTC)
-
-
-def _parse_when(raw: str) -> datetime | None:
-    """The model's `when`, as an instant — or `None` when it is not one."""
-    try:
-        parsed = datetime.fromisoformat(str(raw).strip())
-    except (TypeError, ValueError):
-        return None
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        return parsed.replace(tzinfo=_HKT)
-    return parsed
-
-
-def _parse_until(raw: str) -> datetime | None:
-    """`until` as an instant — and a BARE DATE means the END of that day."""
-    text = str(raw).strip()
-    try:
-        day = date.fromisoformat(text)
-    except (TypeError, ValueError):
-        return _parse_when(text)
-    return datetime.combine(day, time.max).replace(tzinfo=_HKT)

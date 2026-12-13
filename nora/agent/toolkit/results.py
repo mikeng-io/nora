@@ -3,14 +3,14 @@ from __future__ import annotations
 import itertools
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime, time
+from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from nora.agent.toolkit.clock import _HKT, _parse_when
 from nora.agent.toolkit.media import _MEDIA_READ
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.memo import MemoRevision
 from nora.domain.ports import OutboundQuote
+from nora.domain.time_text import read_time
 
 log = logging.getLogger("nora.tools")
 
@@ -160,10 +160,5 @@ def _audit_safe(value: Any) -> Any:
 
 
 def _memory_day(raw: str, *, end: bool) -> datetime | None:
-    """`graph_search`'s `since` (`end=False`) or `until` (`end=True`) as an"""
-    text = str(raw).strip()
-    try:
-        day = date.fromisoformat(text)
-    except (TypeError, ValueError):
-        return _parse_when(text)
-    return datetime.combine(day, time.max if end else time.min).replace(tzinfo=_HKT)
+    """`graph_search`'s `since` (`end=False`) or `until` (`end=True`) as an instant."""
+    return read_time(str(raw), end_of_day=end)

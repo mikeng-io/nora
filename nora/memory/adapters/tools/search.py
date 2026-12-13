@@ -399,8 +399,8 @@ def _make_graph_search(deps):
         Args:
             query: Topic or phrase to find.
             person: Name of a person to use as an additional graph anchor.
-            since: First day to include, as an ISO calendar date.
-            until: Last day to include, as an ISO calendar date.
+            since: First day or time to include, as shown in your context.
+            until: Last day or time to include, as shown in your context.
             depth: Maximum hops for a read by person alone.
             exact_terms: Literal words or phrases. Count a row matching any term once.
             sender: Name of the message author in the rooms you can read.

@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
+from nora.domain.time_text import ZONE, read_time
 from nora.memory.app.act_scope import (
     active_act_authority,
     pass_created_intentions,
@@ -44,7 +45,7 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again. "
-        "A time needs a date, a time and a UTC offset.",
+        "Write a time as shown in your context, such as 2026-10-02 17:45.",
     "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
     "citation_not_shown": "Use a citation from this pass's context or graph reads.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
@@ -137,9 +138,31 @@ def _limit_passive_commit(entry: IntentionProposal, created: Collection[str]) ->
     return None
 
 
+_DAY_START = frozenset({"at", "review_time", "valid_from"})
+_DAY_END = frozenset({"until", "deadline", "window_end", "valid_to"})
+
+
+def _read_times(raw: dict) -> dict:
+    """Her times, shown or ISO, as ISO with an offset; an unreadable one stays for refusal."""
+    out = dict(raw)
+    for key in _DAY_START | _DAY_END:
+        if (at := read_time(raw.get(key), end_of_day=key in _DAY_END)) is not None:
+            out[key] = at.isoformat()
+    value = raw.get("value")
+    if raw.get("form") == "deadline":  # a deadline's day alone means its end
+        inner = value.get("at") if isinstance(value, dict) else value
+        if (at := read_time(inner, end_of_day=True)) is not None:
+            out["value"] = {**value, "at": at.isoformat()} if isinstance(value, dict) \
+                else at.isoformat()
+    if raw.get("kind") == "time" and "zone" not in raw:
+        out["zone"] = ZONE
+    return out
+
+
 def resolve_operation_handles(raw: object) -> object:
     if not isinstance(raw, dict):
         return raw
+    raw = _read_times(raw)
     refs = {"base", "source", "target", "witness", "graph_id"}
     lists = {"citations", "draws_on", "rests_on", "serves", "about"}
     return {

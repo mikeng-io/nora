@@ -20,6 +20,7 @@ from nora.domain.models import (
 )
 from nora.domain.prompt import stamp
 from nora.domain.quote_window import first_by_ts
+from nora.domain.time_text import fold_time_text
 
 ALONE_MAX_CHARS = 20
 
@@ -159,11 +160,6 @@ def _transcript_messages(
     return out, threaded
 
 
-_BEFORE_FOLDED = re.compile(
-    r"\b(?:HKT|mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)?\b",
-    re.IGNORECASE,
-)
-
 _BEFORE_SHAPE = re.compile(r"(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2})(?::(\d{2})(?:\.(\d{3}))?)?)?")
 
 
@@ -171,10 +167,7 @@ def _before_bound(before: str | None, now: datetime) -> int | None:
     """`before` as an exclusive epoch-ms bound on `ts`, or `None` to read the"""
     if before is None:
         return None
-    text = re.sub(r"\((?:just now|\d+[mhd] ago)\)", " ", str(before))
-    text = re.sub(r"(?<=\d)T(?=\d)", " ", text)
-    text = _BEFORE_FOLDED.sub(" ", text)
-    text = " ".join(text.split())
+    text = fold_time_text(re.sub(r"(?<=\d)T(?=\d)", " ", str(before)))
     if not text:
         return None
     shape = _BEFORE_SHAPE.fullmatch(text)

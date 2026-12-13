@@ -92,7 +92,7 @@ class RecurrenceInput(TypedDict):
 class TimeTriggerInput(TypedDict):
     kind: Literal["time"]
     at: str
-    zone: str
+    zone: NotRequired[str]
     recurrence: NotRequired[RecurrenceInput]
 
 

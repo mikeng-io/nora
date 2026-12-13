@@ -179,20 +179,13 @@ class SqlPassAnchors:
                     declaration.bounds(scope.as_of or now, clock=ceiling, data=data),
                     audience.reading, concerns, people,
                 )
-                rooms = tuple(
-                    dict.fromkeys(
-                        authority.room_keys[ref]
-                        for ref in seeds.rooms
-                        if ref in authority.room_keys
-                    )
-                )
+                rooms = tuple(dict.fromkeys(
+                    authority.room_keys[ref] for ref in seeds.rooms if ref in authority.room_keys))
                 standing_limit = 0
-                if isinstance(data, (CalledInput, AmbientInput, ProactiveInput)):
+                if isinstance(data, (CalledInput, AmbientInput, ProactiveInput, WakeInput)):
                     standing_limit = declaration.window[2] + 1
                 elif isinstance(data, DebriefInput):
                     standing_limit = _ANCHOR_BUDGET.rows
-                elif isinstance(data, WakeInput):
-                    standing_limit = declaration.window[2] + 1
                 pointers, room_ids, standing = await queries.pass_keys(
                     (*rooms, *readable), (*people, *companions), standing_limit,
                 )
