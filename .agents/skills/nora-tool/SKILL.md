@@ -92,7 +92,7 @@ it does not restate the reasons. Every tool lives in its area's adapter (`nora/<
 3. Record the outcome on the tool's metric for every return path, the way
    `x_search` calls `_record` before each return.
 
-## 6. Tests, then the gate
+## 6. Focused tests
 
 ```bash
 uv run pytest -q tests/test_tool_surface_policy.py tests/architecture/test_tool_names.py \
@@ -100,7 +100,7 @@ uv run pytest -q tests/test_tool_surface_policy.py tests/architecture/test_tool_
   <the tool's own tests> > "${TMPDIR:-/tmp}/tool-tests.log" 2>&1; RC=$?
 echo "RC=$RC"; grep -E 'passed|failed|error' "${TMPDIR:-/tmp}/tool-tests.log"
 ```
-PASS is `RC=0` and a passed count. Then `make gate` through `nora-land`.
+PASS is `RC=0` and a passed count. Follow the [workflow](../../../docs/engineering/orchestration.md) for CI.
 
 What the tests enforce:
 - **Enforced:** charset and `<domain>_<verb>` (`tests/architecture/test_tool_names.py`);

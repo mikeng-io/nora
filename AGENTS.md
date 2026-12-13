@@ -1,12 +1,8 @@
 # AGENTS.md
-The entry point for any agent working in this repo. `CLAUDE.md` points here so
-there is one copy. Start or resume engineering work with `nora-work`: it routes
-the current outcome through the lifecycle in [docs/engineering/orchestration.md](docs/engineering/orchestration.md).
-That policy owns responsibilities and boundaries; skills own procedures. Load
-only the skill and references needed for the next action, before that action.
-
-State current instructions once; revise their owner in place. Delete obsolete
-rules. Git is the history.
+Start or resume work with `nora-work` and the
+[engineering workflow](docs/engineering/orchestration.md). Use the
+[skills table](#skills-the-procedures) for the next action. `CLAUDE.md`
+points here.
 
 ## The spine: comprehend → measure → serialize
 
@@ -39,7 +35,7 @@ the operator's rulings), Correctness (measured), Completeness (the whole slice).
 
 ## Build the least that works
 
-Nora is an experimental, self-hosted project: maintainable, not ceremonial.
+Apply this to both code and process.
 Read the real flow end to end, then stop at the first rung that holds:
 
 1. Does it need to exist? 2. Is it already in this codebase? 3. Does the
@@ -82,9 +78,8 @@ NEEDS YOU   only what requires the operator, with the real trade-off
 
 Lead with the conclusion; headers are subjects, not verdicts; no internal
 identifiers in prose; errors get one clause; reasoning goes in the artifact,
-not the message. **Proceed unless blocked**: stop only for a blocker or what the
-operator alone holds: intent, authority or a redesign (`nora-work`). Merges deploy through the release pipeline; deploy by
-hand only on request, for host config, or to recover.
+not the message. Follow the [workflow](docs/engineering/orchestration.md#escalation)
+for decisions that need Mike.
 
 **Decisions change on evidence, not argument**: a measurement, read-back or probe
 changes one in a line; a better-argued restatement does not, so hold. Write the
@@ -94,9 +89,7 @@ reading that would overturn it when you decide. A decision the operator locked i
 
 Write and review every change against [docs/engineering/code-standards.md](docs/engineering/code-standards.md):
 the cross-cutting rules, then the section for each stack the diff touches.
-A reviewer's finding names the rule it breaks. A failure no rule caught is
-recorded in [docs/engineering/lessons.md](docs/engineering/lessons.md); a
-lesson seen on three separate days becomes a standard.
+A reviewer's finding names the rule it breaks.
 
 ## Never
 
@@ -104,7 +97,7 @@ lesson seen on three separate days becomes a standard.
 - Point signal-cli at another account, re-register it or unlink its device
   without an explicit decision.
 - Reference the archived legacy profile path, or reuse a Hermes gateway.
-- Edit, commit or merge on `master` in this checkout; every change starts in
+- Edit, commit or merge on `master` in this checkout; each effort starts in
   its own worktree. Never run two agents against one checkout.
 - Take a decision number from a chat agreement; allocate it at merge time.
 
@@ -138,23 +131,23 @@ Master pushes release automatically (`nora-release`); `nora-deploy` deploys.
 
 Policy and skills name no coding agent, session host or model: how a runtime
 does a step is in `.agents/runtimes/`, which model does it is `.agents/lanes.md`,
-and a ruling lives in the repo or Linear, never in one tool's memory.
+and the repo owns current rulings.
 Each is `.agents/skills/<name>/SKILL.md`, linked from `.claude/skills/<name>`: the
 order of the commands and the check after each; a new skill adds both at once.
 
 | when the task is | load |
 |---|---|
-| starting or resuming engineering work, choosing the next stage, or handing over | `nora-work` |
-| starting a change, running the gate, committing, opening or merging a PR | `nora-land` |
-| turning a design or issue into briefs, delegating a build, or reading a builder's result back | `nora-dispatch` |
-| reviewing a change against its original scope and acceptance | `nora-review` |
+| starting or resuming an effort | `nora-work` |
+| using the working branch, testing, committing, running CI or merging the PR | `nora-land` |
+| delegating, integrating a result or handing over | `nora-dispatch` |
+| reviewing the whole change before merge or performing a requested audit | `nora-review` |
 | an architecture change, or any edit under `docs/design/` | `nora-design` |
 | a new DEC or R row, an ADR, an issue, a roadmap direction, or citing a decision | `nora-decision` |
 | putting merged code or config live on `nora-host`, or checking it is live | `nora-deploy` |
 | cutting a release: the release-please PR, the `vX.Y.Z` tag, the GitHub Release | `nora-release` |
 | reading a trace, a metric, a row or a log as evidence | `nora-readback` |
 | investigating a failure to its root cause, or an architecture verdict | `nora-diagnose` |
-| confirming a built prompt, doctrine, tool-text or routing fix with the eval suite (find the cause offline first) | `nora-eval` |
+| checking model behavior on real data or comparing authorized eval runs | `nora-eval` |
 | writing or changing a test under `tests/` | `nora-test` |
 | proving a fix is guarded (revert, watch a named test go red, restore) | `nora-prove-fix` |
 | adding a module, or moving or splitting code | `nora-structure` |

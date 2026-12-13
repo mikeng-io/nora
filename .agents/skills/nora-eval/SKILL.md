@@ -5,8 +5,12 @@ description: Confirms a built change to a prompt, doctrine, objective, tool text
 
 # nora-eval
 
-Use the [eval SOP](../../../docs/operations/eval-sop.md) as the execution
-procedure. Use [the measurement contract](../../../docs/engineering/evaluation-measurement.md)
+Start with the [real run](../../../docs/engineering/orchestration.md#run-the-real-thing-first).
+Check the eval checkout against the working branch. Show Mike the safe output
+before building evaluation tools. Respect spend limits throughout.
+
+For an authorized scored comparison, use the [eval SOP](../../../docs/operations/eval-sop.md).
+Use [the measurement contract](../../../docs/engineering/evaluation-measurement.md)
 for evidence, binding rules and comparability.
 
 1. **Diagnose offline.** Read the case's anchor, stimuli, rendered inputs, tool

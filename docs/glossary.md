@@ -16,7 +16,7 @@
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
-| aggregate | a computed row derived over items, such as an episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | alias | a nickname the operator wrote for an identity, trusted because a human authored it, which resolves a lookup target and never a sender |  | [design/identity/identity.md](design/identity/identity.md) |
 | ambient | a message in a room where Nora is not addressed: recorded as an item, offered to an ambient pass only when room policy admits it, never owed a reply |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -109,7 +109,6 @@
 | evaluation adapter | the one task that restores the subject, sends case inputs through the front door, waits for positive settlement and returns the trace projection with outcomes |  | [engineering/evaluation.md](engineering/evaluation.md) |
 | evaluation settlement | the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | exchange | a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound |  | [design/cognition/observation.md](design/cognition/observation.md) |
-| execution tier |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | expectation | a check or judgement bound to a stimulus |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | facts resolver | a named production reader that reconstructs required facts without inline production rows |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -215,7 +214,6 @@
 | resource registry | the one record of every resource's address, kind, parent and settings, the same in both backends |  | [design/identity/resources.md](design/identity/resources.md) |
 | restore-equivalence diagnostic | the standalone smoke check that compares restored state with its source and is not part of the behavioural runner |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | retired case | a case removed from the suite by deletion |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
-| review tier |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | reviewed case | a case with a review record from another vendor |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | revision | an append-only snapshot of a document that names the base it read |  | [design/documents/lifecycle.md](design/documents/lifecycle.md) |
 | room | one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed on its identity |  | [design/identity/rooms.md](design/identity/rooms.md) |

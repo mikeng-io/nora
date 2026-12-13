@@ -5,6 +5,7 @@ description: Records Nora decisions, ADRs, GitHub reports/roadmap and Linear exe
 
 # Recording a decision
 
+For a changed ruling, follow the [workflow](../../../docs/engineering/orchestration.md#escalation).
 Git and GitHub are the log. The ADR is the one decision record kept as history;
 the decision index lists the decisions that hold now; the design bundle states
 the design (`nora-design`). Conventions: `docs/engineering/conventions.md`
@@ -17,7 +18,7 @@ branch's worktree.
 |---|---|
 | a defect you can fix in this session | nothing new: fix it; the PR is the record |
 | a change to the system's design | the bundle, rewritten in place (`nora-design`) |
-| executable work or a bounded investigation | a Linear work brief, reusing its existing home (`nora-dispatch`) |
+| executable work or a bounded investigation | a Linear issue, reusing its existing home |
 | capability direction or roadmap outcome | a GitHub Project roadmap item linking execution |
 | a repository defect/problem report | a GitHub issue; link any implementation work in Linear |
 | a decision that will look wrong to someone who does not know what it replaced | an ADR |
@@ -33,7 +34,6 @@ branch's worktree.
    GitHub Issue to make a Linear task eligible for execution.
 3. **Select the destination.** GitHub reports use `.github/ISSUE_TEMPLATE/`
    and the form conventions. Linear execution follows the [execution convention](../../../docs/engineering/conventions.md#linear-execution).
-   Use the work brief in `nora-dispatch` and native properties; no second spec/plan.
 4. **Scrub before writing.** No private conversations, identities, credentials
    or production rows in either service. Link permitted source/evidence rather
    than copying logs. Read the actual draft for private values.

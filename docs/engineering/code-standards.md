@@ -15,19 +15,17 @@ each rule that applies, and a finding names the rule it breaks.
 
 The rules sit on two axes. **Cross-cutting** rules hold for every change,
 whatever it touches. **Per-stack** rules add what one stack needs: apply each
-section the diff reaches. When two rules disagree, the stricter one holds.
+section the diff reaches.
 
 Each row has three parts:
 
 - **Rule**: what the change does.
 - **A reviewer checks**: the observable thing that shows the rule holds.
 - **Held by**: the test, gate or skill that enforces it, or *review* when only
-  a reader can. Rules held by review alone are where lessons come from.
+  a reader can.
 
 The stories behind the rules are in
-[conventions rationale](conventions-rationale.md). Rules that are
-not standards yet are in [lessons](lessons.md): a lesson seen
-three times becomes a row here.
+[conventions rationale](conventions-rationale.md).
 
 ## Cross-cutting
 
@@ -82,10 +80,8 @@ three times becomes a row here.
 | A gate's result is its exit code. | The rc is captured and read, never through a pipe or a backgrounded `echo`. | review; `nora-land` |
 | Validation follows impact. | Focused local checks prove the changed behaviour; never a full local pre-PR suite. The hosted fast baseline and the on-demand full suite are reported separately, and a skipped run claims nothing. Automatic checks take three minutes, five at most; a timeout fails. | `test_ci_plan`; `nora-land` |
 | A merge, deploy or fix is claimed only after it is read back. | The merge commit is on `origin/master`, the container runs the image, or the row exists. | `nora-land`; `nora-readback` |
-| A brief names checks that exist and jobs that run them. | Each existing test a Done-when item names is found by an exact `def <name>(` search at the brief's base, the named workflow job runs it, and a unit's write set comes from a search for what the unit changes. | `nora-dispatch` pre-flight; `nora-review` brief review |
-| A brief's write set covers every check its work must pass. | Every path, link and mechanism it cites exists at its base; every test it names exists or is in its write set; the files it must touch include the repository's own gates (size ceilings, mutation rows, schema and history bookkeeping, import contracts); and any claim about the running host is checked against what the host holds. | `nora-dispatch` pre-flight; `nora-review` brief review |
 | Cite only what was opened. | A file, test or function named in a PR was read in that session; a definition is not a caller. | review |
-| The merge names the reviewed head. | `gh pr merge --merge --match-head-commit <reviewed sha>`; a push after review is reviewed again. | `nora-land` |
+| The merge names the verified head. | Use `--match-head-commit` with the final SHA. Identify any repairs after review and how they were verified. | `nora-land` |
 
 ### Reviewing a change
 

@@ -1,6 +1,6 @@
 # Runtime notes
 
-Policy, lifecycle and skills name no coding agent or session host: they say
+The [workflow](../../docs/engineering/orchestration.md) and skills name no coding agent or session host: they say
 what to do. How one runtime does it, and where it misbehaves, lives here, one
 file per runtime. Model choices live in [lanes.md](../lanes.md).
 

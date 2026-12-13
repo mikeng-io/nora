@@ -5,6 +5,9 @@ description: Reads back the evidence that a Nora turn, background pass, deploy o
 
 # nora-readback
 
+For the [first real run](../../../docs/engineering/orchestration.md#run-the-real-thing-first),
+verify the input and output at the actual revision before summarizing them.
+
 For database contention, record held election sessions separately from active queries, compare a normal background tick with foreground progress, and inspect executed work on generated history locally. LIMIT and EXPLAIN cost alone do not measure execution. PostgreSQL internal recovery needs logs or backend continuity; postmaster start time and Docker restart count can remain unchanged.
 
 `docs/operations/observability.md` is the map (the three signals, Reading it back, When

@@ -5,6 +5,8 @@ description: Follows Nora's automatic patch release pipeline, or prepares an own
 
 # Nora releases
 
+Check [authority](../../../docs/engineering/orchestration.md#escalation) before manual intervention.
+
 Every ordinary master push starts `release-please.yml`. The workflow publishes
 merged pending metadata first through release-please, then plans the complete
 remaining git-reachable range. Automatic preparation waits for the Complete

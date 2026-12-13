@@ -133,13 +133,12 @@ error.
 
 ```bash
 uv run python -m scripts.pytest_gate <file-or-node>    # the test you wrote
-make test-affected                                     # what the change touches
 ```
 
 Read the exit code, not the tail. A refused test host is unavailable, not a
 pass.
 
-Check: the named test ran and passed, and the affected selection is green.
+Check that the named tests ran and passed. Follow the [workflow](../../../docs/engineering/orchestration.md) for CI.
 
 ## Signs a test is not honest
 
