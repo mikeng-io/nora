@@ -83,7 +83,7 @@ NonGraphReason = Literal[
 ]
 ROLLUP_CONTENT_FIELDS = MappingProxyType({
     "presence_stays": ("place_label", "address"),
-    "presence_trips": ("distance_m", "avg_speed_kmh", "from_place", "to_place"),
+    "presence_trips": ("distance_m", "avg_speed_kmh"),
     "rollup_colocation": ("place_label", "open"),
     "rollup_outing": ("place_label", "open"),
     "rollup_daybook": ("local_date", "stay_ms", "home_ms", "colocation_ms",

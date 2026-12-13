@@ -163,15 +163,15 @@ async def test_a_photo_brings_the_preceding_trip_and_its_places(scenario):
     picture = replace(observation(photo), source="media_item")
     assert await runner(scenario, model).run(claim(picture)) == WakeClosed()
     related = _prompt_blocks(model).findtext("related") or ""
-    assert f"aggregate: {trip} |" in related
-    trip_line = next(line for line in related.splitlines() if f"aggregate: {trip} |" in line)
-    assert '"from_place": "Generated Maple Pier"' in trip_line
-    assert '"to_place": "Generated Quarry"' in trip_line
+    lines = related.splitlines()
+    trip_line = next(line for line in lines if f"aggregate: {trip} |" in line)
     assert "exposure=internal" in trip_line
     assert f"aggregate: {outing} |" in related
     assert "unrelated-trip" not in related and "obsolete-trip" not in related
-    stay_line = next(line for line in related.splitlines() if f"aggregate: {departure} |" in line)
-    assert '"address": "Generated Maple Pier"' in stay_line
+    for stay, address in ((departure, "Generated Maple Pier"), (arrival, "Generated Quarry")):
+        stay_line = next(line for line in lines if f"aggregate: {stay} |" in line)
+        assert f'"address": "{address}"' in stay_line
+        assert address not in trip_line
 
     scope = ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
     service = scenario.service()
