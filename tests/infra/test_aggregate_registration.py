@@ -7,7 +7,8 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.graph_registration import identities_column
+from nora.domain.graph_registration import aggregate_minimum_exposure, identities_column
+from nora.domain.lineage import Lineage
 from nora.domain.presence import SavedPlace
 from nora.domain.rollup import FoldState
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
@@ -85,7 +86,7 @@ async def test_place_list_register_once_per_observing_unit(
         assert row["identities"] == [_PERSON]
         assert row["writer"] == "PresenceStore"
         assert row["excluded_identities"] == []
-        assert row["exposure"] == "internal"
+        assert row["exposure"] == aggregate_minimum_exposure(PRESENCE_PLACES.name, Lineage())
         assert row["occurred_at"] == row["asserted_at"] == time
         assert row["valid_from"] is row["valid_to"] is row["origin_room"] is None
 
@@ -216,7 +217,8 @@ async def test_place_list_inherit_only_their_own_units_input_scope(
                 )
             ).all()
         }
-    assert planes == {first: ("operator", ["test-excluded"]), second: ("internal", [])}
+    exposure = aggregate_minimum_exposure(PRESENCE_PLACES.name, Lineage())
+    assert planes == {first: ("operator", ["test-excluded"]), second: (exposure, [])}
 
 
 _BUILD_FAMILIES = (
@@ -514,10 +516,8 @@ async def test_rollup_registers_and_inherits_actual_input_scope(
         "rollup_daybook", "rollup_tie", "rollup_response",
     }
     assert row["excluded_identities"] == (["test-excluded"] if restricted_graph_input else [])
-    assert row["exposure"] == (
-        "operator" if restricted_graph_input
-        else "external" if family == "rollup_response" else "internal"
-    )
+    exposure = aggregate_minimum_exposure(family, Lineage.from_json(row["build_lineage"]))
+    assert row["exposure"] == ("operator" if restricted_graph_input else exposure)
     assert row["rev_config"] == "test-config"
     assert all(row[name] is None for name in ("replaces", "occasion", "pass", "model", "trace"))
 

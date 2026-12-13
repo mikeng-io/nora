@@ -119,7 +119,6 @@ async def _trip(scenario, build, key, start, end, *, person=PERSON, unit=UNIT):
             started_ts=int(start.timestamp() * 1000), ended_ts=int(end.timestamp() * 1000),
             distance_m=800, avg_speed_kmh=5, fix_count=3, build_id=build,
             occurred_at=start, asserted_at=end, valid_from=start, valid_to=end,
-            exposure="internal",
         ))
     return key
 

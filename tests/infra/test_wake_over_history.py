@@ -311,7 +311,10 @@ async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenari
     assert (live.status, live.limits) == ("partial", ("time_window",))
     assert tuple(row.graph_id for row in replay.rows) == ("before", "at")
     assert (replay.status, replay.limits) == ("ok", ())
-    assert stays == [[(end, {"kind": "stay", "place_label": "Pier"})], [(None, {"kind": "stay"})]]
+    assert stays == [
+        [(end, {"kind": "stay", "place_label": "Pier", "address": None})],
+        [(None, {"kind": "stay"})],
+    ]
 
 
 async def test_replay_runs_in_source_time_and_reads_earlier_understanding_only(scenario):
