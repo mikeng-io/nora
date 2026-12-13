@@ -34,7 +34,9 @@ def worker(scenario, script, *, room_slots=None, debrief_wiring=None, clock=lamb
     runner = ScriptedWakePass(script)
     metrics = Metrics()
     store = claim_store(scenario)
-    config = CognitionConfig(**{"quiet_seconds": 1, "cooldown_seconds": 0, **settings})
+    config = CognitionConfig(**{
+        "quiet_seconds": 1, "cooldown_seconds": 0, "batch_min": 1, **settings,
+    })
     return WakePoller(store, runner, retry, metrics, clock, config=config), (
         runner, metrics,
     )

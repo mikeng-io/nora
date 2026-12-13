@@ -94,7 +94,8 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
             config=SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,
                 quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
                 max_age_seconds=3600, cooldown_seconds=100,
-                max_concurrent_sessions=2, backoff_max_seconds=1000))
+                max_concurrent_sessions=2, backoff_max_seconds=1000,
+                batch_min=1, sweep_seconds=86_400))
 
         await poller.poll()
         assert runner.claims == []

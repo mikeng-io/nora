@@ -21,6 +21,7 @@ def wake_policy(config: CognitionConfig) -> WakePolicy:
         config.quiet_seconds, config.cue_quiet_seconds, config.batch_max,
         config.max_age_seconds, config.cooldown_seconds,
         config.max_concurrent_sessions, config.backoff_max_seconds,
+        config.batch_min, config.sweep_seconds,
     )
 
 

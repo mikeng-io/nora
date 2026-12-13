@@ -64,6 +64,8 @@ class WakePolicy:
     cooldown_seconds: float
     max_concurrent_sessions: int
     backoff_max_seconds: float
+    batch_min: int = 1  # fewer waiting items than this wait for more, a cue or the sweep
+    sweep_seconds: float = 86_400.0  # a small batch waits at most this long
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,11 +114,12 @@ def decide_wake(
                 return WakeDecision(brake="backoff")
     if cue:
         return WakeDecision(reason="strong_cue")
-    if min(ages) > policy.quiet_seconds:
+    enough = len(eligible) >= policy.batch_min or max(ages) > policy.sweep_seconds
+    if enough and min(ages) > policy.quiet_seconds:
         return WakeDecision(reason="settled")
     if len(eligible) >= policy.batch_max:
         return WakeDecision(reason="batch")
-    if max(ages) > policy.max_age_seconds:
+    if enough and max(ages) > policy.max_age_seconds:
         return WakeDecision(reason="max_age")
     if any(s.kind in WAKE_CLOCK_KINDS for s in eligible):
         return WakeDecision(reason="clock")
@@ -141,7 +144,9 @@ def next_wake(
         candidates.add(at)
         if stimulus.kind == "aggregate_crossing":
             continue
-        delays: tuple[float, ...] = (policy.quiet_seconds, policy.max_age_seconds)
+        delays: tuple[float, ...] = (
+            policy.quiet_seconds, policy.max_age_seconds, policy.sweep_seconds,
+        )
         if stimulus.kind == "strong_cue":
             delays += (policy.cue_quiet_seconds,)
         for delay in delays:

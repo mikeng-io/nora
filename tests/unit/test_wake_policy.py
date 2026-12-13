@@ -93,3 +93,25 @@ def test_next_wake_applies_backoff_even_when_a_cue_can_cut_cooldown():
     assert next_wake(((cue, 2),), history, NOW, POLICY, target=cue.graph_id) == (
         NOW + timedelta(seconds=15), "backoff",
     )
+
+
+def test_too_few_items_wait_for_more_a_cue_or_the_sweep():
+    policy = replace(POLICY, batch_min=2, sweep_seconds=600)
+    one_quiet = signals(("new_item", 300))
+    assert decide_wake(one_quiet, WakeHistory(), NOW, policy, attempts=0).reason is None
+    assert decide_wake(signals(("new_item", 300), ("new_item", 61)), WakeHistory(), NOW,
+                       policy, attempts=0) == WakeDecision(reason="settled")
+    assert decide_wake(signals(("strong_cue", 6)), WakeHistory(), NOW, policy,
+                       attempts=0) == WakeDecision(reason="strong_cue")
+    assert decide_wake(signals(("new_item", 601)), WakeHistory(), NOW, policy,
+                       attempts=0) == WakeDecision(reason="settled")
+    assert next_wake([(one_quiet[0], 0)], WakeHistory(), NOW, policy, target=None)[0] \
+        == one_quiet[0].eligible_at + timedelta(seconds=600, microseconds=1)
+
+
+def test_live_config_waits_for_ten_items_or_a_day():
+    from nora.app.wake_poller import wake_policy
+    from nora.config import CognitionConfig
+
+    policy = wake_policy(CognitionConfig())
+    assert (policy.batch_min, policy.sweep_seconds) == (10, 86_400.0)

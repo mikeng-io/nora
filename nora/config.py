@@ -2577,15 +2577,14 @@ class CognitionConfig(BaseModel):
     tick_seconds: float = Field(default=30.0, gt=0)
     quiet_seconds: float = Field(default=1800.0, ge=0)
     cue_quiet_seconds: float = Field(default=120.0, ge=0)
-    # DEPRECATED (DEC-279) and read by nothing: a Rollup stimulus does not start a
-    # wake, it rides the next one, so there is no delay to wait. The key stays
-    # declared because `extra="forbid"` is on every model in this file and the
-    # deployment's `config.toml` is untracked: deleting the field would turn a live
-    # file that still carries the line into a container that refuses to boot. It
-    # goes when the operator has removed it from that file.
+    # Read by nothing: a Rollup stimulus rides the next wake instead of waiting.
+    # Kept because `extra="forbid"` would make a host config.toml that still carries
+    # the line refuse to boot; it goes when the operator removes it from that file.
     rollup_delay_seconds: float = Field(default=60.0, ge=0)
     batch_max: int = Field(default=80, ge=1)
+    batch_min: int = Field(default=10, ge=1)
     max_age_seconds: float = Field(default=3600.0, gt=0)
+    sweep_seconds: float = Field(default=86_400.0, gt=0)
     cooldown_seconds: float = Field(default=300.0, ge=0)
     max_concurrent_sessions: int = Field(default=2, ge=1)
     reply_quiet_seconds: float = Field(default=600.0, ge=0)

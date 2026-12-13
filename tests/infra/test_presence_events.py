@@ -315,7 +315,7 @@ def _wake_poller(record):
     now = datetime.fromtimestamp((_T0 + 30 * _MIN) / 1000, UTC)
     poller = WakePoller(
         wire.wake_claims(record.engine, access, lineage), runner, _NoDebrief(), Metrics(),
-        lambda: now, config=CognitionConfig(quiet_seconds=1),
+        lambda: now, config=CognitionConfig(quiet_seconds=1, batch_min=1),
     )
     return poller, runner
 
