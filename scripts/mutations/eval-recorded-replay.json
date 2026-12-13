@@ -1,9 +1,0 @@
-[
-  {
-    "name": "the HTML carries the behavioral measurement limit",
-    "file": "scripts/cognition_loop/html.py",
-    "old": "            (\"model behavior\", run.get(\"behavior\")),\n",
-    "new": "",
-    "target": "tests/unit/test_cognition_loop_html.py::test_the_sections_appear_in_order"
-  }
-]

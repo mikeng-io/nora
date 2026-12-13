@@ -1848,17 +1848,6 @@ async def test_a_participation_turn_that_declines_is_written_too(
 async def test_a_compute_occasion_writes_no_decision_row(
     persons: Persons, doctrine_store, metrics: Metrics,
 ) -> None:
-    """Only the two occasions that CAN decline the floor are decisions. A
-    finished job was decided when the job was started; logging it here
-    would dilute the block with rows no decider can act on.
-
-    **What actually enforces it is that `_turn` calls `_determined` from the
-    participation and proactive branches only** — the `writer is None` guard in
-    `_log_decision` is a second belt for a future occasion routed through it,
-    and a mutation of that guard alone leaves this green. Stated rather than
-    dressed up: the mutation table names the occasion MAPPING instead, which is
-    the line a wrong edit would actually touch.
-    """
     store = InMemoryDecisionLogStore()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,

@@ -7,7 +7,6 @@ broken the way the check names — the gate's own "cover the negative too" rule.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -17,9 +16,6 @@ import sqlalchemy as sa
 
 import nora.app.assess_dq as assess_dq
 from nora.app.assess_dq import (
-    cross_room_duplicate_events,
-    empty_lineage_rows,
-    happened_place_mismatch,
     induced_line_no_aggregate,
     rollup_rebuild_divergence,
     run_deterministic_checks,
@@ -27,15 +23,12 @@ from nora.app.assess_dq import (
 )
 from nora.app.assess_run import run_nightly
 from nora.domain.assess import DQ_CHECKS
-from nora.domain.gatherings import Gathering, GatheringStatus
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.assess import SqlAssessReportStore
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
-from nora.infra.sql.schema import ROLLUP_BUILD, ROLLUP_OUTING
-from tests.fixtures.gatherings import SeededGatheringStore
-from tests.infra.rollup_fixtures import insert_rollup_row
+from nora.infra.sql.schema import ROLLUP_BUILD
 
 pytestmark = pytest.mark.asyncio
 
@@ -91,99 +84,7 @@ async def _message(engine: Any, *, conversation_id: str = "g1", ts: int = 1000) 
     )
 
 
-def _event(
-    *, conversation_id: str, unit_id: str, status: GatheringStatus,
-    venue_place_id: str | None, when: datetime, end: datetime | None = None,
-    people: tuple[str, ...] = (),
-) -> Gathering:
-    return Gathering(
-        id=uuid4(), conversation_id=conversation_id, title="dinner",
-        created_by="miles", when=when, venue_text=None,
-        venue_place_id=venue_place_id, venue_name=venue_place_id,
-        venue_address=None, venue_rating=None, venue_price_level="",
-        venue_maps_url=None, venue_resolved_at=None, status=status,
-        reminder_id=None, created_at=when, unit_id=unit_id, end=end,
-        people=people,
-    )
-
-
 # -------------------------------------------------------------------- events
-
-
-async def test_cross_room_duplicate_events_ok_for_distinct_venues(engine):
-    gatherings = SeededGatheringStore(engine)
-    when = datetime(2026, 9, 29, 19, 0, tzinfo=UTC)
-    await gatherings.create(_event(
-        conversation_id="g1", unit_id="u", status=GatheringStatus.CONFIRMED,
-        venue_place_id="place-a", when=when,
-    ))
-    await gatherings.create(_event(
-        conversation_id="g2", unit_id="u", status=GatheringStatus.CONFIRMED,
-        venue_place_id="place-b", when=when,
-    ))
-    async with engine.connect() as conn:
-        result = await cross_room_duplicate_events(conn)
-    assert result.status == "ok"
-
-
-async def test_cross_room_duplicate_events_fails_on_overlap_same_venue(engine):
-    gatherings = SeededGatheringStore(engine)
-    when = datetime(2026, 9, 29, 19, 0, tzinfo=UTC)
-    end = datetime(2026, 9, 29, 21, 0, tzinfo=UTC)
-    a = await gatherings.create(_event(
-        conversation_id="g1", unit_id="u", status=GatheringStatus.CONFIRMED,
-        venue_place_id="place-c", when=when, end=end,
-    ))
-    b = await gatherings.create(_event(
-        conversation_id="g2", unit_id="u", status=GatheringStatus.CONFIRMED,
-        venue_place_id="place-c", when=when, end=end,
-    ))
-    async with engine.connect() as conn:
-        result = await cross_room_duplicate_events(conn)
-    assert result.status == "fail"
-    assert result.failing == 1
-    ids = {str(a.id), str(b.id)}
-    assert any(all(i in s for i in ids) for s in result.sample)
-
-
-async def test_empty_lineage_rows_fails_before_any_writer_states_one(engine):
-    gatherings = SeededGatheringStore(engine)
-    when = datetime(2026, 9, 29, 14, 10, tzinfo=UTC)
-    event = await gatherings.create(_event(
-        conversation_id="g1", unit_id="u", status=GatheringStatus.PROPOSED,
-        venue_place_id=None, when=when,
-    ))
-    async with engine.connect() as conn:
-        result = await empty_lineage_rows(conn)
-    assert result.status == "fail"
-    assert str(event.id) in result.sample
-
-
-async def test_happened_place_mismatch_fails_when_place_disagrees_with_the_outing(engine):
-    gatherings = SeededGatheringStore(engine)
-    when = datetime(2026, 9, 29, 20, 0, tzinfo=UTC)
-    end = datetime(2026, 9, 29, 22, 0, tzinfo=UTC)
-    event = await gatherings.create(_event(
-        conversation_id="g1", unit_id="u", status=GatheringStatus.HAPPENED,
-        venue_place_id="place-told", when=when, end=end, people=("miles", "ann"),
-    ))
-    async with engine.begin() as conn:
-        await conn.execute(sa.insert(ROLLUP_BUILD).values(
-            code_version="test", params_sha256="x", status="current", through_ms=0,
-        ))
-        build_id = (await conn.execute(
-            sa.select(ROLLUP_BUILD.c.id).order_by(ROLLUP_BUILD.c.id.desc()).limit(1)
-        )).scalar_one()
-        await insert_rollup_row(conn, ROLLUP_OUTING,
-            build_id=build_id, unit="u", build_lineage={}, valid_from_ms=0,
-            valid_to_ms=9_999_999_999_999, as_of_ms=0,
-            persons=["miles", "ann"], lat=1.0, lng=1.0,
-            saved_place_id="place-seen", open=0,
-        )
-    async with engine.connect() as conn:
-        result = await happened_place_mismatch(conn)
-    assert result.status == "fail"
-    assert str(event.id) in result.sample
 
 
 # --------------------------------------------------------------------- other

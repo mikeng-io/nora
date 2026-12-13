@@ -54,9 +54,6 @@ _RAW = re.compile(
 
 #: Sites whose table is a variable and the tables each site writes.
 _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
-    "nora/infra/sql/standing_ledger.py": frozenset({
-        "standing_decision", "standing_commitment", "standing_thread",
-    }),
     "nora/infra/sql/presence.py": frozenset({"presence_places"}),
     "nora/infra/sql/mobility_writes.py": frozenset({"presence_stays", "presence_trips"}),
     "nora/memory/adapters/stored_item_planes.py": frozenset(BACKFILL_ITEM_SOURCES),
@@ -152,7 +149,7 @@ def test_the_scan_sees_the_known_in_place_writers() -> None:
     """Positive control: the scan finds writes this module's authors know
     about, so an empty result cannot read as «nothing changes in place»."""
     targets = _in_place_targets()
-    assert {"messages", "note", "reminders", "standing", "culture", "events"} <= set(targets)
+    assert {"messages", "note", "reminders", "standing", "events"} <= set(targets)
 
 
 def test_every_in_place_table_keeps_history_or_names_its_step() -> None:

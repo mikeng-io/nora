@@ -386,16 +386,12 @@ async def test_global_ids_cannot_conflate_entity_kinds(sql):
     assert await sql.candidates(unit=first.unit, kind="place", name=first.name) == (first,)
 
 
-async def test_register_writers_enqueue_their_own_committed_revisions(sql):
+async def test_reminder_writes_enqueue_their_own_committed_revisions(sql):
     from uuid import uuid4
 
-    from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
-    from nora.domain.note_body import Shown, ShownMessage
     from nora.domain.reminders import Reminder, ReminderState
-    from nora.domain.standing_ledger import LedgerOp
     from nora.infra.sql import memory_index
     from nora.infra.sql.reminders import SqlReminderStore
-    from nora.infra.sql.standing_ledger import SqlStandingLedger
 
     unit = "generated-unit"
     room = "generated-room"
@@ -405,41 +401,6 @@ async def test_register_writers_enqueue_their_own_committed_revisions(sql):
             {f"signal:{room}": unit}, {unit: persons}, metrics=sql.metrics
         )
     )
-    mid = await ProjectingRecordStore(sql.engine).append(
-        message=NormalizedMessage(
-            "signal",
-            room,
-            "group",
-            "generated-sender",
-            "Generated",
-            BASE_MS,
-            "Generated source",
-            {},
-        ),
-        person_id="generated-person",
-    )
-    facts = RoomFacts(
-        "signal", frozenset({room}), unit, persons, primary_id=room, label="Generated"
-    )
-    target = RenderRoom(
-        facts, rooms=(facts,), live=LiveRoom(persons, unnamed=0), mode="off", content_checks=False
-    )
-    op = LedgerOp(
-        "open",
-        "decision",
-        subject="Generated choice",
-        scope="unit",
-        sections={"Options": f"Generated option [{mid}]", "Leaning": "none yet"},
-    )
-    result = await SqlStandingLedger(sql.engine, metrics=sql.metrics).apply(
-        op,
-        target=target,
-        shown=Shown(rendered=(ShownMessage(id=mid, sender="Generated"),)),
-        now_ms=(BASE_MS + 10),
-    )
-    assert result.status == "ok", result.refusal
-    async with sql.engine.begin() as conn:
-        await memory_index.project(conn, "decision", result.entry.id, metrics=sql.metrics)
     now = datetime(2026, 1, 1, tzinfo=UTC)
     reminder = Reminder(
         id=uuid4(),
@@ -463,7 +424,6 @@ async def test_register_writers_enqueue_their_own_committed_revisions(sql):
         await memory_index.project(conn, "reminder", str(reminder.id), metrics=sql.metrics)
     async with sql.engine.begin() as conn:
         work = (await conn.execute(sa.select(LEGACY_MEMORY_WORK_ITEM))).mappings().all()
-    assert [r["source_kind"] for r in work].count("decision") == 1
     assert [r["source_kind"] for r in work].count("reminder") == 2
     assert all(r["state"] == "pending" for r in work)
 

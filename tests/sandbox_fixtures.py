@@ -30,7 +30,6 @@ from opentelemetry import trace
 from evals import backbone
 from nora.domain.standing import Standing
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.standing import SqlStandingStore
 from nora.platform.bridge.service import ActionReply, action_response
@@ -256,11 +255,6 @@ async def seed_source(
                     fold_count=1,
                     updated_at=before_ms - int((knowledge.standing_age_hours or 0) * 3_600_000),
                 ))
-            if knowledge.culture is not None:
-                await SqlCultureStore(engine).append(
-                    key=subject.culture_key, body=knowledge.culture,
-                    written_at=before_ms, established_by="fixture",
-                )
             for offset, note in enumerate(knowledge.notes):
                 await SqlNoteStore(engine).create(
                     unit=subject.unit, title=note.title, description=note.description,

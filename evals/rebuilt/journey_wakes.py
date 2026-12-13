@@ -165,7 +165,7 @@ async def _finalize(index: int, ctx: dict[str, Any], *, subject: Any,
             cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
             profile_keys=scope.profile_keys,
             now_ms=int(subject.deps.clock().timestamp() * 1000),
-            metrics=subject.deps.metrics)
+        )
     diff = state_mod.diff(before, after)
     causes = _evidence_causes(
         ctx, subset, trajectory, scope=scope, session_id=session_id,

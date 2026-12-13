@@ -1,16 +1,12 @@
-"""Event citations: the store computes the lineage of an event from what it cites.
+"""A note citing a rollup row inherits the rollup lineage.
 
 Real Postgres, one migrated database truncated between tests
 (`test_withdrawal.py`'s pattern). Names are invented and no message is quoted.
-
-What each test catches if its fix is reverted is named in
-`scripts/mutations/cognition-d.json`.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -19,30 +15,15 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.gatherings import (
-    EventCitation,
-    EventEvidence,
-    FieldMeta,
-    Gathering,
-    GatheringStatus,
-)
 from nora.domain.lineage import Lineage, message
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.graph_revocations import (
-    RestoreRevocations,
-    RevocationMark,
-    install_revocations_in,
-)
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     ROLLUP_BUILD,
-    ROLLUP_COLOCATION,
 )
-from tests.fixtures.gatherings import SeededGatheringStore
-from tests.infra.rollup_fixtures import insert_rollup_row
 
 pytestmark = pytest.mark.asyncio
 
@@ -102,120 +83,6 @@ async def _message(engine: Any, *, conversation_id: str, ts: int = 1000,
     )
 
 
-def _event(conversation_id: str = "ga", **over: Any) -> Gathering:
-    base: dict[str, Any] = {
-        "id": uuid4(), "conversation_id": conversation_id, "title": "dinner",
-        "created_by": "p_ada", "when": None, "venue_text": None, "venue_place_id": None,
-        "venue_name": None, "venue_address": None, "venue_rating": None,
-        "venue_price_level": "", "venue_maps_url": None, "venue_resolved_at": None,
-        "status": GatheringStatus.PROPOSED, "reminder_id": None, "created_at": T0,
-        "unit_id": "u",
-    }
-    base.update(over)
-    return Gathering(**base)
-
-
-def _msg(part: str, mid: int) -> EventCitation:
-    return EventCitation(part=part, store="message", ref=str(mid))
-
-
-# ---------------------------------------------------------------------------
-# the edge table
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# lineage, per field, from the citations
-# ---------------------------------------------------------------------------
-
-async def test_lineage_is_computed_per_field_from_the_rooms_the_citations_were_said_in(engine):
-    store = SeededGatheringStore(engine)
-    in_a = await _message(engine, conversation_id="ga", ts=1000)
-    in_b = await _message(engine, conversation_id="gb", ts=5000)
-    event = await store.create(_event())
-    event = await store.update(event, evidence=EventEvidence(
-        parts=frozenset({"what", "place"}),
-        citations=(_msg("what", in_a), _msg("place", in_b)),
-    ))
-    assert event.lineage.section("what") == (message(ROOM_A),)
-    assert event.lineage.section("place") == (message(ROOM_B),)
-    assert event.as_of == 5000          # the newest evidence observed
-
-
-async def test_a_revision_replaces_the_fields_it_states_and_keeps_the_rest(engine):
-    store = SeededGatheringStore(engine)
-    in_a = await _message(engine, conversation_id="ga")
-    in_b = await _message(engine, conversation_id="gb")
-    event = await store.create(_event())
-    event = await store.update(event, evidence=EventEvidence(
-        parts=frozenset({"what", "place"}),
-        citations=(_msg("what", in_a), _msg("place", in_a)),
-    ))
-    revised = await store.update(event, evidence=EventEvidence(
-        parts=frozenset({"place"}), citations=(_msg("place", in_b),),
-    ))
-    assert revised.lineage.section("place") == (message(ROOM_B),)   # replaced, not unioned
-    assert revised.lineage.section("what") == (message(ROOM_A),)    # untouched
-    got = await store.get(event.id)
-    assert got is not None and got.lineage == revised.lineage
-
-
-async def test_a_citation_that_cannot_be_resolved_is_unresolved_never_widened(engine):
-    store = SeededGatheringStore(engine)
-    gone = await _message(engine, conversation_id="gb")
-    async with engine.begin() as conn:
-        await conn.execute(sa.text("UPDATE messages SET hidden_at = 1 WHERE id = :i"),
-                           {"i": gone})
-    event = await store.create(_event())
-    event = await store.update(event, evidence=EventEvidence(
-        parts=frozenset({"what", "end"}),
-        citations=(_msg("what", gone), _msg("end", 987654)),
-    ))
-    for part in ("what", "end"):
-        [entry] = event.lineage.section(part)
-        assert entry.kind == "unresolved" and entry.origin == "ga"
-
-
-async def test_event_citations_refuse_post_cut_revocations(engine):
-    store = SeededGatheringStore(engine)
-    held = await _message(engine, conversation_id="gb", ts=5000)
-    control = await _message(engine, conversation_id="ga", ts=1000)
-    overlay = RestoreRevocations(RevocationMark("synthetic", 1, T0), (("", "messages", str(held)),))
-    async with engine.begin() as conn:
-        await install_revocations_in(conn, overlay)
-    try:
-        event = await store.create(_event())
-        written = await store.update(event, evidence=EventEvidence(
-            parts=frozenset({"what", "place"}),
-            citations=(_msg("what", held), _msg("place", control)),
-        ))
-        [withheld] = written.lineage.section("what")
-        assert withheld.kind == "unresolved"
-        assert written.lineage.section("place") == (message(ROOM_A),)
-        assert written.as_of == 1000
-    finally:
-        async with engine.begin() as conn:
-            await conn.exec_driver_sql("DELETE FROM graph_restore_revocation")
-
-
-async def test_a_tag_turn_s_event_rests_on_the_room_it_was_said_in(engine):
-    """No row to cite, so no edge; the lineage is the room (an empty lineage
-    renders nowhere but its origin)."""
-    store = SeededGatheringStore(engine)
-    event = await store.create(_event())
-    event = await store.update(event, evidence=EventEvidence(
-        parts=frozenset({"what", "status"}), room=ROOM_A,
-    ))
-    assert event.lineage.section("what") == (message(ROOM_A),)
-    assert event.lineage.section("status") == (message(ROOM_A),)
-
-
-async def test_a_write_with_no_evidence_leaves_lineage_as_the_row_carries_it(engine):
-    store = SeededGatheringStore(engine)
-    event = await store.create(_event())
-    assert event.lineage == Lineage()
-    assert (await store.update(event)).lineage == Lineage()
-
-
 async def _seed_rollup(engine: Any) -> int:
     async with engine.begin() as conn:
         build = (await conn.execute(sa.select(ROLLUP_BUILD.c.id).where(
@@ -225,70 +92,6 @@ async def _seed_rollup(engine: Any) -> int:
                 code_version="t", params_sha256="x", status="current",
             ).returning(ROLLUP_BUILD.c.id))).scalar_one()
     return int(build)
-
-
-async def test_a_rollup_row_brings_its_own_lineage(engine):
-    build = await _seed_rollup(engine)
-    start_ms = int(datetime(2026, 10, 2, 11, 0, tzinfo=UTC).timestamp() * 1000)
-    end_ms = start_ms + 7_200_000
-    async with engine.begin() as conn:
-        await insert_rollup_row(conn, ROLLUP_COLOCATION,
-            build_id=build, unit="u", build_lineage=[["presence", "p_ada", None],
-                                               ["presence", "p_ben", None]],
-            valid_from_ms=start_ms, valid_to_ms=end_ms, as_of_ms=end_ms,
-            persons=["p_ada", "p_ben"], lat=0.0, lng=0.0, radius_m=50.0, stay_count=2,
-        )
-        await conn.execute(sa.insert(PRESENCE_STAYS).values(
-            subject_id="p_ada", person_id="p_ada", circle_id="c", started_ts=start_ms,
-            ended_ts=end_ms, lat=0.0, lng=0.0, radius_m=50.0, fix_count=3,
-            build_id=build, build_lineage=[["presence", "p_ada", None]],
-        ))
-    hk = timezone(timedelta(hours=8))
-
-    def hkt(ms: int) -> str:
-        """An interval end the way `rollup_read` prints it: Hong Kong time, to the second."""
-        return datetime.fromtimestamp(ms / 1000, hk).isoformat(timespec="seconds")
-
-    coloc = f"colocation|u|p_ada,p_ben|{hkt(start_ms)}/{hkt(end_ms)}"
-    stay = f"stay|p_ada|{hkt(start_ms)}/{hkt(end_ms)}"
-    other_unit = f"colocation|other|p_ada,p_ben|{hkt(start_ms)}/{hkt(end_ms)}"
-    nothing = f"colocation|u|p_ada,p_ben|{hkt(start_ms + 60_000)}/{hkt(end_ms)}"
-    store = SeededGatheringStore(engine)
-    event = await store.create(_event())
-    event = await store.update(event, evidence=EventEvidence(
-        parts=frozenset({"people", "status", "place", "end"}),
-        citations=(
-            EventCitation(part="people", store="rollup", ref=coloc),
-            EventCitation(part="status", store="rollup", ref=stay),
-            EventCitation(part="place", store="rollup", ref=other_unit),
-            EventCitation(part="end", store="rollup", ref=nothing),
-        ),
-    ))
-    both = tuple(sorted(
-        (e for e in event.lineage.section("people")), key=lambda e: e.subject or "",
-    ))
-    assert [(e.kind, e.subject) for e in both] == [("presence", "p_ada"), ("presence", "p_ben")]
-    assert [(e.kind, e.subject) for e in event.lineage.section("status")] == [
-        ("presence", "p_ada"),
-    ]
-    # Another unit's row, and a key that matches no current row, are unresolved.
-    for part in ("place", "end"):
-        [entry] = event.lineage.section(part)
-        assert entry.kind == "unresolved"
-
-
-async def test_per_field_reasoning_round_trips_through_the_head_and_the_revision(engine):
-    store = SeededGatheringStore(engine)
-    meta = (
-        FieldMeta(field="place", reasoning="told", confidence="high", as_of=5),
-        FieldMeta(field="people", reasoning="deduced", confidence="medium"),
-    )
-    seed = await store.create(_event())
-    event = await store.update(replace(seed, field_meta=meta))
-    got = await store.get(event.id)
-    assert got is not None and got.field_meta == meta
-    _, rev = await store.revisions_for(event.id)
-    assert rev.field_meta == meta
 
 
 # ---------------------------------------------------------------------------
@@ -343,5 +146,3 @@ async def test_a_note_citing_a_rollup_row_takes_the_rows_lineage(engine):
             "SELECT lineage FROM note WHERE id = :i"), {"i": second.id})).scalar_one()
     flat = {e.kind for e in Lineage.from_json(head2).section("row")}
     assert "unresolved" in flat and "presence" not in flat
-
-

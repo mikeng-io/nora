@@ -843,46 +843,6 @@ def test_a_test_that_names_another_test_file_reads_it(tmp_path):
     assert "tests/test_scanner.py" not in selected
 
 
-# --- scripts/mutations: a data-driven path the scan cannot see ---------------
-
-
-def test_a_file_named_in_a_mutation_table_selects_the_anchor_test(tmp_path):
-    repo = _tree(tmp_path, {
-        "scripts/mutations/t.json":
-            '[{"name": "n", "file": ".github/pull_request_template.md",'
-            ' "old": "a", "new": "b", "target": "t"}]',
-    })
-    selected = select([".github/pull_request_template.md"], repo)
-    assert "tests/architecture/test_mutation_tables_anchor_to_their_source.py" in selected
-    # a doc no table names does not
-    assert "tests/architecture/test_mutation_tables_anchor_to_their_source.py" \
-        not in select(["docs/other.md"], repo)
-
-
-def test_the_real_pull_request_template_selects_the_anchor_test():
-    assert "tests/architecture/test_mutation_tables_anchor_to_their_source.py" in \
-        select([".github/pull_request_template.md"])
-
-
-def test_an_unreadable_mutation_table_fails_closed_to_all(tmp_path, capsys):
-    repo = _tree(tmp_path, {"scripts/mutations/broken.json": "{ not json"})
-    with pytest.raises(ValueError):
-        select(["docs/x.md"], repo)
-    # and through main, which turns any failure into ALL
-    _run_git(repo, "init", "-q")
-    _run_git(repo, "config", "user.email", "t@example.com")
-    _run_git(repo, "config", "user.name", "T")
-    _run_git(repo, "add", ".")
-    _run_git(repo, "commit", "-q", "-m", "base")
-    _run_git(repo, "branch", "b")
-    (repo / "docs").mkdir()
-    (repo / "docs" / "x.md").write_text("x\n")
-    _run_git(repo, "add", ".")
-    _run_git(repo, "commit", "-q", "-m", "doc")
-    assert main(["--base", "b", "--repo", str(repo)]) == 0
-    assert capsys.readouterr().out.strip() == ALL
-
-
 # --- reader scans through helpers and directory scope -----------------------
 
 

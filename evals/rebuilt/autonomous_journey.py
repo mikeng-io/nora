@@ -214,7 +214,7 @@ async def _drive(subject: Any, *, driver: JourneyDriver, world: Any, steps: list
                 cast(AsyncEngine, reads), unit=scope.unit, rooms=scope.rooms,
                 profile_keys=scope.profile_keys,
                 now_ms=int(subject.deps.clock().timestamp() * 1000),
-                metrics=subject.deps.metrics)
+            )
         sent = 0
         for step in steps:
             if "send" in step or "envelope" in step:

@@ -137,8 +137,7 @@ mistake it produced (2026-08-21: eight full gate runs in one session).
     and Simplified Chinese, and decoded JSON, URL, HTML and base64 layers. UTF-16, undecodable
     bytes, symlinks and gitlinks stay ERRORs with a declared allowlist, and a
     declared binary is scanned for embedded strings, never skipped. Every
-    rule is guarded by a named test, shown by a mutation table
-    (`scripts/mutations/pii-precommit-detector.json`). Since round 3 it is
+    rule is guarded by a named test. Since round 3 it is
     deterministic end to end -- the model adjudicator and commit judge were
     removed, and a finding clears only by a pushed declaration, the private
     pseudonym registry or a human acknowledgement. It is still not a
@@ -848,12 +847,11 @@ on separate days returned blockers of that kind.
   a "no host change" claim did not hold for the installed policy file.
 - **Its resource-registry child (NOR-162).** The new module was placed
   where the import contract forbids its caller to reach it; the write set
-  named two files already at their size ceiling; and three new test files
-  had no mutation rows, which job `contracts` refuses.
+  named two files already at their size ceiling.
 
 The check is a read of the repository's gates before the brief is sent:
 `tests/architecture/code_size_baseline.json` for files at their ceiling,
-`scripts/mutations/` for each new test file, `nora/infra/sql/history.py`
+`nora/infra/sql/history.py`
 and the schema baseline for a new table, `pyproject.toml` for the import
 contracts, and a read-only look at the host for any claim about it.
 

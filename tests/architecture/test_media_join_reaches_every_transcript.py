@@ -149,9 +149,6 @@ _NOT_A_RAW_READER = {
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),
-    "nora/infra/sql/standing_ledger.py": (
-        "a store span read; transcript_read joins the returned rows through MediaJoin"
-    ),
     # `nora/infra/sql/audit.py` DEFINES `recent`/`since`/`since_including_nora`/
     # `unattributed` — it is the thing `_discovered_readers` finds callers of,
     # not a caller bypassing them. Its own `MESSAGES.c.body` selects are the

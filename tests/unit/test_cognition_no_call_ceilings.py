@@ -1,14 +1,4 @@
-"""A Cognition session has no call ceiling of any kind (DEC-247).
-
-It is bounded by rounds (`turns`), total tokens, output tokens and the wall
-clock, and by nothing per tool. Driven through the real
-`LiveCognitionAgentRunner`, the real `DreamGuard` and a real Strands loop with
-a scripted model, so the assertion is on what the loop did, not on what the
-guard was constructed with. The other adaptors keep every ceiling: the same
-guard, built the way the Dreamer builds it, still vetoes.
-
-What each test guards is named in `scripts/mutations/cognition-rounds.json`.
-"""
+"""Cognition has no per-tool ceiling. Other occasions keep their ceilings."""
 
 from __future__ import annotations
 

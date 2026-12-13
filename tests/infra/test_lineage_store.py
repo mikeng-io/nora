@@ -28,11 +28,9 @@ from nora.domain.lineage import (
     unresolved,
 )
 from nora.domain.standing import Standing, WorkingSetItem
-from nora.infra.sql.culture import SqlCultureStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, run_migrations, sync_url_for
 from nora.infra.sql.notes import SqlNoteStore
-from nora.infra.sql.schema import CULTURE_REVISION
 from nora.infra.sql.standing import SqlStandingStore
 
 ROOM_A = "room-a"
@@ -221,7 +219,7 @@ async def test_a_revision_from_another_room_widens_the_note_and_an_uncited_one_i
     }
 
 
-async def test_standing_and_culture_writes_rest_on_their_own_room(engine):
+async def test_standing_writes_rest_on_its_own_room(engine):
     last = await _message(engine, room=ROOM_A, ts=6_000)
     standing_store = SqlStandingStore(engine)
     await standing_store.write(standing=Standing(
@@ -241,11 +239,6 @@ async def test_standing_and_culture_writes_rest_on_their_own_room(engine):
     assert [r.as_of for r in rows] == [6_000, 6_000]
     assert rows[0].lineage == rows[1].lineage
 
-    culture = SqlCultureStore(engine)
-    account = await culture.append(key=ROOM_A, body="an account", written_at=9_000,
-                                   established_by="dreamer:culture")
-    assert set((await _culture_lineage(engine, account.id, ROOM_A)).section(BODY)) == own
-
 
 def test_lineage_json_round_trips_and_a_malformed_entry_reads_as_unresolved():
     good = Lineage.of({ROW: [message(KEY_B), message(KEY_A)]})
@@ -258,7 +251,7 @@ def test_lineage_json_round_trips_and_a_malformed_entry_reads_as_unresolved():
 
 
 async def test_a_room_with_nothing_on_record_gets_only_unresolved(engine):
-    """A note or culture account whose own room has no message on record has
+    """A note whose own room has no message on record has
     no platform to key it by: it rests on `unresolved` at the bare id, shown
     only there, never on a `message` entry naming a room it cannot key."""
     store = SqlNoteStore(engine)
@@ -269,16 +262,3 @@ async def test_a_room_with_nothing_on_record_gets_only_unresolved(engine):
     )
     head, _ = await store.read(unit="unit-1", note_id=note.id)  # type: ignore[misc]
     assert set(head.lineage.section(ROW)) == {unresolved("room-silent")}
-    culture = SqlCultureStore(engine)
-    account = await culture.append(key="room-silent", body="an account", written_at=9_000,
-                                   established_by="dreamer:culture")
-    persisted = await _culture_lineage(engine, account.id, "room-silent")
-    assert set(persisted.section(BODY)) == {unresolved("room-silent")}
-
-
-async def _culture_lineage(engine, revision_id: str, origin: str) -> Lineage:
-    async with engine.connect() as conn:
-        lineage = (await conn.execute(
-            sa.select(CULTURE_REVISION.c.lineage).where(CULTURE_REVISION.c.id == revision_id)
-        )).scalar_one()
-    return Lineage.from_json(lineage, origin=origin)

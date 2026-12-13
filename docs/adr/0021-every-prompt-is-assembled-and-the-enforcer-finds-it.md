@@ -65,7 +65,7 @@ Read from the tree and from the Cognition trace of 2026-10-01 09:08 (same docume
 
 - A new occasion cannot ship hand-built and silent: the first CI run names the module. A module that
   reverts to a hand join, or keeps one `assemble` beside a hand join, fails by name. The enforcer's own
-  wiring is held by a test per check and by `scripts/mutations/context-assembly-6-close.json`.
+  wiring is held by a test per check.
 - The rule survives a refactor of what an occasion is, because it keys on behaviour (a call to a model, an
   `inputs` method) and not on a file name somebody remembered to add.
 - **Worse**

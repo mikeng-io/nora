@@ -60,10 +60,8 @@ _UNKNOWN_ARGUMENT_SCRIPT = [ScriptedTurn(
 
 async def test_the_tag_path_refuses_media_fetch_called_with_file_and_never_runs_it():
     """THE TAG PATH, through the real `EngagementPipeline`
-    (`nora.engagement.pipeline`). Guarded by
-    `scripts/mutations/tool-unknown-arguments-wiring.json`: deleting the ONE
-    `param_names=` line in that module's `deliver.build(...)` call turns this
-    test red.
+    (`nora.engagement.pipeline`). Deleting `param_names=` from its
+    `deliver.build(...)` call turns this test red.
     """
     case = Case.from_dict({
         "name": "tag-unknown-argument",

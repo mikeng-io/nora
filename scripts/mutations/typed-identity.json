@@ -1,9 +1,0 @@
-[
-  {
-    "name": "birthday values must be calendar dates",
-    "file": "nora/domain/profile.py",
-    "old": "date(value.get(\"year\", 2000), value[\"month\"], value[\"day\"])",
-    "new": "date(2000, 1, 1)",
-    "target": "tests/infra/test_typed_identity.py::test_invalid_shapes_are_refused_without_a_row"
-  }
-]

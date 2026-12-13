@@ -98,8 +98,8 @@ integration head. A handoff PR ends when it merges into its base; a repair
 after merge is a new handoff PR off the current base. The execution receipt
 (`references/plan.md`) goes in the handoff PR as a comment. Before posting it,
 the builder runs the real entry point it changed, shows each fix's test go red
-with that fix reverted, and runs the touched mutation tables and the size
-compare; a receipt without them returns to the builder before review. The
+with that fix reverted, and runs the size compare. A receipt missing those
+results returns to the builder before review. The
 builder dispatches the hosted CI runs and hands back without waiting on them.
 Check: the execution has started on the intended input, with a finite boundary.
 

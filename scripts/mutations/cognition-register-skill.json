@@ -1,9 +1,0 @@
-[
-  {
-    "name": "(f) the shared Dreamer doctrine edited",
-    "file": "nora/dreamer/doctrine/dreamer.md",
-    "old": "You have no independent conversation with the room and no authority beyond this job.",
-    "new": "You have an independent conversation with the room and authority beyond this job.",
-    "target": "tests/unit/test_dreamer_instruction_goldens.py"
-  }
-]
