@@ -721,6 +721,7 @@ def render_messages(
     reactions: Callable[[Row], str | None] = lambda _: None,
     reactions_observed: Callable[[Row], str | None] = lambda _: None,
     extra: Callable[[Row], Sequence[tuple[str, str | None]]] = lambda _: (),
+    start: int = 1,
 ) -> str:
     """A conversation as one TAG PER MESSAGE, not one line per message.
 
@@ -763,10 +764,10 @@ def render_messages(
         edit that followed it both read «just now», hiding their ORDER — the
         one thing `edited` exists to tell. An index is exact."""
         last = None
-        for j in range(i, len(rows)):          # rows AFTER this one (1-based i)
+        for j in range(i - start + 1, len(rows)):  # rows AFTER this one
             ts_j = stamps[j]
             if ts_j is not None and ts_j <= changed:
-                last = j + 1
+                last = j + start
         return str(last) if last is not None else None
 
     def _attrs(row: Row, i: int) -> tuple[tuple[str, str | None], ...]:
@@ -787,7 +788,7 @@ def render_messages(
             *extra(row),
         )
 
-    return render_elements(rows, tag=tag, attrs=_attrs, body=body)
+    return render_elements(rows, tag=tag, attrs=_attrs, body=body, start=start)
 
 
 def render_elements(
@@ -796,6 +797,7 @@ def render_elements(
     tag: str,
     attrs: Callable[[Row, int], Sequence[tuple[str, str | None]]],
     body: Callable[[Row], str | None],
+    start: int = 1,
 ) -> str:
     """One record, one ELEMENT — the shape `render_messages` proved, generalised
     so other record indexes are not a second copy of it.
@@ -824,7 +826,7 @@ def render_elements(
     surfaces that need unescaped text are line-oriented and use `render_rows`.
     """
     out = []
-    for i, row in enumerate(rows, 1):
+    for i, row in enumerate(rows, start):
         # A shared file link renders as its handle, `[Google Doc link c41d09]`, in the
         # content AND in every attribute (an edited message's `was` is one)
         # (R-18). Every transcript reaches a model

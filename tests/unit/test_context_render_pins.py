@@ -51,3 +51,34 @@ def test_identically_timestamped_rooms_keep_separate_quote_custody():
 def test_the_clock_says_how_long_ago_the_last_look_was_to_the_minute():
     block = render_clock(now=NOW, last_session_ms=int(NOW.timestamp() * 1000) - 42 * 60_000)
     assert "You last looked at this group 42 min ago." in block.body.text
+
+
+def test_each_room_is_one_group_named_once_and_numbers_run_on():
+    a1, b1, a2 = seed_rows(
+        ["first in a", "first in b", "second in a"], sender_id="+852111",
+        sender_name="Miles", person_id="miles_novak", ts_base=1_000_000,
+    )
+    lines = [
+        TranscriptLine(row=a1, room="A", platform="signal", conversation_id="a"),
+        TranscriptLine(row=b1, room="B", platform="signal", conversation_id="b"),
+        TranscriptLine(row=a2, room="A", platform="signal", conversation_id="a"),
+    ]
+    rendered = _rendered(lines)
+    assert rendered.count('<room room="A">') == 1
+    assert rendered.count('<room room="B">') == 1
+    assert rendered.index('<room room="A">') < rendered.index("second in a") < rendered.index(
+        '<room room="B">'
+    )
+    assert [line.split('"')[1] for line in rendered.splitlines() if line.startswith("<m ")] == [
+        "1", "2", "3",
+    ]
+    assert "<m " in rendered and not any(
+        'room="' in line for line in rendered.splitlines() if line.startswith("<m ")
+    )
+
+
+def test_a_one_room_transcript_has_no_room_group():
+    rows = seed_rows(["hi"], sender_id="+852111", sender_name="Miles",
+                     person_id="miles_novak", ts_base=1_000_000)
+    rendered = _rendered([TranscriptLine(row=rows[0], room="")])
+    assert rendered.startswith("<m ") and "<room" not in rendered

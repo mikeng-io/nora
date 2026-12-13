@@ -216,7 +216,7 @@ class WakeRoomFloor:
             read_limited=len(unavailable),
         )
         notices = render_elements(unavailable, tag="room", attrs=lambda room, _: (
-            ("label", room), ("status", "unavailable"),
+            ("room", room), ("status", "unavailable"),
         ), body=lambda _: "")
         body = transcript_rows(lines, display_name=self._display_name, now=now)
         text = "\n".join(filter(None, (body, notices)))

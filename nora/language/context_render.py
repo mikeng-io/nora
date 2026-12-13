@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
+from itertools import groupby
 
-from nora.domain.blocks import ContextBlock, render_elements, render_messages, speaker_name
+from nora.domain.blocks import (
+    ContextBlock,
+    render_elements,
+    render_group,
+    render_messages,
+    speaker_name,
+)
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.models import DeliveryStatus, TranscriptRow
@@ -78,6 +85,12 @@ def transcript_rows(
     def room_scope(line: TranscriptLine) -> str:
         return f"{line.platform}:{line.conversation_id}" if line.platform else line.room
 
+    # Messages from several rooms are shown one room at a time, each group
+    # named once on its `<room>`, the shape members and documents use.
+    order: dict[str, int] = {}
+    for line in rows:
+        order.setdefault(line.room, len(order))
+    rows = sorted(rows, key=lambda line: order[line.room])
     room_rows: dict[str, list[TranscriptRow]] = {}
     for line in rows:
         room_rows.setdefault(room_scope(line), []).append(line.row)
@@ -94,36 +107,50 @@ def transcript_rows(
         n = indexes.get(hit.id) if hit is not None else None
         return n if n is not None and n < indexes[row.id] else None
 
-    return render_messages(
-        rows,
-        speaker=lambda x: (
-            display_name if x.row.is_nora else speaker_name(x.row.person_name, x.row.sender_name)
-        ),
-        body=lambda x: x.row.body,
-        timestamp=lambda x: x.row.ts,
-        replying_to=parent,
-        now=now,
-        edited=lambda x: x.row.edit.ts if x.row.edit else None,
-        was=lambda x: x.row.edit.was if x.row.edit else None,
-        turn=lambda x: x.row.turn_handle,
-        reactions=lambda x: x.row.reactions.label if x.row.reactions else None,
-        reactions_observed=lambda x: (
-            f"{x.row.reactions.coverage} {age(x.row.reactions.observed_at, now)}"
-            if x.row.reactions is not None and x.row.reactions.observed_at is not None
-            else None
-        ),
-        extra=lambda x: (
-            ("author_id", "nora" if x.row.is_nora else x.row.person_id or "unknown"),
-            ("room", x.room or None),
-            ("item", x.item),
-            (
-                "delivery",
-                ("delivered" if x.row.delivery_status is DeliveryStatus.SENT else "not delivered")
-                if x.row.is_nora
-                else None,
+    def messages(group: Sequence[TranscriptLine], start: int) -> str:
+        return render_messages(
+            group,
+            start=start,
+            speaker=lambda x: (
+                display_name if x.row.is_nora
+                else speaker_name(x.row.person_name, x.row.sender_name)
             ),
-        ),
-    )
+            body=lambda x: x.row.body,
+            timestamp=lambda x: x.row.ts,
+            replying_to=parent,
+            now=now,
+            edited=lambda x: x.row.edit.ts if x.row.edit else None,
+            was=lambda x: x.row.edit.was if x.row.edit else None,
+            turn=lambda x: x.row.turn_handle,
+            reactions=lambda x: x.row.reactions.label if x.row.reactions else None,
+            reactions_observed=lambda x: (
+                f"{x.row.reactions.coverage} {age(x.row.reactions.observed_at, now)}"
+                if x.row.reactions is not None and x.row.reactions.observed_at is not None
+                else None
+            ),
+            extra=lambda x: (
+                ("author_id", "nora" if x.row.is_nora else x.row.person_id or "unknown"),
+                ("item", x.item),
+                (
+                    "delivery",
+                    (
+                        "delivered" if x.row.delivery_status is DeliveryStatus.SENT
+                        else "not delivered"
+                    )
+                    if x.row.is_nora
+                    else None,
+                ),
+            ),
+        )
+
+    if not any(line.room for line in rows):
+        return messages(rows, 1)
+    out, start = [], 1
+    for room, group in groupby(rows, key=lambda line: line.room):
+        shown = tuple(group)
+        out.append(render_group("room", (("room", room or None),), messages(shown, start)))
+        start += len(shown)
+    return "\n".join(out)
 
 
 def render_transcript(
