@@ -126,11 +126,8 @@ def _others_line(presence: Presence) -> str:
 
 def render_unit_presence(presence: Presence) -> ContextBlock:
     """`<presence>` for a pass over the whole group: it stands in no one room."""
-    rooms = [(presence.platform, presence.label),
-             *((room.platform, room.label) for room in presence.unit_rooms or ())]
     lines = (
-        "You are looking back over this whole group, not standing in one of its rooms. "
-        f"It has rooms on {_listing([_named(*room) for room in rooms])}.",
+        "You are looking back over this whole group, not standing in one of its rooms.",
         _handles_line(presence), _transport_line(presence), _others_line(presence),
     )
     return ContextBlock("presence", compose_body("\n".join(line for line in lines if line)))

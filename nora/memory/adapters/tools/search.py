@@ -402,7 +402,7 @@ def _make_graph_search(deps):
             until: Last day to include, as an ISO calendar date.
             depth: Maximum hops for a read by person alone.
             exact_terms: Literal words or phrases. Count a row matching any term once.
-            sender: Name of the message author in this room.
+            sender: Name of the message author in the rooms you can read.
             kind: Restrict the result to a graph row kind or episode family.
             text: Literal message text to find.
         """

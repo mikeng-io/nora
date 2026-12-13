@@ -76,7 +76,8 @@ def test_live_standing_renders_the_base_description_and_fields() -> None:
         f'description="{BLOCK_TYPES["standing"].description}" '
         'fields="`cause` is why the graph read is unavailable or incomplete; '
         '`limit` is which retrieval bounds curtailed the read; '
-        '`status` is unavailable means the read failed; empty means a successful read held none"/>'
+        '`status` is unavailable means the read failed; empty means a successful read held none; '
+        'partial means the read stopped at a limit and more may exist"/>'
     )
 
 

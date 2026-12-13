@@ -15,6 +15,7 @@ from nora.memory.adapters.graph_row_render import (
     render_related_rows,
     when,
 )
+from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.presentations import EntityAnchor, OpenIntention, Profile, profile, standing
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
 
@@ -92,9 +93,11 @@ class GraphPresentationBlocks:
             sections = [(part, rows) for part, rows in entry.parts
                         if rows and entry.status != "unavailable"]
             shown.extend(row.graph_id for _, rows in sections for row in rows)
+            handle = (graph_handles({subject.graph_id})[subject.graph_id]
+                      if subject.graph_id else None)
             elements.append(render_group(
                 "profile",
-                (("of", subject.graph_id or subject.pointer_ref), ("name", entry.name)),
+                (("of", handle), ("kind", _subject_kind(subject.graph_id)), ("name", entry.name)),
                 "\n".join(f"{part}:\n{self.graph_rows(rows)}" for part, rows in sections),
             ))
         empty = not shown and result.status not in ("unavailable", "partial")
@@ -176,3 +179,12 @@ class ProfileRead:
         return self.renderer.render_profiles(
             self.profile, ((self.subject, self.profile),),
         )[0]
+
+
+_KINDS = {"identity": "person", "room": "room", "unit": "unit", "nora": "you"}
+
+
+def _subject_kind(graph_id: str) -> str | None:
+    """What a profile is about, read off its pointer ID (`unit:identity:…`)."""
+    parts = graph_id.split(":", 2)
+    return _KINDS.get(parts[1]) if len(parts) == 3 else None

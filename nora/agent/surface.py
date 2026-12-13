@@ -318,6 +318,9 @@ def deferred_surface(
     async def tool_load(names: list[str], tool_context: Any) -> dict:
         """Load tools by catalogue name. Call this when you need their schemas.
 
+        Args:
+            names: Catalogue tool names to load.
+
         Returns status ok with loaded/already_loaded names, nothing_found if no
         names resolve, or unavailable when there is no agent registry.
         """

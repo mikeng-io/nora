@@ -416,7 +416,7 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     model = WakeModel([])
     assert await runner(scenario, model).run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    transcript = prompt.findall("transcript/m")
+    transcript = prompt.findall("transcript/room/m")
     assert [line.text for line in transcript] == [
         "Earlier second room.", "New second room.", "Earlier first room.", "New first room.",
     ]
@@ -429,10 +429,10 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     rooms = {room.get("room") for room in prompt.findall("reads/binding")}
     assert len(rooms) == 2
     for block in ("members", "documents"):
-        assert {room.get("room") for room in prompt.findall(f"{block}/room")} == rooms
+        assert {room.get("name") for room in prompt.findall(f"{block}/room")} == rooms
     assert "not standing in one of its rooms" in (prompt.findtext("presence") or "")
-    assert {line.get("room") for line in transcript} == rooms
-    assert all("room_id" not in line.attrib for line in transcript)
+    assert [room.get("name") for room in prompt.findall("transcript/room")] == sorted(rooms)
+    assert all("room" not in line.attrib and "room_id" not in line.attrib for line in transcript)
     assert {person.get("id") for person in prompt.findall("members/room/person")} == {PERSON, OTHER}
 
 
@@ -463,10 +463,10 @@ async def test_an_unreadable_room_does_not_hide_the_others(scenario):
     wake = runner(scenario, model, transcripts=transcripts)
     assert await wake.run(claim(*stimuli)) == WakeClosed()
     prompt = _prompt_blocks(model)
-    assert [line.get("item") for line in prompt.findall("transcript/m") if line.get("item")] == [
-        "first-new",
-    ]
-    assert prompt.find("transcript/room").get("status") == "unavailable"
+    lines = prompt.findall("transcript/room/m")
+    assert [line.get("item") for line in lines if line.get("item")] == ["first-new"]
+    groups = prompt.findall("transcript/room")
+    assert [room.get("status") for room in groups] == [None, "unavailable"]
     agenda = [item for item in prompt.findall("agenda/item") if "second-new" in (item.text or "")]
     assert [item.get("room") for item in agenda] == [f"signal:{OTHER_ROOM}"]
 

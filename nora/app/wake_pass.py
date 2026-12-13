@@ -36,20 +36,20 @@ log = logging.getLogger(__name__)
 # Read in this order: who is here and what is known of them, what she already holds,
 # what changed and what it connects to, then what she can use.
 _BLOCKS: tuple[BlockDeclaration, ...] = (
-    BlockDeclaration("presence", 0, "Know which rooms this pass covers."),
-    BlockDeclaration("rooms", 1, "Know what each room is for."),
-    BlockDeclaration("members", 2, "Identify the people in each room."),
-    BlockDeclaration("clock", 5, "Interpret evidence at the pass instant."),
-    BlockDeclaration("agenda", 7, "Orient around the changes and open intentions."),
-    BlockDeclaration("transcript", 8, "Read each room's recent conversation."),
-    BlockDeclaration("lesson_evidence", 10, "Read claimed verdicts and corrections."),
+    BlockDeclaration("clock", 0, "Interpret evidence at the pass instant."),
+    BlockDeclaration("presence", 1, "Know which rooms this pass covers."),
+    BlockDeclaration("rooms", 2, "Know what each room is for."),
+    BlockDeclaration("members", 3, "Identify the people in each room."),
+    BlockDeclaration("lesson_evidence", 7, "Read claimed verdicts and corrections."),
+    BlockDeclaration("agenda", 8, "Orient around the changes and open intentions."),
+    BlockDeclaration("transcript", 9, "Read each room's recent conversation."),
     BlockDeclaration("documents", 11, "Find documents available in each room."),
     BlockDeclaration("reads", 12, "Know where the read tools look."),
     BlockDeclaration("tool_catalogue", 13, "Choose from the offered tools."),
 )
 # The assembler's own blocks take the places left free above.
 _ORDER = {block.name: block.order for block in _BLOCKS} | {
-    "profiles": 3, "lessons": 4, "standing": 6, "related": 9,
+    "profiles": 4, "standing": 5, "lessons": 6, "related": 10,
 }
 
 

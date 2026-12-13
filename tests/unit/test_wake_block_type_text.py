@@ -52,5 +52,6 @@ def test_agenda_glosses_match_the_rendered_item_attributes():
 
     transcript_glosses = dict(BLOCK_TYPES["transcript"].annotations)
     assert "graph ID to cite" in transcript_glosses["item"]
-    assert "woken for" in transcript_glosses["item"] and "absent" in transcript_glosses["item"]
+    assert "woken for" in transcript_glosses["item"]
+    assert "another person's message" in transcript_glosses["item"]
     assert "source_id" not in transcript_glosses

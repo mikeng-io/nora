@@ -274,7 +274,8 @@ class ContextBlock:
         if any(k == "status" for k, _ in self.attrs):
             pairs += ((
                 "status",
-                "unavailable means the read failed; empty means a successful read held none",
+                "unavailable means the read failed; empty means a successful read held none; "
+                "partial means the read stopped at a limit and more may exist",
             ),)
         if not pairs:
             return ""

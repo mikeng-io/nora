@@ -55,7 +55,7 @@ def render_rooms(rooms: Sequence[RoomLine], *, now: datetime, withheld: int = 0)
                 tag="room",
                 attrs=lambda x, _: (
                     ("id", f"{x.room.platform}:{x.room.conversation_id}"),
-                    ("label", x.room.label),
+                    ("name", x.room.label),
                     ("platform", x.room.platform),
                     ("purpose", x.room.description),
                     (
@@ -148,7 +148,7 @@ def transcript_rows(
     out, start = [], 1
     for room, group in groupby(rows, key=lambda line: line.room):
         shown = tuple(group)
-        out.append(render_group("room", (("room", room or None),), messages(shown, start)))
+        out.append(render_group("room", (("name", room or None),), messages(shown, start)))
         start += len(shown)
     return "\n".join(out)
 

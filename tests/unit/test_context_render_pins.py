@@ -64,10 +64,10 @@ def test_each_room_is_one_group_named_once_and_numbers_run_on():
         TranscriptLine(row=a2, room="A", platform="signal", conversation_id="a"),
     ]
     rendered = _rendered(lines)
-    assert rendered.count('<room room="A">') == 1
-    assert rendered.count('<room room="B">') == 1
-    assert rendered.index('<room room="A">') < rendered.index("second in a") < rendered.index(
-        '<room room="B">'
+    assert rendered.count('<room name="A">') == 1
+    assert rendered.count('<room name="B">') == 1
+    assert rendered.index('<room name="A">') < rendered.index("second in a") < rendered.index(
+        '<room name="B">'
     )
     assert [line.split('"')[1] for line in rendered.splitlines() if line.startswith("<m ")] == [
         "1", "2", "3",

@@ -37,7 +37,8 @@ from nora.language.presence_render import render_presence, render_unit_presence
 from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
 from nora.policy import Conversation, Policy
 
-TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, frozenset[str]]
+# lines, rows left out of the window, rows withheld, excluded identities, older rows exist
+TranscriptRead = tuple[tuple[TranscriptLine, ...], int, int, frozenset[str], bool]
 
 
 class WakeRoomFloor:
@@ -193,7 +194,7 @@ class WakeRoomFloor:
         unavailable: list[str] = []
         shown: set[str] = set()
         exclusions: set[str] = set()
-        more = withheld = 0
+        more = withheld = older = 0
         for key, task in views.items():
             blocks, read = task.result()
             for block in blocks:
@@ -201,7 +202,8 @@ class WakeRoomFloor:
             if read is None:
                 unavailable.append(rooms[key].label or key)
                 continue
-            rows, extra, hidden, excluded = read
+            rows, extra, hidden, excluded, earlier_cut = read
+            older += earlier_cut
             lines.extend(rows)
             more += extra
             withheld += hidden
@@ -213,10 +215,10 @@ class WakeRoomFloor:
         seed_pass_shown((), exclusions)
         transcript = render_transcript(
             (), display_name=self._display_name, now=now, not_listed=more, withheld=withheld,
-            read_limited=len(unavailable),
+            read_limited=older,
         )
         notices = render_elements(unavailable, tag="room", attrs=lambda room, _: (
-            ("room", room), ("status", "unavailable"),
+            ("name", room), ("status", "unavailable"),
         ), body=lambda _: "")
         body = transcript_rows(lines, display_name=self._display_name, now=now)
         text = "\n".join(filter(None, (body, notices)))
@@ -225,7 +227,8 @@ class WakeRoomFloor:
             render_clock(now=now, last_session_ms=None, report_first_look=False),
             *(
                 ContextBlock(name, compose_body("\n".join(
-                    render_group("room", block.attrs, str(block.body)) for block in blocks
+                    render_group("room", _as_group(block.attrs), str(block.body))
+                    for block in blocks
                 )), when_empty="self_close")
                 for name, blocks in sections.items()
             ),
@@ -258,7 +261,7 @@ class WakeRoomFloor:
             if s.source == "messages" and s.kind in ("new_item", "strong_cue")
         }
         if not message_claims:
-            return blocks, ((), 0, 0, frozenset())
+            return blocks, ((), 0, 0, frozenset(), False)
         since_ms = min(int(s.eligible_at.timestamp() * 1000) for s in stimuli)
         try:
             return blocks, await self._transcript(
@@ -323,7 +326,7 @@ class WakeRoomFloor:
         since_ms: int, now_ms: int, message_claims: set[str], *, wake_rooms: frozenset[str],
     ) -> TranscriptRead:
         keys = tuple((room.platform, id_) for id_ in sorted(room.ids | {id_}))
-        earlier, _, _ = await self._records.context_rows(
+        earlier, earlier_cut, _ = await self._records.context_rows(
             RecordQuery(keys, -(2**63), since_ms, limit=self._prompt_window),
             as_of_ms=now_ms, unit=unit, wake_rooms=wake_rooms,
         )
@@ -361,7 +364,7 @@ class WakeRoomFloor:
         )
         return lines, int(more), len(hits) - len(lines), frozenset(
             person for row, hit in visible for person in hit.excluded_identities
-        )
+        ), earlier_cut
 
     async def _document_index(
         self, room: Conversation, id_: str, unit: str, now_ms: int,
@@ -383,3 +386,9 @@ def _unavailable(name: str, *, cause: str | None = None) -> ContextBlock:
     if cause:
         attrs += (("cause", cause),)
     return ContextBlock(name, compose_body(""), attrs=attrs, when_empty="self_close")
+
+
+def _as_group(attrs: tuple[tuple[str, str | None], ...]) -> tuple[tuple[str, str | None], ...]:
+    """A per-room block's attributes on its `<room>` group, the room as its `name`."""
+    return tuple(("name" if key == "room" else key, value)
+                 for key, value in attrs if key != "source")
