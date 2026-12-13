@@ -1,13 +1,17 @@
 """Run reflection proposals through production admission and scoped retrieval."""
 
 from dataclasses import replace
+from importlib import import_module
 
+import pytest
 import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
 from nora.memory import ActAuthority, act_pass, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown, resolve_graph_handle
@@ -116,6 +120,111 @@ async def test_wake_admits_a_told_claim_citing_the_speaker(scenario):
         ))).scalars().all()
     assert row == ("told", statement)
     assert citations == ["observed-source"]
+
+
+async def test_graph_propose_indexes_the_about_person_for_search_and_profile(scenario):
+    from nora.memory.domain.presentations import EntityAnchor, profile
+    from tests.infra.test_graph_read_tools import specs
+    from tests.infra.test_retrieval_scope import BOUNDS, OTHER, READ
+
+    phrase = "Generated interest in copper lanterns"
+    await scenario.entity("person-here", pointer_kind="identity", pointer_ref=PERSON)
+    await scenario.item("observed-source", body=phrase)
+    await scenario.item("observed-other", body=phrase, person=OTHER)
+    with wake_scope("observed-source", "observed-other", "person-here"):
+        result = await propose(scenario, [
+            claim_payload(content=f"{phrase} from the subject", reasoning="told", about=[
+                about("person-here"),
+            ]),
+            claim_payload(content=f"{phrase} from a peer", reasoning="told", about=[
+                about("person-here"),
+            ], citations=["observed-other"]),
+        ])
+    own, peer = result["operations"]
+    assert own["status"] == peer["status"] == "admitted", result
+    async with scenario.engine.connect() as conn:
+        subjects = await conn.scalar(sa.select(GRAPH_SEARCH.c.identities).where(
+            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == own["id"],
+        ))
+    assert subjects == [PERSON]
+
+    now = await scenario.now()
+    search = specs(scenario, clock=lambda: now)["graph_search"]
+    with wake_scope():
+        found = await search(kind="claim", person="Fixture reader", exact_terms=[phrase])
+        assert found["status"] == "ok", found
+        assert {resolve_graph_handle(key) for kind, key in found["keys"] if kind == "claim"} == {
+            own["id"], peer["id"],
+        }
+
+    bound = replace(BOUNDS, until=now)
+    claims = await scenario.service().read_claims(
+        READ, ("person-here",), bound, concerns=frozenset(), as_of=None, now=now,
+    )
+    person = EntityAnchor("person-here", PERSON)
+    facts = dict(profile(claims, person, {PERSON: "Fixture reader"}).parts)["fact"]
+    assert [row.graph_id for row in facts] == [own["id"], peer["id"]]
+
+
+async def test_wake_claim_subject_backfill_refreshes_search_planes(scenario):
+    await scenario.entity("person-here", pointer_kind="identity", pointer_ref=PERSON)
+    await scenario.claim("older-claim", occasion="wake")
+    from tests.infra.test_retrieval_scope import write_edge
+
+    await write_edge(scenario, "older-claim", "person-here", "about")
+    migration = import_module("nora.infra.sql.migrations.versions.0223_wake_claim_identities")
+
+    def upgrade(conn):
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+
+    async with scenario.engine.begin() as conn:
+        index_subjects = sa.select(GRAPH_SEARCH.c.identities).where(
+            GRAPH_SEARCH.c.unit == UNIT, GRAPH_SEARCH.c.graph_id == "older-claim",
+        )
+        assert await conn.scalar(index_subjects) == []
+        await conn.run_sync(upgrade)
+        await conn.run_sync(upgrade)
+        assert await conn.scalar(index_subjects) == [PERSON]
+        assert await conn.scalar(sa.select(CLAIM.c.identities).where(
+            CLAIM.c.unit == UNIT, CLAIM.c.id == "older-claim",
+        )) == [PERSON]
+
+
+@pytest.mark.parametrize("trait_outcome", ["admitted", "refused", "malformed"])
+async def test_guess_promotion_requires_an_admitted_trait(scenario, trait_outcome):
+    await scenario.item("observed-source")
+    await scenario.item("second-observation")
+    with wake_scope("observed-source", "second-observation"):
+        result = await propose(scenario, [claim_payload(
+            part="guess", prediction="Returns to the fixture pier",
+            window_end=(NOW.replace(day=2)).isoformat(),
+        )])
+        [guess] = result["operations"]
+        assert guess["status"] == "admitted", result
+        retire = {"op": "retire", "base": guess["id"], "citations": ["observed-source"], **BASIS}
+        trait = claim_payload(part="trait", citations=["observed-source", "second-observation"])
+        if trait_outcome == "refused":
+            trait["citations"] = ["not-shown"]
+        if trait_outcome == "malformed":
+            trait.pop("content")
+        result = await propose(scenario, [retire, trait])
+    retired, promoted = result["operations"]
+    async with scenario.engine.connect() as conn:
+        state = await conn.scalar(sa.select(CLAIM.c.state).where(CLAIM.c.id == guess["id"]))
+        if trait_outcome == "admitted":
+            confirmed_by = await conn.scalar(sa.select(EDGE.c.dst_id).where(
+                EDGE.c.src_id == retired["id"], EDGE.c.type == "draws_on",
+            ))
+            assert confirmed_by == promoted["id"]
+    if trait_outcome == "admitted":
+        assert retired["status"] == promoted["status"] == "admitted", result
+        assert state == "superseded"
+        assert "grade=confirmed" in retired["neighbourhood"]["rows"]
+        assert "confirmed by=" in retired["neighbourhood"]["rows"]
+    else:
+        assert retired["status"] == promoted["status"] == "refused", result
+        assert state == "live"
 
 
 async def test_orphan_entity_needs_an_evidenced_sibling(scenario):

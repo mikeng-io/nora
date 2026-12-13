@@ -177,6 +177,8 @@ def row_references(proposal: Proposal) -> frozenset[str]:
         ids.update((link.source, link.target))
     if isinstance(proposal, (Revise, Retire)):
         ids.add(proposal.base)
+    if isinstance(proposal, Retire):
+        ids.update(proposal.promotion_traits or ())
     if isinstance(proposal, MergeEntities):
         ids.update((proposal.source, proposal.survivor))
     return frozenset(ids)
@@ -343,6 +345,7 @@ class _Admission:
         row = replace(
             row,
             source_ref=source_ref,
+            identities=self._claim_identities(data, row, base, links),
             dependencies=tuple(
                 link.target
                 for link in links
@@ -362,6 +365,19 @@ class _Admission:
             proposal, row, links, base, survivor, owner, owed_to,
             lesson_evidence_at=lesson_evidence_at,
         )
+
+    def _claim_identities(
+        self, data: ProposalFields, row: RowFacts, base: RowFacts | None, links: tuple[Link, ...],
+    ) -> tuple[str | None, ...]:
+        if isinstance(data, Retire) and base is not None and base.kind == "claim":
+            return base.identities
+        if not isinstance(data, CreateClaim) or self.context.occasion == "review":
+            return row.identities
+        targets = [self.rows[link.target] for link in links if link.type == "about"]
+        people = (target.pointer_ref for target in targets
+                  if target.pointer_kind == "identity" and target.pointer_ref is not None)
+        inherited = base.identities if base and not data.replace_about and not targets else ()
+        return tuple(dict.fromkeys((*row.identities, *people, *inherited)))
 
     def _get(self, ref: str, field: str, *, reason: FormRefusal) -> RowFacts:
         row = self.rows.get(ref)
@@ -648,6 +664,9 @@ class _Admission:
             endpoints = (survivor,)
         else:
             links = _links(data)
+            if (isinstance(data, Retire) and data.promotion_traits is not None
+                    and base is not None and base.part == "guess"):
+                links = (self._confirmation(data, row, base),)
             endpoints = tuple(
                 endpoint
                 for link in links
@@ -668,6 +687,15 @@ class _Admission:
                 for target in evidence
             )
         return links, endpoints
+
+    def _confirmation(self, data: Retire, row: RowFacts, base: RowFacts) -> Link:
+        trait = self.rows.get(data.promotion_traits[0]) if data.promotion_traits else None
+        if (trait is None or trait.part != "trait" or trait.state != "live"
+                or (base.identities and trait.identities
+                    and not set(base.identities).intersection(trait.identities))):
+            raise _RefusalError("illegal_transition", "base")
+        return Link(type="draws_on", source=row.id, target=trait.id, basis=data.basis,
+                    reasoning=data.reasoning, confidence=data.confidence)
 
     def _relation(
         self,

@@ -18,6 +18,7 @@ from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
+from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
     ITEM_SOURCES,
@@ -42,10 +43,12 @@ class ForgetResult:
 class SqlMemoryIntake:
     def __init__(
         self, engine: AsyncEngine, registration: SqlItemRegistration, graph: SqlCognitiveGraph,
+        *, support: SqlClaimSupport | None = None,
     ) -> None:
         self._engine = engine
         self._registration = registration
         self._graph = graph
+        self._support = support or SqlClaimSupport(engine, graph)
 
     async def claim_identities(self, *, unit: str, claim_id: str) -> tuple[str, ...] | None:
         """Who a claim of this unit is about, or `None` when the unit holds no such claim."""
@@ -93,6 +96,7 @@ class SqlMemoryIntake:
             await exchanges.refresh_removed(
                 conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
             )
+            await self._support.rebuild_revoked(conn, unit=unit, targets=targets, at=at)
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
 
     @staticmethod

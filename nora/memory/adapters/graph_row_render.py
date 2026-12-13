@@ -73,9 +73,16 @@ def _claim(row: RetrievedRow, now: datetime) -> tuple[str, ...]:
         count = row.items_since if row.items_since is not None else "unknown"
         staleness = f"items_since={count}"
     grade = f"grade={row.grade}" if (
-        row.part == "grade" or (row.part == "guess" and row.grade in ("refuted", "expired"))
+        row.part == "grade"
+        or (row.part == "guess" and row.grade in ("confirmed", "refuted", "expired"))
     ) else ""
-    return (f"part={row.part}", evidence, staleness, grade, render_graph_content(row.content))
+    prediction = f"predicts={row.prediction}" if row.part == "guess" and row.prediction else ""
+    window = aware_instant(row.close_when.get("window_end")) if prediction else None
+    return (
+        f"part={row.part}", evidence, staleness, grade, render_graph_content(row.content),
+        prediction, f"by={when(window, now)}" if window else "",
+        f"until={when(row.valid_to, now)}" if row.valid_to else "",
+    )
 
 
 def _intention(row: RetrievedRow, _now: datetime) -> tuple[str, ...]:

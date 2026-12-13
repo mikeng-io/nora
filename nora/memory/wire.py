@@ -8,6 +8,7 @@ from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import SearchProvider
+from nora.domain.time_text import ZONE
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -129,13 +130,14 @@ def admission(
     nora_accounts: Iterable[tuple[str, str]] = (),
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
+    timezone: str = ZONE,
 ) -> AdmissionService:
     identity = AdmissionIdentity(
         persons, policy, access=access, nora_accounts=nora_accounts, content_checks=content_checks,
     )
     store = SqlAdmissionStore(
         SqlAdmissionRows(engine, identity), SqlCognitiveGraph(engine), engine,
-        lesson_checker=lesson_checker,
+        lesson_checker=lesson_checker, support=claim_support(engine, timezone=timezone),
     )
     from nora.infra.sql.tension import SqlTensionStore
 
@@ -177,14 +179,18 @@ def watch_poller(
 
 def memory_intake(
     engine: AsyncEngine, registration: SqlItemRegistration | None = None,
+    *, timezone: str = ZONE,
 ) -> SqlMemoryIntake:
     item_registration = registration or engine.get_execution_options()["item_registration"]
-    return SqlMemoryIntake(engine, item_registration, SqlCognitiveGraph(engine))
+    return SqlMemoryIntake(
+        engine, item_registration, SqlCognitiveGraph(engine),
+        support=claim_support(engine, timezone=timezone),
+    )
 
 
 
-def claim_support(engine: AsyncEngine) -> SqlClaimSupport:
-    return SqlClaimSupport(engine, SqlCognitiveGraph(engine))
+def claim_support(engine: AsyncEngine, *, timezone: str = ZONE) -> SqlClaimSupport:
+    return SqlClaimSupport(engine, SqlCognitiveGraph(engine), timezone=timezone)
 
 def retrieval(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,

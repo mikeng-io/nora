@@ -132,6 +132,17 @@ def test_missing_claim_support_renders_as_unknown() -> None:
     assert "support=0" not in line
 
 
+def test_guess_prediction_window_and_claim_end_are_rendered() -> None:
+    guess = replace(
+        CLAIM, part="guess", prediction="Returns to the generated pier",
+        close_when={"window_end": NOW.isoformat()},
+    )
+    line = render_graph_row(guess, **RENDER)
+    assert "predicts=Returns to the generated pier | by=2026-11-02 Mon 20:00" in line
+    situation = replace(CLAIM, part="situation", valid_to=NOW + timedelta(hours=2))
+    assert "until=2026-11-02 Mon 22:00" in render_graph_row(situation, **RENDER)
+
+
 def test_exchange_rows_bound_the_utf8_rendering() -> None:
     from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 

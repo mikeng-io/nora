@@ -128,6 +128,7 @@ def build_audit(cfg: Any, engine: Any, metrics: Any, *, self_ids: Any) -> AuditW
         self_ids=self_ids,
         metrics=metrics,
         registration=registration,
+        claim_support=memory.wire.claim_support(engine, timezone=cfg.cognition.timezone),
         delivery_acts=(
             DeliveryActs(
                 memory.wire.act_envelope(engine), registration.scope, registration.revisions,

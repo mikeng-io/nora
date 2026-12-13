@@ -13,8 +13,10 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.mobility import DWELL_CAP_MS
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
+from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_media, visible_message_parent
 from nora.infra.sql.history import APPEND_ONLY, HISTORY_TABLES
 from nora.infra.sql.mobility import current_build_id
@@ -25,6 +27,7 @@ from nora.infra.sql.schema import (
     MESSAGES,
     METADATA,
     PRESENCE_DERIVED_PLACES,
+    PRESENCE_STAYS,
     ROW_HISTORY,
     SOCIAL_PERCEPTION,
 )
@@ -300,7 +303,7 @@ _END_FIELDS = {
     # A trip's road sequence accrues to its end: no faithful prefix at the clock is kept.
     "presence_trips": (
         "valid_to", "ended_ts", "fix_count", "distance_m", "avg_speed_kmh", "sequence",
-        "corridor_id",
+        "corridor_id", "to_place",
     ),
     "rollup_colocation": ("valid_to", "valid_to_ms", "as_of_ms", "stay_count"),
     "rollup_outing": ("valid_to", "valid_to_ms", "as_of_ms"),
@@ -308,6 +311,7 @@ _END_FIELDS = {
 #: What a writer revises in place after an episode opens (a place's label, a relink): at a
 #: clock it shows only as the version held then. A stay's label is its place's.
 _REVISED = {
+    "presence_stays": ("address",),
     "rollup_colocation": ("place_label",),
     "rollup_outing": ("place_label", "district", "city"),
 }
@@ -357,6 +361,28 @@ def _stay_label_at(c: Any, unit: Any, at: datetime, held: Held) -> sa.ColumnElem
         place["lineage"] == c.lineage,
     ), sa.func.coalesce(place.op("->>")("label"), "unlabelled place")),
         else_="unlabelled place")
+
+
+def _trip_place(
+    trip: Any, unit: Any, at: datetime | None, *, arrival: bool,
+) -> sa.ScalarSelect[Any]:
+    bounds = PRESENCE_STAYS.c
+    boundary = bounds.started_ts if arrival else bounds.ended_ts
+    gap = boundary - trip.ended_ts if arrival else trip.started_ts - boundary
+    row = None if at is None else _held_version("presence_stays", _id_key(bounds.id), at)
+    label = (_stay_label(bounds, unit) if at is None
+             else _stay_label_at(bounds, unit, at, Held(row=row)))
+    address = bounds.address if row is None else row.op("->>")("address")
+    return sa.select(sa.func.coalesce(sa.func.nullif(label, "unlabelled place"), address)).where(
+        bounds.unit == unit, bounds.build_id == trip.build_id,
+        bounds.subject_id == trip.subject_id, bounds.circle_id == trip.circle_id,
+        bounds.state == "live", gap.between(0, DWELL_CAP_MS), visible_to_reads(PRESENCE_STAYS),
+        ~aggregate_unavailable(PRESENCE_STAYS),
+        bounds.excluded_identities.contained_by(trip.excluded_identities),
+        bounds.lineage == trip.lineage, bounds.exposure == trip.exposure,
+        bounds.origin_room.is_not_distinct_from(trip.origin_room),
+        *(() if row is None else (row.is_not(None), bounds.valid_from <= at)),
+    ).order_by(gap, bounds.id).limit(1).scalar_subquery()
 
 
 def _without(image: Any, fields: Iterable[str]) -> Any:
@@ -411,9 +437,7 @@ def _social_content(c: Any, at: datetime | None) -> sa.ColumnElement[Any]:
 def content_image(
     source: str, table: Any, unit: Any, at: datetime | None, held: Held | None = None,
 ) -> Any:
-    """A row's image as a read at `at` shows it, for render and search text alike: live, with
-    its reading and place label; at a replay clock, the reading and in-place fields as held
-    then (else absent), and an episode still open then without its end."""
+    """Project live or clock-held content for rendering and search."""
     c = table.c
     held = held or Held()
     image: Any = sa.func.to_jsonb(table.table_valued(), type_=JSONB)
@@ -433,6 +457,12 @@ def content_image(
         image = image.op("||")(sa.func.jsonb_strip_nulls(
             sa.func.jsonb_build_object("place_label", label, type_=JSONB),
         ))
+    if source == "presence_trips":
+        image = image.op("||")(sa.func.jsonb_strip_nulls(sa.func.jsonb_build_object(
+            "from_place", _trip_place(c, unit, at, arrival=False),
+            "to_place", _trip_place(c, unit, at, arrival=True),
+            type_=JSONB,
+        )))
     if at is None or source not in EPISODE_SOURCES:
         return image
     row = _held_version(source, _id_key(c.id), at) if held.row is None else held.row

@@ -215,7 +215,8 @@ async def exact_matches(
                     return tuple(kept), count, False, unavailable
     except TimeoutError:
         return tuple(kept), count, False, unavailable
-    return tuple(kept), count, not unmeasured, unavailable
+    omitted_places = request.exact_terms and "presence_trips" in rollups
+    return tuple(kept), count, not (unmeasured or omitted_places), unavailable
 
 
 def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) -> sa.Select[Any]:

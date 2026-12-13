@@ -89,6 +89,8 @@ async def load_selected(
         )
         refs = tuple(_reference(label, key, reference_rows)
                      for label, key in references.get(graph_id, ()))
+        if any(ref.label == "confirmed by" and ref.graph_id for ref in refs):
+            grade = "confirmed"
         excluded = tuple(dict.fromkeys((
             *exclusions(image), *edge_exclusions, *grade_exclusions,
             *(identity for ref in refs if ref.graph_id
@@ -170,9 +172,13 @@ async def _reference_rows(
             ))
     for link in links:
         source = selected.get(link.source)
-        if (source is not None and source.kind == "intention" and source.state == "ended"
-                and link.type == "rests_on"):
+        if source is None:
+            continue
+        if source.kind == "intention" and source.state == "ended" and link.type == "rests_on":
             refs[link.source].append(("rests on", link.target))
+        if (source.kind == "claim" and source.state == "retired" and source.image
+                and source.image.get("part") == "guess" and link.type == "draws_on"):
+            refs[link.source].append(("confirmed by", link.target))
     wanted = tuple(dict.fromkeys(key for specs in refs.values() for _, key in specs if key))
     result = await read.open_rows(tuple(key for key in wanted if key not in selected))
     if result.status == "unavailable" and result.cause != "tombstoned_since":
@@ -189,7 +195,9 @@ def _reference(
     if row is None or row.deleted_source or row.image is None or row.state == "hidden":
         return RetrievedReference(label, withheld=True)
     image = row.image
-    content = image.get("content") if label != "witness" else None
+    if label == "confirmed by" and image.get("part") != "trait":
+        return RetrievedReference(label, withheld=True)
+    content = image.get("content") if label not in ("witness", "confirmed by") else None
     return RetrievedReference(label, key, content, internal=image.get("exposure") == "internal")
 
 

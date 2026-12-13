@@ -20,15 +20,18 @@ from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.presence_events import cite_colocation_events, cite_episode_events
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,
+    PRESENCE_TRIPS,
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
+    ROLLUP_OUTING,
     SOCIAL_ITEM,
 )
 from nora.memory import WakeClaim, WakeClosed
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_graph_propose import claim_payload
+from tests.infra.test_graph_propose import claim_payload, wake_scope
+from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers, reader
 from tests.infra.test_retrieval_scope import (
@@ -101,6 +104,79 @@ async def _gathering_post(scenario, key, at=AT):
             expires_at=at + timedelta(hours=24),
         ))
     return GraphStimulus(UNIT, "new_item", key, at, "social_item", identity=PERSON)
+
+
+async def _trip(scenario, build, key, start, end, *, person=PERSON, unit=UNIT):
+    lineage = _presence_lineage((person,))
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=key, unit=unit, kind="aggregate", table_name=PRESENCE_TRIPS.name,
+        ))
+        await conn.execute(sa.insert(PRESENCE_TRIPS).values(
+            graph_id=key, unit=unit, subject_id=person, person_id=person, identities=[person],
+            lineage=lineage, build_lineage=lineage, circle_id="fixture-circle",
+            started_ts=int(start.timestamp() * 1000), ended_ts=int(end.timestamp() * 1000),
+            distance_m=800, avg_speed_kmh=5, fix_count=3, build_id=build,
+            occurred_at=start, asserted_at=end, valid_from=start, valid_to=end,
+            exposure="internal",
+        ))
+    return key
+
+
+async def test_a_photo_brings_the_preceding_trip_and_its_places(scenario):
+    await pointers(scenario)
+    build = await _gathering_build(scenario)
+    start, end = AT - timedelta(minutes=40), AT - timedelta(minutes=20)
+    before = start - timedelta(minutes=5)
+    after = end + timedelta(minutes=5)
+    [departure] = await _gathering_spans(
+        scenario, build, "generated-origin", (PERSON,), before - timedelta(minutes=30), before,
+    )
+    arrival, _ = await _gathering_spans(
+        scenario, build, "generated-destination", (PERSON, OTHER), after, AT,
+    )
+    trip = await _trip(scenario, build, "generated-trip", start, end)
+    await _trip(scenario, build, "unrelated-trip", start, end, person=OTHER)
+    old_build = await _gathering_build(scenario, status="superseded")
+    await _trip(scenario, old_build, "obsolete-trip", start, end)
+    outing = "generated-between-stays-outing"
+    async with scenario.engine.begin() as conn:
+        for key, address in ((departure, "Generated Maple Pier"), (arrival, "Generated Quarry")):
+            await conn.execute(sa.update(PRESENCE_STAYS).where(
+                PRESENCE_STAYS.c.graph_id == key,
+            ).values(address=address, lineage=_presence_lineage((PERSON,))))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=outing, unit=UNIT, kind="aggregate", table_name=ROLLUP_OUTING.name,
+        ))
+        await conn.execute(sa.insert(ROLLUP_OUTING).values(
+            graph_id=outing, unit=UNIT, persons=[PERSON, OTHER], build_id=build,
+            build_lineage=_presence_lineage((PERSON, OTHER)), lat=1.0, lng=2.0,
+            valid_from_ms=int(after.timestamp() * 1000), valid_to_ms=int(AT.timestamp() * 1000),
+            as_of_ms=int(AT.timestamp() * 1000), occurred_at=after, asserted_at=after,
+            valid_from=after, valid_to=AT, place_label="Generated outing",
+        ))
+        message = await visual_message(conn, "fixture-trip-photo", at=AT, stimulus=None)
+        await write_media_items(conn, message, (blob("fixture-trip-photo"),))
+        photo = await conn.scalar(sa.select(MEDIA_ITEM.c.graph_id))
+    assert photo is not None
+    model = WakeModel([])
+    picture = replace(observation(photo), source="media_item")
+    assert await runner(scenario, model).run(claim(picture)) == WakeClosed()
+    related = _prompt_blocks(model).findtext("related") or ""
+    assert f"aggregate: {trip} |" in related
+    trip_line = next(line for line in related.splitlines() if f"aggregate: {trip} |" in line)
+    assert '"from_place": "Generated Maple Pier"' in trip_line
+    assert '"to_place": "Generated Quarry"' in trip_line
+    assert "exposure=internal" in trip_line
+    assert f"aggregate: {outing} |" in related
+    assert "unrelated-trip" not in related and "obsolete-trip" not in related
+    stay_line = next(line for line in related.splitlines() if f"aggregate: {departure} |" in line)
+    assert '"address": "Generated Maple Pier"' in stay_line
+
+    search = specs(scenario)["graph_search"]
+    with wake_scope():
+        found = await search(kind="trip", exact_terms=["Generated Maple Pier"])
+    assert found["coverage"] == "partial", found
 
 
 async def test_a_post_brings_the_gathering_it_belongs_to(scenario):

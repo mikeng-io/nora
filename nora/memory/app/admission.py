@@ -104,7 +104,11 @@ class AdmissionService:
         pending = pending_topics({
             index: proposal for index, proposal in enumerate(proposals) if index not in outcomes
         })
-        deferred = set(pending.values())
+        promotions = {
+            index for index, entry in enumerate(proposals)
+            if isinstance(entry, Retire) and entry.promotion_traits is not None
+        }
+        deferred = set(pending.values()) | promotions
         for index, proposal in enumerate(proposals):
             if index in outcomes or index in deferred:
                 continue
@@ -130,6 +134,8 @@ class AdmissionService:
                     shown_ids.add(topic.id)
                     outcomes[pending.pop(topic.id)] = topic
         for index in pending.values():
+            outcomes[index], _ = await self._try(proposals[index], context, shown_ids, unknown)
+        for index in sorted(promotions - outcomes.keys()):
             outcomes[index], _ = await self._try(proposals[index], context, shown_ids, unknown)
         ordered = tuple(outcomes[index] for index in range(len(proposals)))
         revisions = tuple(outcome for proposal, outcome in zip(proposals, ordered, strict=True)

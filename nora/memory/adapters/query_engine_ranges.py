@@ -18,7 +18,14 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
-from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_STAYS, ROLLUP_COLOCATION
+from nora.infra.sql.schema import (
+    MESSAGES,
+    METADATA,
+    PRESENCE_STAYS,
+    PRESENCE_TRIPS,
+    ROLLUP_COLOCATION,
+    ROLLUP_OUTING,
+)
 from nora.memory.domain.registration import ITEM_SOURCES
 
 
@@ -208,19 +215,22 @@ async def preceding_verdict_ids(
 async def preceding_gathering_ids(
     conn: AsyncConnection, unit: str, triggers: tuple[tuple[str, int], ...], cap: int,
 ) -> tuple[str, ...]:
-    """Three stays and three co-locations per person and event time, in the current build."""
+    """Up to three episodes per family, person and event time, in the current build."""
     if not triggers:
         return ()
     targets = sa.values(
         sa.column("person", sa.Text), sa.column("at_ms", sa.BigInteger),
         name="gathering_triggers",
     ).data(triggers)
-    stay, colocation = PRESENCE_STAYS.c, ROLLUP_COLOCATION.c
+    stay, trip = PRESENCE_STAYS.c, PRESENCE_TRIPS.c
+    colocation, outing = ROLLUP_COLOCATION.c, ROLLUP_OUTING.c
     paths = []
     for family, (table, started, member) in enumerate((
         (PRESENCE_STAYS, stay.started_ts, stay.subject_id == targets.c.person),
+        (PRESENCE_TRIPS, trip.started_ts, trip.subject_id == targets.c.person),
         (ROLLUP_COLOCATION, colocation.valid_from_ms,
          targets.c.person == sa.any_(colocation.persons)),
+        (ROLLUP_OUTING, outing.valid_from_ms, targets.c.person == sa.any_(outing.persons)),
     )):
         row = table.c
         nearest = sa.select(row.graph_id, started.label("started")).where(
@@ -234,6 +244,6 @@ async def preceding_gathering_ids(
         )
     candidates = sa.union(*paths).subquery()
     statement = sa.select(candidates.c.graph_id).order_by(
-        candidates.c.family, candidates.c.started.desc(), candidates.c.graph_id,
+        candidates.c.started.desc(), candidates.c.family, candidates.c.graph_id,
     ).limit(cap)
     return tuple(await conn.scalars(statement))

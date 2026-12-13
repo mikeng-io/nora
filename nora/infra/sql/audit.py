@@ -19,7 +19,7 @@ import dataclasses
 import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -54,7 +54,7 @@ from nora.infra.sql.item_registration import (
     message_graph_cues,
     touch_planes,
 )
-from nora.infra.sql.item_retention import prune_sources
+from nora.infra.sql.item_retention import hide_message_in, prune_sources
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.record_insert import (
@@ -73,6 +73,9 @@ from nora.infra.sql.schema import (
 )
 
 DEFAULT_MAX_PER_CONVERSATION = 500
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.claim_support import SqlClaimSupport
 
 
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
@@ -432,6 +435,7 @@ class SqlRecordStore:
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
+        claim_support: SqlClaimSupport | None = None,
     ) -> None:
         self._engine = engine
         self._max_per_conversation = max_per_conversation
@@ -442,6 +446,7 @@ class SqlRecordStore:
         self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
+        self._claim_support = claim_support
 
     async def append(
         self,
@@ -933,19 +938,11 @@ class SqlRecordStore:
         return int(result.scalar_one())
 
     async def hide_message(self, *, message_id: int, now_ms: int) -> bool:
-        """See `nora.domain.ports.RecordStore.hide_message`: one conditional UPDATE, so a
-        second delete of the same message keeps the first hide's timestamp."""
+        """Hide a message once, retaining the first withdrawal time."""
         async with self._engine.begin() as conn:
-            if self._exchanges is not None:
-                await self._exchanges.lock_message(conn, message_id)
-            result = await conn.execute(
-                sa.update(MESSAGES)
-                .where(MESSAGES.c.id == message_id, MESSAGES.c.hidden_at.is_(None))
-                .values(hidden_at=now_ms)
+            return await hide_message_in(
+                conn, message_id, now_ms, exchanges=self._exchanges, support=self._claim_support,
             )
-            if result.rowcount and self._exchanges is not None:
-                await self._exchanges.refresh_message(conn, message_id)
-        return bool(result.rowcount)
 
     async def aclose(self) -> None:
         await self._engine.dispose()

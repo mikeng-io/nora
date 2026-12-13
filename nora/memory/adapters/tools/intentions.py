@@ -24,6 +24,7 @@ from nora.memory.domain.admission_proposals import (
     Retire,
     Revise,
 )
+from nora.memory.domain.graph_operations import bind_promotions
 from nora.memory.domain.intention_operations import (
     IntentionOperation,
     IntentionProposal,
@@ -201,7 +202,10 @@ async def submit_operations(
                          else "No active pass can commit intentions."),
         }
 
-    parsed = parse([resolve_operation_handles(raw) for raw in operations], context)
+    resolved = [resolve_operation_handles(raw) for raw in operations]
+    parsed = parse(resolved, context)
+    if name == "graph_propose":
+        parsed = bind_promotions(resolved, parsed)
     proposals = tuple(entry for entry in parsed if not isinstance(entry, Refusal))
     admitted = await admission.admit(proposals, context, shown) if proposals else None
     admission_outcomes = admitted.outcomes if admitted is not None else ()
