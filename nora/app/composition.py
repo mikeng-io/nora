@@ -438,7 +438,7 @@ async def _compose_dependencies(
         discord_control.attach_effects(memory_area.EffectRecorder(_memory_wire.act_envelope(engine)))
     registry: AdapterRegistry
     _stores_audit = build_audit(
-        cfg=cfg, engine=engine, metrics=metrics,
+        cfg=cfg, engine=engine, metrics=metrics, access=access,
         self_ids=lambda platform: registry.identity_for(platform).aliases
         if platform in registry.identities else frozenset(),
     )

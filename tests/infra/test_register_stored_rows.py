@@ -542,16 +542,18 @@ def graph_scope():
     return RegistrationScope(policy, persons), policy, persons
 
 
-async def _graph_messages(engine, scope, *, live, authors, batch_size=2):
+async def _graph_messages(engine, graph_scope, *, live, authors, batch_size=2):
+    from nora.access import IdentityAccess
     from nora.domain.models import NormalizedMessage
     from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.item_registration import SqlItemRegistration
     from tests.infra.test_item_registration import _FixedRevisions
 
+    scope, policy, persons = graph_scope
     registration = SqlItemRegistration(scope, _FixedRevisions()) if live else None
     store = SqlRecordStore(
         engine, registration=registration,
-        mention_persons=lambda _platform, account: account if account == "writer" else None,
+        mention_persons=IdentityAccess.for_files(persons, policy).resolve_ref,
     )
     for offset, author in enumerate(authors):
         mentions = frozenset({"writer"} if author == "reader" and "writer" in authors else ())
@@ -576,9 +578,9 @@ async def _graph_messages(engine, scope, *, live, authors, batch_size=2):
 async def test_items_link_to_the_same_computed_author_and_room_pointers(
     engine, graph_scope, live, batch_size,
 ):
-    scope, _, _ = graph_scope
     await _graph_messages(
-        engine, scope, live=live, authors=("reader", "writer", "unresolved"), batch_size=batch_size,
+        engine, graph_scope, live=live, authors=("reader", "writer", "unresolved"),
+        batch_size=batch_size,
     )
     async with engine.connect() as conn:
         messages = (await conn.execute(sa.select(
@@ -631,8 +633,8 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     from nora.memory.wire import graph_read_tools
     from nora.obs.metrics import Metrics
 
-    scope, policy, persons = graph_scope
-    await _graph_messages(engine, scope, live=False, authors=("reader",))
+    _, policy, persons = graph_scope
+    await _graph_messages(engine, graph_scope, live=False, authors=("reader",))
     access = IdentityAccess(file_persons=persons, file_policy=policy)
     lineage = LineagePolicy.from_policy(policy, access=access)
     tools = graph_read_tools(engine, access, lineage, None, None)

@@ -118,7 +118,8 @@ def replay_wake_rooms(
         )
 
     floor = WakeRoomFloor(
-        policy, access, room_for, SqlTranscriptHistory(engine), SqlRecordStore(engine),
+        policy, access, room_for, SqlTranscriptHistory(engine),
+        SqlRecordStore(engine, mention_persons=access.resolve_ref),
         PresenceReader(policy=policy, adapters={}), documents, screen,
         display_name=display_name, record_chars=record_chars,
         prompt_window=prompt_window, room_at=room_at,

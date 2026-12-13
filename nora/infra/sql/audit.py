@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -58,6 +59,7 @@ from nora.infra.sql.item_retention import prune_sources
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.record_insert import (
+    MentionResolver,
     edit_mentions_json,
     record_insert_values,
     resolve_mention_people,
@@ -73,6 +75,7 @@ from nora.infra.sql.schema import (
 )
 
 DEFAULT_MAX_PER_CONVERSATION = 500
+log = logging.getLogger(__name__)
 
 
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
@@ -428,7 +431,7 @@ class SqlRecordStore:
         max_per_conversation: int | None = DEFAULT_MAX_PER_CONVERSATION,
         horizons: Mapping[str, int] | None = None,
         metrics: Any = None,
-        mention_persons: Any = None,
+        mention_persons: MentionResolver | None = None,
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
@@ -442,6 +445,15 @@ class SqlRecordStore:
         self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
+
+    async def _resolved_mentions(self, message: NormalizedMessage) -> str | None:
+        try:
+            return await resolve_mention_people(
+                message.platform, message.mentions, self._mention_persons,
+            )
+        except Exception:  # noqa: BLE001 — retain the message for backfill if identity is unavailable
+            log.warning("mention identity unavailable")
+            return None
 
     async def append(
         self,
@@ -460,7 +472,7 @@ class SqlRecordStore:
         author = person_id
         if registration is not None and unit is not None and author is None and not is_nora:
             author = await registration.scope.person_id(message.platform, message.sender_id)
-        mentions = resolve_mention_people(message, self._mention_persons)
+        mentions = await self._resolved_mentions(message)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
             message, is_nora, delivery_status, person_id, mentions,
         )).returning(MESSAGES.c.id)
@@ -833,13 +845,14 @@ class SqlRecordStore:
     async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
         edited row is never touched."""
-        mentions = resolve_mention_people(message, self._mention_persons)
+        raw_mentions = edit_mentions_json(message)
+        mentions = await self._resolved_mentions(message) if raw_mentions is not None else None
         stmt = sa.insert(MESSAGE_EDIT).values(
             message_id=message_id,
             ts=message.timestamp,
             body=message.body,
             raw_json=json.dumps(message.raw),
-            mentions_json=edit_mentions_json(message),
+            mentions_json=raw_mentions,
             mention_persons_json=mentions,
         )
         async with self._engine.begin() as conn:

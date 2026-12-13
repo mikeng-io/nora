@@ -131,6 +131,39 @@ async def _say(engine, *, platform: str, room: str, person: str | None, sender: 
             "person": person, "nora": int(is_nora)})).scalar_one()
 
 
+@pytest.mark.parametrize(("account", "people"), [("1002", '["p2"]'), ("9999", "[]")])
+async def test_audit_resolves_only_known_mention_ids(
+    engine, example_config, example_config_path, persons, policy, account, people,
+):
+    from dataclasses import replace
+
+    from nora.access import IdentityAccess
+    from nora.app.composition_stores import build_audit
+    from nora.domain.models import NormalizedMessage
+    from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
+    from scripts.backfill_mention_people import backfill
+
+    access = IdentityAccess.for_files(persons, None)
+    audit = build_audit(
+        example_config, engine, None, access=access, self_ids=lambda _: frozenset(),
+    ).audit
+    message = NormalizedMessage(
+        "discord", "ROOM-B", "group", "1001", None, T0, "hello", {}, mentions=frozenset({account}),
+    )
+    row_id = await audit.append(message=message)
+    await audit.append_edit(message_id=row_id, message=replace(message, timestamp=T0 + 1))
+    rows = ((MESSAGES, MESSAGES.c.id == row_id),
+            (MESSAGE_EDIT, MESSAGE_EDIT.c.message_id == row_id))
+    async with engine.begin() as conn:
+        for table, match in rows:
+            assert await conn.scalar(sa.select(table.c.mention_persons_json).where(match)) == people
+            await conn.execute(table.update().where(match).values(mention_persons_json=None))
+    await backfill(example_config_path)
+    async with engine.connect() as conn:
+        for table, match in rows:
+            assert await conn.scalar(sa.select(table.c.mention_persons_json).where(match)) == people
+
+
 @pytest.fixture
 async def said(engine):
     """Three days of placeholder talk across the four rooms."""
