@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from nora.domain.models import PersonRef, TranscriptRow
+from nora.domain.presence import PresenceFix
 from nora.domain.self_presence import KnownRoom
 
 
@@ -15,6 +16,7 @@ class MembersView:
     unavailable: bool = False
     unnamed: int = 0
     binding: str = ""
+    last_seen: tuple[tuple[str, PresenceFix], ...] | None = ()
 
 
 @dataclass(frozen=True)

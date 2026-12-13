@@ -10,8 +10,10 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
+from nora.app.composition_wake_history import replay_wake_rooms
 from nora.domain.lineage import LiveRoom
 from nora.domain.models import PersonRef
+from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -24,6 +26,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.schema import ROLLUP_COLOCATION
+from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.memory import (
     ActRefused,
     Refusal,
@@ -48,7 +51,7 @@ from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS, PER
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_graph_debrief import opening
 from tests.infra.test_pass_anchors import NOW, pointers
-from tests.infra.test_retrieval_scope import AT, DM, OTHER, UNIT, write_edge
+from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import PERSON as AUTHOR
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP
@@ -554,6 +557,46 @@ async def test_replay_wake_shows_nothing_after_its_clock(scenario):
     assert "Message at wake clock" in at_clock_row and 'item="at-clock"' in at_clock_row
     assert "Future edit body" not in transcript
     assert "Future message body" not in transcript
+
+
+async def test_unit_wake_members_show_only_recent_fixes_known_at_the_pass(scenario):
+    now = AT.replace(hour=18, minute=48)
+    at = now - timedelta(minutes=1)
+    circle = "fixture-wake-circle"
+    persons = replace(scenario.persons, life360=(
+        Life360Membership(AUTHOR, "fixture-member-1", circle),
+        Life360Membership(OTHER, "fixture-member-2", circle),
+    ))
+    access = IdentityAccess(file_persons=persons, file_policy=scenario.policy)
+    positions = SelectedPresenceStore(scenario.engine, access=access)
+    for person_id, minutes, recorded_minutes, address in (
+        (AUTHOR, -28, -27, "Generated Orchard Lane"),
+        (AUTHOR, -8, 2, "Generated Late Lane"),
+        (AUTHOR, 1, -1, "Generated Future Lane"),
+        (OTHER, -361, -360, "Generated Stale Lane"),
+    ):
+        fix = PresenceFix(
+            circle, person_id, int((now + timedelta(minutes=minutes)).timestamp() * 1000),
+            1.0, 2.0, WireState.LIVE,
+            int((now + timedelta(minutes=recorded_minutes)).timestamp() * 1000), address=address,
+        )
+        assert await positions.record_fix(fix=fix)
+    await scenario.item("author-at-wake", at=at, created_at=at.isoformat())
+    await scenario.item("other-at-wake", room=OTHER_ROOM, person=OTHER,
+                        at=at, created_at=at.isoformat())
+    batch = WakeClaim(GROUP, (
+        replace(observation("author-at-wake"), eligible_at=at),
+        replace(observation("other-at-wake"), eligible_at=at, room=OTHER_ROOM, identity=OTHER),
+    ), now, "settled")
+    rooms = replay_wake_rooms(
+        scenario.policy, access, scenario.engine, display_name="Nora", positions=positions,
+    )
+    scope, _ = await rooms.scope(batch)
+    blocks, _ = await rooms.floor(batch, scope, batch.claimed)
+    members = str(next(block for block in blocks if block.name == "members").body)
+    assert f'<last_seen person="{AUTHOR}" at="2026-11-01 Sun 18:20' in members
+    assert 'address="Generated Orchard Lane"' in members
+    assert members.count("<last_seen ") == 1
 
 
 async def test_replay_batches_the_unit_not_the_room(scenario):

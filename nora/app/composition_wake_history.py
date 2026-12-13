@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import nora.documents as document_area
+import nora.location as location_area
 import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent import factory
@@ -35,6 +36,7 @@ from nora.infra.sql import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.item_registration import RuntimeRevisions
+from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
@@ -105,6 +107,7 @@ def replay_wake_rooms(
     display_name: str, record_chars: int = 4000, prompt_window: int = 20,
     screen: Callable[[str], str | None] = lambda _: None,
     documents: DocumentsContextReader | None = None,
+    positions: PresenceStore | None = None,
 ) -> WakeHistoryRooms:
     """Build replay wake rooms backed by WakeRoomFloor with as-of readers."""
     def room_for(platform: str, id_: str) -> Room:
@@ -124,6 +127,7 @@ def replay_wake_rooms(
         display_name=display_name, record_chars=record_chars,
         prompt_window=prompt_window, room_at=room_at,
         presence_unavailable_cause=REPLAY_PRESENCE_UNAVAILABLE_CAUSE,
+        positions=positions,
     )
     return WakeHistoryRooms(policy, access, display_name, floor=floor)
 
@@ -211,11 +215,12 @@ async def replay_dependencies(
             ),
             autonomous_screen=screen,
         ) if cfg.documents.enabled else None
+        positions = location_area.wire.presence(cfg, engine, metrics, persons, access)
         rooms = replay_wake_rooms(
             policy, access, engine, display_name=cfg.doctrine.display_name,
             record_chars=cfg.cognition.record_chars,
             prompt_window=cfg.store.effective_prompt_window,
-            screen=screen, documents=documents,
+            screen=screen, documents=documents, positions=positions.presence_store,
         )
         wake = build_wake_runner(
             cfg, runtime, corpus, rooms,

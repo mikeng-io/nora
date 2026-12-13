@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import nora.memory as memory
 from nora.access import IdentityAccess
+from nora.agent.egress import mask_coordinates
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.domain.blocks import ContextBlock, render_elements, render_group
@@ -18,11 +19,14 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import LiveRoom, room_key, split_room
 from nora.domain.media_join import MediaJoin
+from nora.domain.presence import PresenceFix, recent_fix
+from nora.domain.presence_circles import CircleUnavailableError
 from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_slot_room
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.language.context_render import (
     render_clock,
@@ -50,6 +54,7 @@ class WakeRoomFloor:
         media_join: MediaJoin | None = None,
         room_at: Callable[[str, str, datetime], Room] | None = None,
         presence_unavailable_cause: str | None = None,
+        positions: PresenceStore | None = None,
     ) -> None:
         self._policy = policy
         self._access = access
@@ -61,6 +66,7 @@ class WakeRoomFloor:
         self._records = records
         self._audit = audit
         self._presence = presence
+        self._positions = positions
         self._presence_unavailable_cause = presence_unavailable_cause
         self._documents = documents
         self._screen = screen
@@ -250,26 +256,54 @@ class WakeRoomFloor:
         label = room.label or key
         view = await self._room(platform, id_, now).scope()
         unavailable = not view.available or view.degraded
-        members = render_members(MembersView(label, view.people, unavailable, view.unnamed))
         now_ms = int(now.timestamp() * 1000)
         documents = await self._document_index(room, id_, room.unit, now_ms)
-        blocks = (members, replace(documents, attrs=tuple(
-            {**dict(documents.attrs), "room": label}.items(),
-        )))
         message_claims = {
             s.graph_id for s in stimuli
             if s.source == "messages" and s.kind in ("new_item", "strong_cue")
         }
-        if not message_claims:
-            return blocks, ((), 0, 0, frozenset(), False)
-        since_ms = min(int(s.eligible_at.timestamp() * 1000) for s in stimuli)
+        read: TranscriptRead | None = ((), 0, 0, frozenset(), False)
+        if message_claims:
+            since_ms = min(int(s.eligible_at.timestamp() * 1000) for s in stimuli)
+            try:
+                read = await self._transcript(
+                    room, id_, room.unit, since_ms, now_ms, message_claims, wake_rooms=aliases,
+                )
+            except (OSError, LookupError, RuntimeError, SQLAlchemyError):
+                read = None
+        members = render_members(MembersView(
+            label, view.people, unavailable, view.unnamed,
+            last_seen=await self._last_seen(read[0], now_ms) if read else (),
+        ), now=now)
+        return (members, replace(documents, attrs=tuple(
+            {**dict(documents.attrs), "room": label}.items(),
+        ))), read
+
+    async def _last_seen(
+        self, lines: tuple[TranscriptLine, ...], as_of_ms: int,
+    ) -> tuple[tuple[str, PresenceFix], ...] | None:
+        authors = {line.row.person_id for line in lines if line.item and line.row.person_id}
+        if self._positions is None or not authors:
+            return ()
+        latest: dict[str, PresenceFix] = {}
         try:
-            return blocks, await self._transcript(
-                room, id_, room.unit, since_ms, now_ms, message_claims,
-                wake_rooms=aliases,
-            )
-        except (OSError, LookupError, RuntimeError, SQLAlchemyError):
-            return blocks, None
+            for member in await self._access.life360_memberships():
+                person_id, circle_id = member.person_id, member.circle_id
+                if person_id not in authors or circle_id is None:
+                    continue
+                fix = await self._positions.latest_fix(
+                    circle_id=circle_id, person_id=person_id, as_of_ms=as_of_ms,
+                )
+                if fix is not None and recent_fix(fix, as_of_ms) and (
+                    person_id not in latest or fix.ts > latest[person_id].ts
+                ):
+                    address = mask_coordinates(fix.address or "")
+                    latest[person_id] = replace(
+                        fix, address=address if address and not self._screen(address) else None,
+                    )
+        except (CircleUnavailableError, OSError, SQLAlchemyError):
+            return None
+        return tuple(sorted(latest.items()))
 
     async def _unit_presence(self, allowed: frozenset[str]) -> ContextBlock:
         if self._presence_unavailable_cause is not None:

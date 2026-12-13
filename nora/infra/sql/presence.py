@@ -160,7 +160,7 @@ class PresenceStore:
         return True
 
     async def latest_fix(
-        self, *, circle_id: str, person_id: str
+        self, *, circle_id: str, person_id: str, as_of_ms: int | None = None,
     ) -> PresenceFix | None:
         """The member's most recent stored fix, or None if there is none.
 
@@ -176,6 +176,9 @@ class PresenceStore:
             .order_by(PRESENCE_FIXES.c.ts.desc(), PRESENCE_FIXES.c.id.desc())
             .limit(1)
         )
+        if as_of_ms is not None:
+            stmt = stmt.where(PRESENCE_FIXES.c.ts <= as_of_ms,
+                              PRESENCE_FIXES.c.recorded_at <= as_of_ms)
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).first()
         return _row_to_fix(row) if row is not None else None

@@ -16,25 +16,32 @@ from nora.domain.blocks import (
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.prompt import age, ago
+from nora.domain.prompt import age, ago, stamp
 from nora.domain.quote_window import first_by_ts
 
 
-def render_members(view: MembersView) -> ContextBlock:
+def render_members(view: MembersView, *, now: datetime | None = None) -> ContextBlock:
+    people = render_elements(
+        () if view.unavailable else view.people,
+        tag="person",
+        attrs=lambda p, _: (
+            ("id", p.person_id), ("name", p.name), ("aliases", ", ".join(p.aliases) or None),
+        ),
+        body=lambda _: "",
+    )
+    last_seen = ""
+    if view.last_seen is None:
+        last_seen = render_group("last_seen", (("status", "unavailable"),), "")
+    elif now is not None:
+        last_seen = render_elements(
+            view.last_seen, tag="last_seen",
+            attrs=lambda pair, _: (("person", pair[0]), ("at", stamp(pair[1].ts, now)),
+                                   ("address", pair[1].address)),
+            body=lambda _: "",
+        )
     return ContextBlock(
         name="members",
-        body=compose_body(
-            render_elements(
-                () if view.unavailable else view.people,
-                tag="person",
-                attrs=lambda p, _: (
-                    ("id", p.person_id),
-                    ("name", p.name),
-                    ("aliases", ", ".join(p.aliases) or None),
-                ),
-                body=lambda _: "",
-            )
-        ),
+        body=compose_body("\n".join(filter(None, (people, last_seen)))),
         attrs=(
             ("room", view.room),
             ("source", "identity and room roster"),

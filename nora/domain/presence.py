@@ -115,3 +115,8 @@ class PresenceFix:
     battery: float | None = None
     address: str | None = None
     speed_kmh: float | None = None
+
+
+def recent_fix(fix: PresenceFix, as_of_ms: int) -> bool:
+    """Whether the position is within the reflection's six-hour window."""
+    return 0 <= as_of_ms - fix.ts <= 6 * 60 * 60 * 1000
