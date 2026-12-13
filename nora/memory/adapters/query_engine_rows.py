@@ -308,8 +308,7 @@ _END_FIELDS = {
     "rollup_colocation": ("valid_to", "valid_to_ms", "as_of_ms", "stay_count"),
     "rollup_outing": ("valid_to", "valid_to_ms", "as_of_ms"),
 }
-#: What a writer revises in place after an episode opens (a place's label, a relink): at a
-#: clock it shows only as the version held then. A stay's label is its place's.
+# Fields revised in place use their held values at the clock.
 _REVISED = {
     "presence_stays": ("address",),
     "rollup_colocation": ("place_label",),
@@ -436,6 +435,7 @@ def _social_content(c: Any, at: datetime | None) -> sa.ColumnElement[Any]:
 
 def content_image(
     source: str, table: Any, unit: Any, at: datetime | None, held: Held | None = None,
+    *, trip_places: bool = False,
 ) -> Any:
     """Project live or clock-held content for rendering and search."""
     c = table.c
@@ -457,7 +457,7 @@ def content_image(
         image = image.op("||")(sa.func.jsonb_strip_nulls(
             sa.func.jsonb_build_object("place_label", label, type_=JSONB),
         ))
-    if source == "presence_trips":
+    if trip_places and source == "presence_trips":
         image = image.op("||")(sa.func.jsonb_strip_nulls(sa.func.jsonb_build_object(
             "from_place", _trip_place(c, unit, at, arrival=False),
             "to_place", _trip_place(c, unit, at, arrival=True),
@@ -535,7 +535,7 @@ def _live_rows(
     c = table.c
     key = c["graph_id"] if "graph_id" in c else c["id"]
     image = (
-        content_image(source, table, unit, event_ceiling) if content
+        content_image(source, table, unit, event_ceiling, trip_places=True) if content
         else _live_image(source, table, content=False, clock=event_ceiling)
     )
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()

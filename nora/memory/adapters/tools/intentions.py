@@ -14,10 +14,11 @@ from nora.memory.app.act_scope import (
     resolve_graph_handle,
 )
 from nora.memory.app.admission import AdmissionService, Unavailable
-from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
     CloseIntention,
+    CreateClaim,
     CreateIntention,
     PassContext,
     Proposal,
@@ -47,18 +48,23 @@ _REFUSALS = {
     "invalid_field": "Fix the named field and submit that operation again. "
         "Write a time as shown in your context, such as 2026-10-02 17:45.",
     "invalid_trigger": "Use a time or an act_event, identity_event or predicate condition.",
-    "citation_not_shown": "Use a citation from this pass's context or graph reads.",
+    "citation_not_shown": "Cite only rows shown in this pass. "
+        "Read a read-only handle before citing it.",
+    "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
-    "illegal_endpoints": "Check the referenced IDs and their row kinds.",
+    "illegal_endpoints": "Use shown endpoints of permitted kinds for that relation. "
+        "For about, link the subject of the claim or intention to an entity.",
     "illegal_basis": "Use a row that supports the requested relation.",
     "unresolved_identity": "Use a known identity ID for the named field.",
-    "illegal_transition": "Read the intention and check which operations it permits.",
-    "pointer_entity": "Use an intention ID for the base.",
+    "illegal_transition": "Read the current row. Choose an operation allowed in its state "
+        "and keep its kind and form when revising it.",
+    "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
+        "cannot be revised, retired or merged.",
     "duplicate_delivery": "Read the conflicting intention before scheduling another delivery.",
     "already_delivered": "A matching delivery already happened.",
     "uncertain_prior": "A matching delivery may already have happened.",
-    "stale_base": "Read the current intention and use its current ID.",
+    "stale_base": "Read the current row and use its current ID as the base.",
     "trigger_without_evidence": "Cite what warrants changing the trigger.",
     "scope_widening": "Use evidence and links that share the intended scope.",
     "witness_not_met": "Use the observed witness that settles this condition.",
@@ -67,6 +73,45 @@ _REFUSALS = {
     "credential": "Remove credentials from the named field.",
     "doctrine": "Use only information safe to record here.",
     "content": "Remove protected content from the named field.",
+    "unknown_kind": "Use a supported row kind for this operation.",
+    "unknown_edge_type": "Use a supported relation that describes the link between these rows.",
+    "invalid_reasoning": "For an inferred claim use deduced, induced or abduced reasoning.",
+    "invalid_confidence": "Give the inferred claim a supported confidence level.",
+    "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
+        "Use deduced, induced or abduced for what a photo, stay or trip shows.",
+    "wrong_unit": "Use rows and room references from this pass's unit.",
+    "unresolved_room": "Name one room shown in this pass.",
+    "orphan_entity": "Create the entity in the same call as an evidenced claim about it "
+        "and link them with about.",
+    "invalid_merge": "Name two distinct, admitted entities shown here and cite evidence "
+        "that they are the same subject.",
+    "occasion_basis": "Use an inferred basis for a claim drawn from evidence in this pass.",
+    "occasion_part": "Use a claim part allowed in this pass. Leave grades to review and "
+        "lessons to a live wake.",
+    "unbacked_page_reference": "Cite the fetched page shown for that URL or remove the reference.",
+    "unpollable_watch_target": "Choose a page target the watcher supports, or remove the watch.",
+    "unsafe_page_reference": "Remove the unsafe page reference or use a shown public source.",
+    "not_a_commit": "Use a commitment operation here and graph_propose for claims.",
+    "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
+    "thin_evidence": "Cite more settled verdicts from separate episodes or a person's correction.",
+    "echo": "Cite evidence from outside Nora's own output.",
+    "too_short": "State the concrete behavior the lesson changes and when to apply it.",
+    "too_long": "Shorten the lesson to the behavior and when it applies.",
+    "echoes_doctrine": "Leave the existing rule in doctrine and submit only a distinct lesson.",
+    "echoes_lesson": "Read the matching lesson and revise it if the new evidence changes it.",
+    "cap": "Revise or consolidate an existing lesson before adding another.",
+    "relearn": "Cite new evidence from after the operator retired the lesson.",
+    "loosens_law": "Revise the lesson so it preserves the rule it conflicts with.",
+    "check_unavailable": "Leave the lesson for a later pass when its checks are available.",
+    "grade_target": "Link the grade to one shown, due guess or lesson with grades.",
+    "grade_outside_part": "Use confirmed, refuted or expired for a guess and holds or weakened "
+        "for a lesson.",
+    "no_later_evidence": "Cite later evidence from the guess window or a later lesson verdict. "
+        "For expired, cite coverage at or after the window ends.",
+    "self_assent": "For confirmation cite evidence beyond Nora's own statements.",
+    "grade_owned_by_judge": "Leave the recorded grade to the review pass. "
+        "Propose a new grade only for a due guess or lesson.",
+    "already_graded": "Read the existing grade before making another proposal.",
 }
 
 # Strands validates the list. Admission parses each entry and preserves malformed siblings.
@@ -223,7 +268,8 @@ async def submit_operations(
         if (created is not None and isinstance(outcome, Stored)
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
-        result = _entry(outcome)
+        claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
+        result = _entry(outcome, claim=claim)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -250,14 +296,19 @@ async def submit_operations(
     return {"status": "ok", "operations": outcomes, "note": "All operations were admitted."}
 
 
-def _entry(outcome: Stored | Refusal | Unavailable) -> dict:
+def _entry(outcome: Stored | Refusal | Unavailable, *, claim: bool = False) -> dict:
     if isinstance(outcome, Refusal):
         note = "invalid_trigger" if (outcome.reason, outcome.field) == (
             "invalid_field", "trigger",
         ) else outcome.reason
+        repair = (
+            "Cite a shown observation or computation that supports the claim."
+            if claim and note == "missing_evidence"
+            else _REFUSALS.get(note, "This operation was refused.")
+        )
         return {
             "status": "refused", "reason": outcome.reason, "field": outcome.field,
-            "note": _REFUSALS.get(note, "This operation was refused."),
+            "note": repair,
         }
     if isinstance(outcome, Unavailable):
         reason = "commit_uncertain" if outcome.commit_uncertain else "unavailable"

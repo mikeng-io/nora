@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import islice
+from time import monotonic
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -16,7 +17,8 @@ from nora.access import IdentityAccess
 from nora.domain.lineage import RenderRoom
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.query_engine_clock import at_clock, shown_assertion
+from nora.memory.adapters.query_engine_clock import _instant, at_clock, shown_assertion
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
@@ -204,13 +206,16 @@ class SqlGraphRead:
         requested = tuple(dict.fromkeys(islice(graph_ids, cap)))
         if not requested:
             return GraphReadResult("ok")
+        started = monotonic()
+        deadline = asyncio.timeout_at(self._deadline)
         try:
-            async with asyncio.timeout_at(self._deadline):
+            async with deadline:
                 rows = await self._open(requested, projection)
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            cause = statement_failure("open_rows", exc, started, expired=deadline.expired())
+            return GraphReadResult("unavailable", cause=cause)
         if any(cause is not None for _, cause in rows):
             cause = next(cause for _, cause in rows if cause is not None)
             return GraphReadResult("unavailable", tuple(row for row, _ in rows), cause=cause)
@@ -629,11 +634,10 @@ class SqlGraphRead:
                 raise GraphReadError("row_version_unavailable")
             image, revoked = version or ({}, False)
             removed = revoked or route.revoked or image.get("state") == "hidden"
-            time = (
-                _datetime(image.get("occurred_at") or image.get("asserted_at")) or route.occurred_at
-            )
+            event = image.get("occurred_at") or image.get("asserted_at")
+            time = _instant(event) or route.occurred_at
             if route.source == "graph_exchange":
-                time = _datetime(image.get("asserted_at")) or time
+                time = _instant(image.get("asserted_at")) or time
             if not self._permits(route, image, removed, social_blocked=key in blocked_social):
                 continue
             if (shown := at_clock(key, route, image, time, self._time.event_ceiling)) is None:
@@ -749,7 +753,7 @@ class SqlGraphRead:
                 () if removed else exclusions(image),
             )
         occurred = (
-            _datetime(image.get("occurred_at") or image.get("asserted_at")) or route.occurred_at
+            _instant(image.get("occurred_at") or image.get("asserted_at")) or route.occurred_at
         )
         state = "tombstoned" if route.tombstoned else image.get("state", "hidden")
         if removed:
@@ -763,7 +767,7 @@ class SqlGraphRead:
                 replaces=image.get("replaces"),
                 edge=edge, revoked=True,
             )
-        valid_to = _datetime(image.get("valid_to"))
+        valid_to = _instant(image.get("valid_to"))
         at = self._time.event_ceiling or self._time.system_at or self._time.clock
         if (
             route.kind == "claim"
@@ -772,7 +776,7 @@ class SqlGraphRead:
             and valid_to <= at
         ):
             state = "ended"
-        asserted = shown_assertion(_datetime(image.get("asserted_at")), self._time.event_ceiling)
+        asserted = shown_assertion(_instant(image.get("asserted_at")), self._time.event_ceiling)
         pointer = None
         kind, ref = image.get("pointer_kind"), image.get("pointer_ref")
         if route.kind == "entity" and kind is not None and isinstance(ref, str):
@@ -794,7 +798,3 @@ class SqlGraphRead:
             image.get("exposure"),
             image.get("possible_successor"),
         )
-
-
-def _datetime(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value is not None else None

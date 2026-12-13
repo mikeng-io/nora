@@ -2,13 +2,14 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import AsyncMock
 
 import pytest
 
 from nora.memory import ActAuthority, act_pass
-from nora.memory.adapters.tools.intentions import _make_graph_commit
-from nora.memory.domain.admission import fields
+from nora.memory.adapters.tools.intentions import _REFUSALS, _entry, _make_graph_commit
+from nora.memory.domain.admission import Refusal, RefusalReason, fields
 from nora.memory.domain.admission_ports import AdmissionResult, Stored
 from nora.obs.metrics import Metrics
 from tests.unit.test_cognitive_graph_admission import PASS
@@ -97,3 +98,17 @@ async def test_only_the_creating_pass_can_revise_its_passive_intention(tool_and_
         refused = await tool([{**_OPEN, "op": "revise", "base": base}])
     assert refused["operations"][0]["reason"] == "passive_commit_only"
     assert admission.await_count == 3
+
+
+def test_each_admission_refusal_has_an_actionable_repair_note():
+    assert not set(get_args(RefusalReason)).difference(_REFUSALS)
+    for reason in get_args(RefusalReason):
+        assert _entry(Refusal(reason, "fixture"))["note"] == _REFUSALS[reason]
+        assert _REFUSALS[reason].strip()
+
+
+def test_a_claim_without_evidence_is_told_what_to_cite():
+    refused = Refusal("missing_evidence", "citations")
+    assert _entry(refused, claim=True)["note"] == (
+        "Cite a shown observation or computation that supports the claim."
+    )

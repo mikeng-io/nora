@@ -1,11 +1,16 @@
 """Serialize the graph selected by a bounded audience read."""
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Mapping
+from time import monotonic
 from typing import Any, cast
+
+import sqlalchemy as sa
 
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_load import (
@@ -41,6 +46,19 @@ async def load_selected(
 ) -> tuple[RetrievedRow, ...]:
     if not distances:
         return ()
+    started = monotonic()
+    deadline = asyncio.timeout_at(read._deadline)
+    try:
+        async with deadline:
+            return await _load_rows(read, distances, shown)
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        cause = statement_failure("load_rows", exc, started, expired=deadline.expired())
+        raise RetrievalUnavailableError(cause) from exc
+
+
+async def _load_rows(
+    read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str],
+) -> tuple[RetrievedRow, ...]:
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
     target = None if audience.scope.whole_unit else audience.target

@@ -2,26 +2,37 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+import json
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
+from time import monotonic
 
 import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.agent.dreamer import MAX_MEMORY_RESULT_CHARS
+from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tools import build_tool_specs
+from nora.doctrine.loader import Doctrine
 from nora.domain.lineage import RoomFacts
 from nora.memory import ActAuthority, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
-from nora.memory.app.act_scope import act_event, pass_shown
+from nora.memory.app.act_scope import act_event, pass_shown, resolve_graph_handle
+from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_ports import Stored
+from nora.memory.domain.admission_proposals import Scope
+from nora.memory.domain.retrieval import RETRIEVAL_TIMEOUT_SECONDS
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender
+from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers
 from tests.infra.test_pass_assembly import _assembler, _called, _floor
@@ -139,6 +150,119 @@ async def test_literal_candidate_cap_reports_a_lower_bound(scenario, monkeypatch
     result = await specs(scenario)["graph_search"](exact_terms=["generated repeated phrase"])
     assert result["status"] == "partial"
     assert result["match_count_at_least"] == 2 and "match_count" not in result
+
+
+async def test_single_exact_term_at_a_replay_clock_returns_within_budget(scenario):
+    term = "observatory"
+    await scenario.claim("claim:observatory", content={"text": term})
+    context = replace(PASS, unit=UNIT, room=ROOM, occasion="wake_history", ceiling=NOW)
+    scans = []
+
+    def observe_scan(conn, cursor, statement, parameters, context, executemany):
+        if "strpos" in statement:
+            scans.append(len(statement))
+
+    engine = scenario.engine.sync_engine
+    sa.event.listen(engine, "before_cursor_execute", observe_scan)
+    try:
+        with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
+            search = specs(scenario)["graph_search"]
+            started = monotonic()
+            result = await search(exact_terms=[term])
+            elapsed = monotonic() - started
+            more_terms = await search(exact_terms=[term, "a generated term with no match"])
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", observe_scan)
+    assert result["status"] == "ok", result
+    assert result["keys"] == [["claim", "claim:observatory"]]
+    assert elapsed < RETRIEVAL_TIMEOUT_SECONDS
+    assert more_terms["keys"] == result["keys"]
+    one_term, two_terms = scans
+    assert one_term < 120_000
+    assert two_terms - one_term < 1_024
+
+
+async def test_exact_scan_timeout_leaves_a_distinct_cause(scenario, monkeypatch, caplog):
+    from nora.memory.adapters import retrieval_store
+
+    monkeypatch.setattr(retrieval_store, "RETRIEVAL_TIMEOUT_SECONDS", 1)
+    context = replace(PASS, unit=UNIT, room=ROOM, occasion="wake_history", ceiling=NOW)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text("LOCK TABLE graph_search IN ACCESS EXCLUSIVE MODE"))
+        with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
+            search = specs(scenario)["graph_search"]
+            started = monotonic()
+            result = await search(exact_terms=["fixture observatory"])
+    assert result["status"] == "unavailable"
+    assert result.get("cause") == "statement_timeout", result
+    assert monotonic() - started < 1
+    assert "phase=exact_scan cause=statement_timeout" in caplog.text
+    assert "fixture observatory" not in caplog.text
+
+
+async def test_exact_scan_sql_error_logs_sqlstate_without_terms(scenario, caplog):
+    def break_exact_statement(conn, cursor, statement, parameters, context, executemany):
+        if "strpos" in statement:
+            return "SELECT * FROM fixture_missing_search_table", ()
+        return statement, parameters
+
+    engine = scenario.engine.sync_engine
+    sa.event.listen(engine, "before_cursor_execute", break_exact_statement, retval=True)
+    try:
+        result = await specs(scenario)["graph_search"](exact_terms=["fixture observatory"])
+    finally:
+        sa.event.remove(engine, "before_cursor_execute", break_exact_statement)
+    assert result["status"] == "unavailable"
+    assert result.get("cause") == "statement_failed", result
+    assert "phase=exact_scan cause=statement_failed sqlstate=42P01 duration_ms=" in caplog.text
+    assert "fixture observatory" not in caplog.text
+
+
+@pytest.mark.parametrize("verb", ("graph_search", "graph_read"))
+async def test_reflection_delivers_whole_rows_and_only_those_rows_are_citable(scenario, verb):
+    items = tuple(f"item:{letter * 32}" for letter in "abcdef")
+    for item in items:
+        await scenario.item(item, body='Generated "observatory" \\ observation. ' * 28)
+    root = "claim:fixture"
+    await scenario.claim(root)
+    for item in items:
+        await write_edge(scenario, root, item, "cites")
+    context = replace(PASS, unit=UNIT, room=ROOM, clock=NOW)
+    tools = specs(scenario)
+    with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
+        if verb == "graph_search":
+            result = await tools[verb](exact_terms=["observatory"], kind="message")
+        else:
+            result = await tools[verb](root, depth=1)
+        payload = json.dumps(result, ensure_ascii=False)
+        result = json.loads(payload)
+        assert len(payload) <= MAX_MEMORY_RESULT_CHARS
+        assert result["status"] == "partial"
+        assert "Narrow" in result["note"]
+        total = len(items) + (verb == "graph_read")
+        assert result["rows_omitted"] == total - len(result["keys"]) > 0
+        if verb == "graph_search":
+            assert result["coverage"] == "complete"
+            assert result["match_count"] == total
+        shown = pass_shown()
+        assert shown == {resolve_graph_handle(handle, allow_prefix=False)
+                         for _, handle in result["keys"]}
+        (delivered, *_) = sorted(shown.intersection(items))
+        omitted = next(item for item in items if item not in shown)
+        if verb == "graph_read":
+            assert f"{omitted.rsplit(':', 1)[1][0]} (read-only)" in result["rows"]
+        guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
+        service = wire.admission(
+            scenario.engine, scenario.persons, scenario.policy, guard,
+            room_slots=FakeRoomSlots({}), content_checks=False,
+        )
+        proposals = tuple(replace(
+            CLAIM_PROPOSAL, id=key, scope=Scope(UNIT), citations=(item,),
+        ) for key, item in (("claim:omitted", omitted), ("claim:delivered", delivered)))
+        admitted = await service.admit(proposals, context, shown)
+        assert admitted.outcomes == (
+            Refusal("citation_not_shown", "citations"), Stored("claim:delivered"),
+        )
 
 
 async def test_read_returns_neighbours_only_up_to_the_requested_depth(scenario):

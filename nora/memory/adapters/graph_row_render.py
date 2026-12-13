@@ -208,24 +208,31 @@ def _line(
 _GRAPH_ID = re.compile(r"(?<![\w:])(?:[a-zA-Z0-9_-]+:)*(?:[0-9a-f]{64}|[0-9a-f]{32})(?![0-9a-f])")
 
 
-def row_handles(rows: Sequence[RetrievedRow]) -> dict[str, str]:
+def row_handles(rows: Sequence[RetrievedRow], *, reserve: bool = True) -> dict[str, str]:
     ids = {key for row in rows for key in row.shown_ids()}
+    ids.update(row.graph_id for row in rows)
     ids.update(cite.graph_id for row in rows for cite in row.evidence)
     ids.update(key for row in rows for edge in row.edges for key in (edge.source, edge.target))
-    return graph_handles(ids)
+    return graph_handles(ids, reserve=reserve)
 
 
 def render_graph_rows(
     rows: Sequence[RetrievedRow], *, now: datetime, reading_room: RoomFacts, dm_rooms: Set[str],
     show_distance: bool = False, due: Set[str] = frozenset(),
     names: Mapping[str, str] | None = None,
+    handles: Mapping[str, str] | None = None, citable: Set[str] | None = None,
 ) -> str:
     """Render the rows selected for the reading room, with ages against the pass clock."""
-    handles = row_handles(rows)
+    labels = row_handles(rows) if handles is None else handles
+    if citable is not None:
+        labels = {
+            key: handle if key in citable else f"{handle} (read-only)"
+            for key, handle in labels.items()
+        }
     rendered = render_rows(
         rows, style=RowStyle(), speaker=lambda row: row.kind,
         body=lambda row: _line(
-            row, now, reading_room, dm_rooms, show_distance, due, handles, names or {},
+            row, now, reading_room, dm_rooms, show_distance, due, labels, names or {},
         ),
     )
     if not any(row.source == "graph_exchange" for row in rows):

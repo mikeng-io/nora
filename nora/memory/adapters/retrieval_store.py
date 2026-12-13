@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
+from time import monotonic
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
@@ -105,6 +107,7 @@ class _EngineRetrieval:
         complete = True
         unavailable = False
         filtered = not request.query and (request.kind is not None or bool(request.sender_ids))
+        started = monotonic()
         try:
             if request.exact_terms or filtered:
                 exact, count, complete, unavailable = await exact_matches(
@@ -118,8 +121,11 @@ class _EngineRetrieval:
                     ranked = await ranked_matches(
                         self._read, request, limit, model=self._model, embedding=embedding,
                     )
-        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            cause = statement_failure("search_scan", exc, started)
+            raise RetrievalUnavailableError(cause) from exc
         primary = {row.graph_id: row for row in (*exact, *ranked)}
         order = {"claim": 0, "entity": 1, "aggregate": 2, "intention": 3, "item": 4}
         derived = sorted(

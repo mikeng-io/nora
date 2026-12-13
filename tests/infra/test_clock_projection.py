@@ -134,9 +134,9 @@ async def _found(scenario, clock: datetime | None, *, query=None, vector=None):
     return result.status, tuple(row.graph_id for row in result.values), result.stop
 
 
-async def _exact(scenario, clock: datetime, term: str) -> tuple[str, ...]:
+async def _exact(scenario, clock: datetime, *terms: str) -> tuple[str, ...]:
     result = await scenario.service().search(
-        READ, RetrievalAnchors(exact_terms=(term,)),
+        READ, RetrievalAnchors(exact_terms=terms),
         declaration("wake_history").bounds(clock, clock=clock),
         concerns=frozenset(), as_of=None, already_shown=frozenset(), now=clock,
     )
@@ -303,6 +303,7 @@ async def test_tau_projection_shared_and_vector_only_when_equal(scenario):
     assert "Quiet Garden" in await _text_at(scenario, None, "generated-unheld-stay")
     assert await _exact(scenario, clock, "Old Pier") == ("generated-held-stay",)
     assert await _exact(scenario, clock, "Quiet Garden") == ()
+    assert await _exact(scenario, clock, "OLD PIER", "Quiet Garden") == ("generated-held-stay",)
     # Only a row whose text then equals its stored text keeps its vector.
     assert set(vector_ids) == {"generated-held-stay", "generated-claim"}
     assert set(live_ids) == {"generated-held-stay", "generated-unheld-stay", "generated-claim"}

@@ -29,13 +29,14 @@ from nora.infra.sql.schema import (
 from nora.memory import WakeClaim, WakeClosed
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope, WakeInput
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_graph_propose import claim_payload, wake_scope
-from tests.infra.test_graph_read_tools import specs
+from tests.infra.test_graph_propose import claim_payload
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers, reader
 from tests.infra.test_retrieval_scope import (
     AT,
+    BOUNDS,
     OTHER,
     PERSON,
     READ,
@@ -173,10 +174,16 @@ async def test_a_photo_brings_the_preceding_trip_and_its_places(scenario):
     stay_line = next(line for line in related.splitlines() if f"aggregate: {departure} |" in line)
     assert '"address": "Generated Maple Pier"' in stay_line
 
-    search = specs(scenario)["graph_search"]
-    with wake_scope():
-        found = await search(kind="trip", exact_terms=["Generated Maple Pier"])
-    assert found["coverage"] == "partial", found
+    scope = ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
+    service = scenario.service()
+    for kind, expected in (("trip", ()), ("stay", (departure,))):
+        result = await service.search(
+            scope, RetrievalAnchors(exact_terms=("Generated Maple Pier",), kind=kind),
+            replace(BOUNDS, depth=0), concerns=frozenset(), as_of=None,
+            already_shown=frozenset(), now=AT,
+        )
+        assert result.coverage == "complete"
+        assert tuple(row.graph_id for row in result.rows) == expected
 
 
 async def test_a_post_brings_the_gathering_it_belongs_to(scenario):

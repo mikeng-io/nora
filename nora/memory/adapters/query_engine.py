@@ -6,12 +6,14 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from time import monotonic
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, _rooms
 from nora.memory.domain.query_engine import (
@@ -42,6 +44,7 @@ class SqlGraphQueryEngine:
         task = asyncio.current_task()
         if task is None:
             raise RetrievalUnavailableError("snapshot_unavailable")
+        started = monotonic()
         try:
             async with _read_snapshot(self._engine) as conn:
                 token = _bound_snapshot.set((task, conn))
@@ -50,7 +53,8 @@ class SqlGraphQueryEngine:
                 finally:
                     _bound_snapshot.reset(token)
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
-            raise RetrievalUnavailableError("snapshot_unavailable") from exc
+            cause = statement_failure("request_snapshot", exc, started)
+            raise RetrievalUnavailableError(cause) from exc
 
     @asynccontextmanager
     async def open_audience(
@@ -63,6 +67,7 @@ class SqlGraphQueryEngine:
         consume_request_snapshot: bool = False,
     ) -> AsyncIterator[SqlGraphRead]:
         deadline = asyncio.get_running_loop().time() + budget.seconds
+        started = monotonic()
         try:
             async with asyncio.timeout_at(deadline):
                 target, scope, dm_rooms = await self._access.authority(
@@ -83,7 +88,8 @@ class SqlGraphQueryEngine:
                 finally:
                     session.close()
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
-            raise RetrievalUnavailableError("snapshot_unavailable") from exc
+            cause = statement_failure("audience_snapshot", exc, started)
+            raise RetrievalUnavailableError(cause) from exc
 
     @asynccontextmanager
     async def open_mechanical(

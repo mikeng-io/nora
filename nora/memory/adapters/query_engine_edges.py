@@ -2,12 +2,14 @@
 
 import asyncio
 from collections.abc import Mapping
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_rows import (
     GraphReadError,
     RowRoute,
@@ -109,8 +111,10 @@ async def read_edges(
         return GraphReadResult("unavailable", cause="snapshot_closed"), {}
     if not endpoints:
         return GraphReadResult("ok"), {}
+    started = monotonic()
     if asyncio.get_running_loop().time() >= read._deadline:
-        return GraphReadResult("unavailable", cause="statement_failed"), {}
+        cause = statement_failure("read_edges", TimeoutError(), started)
+        return GraphReadResult("unavailable", cause=cause), {}
     cap = min(read._budget.anchors, read._budget.edges)
     keys = tuple(dict.fromkeys(endpoints[:cap]))
     reuse = read._reuse
@@ -119,8 +123,9 @@ async def read_edges(
         and (cached := reuse.edges(keys, types, read._budget.rows)) is not None
     ):
         return cached
+    deadline = asyncio.timeout_at(read._deadline)
     try:
-        async with asyncio.timeout_at(read._deadline):
+        async with deadline:
             statement = adjacent_ids(read._unit, keys, types, read._time, cap)
             if read._time.system_at is None:
                 ids, routes, versions = await adjacent_structure(
@@ -143,8 +148,9 @@ async def read_edges(
                             if key in picked and picked[key].state == "live")
     except GraphReadError as exc:
         return GraphReadResult("unavailable", cause=str(exc)), {}
-    except (sa.exc.SQLAlchemyError, TimeoutError):
-        return GraphReadResult("unavailable", cause="statement_failed"), {}
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        cause = statement_failure("read_edges", exc, started, expired=deadline.expired())
+        return GraphReadResult("unavailable", cause=cause), {}
     rows = visible[:read._budget.rows]
     used = {key for row in rows if row.edge for key in (row.edge.source, row.edge.target)}
     endpoint_rows = read._structural_rows({key: connected[key] for key in used})

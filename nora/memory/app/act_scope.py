@@ -84,10 +84,10 @@ def pass_shown() -> set[str] | None:
     return active.shown if active is not None else None
 
 
-def graph_handles(ids: set[str]) -> dict[str, str]:
+def graph_handles(ids: set[str], *, reserve: bool = True) -> dict[str, str]:
     """Allocate the shortest available prefixes and retain earlier handles."""
     active = _active_pass.get()
-    handles = active.handles if active is not None else {}
+    handles = (active.handles if reserve else dict(active.handles)) if active is not None else {}
     known = ids | (active.shown if active is not None else set())
     used = set(handles.values())
     for key in sorted(ids - handles.keys()):
