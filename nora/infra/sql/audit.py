@@ -55,7 +55,7 @@ from nora.infra.sql.item_registration import (
     message_graph_cues,
     touch_planes,
 )
-from nora.infra.sql.item_retention import prune_sources
+from nora.infra.sql.item_retention import EvidenceRevoked, hide_message_in, prune_sources
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.record_insert import (
@@ -435,6 +435,7 @@ class SqlRecordStore:
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
+        on_evidence_revoked: EvidenceRevoked | None = None,
     ) -> None:
         self._engine = engine
         self._max_per_conversation = max_per_conversation
@@ -445,6 +446,7 @@ class SqlRecordStore:
         self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
         self._self_ids = self_ids
+        self._on_evidence_revoked = on_evidence_revoked
 
     async def _resolved_mentions(self, message: NormalizedMessage) -> str | None:
         try:
@@ -946,19 +948,12 @@ class SqlRecordStore:
         return int(result.scalar_one())
 
     async def hide_message(self, *, message_id: int, now_ms: int) -> bool:
-        """See `nora.domain.ports.RecordStore.hide_message`: one conditional UPDATE, so a
-        second delete of the same message keeps the first hide's timestamp."""
+        """Hide a message once, retaining the first withdrawal time."""
         async with self._engine.begin() as conn:
-            if self._exchanges is not None:
-                await self._exchanges.lock_message(conn, message_id)
-            result = await conn.execute(
-                sa.update(MESSAGES)
-                .where(MESSAGES.c.id == message_id, MESSAGES.c.hidden_at.is_(None))
-                .values(hidden_at=now_ms)
+            return await hide_message_in(
+                conn, message_id, now_ms, exchanges=self._exchanges,
+                on_evidence_revoked=self._on_evidence_revoked,
             )
-            if result.rowcount and self._exchanges is not None:
-                await self._exchanges.refresh_message(conn, message_id)
-        return bool(result.rowcount)
 
     async def aclose(self) -> None:
         await self._engine.dispose()

@@ -198,7 +198,7 @@ def _build_tool_registry(
             profile_reader=profile_reader,
             engine=engine, lineage=lineage,
             graph_retrieval=graph_retrieval,
-
+            timezone=cfg.cognition.timezone,
         ),
         **_record_tool_args(
             cfg=cfg, engine=engine, observation_store=observation_store,
@@ -240,7 +240,7 @@ def _build_tool_registry(
 def _memory_tool_args(
     profile_reader: Any, engine: Any,
     lineage: Any,
-    graph_retrieval: Any,
+    graph_retrieval: Any, *, timezone: str,
 ) -> Any:
     """Scoped graph tools and profiles."""
     import nora.memory as memory_area
@@ -249,7 +249,7 @@ def _memory_tool_args(
         "graph_retrieval": graph_retrieval,
         # `graph_dispute`'s writes: the graph's dispute and forget verbs. No flag:
         # the engagement turn always reads the graph whose IDs the tool takes.
-        "memory_intake": memory_area.wire.memory_intake(engine),
+        "memory_intake": memory_area.wire.memory_intake(engine, timezone=timezone),
         "lineage": lineage,
         # Room profiles are read through the turn's graph scope.
         "profile_reader": profile_reader,

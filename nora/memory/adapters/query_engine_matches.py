@@ -20,7 +20,8 @@ from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
 from nora.memory.adapters.query_engine_clock import clock_search, join_held_episode
-from nora.memory.adapters.query_engine_rows import _stay_label, content_image, statement_failure
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_rows import _stay_label, content_image
 from nora.memory.adapters.query_engine_search import _search_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
@@ -275,9 +276,9 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
             _literal(fields_at_clock.c.value, request.exact_terms),
         )))
     if request.exact_terms:
-        fields = (_stay_label(c, read.unit),) if kind == "presence_stays" else (
-            tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind])
-        )
+        fields = tuple(c[field] for field in ROLLUP_CONTENT_FIELDS[kind] if field in c)
+        if kind == "presence_stays":
+            fields = (*fields, _stay_label(c, read.unit))
         statement = statement.where(sa.or_(*(
             _literal(sa.cast(field, sa.Text), request.exact_terms) for field in fields
         )))

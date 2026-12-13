@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_ranges import about_items
-from nora.memory.adapters.query_engine_rows import GraphReadError, statement_failure
+from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.domain.query_engine import GraphReadResult, GraphRow, GraphStop
 
 if TYPE_CHECKING:

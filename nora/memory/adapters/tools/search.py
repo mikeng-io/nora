@@ -25,9 +25,9 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
 from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
-from nora.memory.adapters.query_engine_rows import statement_failure
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.act_scope import (
     active_act_authority,

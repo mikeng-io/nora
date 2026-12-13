@@ -23,9 +23,12 @@ from nora.infra.sql.cognitive_graph_store import (
     RowData,
     SqlCognitiveGraph,
     dependent_claims,
+    visible_to_reads,
 )
+from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory.adapters.admission_rows import GRAPH_TABLES, SqlAdmissionRows
+from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
 from nora.memory.adapters.delivery_arbitration import (
     DeliveryReadError,
@@ -60,12 +63,13 @@ from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventor
 class SqlAdmissionStore:
     def __init__(
         self, rows: SqlAdmissionRows, graph: SqlCognitiveGraph, engine: AsyncEngine,
-        *, lesson_checker: LessonChecker | None = None,
+        *, lesson_checker: LessonChecker | None = None, support: SqlClaimSupport | None = None,
     ) -> None:
         self._rows = rows
         self._graph = graph
         self._engine = engine
         self._lesson_checker = lesson_checker
+        self._support = support or SqlClaimSupport(engine, graph)
         self._matcher = ConditionMatcher()
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
@@ -131,7 +135,10 @@ class SqlAdmissionStore:
         )
         base, survivor = decision.base, decision.survivor
         data = fields(decision.proposal)
-        derive_about = isinstance(data, (CreateClaim, CreateIntention))
+        derive_about = isinstance(data, CreateIntention) or (
+            isinstance(data, CreateClaim)
+            and (context.occasion not in ("wake", "wake_history") or bool(data.scope.identities))
+        )
         carry_about = isinstance(decision.proposal, Revise) and isinstance(
             data, (CreateClaim, CreateIntention),
         ) and not data.replace_about and not any(link.type == "about" for link in data.links)
@@ -142,10 +149,24 @@ class SqlAdmissionStore:
         )
 
         is_lesson = isinstance(data, CreateClaim) and data.part == "lesson"
+        confirmed_by = data.confirmed_by if isinstance(data, Retire) else None
+        cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
+        support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
+            if cited_by:
+                await lock_claim_unit(conn, context.unit)
+                return
+            if confirmed_by is not None:
+                confirming = await conn.scalar(sa.select(CLAIM.c.id).where(
+                    CLAIM.c.unit == context.unit, CLAIM.c.id == confirmed_by,
+                    CLAIM.c.part == "trait", CLAIM.c.state == "live", visible_to_reads(CLAIM),
+                ))
+                if confirming is None:
+                    raise AdmissionWriteRefusedError(Refusal("stale_base", "confirmed_by"))
+                return
             if isinstance(data, CreateClaim) and data.part == "grade":
                 grade_target = await check_grade(conn, unit=context.unit, proposal=data)
                 row["asserted_at"] = semantic_at or sa.func.clock_timestamp()
@@ -179,6 +200,13 @@ class SqlAdmissionStore:
                 await rebuild_lesson_tally(
                     conn, self._graph, unit=context.unit, claim_id=stored.id, at=at,
                 )
+            if support_claim is not None:
+                at = write_context.clock or (
+                    await conn.execute(sa.select(sa.func.now()))
+                ).scalar_one()
+                await self._support.rebuild(
+                    unit=context.unit, claim_id=support_claim, at=at, conn=conn,
+                )
             if revisions:
                 await _dependency(conn, stored, row, context, semantic_at)
             if (isinstance(data, CreateClaim) and data.grade == "weakened"
@@ -198,10 +226,13 @@ class SqlAdmissionStore:
                 retire=isinstance(decision.proposal, Retire),
                 merge=(base.id, survivor.id) if base is not None and survivor is not None else None,
                 topics=topics,
-                before_write=before_write if is_lesson or context.occasion in (
-                    "operator", "review",
+                before_write=before_write if (
+                    cited_by or is_lesson or context.occasion in ("operator", "review")
+                    or confirmed_by is not None
                 ) else None,
-                after_write=after_write if derive_about or revisions or scheduled else None,
+                after_write=after_write if (
+                    derive_about or revisions or scheduled or support_claim is not None
+                ) else None,
             )
         except GraphWriteError as exc:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc

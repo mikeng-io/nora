@@ -1,6 +1,5 @@
 """Parse reflection's inferred proposals before admission checks graph facts."""
 
-from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from typing import Literal, NotRequired, TypedDict, get_args
 from uuid import uuid4
@@ -63,6 +62,7 @@ class ClaimFields(EvidenceInput):
 
 class ClaimInput(ClaimFields):
     op: Literal["create_claim"]
+    ref: NotRequired[str]
 
 
 WAKE_PARTS = get_args(ClaimFields.__annotations__["part"])
@@ -85,6 +85,7 @@ class ReviseClaimInput(ClaimFields):
 class RetireClaimInput(EvidenceInput):
     op: Literal["retire"]
     base: str
+    confirmed_by: NotRequired[str]
 
 
 class EdgeInput(EvidenceInput):
@@ -105,14 +106,20 @@ _KEYS = {
 }
 
 
-def topic_refs(operations: Iterable[object]) -> dict[str, str]:
-    counts: Counter[str] = Counter()
+def operation_refs(
+    operations: Iterable[object], allowed: Collection[GraphOperationName],
+) -> dict[str, str]:
+    """Reserve local names, with duplicate names unresolved."""
+    refs: dict[str, str] = {}
     for operation in operations:
-        if isinstance(operation, Mapping) and operation.get("op") == "create_entity":
+        if (isinstance(operation, Mapping) and (op := operation.get("op")) in (
+            "create_entity", "create_claim",
+        ) and op in allowed):
             ref = operation.get("ref")
             if isinstance(ref, str) and ref.strip():
-                counts[ref] += 1
-    return {ref: f"entity:{uuid4().hex}" for ref, count in counts.items() if count == 1}
+                kind = "entity" if op == "create_entity" else "claim"
+                refs[ref] = "" if ref in refs else f"{kind}:{uuid4().hex}"
+    return refs
 
 
 def parse_graph_operation(
@@ -140,10 +147,10 @@ def parse_graph_operation(
             "reasoning": _string(raw, "reasoning"),
             "confidence": _string(raw, "confidence"),
         }
+        ref = _string(raw, "ref") if "ref" in raw else None
+        if ref is not None and not topics.get(ref):
+            raise InvalidFieldError("ref")
         if op == "create_entity":
-            ref = _string(raw, "ref") if "ref" in raw else None
-            if ref is not None and ref not in topics:
-                raise InvalidFieldError("ref")
             return CreateEntity(
                 **shared, id=topics[ref] if ref is not None else f"entity:{uuid4().hex}",
                 name=_string(raw, "name"), aliases=_ids(raw, "aliases"),
@@ -158,16 +165,17 @@ def parse_graph_operation(
                 source=_string(raw, "source"), target=topics.get(target, target),
             )
         if op == "retire":
+            confirmed_by = _string(raw, "confirmed_by") if "confirmed_by" in raw else None
             return Retire(
                 **shared, id=f"claim:{uuid4().hex}", base=_string(raw, "base"),
-                expected_kind="claim",
+                expected_kind="claim", confirmed_by=topics.get(confirmed_by or "", confirmed_by),
             )
         part = _string(raw, "part")
         if part == "lesson" and context.occasion != "wake":
             return Refusal("occasion_basis", "basis")
         if part not in parts:
             raise InvalidFieldError("part")
-        graph_id = f"claim:{uuid4().hex}"
+        graph_id = topics[ref] if ref is not None else f"claim:{uuid4().hex}"
         if part == "grade":
             return CreateClaim(
                 **shared, id=graph_id, part=part, content=_string(raw, "content"),

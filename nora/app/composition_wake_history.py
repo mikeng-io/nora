@@ -181,6 +181,7 @@ async def replay_dependencies(
         admission = memory.wire.admission(
             engine, persons, policy, guard,
             content_checks=content_checks, room_slots=WakeRoomSlots(policy, slots), access=access,
+            timezone=cfg.cognition.timezone,
         )
         room_for: Callable[[str, str], Room] = lambda platform, room: Room(  # noqa: E731
             platform=platform, conversation_id=room, roster_source=None, access=access,

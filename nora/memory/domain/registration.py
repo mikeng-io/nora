@@ -74,12 +74,16 @@ AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
     "lesson_tally": "head",
 })
 
+AGGREGATE_SUPPORT_SOURCES = ("presence_stays", "presence_trips", "graph_exchange")
+DERIVED_SUPPORT_SOURCES = (*AGGREGATE_SUPPORT_SOURCES, "media_item")
+CLAIM_SUPPORT_SOURCES = (*ITEM_SOURCES, *AGGREGATE_SUPPORT_SOURCES)
+
 NonGraphReason = Literal[
     "graph kind", "operational", "transport", "blob storage", "legacy", "derived",
 ]
 ROLLUP_CONTENT_FIELDS = MappingProxyType({
-    "presence_stays": ("place_label",),
-    "presence_trips": ("distance_m", "avg_speed_kmh"),
+    "presence_stays": ("place_label", "address"),
+    "presence_trips": ("distance_m", "avg_speed_kmh", "from_place", "to_place"),
     "rollup_colocation": ("place_label", "open"),
     "rollup_outing": ("place_label", "open"),
     "rollup_daybook": ("local_date", "stay_ms", "home_ms", "colocation_ms",

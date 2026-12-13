@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime, timedelta
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from itertools import batched
 from typing import Any
 
@@ -15,6 +15,7 @@ from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.graph_exchanges import SqlExchanges
+from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
@@ -22,6 +23,7 @@ log = logging.getLogger(__name__)
 
 _BATCH = 500
 _Item = tuple[sa.Table, sa.RowMapping]
+EvidenceRevoked = Callable[[AsyncConnection, str, Sequence[str], datetime], Awaitable[None]]
 
 
 def expired_between(
@@ -39,6 +41,36 @@ def expired_between(
 
 def older_than(table: sa.Table, now: datetime, days: int) -> sa.ColumnElement[bool]:
     return sa.func.coalesce(table.c.occurred_at, table.c.asserted_at) < now - timedelta(days=days)
+
+
+async def hide_message_in(
+    conn: AsyncConnection, message_id: int, now_ms: int, *,
+    exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked | None,
+) -> bool:
+    """Withdraw a registered message and refresh derived reads in the same transaction."""
+    c = MESSAGES.c
+    scope = None
+    if on_evidence_revoked is not None:
+        scope = (await conn.execute(sa.select(c.unit, c.graph_id).where(
+            c.id == message_id, c.unit.is_not(None), c.graph_id.is_not(None),
+            c.hidden_at.is_(None),
+        ))).one_or_none()
+        if scope is not None:
+            await lock_claim_unit(conn, scope.unit)
+    if exchanges is not None:
+        await exchanges.lock_message(conn, message_id)
+    hidden = await conn.scalar(sa.update(MESSAGES).where(
+        c.id == message_id, c.hidden_at.is_(None),
+    ).values(hidden_at=now_ms).returning(c.id))
+    if hidden is None:
+        return False
+    if exchanges is not None:
+        await exchanges.refresh_message(conn, message_id)
+    if on_evidence_revoked is not None and scope is not None:
+        await on_evidence_revoked(
+            conn, scope.unit, (scope.graph_id,), datetime.fromtimestamp(now_ms / 1000, UTC),
+        )
+    return True
 
 
 def _key_match(

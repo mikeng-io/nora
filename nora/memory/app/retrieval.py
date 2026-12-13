@@ -237,7 +237,18 @@ async def _load_claims(
         rows = await graph.load(dict.fromkeys(claims.ids, 1), frozenset())
     except RetrievalUnavailableError as exc:
         return RetrievalResult("unavailable", bounds, cause=str(exc))
+    evidence_ids = tuple(dict.fromkeys(
+        cite.graph_id for row in rows if row.reasoning == "told" and row.identities
+        for cite in row.evidence if not cite.deleted_source
+    ))
+    keys = dict.fromkeys(evidence_ids[:bounds.rows], 2)
+    cause = claims.cause or ("profile_evidence_limit" if len(evidence_ids) > bounds.rows else None)
+    try:
+        evidence = await graph.load(keys, frozenset()) if keys else ()
+    except RetrievalUnavailableError as exc:
+        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows))
     return RetrievalResult(
-        "partial" if claims.cause else "ok" if rows else "nothing_found",
-        bounds, rows, cause=claims.cause, new_count=len(rows),
+        "partial" if cause else "ok" if rows else "nothing_found",
+        bounds, (*rows, *(row for row in evidence if row.kind == "item")),
+        cause=cause, new_count=len(rows),
     )

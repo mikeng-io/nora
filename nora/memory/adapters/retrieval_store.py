@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
@@ -22,7 +23,7 @@ from nora.memory.adapters.query_engine_matches import (
     ranked_matches,
 )
 from nora.memory.adapters.query_engine_ranges import settled_candidates
-from nora.memory.adapters.query_engine_rows import GraphReadError, statement_failure
+from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.presentations import SETTLED_LIMIT
 from nora.memory.domain.query_engine import (

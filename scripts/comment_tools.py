@@ -29,6 +29,27 @@ def _in_scope(node: ast.AST):
             yield from _in_scope(child)
 
 
+def _declares_tool(tree: ast.Module, registration: ast.Call, name: str) -> bool:
+    declared = next((kw.value for kw in registration.keywords if kw.arg == "declared"), None)
+    if not (
+        isinstance(declared, ast.Subscript) and isinstance(declared.value, ast.Name)
+        and _string(declared.slice) == name
+    ):
+        return False
+    for statement in tree.body:
+        if (
+            isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Dict)
+            and any(isinstance(target, ast.Name) and target.id == declared.value.id
+                    for target in statement.targets)
+        ):
+            return any(
+                _string(key) == name and isinstance(value, ast.Call)
+                and isinstance(value.func, ast.Name) and value.func.id == "NativeTool"
+                for key, value in zip(statement.value.keys, statement.value.values, strict=True)
+            )
+    return False
+
+
 class ToolDocstrings:
     def __init__(self, root: Path, revision: str | None, blobs: BlobReader):
         self.root = root
@@ -81,6 +102,9 @@ class ToolDocstrings:
     def _resolve(
         self, path: str, scopes: tuple[ast.AST, ...], value: ast.AST, seen: frozenset = frozenset()
     ) -> set[tuple[str, Function]]:
+        if isinstance(value, ast.IfExp):
+            return (self._resolve(path, scopes, value.body, seen)
+                    | self._resolve(path, scopes, value.orelse, seen))
         if isinstance(value, ast.Call):
             if isinstance(value.func, ast.Attribute):
                 return self._resolve(path, scopes, value.args[0], seen) if value.args else set()
@@ -117,8 +141,6 @@ class ToolDocstrings:
     @cached_property
     def lines(self) -> dict[str, set[int]]:
         found: dict[str, set[int]] = defaultdict(set)
-        if not self._names:
-            return found
         for path in self._paths("toolkit.spec import", "nora") + self._paths("ToolSpec(", "nora"):
             if not path.endswith(".py"):
                 continue
@@ -136,7 +158,10 @@ class ToolDocstrings:
                     name, call = keywords.get("name"), keywords.get("call")
                 else:
                     continue
-                if call is None or _string(name) not in self._names:
+                tool = _string(name)
+                if tool is None or call is None:
+                    continue
+                if tool not in self._names and not _declares_tool(tree, node, tool):
                     continue
                 scopes: list[ast.AST] = [tree]
                 current = parent.get(node)

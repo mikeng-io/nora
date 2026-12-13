@@ -132,6 +132,9 @@ def build_audit(
         metrics=metrics,
         mention_persons=access.resolve_ref,
         registration=registration,
+        on_evidence_revoked=memory.wire.claim_support(
+            engine, timezone=cfg.cognition.timezone,
+        ).rebuild_revoked,
         delivery_acts=(
             DeliveryActs(
                 memory.wire.act_envelope(engine), registration.scope, registration.revisions,

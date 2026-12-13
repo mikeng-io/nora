@@ -15,7 +15,7 @@ from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
 from nora.memory.adapters.tools.search import GraphReadTools, _make_graph_read, _make_graph_search
-from nora.memory.app.act_scope import active_act_authority, pass_shown
+from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import PassContext, Proposal
@@ -25,8 +25,8 @@ from nora.memory.domain.graph_operations import (
     GradeInput,
     GraphOperation,
     GraphOperationName,
+    operation_refs,
     parse_graph_operation,
-    topic_refs,
 )
 from nora.memory.domain.intention_operations import (
     WakeIntentionOperation,
@@ -68,12 +68,15 @@ _INSTANT_FIELDS = frozenset(
 )
 
 
-def _describe_instants(schema: dict) -> None:
-    """Give every undescribed time field its required format."""
-    for owner in (schema, *schema.get("$defs", {}).values()):
-        for name, field in owner.get("properties", {}).items():
-            if name in _INSTANT_FIELDS:
+def _describe_inputs(name: str, schema: dict) -> None:
+    """Give time fields and recurrence their required formats."""
+    definitions = schema.get("$defs", {})
+    for owner in (schema, *definitions.values()):
+        for field_name, field in owner.get("properties", {}).items():
+            if field_name in _INSTANT_FIELDS:
                 field.setdefault("description", _INSTANT)
+    if name == "graph_commit" and "Recurrence" in definitions:
+        definitions["Recurrence"]["description"] = "How often the delivery repeats."
 
 
 class WakeToolSurface:
@@ -129,6 +132,8 @@ class WakeToolSurface:
             evidence supports a new entity, claim or connection, or changes a claim.
 
             Use a batch-local entity ref as an about target on an evidenced sibling.
+            To promote a guess, create the trait with a ref and retire the guess with
+            confirmed_by naming that ref.
             Guess claims carry a prediction and window end. On a wake, a lesson
             about Nora's practice needs an inferred about link to Nora and three
             verdicts or a person's correction. A separate law check can refuse it.
@@ -200,38 +205,37 @@ class WakeToolSurface:
             _record(self._metrics, "graph_propose", "ok")
             return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
 
-        calls = {
-            "graph_read": _make_graph_read(deps),
-            "graph_search": _make_graph_search(deps),
-            "graph_propose": propose_grade if stage is not None else graph_propose,
+        specs = {
+            "graph_read": _spec("graph_read", _make_graph_read(deps)),
+            "graph_search": _spec("graph_search", _make_graph_search(deps)),
+            "graph_propose": _spec(
+                "graph_propose", propose_grade if stage is not None else graph_propose,
+                declared=WAKE_VERB_NAMES["graph_propose"],
+            ),
+            "graph_commit": _spec("graph_commit", graph_commit),
         }
-        commit_spec = _spec("graph_commit", graph_commit, declared=WAKE_VERB_NAMES["graph_commit"])
-        tools = {
-            name: adapt(commit_spec if name == "graph_commit" else _spec(
-                name, calls[name], declared=WAKE_VERB_NAMES.get(name),
-            ))
-            for name in sorted(self._offered)
-        }
-        for name in ("graph_propose", "graph_commit"):
-            if name in tools:
-                _describe_instants(tools[name].tool_spec["inputSchema"]["json"])
-        if (commit := tools.get("graph_commit")) is not None:
-            definitions = commit.tool_spec["inputSchema"]["json"].get("$defs", {})
-            if "Recurrence" in definitions:
-                definitions["Recurrence"]["description"] = "How often the delivery repeats."
+        tools = {name: adapt(specs[name]) for name in sorted(self._offered)}
+        for name in tools.keys() & {"graph_propose", "graph_commit"}:
+            _describe_inputs(name, tools[name].tool_spec["inputSchema"]["json"])
         return list(tools.values())
 
     def _parse_graph(self, operations: list, context: PassContext) -> list[Proposal | Refusal]:
-        topics = topic_refs(operations)
-        return [
-            parse_graph_operation(raw, context, self._allowed_operations, topics,
-                                  parts=self._allowed_parts)
-            for raw in operations
-        ]
+        refs = operation_refs(operations, self._allowed_operations)
+        parsed = []
+        for raw in operations:
+            if (
+                isinstance(raw, Mapping) and isinstance(target := raw.get("confirmed_by"), str)
+                and target not in refs
+            ):
+                raw = {**raw, "confirmed_by": resolve_graph_handle(target)}
+            parsed.append(parse_graph_operation(
+                raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
+            ))
+        return parsed
 
 
 def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
-    topics = topic_refs(operations)
+    topics = operation_refs(operations, _TOPIC_OPERATION)
     return [
         parse_graph_operation(raw, context, _TOPIC_OPERATION, topics)
         if (context.occasion == "wake" and isinstance(raw, Mapping)

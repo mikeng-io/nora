@@ -10,8 +10,8 @@ import sqlalchemy as sa
 
 from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_ranges import enrichment_keys, occurrence_counts
-from nora.memory.adapters.query_engine_rows import statement_failure
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_load import (
     _CONDITION_FIELDS,
@@ -105,8 +105,10 @@ async def _load_rows(
         grade, grade_exclusions = current_grades.get(
             graph_id, (cast(str | None, image.get("grade")), ()),
         )
-        refs = tuple(_reference(label, key, reference_rows)
-                     for label, key in references.get(graph_id, ()))
+        refs = tuple(ref for label, key in references.get(graph_id, ())
+                     if (ref := _reference(label, key, reference_rows)) is not None)
+        if any(ref.label == "confirmed by" and ref.graph_id for ref in refs):
+            grade = "confirmed"
         excluded = tuple(dict.fromkeys((
             *exclusions(image), *edge_exclusions, *grade_exclusions,
             *(identity for ref in refs if ref.graph_id
@@ -188,9 +190,13 @@ async def _reference_rows(
             ))
     for link in links:
         source = selected.get(link.source)
-        if (source is not None and source.kind == "intention" and source.state == "ended"
-                and link.type == "rests_on"):
+        if source is None:
+            continue
+        if source.kind == "intention" and source.state == "ended" and link.type == "rests_on":
             refs[link.source].append(("rests on", link.target))
+        if (source.kind == "claim" and source.state == "retired" and source.image
+                and source.image.get("part") == "guess" and link.type == "draws_on"):
+            refs[link.source].append(("confirmed by", link.target))
     wanted = tuple(dict.fromkeys(key for specs in refs.values() for _, key in specs if key))
     result = await read.open_rows(tuple(key for key in wanted if key not in selected))
     if result.status == "unavailable" and result.cause != "tombstoned_since":
@@ -200,14 +206,16 @@ async def _reference_rows(
 
 def _reference(
     label: str, key: str | None, rows: Mapping[str, GraphRow],
-) -> RetrievedReference:
+) -> RetrievedReference | None:
     if key is None:
         return RetrievedReference(label)
     row = rows.get(key)
     if row is None or row.deleted_source or row.image is None or row.state == "hidden":
         return RetrievedReference(label, withheld=True)
     image = row.image
-    content = image.get("content") if label != "witness" else None
+    if label == "confirmed by" and image.get("part") != "trait":
+        return None
+    content = image.get("content") if label not in ("witness", "confirmed by") else None
     return RetrievedReference(label, key, content, internal=image.get("exposure") == "internal")
 
 
