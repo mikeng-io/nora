@@ -62,11 +62,6 @@ class MobilityWrites:
         build = self._bound()
         lineage = _lineage(subject_id)
         async with self._engine.begin() as conn:
-            if stays:
-                # Serialize the duplicate check and insert for this subject's fold.
-                await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
-                    sa.func.hashtextextended(f"presence-stays:{build}:{subject_id}", 0),
-                )))
             for stay in stays:
                 await self._aggregates.store_presence(
                     conn,
