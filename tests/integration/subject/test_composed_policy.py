@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import importlib
 from dataclasses import replace
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
 
 from nora.policy import load_policy
-from nora.subject import SubjectSpec, obtain
+from nora.subject import SubjectSpec
 from nora.subject.environment import IsolatedServices
 from nora.subject.obtain import RoomNotInPolicyError, build_config
 from tests.integration.test_the_subject_is_the_deployed_graph import (
@@ -21,10 +23,16 @@ GUILD = "100000000000000001"
 CHANNEL = "100000000000000002"
 
 
-@pytest.mark.parametrize("available", [True, False])
+@pytest.mark.parametrize(("available", "restored"), [(True, False), (False, False), (True, True)])
 async def test_subject_uses_composed_policy_with_real_guild_directory(
-    clean_pg_url, evaluation_config, tmp_path, monkeypatch, available,
+    clean_pg_url, evaluation_config, tmp_path, monkeypatch, available, restored,
 ):
+    from evals.backbone import _obtain_replay
+    from nora.agent.room import Room
+    from nora.domain.models import NormalizedMessage
+    from nora.infra.sql import SqlRecordStore, create_sql_engine
+    from nora.people.adapters.tools import _make_member_search
+
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     policy = ('default = "deny"\n[[conversations]]\nplatform = "discord"\n'
               f'guild = "{GUILD}"\nlabel = "Generated guild"\npersons = "*"\n'
@@ -72,8 +80,22 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
 
     monkeypatch.setattr(module, "build_dependencies", observe)
     environment = IsolatedServices(database_url=clean_pg_url, applications=apps, redis=True)
+    instant = datetime(2026, 1, 1, tzinfo=UTC)
+    if restored:
+        store = SqlRecordStore(create_sql_engine(clean_pg_url))
+        try:
+            await store.append(message=NormalizedMessage(
+                *spec.room, "group", "100000000000000003", None,
+                int(instant.timestamp() * 1000) - 1, "Earlier message", {},
+            ))
+        finally:
+            await store.aclose()
+        spec = replace(spec, identity='[persons.ada]\nname = "Ada Example"\n'
+                       '[[persons.ada.discord]]\nuser_id = "100000000000000003"\n')
+
     async def acquire():
-        return await obtain(replace(spec, environment=environment))
+        return await _obtain_replay(replace(spec, environment=environment),
+                                    restored_at=instant if restored else None)
 
     async with environment:
         if available:
@@ -91,6 +113,14 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
             assert known.available and set(known.members) == {
                 frozenset({"generated-user-a"}), frozenset({"generated-user-b"})}
             assert not unknown.available
+            if restored:
+                deps = subject.deps
+                room = Room(platform="discord", conversation_id=spec.room[1], access=deps.access,
+                            roster_source=deps.engagement._rosters["discord"])
+                search = _make_member_search(SimpleNamespace(
+                    room=room, metrics=deps.metrics, content_checks=True,
+                ))
+                assert (await search("Ada Example"))["status"] == "ok"
             await subject.aclose()
             assert not subject.deps.background._tasks
         else:
