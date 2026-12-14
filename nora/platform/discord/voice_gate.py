@@ -17,7 +17,8 @@ def voice_join_decision(
     allowed_guilds: frozenset[str],
 ) -> VoiceJoinDecision:
     """Accept only members currently in voice in an allowed guild. Missing membership and absent
-    voice both yield not_in_voice."""
+    voice both yield not_in_voice. `caller_channel_id` proves the caller is in voice; the guild,
+    not the channel, decides admission."""
     if not is_member or caller_channel_id is None:
         return "not_in_voice"
     if guild_id not in allowed_guilds:

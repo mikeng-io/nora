@@ -1,6 +1,8 @@
 """Send text first because Instagram media has no caption and a failed upload should leave the
 explanation intact. Replace display names with @usernames and update offsets from left to right
-because an ID alone produces no ping. The thread route must deploy with its bridge handler."""
+because an ID alone produces no ping. The thread route must deploy with its bridge handler. 1:1
+sends are refused. Whether the wire offset unit is UTF-16 is unmeasured; check it first if a chip
+renders over the wrong span."""
 
 from __future__ import annotations
 
@@ -66,6 +68,7 @@ def _apply_mention_handles(
     for i in ordered:
         m = mentions[i]
         recipient = (m.recipient or "").strip()
+        # A mention naming nobody is dropped, never sent with an empty fbid.
         if not recipient:
             continue
         offset = m.start + delta          # shifted by every EARLIER rewrite

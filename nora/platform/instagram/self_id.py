@@ -10,7 +10,7 @@ from ...infra.service_auth import service_auth_headers
 from .ids import fbid_form, igid_form
 
 # Only a usable session can send, react and receive. Checkpointed and logged-out sessions require
-# intervention.
+# intervention. Matched positively, so an unknown state fails closed as cannot act.
 AUTHENTICATED = "authenticated"
 
 
@@ -64,7 +64,8 @@ async def read_username(
     *,
     timeout: float = 1.0,  # noqa: ASYNC109 -- caller budget, as derive_identity's
 ) -> str | None:
-    """Read the live display username without promoting it to a matchable identity."""
+    """Read the live display username without promoting it to a matchable identity. None short
+    of a 200 with a username; a checkpointed session's cached handle is still her handle."""
     try:
         async with (
             aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,

@@ -1,6 +1,7 @@
 """Register a degraded adapter on authentication failure so a checkpoint cannot prevent other
 platforms starting. Refuse sends without retries because a human must clear the challenge. Keep the
-listener blocked because the supervisor restarts listeners that return."""
+listener blocked because the supervisor restarts listeners that return. Health reports degraded
+with the reason, so a lost session never looks like a quiet room."""
 
 from __future__ import annotations
 

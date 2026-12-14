@@ -119,6 +119,7 @@ class DiscordSender:
         text_len: int, channel_id: str, request_id: str,
     ) -> SendResult:
         """One POST (multipart with attachments) — `send` keeps the refusals."""
+        # A thread is a channel to Discord: a reply posts there while the room stays the parent.
         post_channel = target.thread or channel_id
         try:
             async with aiohttp.ClientSession(timeout=self._timeout) as session:

@@ -1,4 +1,5 @@
-"""Read the bot's Discord identity from the current-user endpoint."""
+"""Read the bot's Discord identity from the current-user endpoint. The same response yields the
+display handle, which is display text only: never an identifier, alias or sender match."""
 
 from __future__ import annotations
 

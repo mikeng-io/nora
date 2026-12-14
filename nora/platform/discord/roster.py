@@ -1,6 +1,7 @@
 """Read guild members through REST. Report API failure as unavailable because an empty list would
 claim nobody is present. The guild can be larger than the channel. For a circle subset check that
-can cause an extra refusal but cannot authorize disclosure to a wider audience."""
+can cause an extra refusal but cannot authorize disclosure to a wider audience. Needs the
+GUILD_MEMBERS privileged intent; without it the read answers 403 and degrades to unavailable."""
 
 from __future__ import annotations
 

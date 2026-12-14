@@ -17,7 +17,8 @@ from .ids import conversation_id_for, fbid_form, is_person_mention
 
 log = logging.getLogger("nora.instagram.parser")
 
-# Map media kinds locally because the wire omits MIME types.
+# Map media kinds locally because the wire omits MIME types, so the subtype stays `*`. `animated`
+# becomes sticker=True; `one_time` is absent because its kind is unknown, so it renders [file].
 _MEDIA_TYPE_BY_KIND = {
     "image": "image/*",
     "video": "video/*",
@@ -57,9 +58,12 @@ def _shared_target(target_url: object, author: str = "") -> tuple[str, str]:
         # A profile link, an unknown path, or no path at all: the label this
         # renders is `post` for those, with no link.
         return "post", ""
+    # Rebuild the link from validated segments, never pass it through: the raw query can carry the
+    # story owner's igid.
     link = parse_link(target_url)
     if link is None or link.kind != kind:
         return kind, ""
+    # A story's username segment must be the delta's author, so an igid-shaped path renders no name.
     if kind == "story" and link.key.lower() != author.strip().lstrip("@").lower():
         return kind, ""
     return kind, link.url
@@ -178,6 +182,7 @@ def _shared_line(shared: object) -> tuple[str, str, str]:
     caption = _caption_excerpt(caption) if link else caption
     # A parsed object with no readable fields still establishes a shared post, unlike a null result.
     line = f"shared {kind}"
+    # `by @author` keeps the post's author apart from the member who shared it.
     if author:
         line += f" by @{author}"
     if link:

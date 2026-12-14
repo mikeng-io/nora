@@ -59,9 +59,11 @@ class InstagramMediaSource:
         self._host_suffixes = attachment_host_suffixes
 
     async def fetch(self, *, ref: MediaRef) -> MediaBytes:
-        """Report unavailable downloads with bounded reasons because they become metric labels."""
+        """Report unavailable downloads with bounded reasons because they become metric labels; the
+        same five reasons Discord reports, so one dashboard reads both."""
         if not ref.fetch_token.startswith(_ATTACHMENT_PREFIX):
-            # One-time media deliberately lacks an attachment token. Never attempt to fetch it.
+            # One-time media deliberately lacks an attachment token. Never attempt to fetch it:
+            # fetching view-once media is viewing it, visible to the sender, an operator's decision.
             return MediaBytes(available=False, reason="not_supported")
 
         url = ref.fetch_token[len(_ATTACHMENT_PREFIX):]

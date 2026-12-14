@@ -1,5 +1,6 @@
 """Keep messaging fbid, public igid and short thread ID distinct because all three look numeric.
-Only messaging IDs resolve tags and only the short thread ID identifies the room."""
+Only messaging IDs resolve tags and only the short thread ID identifies the room. Never validate an
+id by length or prefix: real fbids vary, and a rejected sender is silently unnamed."""
 
 from __future__ import annotations
 
