@@ -645,13 +645,12 @@ async def _copy_rosters(source: AsyncEngine, target_url: str, at: datetime) -> N
     target = create_sql_engine(target_url)
     try:
         async with source.connect() as src, target.begin() as dst:
-            async for images in history.append_only_as_of(src, "room_roster", at):
-                await dst.execute(sa.insert(ROOM_ROSTER), [{
-                    **{column: image.get(column) for column in (
-                        "platform", "conversation_id", "status", "members", "member_names")},
-                    "observed_at": datetime.fromisoformat(image["observed_at"]),
-                    "recorded_at": datetime.fromisoformat(image["recorded_at"]),
-                } for image in images])
+            rows = (await src.execute(
+                sa.select(*(c for c in ROOM_ROSTER.c if c.name != "id"))
+                .where(ROOM_ROSTER.c.recorded_at <= at).order_by(ROOM_ROSTER.c.id)
+            )).mappings().all()
+            if rows:
+                await dst.execute(sa.insert(ROOM_ROSTER), [dict(row) for row in rows])
     finally:
         await target.dispose()
 
