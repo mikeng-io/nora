@@ -82,7 +82,7 @@ class CachingBilingualGeocoder:
         # not pin a coordinate to "no address" for the life of the process.
         self._cache: dict[tuple[float, float], str] = {}
         # The durable half: survives a restart, where the dict above does not.
-        # Optional: Nora's wiring passes it; the place backfill does not and caches in memory.
+        # Optional: without it, `address_for` caches in memory only.
         self._store = cache_store
         self._area_screen = area_screen
 
