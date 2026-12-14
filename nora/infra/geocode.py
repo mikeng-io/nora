@@ -1,6 +1,5 @@
-"""Resolve coordinates to human-readable places without interrupting collection. None means no
-usable address. This egress is the collector's alone, never the model's: the resolved name
-reaches Nora, never the coordinate.
+"""Resolve a coordinate to a bilingual place name for `location_read` and the place backfill.
+None means no usable address; a provider failure also returns None.
 """
 
 from __future__ import annotations
@@ -212,8 +211,8 @@ class GoogleGeocoder(CachingBilingualGeocoder):
                     log.warning("geocode did not return JSON")
                     return None
         except Exception as exc:  # noqa: BLE001
-            # Catch transport and decoding failures because an optional address must not
-            # interrupt the collector.
+            # Catch transport and decoding failures because an optional address must not fail
+            # the caller's read.
             log.warning("geocode unreachable: %s", exc)
             return None
 
