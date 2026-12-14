@@ -191,9 +191,10 @@ class WakeRoomFloor:
 
         aliases = frozenset(keys) - direct
         # Each room's members are read once: the unit's presence and directory reuse them.
-        read = {key: self._room(room.platform, room.primary_id, now) for key, room in rooms.items()}
+        readers = {key: self._room(room.platform, room.primary_id, now)
+                   for key, room in rooms.items()}
         async with asyncio.TaskGroup() as tasks:
-            seen = {key: tasks.create_task(room.scope()) for key, room in read.items()}
+            seen = {key: tasks.create_task(room.scope()) for key, room in readers.items()}
         async with asyncio.TaskGroup() as tasks:
             views = {
                 key: tasks.create_task(self._unit_room(
@@ -201,7 +202,7 @@ class WakeRoomFloor:
                 for key, room in rooms.items()
             }
             unit = tasks.create_task(self._unit_reads(
-                allowed, claim, now, {key: room.roster for key, room in read.items()}))
+                allowed, claim, now, {key: room.roster for key, room in readers.items()}))
         presence, directory = unit.result()
         sections: dict[str, list[ContextBlock]] = {"members": [], "documents": []}
         lines: list[TranscriptLine] = []
