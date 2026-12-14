@@ -125,6 +125,7 @@ class GraphRow:
     content_hash: str | None = None
     # Removed by a revocation: its content, origin room and time are withheld.
     revoked: bool = False
+    valid_to: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

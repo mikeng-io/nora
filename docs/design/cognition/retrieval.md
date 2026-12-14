@@ -109,6 +109,9 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   presentations need. A wake on a verdict adds the earlier verdicts of the same
   class. A claimed post, place change or chat picture or video also anchors the
   stays and co-locations that began nearest before it, and the co-locations' members.
+  A wake also anchors each of its people's most confident home places and
+  workplaces current in its window, a few of each kind, never an unlabeled place
+  and never a co-location member's; any other place is reached by search.
 - **debrief**: the pass's items, its room and the open intentions for the room
   and unit ([loop](loop.md#the-debrief)).
 - **review**: the rows due for verification or grading and a bounded window

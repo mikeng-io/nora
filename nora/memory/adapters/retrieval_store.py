@@ -192,6 +192,11 @@ class _EngineRetrieval:
     def _inside(self, at: datetime | None) -> bool:
         return at is not None and self._bounds.since <= at <= self._bounds.until
 
+    def _current(self, row: GraphRow) -> bool:
+        """A span overlaps the window: begun by its end, and lasting to its start."""
+        return (row.event_time is not None and row.event_time <= self._bounds.until
+                and row.valid_to is not None and row.valid_to >= self._bounds.since)
+
     def _candidates(
         self,
         rows: tuple[GraphRow, ...],
@@ -201,7 +206,7 @@ class _EngineRetrieval:
         accepted = tuple(row.graph_id for row in rows if self._inside(row.event_time) or (
             exact and row.pointer is not None and row.state == "admitted"
             and row.event_time is not None and row.event_time <= self._bounds.until
-        ))
+        ) or (exact and row.source == "presence_derived_places" and self._current(row)))
         self._claim_keys.update(row.graph_id for row in rows if row.kind == "claim")
         return Candidates(accepted[:limit], len(accepted) != len(rows), cause)
 

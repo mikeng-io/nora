@@ -796,5 +796,5 @@ class SqlGraphRead:
             asserted,
             image.get("origin_room"),
             image.get("exposure"),
-            image.get("possible_successor"),
+            image.get("possible_successor"), valid_to=valid_to,
         )

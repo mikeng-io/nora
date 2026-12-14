@@ -4,6 +4,7 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, cast
 
 import sqlalchemy as sa
@@ -23,6 +24,8 @@ from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 #: How far past a place's own radius a stay still stands at it.
 NEAR_PLACE_M = 150.0
+#: Home places, and workplaces, a wake prefetches for each of its people.
+PREFETCH_PER_KIND = 2
 # Per-row outcomes that omit only that row's payload; any other failure stops the read.
 _ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked")
 
@@ -108,6 +111,30 @@ def _near(stay: Mapping[str, Any], place: Mapping[str, Any]) -> bool:
         return False
     distance = haversine_distance_m(stay["lat"], stay["lng"], place["lat"], place["lng"])
     return distance <= place["radius_m"] + NEAR_PLACE_M
+
+
+async def home_work_place_ids(
+    conn: AsyncConnection, unit: str, people: tuple[str, ...], since: datetime, until: datetime,
+) -> tuple[str, ...]:
+    """Each person's most confident home places and workplaces current in the window."""
+    place = PRESENCE_DERIVED_PLACES.c
+    rank = sa.func.row_number().over(
+        partition_by=(place.subject_id, place.source_kind),
+        order_by=(place.place_confidence.desc(), place.graph_id),
+    )
+    ranked = sa.select(place.graph_id, place.subject_id, place.source_kind,
+                       rank.label("rank")).where(
+        place.unit == unit, place.build_id == current_build_id(), place.state == "live",
+        place.graph_id.is_not(None), place.subject_id.in_(people),
+        place.source_kind.in_(MARKED_PLACE_KINDS),
+        place.valid_from <= until, place.valid_to >= since,
+        visible_to_reads(PRESENCE_DERIVED_PLACES), graph_visible(PRESENCE_DERIVED_PLACES),
+        ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
+    ).subquery("ranked_places")
+    statement = sa.select(ranked.c.graph_id).where(ranked.c.rank <= PREFETCH_PER_KIND).order_by(
+        ranked.c.subject_id, ranked.c.source_kind, ranked.c.rank,
+    )
+    return tuple(await conn.scalars(statement))
 
 
 async def member_place_ids(conn: AsyncConnection, unit: str, cap: int) -> tuple[str, ...]:

@@ -16,6 +16,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_registration import DEPLOYED_ROLLUP_PERSONS
 from nora.domain.lineage import RoomFacts, room_key, split_room
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_places import home_work_place_ids
 from nora.memory.adapters.query_engine_ranges import preceding_gathering_ids, preceding_verdict_ids
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, exclusions, scoped_names
@@ -175,7 +176,7 @@ class SqlPassAnchors:
                 gathering, companions = await self._gathering_seeds(
                     queries, seeds.gathering_triggers,
                     declaration.bounds(scope.as_of or now, clock=ceiling, data=data),
-                    audience.reading, concerns, people,
+                    audience.reading, concerns, people, wake=isinstance(data, WakeInput),
                 )
                 rooms = tuple(dict.fromkeys(
                     authority.room_keys[ref] for ref in seeds.rooms if ref in authority.room_keys))
@@ -249,23 +250,23 @@ class SqlPassAnchors:
     async def _gathering_seeds(
         self, queries: _AnchorQueries, triggers: tuple[tuple[str, int], ...],
         bounds: RetrievalBounds, reading: ReadingRoom, concerns: frozenset[str],
-        people: Mapping[str, str],
+        people: Mapping[str, str], *, wake: bool,
     ) -> tuple[tuple[str, ...], dict[str, str]]:
-        if not triggers:
-            return (), {}
+        """A trigger's gathering, and a wake's people's home and workplaces, as seeds."""
         read, scope = queries._read, queries._scope
         time = replace(read._time, seed_window=SeedWindow(bounds.since, bounds.until))
-        rows = await queries.gathering(triggers, time)
-        if rows and not scope.whole_unit:
+        rows = await queries.gathering(triggers, time) if triggers else ()
+        places = await queries.places(tuple(people), bounds) if wake and people else ()
+        if (rows or places) and not scope.whole_unit:
             _, named, _ = await self._authority.authority(reading, concerns, time.system_at)
-            rows = tuple(
-                row for row in rows if named.audience.isdisjoint(exclusions(row.image or {}))
-            )
+            rows, places = (tuple(
+                row for row in found if named.audience.isdisjoint(exclusions(row.image or {}))
+            ) for found in (rows, places))
         companions = await self._identity_people(tuple(dict.fromkeys(
             person for row in rows if row.source == "rollup_colocation"
             for person in _identities(row.image or {}, row.source) if person not in people
-        )), scope)
-        return tuple(row.graph_id for row in rows), companions
+        )), scope) if rows else {}
+        return tuple(row.graph_id for row in (*rows, *places)), companions
 
     async def _identity_people(
         self,
@@ -407,6 +408,15 @@ class _AnchorQueries:
             gathering_triggers=triggers,
         )
 
+    async def places(
+        self, people: tuple[str, ...], bounds: RetrievalBounds,
+    ) -> tuple[GraphRow, ...]:
+        async with asyncio.timeout_at(self._read._deadline):
+            keys = await home_work_place_ids(
+                self._read._conn, self._scope.unit, people, bounds.since, bounds.until,
+            )
+        return _live(await self._read.open_rows(keys))
+
     async def gathering(
         self, triggers: tuple[tuple[str, int], ...], time: GraphReadTime,
     ) -> tuple[GraphRow, ...]:
@@ -414,12 +424,8 @@ class _AnchorQueries:
             keys = await preceding_gathering_ids(
                 self._read._conn, self._scope.unit, triggers, _ANCHOR_BUDGET.candidates,
             )
-        result = await self._read.open_rows(keys)
-        # These per-row outcomes omit the payload. Other read failures stop the pass.
-        row_unavailable = result.cause in ("aggregate_after_clock", "aggregate_input_revoked")
-        rows = result.values if row_unavailable else _records(result)
-        return tuple(row for row in rows if row.state == "live" and row.image is not None
-                     and time.admits_seed(row.event_time))
+        rows = _live(await self._read.open_rows(keys))
+        return tuple(row for row in rows if time.admits_seed(row.event_time))
 
     async def _earlier_verdicts(self, claimed: tuple[str, ...]) -> tuple[str, ...]:
         admitted = _records(await self._read.open_rows(claimed, projection="structure"))
@@ -521,6 +527,13 @@ class _AnchorQueries:
 
 
 _Row = TypeVar("_Row")
+
+
+def _live(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
+    # These per-row outcomes omit the payload. Other read failures stop the pass.
+    row_unavailable = result.cause in ("aggregate_after_clock", "aggregate_input_revoked")
+    rows = result.values if row_unavailable else _records(result)
+    return tuple(row for row in rows if row.state == "live" and row.image is not None)
 
 
 def _records(result: GraphReadResult[_Row]) -> tuple[_Row, ...]:

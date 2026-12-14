@@ -6,6 +6,10 @@ from datetime import datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.agent.whereis import circles_from_persons
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, RoomFacts
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.schema import (
@@ -14,12 +18,18 @@ from nora.infra.sql.schema import (
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
 )
+from nora.memory import WakeClosed
 from nora.memory.adapters.graph_row_render import render_graph_rows
+from nora.memory.adapters.pass_anchors import SqlPassAnchors
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import RetrievedRow
 from nora.persons import Life360Membership
 from nora.policy import Policy
+from tests.infra.test_pass_anchors import NOW, pointers
 from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, PERSON, READ, ROOM, UNIT, references
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_wake_runner import WakeModel, _prompt_blocks, claim, runner
 
 NAMES = {PERSON: "Fixture reader", OTHER: "Fixture other reader"}
 ROOM_FACTS = RoomFacts("signal", frozenset({ROOM}), UNIT, None)
@@ -203,3 +213,67 @@ async def test_a_room_that_may_place_one_member_never_marks_their_stay_at_anothe
         assert "generated-their-home" not in rows
         assert "home_of" not in rows["generated-visit"].content
         assert "Fixture other reader" not in lines(result.rows)["generated-visit"]
+
+
+async def _post_by(scenario, key: str, person: str) -> GraphStimulus:
+    await scenario.social(key, person)
+    return GraphStimulus(UNIT, "new_item", key, AT, "social_item", identity=person)
+
+
+async def _homes_and_workplaces(scenario) -> tuple[GraphStimulus, ...]:
+    """Three homes and an unlabeled place for one person, a workplace and one for another."""
+    await pointers(scenario)
+    built = await build(scenario)
+    long_ago = AT - timedelta(days=400)
+    for key, subject, kind, confidence, first in (
+        ("generated-home-first", PERSON, "home", 0.95, long_ago),
+        ("generated-home-second", PERSON, "home", 0.9, AT),
+        ("generated-home-third", PERSON, "home", 0.5, AT),
+        ("generated-own-unlabeled", PERSON, "unlabeled", 0.99, AT),
+        ("generated-their-work", OTHER, "work", 0.8, AT),
+        ("generated-their-unlabeled", OTHER, "unlabeled", 0.99, AT),
+    ):
+        await place(scenario, built, key, subject=subject, kind=kind, confidence=confidence,
+                    first=first, label=f"Generated {key}", located=True)
+    return (await _post_by(scenario, "generated-own-post", PERSON),
+            await _post_by(scenario, "generated-their-post", OTHER))
+
+
+async def test_a_wake_prefetches_its_peoples_most_confident_homes_and_workplaces(scenario):
+    posts = await _homes_and_workplaces(scenario)
+    model = WakeModel([])
+
+    assert await runner(scenario, model).run(claim(*posts)) == WakeClosed()
+
+    related = _prompt_blocks(model).findtext("related") or ""
+    for key in ("generated-home-first", "generated-home-second", "generated-their-work"):
+        assert f"aggregate: {key} |" in related, key
+    for key in ("generated-home-third", "generated-own-unlabeled",
+                "generated-their-unlabeled"):
+        assert key not in related, key
+    assert '"place_kind": "home"' in related and '"place_kind": "unlabeled"' not in related
+
+
+@pytest.mark.parametrize("located", [False, True], ids=["room-off", "room-on"])
+async def test_a_room_wake_prefetches_places_only_where_the_room_may_place_people(
+    scenario, located,
+):
+    if located:
+        scenario.policy = Policy(tuple(
+            replace(room, location=room.primary_id == ROOM) for room in scenario.policy.rooms()
+        ))
+        scenario.persons = replace(scenario.persons, life360=(
+            Life360Membership(PERSON, "generated-member", "generated-circle"),
+        ))
+    own, _ = await _homes_and_workplaces(scenario)
+
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    anchors = SqlPassAnchors(scenario.engine, access, LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
+    ))
+
+    read = await anchors.build(declaration("wake"), WakeInput((own,)), PassScope(READ, UNIT), NOW)
+
+    assert read.cause is None
+    prefetched = {"generated-home-first", "generated-home-second"} & set(read.anchors.graph_ids)
+    assert prefetched == ({"generated-home-first", "generated-home-second"} if located else set())

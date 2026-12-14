@@ -84,7 +84,8 @@ ENGINE_SQL_OWNERS = (
             "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
-    | {("nora.memory.adapters.query_engine_places", "member_place_ids")}
+    | {("nora.memory.adapters.query_engine_places", name)
+       for name in ("member_place_ids", "home_work_place_ids")}
     | {
         ("nora.memory.adapters.query_engine_review", name)
         for name in (
