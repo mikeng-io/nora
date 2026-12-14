@@ -4290,38 +4290,6 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.memory.adapters.legacy_agenda",
-    "symbol": "SqlLegacyAgenda.import_open",
-    "fingerprint": "22265071c06078ed7dd0",
-    "count": 1,
-    "tables": "intention, legacy reminders",
-    "purpose": "Detect already imported heads by stable legacy ID. **Cross-unit workflow.** Use trusted import target units; detect duplicate derived IDs within each target unit before its writes.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The only caller is the legacy agenda import run at app migration startup. Existing graph history and eval tools bypass the agenda importer."
-  },
-  {
-    "module": "nora.memory.adapters.legacy_agenda",
-    "symbol": "SqlLegacyAgenda.import_open",
-    "fingerprint": "c801208ed100d0b6e710",
-    "count": 1,
-    "tables": "intention, legacy reminders",
-    "purpose": "Detect already imported heads by stable legacy ID. **Cross-unit workflow.** Use trusted import target units; detect duplicate derived IDs within each target unit before its writes.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The only caller is the legacy agenda import run at app migration startup. Existing graph history and eval tools bypass the agenda importer."
-  },
-  {
-    "module": "nora.memory.adapters.legacy_agenda",
-    "symbol": "_open_rows",
-    "fingerprint": "99b9cc484a7bb1e0ca37",
-    "count": 1,
-    "census_omission": true,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Startup legacy-agenda conversion reads held event payload for migration. The named runtime and evidence surfaces do not use this converter as a reader."
-  },
-  {
     "module": "nora.memory.adapters.lesson_tally",
     "symbol": "_write",
     "fingerprint": "81d14c2a8ee49149e240",
