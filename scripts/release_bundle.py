@@ -39,7 +39,7 @@ BUILDS = {
 REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
     'app': '5aa537a6996d7bb0afe6be805f39b855d14f01a2df7f86bb3978a5316e02038b',
-    'stt': '27ba8cdf3a4cb82287ad406806b43dcfb648869486fe820ab8210c2b89b82258',
+    'stt': 'cc9aee2431d66a5369dcd0dbfb55f4510dd1186c89a3a556cf8a509286df9391',
     'voice-sidecar': 'b9522fffc7866c9ff3b8f8b3bbea252d81f61c70f46640d5ccdc952f4583ac87',
     'voice-wake': 'f5b69b959ef94c4b53eaad0cf8b12bd65e75e9ae63ccb8839a2191fbe2d93635',
     'signal-bridge': '6a3accf1747617a9894c694d9d2235ecd1dc202f54c46912d76b9492983512dd',
