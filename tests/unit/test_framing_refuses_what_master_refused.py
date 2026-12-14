@@ -1,15 +1,4 @@
-"""The typed builders fail closed exactly where the code they replaced did.
-
-`RequestBody` must not format its texts with `str()`: a row whose
-`text` was not a str (unreachable today: the column is NOT NULL text) would
-put the literal «None» or «5» to the model, where
-`"\\n".join(...)` raised `TypeError` and the turn failed closed. Every
-case below raises the exception named here; the builders must raise the same
-one, never render a widened input.
-
-The header fields the replaced code escaped (`escape(x)` takes any object) keep
-accepting any object: that is not a widening, and the goldens hold their bytes.
-"""
+"""Malformed requests fail closed before framing can turn them into prompt text."""
 
 from __future__ import annotations
 
@@ -22,7 +11,7 @@ from nora.app.fire import (
     relay_occasion,
 )
 from nora.domain import framing
-from tests.unit.test_headers_goldens import _row
+from tests.unit.test_fire_path import _proactive_row
 
 NOT_STR = [None, 5, b"x", ["a"]]
 IDS = ["none", "int", "bytes", "list"]
@@ -31,7 +20,7 @@ IDS = ["none", "int", "bytes", "list"]
 @pytest.mark.parametrize("value", NOT_STR, ids=IDS)
 def test_a_request_whose_text_is_not_a_str_fails_the_turn_closed(value):
     with pytest.raises(TypeError):
-        proactive_occasion([_row(text=value)])
+        proactive_occasion([_proactive_row(text=value)])
 
 
 @pytest.mark.parametrize("value", NOT_STR, ids=IDS)

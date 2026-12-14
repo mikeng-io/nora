@@ -2537,10 +2537,6 @@
   "file_lines": 2364,
   "internal_docstrings": 5
  },
- "tests/unit/test_headers_goldens.py": {
-  "file_lines": 821,
-  "internal_docstrings": 1
- },
  "tests/unit/test_image_create_description.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1
@@ -2740,17 +2736,10 @@
  "tests/unit/test_social_router.py": {
   "comment_blocks": 2
  },
- "tests/unit/test_step4c_edge_goldens.py": {
-  "internal_docstrings": 4
- },
  "tests/unit/test_sticker_reader.py": {
   "comment_blocks": 1
  },
  "tests/unit/test_strands_reasoning_transport_contract.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "tests/unit/test_summons_assembly_goldens.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1
  },

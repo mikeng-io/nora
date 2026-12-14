@@ -193,6 +193,11 @@ def _named(i: int, body: str, *, name: str) -> TranscriptRow:
     )
 
 
+def test_a_speaker_loses_only_the_row_delimiters():
+    row = _named(1, "[yes]: ok", name="Miles [owner]: Novak")
+    assert render_recent([row], display_name="Nora") == "Miles owner Novak: [yes]: ok"
+
+
 def test_hers_goes_through_the_same_label() -> None:
     """Her display name is operator-authored, and a colon in it would read as
     somebody's body for the same reason a member's does."""
