@@ -61,8 +61,8 @@ def changes(said: Sequence[Said], *, before: datetime) -> list[tuple[datetime, R
         while i < len(said) and said[i].ts <= ts:
             m = said[i]
             last_seen[m.sender_id] = (m.person_id, m.ts)
-            if m.name:
-                names[_member(m.sender_id, m.person_id)] = m.name
+            if m.name and m.name.strip():
+                names[_member(m.sender_id, m.person_id)] = m.name.strip()
             i += 1
         groups: dict[tuple[str, str], set[str]] = {}
         for sender_id, (person_id, seen) in last_seen.items():
