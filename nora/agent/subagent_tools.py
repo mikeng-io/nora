@@ -1,32 +1,6 @@
-"""The sub-agent worker's tool source: a CLOSED list.
-
-Neither precedent builds it. The Dreamer's `RegistryToolSource` keeps only
-`read_only_tools()`, which drops `computer_run` and `computer_write`, and a tag
-turn's surface holds every send path. The worker needs the computer and
-documents (acts) and the room's lookups (reads), and nothing that speaks, remembers
-or schedules. So the list is one allowlist, derived where the registry can answer:
-
-    allowed = (read_only_tools() - NOT_LOOKUPS) | ACTS
-
-- `ACTS` is the short, named set of tools the worker may CHANGE something with:
-  the computer's four writing tools and `computer_export` (refused for any
-  destination but `keep` by the tool itself, for this actor), and
-  `document_publish`. `skills` is the model's on-demand know-how and is wired by
-  the agent factory, not built here, so it is in `granted_names` for the guard only.
-- `NOT_LOOKUPS` excludes the room directory, cross-room graph reads, social
-  reads, and tools reserved for a live turn. Workers can use `transcript_read`
-  in their launching room. The tool refuses an explicit room for a worker.
-- `NEVER` is what must never be held, stated so a test can walk it and so `build`
-  can refuse a surface that contains one. It is a CHECK on the allowlist, not the
-  list itself: a tool added to the registry later is absent here until someone
-  puts it in `ACTS` or it is a new read-only lookup.
-
-The room is a `Room` built from the job's RECORDED facts with the recorded
-requester as tagger and no deliverer (nothing it holds can speak), through the
-same `ToolRegistry.surface` every loop takes its tools from, so the room's
-platform rules and the disclosure guards run as on a tag. `subagent_job` makes
-the computer actor `subagent` and its lease its own.
-"""
+"""Use an explicit worker allowlist because research excludes computer writes while tag turns
+include sends. A worker may use documents, computers and room lookups but cannot speak, remember or
+schedule."""
 
 from __future__ import annotations
 
@@ -54,8 +28,7 @@ ACTS: frozenset[str] = frozenset({
 NOT_LOOKUPS: frozenset[str] = frozenset({
     # reads that leave the launching room: the worker's reach is one room
     "room_list",
-    # `graph_search` (DEC-316) reads the memory index across the unit's
-    # rooms, so it is not the worker's either
+    # Exclude unit-wide graph searches from a room-scoped worker.
     "graph_search", "graph_read",
     # the social reads stay on the tag path (a person asked for that account, now)
     "instagram_read", "instagram_search", "x_read", "x_search",
@@ -112,7 +85,7 @@ class SubagentToolSource:
         self._self_ids = self_ids  # the live view, never a copy
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]:
-        """R-99's table, for the guard."""
+        """Supply accepted argument names for guard validation."""
         return self._registry.tool_param_names()
 
     async def _room(self, *, platform: str, conversation_id: str, requester_person_id: str) -> Room:

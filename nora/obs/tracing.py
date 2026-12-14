@@ -1,17 +1,6 @@
-"""OTel plumbing: the sampler, the generic named-span helper, and context
-propagation — everything here is pure OpenTelemetry with no `strands` import,
-which is the point (`tests/test_boundaries.py::test_strands_import_boundary`
-allows `strands` only under `nora/agent/`).
-
-Provider/exporter setup lives in `nora.agent.telemetry.setup_agent_tracing`,
-called from `nora/__main__.py` (the composition root) with `build_sampler()`
-passed in as a plain value; see the comment above `span` for why this module
-cannot make that call itself.
-
-Raw-model-call spans are `nora.agent.telemetry.start_raw_model_span`/
-`end_raw_model_span`, thin wrappers around Strands' own
-`Tracer.start_model_invoke_span`/`end_model_invoke_span`.
-"""
+"""Keep OpenTelemetry sampling, spans and context here. The composition root passes the sampler to
+the agent layer because importing the SDK setup from here would reverse the dependency. Pure
+OpenTelemetry: no strands import, which only nora/agent may make."""
 
 from __future__ import annotations
 
@@ -61,24 +50,15 @@ def record_eval_event(name: str, attributes: dict[str, str]) -> None:
 #: silently (langfuse.com/docs/observability/features/sessions).
 _SESSION_ID_MAX = 200
 
-#: The attribute a span carries its room under, WHEN IT IS STARTED WITH IT:
-#: the roots and stages that pass it to `nora.obs.tracing.span`. Strands spans
-#: never start with it: Strands opens a span and sets `trace_attributes` after,
-#: past `on_start`, so they take their session from the parent instead (see the
-#: installed `strands/telemetry/tracer.py`).
-#: A Cognition session has no room either: `nora.cognition.session_id` is its
-#: own natural identity (one session's agent calls group as one conversation —
-#: a multi-room background session is not forced into one room).
+# Use the conversation attribute supplied at span creation for room identity. Strands spans set
+# theirs after start, so they inherit from the parent. A Cognition session keys on its own id, so a
+# multi-room session is not forced into one room.
 _CONVERSATION_KEYS = (
     "nora.conversation_id",
     "nora.cognition.session_id",
 )
 
-#: First match wins. Langfuse's recognised `langfuse.observation.type` values;
-#: a span not in the table is left to Langfuse, which types the model calls,
-#: agents and tools from their GenAI attributes. What goes here is the plumbing
-#: UNDER a model call that R-76 keeps on purpose, so an operator can filter a
-#: trace to the LLM work without reading span names.
+# First match wins. Leave unmapped spans to Langfuse's own classification.
 _OBSERVATION_TYPES: tuple[tuple[str, str], ...] = (
     ("engagement.admission", "guardrail"),
     ("store.", "retriever"),
@@ -89,11 +69,7 @@ _OBSERVATION_TYPES: tuple[tuple[str, str], ...] = (
 
 
 def _session_id_for(span: Any, parent_context: Any) -> str | None:
-    """The room a span belongs to: its own start attribute, else its parent's stamp.
-
-    A session id is valid when Langfuse will keep it. One it would drop is not
-    stamped, so the trace's absence from a session is in the data, not a
-    silent loss downstream."""
+    """Prefer start attributes over inherited IDs and omit IDs Langfuse would discard."""
     attrs = getattr(span, "attributes", None) or {}
     for key in _CONVERSATION_KEYS:
         value = attrs.get(key)
@@ -112,19 +88,8 @@ def _valid_session_id(value: str) -> str | None:
 
 
 class TraceIdentityProcessor(SpanProcessor):
-    """Stamp every span with its conversation and its observation type.
-
-    **One seam, not a stamp at each call site.** Engagement roots carry
-    `nora.conversation_id`, but Langfuse groups sessions only by `session.id`.
-    OTel GenAI names the same thing `gen_ai.conversation.id` ("session, thread"); Langfuse reads
-    `session.id`, and asks for it on each span rather than only the root. A
-    child inherits from its parent at start, so the Strands spans and the
-    `store.*` reads, which never carry the id themselves, end up in the same
-    session.
-
-    **Never load-bearing**, the rule `nora.obs.tracing.span` and provider setup
-    hold: a failure here costs the stamp, never the span or the turn.
-    """
+    """Stamp conversation and observation type centrally so SDK spans inherit trace identity. A
+    failure costs the stamp, never the span or the turn."""
 
     def on_start(self, span: Any, parent_context: Any = None) -> None:
         try:
@@ -133,13 +98,8 @@ class TraceIdentityProcessor(SpanProcessor):
                 span.set_attribute("session.id", session)
                 span.set_attribute("gen_ai.conversation.id", session)
             attrs = getattr(span, "attributes", None) or {}
-            # `nora.trace_kind` inherited from the parent: the collector's tail
-            # policy drops a whole trace only when a span carries `plumbing`,
-            # and a span missing the key reads as non-plumbing. The root
-            # declares it at start; children never set it themselves, so a
-            # plumbing trace whose root arrives late (ends after the tail
-            # window) would otherwise read as undeclared and be kept. Stamping
-            # the inheritance makes the drop order-independent.
+            # Inherit the root kind because a late root can miss the collector's tail window.
+            # Without the child stamp a plumbing trace would look undeclared and be retained.
             if "nora.trace_kind" not in attrs:
                 parent = trace.get_current_span(parent_context)
                 inherited = (getattr(parent, "attributes", None) or {}).get(
@@ -157,21 +117,9 @@ class TraceIdentityProcessor(SpanProcessor):
 
 
 
-#: The attribute a ROOT span uses to say what kind of work is under it. A
-#: CLOSED set as a `Literal` so the vocabulary is DERIVED from the code rather
-#: than hand-copied into the collector's retention policy.
-#:
-#: Since the SigNoz cutover (ADR 0034) this is a RETENTION HINT that travels
-#: with the span, not an SDK drop: the collector's tail policy reads it after
-#: the outcome is known. A head sampler deciding at span START could never
-#: keep "a plumbing root that later failed" — the failure does not exist yet.
-#:
-#: * `generation` — a model call can happen under this root. Always retained.
-#: * `plumbing` — deterministic stage sequencing with no model call anywhere
-#:   under it. The collector drops it when the run ends well and keeps it on
-#:   error; its routine signal belongs on a counter either way.
-#: * `queue` — a bounded bridge operation linked to its producer/previous
-#:   attempt. Retained by the collector; never a model call or message body.
+# A retention hint the collector reads once the outcome is known. generation: a model call may run
+# under the root, always kept. plumbing: no model call, dropped unless it errored. queue: a bounded
+# bridge operation linked to its producer, kept.
 TraceKind = Literal["generation", "plumbing", "queue"]
 
 #: The attribute name itself, `nora.` prefixed like every other attribute this
@@ -180,38 +128,13 @@ TRACE_KIND = "nora.trace_kind"
 
 _TRACE_KINDS: frozenset[str] = frozenset(get_args(TraceKind))
 
-#: What `capture_context` hands back and `attached` takes. Aliased so a
-#: pipeline that carries one across a queue names THIS module rather than
-#: `opentelemetry`: a stage should not import a tracing vendor to hold an
-#: opaque handle it never inspects.
+# Expose the context type here so queue callers need no direct tracing dependency.
 TraceCarrier = Context
 
 
 class _EveryRootIsRecorded(Sampler):
-    """THE ROOT DECISION (R-76, amended for SigNoz): **every root is recorded
-    and exported** — retention is the collector's job, taken with the outcome
-    in hand.
-
-    Before ADR 0034 the sampler dropped `plumbing` roots outright, because the
-    only destinations were Langfuse (an LLM-observability tool) and a Jaeger
-    that could not use them. Under SigNoz the plumbing drop moves to a tail
-    policy in the collector pipeline, where it is evaluated AFTER the trace's
-    spans — and therefore its errors — exist. A plumbing root that dies at a
-    named stage is a user-visible failure the backend must hold; a head
-    sampler deciding at span START cannot keep "this routine root later
-    failed" without keeping everything anyway, which is what this sampler now
-    does.
-
-    **`nora.trace_kind` is still validated and still stamped**: it is the hint
-    the collector's drop rule keys on, and an unrecognised value is LOGGED and
-    exported — the same "wrong towards export costs noise, wrong towards
-    silence costs an invisible gap" judgement as before, one seam down.
-
-    Composed under `ParentBased`, so a child never re-decides — it inherits
-    whatever its root was given, which also keeps a QUEUED tag's turn
-    (re-attached to a captured context whose root span has already ended) in
-    the same trace as the root that admitted it.
-    """
+    """Export all roots because the collector decides retention. Children inherit the sampling
+    decision so queued turns can rejoin a trace after the root ends."""
 
     def should_sample(
         self,
@@ -237,57 +160,18 @@ class _EveryRootIsRecorded(Sampler):
 
 
 def build_sampler() -> Sampler:
-    """The sampler `setup_tracing` installs, exposed so a TEST provider can be
-    built with the SAME rule production runs.
-
-    `tests/conftest.py`'s `exported_spans` fixture uses this; without it a test
-    provider would export spans production drops, and assertions about «what
-    reaches the collector» would measure a provider no deployment has.
-    """
+    """Build the shared production sampling rule, so a test provider exports what production
+    does."""
     return ParentBased(root=_EveryRootIsRecorded())
 
 
-#: Provider setup is not here: `nora.agent` sits ABOVE `nora.obs` in the
-#: layered-import contract (`pyproject.toml`, "layered architecture"), so this
-#: module importing from `nora.agent`, even lazily inside a function, would be
-#: the violation `uv run lint-imports` refuses. `nora/__main__.py` (the
-#: composition root, outside the layer graph) calls
-#: `nora.agent.telemetry.setup_agent_tracing` and passes it `build_sampler()`
-#: as a plain value.
 
 
 @contextmanager
 def span(name: str, **attributes: object) -> Iterator[None]:
-    """One named span, and **never load-bearing** — the same rule
-    `nora.agent.telemetry.setup_agent_tracing` keeps at provider setup.
-
-    Spans opened here (one per turn, children named for the stages) make a turn
-    that fails BEFORE the model call end **visibly, at a named stage** instead
-    of producing no trace.
-
-    **It catches `BaseException`, records, and RE-RAISES.** Three properties, and
-    all three are load-bearing:
-
-    - `BaseException`, not `Exception`, because **cancellation is not an
-      `Exception`** — a wrapper that only catches `Exception` leaves the cancel
-      path unrecorded. A cancelled turn is exactly the turn worth seeing.
-    - It **re-raises, always**. An observation that changes control flow is not an
-      observation. A span must never turn a failing turn into a passing one, and
-      must never swallow a cancel.
-    - The *recording itself* is wrapped, because a broken tracer must not break a
-      turn. If setting an attribute throws, the turn continues untraced.
-
-    A no-op when tracing is off: `get_tracer` returns a non-recording tracer, so
-    this costs a context manager and nothing else.
-
-    **Attributes are passed AT START, not set afterwards**, and that is what
-    makes `build_sampler`'s rule reachable at all: a `Sampler` sees only what
-    the span was started with, so a `nora.trace_kind` set later would arrive
-    after the sampling decision. They are coerced
-    to safe scalars FIRST (`_safe_attributes`, which drops a value it cannot
-    render rather than raising) so that a broken attribute still costs only
-    that attribute — never the span, and never the body.
-    """
+    """Set attributes at start because sampling runs then. Record BaseException to include
+    cancellation and always re-raise caller errors. Isolate tracer failures so work can continue
+    untraced."""
     with _opened_span(name, links=(), parent=None, attributes=attributes):
         yield
 
@@ -296,18 +180,8 @@ def span(name: str, **attributes: object) -> Iterator[None]:
 def root_span(name: str, *, links: Sequence[Link] = (),
               parent: Context | None = None,
               **attributes: object) -> Iterator[None]:
-    """A fresh trace root — the same guards as `span`, with the parent and
-    links a root needs spelled out because ambient context is WRONG here.
-
-    The queue/generation seam is why this exists: a `queue.attempt` or the
-    `engagement` generation root must NOT inherit whichever span happens to be
-    current in the consumer's task (a claim span parenting a model trace is
-    exactly the nesting docs/design/platform/README.md
-    forbids). `parent=None` means an EMPTY
-    context — a true root — not ambient; a caller that wants ambient context
-    uses `span`. `links` are the W3C `Link`s stamped at start, the only
-    relationship a fresh root can hold to a context that is not its parent.
-    """
+    """Start with explicit links. A parent of None selects a true root because ambient context can
+    belong to unrelated work."""
     with _opened_span(name, links=links,
                       parent=parent if parent is not None else Context(),
                       attributes=attributes):
@@ -325,11 +199,8 @@ def _opened_span(name: str, *, links: Sequence[Link],
         )
         sp = cm.__enter__()
     except Exception:
-        # ACQUISITION is guarded too, not just recording: a span can be opened
-        # inside a `finally` after the tag pipeline's outer
-        # `except BaseException` has run, where anything raised escapes `run()`
-        # and takes out the whole tag rather than just the trace. The untraced
-        # body still runs.
+        # Guard acquisition as well as recording because tracing must not interrupt cleanup in
+        # finally.
         log.debug("span %s could not start; running untraced", name, exc_info=True)
         yield
         return
@@ -355,27 +226,9 @@ def _opened_span(name: str, *, links: Sequence[Link],
 
 
 def instrument_aiohttp_app(app: object) -> None:
-    """Attach the contrib aiohttp-server middleware to a `web.Application`,
-    skipping the routes that are only ever polled.
-
-    `/health` and `/metrics` are scraped on a timer — their spans are the same
-    "97% plumbing" noise R-76 was registered for, except here they can never
-    fail interestingly either (a dead endpoint produces no span to keep). The
-    rest of the app — portal, OTP, voice and API routes — gets a request span
-    per boundary, which is the application-HTTP coverage ADR 0034 asks for.
-
-    Never load-bearing, like everything in this module: a missing contrib
-    package or a middleware that will not install costs the spans, not the
-    app. The package's module state (`_excluded_urls`, meters, the default
-    tracer) exists only after `AioHttpServerInstrumentor.instrument()` runs —
-    calling its exported `middleware` bare raises AttributeError on the first
-    request — so this goes through the supported lifecycle on the shared
-    provider, then `create_aiohttp_middleware` for the per-app middleware.
-    Restore the application constructor after initialization so subsequent
-    apps also receive exactly one explicitly installed middleware.
-    The contrib exclusion mechanism is a process-wide env var and these paths
-    are per-app, so the path filter stays our thin wrapper.
-    """
+    """Initialize contrib before attaching middleware because bare middleware lacks required state.
+    Filter health and metrics per app because contrib exclusions are global. Missing tracing must
+    not prevent startup."""
     excluded_paths = frozenset({"/health", "/metrics"})
     try:
 
@@ -389,10 +242,8 @@ def instrument_aiohttp_app(app: object) -> None:
         if not instrumentor.is_instrumented_by_opentelemetry:
             instrumentor.instrument(
                 tracer_provider=trace.get_tracer_provider())
-            # Initialize contrib's state, then restore Application: this app
-            # already exists and gets its middleware below. Leaving the global
-            # constructor patched would also instrument every subsequent app,
-            # duplicating this middleware and tracing excluded poll routes.
+            # Restore Application after initialization to avoid duplicating middleware on later apps
+            # and tracing excluded routes.
             instrumentor.uninstrument()
         otel_middleware = create_aiohttp_middleware(
             tracer_provider=trace.get_tracer_provider())
@@ -412,12 +263,7 @@ def instrument_aiohttp_app(app: object) -> None:
 
 
 def _safe_attributes(attributes: dict[str, object]) -> dict[str, str | bool | int | float]:
-    """Coerce to what OTel accepts, PER KEY, and never raise.
-
-    Per key rather than in one `try`, so a value that cannot be rendered costs
-    only itself, not the attributes after it. (`tests/test_span_skeleton.py`
-    drives this with a `__str__` that raises.)
-    """
+    """Coerce independently so one invalid attribute cannot discard other keys."""
     out: dict[str, str | bool | int | float] = {}
     for key, value in attributes.items():
         try:
@@ -428,20 +274,8 @@ def _safe_attributes(attributes: dict[str, object]) -> dict[str, str | bool | in
 
 
 def annotate(**attributes: object) -> None:
-    """Add attributes to the span that is CURRENT right now, and never raise.
-
-    `span` takes its attributes at entry; this is for anything a stage only
-    learns on the way out — an outcome, a stop reason, a latency. It keeps the
-    "a broken tracer must not break a turn" guard in one place instead of at
-    every call site.
-
-    **A no-op on a span that has already ended**: the tag path's root span is
-    closed when a QUEUED tag is enqueued, so a worker annotating "the root"
-    would write into nothing. The OTel SDK logs «Setting attribute on ended
-    span» and records neither the value nor an error, which is why
-    `EngagementPipeline` annotates the per-turn span it opens itself and never
-    the dispatch root.
-    """
+    """Attach facts learned after span creation without propagating telemetry errors. A no-op on
+    an ended span, so annotate the per-turn span, never a queued tag's closed dispatch root."""
     try:
         sp = trace.get_current_span()
         for key, value in attributes.items():
@@ -452,12 +286,7 @@ def annotate(**attributes: object) -> None:
 
 
 def current_span_ids() -> tuple[str, str]:
-    """The CURRENT span's `(trace_id, span_id)` as 32 and 16 hex characters,
-    or `("", "")` when there is no recording span. Never raises.
-
-    For an audit row that links to its trace as a debug view (the
-    `computer_events` table): the row is the record, so an absent trace is an
-    empty link, never a guessed one."""
+    """Return 32- and 16-digit hexadecimal IDs or two empty strings outside a recording span."""
     try:
         context = trace.get_current_span().get_span_context()
         if not context.is_valid:
@@ -469,12 +298,8 @@ def current_span_ids() -> tuple[str, str]:
 
 
 def current_trace_id() -> str | None:
-    """The CURRENT span's trace id as 32 hex characters, or `None` when there
-    is no recording span (tracing off, or called outside one). Never raises.
-
-    For a row that must point at the trace that produced it (the summons
-    ledger's `trace_id`, `nora.app.summons`): `None` says there is none rather
-    than storing the all-zero id of a non-recording span."""
+    """Return the 32-digit hexadecimal trace ID or None when no span is recording, never the
+    all-zero id of a non-recording span. Never raises."""
     try:
         context = trace.get_current_span().get_span_context()
         if not context.is_valid:
@@ -491,15 +316,7 @@ T = TypeVar("T")
 
 
 def _row_count(value: object) -> int | None:
-    """`len(value)` when that means something as a row count, else `None` —
-    never a guessed number.
-
-    A store READ answers either a sized collection (`list[TranscriptRow]`,
-    `tuple[Note, ...]`, `[]`) — where "how many rows" is `len` — or a scalar
-    (`Standing | None`, an `int` watermark, a `bool`) — where a row count
-    would be fabricated. `None` means the attribute is left off the span
-    (`traced_read` only sets it when this returns a number).
-    """
+    """Return None when the result's length cannot establish a row count."""
     if value is None:
         return 0
     try:
@@ -512,30 +329,9 @@ async def traced_read(
     store: str, method: str, coro: Awaitable[T],
     *, count: Callable[[T], int | None] | None = None,
 ) -> T:
-    """Await `coro` — ONE store read — under `store.<store>.<method>`, with
-    `nora.store.duration_ms` and (where the result is sized)
-    `nora.store.row_count` recorded on success.
-
-    `count`, when given, replaces `_row_count` as how the row count is
-    derived from the result, for a result `_row_count` cannot read.
-    `MemoryStore.representation` answers a `Recollection`, not a sized
-    collection, so a caller passes `count=lambda r: len(r.conclusions)`.
-
-    This is the one timing-and-naming wrapper for store-port reads on a turn's
-    critical path (`nora.engagement.context.TranscriptInjection` and
-    `nora.app.runtime`'s Dreamer cursor reads), so an unbounded or slow read is
-    visible.
-
-    **The failure path is `span`'s, not this function's.** `coro` raising
-    propagates out of the `with span(...)` block before `annotate` runs, so
-    `span`'s `BaseException` handler (record, `ERROR` status, re-raise) is what
-    a failing read produces; this wrapper adds no `except` of its own.
-
-    Attributes go through `annotate`, not `span(..., **attrs)`, because both
-    are known only on the way OUT. `span`'s attributes are read by the R-76
-    sampler at START, and `nora.trace_kind` must never be one of these:
-    nothing here decides whether the read's trace is kept.
-    """
+    """Record duration in milliseconds and a meaningful row count on success. Let read failures
+    escape the span for error recording before annotation. `count` replaces the default row count
+    for a result it cannot read."""
     started = time.perf_counter()
     with span(f"store.{store}.{method}"):
         result = await coro
@@ -550,21 +346,10 @@ async def traced_read(
 
 
 def capture_context() -> Context:
-    """The current trace context, to be re-`attached` on whatever task picks the
-    work up later. Never raises; an empty `Context` is the degraded answer.
+    """Capture the trace context at admission, to attach where the work runs; never raises.
 
-    **`asyncio.create_task` copies contextvars.** OTel's context is a
-    contextvar, so a task inherits whatever span was current at `create_task`
-    time. On the tag path that inheritance is wrong: a QUEUED tag is spawned by
-    `ConversationSlots.release_and_dispatch`, which runs in the PREVIOUS turn's
-    `finally`, inside that turn's own span. Left alone, the queued tag's spans
-    would nest under the tag before it in the queue, reading as a causal
-    relation that does not exist.
-
-    So the context is captured where the tag was ADMITTED and attached where it
-    RUNS, and `attached` replaces the ambient context wholesale rather than
-    adding to it.
-    """
+    `asyncio.create_task` copies contextvars, so work spawned in a prior turn's `finally` would
+    otherwise nest under that turn's span, implying a causal link that does not exist."""
     try:
         return otel_context.get_current()
     except Exception:
@@ -574,12 +359,8 @@ def capture_context() -> Context:
 
 @contextmanager
 def attached(carrier: Context | None) -> Iterator[None]:
-    """Replace trace parenting while retaining local evaluation custody.
-
-    `None` starts a new trace. Only the private recorder and its capture
-    marker follow the owned work; other ambient trace/baggage stays detached.
-    Tracing failures never skip the caller's lock-release or cleanup.
-    """
+    """None starts a new trace. Retain only private evaluation capture state across detachment so
+    ambient baggage stays isolated. Never let tracing block cleanup."""
     token = None
     try:
         selected = carrier if carrier is not None else Context()
@@ -604,17 +385,9 @@ def attached(carrier: Context | None) -> Iterator[None]:
 def resolve_otlp_headers(
     headers_env: str, credentials: dict[str, str] | None = None,
 ) -> dict[str, str] | None:
-    """`headers_env` names an environment variable (DEC-8: `*_env`, never the
-    value inlined, no `${VAR}` interpolation); its content is OTel's own
-    `OTEL_EXPORTER_OTLP_HEADERS` shape — comma-separated `key=value` pairs,
-    URL-encoded. Empty name or empty/unset value both mean "send no auth
-    header", not an error.
-
-    Public (not `_resolve_headers`) because `nora.agent.telemetry` — the only
-    module allowed to build the actual `OTLPSpanExporter` — needs this exact
-    logic, and `nora.agent` importing this pure, strands-free function from
-    `nora.obs` is the direction the layered contract allows.
-    """
+    """Resolve OTLP headers through the named environment variable without inline values or
+    interpolation. The value is OTEL_EXPORTER_OTLP_HEADERS' comma-separated key=value form; an
+    empty name or value sends no auth header, not an error."""
     if not headers_env:
         return None
     values = resolve(Path("secret.toml")) if credentials is None else credentials
@@ -625,18 +398,7 @@ def resolve_otlp_headers(
 
 
 def trace_attributes(ctx, doctrine) -> dict:
-    """Provenance only — never message content (see the dedicated test for this).
-
-    `note_index_entries` is a COUNT: how many notes were in front of her on
-    this turn, without saying what any of them is. It is the one fact a turn
-    with NO notes cannot otherwise report in its trace. It is the per-turn
-    counterpart of `nora_note_index_entries`: the gauge says what the notebook
-    holds NOW, this says what THIS turn saw.
-
-    Stamped on every span in the turn (Strands applies these to the agent span
-    and each tool/model child), so filtering Langfuse to «turns that saw an
-    empty notebook» costs no new instrumentation at the call sites.
-    """
+    """Record provenance and counts only. Never include message or note content."""
     return {
         "tag_id": ctx.tag_id,
         "conversation_id": ctx.message.conversation_id,
@@ -650,16 +412,8 @@ def setup_process_tracing(
     headers_env: str, credentials: dict[str, str] | None = None,
     service_version: str = "", environment: str = "",
 ) -> None:
-    """Provider/exporter setup for a process with no Strands spans —
-    `presence` and `analytics`, which the layered contract keeps OFF
-    `nora.agent` (and so off `setup_agent_tracing` and `StrandsTelemetry`).
-
-    Same shape as the agent path minus the Strands exporter helpers: Nora's
-    R-76 sampler on the provider, `TraceIdentityProcessor` for the session /
-    `nora.trace_kind` / observation-type stamps, plain OTel exporters, then
-    `trace.set_tracer_provider` LAST — the registration, not the build, is
-    what makes the no-op `ProxyTracerProvider` global real.
-    """
+    """Configure processes outside the agent layer without Strands spans. Register the provider
+    globally last because construction alone leaves proxy tracers inert."""
     if exporter not in ("console", "file", "otlp_http"):
         raise ValueError(f"unknown tracing exporter: {exporter!r}")
     from opentelemetry.sdk.trace.export import (

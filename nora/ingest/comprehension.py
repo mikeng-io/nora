@@ -1,52 +1,7 @@
-"""One model pass per medium, off the ingest path — the SPAWNED half of media
-custody.
-
-**Custody stays inline; comprehension does not, and the asymmetry is the whole
-argument.** `[image a3f2c1]` is a promise that `a3f2c1` can be produced, so the
-copy runs before the audit write — spawning it would write the promise first
-and keep it second, which is the A9 violation `nora/ingest/stages/media.py`
-exists to end. **Comprehension has no such property.** An un-comprehended image
-is a row that says Nora holds the bytes and claims nothing about them, so a
-comprehension that lands late, or never, has not made anything untrue.
-
-**And inline would be untenable in the one case that matters.** Signal ingest
-is serialized: the listener awaits each message's stages in turn, so an inline
-video read — chunked, several model calls, tens of seconds — would stall every
-message behind it in the room. What waits is a loopback HTTP fetch and a disk
-write.
-
-**What lands, lands ONCE.** The job keys on the sha256 and refuses a row that
-already carries a comprehension: a description is a pure function of the bytes,
-so the same meme forwarded five times is one read. Two sightings racing in one
-process are collapsed by the in-flight map, for `StickerReader`'s reason — the
-Discord listener is a separate task from the Signal one, and without it two
-people sending the same new photo seconds apart costs two model calls and two
-writers racing on one row.
-
-**Three states on the way out, never two** (R-27). `ok` is a comprehension
-written; `nothing_found` is a medium nothing here can read (a PDF, a lottie
-sticker) — a real, final answer about those bytes; `unavailable` is every
-wiring gap and every failure, including "no describer configured for this
-modality" and "the blob is gone". A wiring gap counted as `nothing_found` would
-say «there is nothing in this image», which is a claim, and this module is not
-entitled to make it.
-
-**The spawned work does not inherit the ingest span.** `create_task` copies the
-context of the task that CALLS it, so a job scheduled here would otherwise
-attach to the ingest root and hold that trace open for as long as a video read
-takes. It opens its own root instead, declared `generation` (R-76): every call
-under it is a model call — a describer for a photo or a clip, a summarizer for
-a voice note's transcript — which is the condition R-76 keeps a trace FOR, and
-the volume is one root per attachment. DETACHING AND DROPPING ARE TWO
-DECISIONS: the detach keeps the ingest trace short; the trace itself is kept.
-
-**`perceive` is the same read, awaited.** The social stream's perception pass
-(`nora.app.social_perception`) needs each item's answer before it raises the
-read's stimulus, so it awaits one subject through the same slot, the same
-dedupe and the same three states, and is answered the state. It feeds no
-memory: a social item belongs to no conversation, and the memory index
-projects it on its own.
-"""
+"""Copy bytes before audit because a handle promises custody. Model comprehension can finish later
+because an unread row claims nothing about content. Transcribe voice inline because its words are
+conversation content. Detach long reads so they do not hold the ingest trace open. A wiring gap or
+failure is unavailable, never nothing_found, which would claim the media holds nothing."""
 
 from __future__ import annotations
 
@@ -73,29 +28,17 @@ from nora.obs.tracing import TRACE_KIND, annotate, attached, span
 
 log = logging.getLogger("nora.ingest.comprehension")
 
-# What a comprehension job can be asked to read. Everything else — a PDF, an
-# archive, a Discord lottie sticker declared `application/json` — is
-# `nothing_found`: a final answer about those bytes rather than a failure, and
-# never a model call that would produce prose about JSON.
+# Only readable media types qualify for comprehension, excluding archives and unsupported stickers.
 COMPREHENSIBLE_TOPS = ("image", "video", "audio")
 
-#: How many media reads may be in flight at once. Not a throughput knob — a
-#: memory and quota one: each in-flight job holds a decrypted blob plus the
-#: base64 copy the request carries, against ceilings of 8 MiB for a still and
-#: 100 MiB for a clip, and a video job additionally runs up to `chunk_max`
-#: sequential model calls while it holds them.
-#:
-#: Four, because the ordinary case is one message with a handful of
-#: attachments and the pathological one is a burst nobody is waiting on. A
-#: queued job costs latency on a path with no reader; an unqueued one costs
-#: memory on the process serving the room.
+# Limit concurrency to four because each job holds decrypted and base64 copies and video can require
+# multiple calls. Bursts can wait off the listener path.
 DEFAULT_MAX_CONCURRENT = 4
 
 
 @dataclass(frozen=True)
 class Perceived:
-    """One read's R-27 state and the reason beside it, the same pair
-    `nora_media_comprehension_total` counts (`reason` is empty for `ok`)."""
+    """Keep status and metric reason together. Success has an empty reason."""
 
     status: str
     reason: str
@@ -103,18 +46,7 @@ class Perceived:
 
 @dataclass(frozen=True)
 class Subject:
-    """One attachment to comprehend, as the custody stage saw it.
-
-    `label` is `nora.domain.media.label_for`'s answer — a member of a closed
-    set, derived from the platform's own flags and the blob's MIME type, never
-    anything a room typed. It selects the authored prompt and it decides which
-    lane runs: a voice note's content is ALREADY IN HAND (`transcript`), so it
-    takes the text pass rather than a second, larger listen.
-
-    `transcript` is empty for everything that is not a voice note, and may be
-    empty for a voice note whose STT failed — in which case there is nothing to
-    summarize and the job answers `unavailable`, never a guessed transcript.
-    """
+    """Represent one held attachment with its closed media label."""
 
     blob: MediaBlob
     label: str
@@ -122,15 +54,8 @@ class Subject:
 
 
 class MediaComprehension:
-    """The spawned comprehension job. One instance per process, built by the
-    composition root — never a module-level singleton (CLAUDE.md's test-seam
-    policy), which would make two tests share an in-flight map.
-
-    Every collaborator arrives through `__init__`; `schedule` takes only the
-    facts of one message. `spawn` is the scheduler the ingest
-    pipeline uses, so a deployment that does not want background work has one
-    place to change and this job inherits its done-callback logging.
-    """
+    """Build one instance per process so separate compositions never share in-flight jobs. Use the
+    ingest scheduler for shared background error logging."""
 
     def __init__(
         self,
@@ -166,12 +91,8 @@ class MediaComprehension:
         person: PersonRef | None,
         timestamp: int,
     ) -> None:
-        """Queue a read for every attachment worth reading. Returns at once.
-
-        Called from the custody stage AFTER the bytes are held, so every
-        subject here is one whose handle is already a true claim. Nothing is
-        awaited: the caller is the listener's own path.
-        """
+        """Schedule reads after custody so every subject has retrievable bytes without blocking
+        ingest."""
         for subject in subjects:
             if subject.label == "sticker" and not self._stickers_enabled:
                 continue
@@ -186,11 +107,8 @@ class MediaComprehension:
     async def perceive(
         self, *, subject: Subject, platform: str, context: str = "",
     ) -> Perceived:
-        """Read one subject now and answer its R-27 state (`ok`,
-        `nothing_found`, `unavailable`) with its reason. `context` is what the describer is
-        told it is reading, a sentence of system facts. Never raises. Bytes
-        already in flight from a room answer `unavailable`: that read lands on
-        the same row, and the caller tries again on a later day."""
+        """Return the reading status and reason for one subject in its supplied context. Never
+        raises; bytes already in flight from a room answer unavailable."""
         if subject.blob.sha256 in self._inflight:
             return Perceived("unavailable", "in_flight")
         self._inflight.add(subject.blob.sha256)
@@ -210,24 +128,10 @@ class MediaComprehension:
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int,
     ) -> None:
-        """Total: never raises, always releases the in-flight slot.
-
-        A raise here would reach only `spawn`'s done-callback, which is exactly
-        the shape a failure must not take — the counter below is what an
-        operator reads instead.
-        """
+        """Contain background errors and release the slot on every exit."""
         try:
-            # THE CONCURRENCY SLOT, held around the WHOLE job. `_inflight`
-            # dedupes identical bytes, not volume, and `spawn` is a bare
-            # `create_task` — without a bound, fifty photos in a minute would
-            # be fifty concurrent describer calls, each holding a decrypted
-            # blob plus its base64 copy against an 8 MiB still ceiling and a
-            # 100 MiB video one.
-            #
-            # Around the whole job rather than around the model call alone: the
-            # blob read and the ffmpeg chunking ARE the memory, and a semaphore
-            # that let fifty jobs decrypt fifty videos before queueing at the
-            # describer would bound the wrong thing.
+            # Hold the slot for the entire job because deduplication limits identical bytes but
+            # cannot bound distinct attachments.
             async with self._slots:
                 await self._read(
                     subject=subject, platform=platform,
@@ -244,21 +148,9 @@ class MediaComprehension:
         self, *, subject: Subject, platform: str, conversation_id: str,
         person: PersonRef | None, timestamp: int, context: str = "",
     ) -> Perceived:
-        """One job, inside the concurrency slot and under its own trace root.
-        Answers its R-27 state."""
+        """Run one bounded read under its own trace root."""
         try:
-            # `attached(None)` DETACHES first, and that is the whole of it:
-            # `asyncio.create_task` copies the caller's contextvars, so without it
-            # this span would be a CHILD of `ingest.media` and hold the ingest trace
-            # open for as long as a chunked video read takes. The same one-liner
-            # `nora/engagement/pipeline.py` uses for spawned work.
-            #
-            # DETACHING AND DROPPING ARE TWO DECISIONS. R-76 keeps the traces whose
-            # work CAN contain a generation, and every branch below this line is a
-            # model call — `MediaInterpreter.describe` for a photo or a clip,
-            # `.summarize` for a voice note's transcript — so the span is declared
-            # `generation`, not `plumbing`. `attached(None)` keeps it its OWN trace: it
-            # does not hold `ingest.media` open.
+            # Detach first because create_task copies the caller's trace context.
             with attached(None), span(
                 "comprehend",
                 **{
@@ -290,19 +182,13 @@ class MediaComprehension:
             # on every future sighting.
             return self._count(platform, label, "nothing_found", "unreadable")
 
-        # `lookup`, not `get`: a transient index outage answers `None` from
-        # `get` and is indistinguishable from «not read yet», so the job would
-        # re-run the describer — on a video, a fresh ten-window read. The
-        # availability axis is what makes «I could not check» a third answer.
+        # Use lookup because get cannot distinguish an index outage from unread media.
         found = await self._store.lookup(sha256s=(blob.sha256,))
         if not found.available:
             return self._count(platform, label, "unavailable", "store")
         existing = found.objects.get(blob.sha256)
         if existing is not None and self._already_read(existing, label):
-            # Already read — the same meme forwarded five times is one read.
-            # NOT counted as `ok`: nothing was comprehended on this pass, and
-            # counting it would make the ok rate say the describer is working
-            # when it might not have run for days.
+            # Avoid counting duplicate sightings as successful reads when no comprehension ran.
             return self._count(platform, label, "nothing_found", "already_read")
 
         started = time.perf_counter()
@@ -331,92 +217,44 @@ class MediaComprehension:
             status = self._count(platform, label, "unavailable", result.reason or "vision")
             if label in CONTENT_LABELS and content:
                 if existing is not None and existing.content == content:
-                    # ALREADY THERE, and this is the default config's own path: with
-                    # `comprehension_text_model = ""` the text pass answers
-                    # `no_text_describer` every time, and `_already_read` keys on
-                    # title/description for a content label, so re-running would
-                    # re-write the SAME words on every sighting. They are already
-                    # stored; nothing here has anything to add.
+                    # An empty text model disables summaries. Skip rewriting identical stored words
+                    # on every sighting.
                     return status
-                # A voice note whose SUMMARY failed still has its words, and
-                # those words are the thing the room actually needs. Store the
-                # content with no title rather than throwing away a transcript
-                # over a missing headline — the transcript is evidence, the
-                # title is a convenience.
+                # Keep voice transcripts even when summarization fails because the words are the
+                # conversation content.
                 await self._store.comprehend(
                     sha256=blob.sha256, title="", description="",
                     content=content, model="",
                 )
             return status
 
-        # The model that WROTE THIS TEXT, off the result. `describe_model` is
-        # the provenance of the text on the row, and recording the image model
-        # against a clip the video describer read is a lie in the one column an
-        # operator reads to find out which describer produced what.
-        #
-        # It comes back WITH the result rather than being derived from the
-        # media type, because the answer is not a function of the modality: a
-        # voice note's title and description are written by
-        # `comprehension_text_model`, not by the audio describer, so deriving
-        # it recorded `""` for the one modality whose text has a single named
-        # author.
+        # Use the result because media type cannot tell us which model wrote a voice note's text.
         model = result.model
         provenance = dict(result.provenance or {})
-        # THE MODEL THAT ANSWERED, onto the span that was opened without one.
-        # Same value that goes in `media_objects.describe_model`, so the trace
-        # and the row cannot disagree about which describer produced the text.
-        # The description itself does NOT go on the wire: it is model prose
-        # ABOUT somebody's photo, and the row plus `nora.media_handle` already
-        # re-derives it.
-        # Plain `annotate()`: this span is the R-76 root a model call can happen
-        # under, not a GenAI-dialect generation span.
-        # There is no child span for the describe call itself: neither
-        # this module (`nora.ingest`) nor `nora.infra.vision.client` may
-        # import `nora.agent` for one (the layered-import contract has
-        # `nora.agent` above both), and threading a span handle through
-        # `MediaInterpreter.describe`'s return would widen a port for a
-        # value only the collector reads — the same argument this file makes for
-        # keeping usage off `MediaDescription`.
+        # Trace the same model as the row. Omit private descriptions because the handle locates the
+        # row.
         annotate(**{"nora.media_describe_model": model})
         stored = await self._store.comprehend(
             sha256=blob.sha256, title=result.title, description=result.text,
             content=content, model=model,
-            # RETURNED with the result rather than read off the adapter — this
-            # job spawns one task per subject, so a video and a photo on one
-            # message run two `describe` calls concurrently on one shared
-            # interpreter, and stashed state would race.
+            # Return provenance per result because concurrent photo and video tasks share an
+            # adapter.
             provenance=provenance,
         )
         if not stored:
-            # THE READ HAPPENED AND NOTHING KEPT IT. Counting `ok` here would be
-            # «a tick that wrote nothing reporting ok»: under load the metric says the
-            # pipeline is healthy while
-            # the index is empty.
+            # A completed read without durable storage cannot count as successful comprehension.
             return self._count(platform, label, "unavailable", "store")
         return self._count(platform, label, "ok", "")
 
     async def _read_transcript(self, subject: Subject) -> MediaDescription:
-        """The audio lane. A voice note's `content` is the STT transcript
-        `nora/infra/speech.py` produced inline at ingest — no vision call, and
-        no second listen: the title and the description come from a cheap text
-        pass over words Nora already has."""
+        """Use inline speech recognition output for voice notes without invoking vision."""
         if not subject.transcript:
-            # STT failed or the note was silent. There is nothing to summarize
-            # and nothing to claim (R-27) — never a guessed transcript.
+            # Silence or failed recognition leaves nothing to summarize.
             return MediaDescription(available=False, reason="empty")
         return await self._interpreter.summarize(text=subject.transcript)
 
     async def _bytes(self, blob: MediaBlob) -> bytes | None:
-        """The held bytes, read back through custody's own promise.
-
-        Deliberately a re-read rather than a payload carried across the spawn.
-        Holding N attachment bodies alive until a background task drains them
-        is how a burst of ten photos becomes a memory spike on the listener's
-        own loop — and the handle in the body is a promise these bytes are
-        retrievable, so exercising that promise is the honest thing for the
-        job to do. A blob that cannot be produced is the one case worth
-        knowing about, and this is where it surfaces.
-        """
+        """Reread custody to verify handles without retaining every payload across a burst."""
         try:
             return await self._blobs.get(key=blob.sha256) or None
         except Exception:
@@ -425,16 +263,7 @@ class MediaComprehension:
 
     @staticmethod
     def _already_read(existing: MediaObject, label: str) -> bool:
-        """Whether this row still needs the pass THIS label would run.
-
-        Not simply `existing.comprehended`. A voice note's `content` is written
-        INLINE by the custody stage — the words are in hand synchronously and
-        must not wait behind a model call nobody needs — so the row is already
-        non-empty when the job reaches it, and the plain predicate would skip
-        the cheap text pass that gives it a title, forever. For a content label
-        the question is whether the TEXT PASS has run; for everything else it
-        is whether anything has.
-        """
+        """Inline voice content alone cannot establish that the text summary pass ran."""
         if label in CONTENT_LABELS:
             return bool(existing.title or existing.description)
         return existing.comprehended
@@ -445,14 +274,7 @@ class MediaComprehension:
             "nora_media_comprehension_total",
             platform=platform, label=label, status=status, reason=reason,
         )
-        # THE SAME R-27 ANSWER ONTO THE SPAN. The counter says how many reads
-        # ended which way across the deployment; the span says how THIS one
-        # did, which is the question an operator holding a handle actually has.
-        # A `comprehend` trace that carried only a name would make every
-        # outcome — read, already-read, unreadable, blob gone — look identical
-        # ("a span with only a name is worse than no span"). Safe on every
-        # path: `annotate` is a no-op when no span is current, which is what
-        # `_run`'s own error branch is.
+        # Keep span and counter outcomes aligned for individual and aggregate reads.
         annotate(**{
             "nora.outcome": status,
             "nora.media_comprehension.reason": reason,

@@ -1,31 +1,6 @@
-"""`ShelfLoader` — a shelved tool called BY NAME is loaded on the spot.
-
-With the catalogue in front of her, she often calls a shelved tool directly
-from its catalogue line instead of calling `tool_load` first. Strands has no
-such tool registered and answers «Unknown tool»; she then loads it and calls
-again — one wasted model call per cold tool, and a prefix-cache miss with it.
-
-The remedy is on the framework's own seam, not in her instructions: Strands
-fires
-`BeforeToolCallEvent` with `selected_tool=None` for a name it does not hold,
-and `selected_tool` is one of the three fields a hook may write
-(`BeforeToolCallEvent._can_write`). So when the name is on THIS turn's shelf,
-this hook registers the tool on the running agent — exactly what `tool_load`
-would have done — and hands it to the executor. The call she made goes through;
-the next model call carries the schema natively.
-
-Two properties it keeps:
-
-- **The guard decides first.** Registered AFTER `ReplyGuard`, and it does
-  nothing to a call the guard cancelled — a vetoed name is never registered.
-- **Only the shelf.** A name that is not on this turn's shelf is left exactly
-  as Strands found it («Unknown tool»), so R-7's default-deny and the scope's
-  admission are untouched: this cannot reach a tool the turn was not given.
-
-`tool_load` stays: it is still how she fetches several schemas in one call
-before using them, and how she finds out what arguments a tool takes when the
-catalogue line does not say.
-"""
+"""Load direct calls by catalog name when Strands supplies selected_tool=None. Register after the
+guard so cancelled calls leave the shelf alone. A name not on this turn's shelf stays unknown, so
+the hook cannot reach a tool the turn was not given."""
 
 from __future__ import annotations
 

@@ -129,9 +129,7 @@ class RevisionRecorder:
                 await self.measure_history()
 
     async def measure_history(self) -> None:
-        """`nora_row_history_rows` / `_bytes` per table: the instrument
-        for history growth on the hot tables (DEC-232). One grouped scan of
-        `row_history`, hourly."""
+        """Measure history growth per table with one grouped scan."""
         try:
             sizes = await self._store.history_sizes()
         except Exception:  # noqa: BLE001 — never load-bearing: counted, logged, the process runs on
@@ -143,10 +141,7 @@ class RevisionRecorder:
             self._metrics.gauge("nora_row_history_bytes", size, table=table)
 
     def _deploy_identity(self) -> dict[str, str | None]:
-        """The manifest when the image was stamped; otherwise the commit and
-        build time every build bakes in (`NORA_GIT_SHA`, `NORA_BUILT_AT`,
-        Dockerfile). Empty stays None: a row with no identifier is reported
-        unavailable by `snapshot_at.InForce.missing`, never guessed."""
+        """Prefer stamped metadata, then baked values. Missing identity stays None."""
         manifest = read_manifest(self._manifest_path)
         return {
             "manifest_status": manifest["manifest_status"],

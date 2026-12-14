@@ -1,33 +1,6 @@
-"""Shared durable capture + action services for the Python bridge runtimes.
-
-Two real users — Signal (`deploy/signal-bridge/wrapper.py`) and Discord
-(`deploy/discord-bridge/entry.py`) — justify one implementation of the
-contract instead of two drift-prone copies. The pieces and their seams:
-
-- `JournalPublisher`: the ONE journal→stream writer per account. Capture
-  never enqueues directly; it appends to the fsync journal and wakes this
-  loop, which drains the head FIFO and BLOCKS on a Redis failure without
-  skipping — a recovered outage can never let a new event outrun an older
-  journaled one (Signal's Fix-A). `on_enqueued` is the platform's
-  post-publish receipt step; `retry_pending`/`has_pending` let parked
-  receipt work retry on the short cadence instead of the idle poll.
-- `JournalCaptureSink`: the `CaptureSink` collaborator — freezes the
-  receipt intent into the envelope, appends the journal record, wakes the
-  publisher. `intent_for` is the platform's eligibility rule.
-- `DurableActionService`: the `ActionService` collaborator — the closed
-  typed owner gate (`validate_owner`) runs under the SAME transaction as
-  the `bridge_action` reservation CAS, before any upstream effect; the
-  platform's executor (`DiscordSender`/`DiscordReactor`,
-  `SignalSender`/`SignalReactor` — SDK semantics stay theirs) runs only
-  for a verdict of `execute`; a terminal write that fails never reports a
-  state the ledger doesn't hold.
-- `receipt_via`: the deterministic addressed half of receipt eligibility —
-  the same rule IG's `receiptAddressed` and Signal's `_receipt_eligible`
-  implement: DM receipts need `dm_allowed_senders`; group receipts need
-  `room_receipt_senders[room]` membership or `"*"` AND a mention of a self
-  alias, a quote of a self-authored message, or a deterministic trigger in
-  the body. Rooms alone grant capture, never a receipt.
-"""
+"""Drain the fsynced journal in FIFO order so new events cannot pass recovered work during outages.
+Execute only after reservation. A failed terminal write cannot establish success. Keep receipt
+grants separate for direct and group messages. Rooms alone grant capture, never a receipt."""
 
 from __future__ import annotations
 
@@ -58,24 +31,8 @@ REPLAY_RETRY_SECONDS = 2.0
 def resolve_clockless_transition(
     journal: Journal, key: str, state: str,
 ) -> tuple[str | None, None]:
-    """The ledger answer for a clockless observation that carries NO upstream
-    revision — frame lost, buffer overflow, or a delayed callback after a
-    restart (docs/design/platform/README.md: "a reconnect replay without a
-    source
-    revision that can distinguish an old transition from a new one is
-    ambiguous, retained for diagnosis without fabricating a new
-    transition").
-
-    - a repeated SAME-state observation resolves to the identity the
-      recorded transition committed under — the identical redelivery
-      dedupes downstream against the event it replays;
-    - a differing or unrecorded state resolves `(None, None)` — ambiguous:
-      nothing here can tell a new transition from a replayed old one, so
-      the caller retains the event without publishing.
-
-    A ledger that cannot be read raises `JournalError` out of
-    `journal.transition_ledger()` — never a guessed sequence.
-    """
+    """Reuse recorded identity only for repeated state. Without a revision, changed or unknown state
+    cannot distinguish replay from a new transition and returns two None values."""
     last = journal.transition_ledger().get(key)
     if last is not None and last[0] == state and last[1] > 0:
         upstream = last[2] if last[2] else f"l:{key}:{state}:{last[1]}"
@@ -86,15 +43,8 @@ def resolve_clockless_transition(
 def commit_transition(
     journal: Journal, key: str, state: str, upstream: str,
 ) -> dict[str, Any]:
-    """The ledger step for a transition whose upstream revision IS proven
-    (`g:{session}:{s}` from the dispatch frame). The record rides ON the
-    event's journal line: the ledger advance and the event commit in one
-    fsync, and the committed `upstream` is what a later frameless
-    same-state redelivery resolves to. Sequence semantics are unchanged —
-    same-state replays the recorded seq, a state change increments it —
-    so `add/remove/add` stays three distinct events and the seq remains a
-    stable fingerprint of the state path, never a fabricated identity.
-    """
+    """Commit the proven upstream revision with its event in one journal record. Same state
+    replays the recorded seq and a change increments it, so add/remove/add stays three events."""
     last = journal.transition_ledger().get(key)
     last_state, last_seq = (last[0], last[1]) if last is not None else ("", 0)
     seq = last_seq if last_state == state and last_seq > 0 else last_seq + 1
@@ -102,13 +52,9 @@ def commit_transition(
 
 
 class ActionReply:
-    """One wire action's answer — the frozen `state`/`outcome` vocabulary:
-    `confirmed` only when the platform call provably landed, `rejected` a
-    definitive refusal, `unsupported` the op doesn't exist, `unavailable`
-    the ledger/executor could not be reached BEFORE an effect, `conflict`
-    the id was spent on a different request or immutable context, and
-    `uncertain` when the upstream call was made (or may have been) and the
-    result cannot be proven — never a stubbed success."""
+    """confirmed: the call provably landed; rejected: a definitive refusal; unsupported: no such op;
+    unavailable: unreachable before any effect; conflict: the id was spent on another request;
+    uncertain: the call was or may have been made and its result is unproven, never a success."""
 
     def __init__(
         self, state: str, *, kind: str = "", message: str = "",
@@ -134,11 +80,8 @@ class _Executor(Protocol):
 
 
 def action_http_status(reply: ActionReply) -> int:
-    """The wire status for an `ActionReply` — Signal's contract: a malformed
-    body is 400, a denied owner 403, a spent id 409, a ledger unreachable
-    BEFORE the effect 503, every executed outcome 200 — including a
-    terminal-write failure, which is an `uncertain` the client must see,
-    not a transport failure."""
+    """Return 503 for ledger failure before execution. Once attempted, return 200 even on a failed
+    terminal write so the client sees an uncertain effect instead of a transport failure."""
     if reply.state == "unavailable":
         return 503
     if reply.state == "conflict":
@@ -151,11 +94,7 @@ def action_http_status(reply: ActionReply) -> int:
 
 
 def action_response(action_id: str, reply: ActionReply) -> dict[str, Any]:
-    """The frozen wire body — Signal and Discord render the identical
-    shape so `BridgeAdapter._action` parses one contract. `outcome` is
-    the terminal vocabulary (`confirmed|rejected|unsupported|uncertain`)
-    or null while a state is still in flight; `state` is the row's own
-    word — `conflict`/`unavailable` only ever ride non-2xx bodies."""
+    """Return one wire shape so both platforms share the same action parser."""
     if reply.state in ("confirmed", "uncertain"):
         outcome: str | None = reply.state
     elif reply.state == "rejected":
@@ -193,12 +132,8 @@ def receipt_via(
     sender_id: str, mentions: set[str], quote_author_id: str | None,
     body: str, self_ids: set[str],
 ) -> str:
-    """The deterministic addressed half of receipt eligibility — re-checked
-    against CURRENT projection before every effect so a revocation
-    suppresses a queued receipt. Returns the channel
-    (`"dm"`/`"mention"`/`"reply"`/`"trigger"`) or `""` — a miss is a deny,
-    never an inference. `self_ids` is the bridge's own alias set (account
-    floor plus `self_aliases`); an empty set denies the group half."""
+    """Recheck grants before each receipt effect so revocation takes effect. An empty addressing
+    result denies the action, and an empty self-id set denies the group half."""
     if not proj.get("receipt_emoji"):
         return ""
     if conversation_type == "dm":
@@ -236,10 +171,8 @@ def admitted(proj: Mapping[str, Any], *, conversation_id: str,
 
 
 def receipt_intent_ids(journal: Journal) -> frozenset[str]:
-    """The durable evidence an `event_receipt` owner must name: every id
-    under which a journaled envelope's FROZEN receipt intent can be
-    referenced — the canonical event alias AND the rotation-stable source
-    digest. Records that fail to replay count as no intent."""
+    """Resolve receipt authority through all IDs of the journaled intent. A record that fails to
+    replay counts as no intent."""
     ids: set[str] = set()
     for record in journal.recover():
         fields = record.get("envelope")
@@ -257,11 +190,8 @@ def receipt_intent_ids(journal: Journal) -> frozenset[str]:
 
 
 class JournalPublisher:
-    """The ONE writer from journal to Redis. `capture` only appends and
-    calls `wake()`; every enqueue — live or replayed — flows through this
-    head in FIFO order, so a recovered outage can never let a new event
-    outrun an older journaled one. A Redis failure stops the head and
-    retries; the head is never skipped."""
+    """Drain live and replayed entries through one FIFO head. Retry that head on Redis failure so
+    newer events never overtake it."""
 
     def __init__(
         self, *, journal: Journal, producer: StreamProducer,
@@ -351,11 +281,8 @@ class JournalPublisher:
 
 
 class JournalCaptureSink:
-    """`CaptureSink`: freeze the receipt intent → journal append → wake the
-    publisher. The intent is computed at CAPTURE (`intent_for`) and rides
-    the envelope — replay never re-derives eligibility from the current
-    emoji flag, so an event that was never receipt-eligible cannot grow a
-    reaction on re-enqueue."""
+    """Freeze intent before journal append and wake the publisher afterward. Never derive intent
+    from current flags on replay because that could grant a new reaction to an old event."""
 
     def __init__(
         self, *, journal: Journal, publisher: JournalPublisher,
@@ -392,26 +319,13 @@ class JournalCaptureSink:
         return True
 
     def note_ambiguous(self, record: dict[str, Any]) -> None:
-        """A clockless event whose identity could NOT be established is
-        retained as diagnostic evidence in the same journal — never
-        guessed an identity, never silently dropped —
-        docs/design/platform/README.md: "the bridge
-        either identifies it durably or retains it as ambiguous evidence").
-        """
+        """Keep diagnostic evidence for clockless events without inventing transition identities."""
         self._journal.append({"ambiguous": record})
         log.warning("bridge capture retained an ambiguous event")
 
 
 class DurableActionService:
-    """`ActionService`: the shared ledger behind `/v1/actions` and the
-    bridge's own internal effects (the receipt lane).
-
-    `run` is the HTTP path — parse/closed-kind owner → `validate_owner`
-    + `reserve_action` under ONE transaction → replay/conflict honesty →
-    the platform executor → an honest terminal write. `run_owned` is the
-    internal path — the caller's authority is its own durable evidence
-    (a journaled receipt intent), so it reserves under `event_receipt`
-    without the client-facing gate."""
+    """Share one durable action ledger between HTTP requests and bridge-initiated receipts."""
 
     def __init__(
         self, *, store: SqlBridgeStore, platform: str, account_key: str,
@@ -454,10 +368,8 @@ class DurableActionService:
 
     async def run(self, action: Mapping[str, Any], *,
                   links: list[Any] | None = None) -> ActionReply:
-        """`links` are the OTel `Link`s the deliver span holds to the
-        caller's lineage — the W3C `traceparent`/`tracestate` headers the
-        action POST carried, parsed through `bt.carrier_links`. Absent or
-        invalid context means no link, never a fabricated one."""
+        """Link delivery only to valid caller context because missing headers cannot establish
+        lineage."""
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         r = action.get("request")
@@ -550,17 +462,9 @@ class DurableActionService:
         request: dict[str, Any],
         links: list[Any] | None = None,
     ) -> str:
-        """Reserve → execute → terminal for a bridge-initiated action whose
-        authority is the bridge's own durable evidence (a journaled receipt
-        intent), not an HTTP body — the client-facing gate stays closed to
-        internal owners minted here. Returns the persisted phase:
-        `confirmed`/`uncertain`/`rejected`/`conflict`/`unavailable` — the
-        last means the ledger was unreachable and the caller must retry.
-
-        `links` are the OTel `Link`s this bounded root holds to the
-        producer lineage (the envelope's frozen trace via
-        `bt.carrier_links`) — the bridge passes the carrier's links, never
-        an ambient parent."""
+        """Use journaled intent for internal actions because HTTP callers cannot grant that
+        authority. Reserve before execution and return only persisted outcomes. Retry an unreachable
+        ledger."""
         try:
             async with self._store._engine.begin() as conn:
                 verdict, prior = await self._store.reserve_action(
@@ -605,8 +509,7 @@ class DurableActionService:
     def _delivery_outcome(
             self, action_id: str, op: str, final: str | None, *,
             trace: Mapping[str, Any] | None = None) -> None:
-        """The closed vocabulary of persisted outcomes — logged and counted
-        at the durable result boundary, never before it lands."""
+        """Count only persisted outcomes at the durable write boundary."""
         if final == "confirmed":
             bt.lifecycle(self._metrics, "delivery_confirmed",
                          platform=self._platform, action_id=action_id, trace=trace)
@@ -632,10 +535,7 @@ class DurableActionService:
         platform_refs: tuple[str, ...] = (),
         error: dict[str, Any] | None = None,
     ) -> str | None:
-        """started→terminal CAS. Returns the persisted state — an already-
-        terminal row keeps its truth instead of being overwritten. `None`
-        means the write did NOT land: the caller must not report a terminal
-        state the ledger doesn't hold."""
+        """Preserve settled rows and return None if the terminal write did not land."""
         try:
             async with self._store._engine.begin() as conn:
                 return await self._store.action_state(

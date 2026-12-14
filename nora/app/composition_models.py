@@ -62,9 +62,7 @@ class SourceWiring:
 
 def source(client: Any, route_model: Any, tier: Any)-> SourceWiring:
 
-    # One CLIENT (DEC-13), MANY MODELS — one per tag, built by this source. The model
-    # carries `tool_choice`, which `ReplyGuard` flips mid-turn from `required` to `auto`, so
-    # it is per-turn mutable state and two concurrent conversations must not share it.
+    # Share the client but isolate each tag's mutable tool choice.
     models = factory.ModelSource(
         client=client,
         spec=factory.ModelSpec(
@@ -90,9 +88,7 @@ def build_runner(cfg: Any, metrics: Any, models: Any, tier: Any)-> RunnerWiring:
         # a throttle can never be misreported as a timeout (see
         # `factory.build_retry_policy`).
         retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
-        # The on-demand skill layer, ON (DEC-50, activating DEC-48). Skills sit beside doctrine
-        # under `nora/` — `cfg.doctrine.dir` is the resolved absolute doctrine path, so its
-        # sibling `skills/` is the operator skill directory (`nora/skills`). It is baked into…
+        # Resolve skills beside the configured doctrine directory.
         skills_dir=cfg.doctrine.dir.parent / "skills",
         agent_name=cfg.agent.name,
         # The process-wide registry, not a private one — `nora_tagtrace_
@@ -145,17 +141,14 @@ def runners(
             cfg.participation.reasoning_effort,
             "[participation] reasoning_effort",
         )
-    # The proactive act turn's runner: the same `auto` shape, its OWN effort
-    # (`ProactiveConfig`). It is not shared with the participation runner because the two
-    # fail in opposite directions: at `none` a proactive turn spoke on every case where…
+    # Keep proactive reasoning effort independent because participation and proactive turns fail in
+    # opposite directions.
     proactive_runner = _auto_runner(
         cfg.proactive.reasoning_effort,
         "[proactive] reasoning_effort",
         max_tokens=cfg.proactive.max_tokens,
     )
-    # The public Instagram summons' runner (`nora.app.summons`): the SAME `AFTER_SPEAKING`
-    # shape as the participation runner above, for the same reason — a summons may end in
-    # silence, which the tag runner's `FIRST_CALL` pin makes inexpressible. Its own, not…
+    # Allow silence on public summons because required tool choice would force a call.
     summons_runner: LiveAgentRunner | None = None
     if summons_wired:
         summons_runner = LiveAgentRunner(

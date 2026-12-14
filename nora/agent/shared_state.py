@@ -1,23 +1,6 @@
-"""Reads the unit's Standing, ONCE, from the canonical stores.
-
-`docs/design/cognition/graph.md`: one typed
-projection over the existing stores — scoped ledger entries,
-self-wakes, working-set findings and
-her own delivered sends — with every source's coverage named, so a failed
-read is `unavailable`, never `nothing_found` (R-27). Every source's read AND
-entry-build sit inside its own `try`: a row shape the projection did not
-expect is that source's `unavailable`, never an exception escaping to a
-caller that would read it as an empty unit.
-
-`room` is the requesting destination `(platform, conversation_id)`; `None`
-is the unit read (the session — the unit IS the read boundary, DEC-231). A
-destination read keeps unit-scoped entries and its own room's entries
-readable, subjects other rooms' ledger entries to the caller's `permit`
-predicate, and marks withheld entries as existence only.
-
-A store left `None` is a source this view was never asked for, not an
-unavailable one — the coverage line names only the sources that ran.
-"""
+"""Project Standing with source coverage. A missing store means unrequested, distinct from an
+unavailable read. No room selects the whole unit. Check other rooms' entries against the permit and
+reveal only existence when withheld."""
 
 from __future__ import annotations
 
@@ -61,14 +44,8 @@ async def read_shared(
     send_limit: int = 6,
     history_limit: int = 50,
 ) -> SharedView:
-    """One view, assembled per source so a failed read is named, not absent.
-
-    `permit`, when given, is the destination's ledger-disclosure predicate —
-    the same caller-supplied permit the ledger read applies. For a `room` read, an
-    entry scoped to a DIFFERENT room is `permitted=False` (withheld); the
-    ledger predicate can further withhold unit/other-room ledger entries the
-    lineage rules refuse. `wakes` are passed in by the caller that owns them.
-    """
+    """Read each source independently so an outage cannot masquerade as missing knowledge. Apply
+    destination disclosure permissions to ledger entries."""
     entries: list[SharedEntry] = []
     sources: list[tuple[str, str]] = []
     partial = False
@@ -80,11 +57,8 @@ async def read_shared(
         entries, its own room's, and ledger entries the permit admits."""
         if room is None:
             return True
-        # DEC-231: the unit is the read boundary — a destination inside it
-        # sees the unit's whole internal state. The ONE kind with a narrower
-        # canonical rule is the ledger, whose `permit` decides entry by entry;
-        # every other kind is unit
-        # knowledge the room already shares.
+        # The unit shares internal knowledge except for ledger entries that require individual
+        # permission.
         if ledger_entry is not None:
             return True if permit is None else permit(ledger_entry)
         return True
@@ -153,11 +127,8 @@ async def read_shared(
         try:
             findings = 0
             for platform, conversation_id in rooms:
-                # Standing is ROOM-scoped state, not unit knowledge: a
-                # destination read takes only its own room's position and
-                # working set — another room's is not even listed (the
-                # legacy blocks never showed it either). The unit read
-                # takes every room, unchanged.
+                # Keep position and working set room-local because another room's activity cannot
+                # establish this room's state.
                 if room is not None and (platform, conversation_id) != room:
                     continue
                 position = await standing.read(
@@ -165,12 +136,8 @@ async def read_shared(
                 scope = f"{platform}:{conversation_id}"
                 if position is None:
                     continue
-                # The SAME section gate the legacy blocks run
-                # (`visible_sections` over the destination's RenderRoom):
-                # a withheld section is dropped whole — never an existence
-                # hint, the parity `derived_view`/`render_standing` keeps.
-                # `room is None` is the unit read, which sees everything;
-                # `standing_permits` absent means lineage off, same answer.
+                # Apply the destination section gate: a withheld section is dropped whole, never an
+                # existence hint. None for room selects the whole unit.
                 allowed_sections = (
                     standing_permits(position)
                     if room is not None and standing_permits is not None
@@ -238,16 +205,9 @@ async def read_shared(
     unresolved_lines: list[str] = []
     if traces is not None:
         try:
-            # The turn Record carries unresolved `remind` results across
-            # restarts and processes, newest
-            # first. An unresolved act is discharged only by a NEWER `ok`
-            # result for the same (subject, action): the record retains the
-            # attempt until something valid resolved it.
-            # The FACT read is the store's structural projection: toolUse/
-            # toolResult pairs extracted by `toolUseId`, latest result per
-            # (name, subject, action) decides — a newer `ok` closes only its
-            # own key, a same-trace later result wins by block ordinal, and
-            # the cap bounds CURRENT open identities, never closed history.
+            # Only a newer success for the same subject and action closes a reminder. Block order
+            # breaks same-trace ties. Cap open identities after resolution so closed history cannot
+            # crowd them out.
             facts = await traces.turn_facts(
                 unit=unit, tool_names=_TURN_FACT_TOOLS)
             if facts.capped:
@@ -309,10 +269,7 @@ def shared_reader(
     ai_peer: str,
     rooms_of_unit: Callable[[str], Sequence[tuple[str, str]]],
 ) -> Callable[..., Awaitable[SharedView]]:
-    """The collaborator each assembly holds: `read(unit=…, room=…, permit=…,
-    wakes=…, now_ms=…)` bound to the canonical stores and the unit→rooms
-    lookup, so no assembler threads six stores through its own constructor
-    for one block."""
+    """Bind assembly reads to canonical stores and the selected unit."""
 
     async def read(
         *, unit: str, now_ms: int,

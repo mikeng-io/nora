@@ -1,25 +1,5 @@
-"""`ChannelDirectory` implementations for Discord.
-
-`ClientChannelDirectory` reads discord.py's own cache through
-`DiscordAdapter.current_client()`: the Gateway keeps `client.guilds`,
-`guild.channels` and `guild.threads` current from GUILD_CREATE,
-CHANNEL_CREATE/UPDATE/DELETE, THREAD_CREATE/UPDATE and the thread list sync,
-which is exactly the discovery a server entry expands on — no extra event is
-subscribed and no REST call is made on the read path. A fresh client per
-listen attempt (`adapter.py`) means `current_client()` answers `None`
-between attempts: every read then fails closed, `unavailable`, not a stale
-half-answer.
-
-`StaticChannelDirectory` is the same port over a fixed snapshot — what
-`nora groups` builds from one REST read and what tests drive. It answers
-`None` for guilds it was not given rather than claiming emptiness: unknown
-is «could not look», an empty map is «looked, nothing there».
-
-Both are duck-typed over the client (`get_guild`/`get_channel`, `guild.channels`,
-`channel.type`/`name`/`parent_id`) so a test supplies the same shapes a
-`discord.Client` carries — including a channel whose `.type` names no room
-and a thread whose `.parent_id` names its room.
-"""
+"""Resolve room channels from the live cache or a fixed snapshot. Between attempts there is no
+client, so report unavailable instead of returning stale channels."""
 
 from __future__ import annotations
 
@@ -28,12 +8,8 @@ from typing import Any, TypeGuard
 
 import discord
 
-# discord.py `ChannelType` values a server entry expands into: text,
-# announcement and forum/media channels — the channels that can hold an
-# ordinary message. Read as `.value` so a test can supply the bare int.
-# Voice, stage, category and every thread type are excluded on purpose:
-# voice is a SURFACE of a room (`Conversation.voice`), and a thread belongs
-# to its parent channel's room, never one of its own.
+# Include text, announcement and forum or media parents in server expansion. Voice is a surface of
+# a room, and a thread belongs to its parent's room, so neither is a room of its own.
 _ROOM_CHANNEL_TYPES = frozenset({0, 5, 15, 16})
 
 
@@ -44,12 +20,8 @@ def _type_value(channel: Any) -> int | None:
 
 
 def is_voice_channel(channel: Any) -> TypeGuard[discord.VoiceChannel]:
-    """A Discord voice channel — `isinstance` first, `ChannelType.voice`'s
-    value (2) as the structural fallback for a client-shaped object that is
-    not discord.py's (the bridge's injected cache, a test double). Stage
-    channels (13) stay excluded, exactly as `isinstance` made them. A
-    `TypeGuard`: the structural fallback promises the `.id`/`.name`/
-    `.members` surface every caller reads."""
+    """Accept channel type 2 as the structural fallback for Discord voice objects; stage channels
+    stay excluded."""
     if isinstance(channel, discord.VoiceChannel):
         return True
     return _type_value(channel) == 2
@@ -93,14 +65,8 @@ class ClientChannelDirectory:
 
 
 class StaticChannelDirectory:
-    """A `ChannelDirectory` over a fixed snapshot.
-
-    `channels` maps `guild_id -> {channel_id -> name}` (room-channels only —
-    the CLI's REST read filters the same `_ROOM_CHANNEL_TYPES` before
-    filling it). `threads` maps `thread_id -> parent channel_id` and may
-    cover threads in guilds the snapshot knows nothing else about: a forum
-    post's parent is still a fact, where the guild's channels are not.
-    """
+    """Represent fixed guild room-channel snapshots for callers without a live client. A guild it
+    was not given is None, never an empty map."""
 
     def __init__(
         self,

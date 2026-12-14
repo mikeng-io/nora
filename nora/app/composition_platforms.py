@@ -46,7 +46,7 @@ async def _presence_preflight(
     circles: Sequence[Circle], metrics: Metrics, self_ids: Set[str] = frozenset(),
     access: Any = None,
 ) -> None:
-    """The R-21/R-31 disclosure pre-flight: for every policy"""
+    """Check audience disclosure at startup for rooms with readable rosters."""
     for conv in allowlist.rooms():
         # Every platform that HAS a roster, not just Signal. Skipping a platform here does not
         # make it safe — the authoritative check is per-call in `Whereis.locate` — but the gauge
@@ -90,9 +90,8 @@ async def _presence_preflight(
                     conv.primary_id,
                 )
             if conv.location:
-                # DEC-74: this room is location-TRUSTED, so its group is DELIBERATELY not a subse…
-                # the circle. Running the subset invariant here would log a permanent false «R-21…
-                # … whereis must refuse» and pin `nora_presence_circle_subset_ok=0` for the circl…
+                # Skip trusted rooms because their deliberate subset exemption would raise a
+                # permanent false alarm.
                 log.info(
                     "presence pre-flight: %s conversation %r is location-trusted "
                     "(DEC-74) — the circle-subset invariant is intentionally "
@@ -131,9 +130,7 @@ class ChannelsWiring:
 def channels(cfg: Any, reload_files: Any)-> ChannelsWiring:
 
     discord_box: dict[str, Any] = {}
-    # Discord bridge mode: the standalone discord-bridge owns the Gateway, the music
-    # manager, the voice-controller hub and the controller-event consumer. This process
-    # builds ONLY the proxy side — `BridgeControlClient` + the `BridgeDiscordAdapter` the…
+    # Build only proxies because the bridge owns the Gateway, player, voice hub and callbacks.
     _discord_bridge = (
         cfg.platforms.discord.enabled
         and getattr(cfg.platforms.discord, "mode", "direct") == "bridge"
@@ -281,15 +278,11 @@ async def adapters(
     # getter's isinstance check is also the narrowing.
     discord_box["adapter"] = registry.adapters.get("discord")
     signal_adapter = registry.get("signal")
-    # `AdapterRegistry.get` returns the port type — narrowed back to the concrete class here
-    # because `Dependencies.adapter` stays SignalAdapter (nora.app only builds Signal-
-    # specific tool wiring around it; see that field's own docstring). An internal…
+    # Narrow the registry port for Signal-specific wiring.
     if not isinstance(signal_adapter, (SignalAdapter, BridgeAdapter)):
         raise StartupError("internal error: registry's 'signal' entry is not a SignalAdapter")
     adapter = signal_adapter
-    # Static conformance proof (DEC-12): `isinstance` against a `runtime_checkable`
-    # `Protocol` only checks method/attribute NAMES, not signatures
-    # (tests/contract/test_port_conformance.py::…
+    # Use static checks because runtime protocols check names without validating signatures.
     _adapter_satisfies_platform_adapter: PlatformAdapter = adapter
     # `None` while Signal is degraded: her Signal account is unknown until the
     # registry's recovery promotes it, and no placeholder is ever invented.
@@ -311,13 +304,10 @@ def policies(
 ) -> PoliciesWiring:
 
 
-    # First match wins, deterministic text first. The mention policy uses the same alias set
-    # R-12 uses to refuse self-tags — an @-mention arrives as U+FFFC in the body plus a
-    # `mentions` array, so a substring trigger can never see it. EVERY platform's aliases,…
+    # First match wins, with deterministic text first. Share self-tag aliases across platforms
+    # because structured mentions can appear as object placeholders.
     self_aliases = registry.self_aliases()
-    # `[engagement.trigger].enabled` (default True — see TriggerConfig) gates ONLY the
-    # spoken/typed trigger phrase out of the composite: a real `@mention` or a reply to one
-    # of her own messages still engage her when this is off, so turning it off narrows the…
+    # Disabling trigger phrases still admits structured mentions and replies.
     engage_policies: list[EngagePolicy] = []
     if cfg.engagement.trigger.enabled:
         engage_policies.append(TriggerTextPolicy(cfg.engagement.trigger.text))
@@ -327,14 +317,11 @@ def policies(
     # conversation content in the body by the time the gate runs. Last so the deterministic
     # text paths keep their reasons, but it fires on any note regardless.
     engage_policies.append(VoiceNotePolicy())
-    # Any transcript that arrived via the voice-wake channel engages her too: the wake
-    # service only POSTs after the operator said 「喂 Nora」, which is the voice channel's
-    # closest thing to an explicit tag — without this, a transcript lands in the audit row…
+    # A voice-wake transcript already carries explicit intent and needs no second text trigger.
     engage_policies.append(VoiceWakePolicy())
     policy = CompositePolicy(tuple(engage_policies))
-    # The room-scoped tools' one platform dependency, built BEFORE the presence reader
-    # because the room tools read member counts through it. Built here rather than taken off
-    # the adapter because membership is a read-only DIRECTORY query…
+    # Build roster readers before presence because room tools obtain member counts through the
+    # directory.
     rosters: dict[str, RosterSource] = {}
     if "signal" in registry:
         rosters["signal"] = (
@@ -362,9 +349,8 @@ def policies(
 
             rosters["discord"] = DiscordRoster(discord_token)
     if "instagram" in registry:
-        # Built for a DEGRADED adapter too, and that is deliberate: the registry registers an
-        # Instagram adapter that could not authenticate rather than refusing to start
-        # (`nora.platform.registry`), and a checkpoint clears without a restart. A roster…
+        # Build even for degraded Instagram sessions because authentication can recover without
+        # restart.
         from nora.platform.instagram.roster import InstagramRoster
 
         rosters["instagram"] = InstagramRoster(cfg.platforms.instagram.base_url)
@@ -375,9 +361,7 @@ def policies(
         from nora.infra.sql.room_roster import SqlRoomRosterStore
 
         rosters = record_rosters(rosters, store=SqlRoomRosterStore(engine), metrics=metrics)
-    # `<presence>`: ONE reader, handed to the tag path's assembler and the fire path, so
-    # none of the two holds its own idea of which rooms exist or which networks are up. Over
-    # the SAME allowlist ingest admits against and the SAME adapter map the tag path sends…
+    # Share current policy and adapters across presence, ingest, tag and fire paths.
     presence_reader = _presence_reader(cfg, allowlist, registry, rosters)
     return PoliciesWiring(policy=policy, presence_reader=presence_reader, rosters=rosters)
 
@@ -393,9 +377,8 @@ def presence_preflight(
     rosters: Any, access: Any = None,
 ) -> PresencePreflightWiring:
     if presence_store is not None and content_checks:
-        # The R-21/R-31 startup invariant (DEC-54(4)): alarm the day a policy conversation is no
-        # longer a subset of a circle. A BACKGROUND task, not a startup gate — it needs the
-        # signal-cli roster, and an unreadable roster must not stop Nora (the AUTHORITATIVE…
+        # Check in the background because an unavailable roster must not block startup. Per-call
+        # checks remain authoritative.
         background.spawn(
             _presence_preflight(
                 allowlist=allowlist,
@@ -404,9 +387,7 @@ def presence_preflight(
                 circles=presence_circles,
                 metrics=metrics,
                 access=access,
-                # Without her aliases Nora HERSELF is the «1 unmapped account»: her own membership
-                # resolves to nobody in identity.toml, exactly the stranger-shape the warning exists
-                # for. The tag path's Room gets the same set (`EngagementPipeline._run_admitted`).…
+                # Exclude Nora's own aliases so she cannot appear as an unknown audience member.
                 self_ids=registry.self_aliases(),
             )
         )

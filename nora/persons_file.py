@@ -38,13 +38,7 @@ PLATFORM_FIELDS: tuple[str, ...] = (
 
 
 def _check_account(platform: str, account: dict[str, str | int]) -> None:
-    """Validate one account table's keys against `platform`'s vocabulary.
-
-    Called from `_PersonEntry`'s single `model_validator`, which walks
-    `PLATFORM_FIELDS` — so the platform name comes from the loop variable and
-    this never needs pydantic's `ValidationInfo.field_name` (typed
-    `str | None`, which would need an `assert` and trip ruff S101).
-    """
+    """Validate keys against the platform's identifier vocabulary."""
     allowed = id_kinds(platform)
     metadata = metadata_keys(platform)
     matchable = 0
@@ -65,9 +59,7 @@ def _check_account(platform: str, account: dict[str, str | int]) -> None:
             )
         matchable += 1
     if not matchable:
-        # An account table holding only a `label` contributes nothing to the
-        # reverse index, so it would sit in the file looking like a mapping
-        # while resolving no one — silent, and invisible under R-5.
+        # A label alone cannot resolve an account and would give a false impression of coverage.
         raise ValueError(
             f"the {platform} account {account.get(ACCOUNT_LABEL_KEY, '')!r} "
             f"lists no matchable id — give it at least one of "
@@ -76,67 +68,35 @@ def _check_account(platform: str, account: dict[str, str | int]) -> None:
 
 
 class _PersonEntry(BaseModel):
-    """One `[persons.<id>]` table. Each platform sub-table's keys are
-    validated against that platform's fixed id-kind vocabulary
-    (`nora.domain.identity.id_kinds`) — a typo, or
-    `display_name`, is a startup error, not a silently-ignored key.
-    """
+    """Check each platform's account blocks against its own identifier vocabulary."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str | None = None
     first_name: str | None = None
     last_name: str | None = None
-    # Names the group uses for this person. Comprehension only — see
-    # `PersonRef.aliases`. They are deliberately NOT added to the reverse
-    # index: making a hand-written nickname resolve a sender would hand
-    # identity to anyone who can set a profile name.
+    # Keep conversational aliases out of the identity index so nicknames cannot authenticate
+    # accounts.
     aliases: list[str] = Field(default_factory=list)
-    # Prior `person_id`s this SAME person was known under. A rename changes
-    # the TOML section header itself, which would split one continuous
-    # presence-fixes track into two identities. Declared here, never
-    # inferred — an operator states a merge happened; the analytics rollup
-    # (nora.analytics) never guesses one from timing/proximity alone.
+    # Fold prior IDs into one subject so renaming cannot fragment presence history. Declared by
+    # the operator, never inferred.
     former_person_ids: list[str] = Field(default_factory=list)
-    # The social stream's per-person off switch (docs/design/cognition/loop.md
-    # docs/design/cognition/loop.md). `false` stops the poller probing or reading any of
-    # this person's accounts on any network. On by default: a member is
-    # anyone listed in a room, and this is how one is taken back out.
+    # False excludes every account from social polling across networks.
     social: bool = True
     suspended: bool = Field(default=False, strict=True)
-    # One dict per ACCOUNT (the baseline case, not an edge case); the keys
-    # inside are that account's id KINDS plus the never-matched `label`.
-    #
-    # The leaf type stays `str | int` ON PURPOSE: it is what makes pydantic
-    # reject `phone = ["+852…", "+852…"]` at startup instead of letting
-    # `str(list)` reach the reverse index and build a key no sender can ever
-    # present — a mute Nora with no error, invisible under R-5. Multiplicity
-    # lives at the table level, never at the leaf.
+    # One block represents one account and its identifier kinds. Labels never participate in
+    # matching. The leaf stays `str | int` so a list value fails at startup, not as a dead key.
     signal: list[dict[str, str | int]] | None = None
     telegram: list[dict[str, str | int]] | None = None
     discord: list[dict[str, str | int]] | None = None
     whatsapp: list[dict[str, str | int]] | None = None
-    # Instagram carries TWO matchable ids per account, which no other platform
-    # here does: `fbid` is `interop_messaging_user_fbid` — what a mention
-    # carries and what a message's sender is — and `igid` is the public/social
-    # id that profile and story reads take. Both belong to the same human and
-    # both resolve to this person. `username` is accepted as metadata and is
-    # NEVER matchable, for the reason every platform here refuses a handle: it
-    # renames, and an identity that renames is an identity that silently stops
-    # resolving.
+    # Distinguish messaging fbid from public igid even when both identify one account. `username`
+    # is metadata, never matchable, because a handle can be renamed.
     instagram: list[dict[str, str | int]] | None = None
-    # A location account, not a chat one, but the same array-of-accounts shape:
-    # one block per Life360 account with a `member_id = "…"` (the circle-member
-    # UUID). It resolves to this person the same way their Signal number does,
-    # which is what lets the presence collector name a live
-    # circle member as one of Nora's people.
+    # Keep Life360 member identity separate from the circle it belongs to.
     life360: list[dict[str, str | int]] | None = None
     steam: list[dict[str, str | int]] | None = None
-    # Accepted here ONLY so the retired `[persons.<id>.platforms]` shorthand
-    # gets a specific, readable error naming its replacement (a hard break,
-    # deliberately: identity.toml is gitignored and
-    # single-operator, so there is no installed base to support two shapes
-    # for) instead of pydantic's generic "extra fields not permitted".
+    # Accept the platforms shorthand only to report which account shape is required.
     platforms: dict[str, str | int] | None = None
 
     @field_validator("platforms")
@@ -157,14 +117,7 @@ class _PersonEntry(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _reject_single_table_form(cls, data: Any) -> Any:
-        """Hard break on the pre-multi-account `[persons.<id>.signal]` form.
-
-        pydantic's own "Input should be a valid list" names neither the new
-        shape nor why it changed. Like `_reject_old_shorthand`, this file's
-        breaks get a bespoke error; same reasoning —
-        identity.toml is gitignored and single-operator, so supporting two
-        shapes forever buys nothing.
-        """
+        """Explain the required account array because the generic list error omits its shape."""
         if not isinstance(data, dict):
             return data
         for platform in PLATFORM_FIELDS:
@@ -183,11 +136,7 @@ class _PersonEntry(BaseModel):
 
     @model_validator(mode="after")
     def _check_accounts(self) -> _PersonEntry:
-        """Validate every account on every platform.
-
-        One validator walks `PLATFORM_FIELDS`, so a new platform costs one
-        field.
-        """
+        """Validate all declared platforms through one vocabulary."""
         for platform in PLATFORM_FIELDS:
             accounts = getattr(self, platform) or ()
             for account in accounts:

@@ -1,42 +1,7 @@
-"""`SocialPerception` — what the social stream's items show, and the stimulus
-each read raises (docs/design/cognition/loop.md ;
-docs/design/cognition/loop.md).
-
-**A pass over the Record, not a step of the poll.** The poller records an item
-and its bytes and moves on; this pass, on its own clock, reads what is
-recorded and still unperceived. A vision failure or a spent cap therefore
-never holds up a probe, an item perceived on a later day is the same query
-run on that day, and a restart loses nothing: every fact the pass decides on
-is a row.
-
-**Perception is ingest's comprehension, awaited** (`MediaComprehension.
-perceive`): the same describer, the same concurrency slot, the same
-`media_objects` row keyed by the bytes. The describer is told what it is
-reading (`perception_context`: story frame, post or reel, collab, when it was
-posted), from system facts only, never the caption.
-
-**The cap is model calls per unit per day** (`[social.poll]
-perception_daily_cap`, the day `[cognition] timezone`'s). Before an item is
-read, what it may cost is estimated (`vision_calls`: one per image; per video,
-one per `[media.describe.video] chunk_seconds` window of its length, up to
-`chunk_max`, all of them when the length is unknown, plus the text pass), and
-it is read only when EVERY unit its person is listed in can afford that; a
-person in no unit's room is never read. What it is charged is what it spent:
-nothing for a read that ended before any model was called, a landed video's
-windows off the row it wrote, otherwise the estimate. Polled items go first;
-a back-filled item may use at most half of what polled items leave
-(`perception_allowance`). An item the cap stops is recorded `capped` and waits
-a day; one whose read failed is recorded `unavailable` and waits a day too,
-until its third failure, which is `failed`; a failure no later day can change
-(`is_terminal`) is `failed` at once, and so is an item whose bytes were
-deleted at the story bound before it was read (`expired`, no model called). A
-`failed` item is never read again, and counts as attempted, so its read still
-settles. Usage is summed from
-`social_perception`, so a restart keeps it.
-
-**What is read is what may be read** (§2): `SqlSocialStreamStore` leaves out
-an opted-out person's items and every gone or hidden item, for every reader.
-"""
+"""Run perception separately so vision failures cannot delay polling. Give the describer system
+facts only, excluding captions. Require budget in every applicable unit using the cognition
+timezone. Backfill may use half the remainder after poll results. Durable usage survives restarts.
+Never retry terminal failures."""
 
 from __future__ import annotations
 
@@ -65,11 +30,6 @@ log = logging.getLogger("nora.app.social_perception")
 #: The labels a social item's media is read under; anything else is a file
 #: nothing here reads.
 _READ_TOPS = ("image", "video")
-
-
-#: How long after a read completes its stimulus may still be raised. A read
-#: waits for its items' perception, at most a day under the cap; past this a
-#: unit the person joins later is not woken for reads that predate it.
 
 
 class SocialPerception:
@@ -187,10 +147,7 @@ class SocialPerception:
     async def _spent(
         self, reads: list[Perceived], objs: list[MediaObject | None], shas: tuple[str, ...],
     ) -> int:
-        """The model calls the reads made: none for a read that ended before
-        any model was called; for a video read that landed, the windows it
-        cut, off the row it wrote, plus its text pass; otherwise the most the
-        read could have made."""
+        """Count video windows plus text when recorded, otherwise estimate. No call costs zero."""
         spent = 0
         landed = await self._media_objects.lookup(sha256s=shas)
         for read, obj, sha in zip(reads, objs, shas, strict=True):
@@ -206,9 +163,7 @@ class SocialPerception:
 
     @staticmethod
     def _outcome(reads: list[Perceived], failures: int) -> tuple[PerceptionOutcome, str]:
-        """An item's outcome from its media's reads: a passing failure is
-        `unavailable` until the item has failed `MAX_PERCEPTION_ATTEMPTS` times,
-        then `failed`; a permanent one is `failed` at once."""
+        """Keep transient failures unavailable until the attempt limit is reached."""
         passing = [r for r in reads if r.status == "unavailable" and not is_terminal(r.reason)]
         if passing:
             if failures + 1 >= MAX_PERCEPTION_ATTEMPTS:
@@ -226,8 +181,7 @@ class SocialPerception:
         obj: MediaObject | None, sha256: str, context: str,
     ) -> Perceived:
         if obj is None:
-            # Custody kept the bytes and their index row was not written:
-            # their type is unknown, so they are not read (R-27).
+            # Missing index metadata leaves the media type unknown even when custody holds bytes.
             return Perceived("unavailable", "no_index")
         top = obj.media_type.partition("/")[0].lower()
         return await comprehension.perceive(

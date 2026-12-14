@@ -1,18 +1,4 @@
-"""Building the sub-agent worker for the composition root.
-
-`[subagent] enabled = false` (the shipped default) builds NOTHING here: `build_subagent_backend`
-is not called, no kind is registered with the poller, and this module's Strands-using imports
-(`nora.app.subagent_runner`, the backend) are inside the function, so importing it costs
-nothing.
-
-On, it builds one `SubagentBackend` the composition registers under kind `subagent`. The model
-is the Dreamer's (`[dreamer]`'s model, effort and `max_tokens`, `tool_choice` AFTER_SPEAKING so
-the loop ends when the model stops calling tools); the bounds are `[dreamer.budgets.subagent]`,
-which the config REFUSES to load without; the tools are the closed list of
-`nora.agent.subagent_tools`; the system prompt is `nora/subagent/doctrine/subagent.md` plus
-`nora/doctrine/core/constraints.md`, read once at startup (a missing or malformed file is a
-startup failure with its name, not the first job's).
-"""
+"""Build no worker resources when subagents are disabled."""
 
 from __future__ import annotations
 

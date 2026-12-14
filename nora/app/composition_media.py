@@ -29,12 +29,7 @@ log = logging.getLogger("nora.app.composition")
 
 @dataclass(frozen=True)
 class _DirectLane:
-    """One DIRECT describer transport: where it goes, and whose key it reads.
-
-    `session_header` is OpenCode Go's mandatory `x-opencode-session` (DEC-197):
-    its endpoint answers `400 MissingSessionID` without one, so its client is
-    built on `opencode_go_http_client`, which stamps a fresh id per request.
-    """
+    """Keep endpoint and credential source together. OpenCode Go requires a session header."""
 
     base_url: str
     default_key_env: str
@@ -178,8 +173,7 @@ def _image_gen_wiring(
         if xai_token
         else None
     )
-    # DEC-304: the env var holds only the BOOTSTRAP token; the rotating
-    # one lives in the state file beside xAI's.
+    # Environment tokens bootstrap only. Rotating credentials live in persistent state.
     codex_lane = (
         OpenAICodexOAuth(
             bootstrap_refresh_token=codex_token,
@@ -266,7 +260,7 @@ def _image_gen_wiring(
 async def _build_media_custody(
     cfg: Config,
 ) -> tuple[MediaSourceRegistry | None, BlobStore | None]:
-    """The `(sources, blobs)` pair the ingest pipeline takes for byte custody, or"""
+    """Return the media source registry and blob store or two None values without custody."""
     media = cfg.media
     if not media.enabled:
         return None, None
@@ -343,7 +337,7 @@ async def _build_media_custody(
 
 
 async def _build_blob_store(cfg: Config, *, cipher: BlobCipher) -> BlobStore:
-    """The filesystem default, or RustFS when `[media.rustfs]` is on and its"""
+    """Default to filesystem storage unless RustFS is enabled and usable."""
     rustfs = cfg.media.rustfs
     fallback = FilesystemBlobStore(cfg.store.data_dir / "media", cipher=cipher)
     if not rustfs.enabled:
@@ -373,9 +367,7 @@ async def _build_blob_store(cfg: Config, *, cipher: BlobCipher) -> BlobStore:
     try:
         await asyncio.to_thread(store.ensure_bucket)
     except Exception:
-        # RustFS unreachable, or misconfigured beyond what the checks above catch (wrong
-        # credentials, wrong bucket permissions). This runs at STARTUP, before
-        # build_dependencies' own per-message protection (nora.ingest.stages.media._take…
+        # Handle RustFS startup failures here because per-message protection is not yet active.
         s3.close()
         log.exception(
             "media.rustfs is configured but the bucket could not be reached "

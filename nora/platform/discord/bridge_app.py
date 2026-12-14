@@ -1,41 +1,7 @@
-"""`DiscordBridge` — the discord-bridge's owned Discord graph.
-
-`docs/design/platform/README.md`: the bridge
-owns the Discord Gateway connection, the deterministic command surface, the
-music runtime and the voice-controller seam, so an app-only release leaves
-all of it running and nothing a member typed is lost. The app forwards into
-the routes this module serves (`nora.platform.discord.bridge_control`).
-
-ONE OF EACH, no shadow path:
-
-- ONE `discord.Client` + intents + `CommandTree` — driven through the SAME
-  `DiscordListener` the adapter used, so `connected`/`last_event_at`
-  bookkeeping and raw-event dispatch keep identical semantics.
-- ONE `MusicPlayerManager` over the existing SQL queue/session stores —
-  `/music` + `/discord` slash commands AND the app's forwarded tool calls
-  (`POST /v1/music/{op}`) mutate through the same per-guild locks. The
-  forwarded surface IS `DiscordMusicToolBridge`, not a copy of it.
-- ONE `VoiceControllerHub` — join/adoption/reconciliation against the
-  external audio-controllers, which keep the voice connection AND the
-  playout. The bridge holds NO discord.py voice client and never opens a
-  voice connection itself: voice membership is the controller's job,
-  driven only through the hub.
-- ONE controller-event sink — `POST /v1/voice/event` runs the SAME
-  `VoiceEventConsumer` the app's `/app/v1/voice/event` ran (injected; it
-  lives in `nora.app` which this package may not import).
-- `POST /v1/reads` — the common read ops (roster, channels,
-  member_presence, voice_presence) over the REAL implementations
-  (`ClientChannelDirectory`, `DiscordVoicePresence`, `DiscordPresence`,
-  `DiscordRoster`) on the live client cache, fail-closed: an unreadable
-  cache answers `available=false`, never a fabricated empty/offline state.
-- `POST /v1/voice/{guild}/speech` — bounded speech bytes to the SAME hub
-  session, the bridge half of the app's forwarded `send(target.voice)`.
-
-Deliberately NOT here: the wake→`/app/v1/voice/utterance` non-queued route
-stays app-owned, and the durable queue/action core
-(envelope/journal/`StreamProducer`, `POST /v1/actions`) is the core
-worker's — this module consumes it unchanged.
-"""
+"""Keep Gateway, music and voice services in the bridge so app releases cannot interrupt them. Route
+music changes through the same guild locks. Report unreadable caches as unavailable because empty or
+offline would assert facts. Forward speech to the same controller generation. The bridge never opens
+a voice connection itself; the audio controllers hold it."""
 
 from __future__ import annotations
 
@@ -140,16 +106,13 @@ MAX_SPEECH_BYTES = 24 * 1024 * 1024
 # accept anyway is not journaled bytes here.
 MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
 
-#: Cap on the wire-provenance fingerprint table — beyond it the buffer is
-#: cleared wholesale (provenance falls to the durable ledger) rather than
-#: grown without bound.
+#: Cap on the wire-provenance fingerprint table — beyond it the buffer is cleared wholesale
+#: (provenance falls to the durable ledger) rather than grown without bound.
 _MAX_FRAME_FINGERPRINTS = 4096
 
 
 def _emoji_key(e: Any) -> str:
-    """A raw `d["emoji"]` dict OR a parsed `PartialEmoji` → the same key:
-    `name:id` for a custom emoji, `name` for a unicode one — the shape
-    `str(PartialEmoji)` produces on both sides."""
+    """Normalize raw and parsed emoji to name:id for custom or name for Unicode."""
     if e is None:
         return ""
     if isinstance(e, Mapping):
@@ -160,9 +123,7 @@ def _emoji_key(e: Any) -> str:
 
 
 def _iso_ms(value: Any) -> str:
-    """An ISO-8601 string or datetime normalized to epoch-ms — so the wire
-    frame's `last_pin_timestamp` and the parsed callback's datetime join on
-    the SAME fingerprint."""
+    """Use epoch milliseconds so wire timestamps match parsed callback times."""
     try:
         if hasattr(value, "timestamp"):
             return str(int(value.timestamp() * 1000))
@@ -176,13 +137,7 @@ def _iso_ms(value: Any) -> str:
 
 
 def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
-    """The FIFO join key between a raw Gateway frame and the parsed dispatch
-    it produced — exactly the fields that make two dispatches of a type
-    differ. State-bearing updates (member/channel/role) fold a few AFTER
-    fields into the key so a frame whose dispatch the SDK cache dropped can
-    never be claimed by a later DIFFERENT-state update — at worst an
-    identical-state redelivery joins an earlier sibling, which is the same
-    transition's effect twice and therefore harmless."""
+    """Join parsed dispatches to raw frames by distinguishing fields in FIFO order."""
     channel_id = str(d.get("channel_id") or "")
     message_id = str(d.get("message_id") or "")
     user_id = str(d.get("user_id") or "")
@@ -225,6 +180,8 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
     if t in ("THREAD_CREATE", "THREAD_DELETE"):
         oid = str(d.get("id") or "")
         return (t, oid) if oid else None
+    # Member, channel and role updates fold AFTER fields into the key, so a frame the SDK cache
+    # dropped is never claimed by a different-state update.
     if t == "CHANNEL_UPDATE":
         oid = str(d.get("id") or "")
         if not oid:
@@ -259,9 +216,8 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
         oid = str(d.get("id") or "")
         if not oid:
             return None
-        # State-bearing like the other updates: fold the AFTER fields so a
-        # dispatch the SDK cache dropped is never claimed by a different
-        # update to the same event.
+        # State-bearing like the other updates: fold the AFTER fields so a dispatch the SDK cache
+        # dropped is never claimed by a different update to the same event.
         return (t, oid,
                 str(d.get("name") or ""),
                 str(d.get("status") or ""),
@@ -308,10 +264,7 @@ class _VoiceEventSink(Protocol):
 
 
 class ActionService(Protocol):
-    """The injected `/v1/actions` executor — the shared
-    `DurableActionService` (`nora.platform.bridge.service`): owner gate +
-    reservation CAS under one transaction, then the platform executor.
-    The bridge never fabricates an outcome: no service → `unavailable`."""
+    """Check authority and reserve in one transaction before executing effects."""
 
     async def run(self, action: Mapping[str, Any]) -> ActionReply: ...
 
@@ -319,12 +272,7 @@ class ActionService(Protocol):
 
 
 class CaptureSink(Protocol):
-    """The injected durable-handoff for one admitted inbound event —
-    the shared `JournalCaptureSink`: receipt-intent freeze → journal
-    append → wake the ONE `JournalPublisher` (head-first retry through
-    Redis outages, never skipped). A bridge with NO sink does not
-    capture: admitting an event and losing it silently is worse than
-    refusing the room, so absent is dropped."""
+    """Freeze receipt intent and append to the journal before waking publication."""
 
     def preflight(self) -> None: ...
 
@@ -392,12 +340,7 @@ class DiscordBridge:
         self._manager = manager
         self._hub = hub
         self._voice_guild_ids = frozenset(voice_guild_ids)
-        # `None` → the production resolver: `music_channels[guild_id]` out
-        # of the CURRENT projection (the publisher derives it from
-        # `policy.music_channel_for`), read fresh on every call — ready,
-        # resume and every announcement see the live value, and an absent
-        # map/key is the existing fallback (`make_notify` → the channel
-        # the session started in). A non-None kwarg stays injectable.
+        # None uses the current projection's music channel for this guild.
         self._resolve_music_channel = (
             resolve_music_channel
             if resolve_music_channel is not None
@@ -405,19 +348,12 @@ class DiscordBridge:
         self._roster = roster
         self._voice_event_sink = voice_event_sink
         self._max_speech_bytes = max_speech_bytes
-        # The collaborator fence: `None` means the surface FAILS CLOSED —
-        # `/v1/actions` answers unavailable and capture drops admitted
-        # events — rather than performing a raw SDK send or a
-        # journal/stream write outside the wired collaborator. `entry.py`
-        # attaches the shared `DurableActionService` +
-        # `JournalCaptureSink`/`JournalPublisher`.
+        # Fail closed without injected services instead of bypassing durable actions or capture.
         self._actions = actions
         self._capture_sink = capture
         self._publisher = publisher
-        # The durable transition ledger — read through the Journal's own
-        # records, never a second store. `None` means clockless upstream
-        # events (reactions) cannot establish durable identity here and
-        # are retained `ambiguous` rather than given a guessed one.
+        # Without the journal, clockless reactions lack durable identity and must be retained as
+        # ambiguous.
         self._journal = journal
         self._publisher_task: asyncio.Task | None = None
         # Gateway wire provenance for clockless dispatches: fingerprint →
@@ -433,10 +369,8 @@ class DiscordBridge:
         self.self_id = ""
         self.connected_at_ms = 0
         self._listener: DiscordListener | None = None
-        # ONE sequencer for the whole account: a frame's provenance join and
-        # the transition ledger step must be ordered across channels AND any
-        # custody await — a per-channel lock would let two callbacks observe
-        # the same ledger state concurrently.
+        # Serialize across channels and custody awaits so callbacks cannot observe the same
+        # transition state concurrently.
         self._capture_lock = asyncio.Lock()
 
         # The read surfaces — the SAME implementations the app used, driven
@@ -479,9 +413,7 @@ class DiscordBridge:
     # ---- admission: room + requester, read off the CURRENT projection --------
 
     def _admit_room(self, conversation_id: str) -> bool:
-        """Deny-closed room admission — the CURRENT projection must be
-        enabled AND name the room; a disabled/absent projection and an
-        unknown room both refuse, before any effect."""
+        """Require an enabled current projection explicitly naming the room."""
         proj = self._projection()
         if not proj.get("enabled") or not conversation_id:
             return False
@@ -490,13 +422,7 @@ class DiscordBridge:
     def _admit_requester(
         self, conversation_id: str, sender_ids: Iterable[str],
     ) -> bool:
-        """The requester half of a mutation grant —
-        `room_receipt_senders[conversation_id]` membership (any of the
-        requester's ids), or the policy wildcard `"*"`. A missing map or
-        room entry denies. `dm_allowed_senders` is a DM grant — it is
-        never used as a group allowlist. Live voice-cache membership is
-        verified separately inside `DiscordMusicToolBridge`; it is a
-        Discord fact, not the Policy grant."""
+        """Require a room grant or wildcard. Neither DM grants nor voice membership authorize it."""
         m = self._projection().get("room_receipt_senders")
         senders = m.get(conversation_id) if isinstance(m, Mapping) else None
         if not isinstance(senders, (list, tuple, set, frozenset)):
@@ -507,8 +433,7 @@ class DiscordBridge:
         return bool({str(s) for s in sender_ids} & granted)
 
     def _room_id_for(self, guild_id: str, channel: Any) -> str:
-        """`"{guild}/{room_channel}"` — the parser's own room shape: a
-        thread names its PARENT channel, never itself."""
+        """Use the parent channel for threads to match parsed room IDs."""
         ctype = getattr(getattr(channel, "type", None), "value", None)
         parent = getattr(channel, "parent_id", None)
         room = (
@@ -544,11 +469,7 @@ class DiscordBridge:
         return False
 
     def _projection_music_channel(self, guild_id: str) -> str | None:
-        """`music_channels[guild_id]` out of the CURRENT projection —
-        the publisher derives the map from `policy.music_channel_for`, so
-        the bridge sees policy's answer without importing `nora.policy`.
-        Absent map/guild → `None`: the existing `make_notify` fallback to
-        the channel the session started in."""
+        """Read current routing. None falls back to the channel where the session started."""
         m = self._projection().get("music_channels")
         if not isinstance(m, Mapping):
             return None
@@ -566,18 +487,12 @@ class DiscordBridge:
         return client
 
     async def start(self, token: str | None = None) -> None:
-        """Build the client if none was injected, then run the listener
-        forever (`Client.start()` owns the Gateway lifecycle). Raises on a
-        closed client — the supervisor retries and calls `start` again on a
-        fresh bridge or client."""
+        """Build or use a supplied client and reject a closed one before Gateway startup."""
         # Disk-full preflight BEFORE the Gateway receives a byte — an
         # unwritable journal refuses the receive window outright.
         if self._capture_sink is not None:
             self._capture_sink.preflight()
-        # The journal→stream publisher is a REAL registered loop: it runs
-        # for the process, independent of the Gateway connection — a
-        # dropped client must not stop the durable drain. A dead task is
-        # respawned on the next start; `close()` stops it for real.
+        # Run journal publication independently so Gateway disconnects cannot stop draining.
         if self._publisher is not None and (
                 self._publisher_task is None
                 or self._publisher_task.done()):
@@ -597,11 +512,7 @@ class DiscordBridge:
                 raise RuntimeError("client is closed and cannot be restarted")
             client = self._client_factory()
             self._client = client
-        # The wire-provenance hook — dispatches BEFORE the parsed handlers,
-        # where `s` (the Gateway dispatch sequence) is still attached. It
-        # fires only on a client built `enable_debug_events=True`
-        # (`entry.py`); without it the frame buffer stays empty and
-        # clockless events resolve through the durable transition ledger.
+        # Capture dispatch sequence before parsed callbacks discard it.
         async def on_socket_raw_receive(payload: Any) -> None:
             await self._record_wire_frame(payload)
 
@@ -614,13 +525,7 @@ class DiscordBridge:
             self._capture_observation)
 
     async def on_gateway_ready(self) -> None:
-        """The ONE graph-attach point — `DiscordListener.on_ready_extra`.
-
-        The same sequence `DiscordAdapter` ran on every `on_ready`: register
-        the slash tree on THIS client, resume persisted music sessions,
-        start the liveness watch, and adopt any voice session the controller
-        kept alive while this process was down. Idempotent by construction —
-        each half guards against clobbering a live one."""
+        """Attach gateway-dependent services on ready so reconnects restore the graph."""
         client = self._client
         user = getattr(client, "user", None) if client is not None else None
         if user is not None:
@@ -649,9 +554,7 @@ class DiscordBridge:
 
     @staticmethod
     def _publisher_died(task: asyncio.Task) -> None:
-        """A dead publisher must be LOUD — events still spool to the
-        journal (durable), but nothing drains until the next supervised
-        `start()`. Cancellation on `close()` is the ordinary stop."""
+        """Surface unexpected publisher death because queued events will otherwise stop draining."""
         if task.cancelled():
             return
         exc = task.exception()
@@ -676,9 +579,8 @@ class DiscordBridge:
 
     async def _capture_message(self, raw: Any) -> None:
         msg = parse_discord_message(raw, own_id=self.self_id)
-        # Message-carried observations ride the utterance's own envelope —
-        # ONE durable source obligation, one wake: a poll created as a
-        # message, a forward's origin metadata.
+        # Message-carried observations ride the utterance's own envelope — ONE durable source
+        # obligation, one wake: a poll created as a message, a forward's origin metadata.
         carried: list[Any] = []
         if msg is not None:
             poll_obs = parse_discord_poll_definition(
@@ -759,10 +661,7 @@ class DiscordBridge:
     # ---- Gateway wire provenance (`on_socket_raw_receive`) -------------------
 
     async def _record_wire_frame(self, payload: Any) -> None:
-        """The raw Gateway dispatch BEFORE the parsed handlers, where `s`
-        (the per-session dispatch sequence) is still attached. Only the
-        clockless reaction dispatches need it — the fingerprint joins each
-        parsed `RawReactionActionEvent` to the frame that produced it, FIFO."""
+        """Capture raw sequence numbers before the SDK strips them from parsed events."""
         if isinstance(payload, (str, bytes)):
             try:
                 payload = json.loads(payload)
@@ -795,9 +694,7 @@ class DiscordBridge:
     def _pop_frame(
         self, fp: tuple[str, ...] | None,
     ) -> tuple[str, int] | None:
-        """The `(session_id, s)` this dispatch's frame carried, FIFO per
-        fingerprint — or None when the socket never recorded it (debug
-        events off, or a synthetic caller)."""
+        """Take the oldest matching frame or None if the socket missed it."""
         if fp is None:
             return None
         queue = self._frames.get(fp)
@@ -809,11 +706,7 @@ class DiscordBridge:
         return session, s
 
     def _wire_identity(self, kind: str, payload: Any) -> str | None:
-        """The `g:{session}:{s}` identity for a parsed reaction event, from
-        the frame that dispatched it — the upstream sequence Discord DOES
-        send, captured at the socket boundary. `None` means no frame was
-        recorded for this event (debug events off, or a synthetic caller):
-        the durable transition ledger answers instead."""
+        """Return the dispatch session and sequence, or None when no frame was captured."""
         d = {
             "channel_id": getattr(payload, "channel_id", None),
             "message_id": getattr(payload, "message_id", None),
@@ -834,10 +727,7 @@ class DiscordBridge:
     # ---- upstream transition identity (docs/design/platform/README.md) ---------
 
     def _reaction_ledger_key(self, msg: Any, raw: Any) -> str | None:
-        """The durable per-(conversation,target,reactor,emoji,type) ledger
-        key. `None` when the fields it needs are absent — a key built from
-        half an identity is worse than none: the event is retained
-        `ambiguous` instead of risking a false dedupe."""
+        """Return None for incomplete keys to avoid merging unrelated reactions."""
         target = str(getattr(msg.touch.target, "message_id", "") or "")
         emoji = str(getattr(msg.touch, "emoji", "") or "")
         if not (target and emoji and msg.sender_id and msg.conversation_id):
@@ -850,20 +740,13 @@ class DiscordBridge:
     def _upstream_identity(
         self, kind: str, msg: Any, raw: Any,
     ) -> tuple[str | None, dict[str, Any] | None]:
-        """`(upstream, transition_record)` — the PROVEN upstream revision
-        where one exists, the durable transition ledger's sequence where
-        Discord sends none. `(None, ambiguous_record)` when neither can
-        establish identity: retained as evidence, never deduplicated under
-        a guessed key (docs/design/platform/README.md)."""
+        """Use proven revisions or durable state. Retain ambiguous events without guessing IDs."""
         if msg.touch is not None:
             if msg.touch.kind == "delete":
                 # A delete names the message it removes — the target IS the
                 # transition identity (it cannot fire twice legitimately).
                 return f"d:{msg.touch.target.message_id}", None
-            # A reaction carries no revision and no clock. Prefer the
-            # Gateway `s` the wire captured; fall back to the journal's
-            # durable transition ledger — a restart replays the same
-            # answer the process had when it journaled.
+            # Use Gateway sequence first because reactions carry no clock or revision themselves.
             state = "remove" if msg.touch.removed else "add"
             wire = self._wire_identity(
                 "reaction_remove" if msg.touch.removed else "reaction_add",
@@ -877,10 +760,8 @@ class DiscordBridge:
                     return wire, commit_transition(
                         self._journal, ledger_key, state, wire)
                 return wire, None
-            # No wire revision: a state change here is INDISTINGUISHABLE
-            # from a delayed replay of an old transition — only the recorded
-            # same-state redelivery may re-resolve, under the identity it
-            # originally committed (docs/design/platform/README.md).
+            # Without a revision only same-state replay is identifiable. Changes may be delayed
+            # older transitions.
             if ledger_key is not None and self._journal is not None:
                 identity, transition = resolve_clockless_transition(
                     self._journal, ledger_key, state)
@@ -900,26 +781,21 @@ class DiscordBridge:
                 "reason": reason,
             }
         if msg.edit_of is not None:
-            # `parse_discord_edit` proves `edited_at` exists (it drops
-            # updates that carry none) — target + upstream edit timestamp
-            # is a real revision identity.
+            # `parse_discord_edit` proves `edited_at` exists (it drops updates that carry none) —
+            # target + upstream edit timestamp is a real revision identity.
             return f"e:{msg.edit_of.message_id}:{msg.timestamp}", None
         return msg.message_id or f"{msg.sender_id}:{msg.timestamp}", None
 
     async def _journal_and_enqueue(
         self, msg: Any, raw: Any, carried: Iterable[Any] = (),
     ) -> None:
-        """Admission → custody → the injected `CaptureSink`. The room gate
-        is the projection's (`enabled` + `rooms`) — denied rooms produce
-        no bytes anywhere. With NO sink wired the admitted event is
-        dropped: a journal/stream write outside the collaborator is
-        exactly the unsupervised side-effect the fence exists to refuse,
-        and `available=false`-style silence beats a half-held event."""
+        """Check room admission before custody so denied events leave no bytes."""
         proj = self._projection()
         if not proj.get("enabled"):
             return
         if msg.conversation_id not in set(proj.get("rooms") or ()):
             return
+        # No sink: drop the admitted event rather than write outside the durable collaborator.
         if self._capture_sink is None:
             return
         kind = (
@@ -975,9 +851,8 @@ class DiscordBridge:
             ok = (await self._capture_sink.capture(
                 env, transition=transition) if transition is not None
                 else await self._capture_sink.capture(env))
-            # The envelope's message slot is taken — further observations
-            # this ONE source event produced travel obs-only under
-            # deterministic sub-keys of the event's proven identity.
+            # The envelope's message slot is taken — further observations this ONE source event
+            # produced travel obs-only under deterministic sub-keys of the event's proven identity.
             for i, obs in enumerate(carried[1:], start=1):
                 await self._emit_observation(
                     obs, upstream=f"{upstream}:obs:{i}",
@@ -993,12 +868,7 @@ class DiscordBridge:
         trace: Mapping[str, Any] | None = None,
         proj: Mapping[str, Any] | None = None,
     ) -> bool:
-        """One typed observation → an obs-only v2 envelope → the capture
-        sink — the SAME admission → journal → ACK pipeline a message takes.
-        Admission binds to the observation's own scope: a `guild/channel`
-        conv must be an admitted room. Native guild facts are bound to the
-        configured rooms of that guild with their guild source grain intact;
-        the guild object is never presented as a channel's audience."""
+        """Use message admission and journaling for observations, preserving guild scope."""
         if proj is None:
             proj = self._projection()
         if not proj.get("enabled") or self._capture_sink is None:
@@ -1055,16 +925,7 @@ class DiscordBridge:
     def _observation_events(
         self, kind: str, payload: Any,
     ) -> tuple[tuple[Any, dict[str, Any]], ...]:
-        """Parse + an identity spec per observation a dispatch carries.
-
-        `spec` is `{"fp", "ledger_key", "state", "fallback"}`: the
-        fingerprint joins the wire frame that dispatched the event
-        (upstream `g:{session}:{s}`); `ledger_key`+`state` let a
-        frame-less same-state redelivery re-resolve under its recorded
-        identity; `fallback` is the deterministic content key for
-        updates that carry their whole AFTER state (an identical
-        redelivery collapses onto the same key — a stale cached frame
-        can never be claimed by a different-state update)."""
+        """Pair observations with frame fingerprints and durable transition keys."""
         ak = self._account_key
 
         def _room(channel_id: Any) -> str | None:
@@ -1223,10 +1084,8 @@ class DiscordBridge:
             t = {"scheduled_event_create": "GUILD_SCHEDULED_EVENT_CREATE",
                  "scheduled_event_update": "GUILD_SCHEDULED_EVENT_UPDATE",
                  "scheduled_event_delete": "GUILD_SCHEDULED_EVENT_DELETE"}[kind]
-            # The frame's `d` and this dict must name the SAME fields the
-            # same way: wire `status`/`entity_type` ints ↔ the SDK's
-            # `.value`s, ISO times ↔ the SDK's datetimes, wire
-            # `entity_metadata.location` ↔ the SDK's unrolled `location`.
+            # Normalize SDK enum values and times like their wire counterparts so fingerprints
+            # match.
             fp = _frame_key(t, {
                 "id": getattr(after, "id", None),
                 "name": getattr(after, "name", None),
@@ -1273,11 +1132,7 @@ class DiscordBridge:
     def _observation_identity(
         self, obs: Any, spec: dict[str, Any],
     ) -> tuple[str | None, dict[str, Any] | None, Any]:
-        """`(upstream, transition|ambiguous, obs)` — the wire `s` when the
-        frame joined, the durable ledger's recorded identity for a
-        frame-less same-state redelivery, the deterministic content key
-        for self-describing updates. `(None, record, obs)` means
-        ambiguous: retained as evidence, never deduped under a guess."""
+        """A missing key retains ambiguous evidence rather than guessing a duplicate."""
         frame = self._pop_frame(spec.get("fp"))
         ledger_key = spec.get("ledger_key")
         if frame is not None:
@@ -1311,11 +1166,7 @@ class DiscordBridge:
             "reason": reason}, obs
 
     async def _capture_observation(self, kind: str, payload: Any) -> None:
-        """One non-utterance dispatch → typed observation envelope(s) —
-        the listener's `on_observation_cb`. Never a `NormalizedMessage`:
-        observation-only envelopes carry `message=None` + a typed
-        `observation`, and each resolves its upstream identity through
-        the wire frame or the durable transition ledger."""
+        """Observation envelopes carry message=None and use frame or ledger identity."""
         try:
             events = self._observation_events(kind, payload)
         except Exception as exc:  # noqa: BLE001 — parse boundary; logged by type
@@ -1348,10 +1199,7 @@ class DiscordBridge:
                         trace=dict(carrier), proj=proj)
 
     async def _capture_attachments(self, msg: Any, raw: Any) -> None:
-        """Custody the message's attachments under their `platform_id` keys —
-        the app's `BridgeMediaSource` resolves them from
-        `GET /v1/attachments/{key}`. CDN-host allowlisted, size-bounded,
-        best-effort: a custody failure must not drop the event itself."""
+        """Keep bounded, host-checked attachments by ID. Custody failure must not drop the event."""
         if self._custody_dir is None:
             return
         for att in getattr(raw, "attachments", ()):
@@ -1451,12 +1299,7 @@ class DiscordBridge:
     # ---- durable actions (core worker's contract — unchanged semantics) ------
 
     async def post_action(self, req: web.Request) -> web.Response:
-        """`/v1/actions` → the injected `ActionService`. With none wired
-        the route FAILS CLOSED — 503 `unavailable`, never a raw SDK effect
-        and never a stubbed confirmation (the shared client's non-200 →
-        `BridgeUnavailableError` maps the same way). The body renders the
-        SAME frozen vocabulary Signal's route does (`action_response` /
-        `action_http_status`) — one contract across platforms."""
+        """Return unavailable without the action service so no effect bypasses reservation."""
         try:
             body = await req.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1570,14 +1413,7 @@ class DiscordBridge:
             "activities": [getattr(a, "name", "") for a in member.activities]})
 
     async def post_reads(self, req: web.Request) -> web.Response:
-        """`{op, params}` → `{available, value, observed_ms, reason?}` —
-        the common read ops over the real implementations.
-        `available=false` means the cache could not be read — with a
-        `reason` so an unavailable cache can never read as an empty one;
-        a real "nothing found" is the per-op empty/absent shape with
-        `available=true`. `observed_ms` stamps when the underlying cache
-        read happened (these reads are live, so it is the read's own
-        time — never a replayed staleness)."""
+        """Return availability separately from the read value so failure cannot imply emptiness."""
         try:
             body = await req.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -1657,9 +1493,7 @@ class DiscordBridge:
         return await self._roster.roster(conversation_id=conversation_id)
 
     def _guild_threads(self, guild_id: str) -> dict[str, str]:
-        """`thread_id -> parent channel_id` for the guild — the second half
-        of the directory snapshot the app's `ChannelDirectory.parent_channel`
-        needs (a touch in a thread lands in its parent's room)."""
+        """Supply thread parents for the app's channel directory snapshot."""
         guild = self._guild(guild_id)
         if guild is None:
             return {}
@@ -1686,11 +1520,8 @@ class DiscordBridge:
     # ---- forwarded deterministic music control -------------------------------
 
     async def post_music_op(self, req: web.Request) -> web.Response:
-        """`POST /v1/music/{op}` — the app's forwarded `MusicToolBridge` call,
-        executed against THIS bridge's manager + live voice cache. The
-        outcome shape is `MusicToolOutcome`'s (`status` is the R-27 word;
-        `unavailable` means the wiring/cache could not answer, never that
-        nothing was playing)."""
+        """Run forwarded operations against the bridge's manager and live voice cache. unavailable
+        means the wiring or cache could not answer, never that nothing was playing."""
         if self._tool is None:
             return web.json_response({"error": "music disabled"}, status=404)
         try:
@@ -1699,13 +1530,8 @@ class DiscordBridge:
             return web.json_response({"error": "body must be JSON"}, status=400)
         op = req.match_info["op"]
         conversation_id = str(body.get("conversation_id") or "")
-        # Deny-closed BEFORE any effect: a disabled/absent projection, a
-        # missing conversation_id, and a room the projection does not name
-        # all refuse — the same gate `_journal_and_enqueue` holds capture
-        # to. An enabled projection with the room admitted is not enough
-        # for a mutation that carries a requester: `play`'s sender_ids
-        # must intersect `room_receipt_senders` (or `*`) — voice-cache
-        # membership is the tool's own second check, not the grant.
+        # Verify room admission before any effect. Play also needs a requester grant because live
+        # voice membership alone cannot authorize it.
         if not self._admit_room(conversation_id):
             return web.json_response({"error": "room_not_admitted"}, status=403)
         try:
@@ -1853,14 +1679,7 @@ class DiscordBridge:
 
 
 class DiscordRestActionService:
-    """The REAL outbound execution the bridge used to run inline —
-    `DiscordSender`/`DiscordReactor` for send/react (mention resolution,
-    `allowed_mentions`, quote, custody-backed attachments, rate-limit
-    semantics, thread addressing) and the live client's channel objects
-    for edit/typing. Kept whole behind the `ActionService` fence so the
-    shared ledger/reservation helper can wrap it without a second
-    implementation — and so its absence means `unavailable`, never a raw
-    SDK side-effect."""
+    """Execute reserved outbound actions with the platform's REST sender and reactor."""
 
     def __init__(self, bridge: DiscordBridge) -> None:
         self._bridge = bridge
@@ -1950,8 +1769,7 @@ class DiscordRestActionService:
             thread=str(t.get("thread") or ""))
 
     def _target_channel(self, target: ConversationTarget) -> Any:
-        """`edit`/`typing` resolve the channel the way `DiscordSender` does:
-        `conversation_id` is `"<guild>/<channel>"`, `thread` overrides."""
+        """Follow send routing for edits and typing, with thread taking precedence."""
         _guild, _, channel_id = target.conversation_id.partition("/")
         return self._bridge._channel(target.thread or channel_id)
 
@@ -1963,8 +1781,7 @@ class DiscordRestActionService:
             platform_message_id=str(q["platform_message_id"]))
 
     def _attachment(self, att: Any) -> OutboundAttachment | None:
-        """Custody bytes live under `/v1/attachments/{key}` on the bridge;
-        read them back so the send carries real bytes, not a stale ref."""
+        """Read custody bytes so a stale reference cannot stand in for an attachment."""
         custody_dir = self._bridge._custody_dir
         if custody_dir is None or not isinstance(att, Mapping):
             return None

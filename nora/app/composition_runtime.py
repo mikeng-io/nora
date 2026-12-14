@@ -48,9 +48,7 @@ async def tasks(
         # The bridge-mode directory's TTL snapshot only stays live while
         # its refresh loop runs — a real registered loop, not lazy reads.
         background.spawn(channel_directory.run())
-    # R-9's rate limiter, with its window persisted so a force-recreate does not empty it (a
-    # duplicate tag arriving seconds after a restart would otherwise run a second turn).
-    # `spawn` is REQUIRED alongside the store, not optional: `Debounce.allow` is…
+    # Persist the limiter window so recreation cannot admit an immediate duplicate.
     clock = engine.get_execution_options().get("semantic_clock")
     debounce = Debounce(
         cfg.engagement.trigger.min_interval_seconds,
@@ -90,9 +88,8 @@ class SlotsWiring:
 
 def build_slots(background: Any, cfg: Any, policy: Any) -> SlotsWiring:
 
-    # R-10's per-conversation lock and R-30's FIFO queue, built ONCE here. Every path that
-    # may speak into a conversation holds this same instance — two would be two locks and no
-    # serialisation at all. Built HERE, above the registry, because the relay below needs…
+    # Share one lock and FIFO across speaking paths because independent locks cannot serialize a
+    # conversation.
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, policy=policy,
     )

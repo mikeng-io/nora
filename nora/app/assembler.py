@@ -1,16 +1,4 @@
-"""`build_assembler` — the ONE construction site for `TranscriptInjection`.
-
-Both `nora.app.composition.build_dependencies` (production) and
-`nora.app.offline.build_offline_pipeline` (every offline/eval harness) call
-this instead of constructing `TranscriptInjection(...)` themselves, so the two
-cannot drift apart. `tests/architecture/test_assembler_parity.py` pins both to
-this one function: a collaborator added to one side and forgotten on the other
-fails a test.
-
-Lives beside `offline.py` rather than inside `composition.py` for the same
-reason `eval_support.py` does: `offline.py` already imports from `nora.app`,
-so a shared helper in the same package needs no new edge in the import graph.
-"""
+"""Build the same transcript injection for production and offline callers."""
 
 from __future__ import annotations
 
@@ -73,21 +61,12 @@ def build_assembler(
         audit=audit, persons=persons,
         context_window=cfg.store.context_window, metrics=metrics,
         prompt_window=cfg.store.effective_prompt_window,
-        # SHARED (DEC-195) with `nora.app.fire.FirePath`, not built here from
-        # `cfg.store.quote_margin`/`.quote_window_multiplier` — those two
-        # config values are read ONCE, at the composition root, into the ONE
-        # `QuoteWindow` instance both paths hold. `None` (a harness that has
-        # not opted in) is the plain `context_window` fetch, no quote-aware
+        # Share quote window settings with fire turns. None uses the plain context window without
         # growth.
         quote_window=quote_window,
         ai_peer=cfg.agent.name, display_name=cfg.doctrine.display_name,
         policy=policy,
-        # The media join: the transcript's `[image a3f2c1]`
-        # placeholders gain their stored comprehension here, in the assembler,
-        # so `nora/agent/prefill.py` stays a pure renderer over `TagContext`.
-        # `None` (every harness that wires no media index) renders the bare
-        # handles, which is what the row actually says. The SAME instance is
-        # handed to the five other transcript builders.
+        # Join media descriptions during assembly. None leaves stored handles bare.
         media_join=media_join,
         # `<presence>`. The SAME reader the fire path and the proactive act
         # turn hold, built once at the composition root over `policy.toml` and

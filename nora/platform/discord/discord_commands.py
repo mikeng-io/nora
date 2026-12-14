@@ -1,17 +1,4 @@
-"""`/discord join|exit` — the voice-connection control surface.
-
-The audio-controller owns the ONE Discord voice connection; these two
-commands are how a human drives its lifecycle explicitly (everything else —
-`/music play`'s auto-join, the wake boot join — reuses the same hub).
-
-**Not unit-tested beyond the pure gate** (`voice_gate.py`, covered by
-`tests/unit/test_voice_gate.py`) — same posture `music_commands.py`'s own
-docstring explains: a real `discord.Interaction` is not faithfully fakeable,
-and every actual DECISION (the admission gate, join caching/adoption,
-leave-voice teardown) lives in `voice_gate` / `VoiceControllerHub` /
-`MusicPlayerManager`, all fully unit-tested. This module is pure
-translation.
-"""
+"""Control the single controller-owned voice connection through join and exit commands."""
 
 from __future__ import annotations
 
@@ -105,11 +92,7 @@ class DiscordCommands(app_commands.Group):
     @app_commands.command(name="exit", description="Leave the voice channel.")
     @command_event
     async def exit(self, interaction: discord.Interaction) -> None:
-        # The exit gate IS the join gate (§12.3: guild member + caller
-        # physically in a voice channel + that channel on the
-        # `voice_guild_ids` allow-list — "NO extra carve-out"). Without
-        # it any guild member can tear down the shared connection (music +
-        # TTS + wake) from anywhere.
+        # Apply the same guild membership, presence and channel admission rules to exit and join.
         if interaction.guild_id is None:
             await self._command_acts.respond(interaction, "reply",
                 m.music_not_in_server_line(), ephemeral=True,

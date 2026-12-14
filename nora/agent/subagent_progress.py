@@ -1,28 +1,6 @@
-"""What a running sub-agent worker has done, counted as it happens.
-
-One `HookProvider` per job, registered AFTER the guard so it sees the guard's verdicts:
-
-- `rounds`: model calls so far, and `last_tool`: the last tool the model asked for. Held in
-  memory and read by `subagent_read` while the job runs; reading Langfuse at runtime is not
-  a dependency Nora takes.
-- `document_ids`: the `document_id`s of the `document_publish` calls whose RESULT came back
-  `status: ok`, in order, once each. This is the only source of a worker's document ids. The
-  report is prose the model wrote and may name a document that was never stored; a result the
-  tool returned is evidence. A vetoed or failed call has no `ok` result and adds nothing.
-
-- the CHECKPOINT: the worker's own `checkpoint_update` lists, held here
-  and persisted through `persist` on every update; and `kept_files`, the paths a successful
-  `computer_export` to `keep` stored. Like `document_ids` they come from tool results, never
-  from the checkpoint's words.
-- the ANCHOR: the worker's history is a sliding window (`factory.create_subagent`), so the
-  brief and the early steps scroll away. Once the window has trimmed, a `BeforeModelCallEvent`
-  callback writes the latest rendered checkpoint and code's outputs into the pinned first
-  message, so the worker always sees where it stands. It registers AFTER the conversation
-  manager's own callback (the agent registers the manager first), so it sees the trimmed list.
-
-It registers no `BeforeModelCallEvent` cancel and never ends a turn: the bounds belong to
-the loop's limits and the runner's wall clock.
-"""
+"""Observe after the guard to see cancellations. Take document IDs only from successful tool results
+because report prose can name unstored documents. Preserve first occurrence order and restore
+progress after history trims."""
 
 from __future__ import annotations
 
@@ -61,8 +39,7 @@ Persist = Callable[[Mapping[str, Any], datetime], Awaitable[None]]
 
 
 def _payloads(result: Any) -> list[dict[str, Any]]:
-    """The dicts a tool result carries: Strands JSON-encodes a returned dict into one text
-    block on a `success` result, and a `json` block holds it directly."""
+    """Read both SDK JSON blocks and dictionaries encoded as successful text."""
     content = result.get("content") if isinstance(result, dict) else None
     out: list[dict[str, Any]] = []
     for block in content if isinstance(content, list) else []:
@@ -149,9 +126,7 @@ class SubagentProgress(HookProvider):
             log.exception("could not write the checkpoint anchor")
 
     def _anchor(self, agent: Any) -> None:
-        """After the window has trimmed anything, keep the latest checkpoint and outputs in
-        the pinned first message (the brief), replacing the previous anchor in place. Nothing
-        before the first trim: the whole history is still there to read."""
+        """Refresh the pinned brief after trimming so progress survives window eviction."""
         removed = int(getattr(agent.conversation_manager, "removed_message_count", 0) or 0)
         if not removed or self._anchored == (removed, self._version):
             return

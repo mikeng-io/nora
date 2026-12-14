@@ -1,17 +1,4 @@
-"""`DreamerAgentRunner`: the production `CognitionAgentRunner`, a DELEGATE. A
-pass's one model call goes through `DreamerRuntime.run_agent`, which creates and
-invokes the agent. What this class still owns is only what is genuinely
-pass-shaped: the `CognitionAgentRunner` signature, the guard's vocabulary (the
-declared argument names and the result-size caps; a pass holds no per-tool call
-ceiling), the `SESSION_TOKENS` spend handoff and the trace annotations a
-pass's outcome is read by. A `ToolSurface` hand is unwrapped here: its resident
-tools are what the agent holds, its hooks (the shelf loader) register on the
-agent, and a shelved set earns the loop one extra turn for the `tool_load` call
-itself.
-
-The model is resolved by the runtime's `ModelSource`, built by the composition
-root from `[dreamer]`'s model alias; no model id or route string is written here.
-"""
+"""Delegate production cognition passes to the shared Dreamer runtime."""
 
 from __future__ import annotations
 
@@ -92,11 +79,7 @@ class DreamerAgentRunner:
         result_caps: Mapping[str, int] | None = None,
         bound_tool_arguments: bool = False,
     ) -> None:
-        """`param_names` and `result_caps` are two of the ceilings the guard
-        builds (R-99, the result size cap); left out, the guard holds
-        neither. The per-pass memory ceiling is not built: a session has no
-        per-tool, memory or pass-wide call ceiling (DEC-247), only the
-        loop's rounds, tokens and clock."""
+        """Supply argument names and result limits to the session guard when available."""
         self._runtime = runtime
         self._metrics = metrics if metrics is not None else Metrics()
         self._agent_name = agent_name
@@ -170,12 +153,7 @@ class DreamerAgentRunner:
     def _guard(
         self, tool_names: list[str], param_names: Mapping[str, frozenset[str]] | None,
     ) -> DreamGuard:
-        """One `DreamGuard` for a session, with NO call ceiling of any kind
-        (DEC-247): not per tool, not over the memory cluster, not over every
-        verb. A session is bounded by `AdaptorBudget`'s rounds, tokens and wall
-        clock alone. What the guard still does is the safety half: R-7 (a tool
-        the session does not hold), R-99 (an argument a tool does not declare)
-        and the result size cap."""
+        """Bound sessions by their overall budgets without imposing per-tool call counts."""
         return DreamGuard(
             adaptor="cognition",
             budgets=dict.fromkeys(tool_names, 0),

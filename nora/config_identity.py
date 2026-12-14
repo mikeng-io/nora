@@ -78,12 +78,8 @@ class AuthenticationIssuerConfig(BaseModel):
 
 
 class OnboardingCollectionConfig(BaseModel):
-    """One operator-approved onboarding rule (`identity.md` «Platform
-    discovery and membership»): `collection`'s member set flows into the
-    named scope under the named provisioning service's authenticated
-    identity. Nothing onboards implicitly — every rule is declared and its
-    admission is the same service+scope check the roster endpoint applies.
-    """
+    """Require an explicit collection, scope and authenticated provisioning service under the same
+    admission check as roster updates."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -105,10 +101,8 @@ class OnboardingCollectionConfig(BaseModel):
 
 
 class OnboardingConfig(BaseModel):
-    """Managed-identity onboarding: which collection member sets feed which
-    scopes through the provisioning boundary, and the reconciliation
-    cadence. An absent section — or empty `collections` — keeps current
-    behavior: no collection ever onboards implicitly."""
+    """Declare managed collection mappings and reconciliation cadence. Missing or empty collections
+    disable implicit onboarding."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -134,15 +128,8 @@ class OnboardingConfig(BaseModel):
 
 
 class IdentityBackendConfig(BaseModel):
-    """`[identity]` — which backend owns person binding and scoped grants.
-
-    `file` (the default) is `identity.toml` + `policy.toml` exactly as
-    today — unchanged, hot-reloaded every 3s, and requiring no Ory service.
-    `managed` selects Kratos + Keto + PostgreSQL under the same ports; it
-    needs every managed URL before a deployment can be built. A backend
-    change is a boot-time decision — it builds a different object graph, so
-    it is a restart, never a hot reload.
-    """
+    """File identity reloads local data every three seconds. Managed identity requires all service
+    URLs. Switching graphs requires a restart."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

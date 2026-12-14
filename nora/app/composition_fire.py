@@ -69,9 +69,8 @@ async def build_recover(
     clock: Any, compute_backends: Any, compute_jobs: Any, metrics: Any,
 ) -> RecoverWiring:
 
-    # Compute-job boot recovery, ALSO unconditional, and for the SAME reason — deliberately
-    # NOT behind `cfg.compute.enabled`: a deployment that crashes mid-delivery and then
-    # flips `[compute] enabled=false` would otherwise leave any `FIRING` `ComputeJob` row…
+    # Recover even when compute is disabled so interrupted deliveries cannot remain stuck after a
+    # configuration change.
     lost_jobs = await compute_poller_recover(
         store=compute_jobs,
         metrics=metrics,
@@ -158,9 +157,7 @@ def _fire_turn_args(
         "shared": shared,
         "self_ids": registry.self_aliases(),
         "media_join": media_join,
-        # The shared quote-window resolver (DEC-195). The SAME instance `build_assembler` above
-        # holds — a fire turn reads the same `context_window`-sized transcript a tag reply does,
-        # and a reply INSIDE that window can still quote a parent outside it, whether or not…
+        # Share the assembler's quote resolver so fire turns read the same window.
         "quote_window": quote_window,
         "doctrine_store": doctrine_store,
         "metrics": metrics,
@@ -194,13 +191,10 @@ def _fire_grounding_args(
 ) -> Any:
     """The read-side grounding a fire determination grounds on."""
     return {
-        # The reminder-derived Event registry (DEC-139): kind -> factory, wired here at the
-        # composition root so the domain type stays free of app wiring. The registry holds the
-        # kinds whose Events are PRODUCED BY a due Reminder row; compute/relay/lost-job call…
+        # Bind reminder event factories here to keep composition out of domain types.
         "event_registry": {
-            # The proactive act turn: a row the Cognition session's `remind` writes, built
-            # `person_id=None`. Registered unconditionally — a row of this kind can only exis…
-            # writer was once wired, and an unregistered kind fails the row `failed_error` wi…
+            # Always register proactive events because queued rows survive changes to writer
+            # configuration. None marks the absent person ID.
             "proactive": proactive_occasion,
         },
         "standing_store_timeout_seconds": cfg.standing.store_timeout_seconds,
@@ -226,12 +220,10 @@ def _fire_occasion_args(cfg: Any, participation_runner: Any, proactive_runner: A
         # occasion is disabled, which is also exactly when no participation
         # Event can reach `speak` (no policy marks one, no trigger exists).
         "participation_runner": participation_runner,
-        # The proactive act turn's runner: the same auto-runner, under its own name. Gated on a
-        # HOME ROOM existing: a row written yesterday still comes due; the screen below admits it,…
+        # A pending proactive row can still come due after its home room changes.
         "proactive_runner": proactive_runner,
-        # The shadow mirror: wired only when the operator turned BOTH the occasion AND the
-        # review surface on — a mirrored determination always cleared the room opt-in and the
-        # enabled gate first. The channel id is validated non-empty by `ParticipationConfig`…
+        # Enable shadow review only for an enabled occasion with room opt-in and a validated
+        # destination.
         "shadow_channel": (
             cfg.participation.shadow_channel
             if cfg.participation.enabled and cfg.participation.shadow
@@ -349,16 +341,14 @@ def compute_poller(
     access: Any = None, persons: Any = None,
 ) -> ComputePollerWiring:
 
-    # The compute-job poller: a background loop, gated on BOTH the feature flag and a live
-    # `fire_path` (a compute job is delivered as a fire turn into the same conversation,
-    # exactly as a reminder is). `compute_backends` is only non-empty when…
+    # Require an active fire path because completed jobs deliver as turns in their originating
+    # conversation.
     if cfg.compute.enabled and fire_path is not None and compute_backends:
         compute_poller = ComputeJobPoller(
             store=compute_jobs,
             backends=compute_backends,
             documents=document_service if cfg.documents.enabled else None,
-            # A finished clip's bytes are kept where a generated image's are (DEC-138): the
-            # same blob store and media index, so `media_search` / `media_send` reach it.
+            # Store finished videos alongside generated images so media search can find both.
             blobs=blobs,
             media=media_objects,
             # `speak`, NOT `run`: `run` is the heartbeat's reminder-shaped

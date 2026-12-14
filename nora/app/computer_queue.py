@@ -1,38 +1,7 @@
-"""The per-scope computer FIFO: durable admission, one segment at a time.
-
-`ComputerAdmission.submit` is the only way work reaches a scope's VM. It
-writes the `computer_tasks` row FIRST — the durable intent, carrying the
-typed request (`payload.tool` + `payload.args`) and the delivery provenance
-(`origin`) — then:
-
-- **Fast path.** The row is claimed head-of-queue in the same call
-  (`try_claim_head`: still `queued`, the scope's oldest `queued` row, and NO
-  `running` row). The CALLER executes its segment through `run_segment` — a
-  child task the registry can cancel — and the terminal row is marked
-  `delivered` when the reply reached the caller.
-- **Queued.** The row is not head: a stream pointer goes on
-  `nq:computer:<scope>` and `ComputerQueueRunner` claims and EXECUTES it,
-  rebuilding the call from the durable payload through `dispatch` under
-  `current_segment` — so a restart loses nothing the row held, and the
-  rebuild re-runs the tool's own admission path (fresh policy) rather than
-  replaying a captured closure. Completion reaches the origin room through
-  the existing deferred delivery (`compute_jobs`, `ComputeJobPoller`),
-  retried until `delivered_at` lands.
-- **Worker.** A sub-agent's job is a `kind="worker"` segment its own
-  backend submits and waits on (`wait_for_grant`): the runner never
-  executes it (no dispatcher for the kind), the job task executes under
-  `current_segment`, and its nested computer calls inherit the parent's
-  slot instead of enqueueing behind it.
-
-`ComputerQueueRunner` is granter, dispatcher and watchdog. A `running` row
-whose executor is not in the registry is owner-lost: before any successor
-is granted, `reconcile` reads the VM's actual process state — quiet closes
-the row `interrupted` (uncertain effects are NEVER replayed); busy or
-unknown keeps the scope blocked (an idle timeout is not proof the old
-command stopped), bounded by `ORPHAN_AFTER`. The terminal row is written
-before the stream ack; a delivery failure leaves the pointer pending, so
-delivery is retried, never dropped.
-"""
+"""Admit one segment per scope in FIFO order. Never replay uncertain effects after owner loss.
+Verify guest quiet before freeing the scope because an idle timeout proves nothing about running
+commands. Persist terminal state before acknowledging and leave failed deliveries pending for
+retry."""
 
 from __future__ import annotations
 
@@ -86,15 +55,8 @@ RESULT_CHARS = 20000
 
 @dataclass(frozen=True, slots=True)
 class SubmittedTask:
-    """What `submit` answers.
-
-    `granted`: the row is `running` FOR THIS CALLER — execute the segment
-    through `run_segment`. `inherited`: the caller is inside a parent's
-    slot — run inline, no row was made. `result`: the row reached a
-    terminal state while the caller waited. Otherwise the task is queued
-    and its completion is delivered, not answered now. `granted` is never
-    set for a row the RUNNER claimed — a claim grants execution to exactly
-    the claimer."""
+    """Only the claimer may execute a grant. Inherited calls run inline without new rows. A result
+    has settled during the wait, otherwise queued work delivers later."""
 
     task: ComputerTask
     granted: bool = False
@@ -144,11 +106,8 @@ def cut_result(reply: Mapping[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class _PendingResult:
-    """A terminal outcome the store could not take yet: the segment's OWN
-    result, retained with the execution owner — never genericised into
-    `interrupted` — retried until the write lands. `consumed` is set when
-    the caller already saw the reply (the fast path answers live), so the
-    persisted row marks delivered instead of being handed off twice."""
+    """Retain the executor's original terminal result when storage fails so recovery preserves the
+    outcome."""
 
     status: str
     result: dict[str, Any]
@@ -156,12 +115,8 @@ class _PendingResult:
 
 
 class SegmentRegistry:
-    """The in-process executors holding granted segments: `task_id` → the
-    asyncio task actually running it. Shared by `ComputerAdmission` (the
-    submitter-side fast path and worker jobs) and `ComputerQueueRunner` (the
-    deferred dispatch), so a cancel or a watchdog can reach the real work —
-    a `running` row with no registered executor is owner-lost, never
-    silently handed a successor."""
+    """Track executors by task ID so cancellation reaches actual work. A running row without an
+    executor means ownership was lost and requires reconciliation before a successor can run."""
 
     def __init__(self, *, pending_dir: Path | None = None) -> None:
         self._tasks: dict[UUID, asyncio.Task[Any]] = {}
@@ -169,15 +124,8 @@ class SegmentRegistry:
         # take: an uncertain exit holding its real result, or a finish the
         # store refused — retried until the write lands, never replayed.
         self._pending: dict[UUID, _PendingResult] = {}
-        # `pending_dir` makes the map durable across restart. It MUST be an
-        # app-owned writable persistent root (`/app/state/computer` in the
-        # deployment: the same mount class as OAuth state — private, not the
-        # read-only provisioner scope registry and not the ephemeral image
-        # layer). One process owns it for its whole lifetime via an
-        # exclusive `flock`; a second owner fails closed at construction —
-        # two owners writing whole-map snapshots would lose each other's
-        # entries. Construction refuses unsafe state rather than treating
-        # corrupt/unreadable data as an empty store.
+        # Keep the journal private and persistent. Hold an exclusive lifetime lock because
+        # concurrent whole-map writes lose entries. Reject corrupt state instead of resetting it.
         self._pending_dir = pending_dir
         self._pending_path: Path | None = None
         self._lock_fd: int | None = None
@@ -187,13 +135,7 @@ class SegmentRegistry:
             self._open_pending_store()
 
     def close(self) -> None:
-        """Release the lifetime lock for explicit shutdown and for GC.
-
-        One process owns the journal for its lifetime; `close` is how that
-        lifetime ENDS cleanly — a final checkpoint, then the fd (whose close
-        drops the flock). Idempotent, and safe from `__del__`: an
-        abandoned registry still releases its lock, so the next process —
-        or the next owner in the same tests — is not refused forever."""
+        """Release exclusive journal ownership at shutdown or collection."""
         if self._closed:
             return
         self.accepting = False
@@ -211,13 +153,7 @@ class SegmentRegistry:
         self.close()
 
     def _open_pending_store(self) -> None:
-        """Take exclusive lifetime ownership and recover the durable map.
-
-        Refuses (raises) when: the root is not a real private directory, a
-        second owner holds the lock, or the stored snapshot is
-        missing-shaped/corrupt — quarantined to `<name>.corrupt-<utc>` so
-        evidence survives and an operator decides, never silently emptied
-        and later overwritten."""
+        """Quarantine corrupt journals for inspection instead of overwriting them."""
         directory = self._pending_dir
         if directory is None:
             return  # invariant: called only when pending_dir is set
@@ -288,12 +224,7 @@ class SegmentRegistry:
             "place until an operator removes or repairs it deliberately")
 
     def _spill(self) -> bool:
-        """Rewrite the durable map: strict typed serialization (no coercion —
-        a result that does not round-trip JSON fails the checkpoint), a
-        fresh private temp file, fsync, atomic replace, then a directory
-        fsync so the rename survives power loss. `False` means NOT durable:
-        callers propagate that, and the in-memory copy still holds the
-        same-process semantics."""
+        """Atomically checkpoint private state only if results round-trip through JSON."""
         if self._pending_path is None:
             return False
         payload = {
@@ -341,29 +272,20 @@ class SegmentRegistry:
 
     def retain(self, task_id: UUID, status: str, result: Mapping[str, Any],
                *, consumed: bool = False) -> bool:
-        """Journal an outcome the store could not (yet) take. Returns the
-        durable-checkpoint result: `False` means the file did not take it —
-        the entry still holds same-process semantics in memory, and the
-        caller must not imply durable retention happened."""
+        """Retain the outcome in memory. False means the checkpoint failed, so callers cannot claim
+        durable retention."""
         old = self._pending.get(task_id)
         self._pending[task_id] = _PendingResult(
             status=status, result=dict(result),
             consumed=consumed or (old.consumed if old is not None else False))
-        # Durable only when a journal exists AND took the checkpoint; the
-        # memory entry always holds so this process keeps its semantics —
-        # the CALLER decides whether the failed write must revert a
-        # `consumed` claim (`mark_consumed` handles it).
+        # A retained memory entry survives only this process. Only a successful journal checkpoint
+        # grants durability.
         return self._pending_path is not None and self._spill()
 
     def mark_consumed(self, task_id: UUID) -> bool:
-        """The caller saw the retained reply: the row, once it persists,
-        counts as delivered, never handed to the room a second time.
-        `False` = the consumed disposition did not reach disk — the
-        in-memory marker still prevents a same-process re-delivery, but a
-        restart before the next successful checkpoint can hand the
-        live-delivered result to deferred delivery again. That residual
-        cannot be closed locally once the reply is out; the caller logs it
-        as a real boundary, never a durable success."""
+        """Record live consumption so deferred delivery cannot repeat the reply once persistence
+        succeeds. False means the mark is not on disk: a restart before the next checkpoint can
+        redeliver."""
         old = self._pending.get(task_id)
         if old is None or old.consumed:
             return self._pending_path is not None
@@ -377,10 +299,7 @@ class SegmentRegistry:
         return self._pending.get(task_id)
 
     def clear_pending(self, task_id: UUID) -> bool:
-        """Drop the entry and checkpoint. `False` = the durable map still
-        holds it: a stale entry replays safely (`_persist_pending` converges
-        on the terminal row, SQL `delivered_at` is the authority), so the
-        caller logs and continues rather than treating the drop as lost."""
+        """False leaves a stale checkpoint that can safely converge on the terminal row."""
         self._pending.pop(task_id, None)
         return self._spill()
 
@@ -453,12 +372,7 @@ class ComputerAdmission:
         if segment_id is not None:
             parent = await self._tasks.get(segment_id)
             now = self._clock()
-            # Inheritance needs a LIVE grant: `running`, not cancel-flagged,
-            # not past its deadline, and still OWNED by a registered
-            # executor of this registry. A terminal, cancelled, expired or
-            # owner-lost parent — or a segment id nothing owns — cannot
-            # authorize new work under its slot; the call falls through to
-            # a FRESH admission on the caller's own authority.
+            # Inheritance requires a registered executor still holding a live, uncancelled grant.
             live = (
                 parent is not None and parent.status == RUNNING
                 and parent.cancel_requested_at is None
@@ -468,10 +382,8 @@ class ComputerAdmission:
                 return SubmittedTask(task=_ephemeral(scope, kind, now),
                                      inherited=True)
             if live:
-                # The durable row is bound to the scope it was admitted for. A
-                # rebuilt call that resolves a DIFFERENT partition — the room's
-                # unit or DM anchor moved under the queued row — is never run
-                # under the old grant and never retargeted: it is unavailable.
+                # Reject partition changes because a moved unit or DM anchor cannot inherit the
+                # original scope's grant.
                 moved = _ephemeral(scope, kind, now)
                 return SubmittedTask(task=moved, result=replace(
                     moved, status=UNAVAILABLE, finished_at=self._clock(),
@@ -525,14 +437,9 @@ class ComputerAdmission:
     async def run_segment(
         self, task: ComputerTask, work: Awaitable[Mapping[str, Any]],
     ) -> Mapping[str, Any]:
-        """Execute a granted segment in a registered child task.
-
-        The child sets `current_segment` (nested calls inherit) and writes
-        the terminal row itself — cancelled by the queue, failed by an
-        exception, or the reply's own status — so a caller that dies
-        mid-segment leaves a closing executor, not an orphaned grant. The
-        reply reaching the caller marks the row `delivered`; a caller
-        cancelled first leaves delivery to `on_terminal`."""
+        """Let the child finalize the grant even if its caller dies. Nested calls inherit the
+        segment. If the caller is cancelled before receiving the reply, on_terminal handles
+        delivery."""
         outcome: dict[str, Mapping[str, Any]] = {}
 
         async def _run() -> None:
@@ -542,10 +449,8 @@ class ComputerAdmission:
             except asyncio.CancelledError:
                 reply = {"status": "cancelled",
                          "note": "The computer task was stopped while it ran."}
-                # `cancelled` is written only when the VM itself reports no
-                # surviving work — a stopped HTTP awaiter is not a stopped
-                # guest command. Busy or unreadable leaves the row
-                # `running`: owner-lost, the watchdog's reconcile owns it.
+                # A cancelled HTTP wait cannot prove the guest stopped. Require guest confirmation
+                # before recording cancellation.
                 await self._finish_guarded(task, "cancelled", reply)
                 raise
             except BaseException as exc:
@@ -553,12 +458,8 @@ class ComputerAdmission:
                 await self._finish_guarded(task, "unavailable", reply)
                 raise
             else:
-                # `_finish_guarded` journals the returned outcome before its
-                # quiet/SQL waits — the shared path every executor and the
-                # cancellation/exception exits pass through — and the entry
-                # is NOT cleared after a successful finish: `consumed`/
-                # `delivered` disposition is only durably settled by
-                # `delivered()` (live handoff) or the deferred path.
+                # Journal the outcome before waiting for guest quiet or SQL. Retain it after
+                # completion until live or deferred delivery settles its disposition.
                 await self._finish_guarded(task, row_status(reply), reply)
                 outcome["reply"] = reply
             finally:
@@ -598,19 +499,12 @@ class ComputerAdmission:
         if row is not None and row.status in TERMINAL:
             durable = await self.delivered(task.id)
         else:
-            # The row could not be confirmed terminal (an uncertain exit
-            # still holding the scope, or a finish the store refused). The
-            # caller saw the reply: the retained pending persists later and
-            # marks delivered then — never a second handoff.
+            # Preserve live consumption even if the terminal write is still pending so recovery
+            # cannot deliver twice.
             durable = self.executors.mark_consumed(task.id)
         if not durable:
-            # The durable handoff could not be committed — the reply does
-            # NOT go out as the answer (delivering it AND leaving the result
-            # deferred-eligible would be the duplicate this contract
-            # forbids). The caller gets the task's identity: the original
-            # outcome stays journaled and the deferred path delivers it
-            # while the row's `delivered_at` is empty — the journal never
-            # carries an unconfirmed `consumed` claim.
+            # Withhold the reply when durable handoff fails because deferred delivery could
+            # otherwise repeat it.
             return {"status": "unavailable", "task": str(task.id),
                     "note": "That computer task finished, but its answer "
                             "could not be committed for delivery — it may "
@@ -639,31 +533,23 @@ class ComputerAdmission:
 
     async def finish(self, task_id: UUID, *, status: str,
                      result: Mapping[str, Any]) -> None:
-        """The executing caller's close: terminal row persisted, under the
-        same guest-quiet gate every executor honors — a worker whose nested
-        segments left detached guest work stays `running` until the VM is
-        observed quiet."""
+        """Close only after guest quiet so surviving nested work cannot escape the scope's slot."""
         task = await self._tasks.get(task_id)
         if task is None:
             return
         await self._finish_guarded(task, status, result)
 
     async def cancel(self, task_id: UUID) -> ComputerTask | None:
-        """Cancel a task AND drain its executor. A queued row closes
-        `cancelled` at once; a running one is flagged, its executor task is
-        cancelled and awaited — only a confirmed stop returns `cancelled`.
-        An executor that will not stop, or an owner that is gone, closes
-        `interrupted` (uncertain effects are never replayed), never
-        `cancelled` on a flag alone."""
+        """Close queued rows directly. Flag running work, cancel and drain its executor before
+        confirming cancellation; one that will not stop closes interrupted, never cancelled."""
         row = await self._tasks.request_cancel(task_id, now=self._clock())
         if row is None or row.status != RUNNING:
             await self._acts.observe_job(str(task_id), row)
             return row
         executor = self.executors.executor(task_id)
         if executor is None:
-            # No executor on this side: the GUEST's own quiet is the only
-            # proof its command stopped. Busy or unreadable stays `running`
-            # and the scope stays excluded.
+            # No executor on this side: the GUEST's own quiet is the only proof its command stopped.
+            # Busy or unreadable stays `running` and the scope stays excluded.
             if await _guest_quiet(self._reconcile, row.scope, seconds=DRAIN_SECONDS) \
                     and not await _persist_pending(
                         executors=self.executors, tasks=self._tasks,
@@ -692,20 +578,15 @@ class ComputerAdmission:
         return fresh
 
     async def delivered(self, task_id: UUID) -> bool:
-        """The terminal result was consumed live: `delivered_at`, so
-        `on_terminal` does not hand it to deferred delivery. Returns the
-        DURABLE handoff — journal checkpoint AND SQL stamp — not merely
-        that the caller was told."""
+        """Persist live consumption so the terminal callback cannot send the result again. True
+        only for a durable handoff (journal and SQL stamp), not merely a told caller."""
         row = await self._tasks.get(task_id)
         if row is None:
             return True  # nothing owed: no row, no disposition to settle
         if row.status not in TERMINAL:
             return False  # not durable evidence — a live row's mark is not
-        # The journal records the OUTCOME (`consumed` stays False). The
-        # delivery intent is operation-local and goes straight to the SQL
-        # authority — never into the serialized map, where an unrelated
-        # scope's checkpoint would flush an unconfirmed `consumed` claim to
-        # disk and a restart would stamp a never-delivered result.
+        # Keep delivery intent local until SQL confirms it. An unrelated checkpoint could otherwise
+        # stamp an undelivered reply as consumed on restart.
         self.executors.retain(task_id, row.status, row.result)
         try:
             # The election IS the durable disposition: a deferred outbox
@@ -745,22 +626,9 @@ async def _finish_guarded(
     finish: Callable[[UUID, str, Mapping[str, Any]], Awaitable[bool]],
     task: ComputerTask, status: str, reply: Mapping[str, Any],
 ) -> bool:
-    """Terminalize, gated on the guest having actually stopped.
-
-    EVERY guest-effectful outcome — answered, refused mid-run, uncertain or
-    cancelled — holds the scope's exclusion until the guest reports quiet:
-    an answered `computer_run` can leave a detached `nohup` or tmux job
-    behind, and the HTTP reply is not proof the work stopped. Only an
-    observed `quiet` verdict proves it: busy or unknown keeps the row
-    `running` and the scope blocked, with the real outcome retained for
-    the reconcile pass to persist (never replayed). The one exception is a
-    reply that provably never reached the guest (`no_guest_effect` — a
-    pre-admission refusal); it terminalizes at once."""
-    # The ORIGINAL outcome is journaled before ANY wait — quiet-check or
-    # SQL write — because a restart inside either would otherwise lose it
-    # and a fresh owner would close the row as a generic interruption.
-    # `consumed` stays False until a durable disposition exists; a failed
-    # checkpoint is logged, never faked.
+    """Hold the scope for every guest effect until the VM confirms quiet."""
+    # Journal before either wait because a restart during quiet checks or SQL could lose the
+    # original outcome.
     if not executors.retain(task.id, status, cut_result(dict(reply))):
         log.error("computer task %s outcome retained in memory only; the "
                   "durable journal did not take it", task.id)
@@ -778,11 +646,7 @@ async def _persist_pending(
     *, executors: SegmentRegistry, tasks: ComputerTaskStore,
     clock: Callable[[], datetime], task_id: UUID,
 ) -> bool:
-    """Persist a retained outcome once the guest is observed quiet (or the
-    row is past `ORPHAN_AFTER`): the row goes terminal with the ORIGINAL
-    result, never a generic interruption. True when the row is terminal —
-    its result landed, or someone else already closed it. False keeps the
-    pending result for the next pass."""
+    """Persist the original result once the guest is quiet or the orphan deadline passes."""
     pending = executors.pending_result(task_id)
     if pending is None:
         return False
@@ -818,10 +682,7 @@ async def _guest_quiet(
     reconcile: Callable[[str], Awaitable[str]] | None,
     scope: str, *, seconds: float,
 ) -> bool:
-    """Bounded wait for the scope's VM to report NO surviving work: `quiet`
-    is the one verdict that confirms a cancelled command actually stopped
-    (its process group is gone). Busy — or the VM that will not say — is
-    never a stop, so the row keeps `running` and the scope stays excluded."""
+    """Only a quiet guest confirms cancellation within the bounded wait."""
     if reconcile is None:
         return False
     loop = asyncio.get_running_loop()
@@ -836,13 +697,8 @@ async def _guest_quiet(
 
 
 class ComputerQueueRunner:
-    """The granter/dispatcher/watchdog loop. `run_forever` is composition's
-    task; `tick` is one reconcile+grant pass (the testable half).
-
-    `dispatch` maps a task `kind` to the executor that rebuilds and runs its
-    durable request — `native`, `browse` and `capture` re-enter the tool
-    path; kinds with no dispatcher (`worker`) are claimed only by their own
-    submitter, never by the runner."""
+    """Reconcile executors and grant queued work. Only the submitter may claim a worker row because
+    the runner has no dispatcher for it."""
 
     def __init__(
         self, *, tasks: ComputerTaskStore, redis: Any,
@@ -905,9 +761,7 @@ class ComputerQueueRunner:
             self._dispatch[kind] = executor
 
     async def _group(self, stream: str) -> None:
-        """Create the consumer group once per stream. Only an actual create
-        or the group's own BUSYGROUP answer marks it ready — a transient or
-        NOGROUP failure is retried next pass, never cached as success."""
+        """Cache readiness only after creation or BUSYGROUP so transient failures retry."""
         if stream in self._group_ready:
             return
         try:
@@ -920,8 +774,7 @@ class ComputerQueueRunner:
         self._group_ready.add(stream)
 
     async def _scopes(self) -> list[str]:
-        """The scopes with open work, from the table — the record of truth —
-        never a Redis SCAN (the dedicated credential stays narrow)."""
+        """Use durable open rows so Redis credentials need no SCAN permission."""
         return await self._tasks.open_scopes(limit=self._batch * 4)
 
     async def _note(self, task: ComputerTask, transition: str) -> None:
@@ -951,9 +804,8 @@ class ComputerQueueRunner:
                         verdict = await self._reconcile_scope(task.scope)
                 if verdict != "quiet":
                     continue  # busy or unreadable: never closed on age alone
-                # A retained outcome persists first: the row closes with
-                # the segment's REAL result, `interrupted` only when the
-                # owner left nothing behind.
+                # A retained outcome persists first: the row closes with the segment's REAL result,
+                # `interrupted` only when the owner left nothing behind.
                 if not await _persist_pending(
                         executors=self._executors, tasks=self._tasks,
                         clock=self._clock, task_id=task.id) \
@@ -1025,10 +877,7 @@ class ComputerQueueRunner:
                 seen.extend((mid, fields) for mid, fields in items)
             seen.extend(pending)
         except Exception as exc:
-            # NOGROUP means the cached "group exists" went stale (a flush or
-            # a trimmed stream dropped it): re-create next pass rather than
-            # stay broken behind the cache. The table-side maintenance
-            # below still runs — its authority is the row, not the stream.
+            # Invalidate readiness on NOGROUP so the next pass recreates the missing group.
             if "NOGROUP" in str(exc):
                 self._group_ready.discard(stream)
             log.exception("computer queue read failed")
@@ -1051,9 +900,8 @@ class ComputerQueueRunner:
                         if executor is not None:
                             executor.cancel()
                     continue
-                # Owner-lost: no executor here. Reconcile the VM's ACTUAL
-                # process state before this scope may grant again — an idle
-                # timeout is not proof the old command stopped.
+                # An idle timeout cannot prove the old command stopped. Check the VM before granting
+                # again. Busy or unknown keeps the scope blocked until the orphan limit.
                 verdict = "unknown"
                 if self._reconcile_scope is not None:
                     with contextlib.suppress(Exception):
@@ -1066,8 +914,6 @@ class ComputerQueueRunner:
                         running_row.id, now=self._clock(),
                         reason="the owner was lost; the VM is quiet")
                     await self._note(running_row, "interrupted")
-                # busy/unknown: keep the row running and the scope blocked;
-                # the orphan bound is the outer limit.
             return 0
         granted = 0
         for mid, fields in seen:
@@ -1086,12 +932,8 @@ class ComputerQueueRunner:
             if row.status != QUEUED:
                 await self._ack(stream, mid)
                 continue
-            # Re-check at the queue head: cancelled or past-deadline never
-            # starts — and a queued cancel is still DELIVERED. A
-            # `maintenance` row is claimed by its own submitter in the same
-            # call it was written: still `queued` here means the submitter
-            # died between the two, so the row is closed, never started —
-            # it has no dispatcher and must not sit at the head forever.
+            # Recheck cancellation and expiry before execution. Queued maintenance means its
+            # submitter died before claiming it, so close it rather than blocking the queue.
             if (row.kind == "maintenance"
                     or (row.deadline_at is not None
                         and row.deadline_at <= self._clock())
@@ -1123,31 +965,20 @@ class ComputerQueueRunner:
             log.error("computer queue worker died", exc_info=exc)
 
     async def _ack(self, stream: str, mid: Any) -> None:
-        """Ack the pointer, then bound the stream: the `computer_tasks` row
-        is the record of truth, so a trimmed pointer loses nothing — an
-        unannounced `queued` row is republished by reconcile, an acked one
-        needs no entry at all. `MAXLEN ~` trims whole nodes: cheap and
-        approximate is the right bound here."""
+        """Acknowledge before trimming because durable tasks can recover lost stream pointers."""
         with contextlib.suppress(Exception):
             await self._redis.xack(stream, GROUP, mid)
         with contextlib.suppress(Exception):
             await self._redis.xtrim(stream, maxlen=STREAM_MAX, approximate=True)
 
     async def _settle(self, stream: str, mid: Any, row: ComputerTask) -> None:
-        """Terminal delivery THEN ack: the row stands first, then the room
-        is told, then the pointer is dropped. A delivery failure leaves the
-        entry pending — reclaimed and retried, never silently dropped. A
-        row that is not terminal (its `finish` write could not persist) is
-        neither delivered nor acked: the pending pointer drives the later
-        pass that reconciles it."""
+        """Persist then deliver before acknowledgement so a failed delivery can retry."""
         if row.status not in TERMINAL:
             return
         pending = self._executors.pending_result(row.id)
         if pending is not None:
-            # Any retained entry on a terminal row converges: `consumed`
-            # decides whether the stamp is owed inside `_persist_pending`;
-            # the journal is then cleared either way — the row is the
-            # authority, `undelivered()` drives the one deferred handoff.
+            # Resolve any owed consumption stamp on the terminal row before clearing its journal
+            # entry.
             if not await _persist_pending(
                     executors=self._executors, tasks=self._tasks,
                     clock=self._clock, task_id=row.id):
@@ -1163,8 +994,7 @@ class ComputerQueueRunner:
         await self._ack(stream, mid)
 
     async def _execute(self, stream: str, mid: Any, task: ComputerTask) -> None:
-        """Run a claimed row's durable request through its dispatcher, close
-        the row with the typed reply, then settle (deliver + ack)."""
+        """Persist the typed result before delivery and acknowledgement."""
         me = asyncio.current_task()
         try:
             executor = self._dispatch[task.kind]
@@ -1231,14 +1061,8 @@ def _task_id(fields: Mapping[Any, Any]) -> UUID | None:
 
 
 class ComputerTaskBackend:
-    """`ComputeBackend` over a `computer_tasks` row: the deferred-delivery
-    half of the queue. `launch` is never called — a computer task is
-    submitted through `ComputerAdmission`, and the `compute_jobs` row is
-    written only when its terminal state needs delivering. `poll` reads the
-    row back: still open is `RUNNING`, `done` is `SUCCEEDED` with the
-    segment's actual report (its answer, capture path or note — the typed
-    result, never a generic word), anything else is `FAILED` with the row's
-    reason."""
+    """Admission owns launch. File a compute job only for deferred delivery of a terminal task and
+    return the actual segment report on success."""
 
     def __init__(self, *, tasks: ComputerTaskStore) -> None:
         self._tasks = tasks
@@ -1264,11 +1088,7 @@ class ComputerTaskBackend:
         if row.status in (QUEUED, RUNNING):
             return JobResult(status=JobStatus.RUNNING)
         result = dict(row.result or {})
-        # The typed result the row actually persisted: the prose the tool
-        # wrote first, then its provenance fields (capture path and digest,
-        # landing url, exit code), then the command output itself — a
-        # delivery that drops stdout or the capture's digest answers
-        # nothing.
+        # Keep the tool's prose first and include the persisted provenance alongside it.
         parts = [
             str(result.get(key)) for key in ("answer", "report", "note", "reason")
             if result.get(key)
@@ -1303,14 +1123,8 @@ async def deliver_computer_task(
     row: ComputerTask, *, jobs: Any, tasks: ComputerTaskStore,
     clock: Callable[[], datetime],
 ) -> None:
-    """Hand a terminal queued task's result to the deferred-delivery outbox.
-
-    Retryable and deduplicated: an already-`delivered` row, a worker whose
-    own job row IS the delivery (`origin.deliver == "job"`), and a task with
-    a `compute_jobs` row already filed for it (a retried delivery after a
-    crash) all stop here — the entry is re-driven until `delivered_at`
-    lands, never duplicated. A row naming no room is only marked delivered.
-    """
+    """Deduplicate outbox entries across retries until delivery is recorded. Workers have their own
+    job rows already. Mark roomless results delivered without sending."""
     import hashlib
     import json as _json
     from uuid import uuid4
@@ -1352,11 +1166,7 @@ async def deliver_computer_task(
             tag_id=str(origin.get("tag_id") or "") or None,
             payload={"task": str(row.id), "tool": tool, "kind": row.kind},
         ))
-        # Election AND filing in one durable step: `elect_delivery` stamps
-        # `delivered_at` and writes the outbox row in the same transaction,
-        # so a live `delivered()` stamp landing in this window wins the
-        # election and the job is never created — the single-disposition
-        # rule `delivered_at` alone could not make atomic.
+        # Commit election and outbox insertion together so live and deferred paths cannot both win.
         await tasks.elect_delivery(row.id, now=clock(), job=job)
         return
     # `delivered_at`, whether or not a room was named: the row's terminal

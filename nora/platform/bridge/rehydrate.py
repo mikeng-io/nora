@@ -120,15 +120,9 @@ def observation_to_dict(o: Observation) -> dict[str, Any]:
 def observation_from_dict(
     d: dict[str, Any], *, expect_scope: SourceScope | None = None,
 ) -> Observation:
-    """`observation_to_dict`'s inverse. Validates the full contract —
-    contract version, kind/op legality, actor/time invariants — at the
-    boundary, so a malformed or future payload fails closed rather than
-    degrading into a partially-typed state.
-
-    `expect_scope` binds the observation to the envelope it rode in on: the
-    observation's declared scope must equal the envelope's
-    platform/account/conversation/thread — an observation for another room
-    or account is a wrong-scope failure, not a record."""
+    """Validate version, operation, actor and time invariants before accepting stored
+    observations; a malformed or future payload fails closed. `expect_scope` must equal the
+    envelope's scope, and a mismatch is a failure, never a record."""
     contract = d.get("contract")
     if contract != OBSERVATION_CONTRACT:
         raise ValueError(f"unsupported observation contract {contract!r}")

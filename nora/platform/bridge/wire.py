@@ -1,14 +1,5 @@
-"""The shared authenticated bridge API (docs/design/platform/README.md).
-
-One vocabulary for POST /v1/actions, GET /v1/actions/{id}, GET /v1/self,
-GET /v1/health, GET /v1/reads, POST /v1/reads, and attachment custody
-GET/PUT /v1/attachments/{key}. Auth: Bearer token on every route.
-
-Every outcome is typed and honest: `confirmed` means the platform API returned
-success; `rejected` a definitive platform refusal; `unsupported` the op doesn't
-exist on this platform; `uncertain` the upstream call was made (or may have
-been) and its result could not be determined — never resolved to success.
-"""
+"""Require bearer authentication on every bridge route. Confirm only platform success. If a call may
+have reached the platform but its result is unknown, preserve uncertainty."""
 
 from __future__ import annotations
 
@@ -24,13 +15,8 @@ from nora.domain.actions import OWNER_KINDS, ActionOwner
 __all__ = ["OWNER_KINDS", "ActionOwner", "ActionRequest", "ActionResponse",
            "ActionState", "Outcome", "attachment_key_ok"]
 
-#: The `{opaque_key}` grammar both custody verbs enforce — the SAME charset
-#: the whatsapp bridge's `KEY_RE` and the instagram bridge's `custodyKeyRE`
-#: implement natively. Inbound keys are sha256 hex; app-minted outbound keys
-#: embed the action binding (`out-<action_id>-<i>`: colons and hyphens), so
-#: an alnum-only rule refuses every key the client can mint. `/` is excluded
-#: by the charset and `..` by the check below, so no key can name a path
-#: outside the custody dir.
+# Keep custody key characters aligned with WhatsApp and Instagram bridges. The charset excludes `/`
+# and `attachment_key_ok` refuses `..`, so no key can name a path outside the custody dir.
 ATTACHMENT_KEY_RE = re.compile(r"[A-Za-z0-9._~:-]{1,128}\Z")
 
 

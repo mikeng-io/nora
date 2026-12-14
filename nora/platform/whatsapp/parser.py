@@ -1,31 +1,5 @@
-"""whatsapp-bridge SSE event → NormalizedMessage.
-
-The bridge owns the WhatsApp wire; this module owns the normalization into
-Nora's vocabulary; the bridge's transport contract is the only place the
-shapes are defined — a drift here is a contract-test failure, not a judgment
-call. Field names below (`chat_jid`, `sender_phone`, `mentioned`, `quoted`,
-`media`, `timestamp_ms`) are the bridge's, verbatim.
-
-Dropped before a `NormalizedMessage` is built (the contract's own list):
-non-`message` types (heartbeat/dropped are listener-level, but this function
-still answers None for them so it stays total on its own), `from_me`
-(R-12's first pass), `status@broadcast`/newsletter JIDs (feeds, not rooms),
-and turns carrying neither text nor media.
-
-An EDIT arrives as an ordinary `message` event whose `edit_of` names the
-original stanza, with `text`/`media` describing the NEW content. It becomes
-`NormalizedMessage.edit_of = EditTarget(message_id=<that stanza id>)`, and
-ingest records it beside the message it edits rather than as a row of its own.
-`message_id` stays the edit's own stanza id —
-the original's is what `edit_of` names.
-
-A `reaction` or a `delete` (REVOKE) event becomes a `Touch` on the message
-its `target_id` names (`_parse_touch`), recorded beside that message and
-never as a message of its own.
-
-Never raises: one malformed event is logged and skipped, mirroring the
-sibling parsers — a bad turn must never kill the stream behind it.
-"""
+"""Preserve the edit's own stanza ID and name the original in edit_of. Record reactions and deletes
+beside their target. Skip malformed events because a bad message must not stop the stream."""
 
 from __future__ import annotations
 
@@ -48,18 +22,8 @@ log = logging.getLogger("nora.whatsapp.parser")
 
 
 def _media_ref(entry: dict) -> MediaRef:
-    """One bridge `media[]` entry reduced to what labelling needs.
-
-    `platform_id` and `fetch_token` are EMPTY: the event carries the FACT of
-    media, never the blob — custody is a later phase (contract §`media`), and
-    a handle that named nothing would be a custody failure waiting to be
-    counted. `filename` is deliberately NOT carried over: sender-supplied
-    names never render (`nora/domain/media.py`'s rule), and recording one
-    here would only create a place for it to leak from.
-
-    `media_type` is the sender-declared mimetype, stored verbatim —
-    `label_for`/`parse_media_type` already absorb the `; codecs=opus`
-    parameter form a voice note arrives with."""
+    """Leave fetch keys empty because bridge events report media without its bytes."""
+    # No filename: sender-supplied names never render, so recording one only creates a leak path.
     return MediaRef(
         platform_id="",
         media_type=str(entry.get("mimetype") or ""),
@@ -69,19 +33,7 @@ def _media_ref(entry: dict) -> MediaRef:
 
 
 def _mentioned_ids(entries: object) -> frozenset[str]:
-    """Every normalized id form of every `mentioned[]` entry.
-
-    BOTH forms when both are known — `"+<phone>"` AND the bare lid digits —
-    because `MentionPolicy` membership-tests this set against
-    `registry.self_aliases()`, and which form that set carries depends on
-    what `GET /self` returned (`nora.platform.whatsapp.self_id`). A mention
-    that matched only the form Nora happened not to advertise would be a tag
-    she never saw.
-
-    When the bridge resolved neither field, the entry's own JID is
-    normalized instead: a `@s.whatsapp.net` mention still yields its phone
-    form, a `@lid` mention its lid form. An entry that yields nothing is
-    skipped — a mention Nora cannot name is not evidence of being tagged."""
+    """Include phone and LID aliases because mention matching can use either form."""
     out: set[str] = set()
     if not isinstance(entries, list):
         return frozenset()
@@ -103,16 +55,7 @@ def _mentioned_ids(entries: object) -> frozenset[str]:
 
 
 def _quoted(quoted: object) -> Quote | None:
-    """The message this one replies to, as a pointer — `ReplyToNoraPolicy`'s
-    half of the engagement contract.
-
-    `author_id` gets the same normalization as `sender_id` (phone form, else
-    lid form, else raw), because the policy matches it against the same
-    self-alias set. `quoted_ts` is `quoted.timestamp_ms`, or **0 when the
-    bridge's recent-message cache predates the parent** — the reply relation
-    survives, the parent pointer does not: a `by_ts` lookup misses on 0 and
-    renders no parent, which is the honest degradation the contract pins.
-    """
+    """Normalize quote authors for admission. Zero means the parent predates the cache."""
     if not isinstance(quoted, dict):
         return None
     author_id = sender_form(
@@ -131,12 +74,7 @@ def _quoted(quoted: object) -> Quote | None:
 
 
 def _parse_touch(event: dict) -> NormalizedMessage | None:
-    """A bridge `reaction` or `delete` event → a `Touch` (see the module
-    docstring). Nora's own (`from_me`) is dropped (R-12); so is one naming no
-    target, and one from a status broadcast or a newsletter. A DM's touch is
-    parsed like a group's; the room gate drops it at ingest, as it drops a DM
-    message unless a policy.toml conversation admits it, and a DM from anybody
-    not in identity.toml is dropped whatever policy.toml says (R-101)."""
+    """Skip self, feeds and missing targets. DM touches still require ingest admission."""
     if event.get("from_me"):
         return None
     chat_jid = event.get("chat_jid")
@@ -190,7 +128,7 @@ def parse_event(event: dict) -> NormalizedMessage | None:
         if not isinstance(event, dict) or event.get("type") != "message":
             return None                     # heartbeat / dropped are listener-level
         if event.get("from_me"):
-            return None                     # R-12's first pass: never ingest our own sends
+            return None  # Exclude self echoes.
         chat_jid = event.get("chat_jid")
         if not isinstance(chat_jid, str) or not chat_jid:
             return None
@@ -204,10 +142,7 @@ def parse_event(event: dict) -> NormalizedMessage | None:
         text = str(event.get("text") or "").strip()
         if text:
             parts.append(text)
-        # Placeholders LAST and in `media[]` order — the same load-bearing
-        # trailing run `nora.domain.media.body_with_handles` rewrites on the
-        # Signal side once custody has the bytes. A voice-note-only turn
-        # survives through this line as a bare `[voice note]`.
+        # Keep placeholders last in media order so custody can rewrite the correct positions.
         parts += [render_placeholder(label_for(ref)) for ref in refs]
         if not parts:
             return None                     # neither text nor media — nothing to ingest

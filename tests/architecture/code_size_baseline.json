@@ -89,169 +89,42 @@
   "comment_blocks": 1
  },
  "nora/__main__.py": {
-  "comment_blocks": 9,
   "functions": {
-   "App.run": 176
-  },
-  "internal_docstrings": 2
- },
- "nora/agent/arithmetic.py": {
-  "comment_blocks": 9,
-  "internal_docstrings": 3
- },
- "nora/agent/dream_guard.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 2
- },
- "nora/agent/dreamer.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 7
- },
- "nora/agent/egress.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 1
- },
- "nora/agent/factory.py": {
-  "comment_blocks": 12,
-  "file_lines": 921
+   "App.run": 148
+  }
  },
  "nora/agent/guards.py": {
-  "comment_blocks": 36,
-  "file_lines": 1449,
+  "file_lines": 996,
   "functions": {
-   "Deliverer.deliver": 275,
-   "ReplyGuard.evaluate": 184
-  },
-  "internal_docstrings": 10
- },
- "nora/agent/intent_router.py": {
-  "comment_blocks": 1
- },
- "nora/agent/lineage.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/agent/link_owners.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 5
- },
- "nora/agent/links.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 4
- },
- "nora/agent/markdown.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 2
- },
- "nora/agent/mcp.py": {
-  "comment_blocks": 2
- },
- "nora/agent/outbound.py": {
-  "comment_blocks": 11,
-  "internal_docstrings": 5
- },
- "nora/agent/ports.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 1
- },
- "nora/agent/prefill.py": {
-  "comment_blocks": 8,
-  "functions": {
-   "_transcript_block": 147
-  },
-  "internal_docstrings": 9
- },
- "nora/agent/punctuation.py": {
-  "internal_docstrings": 1
- },
- "nora/agent/reaction.py": {
-  "comment_blocks": 1
- },
- "nora/agent/reasoning_carry.py": {
-  "internal_docstrings": 1
- },
- "nora/agent/reasoning_strip.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 4
+   "Deliverer.deliver": 232
+  }
  },
  "nora/agent/registry.py": {
-  "comment_blocks": 24,
-  "file_lines": 1143,
+  "file_lines": 811,
   "functions": {
-   "ToolRegistry.__init__": 333
+   "ToolRegistry.__init__": 237
   },
-  "internal_docstrings": 5
+  "internal_docstrings": 1
  },
  "nora/agent/relay.py": {
-  "comment_blocks": 2,
   "functions": {
-   "Relay.send": 149
+   "Relay.send": 145
   }
- },
- "nora/agent/room.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/agent/run_budget_transport.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 3
- },
- "nora/agent/security.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
  },
  "nora/agent/shared_state.py": {
-  "comment_blocks": 4,
   "functions": {
-   "read_shared": 255
+   "read_shared": 232
   }
- },
- "nora/agent/social_read.py": {
-  "internal_docstrings": 1
- },
- "nora/agent/structured.py": {
-  "comment_blocks": 2
- },
- "nora/agent/subagent_desk.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/agent/subagent_progress.py": {
-  "internal_docstrings": 2
- },
- "nora/agent/surface.py": {
-  "comment_blocks": 1
- },
- "nora/agent/tag_trace_sanitize.py": {
-  "comment_blocks": 1
- },
- "nora/agent/telemetry.py": {
-  "comment_blocks": 4
- },
- "nora/agent/tool_choice.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/agent/toolkit/interval.py": {
-  "internal_docstrings": 1
  },
  "nora/agent/tools.py": {
-  "comment_blocks": 12,
   "functions": {
-   "build_tool_specs": 312,
-   "build_tools": 121
+   "build_tool_specs": 271
   }
  },
- "nora/agent/video_desk.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 3
- },
  "nora/agent/whereis.py": {
-  "comment_blocks": 12,
   "functions": {
-   "Whereis.locate": 245
-  },
-  "internal_docstrings": 3
+   "Whereis.locate": 183
+  }
  },
  "nora/analytics/__main__.py": {
   "comment_blocks": 2,
@@ -273,72 +146,31 @@
  "nora/analytics/units.py": {
   "internal_docstrings": 3
  },
- "nora/app/adoption.py": {
-  "comment_blocks": 1
- },
- "nora/app/agent_runner.py": {
-  "comment_blocks": 8,
+ "nora/app/bridge_queue.py": {
+  "file_lines": 1147,
   "functions": {
-   "LiveAgentRunner.invoke": 151
+   "WorkRunner._run_ingest": 178
   }
  },
- "nora/app/assembler.py": {
-  "comment_blocks": 2
- },
- "nora/app/assess_dq.py": {
-  "internal_docstrings": 1
- },
- "nora/app/bridge_queue.py": {
-  "comment_blocks": 20,
-  "file_lines": 1352,
-  "functions": {
-   "WorkRunner._run_ingest": 213
-  },
-  "internal_docstrings": 16
- },
  "nora/app/cli.py": {
-  "comment_blocks": 7,
-  "file_lines": 932,
+  "file_lines": 821,
   "functions": {
-   "add_subcommands": 209
-  },
-  "internal_docstrings": 5
- },
- "nora/app/cognition_agent_runner.py": {
-  "internal_docstrings": 1
+   "add_subcommands": 192
+  }
  },
  "nora/app/composition.py": {
-  "comment_blocks": 11,
-  "file_lines": 1174,
+  "file_lines": 1065,
   "functions": {
    "_compose_dependencies": 756
-  },
-  "internal_docstrings": 1
- },
- "nora/app/compute_poller.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 3
- },
- "nora/app/computer_dispatch.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/app/computer_metrics.py": {
-  "comment_blocks": 1
+  }
  },
  "nora/app/computer_queue.py": {
-  "comment_blocks": 15,
-  "file_lines": 1365,
-  "internal_docstrings": 10
- },
- "nora/app/config_cli.py": {
-  "internal_docstrings": 8
+  "file_lines": 1175
  },
  "nora/app/documents_service.py": {
   "functions": {
    "DocumentService.publish": 137
-  },
-  "internal_docstrings": 6
+  }
  },
  "nora/app/fire.py": {
   "file_lines": 1195,
@@ -347,54 +179,8 @@
    "FirePath._turn": 281
   }
  },
- "nora/app/oauth_keepalive.py": {
-  "internal_docstrings": 1
- },
- "nora/app/otp.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/app/participation_measures.py": {
-  "comment_blocks": 1
- },
- "nora/app/pending.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/app/report.py": {
-  "comment_blocks": 1
- },
- "nora/app/revisions.py": {
-  "internal_docstrings": 1
- },
- "nora/app/social_expiry.py": {
-  "internal_docstrings": 1
- },
- "nora/app/social_perception.py": {
-  "internal_docstrings": 2
- },
  "nora/app/social_poller.py": {
-  "comment_blocks": 2,
-  "file_lines": 1165,
-  "internal_docstrings": 16
- },
- "nora/app/subagent_backend.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 3
- },
- "nora/app/subagent_runner.py": {
-  "internal_docstrings": 2
- },
- "nora/app/summons.py": {
-  "comment_blocks": 15,
-  "internal_docstrings": 6
- },
- "nora/app/summons_consumer.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/app/voice_events.py": {
-  "comment_blocks": 5
+  "file_lines": 1009
  },
  "nora/config.py": {
   "file_lines": 2291
@@ -444,47 +230,14 @@
   "file_lines": 1056
  },
  "nora/engagement/computer_context.py": {
-  "comment_blocks": 2,
   "functions": {
-   "ComputerContextReader._read": 161
-  },
-  "internal_docstrings": 2
- },
- "nora/engagement/context.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 8
- },
- "nora/engagement/mentions.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+   "ComputerContextReader._read": 158
+  }
  },
  "nora/engagement/pipeline.py": {
   "functions": {
    "EngagementPipeline._run_turn": 383
   }
- },
- "nora/engagement/self_presence.py": {
-  "internal_docstrings": 2
- },
- "nora/engagement/stages/deliver.py": {
-  "comment_blocks": 8,
-  "functions": {
-   "build": 127
-  }
- },
- "nora/engagement/stages/indicate.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 1
- },
- "nora/engagement/stages/invoke.py": {
-  "comment_blocks": 3,
-  "functions": {
-   "run": 146
-  },
-  "internal_docstrings": 1
- },
- "nora/engagement/subagents_context.py": {
-  "internal_docstrings": 2
  },
  "nora/infra/image_gen/xai_adapter.py": {
   "functions": {
@@ -531,45 +284,10 @@
    "SqlStimulusStore.view": 124
   }
  },
- "nora/ingest/comprehension.py": {
-  "comment_blocks": 13,
-  "internal_docstrings": 5
- },
- "nora/ingest/exif.py": {
-  "comment_blocks": 1
- },
- "nora/ingest/pipeline.py": {
-  "comment_blocks": 8,
-  "functions": {
-   "IngestPipeline._run": 123
-  },
-  "internal_docstrings": 5
- },
- "nora/ingest/policy.py": {
-  "comment_blocks": 1
- },
- "nora/ingest/stages/edit_media.py": {
-  "comment_blocks": 1
- },
- "nora/ingest/stages/edit_target.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 2
- },
  "nora/ingest/stages/media.py": {
-  "comment_blocks": 14,
   "functions": {
-   "run": 256
-  },
-  "internal_docstrings": 1
- },
- "nora/ingest/stages/quote_target.py": {
-  "comment_blocks": 1
- },
- "nora/ingest/stages/touch.py": {
-  "internal_docstrings": 1
- },
- "nora/ingest/stickers.py": {
-  "comment_blocks": 6
+   "run": 137
+  }
  },
  "nora/instructions/dreamer.py": {
   "comment_blocks": 5,
@@ -597,231 +315,30 @@
  "nora/language/presence_render.py": {
   "internal_docstrings": 2
  },
- "nora/obs/determination.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
- "nora/obs/errors.py": {
-  "comment_blocks": 2
- },
- "nora/obs/health.py": {
-  "comment_blocks": 5,
-  "functions": {
-   "build_health_app": 136
-  }
- },
- "nora/obs/logging.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 4
- },
  "nora/obs/metric_specs.py": {
   "file_lines": 1565
- },
- "nora/obs/metrics.py": {
-  "internal_docstrings": 1
- },
- "nora/obs/tracing.py": {
-  "comment_blocks": 8,
-  "internal_docstrings": 3
  },
  "nora/people/app/managed_authority.py": {
   "internal_docstrings": 1
  },
- "nora/persons.py": {
-  "comment_blocks": 9,
-  "functions": {
-   "load_persons": 144
-  },
-  "internal_docstrings": 1
- },
- "nora/persons_file.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 3
- },
- "nora/platform/bridge/actions.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/platform/bridge/client.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
- "nora/platform/bridge/envelope.py": {
-  "comment_blocks": 1
- },
- "nora/platform/bridge/inspection.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 3
- },
- "nora/platform/bridge/journal.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/platform/bridge/projection.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 10
- },
- "nora/platform/bridge/queue.py": {
-  "comment_blocks": 1
- },
- "nora/platform/bridge/service.py": {
-  "internal_docstrings": 2
- },
- "nora/platform/bridge/telemetry.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 4
- },
- "nora/platform/bridge/wire.py": {
-  "comment_blocks": 1
- },
- "nora/platform/discord/adapter.py": {
-  "comment_blocks": 15,
-  "functions": {
-   "DiscordAdapter.listen": 130
-  }
- },
  "nora/platform/discord/bridge_app.py": {
-  "comment_blocks": 10,
-  "file_lines": 1978,
+  "file_lines": 1802,
   "functions": {
-   "DiscordBridge._observation_events": 217
-  },
-  "internal_docstrings": 22
- },
- "nora/platform/discord/bridge_control.py": {
-  "comment_blocks": 2
- },
- "nora/platform/discord/channels.py": {
-  "comment_blocks": 1
- },
- "nora/platform/discord/discord_commands.py": {
-  "comment_blocks": 1
- },
- "nora/platform/discord/discord_presence.py": {
-  "internal_docstrings": 1
+   "DiscordBridge._observation_events": 206
+  }
  },
  "nora/platform/discord/listener.py": {
-  "comment_blocks": 4,
   "functions": {
-   "DiscordListener.listen": 169
+   "DiscordListener.listen": 150
   }
  },
- "nora/platform/discord/media.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/platform/discord/mention_resolve.py": {
-  "comment_blocks": 1
- },
- "nora/platform/discord/music_commands.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 3
- },
- "nora/platform/discord/music_manager.py": {
-  "comment_blocks": 18,
-  "file_lines": 1054,
-  "internal_docstrings": 11
- },
- "nora/platform/discord/music_notify.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 3
- },
- "nora/platform/discord/music_player.py": {
-  "comment_blocks": 23,
-  "file_lines": 1002,
-  "internal_docstrings": 6
- },
- "nora/platform/discord/music_tool_bridge.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 2
- },
  "nora/platform/discord/parser.py": {
-  "comment_blocks": 6,
-  "file_lines": 1132,
-  "internal_docstrings": 7
- },
- "nora/platform/discord/react.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
- "nora/platform/discord/self_id.py": {
-  "comment_blocks": 1
- },
- "nora/platform/discord/send.py": {
-  "comment_blocks": 8
- },
- "nora/platform/instagram/adapter.py": {
-  "comment_blocks": 1
- },
- "nora/platform/instagram/ids.py": {
-  "comment_blocks": 1
- },
- "nora/platform/instagram/media.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/platform/instagram/parser.py": {
-  "comment_blocks": 18,
-  "internal_docstrings": 10
- },
- "nora/platform/instagram/roster.py": {
-  "comment_blocks": 6
- },
- "nora/platform/instagram/self_id.py": {
-  "comment_blocks": 1
- },
- "nora/platform/instagram/send.py": {
-  "comment_blocks": 4,
-  "internal_docstrings": 6
- },
- "nora/platform/registry.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/platform/signal/adapter.py": {
-  "comment_blocks": 1
- },
- "nora/platform/signal/directory.py": {
-  "internal_docstrings": 1
- },
- "nora/platform/signal/media.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 2
+  "file_lines": 954
  },
  "nora/platform/signal/parser.py": {
-  "comment_blocks": 6,
   "functions": {
-   "parse_observations": 270
-  },
-  "internal_docstrings": 10
- },
- "nora/platform/signal/self_id.py": {
-  "internal_docstrings": 2
- },
- "nora/platform/signal/send.py": {
-  "comment_blocks": 12,
-  "functions": {
-   "SignalSender.send": 143
-  },
-  "internal_docstrings": 6
- },
- "nora/platform/whatsapp/adapter.py": {
-  "comment_blocks": 2
- },
- "nora/platform/whatsapp/jid.py": {
-  "comment_blocks": 1
- },
- "nora/platform/whatsapp/parser.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 4
- },
- "nora/platform/whatsapp/send.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 4
- },
- "nora/policy.py": {
-  "comment_blocks": 7,
-  "internal_docstrings": 3
+   "parse_observations": 224
+  }
  },
  "nora/presence/__main__.py": {
   "comment_blocks": 3,
@@ -865,9 +382,6 @@
   "comment_blocks": 11,
   "file_lines": 1125,
   "internal_docstrings": 6
- },
- "nora/tag.py": {
-  "internal_docstrings": 2
  },
  "nora/testing/decision_log.py": {
   "comment_blocks": 3

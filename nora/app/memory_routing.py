@@ -12,18 +12,8 @@ from nora.policy import DEFAULT_WORKSPACE, Policy
 
 
 def workspaces_of_person(policy: Policy, person_id: str) -> tuple[str, ...]:
-    """The Nora workspaces `person_id` BELONGS to: those holding a unit with a
-    room whose `persons` list names them. Sorted, so a page renders them in
-    one order.
-
-    WITHOUT `[units]` there is one workspace and everyone is in it: the
-    answer is `(DEFAULT_WORKSPACE,)` for any person — including for a person
-    who is only in `persons = "*"` rooms.
-
-    WITH `[units]`, a `persons = "*"` room establishes nobody's membership —
-    it admits whoever is in the room, and the policy cannot say who that is —
-    so it is not counted, and a person who is ONLY in such rooms belongs to no
-    workspace and is shown nothing, rather than a guessed one."""
+    """Sort for stable display. Without units everyone shares the default workspace. With units an
+    open room cannot establish named membership."""
     if not policy.units_declared:
         return (DEFAULT_WORKSPACE,)
     # ponytail: membership is a FILE fact — a guild entry's `persons` already
@@ -37,18 +27,8 @@ def workspaces_of_person(policy: Policy, person_id: str) -> tuple[str, ...]:
 
 
 def profile_scopes_of_person(policy: Policy, person_id: str) -> tuple[tuple[str, str], ...]:
-    """The (unit, workspace) pairs whose rooms list `person_id` by name:
-    where their Profile accounts live (`character_key(unit, person_id)`,
-    docs/design/cognition/graph.md), and which portal workspace entry each
-    account belongs under.
-
-    `workspaces_of_person`'s membership rule one level down — a `persons =
-    "*"` room lists nobody, and a unit no workspace binds is dropped rather
-    than guessed — with one difference: without `[units]` it does NOT answer
-    for everybody. A Profile account exists only for a person a room lists,
-    so an unlisted person has no scope here, where
-    `workspaces_of_person` above still answers the one implicit workspace. Sorted by
-    unit, so a page renders them in one order."""
+    """Sort by unit for stable display. Profiles always require a named member even without units.
+    Omit units without a known workspace."""
     # ponytail: same file-fact rule as `workspaces_of_person` — the guild
     # entry carries the listing, so `rooms()` would only hide it.
     return tuple(

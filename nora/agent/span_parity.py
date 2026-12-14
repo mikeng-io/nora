@@ -60,12 +60,8 @@ class _ValidationObserver:
 
 
 class SpanParityHooks(HookProvider):
-    """Write lifecycle facts to the live span while the cycle is still open.
-
-    The provider is always registered by the production constructors. Every
-    write inside it is gated by `add_eval_event`, so outside the eval capture
-    context it is inert.
-    """
+    """Record lifecycle facts before the SDK closes the cycle span. Inert outside eval capture:
+    every write goes through `add_eval_event`."""
 
     def __init__(self) -> None:
         self._cancelled_attempts: set[str] = set()

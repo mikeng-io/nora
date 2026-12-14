@@ -16,13 +16,7 @@ log = logging.getLogger("nora.app.runtime")
 
 
 class BackgroundTasks:
-    """Strong-reference holder for fire-and-forget tasks.
-
-    asyncio's event loop keeps only a *weak* reference to a task it did not
-    hand back to anyone; a bare `asyncio.create_task(...)` whose return value
-    is discarded can be garbage-collected mid-await. This set is what keeps
-    every spawned coroutine alive until it finishes on its own.
-    """
+    """Hold strong task references because asyncio keeps only weak references to background work."""
 
     def __init__(self) -> None:
         self._tasks: set[asyncio.Task[None]] = set()
@@ -42,17 +36,8 @@ class BackgroundTasks:
         return len(self._tasks)
 
     async def cancel_all(self) -> None:
-        """Best-effort shutdown: cancel every tracked task and wait for it to unwind.
-
-        Discards each task from `_tasks` itself once its `await` returns, rather
-        than relying solely on `_on_done` (registered at `spawn` time) to have
-        already fired: a done-callback added via `add_done_callback` is delivered
-        through `loop.call_soon`, and is not guaranteed to have run by the moment
-        an `await` on that same task returns here
-        (`tests/unit/test_runtime.py::test_cancel_all_cancels_every_tracked_task`).
-        `discard`, not `remove`: `_on_done` may still race ahead and already have
-        removed the task, and discarding an already-absent element is a no-op.
-        """
+        """Cancel and drain tasks. Discard directly because completion callbacks can race
+        cleanup."""
         tasks = list(self._tasks)
         for task in tasks:
             task.cancel()
@@ -63,11 +48,7 @@ class BackgroundTasks:
 
 
 class _PrunableStore(Protocol):
-    """The one method `prune_loop` needs. `RecordStore` (the domain port)
-    deliberately has no `prune` — see `nora/domain/ports.py`'s module docstring:
-    retention policy is owned by the runtime, not something a stage programs
-    against through the port. This narrow local shape mirrors that call-out
-    (same pattern as `nora.ingest.stages.audit`'s narrow use of `RecordStore`)."""
+    """Keep retention separate from the domain record interface."""
 
     async def prune_all(self) -> int: ...
 
@@ -117,11 +98,7 @@ class _SweepsComputerSessions(Protocol):
 async def computer_sweep_loop(
     sweeper: _SweepsComputerSessions, metrics: Metrics, *, interval_seconds: float,
 ) -> None:
-    """Expire idle computer sessions, `prune_loop`'s
-    shape and discipline: sleep, sweep, log a non-zero count, and on failure
-    log + count `nora_errors_total{stage=computer_sweep}` and keep looping.
-    Started only while `[computer] enabled`. Expiry never deletes anything;
-    `ComputerSessionSweeper` says what it does."""
+    """Sleep before sweeping idle sessions and continue after sweep failures."""
     while True:
         await asyncio.sleep(interval_seconds)
         try:
@@ -143,11 +120,7 @@ class _TicksComputerQueue(Protocol):
 async def computer_queue_loop(
     runner: _TicksComputerQueue, metrics: Metrics, *, tick_seconds: float = 1.0,
 ) -> None:
-    """Grant the scope FIFOs and sweep dead grants
-    (`nora.app.computer_queue.ComputerQueueRunner`), `prune_loop`'s
-    discipline: tick, and on failure log + count
-    `nora_errors_total{stage=computer_queue}` and keep looping. Started only
-    while `[computer.scoped] enabled`."""
+    """Continue FIFO grants and stale grant recovery after individual tick failures."""
     while True:
         try:
             await runner.tick()
@@ -182,17 +155,7 @@ async def computer_browser_sweep_loop(
 
 
 class ComputerLifecycle:
-    """The scoped computer's ONE start/close owner ([computer.scoped]).
-
-    `start` spawns the queue loop and the browser tab sweep — once —
-    through the caller's `BackgroundTasks`. `__main__` and the eval
-    subject share it, so a subject runs the same maintenance the
-    deployment does instead of composing a queue nothing ticks.
-
-    Close stops admission and owned loops, drains executors and manager
-    events, then releases Redis and the journal before dependent stores.
-    Failed cleanup retains resources and can be retried.
-    """
+    """Start queue and tab maintenance once and coordinate scoped shutdown."""
 
     def __init__(self, *, runner: Any = None, manager: Any = None,
                  metrics: Metrics, sweep_seconds: float,
@@ -256,13 +219,8 @@ class _ProbesComputerd(Protocol):
 async def computer_probe_loop(
     probe: _ProbesComputerd, metrics: Metrics, *, interval_seconds: float,
 ) -> None:
-    """Ask computerd whether it answers, on a clock (DEC-261): the first probe
-    straight away (the series has no value until it runs) and then every
-    `interval_seconds`. The probe reports its own outcome to
-    `nora_computer_up` and never raises; this loop is the second barrier, so a
-    probe that did raise would be counted `nora_errors_total{stage=
-    computer_probe}` and the loop would keep going. Started only while
-    `[computer] enabled`."""
+    """Probe immediately because the series has no initial value, then use the configured
+    interval."""
     while True:
         try:
             await probe.probe_once()
@@ -279,10 +237,7 @@ async def debounce_sweep_loop(
     interval_seconds: float,
     ttl_seconds: float,
 ) -> None:
-    """Keeps `Debounce._last` bounded: `nora/tag.py` grows one entry per
-    distinct (platform, conversation_id) forever otherwise. Same failure
-    discipline as `prune_loop` — a failing sweep is logged and counted, never
-    fatal to the loop."""
+    """Expire idle debounce keys to bound growth across conversations."""
     while True:
         await asyncio.sleep(interval_seconds)
         try:
@@ -296,17 +251,7 @@ async def debounce_sweep_loop(
 
 @dataclass(frozen=True)
 class SupervisedAdapter:
-    """A platform name paired with a zero-arg coroutine factory that runs its
-    listen loop.
-
-    Deliberately not typed against a `PlatformAdapter` shape: this module
-    has no business knowing any adapter's call signature — the composition root
-    binds whatever shape is live at the call site (e.g.
-    `functools.partial(adapter.listen, on_message=dispatcher.on_message)`,
-    matching `nora.domain.ports.PlatformAdapter.listen`'s keyword-only
-    `on_message: Callable[[NormalizedMessage], Awaitable[None]]`). This
-    module only needs a zero-arg coroutine factory it can restart.
-    """
+    """Pair each platform with a restartable listener factory independent of adapter type."""
 
     platform: str
     listen: Callable[[], Awaitable[None]]
@@ -319,16 +264,8 @@ async def supervise_adapter(
     base_delay_seconds: float = 1.0,
     max_delay_seconds: float = 60.0,
 ) -> None:
-    """Runs `adapter.listen()` forever, restarting with capped exponential
-    backoff on any failure.
-
-    A naive `asyncio.gather` over several adapters either takes the whole
-    process down on one adapter's bug, or — if that's guarded against with a
-    blanket try/except around the gather — hides a dead listener behind a
-    still-healthy `/health`. This keeps a failure scoped to its one platform,
-    counted, and retried, so the other adapters and the process both survive
-    it and the failure is observable.
-    """
+    """Restart failed listeners independently with capped backoff so one failure cannot stop other
+    platforms."""
     delay = base_delay_seconds
     while True:
         try:

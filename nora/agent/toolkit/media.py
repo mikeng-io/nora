@@ -26,7 +26,7 @@ def _modality_of(media_type: str) -> str | None:
 
 
 async def _download_media(url: str) -> tuple[bytes, str]:
-    """Fetch a remote picture/video under hard ceilings (DEC-56)."""
+    """Bound the download of a remote picture or video."""
     data, declared = await download_media(url)
     if not data:
         return b"", ""
@@ -50,16 +50,7 @@ def media_look(
     max_video_seconds: float = MAX_READ_VIDEO_SECONDS,
     slots: asyncio.Semaphore | None = None,
 ) -> TurnLook:
-    """A `TurnLook` whose every look is `fetch` — `media_fetch` itself, from
-    the turn's own tool set — called with the url alone, labelled `caller`
-    on `nora_media_fetch_total`, and writing the content caches only when
-    `persist`. The ONE way an automatic reading reaches `media_fetch`:
-    `instagram_read`'s items and the summons' post both come through here,
-    so neither has a copy of the label-and-persist wrapper to drift.
-
-    `caller` must be one of `MEDIA_FETCH_CALLERS` (a label outside the
-    vocabulary would be a series nothing declares); `slots` defaults to a
-    fresh `READ_CONCURRENCY` semaphore for a caller that owns the whole read."""
+    """Use the turn's own media_fetch with only the URL and caller label."""
     if caller not in MEDIA_FETCH_CALLERS:
         raise ValueError(f"media_look caller {caller!r} is not in MEDIA_FETCH_CALLERS")
 

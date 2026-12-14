@@ -35,9 +35,7 @@ class BackendsWiring:
 
 
 def backends() -> BackendsWiring:
-    # The generic deferred-delivery path: the `ComputeBackend` port, `ComputeJobPoller`,
-    # `compute_jobs` and boot recovery. The poller below is never built while no backend is
-    # registered. `kind -> ComputeBackend`: the poller resolves a row's backend by its…
+    # Route pending jobs by kind and omit polling when no backend is registered.
     compute_backends: dict[str, ComputeBackend] = {}
     return BackendsWiring(compute_backends=compute_backends)
 
@@ -355,18 +353,14 @@ def _room_tool_args(
         "weather": weather_client,
         "presence": presence_store,
         "circles": presence_circles,
-        # `location_query`'s read seam (DEC-155): the SAME `SqlMobilityStore` the
-        # web dashboards read through, built once above on the shared engine —
-        # no second store, no new lifecycle (one pool, one lifecycle).
+        # Share derived location reads with the dashboard's mobility store.
         "mobility": mobility,
         # `room_list`/`transcript_read` read through the
         # SAME presence reader `<presence>` renders from: one model of which
         # rooms exist, not a second one for the tools.
         "rooms": presence_reader,
         "geocoder": geocoder,
-        # `activity_read`'s two live-state reads. Either None leaves its arms answering
-        # `unavailable` (R-5), never `nothing_found` — the same optional-collaborator shape
-        # `mobility` above uses.
+        # Missing live readers mean unavailable activity, never evidence of inactivity.
         "online": steam_client,
         "voice": voice_presence,
         "discord_presence": discord_presence,

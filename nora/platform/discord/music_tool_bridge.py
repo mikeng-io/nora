@@ -1,15 +1,6 @@
-"""`DiscordMusicToolBridge` — the `MusicToolBridge` port's real
-implementation. The ONE thing a
-Nora agent music tool needs that `NormalizedMessage`/`TagContext` never
-carry: a live Discord client, to resolve a guild member's CURRENT voice
-channel and actually join it. Reuses `MusicPlayerManager` and
-`_connect_factory` verbatim — the exact same state machine and voice-join
-logic the slash commands already use, never a second mutation path.
-
-NEVER raises out of a public method — matches `TrackSource`/
-`WeatherProvider`'s discipline (`nora/domain/ports.py`); every failure mode
-becomes `MusicToolOutcome(status="unavailable" | "nothing_found", ...)`.
-"""
+"""Resolve current voice membership from the live client because normalized messages lack it. Reuse
+slash command join and playback logic. Report failures as unavailable. Never raises out of a public
+method."""
 
 from __future__ import annotations
 
@@ -79,20 +70,7 @@ class DiscordMusicToolBridge:
     def _member_voice_channel(
         self, conversation_id: str, sender_ids: frozenset[str],
     ) -> discord.VoiceChannel | None:
-        """`None` covers every reason a fresh session can't start: no live
-        Discord connection right now, the guild isn't resolvable from the
-        cache, or none of `sender_ids` is both a real member AND in a voice
-        channel — `MusicPlayerManager.play`'s own rejection (a `None`
-        `connect`) already treats all of these identically, the same way
-        the slash command's `_requester_voice_channel` does.
-
-        Tries every candidate id, not just one: identity.toml can map one
-        person to more than one Discord account (`MusicToolBridge`'s own
-        docstring), and only the platform itself — who is ACTUALLY sitting
-        in a voice channel right now — can say which one is real for this
-        request: picking an arbitrary account could look up one while they sit
-        in a channel on the other, and tell them to join a channel they are
-        already in."""
+        """Return None when live membership cannot establish a channel for a new session."""
         client = self._adapter.current_client()
         if client is None:
             return None
@@ -102,6 +80,7 @@ class DiscordMusicToolBridge:
             return None  # conversation_id wasn't Discord-shaped at all
         if guild is None:
             return None
+        # Try every mapped account: only the platform knows which one is sitting in voice now.
         for sender_id in sender_ids:
             try:
                 member = guild.get_member(int(sender_id))
@@ -115,11 +94,7 @@ class DiscordMusicToolBridge:
         return None
 
     def _notify(self, conversation_id: str):
-        """The announcement destination for a session started by `music_play`:
-        the guild's `music_channel` if one of its rooms names one, else the
-        room she was tagged in — resolved per-post by `music_notify.make_notify`, the ONE
-        place any surface decides this. `current_client` is passed as the getter, not called:
-        this closure outlives a gateway reconnect."""
+        """Route through the guild's configured channel with the request room as fallback."""
         guild_id, _, channel_id = conversation_id.partition("/")
         return make_notify(
             client=self._adapter.current_client,
@@ -140,10 +115,7 @@ class DiscordMusicToolBridge:
         connect = None
         voice_channel_id = None
         if channel is not None:
-            # The same auto-join gate `/music play` applies: a FRESH session may only join the
-            # requester's channel when it is on the allow-list. An existing
-            # session is reused without a join, so the refusal binds only
-            # when one would be needed.
+            # Match slash command admission for new joins. Existing sessions require no join.
             decision = voice_join_decision(
                 is_member=True,  # the channel came from a guild member lookup
                 guild_id=guild_id, caller_channel_id=str(channel.id),
@@ -157,10 +129,7 @@ class DiscordMusicToolBridge:
                     status="unavailable", note=m.not_in_allowed_guild_note(),
                 )
         _, _, notify_channel_id = conversation_id.partition("/")
-        # Attribution only (who gets credit for queuing the track) -- unlike
-        # the voice-channel lookup above, this doesn't need to be the
-        # platform-confirmed account, so an arbitrary member of the set is
-        # fine here.
+        # Any mapped account suffices for queue credit because this choice grants no voice access.
         requested_by = next(iter(sender_ids), "")
         try:
             outcome = await self._manager.play(
@@ -212,9 +181,7 @@ class DiscordMusicToolBridge:
     async def set_volume(
         self, *, conversation_id: str, percent: int,
     ) -> MusicToolOutcome:
-        """Same single-outcome shape `/music volume` uses
-        (`music_manager.set_volume`: `None` = no session, `False` = out of
-        range) — the agent tool must never raise past it (R-5)."""
+        """Distinguish no session from a rejected volume change, as slash commands do."""
         try:
             result = await self._manager.set_volume(
                 self._guild_id(conversation_id), percent / 100.0,
@@ -225,11 +192,8 @@ class DiscordMusicToolBridge:
         if result is None:
             return _NOTHING_PLAYING
         if not result:
-            # `False` = out of range or the N-4 teardown race — never a
-            # "nothing playing" claim. The agent tool body gates 0-200
-            # before reaching here, so this branch is defense-in-depth;
-            # unavailable (couldn't apply) beats nothing_found (there's
-            # no session), which would contradict the note.
+            # False can mean an invalid value or concurrent teardown. Only None establishes an
+            # absent session.
             return MusicToolOutcome(
                 status="unavailable", note=m.volume_out_of_range_line(),
             )

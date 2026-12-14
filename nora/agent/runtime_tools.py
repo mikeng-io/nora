@@ -23,9 +23,7 @@ def _make_clock_read(deps):
         and what "tonight" or "yesterday" means. Returns the weekday, date, time,
         timezone and the zone's city.
         """
-        # The SAME clock read and formatter as the turn's clock line
-        # (`nora.agent.clock`), so a mid-turn answer states exactly its facts. Uses
-        # the injected `clock` when there is one, read the way the fire path reads it
+        # Share the turn's clock and formatter so mid-turn readings use the same source.
         moment = clock().astimezone() if clock is not None else local_now()
         # The clock reading stays in the line: it is a fact about Nora's own host,
         # not about the group, and it tells an operator the container's timezone is
@@ -57,18 +55,13 @@ def _make_math_run(deps):
                 brackets, and + - * / // % **. No names, functions, units or
                 currency signs.
         """
-        # The evaluator is pure and documented never to raise (see
-        # `nora.agent.arithmetic`), so there is no try/except here and no
-        # `unavailable` status: it holds none of this tag's collaborators, so there is
+        # The pure evaluator contains failures and needs no external collaborators.
         out = evaluate_expression(expression)
-        # Same hole `_asked_about` exists for, in the one other place a MODEL-SUPPLIED
-        # string is handed straight back. `+85290000101 + 0` is real arithmetic — a
-        # unary plus on an integer — so a model can put a phone number here exactly as
+        # Screen echoed expressions because a phone number can parse as a signed integer.
         if scan_identifiers(expression, content_checks=content_checks) is not None:
             out.pop("expression", None)
-        # ADR 0015 §3: how to report the answer rides in the result. A refusal
-        # already says what to fix (`arithmetic`'s own sentence); the tool adds the
-        # retry rule. An `ok` gets a note only when it has a `split`.
+        # Preserve the evaluator's refusal reason and add retry guidance. Only splits need
+        # settlement advice.
         if out["status"] == "refused":
             out["note"] = (
                 f"{out.get('note', '')} Fix the expression and call math_run "
@@ -80,9 +73,7 @@ def _make_math_run(deps):
                 "and use settles_as for who pays the extra cent; never drop it or "
                 "multiply it back yourself."
             )
-        # COUNTS and status, never the expression (`_log_call`'s rule):
-        # `data/nora.log` is a worse place for a model-supplied string than a tool
-        # result, because nothing scans it on the way out. The expression still
+        # Log only counts and status because nothing scans the log for model-supplied expressions.
         _record(
             metrics,
             "math_run",

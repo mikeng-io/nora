@@ -1,17 +1,5 @@
-"""Gather the rows the four measures decide on, and pair the one join that can
-be wired wrongly and still look plausible.
-
-`nora.domain.participation_measures` decides; this reads. The split is in that
-module's docstring and the important half of it is here: **`refusals` comes
-from a different and much weaker instrument than everything else.** Notes,
-decisions and messages are durable rows in Postgres. Historical refusals come
-from a separately supplied file of counter deltas.
-
-Read-only throughout, through `create_readonly_sql_engine` — same guarantee
-`nora groups` and `nora reminders list` hold, for the same reason: an
-instrument that can write is an instrument that can be blamed for what it
-measured.
-"""
+"""Read participation evidence without writes. Refusals come from weaker, separately supplied
+counter deltas."""
 
 from __future__ import annotations
 
@@ -35,19 +23,8 @@ from nora.infra.sql.schema import DECISION_LOG, MESSAGES, NOTE
 
 __all__ = ["SPOKE_JOIN_TOLERANCE_MS", "GatheredRows", "gather", "measure", "pair_spoke"]
 
-#: How far back from a `participation/spoke` decision row to look for the
-#: message it describes. The row is written AFTER the send (`fire.py` records
-#: `d.verdict`, the outcome), so the message is always EARLIER, never later —
-#: the window is one-sided for that reason and a symmetric one would let a
-#: LATER turn's message be claimed by an earlier decision.
-#:
-#: 120s is a bound, not a measurement: wide enough for a slow deliver, narrow
-#: enough that two participation turns in the same room inside it are the
-#: pathological case.
-#:
-#: EPOCH MILLISECONDS, like every instant these measures handle — both
-#: `decision_log.ts` and `messages.ts` are ms, and a seconds-valued tolerance
-#: here would pair nothing at all while looking like a working join.
+# Look back only because decisions follow sends and later messages belong to other turns. Allow 120
+# s for slow delivery in the same millisecond units as both tables.
 SPOKE_JOIN_TOLERANCE_MS = 120_000
 
 
@@ -76,12 +53,7 @@ class _Message:
 
 @dataclass(frozen=True, slots=True)
 class GatheredRows:
-    """Everything read, kept separately from what was decided.
-
-    Returned rather than consumed in place so a caller can re-run the measures
-    at a different threshold without paying for the reads again — every window
-    in these measures is a placeholder, so sweeping them is the expected use.
-    """
+    """Keep inputs separate so callers can rerun measures with different thresholds."""
 
     notes: tuple[_Note, ...]
     reminds: tuple[_Decision, ...]
@@ -96,19 +68,8 @@ def pair_spoke(
     *,
     tolerance: int = SPOKE_JOIN_TOLERANCE_MS,
 ) -> tuple[Spoke, ...]:
-    """Pair each `participation/spoke` decision with the message it describes.
-
-    `decisions` and `nora_messages` are `(conversation_id, ts)`. The result
-    carries the MESSAGE's ts, because `ignored` decides engagement by matching
-    a reply's `quoted_ts` against it exactly — handed the decision's ts instead
-    it would match nothing and report every turn as ignored, silently, with a
-    number that looks like a finding.
-
-    A decision with no message inside the window yields NOTHING rather than a
-    `Spoke` at the decision's own ts. That loses a turn from the denominator,
-    which is the safe direction: a fabricated pairing would put a real turn in
-    the numerator of a measure about being ignored.
-    """
+    """Use message timestamps because quotes match them exactly. Skip unmatched decisions to avoid
+    fabricating ignored replies."""
     by_room: dict[str, list[int]] = {}
     for room, ts in nora_messages:
         by_room.setdefault(room, []).append(ts)
@@ -127,18 +88,8 @@ def pair_spoke(
 
 
 async def gather(url: str, *, since: int) -> GatheredRows:
-    """Read every durable row the measures need, from `since` onward.
-
-    `since` is EPOCH MILLISECONDS. `decision_log.ts` and `messages.ts` are
-    BIGINT ms, so a seconds-valued bound is smaller than every row and the
-    window silently becomes ALL TIME.
-
-    One engine for the command's life, disposed by the caller's `async with`.
-    `note` is read WITHOUT a `since` filter: a note established months ago can
-    pass its anchor inside this window, and bounding it by creation time would
-    hide exactly the long-lived commitments `expiry_without_action` exists to
-    catch.
-    """
+    """Read from an epoch-millisecond bound matching both decision and message timestamps. Notes
+    are read without the bound: an old note can pass its anchor inside this window."""
     engine = create_readonly_sql_engine(url)
     try:
         async with engine.connect() as conn:

@@ -1,17 +1,4 @@
-"""Rendering for the operator control plane — text only, no I/O.
-
-Both reports are built as `list[str]` so a test can assert on the lines
-without capturing stdout, and so `nora.app.cli` keeps exactly one
-responsibility: gather, then print. Nothing here reaches a file, a socket or
-the database.
-
-The bias throughout is toward PASTE-READY output. The operator's question is
-never "what is the state of the world", it is "what do I type next" — so a
-denied group prints the `[[conversations]]` block that would allow it, and a
-pending account prints the `[[persons.<id>.<platform>]]` block that would map
-it. Both are emitted in the current schema and both are suggestions the operator
-hand-edits into a file Nora never writes.
-"""
+"""Render operator reports as text without I/O."""
 
 from __future__ import annotations
 
@@ -51,10 +38,7 @@ def _when(ts: int) -> str:
 
 
 def slug(name: str, taken: set[str]) -> str:
-    """A person_id candidate matching `^[a-zA-Z0-9_-]+$` — the person-id
-    alphabet `nora.persons` enforces (a person_id is a key in every store).
-    Deliberately plain for an unknown account: `person-2` is meant to be
-    edited, and looks it."""
+    """Use the directory's person ID alphabet for valid storage keys."""
     base = _SLUG_STRIP_RE.sub("-", name).strip("-").lower() or "person"
     candidate, n = base, 1
     while candidate in taken:
@@ -65,15 +49,7 @@ def slug(name: str, taken: set[str]) -> str:
 
 
 def stanza(account: PendingAccount, *, person_id: str) -> list[str]:
-    """The paste-ready `identity.toml` block for one account, as lines.
-
-    ONE `[[persons.<id>.<platform>]]` array-of-tables block, which is the
-    current schema — and exactly one, so no `label` is needed:
-    that key is only required once a person holds two or more accounts on one
-    platform. `_PASTE_HINT` carries the warning for the case where this account
-    belongs to somebody already in the file, which is when the label becomes
-    mandatory.
-    """
+    """Render one paste-ready identity table per account."""
     lines = [f"[persons.{person_id}]"]
     if account.known:
         lines.append(f'name = "{account.name}"')
@@ -145,17 +121,8 @@ def render_discord_guilds(
     policy: Policy,
     error: str = "",
 ) -> list[str]:
-    """Every guild the bot is in, and — for guilds a server entry covers —
-    the channels the entry currently expands into, each with its mode.
-
-    The mode answers the operator's only question here: `ambient`,
-    `mention-only`, `ignored`, `listed` (an explicit per-channel entry wins
-    over the server's), or `not admitted`. The same `Policy.conversation`
-    the room gate runs decides it, so the report and admission cannot drift
-    — `policy` must be loaded with the channel directory these REST reads
-    filled (`StaticChannelDirectory`), which is exactly what `cmd_groups`
-    does before calling this.
-    """
+    """Use the admission policy loaded with the same REST directory so reported channel modes match
+    the room gate. Explicit channel entries take precedence."""
     entries = {
         convo.guild: convo for convo in policy.conversations if convo.guild
     }
@@ -204,10 +171,7 @@ def _channel_mode(policy: Policy, entry: Conversation, ch: DiscordChannel) -> st
 
 
 def render_presence_members(circles: list[DiscoveredCircle]) -> list[str]:
-    """Every Life360 circle and member (id + name) this account can see, in a
-    paste-ready shape: a `[[persons.<id>.life360]]` block per member carrying BOTH
-    `member_id` and `circle_id`, for identity.toml. All the ids live there;
-    config.toml needs none — just `[presence] enabled = true`."""
+    """Include circle and member identifiers in paste-ready Life360 entries."""
     lines: list[str] = ["Life360 circles for this account:", ""]
     for circle in circles:
         lines.append(f"Circle: {circle.name or '(no name)'}  (circle_id {circle.circle_id})")
@@ -250,15 +214,7 @@ def render_pending(
     daemon_note: str = "",
     daemon_ok: bool = True,
 ) -> list[str]:
-    """Unmapped accounts, newest first, each with its paste-ready stanza.
-
-    EVERY prose line is a TOML comment, which is not decoration. Plain-text
-    headings interleaved with the stanzas would leave no contiguous selection
-    that is valid TOML, forcing the operator to pick out stanza lines by eye.
-    As comments, the whole report from the first `[persons.` onward parses — which is exactly what
-    `tests/test_cli_control_plane.py` asserts by feeding a slice of it to
-    `load_persons`.
-    """
+    """List newest accounts first and comment all prose to keep the report valid TOML."""
     lines = [
         f"# unmapped senders in {source}",
         f"# identity: {identity_path}",
@@ -285,12 +241,7 @@ def render_pending(
             f"message(s), {_when(account.first_ts)} → {_when(account.last_ts)}"
         )
         if not account.known:
-            # Two different facts, not to be conflated: "the daemon does not
-            # know this account" is a lookup that RAN and came back empty,
-            # while "the daemon was unreachable" is a lookup that never
-            # happened. Printing the former for the latter
-            # asserts something unverified — the exact shape of dishonesty
-            # this command exists to remove.
+            # Distinguish an unknown account from an unreachable directory.
             lines.append(
                 "# not in signal-cli's contacts — the name above is honestly "
                 "unknown, not withheld."
@@ -329,21 +280,7 @@ def render_measures(
     refusals: int,
     refusal_source: str,
 ) -> list[str]:
-    """`nora measure participation` — the four measures, each above its own
-    ceiling.
-
-    **The ceiling is printed under every measure, not once at the bottom**, and
-    that is the whole formatting decision here. These four differ in what they
-    are blind to — one cannot see lookupable facts, one is a lower bound by
-    construction, one over-reports, one is missing the arm that matters — so a
-    footnote shared between them would be read as applying to none. A number
-    that travels without its ceiling gets read as a rate.
-
-    `refusals` and its source are in the header rather than beside the two
-    measures that use them, because zero refusals is not the same reading as
-    zero hits and an operator must see which one they are looking at before
-    they read a single row.
-    """
+    """Keep each measure's limitations beside its result so excerpts retain the caveat."""
     lines = [
         f"participation measures — {window}",
         f"  rows: {source}",

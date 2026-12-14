@@ -1,17 +1,6 @@
-"""discord.py `Message` -> `NormalizedMessage`.
-
-Guild channels only in v1 — a DM message (`message.guild is None`) is dropped,
-mirroring Signal's own "DM — out of scope" rule
-(`nora.platform.signal.parser.parse_event`). `conversation_id` is
-`"<guild_id>/<channel_id>"`, the flattening `policy.example.toml` already
-documents for Discord.
-
-Built against a narrow structural Protocol, not `discord.py`'s own `Message`
-type directly — same reasoning as `nora.platform.registry._SignalPlatformConfig`:
-it states the dependency without forcing tests to construct a real
-`discord.py` object, which needs internal `HTTPClient`/`ConnectionState`
-wiring to build at all.
-"""
+"""Normalize Discord guild messages and ignore direct messages. Bridge-only observations never
+invent messages. Without source time use occurred_ms=None and unknown time quality. Only the bridge
+can attach a position from the dispatch session."""
 
 from __future__ import annotations
 
@@ -64,8 +53,7 @@ class _DiscordAttachment(Protocol):
 
 
 class _DiscordMessageReference(Protocol):
-    # `resolved` is `Message | DeletedReferencedMessage | None` on the real
-    # type; only the two attributes read below are used, structurally.
+    # `resolved` is `Message | DeletedReferencedMessage | None`; only two attributes are read.
     resolved: object
 
 
@@ -78,18 +66,13 @@ class _DiscordMessage(Protocol):
     mentions: list[_DiscordUser]
     attachments: list[_DiscordAttachment]
     reference: _DiscordMessageReference | None
-    # The turns that carry NO `content` and NO attachment. Read structurally
-    # with `getattr` at the call site rather than required here, so a double
-    # that predates them still satisfies this Protocol — but declared, because
-    # a reader has to know they exist to know why `_body_parts` looks at them.
+    # Read optional fields structurally for turns without text or attachments.
     stickers: list[object]
     embeds: list[object]
 
 
 def _media_ref(att: _DiscordAttachment) -> MediaRef:
-    # DEC-118: `att.url` is Discord's own CDN URL for this attachment, not
-    # something derivable from the id — `DiscordMediaSource` allowlists the
-    # host before following it (see that module's docstring).
+    # Keep the CDN URL: an attachment ID cannot rebuild it. Its host is validated before fetching.
     return MediaRef(
         platform_id=str(att.id),
         media_type=att.content_type or "",
@@ -100,10 +83,7 @@ def _media_ref(att: _DiscordAttachment) -> MediaRef:
     )
 
 
-# Discord's four sticker containers, mapped to what the bytes actually are.
-# `lottie` is a JSON animation and is recorded as such rather than as an image
-# or as an empty type: the first would send JSON to a vision model, the second
-# would leave the stored row unable to say what it holds.
+# Keep Lottie stickers as JSON animations because their bytes are not images.
 _STICKER_MEDIA_TYPE = {
     "png": "image/png",
     "apng": "image/apng",
@@ -113,14 +93,7 @@ _STICKER_MEDIA_TYPE = {
 
 
 def _sticker_ref(item: object) -> MediaRef | None:
-    """One `MediaRef` per `StickerItem`, or None if it is not one.
-
-    `item.name` is deliberately unread. A guild sticker's name is unbounded
-    text a server admin chose, and putting it in the body is what
-    `nora/domain/media.py` avoids for sender-supplied
-    filenames — "a filename is unbounded text: it can hold a phone number, an
-    ACI, or an instruction."
-    """
+    """Ignore sticker names because administrators can inject arbitrary text."""
     sticker_id = getattr(item, "id", None)
     fmt = getattr(getattr(item, "format", None), "name", None)
     if not isinstance(sticker_id, int) or not isinstance(fmt, str):
@@ -137,54 +110,21 @@ _MENTION_TOKEN = re.compile(r"<@!?(\d+)>")
 
 
 def _resolve_inbound_mentions(content: str, mentions: list[_DiscordUser]) -> str:
-    """Rewrite Discord's `<@id>`/`<@!id>` wire syntax to `@display_name`.
-
-    discord.py already resolved WHO these ids are — `message.mentions` — so
-    this is a pure text substitution, no extra I/O. Doing it here, once, at
-    comprehend time, means everything that reads `NormalizedMessage.body`
-    downstream (the model's own transcript in `nora.agent.prefill`) sees a name instead of a
-    bare snowflake nobody — human or model — can read.
-
-    An id present in `content` but absent from `mentions` (a shape Discord
-    should not send) is left as its raw token: guessing a name for it would
-    be worse than the unreadable-but-honest original (R-5's shape applied to
-    inbound normalization).
-    """
+    """Use SDK-resolved identities to replace wire mentions with display names."""
     if not mentions:
         return content
     names = {str(u.id): (u.display_name or "someone") for u in mentions}
 
     def _sub(m: re.Match[str]) -> str:
         name = names.get(m.group(1))
+        # An id missing from `mentions` keeps its raw token rather than a guessed name.
         return f"@{name}" if name is not None else m.group(0)
 
     return _MENTION_TOKEN.sub(_sub, content)
 
 
 def _body_parts(message: _DiscordMessage, refs: tuple[MediaRef, ...]) -> list[str]:
-    """The renderable body, or an empty list if there is genuinely nothing.
-
-    THE PLACEHOLDERS ARE NOT DECORATION. Dropping a content-less turn makes a
-    sticker-only message vanish entirely, so the sender watches Nora ignore
-    something they clearly sent. Discord has more ways to send a turn with an
-    empty `content` than Signal does (a poll, a forward, an embed-only post).
-
-    The cost is worse than one ignored message: a dropped turn never reaches
-    the audit store, so Nora later reasons over a transcript with a hole she
-    cannot see — the room said something and her computable model of it
-    silently disagrees.
-
-    Bare placeholders, like Signal's `[sticker]`: the name of a sticker or the
-    contents of a poll would be a claim about what was sent, and rendering
-    something Nora has not actually read is the guess R-5 forbids. `[…]` says
-    a turn happened and what kind, which is exactly what the transcript needs
-    to stop lying by omission.
-
-    Stickers are not in this chain: they are ordinary `MediaRef`s (`_sticker_ref`),
-    so they render through the same `render_placeholder` line as an attachment,
-    in `refs` order, above. What remains here is ordered most specific first;
-    a message carries at most one of these in practice.
-    """
+    """Preserve placeholders so turns without text remain visible."""
     parts = []
     text = _resolve_inbound_mentions(message.content or "", message.mentions).strip()
     if text:
@@ -192,7 +132,8 @@ def _body_parts(message: _DiscordMessage, refs: tuple[MediaRef, ...]) -> list[st
     parts += [render_placeholder(label_for(ref)) for ref in refs]
     if parts:
         return parts
-    # Nothing rendered yet — so this is one of the content-less turns.
+    # Nothing rendered yet — so this is one of the content-less turns. Bare placeholders only: a
+    # poll's contents would be a claim about something Nora has not read.
     if getattr(message, "poll", None) is not None:
         parts.append("[poll]")
     elif getattr(message, "message_snapshots", None):
@@ -203,13 +144,7 @@ def _body_parts(message: _DiscordMessage, refs: tuple[MediaRef, ...]) -> list[st
 
 
 def _quoted(reference: _DiscordMessageReference | None) -> Quote | None:
-    """The message this one replies to, if Discord resolved it.
-
-    `reference.resolved` is only populated when Discord included the parent
-    message in the gateway payload (the normal case for a reply to a recent,
-    still-cached message) — absent, `None`, or a `DeletedReferencedMessage`
-    all mean "no usable pointer", same as Signal's quote-with-no-id case.
-    """
+    """Return None when Discord supplies no usable parent, including a deleted message."""
     if reference is None:
         return None
     resolved = reference.resolved
@@ -232,7 +167,7 @@ def parse_discord_message(
         if message.guild is None:
             return None  # DM — out of scope in v1
         if str(message.author.id) == own_id:
-            return None  # never ingest Nora's own sends (Signal's R-12, mirrored)
+            return None  # Exclude self echoes.
 
         refs = tuple(_media_ref(a) for a in message.attachments)
         stickers = tuple(
@@ -244,11 +179,7 @@ def parse_discord_message(
         if not parts:
             return None  # no usable body
 
-        # A THREAD is never a room: `conversation_id` keeps naming the PARENT
-        # channel — a forum post is a thread whose parent is the forum — and
-        # `thread` carries the thread's own channel id so the reply can land
-        # back inside it. `parent_id` is how discord.py marks a Thread (a
-        # `TextChannel` has none), which the same read serves for both.
+        # The room is the parent channel, forum posts included; the thread is kept for replies.
         parent_id = getattr(message.channel, "parent_id", None)
         room_id = parent_id if parent_id is not None else message.channel.id
         return NormalizedMessage(
@@ -259,11 +190,7 @@ def parse_discord_message(
             sender_name=message.author.display_name or None,
             timestamp=_timestamp_ms(message.id),
             body=" ".join(parts),
-            # Not the literal gateway payload: discord.py's `Message` does not
-            # expose one publicly once parsed. This is a reconstruction of the
-            # fields this parser itself read — enough for `raw_json` to be
-            # useful for debugging/audit, not a promise of byte-for-byte
-            # fidelity to what Discord sent.
+            # Reconstruct parsed fields because discord.py exposes no original payload here.
             raw={
                 "id": message.id,
                 "author_id": message.author.id,
@@ -292,23 +219,8 @@ def parse_discord_message(
 def parse_discord_edit(
     message: _DiscordMessage | None, *, own_id: str
 ) -> NormalizedMessage | None:
-    """An edited message (`on_raw_message_edit`'s `payload.message`) → an
-    edit of the message it is.
-
-    The same parse as a new message, so the edit's body, mentions and media
-    are built by exactly the rules the original's were — then marked with
-    `edit_of` (its own snowflake: a Discord edit keeps its id) and stamped
-    with `edited_at`, the time the TEXT changed.
-
-    `MESSAGE_UPDATE` is not only an edit. It also fires when a link preview
-    resolves, a message is pinned, a thread is started from it or a poll ends.
-    A message its author NEVER edited has no `edited_at`, so such an update is
-    not an edit and answers None here, before custody fetches anything. It is
-    also what closes a race: a link preview's update can arrive while the
-    message it updates is still being written, and would otherwise look like
-    an edit of nothing. An update to a message that WAS edited earlier still
-    carries that older `edited_at`; ingest ends it `edit_stale`
-    or `edit_unchanged`."""
+    """Ignore updates without edited_at before custody because previews can race the original write.
+    Discord keeps the original ID on edits. Ingest handles repeated timestamps on later updates."""
     edited_at = getattr(message, "edited_at", None) if message is not None else None
     if edited_at is None:
         return None
@@ -327,14 +239,8 @@ def parse_discord_edit(
 def parse_discord_reaction(
     payload: Any, *, own_id: str, removed: bool, room_channel_id: str | None = None,
 ) -> NormalizedMessage | None:
-    """`on_raw_reaction_add`/`on_raw_reaction_remove`'s
-    `RawReactionActionEvent` → a `Touch` on the message it names.
-
-    The RAW events, for `on_raw_message_edit`'s reason: the cached ones fire
-    only for a message still in discord.py's cache. Guild channels only (a DM
-    reaction has no `guild_id`); Nora's own reaction is dropped (R-12). The
-    Gateway gives a reaction no time of its own, so `timestamp` is 0 and ingest
-    stamps arrival."""
+    """Use raw events to cover messages outside the SDK cache. Zero signals a missing reaction time
+    so ingest can stamp arrival."""
     try:
         guild_id = getattr(payload, "guild_id", None)
         if guild_id is None:
@@ -371,14 +277,8 @@ def parse_discord_reaction(
 def parse_discord_delete(
     payload: Any, *, room_channel_id: str | None = None,
 ) -> NormalizedMessage | None:
-    """`on_raw_message_delete`'s `RawMessageDeleteEvent` → a delete `Touch`.
-
-    The event names the message and its channel and NOT who deleted it (an
-    author or a moderator), so the sender is `""` and ingest attributes the
-    row to the target's author, keeping `sender_id` empty rather than claim
-    more. A bulk delete (`on_raw_bulk_message_delete`, a moderation purge) is
-    not recorded: it names no one and a purge is not a member withdrawing
-    something they said."""
+    """Leave sender empty because Discord omits the deleting actor. Exclude bulk moderation purges
+    from individual withdrawals."""
     try:
         guild_id = getattr(payload, "guild_id", None)
         if guild_id is None:
@@ -406,22 +306,10 @@ def parse_discord_delete(
         return None
 
 
-# ── platform observations (docs/design/platform/observations.md) ───────────────────
-# One parse function per Gateway family. Each answers a typed `Observation`
-# — never a fabricated `NormalizedMessage` — and is bridge-mode only: the
-# `PlatformAdapter` message API is unchanged. Every event without its own
-# source time carries `occurred_ms=None`/`time_quality="unknown"`; a source
-# position is attached only where `bridge_app` joins the dispatch's session
-# `s` — never invented here.
 
 
 def _message_scope(message: Any, account_key: str) -> SourceScope:
-    """The room scope of a message-shaped event: the thread's PARENT is the
-    room (a thread is a span inside it — `parse_discord_message`'s own
-    convention). The observation wire names the room only — `Envelope`
-    carries no thread sub-scope and `WorkRunner`'s `expect_scope` binds to
-    `thread=""` — so the thread's identity stays on the observation's
-    refs (object/target), never in `scope.thread`."""
+    """Scope to the parent room. Keep thread IDs on references and scope.thread empty."""
     parent_id = getattr(message.channel, "parent_id", None)
     room_id = parent_id if parent_id is not None else message.channel.id
     return SourceScope(
@@ -433,10 +321,7 @@ def _event_scope(
     guild_id: Any, channel_id: Any, room_channel_id: str | None,
     account_key: str,
 ) -> SourceScope:
-    """The scope of a channel-naming raw event (votes, clears): the channel
-    is a room itself unless the caller resolved it to a thread's parent —
-    `room_channel_id` non-None then means the channel IS a thread, and the
-    same room-scope rule as `_message_scope` applies."""
+    """Honor a resolved parent for thread events and otherwise use the channel."""
     room_id = room_channel_id if room_channel_id is not None else str(
         channel_id)
     return SourceScope(
@@ -451,14 +336,8 @@ def _poll_object(message_id: Any) -> str:
 def parse_discord_poll_definition(
     message: Any, *, own_id: str, account_key: str,
 ) -> Observation | None:
-    """`MESSAGE_CREATE` carrying a poll → `poll/create`, the typed sidecar
-    that rides the message's own envelope. Discord polls are never
-    anonymous: every voter is a `user_id` on `MESSAGE_POLL_VOTE_*`.
-
-    The reads name the HYDRATED discord.py object's attributes — the
-    `Message.poll` a `MESSAGE_CREATE` arrives holding: `Poll.question`
-    (a str), `Poll.multiple`, `PollAnswer.id`/`media.text` — never the
-    gateway payload's own field names, which the SDK does not re-expose."""
+    """Attach the poll definition to its original message envelope. Discord votes identify their
+    voters."""
     poll = getattr(message, "poll", None)
     if (message is None or poll is None
             or getattr(message, "guild", None) is None
@@ -494,20 +373,9 @@ def parse_discord_poll_definition(
 def parse_discord_poll_close(
     message: Any, *, account_key: str,
 ) -> tuple[Observation, ...]:
-    """A `MESSAGE_UPDATE` whose poll finalized → the close.
-
-    Discord delivers finalized tallies through the update seam WITHOUT an
-    `edited_timestamp`, which is exactly why `parse_discord_edit` answers
-    None for it — the close is detected on `Poll.is_finalized()`, never on
-    the edit marker. Two observations because they are two distinct facts:
-    the definition's `state` revising to closed, and the final option
-    counts the snapshot reports (never voter identities — Discord supplies
-    none here). The hydrated `Poll` folds the gateway's `results` block
-    INTO the answers: `is_finalized()` is a method and each `PollAnswer`
-    carries its own `vote_count`. A finalized tally of all zeros is a
-    genuinely empty result — still a fact, still a snapshot; a unique
-    `voter_count` is attached only when `multiple` is KNOWN false, since
-    summing option votes across a multi-select is votes, not people."""
+    """Detect finalization without an edit timestamp. Keep closure separate from final counts
+    because tallies do not identify voters. Zero votes is a valid result. A unique voter count is
+    attached only when multiple choice is known false."""
     poll = getattr(message, "poll", None)
     if (message is None or getattr(message, "guild", None) is None
             or poll is None):
@@ -559,12 +427,8 @@ def parse_discord_poll_vote(
     payload: Any, *, own_id: str, account_key: str, added: bool,
     room_channel_id: str | None = None,
 ) -> Observation | None:
-    """`RawPollVoteActionEvent` → a one-answer `poll` add/remove delta.
-
-    The voter is `user_id` (never anonymous on Discord); the poll is keyed
-    by its parent message's snowflake. No source time — the event carries
-    none. A DM vote (`guild_id` None) answers None: the admission boundary,
-    not a parse accident."""
+    """Record the voter and parent message for each answer change. Exclude DM votes and leave source
+    time unknown because Discord provides none."""
     try:
         guild_id = getattr(payload, "guild_id", None)
         if guild_id is None:
@@ -594,12 +458,8 @@ def parse_discord_reaction_clear(
     payload: Any, *, account_key: str, emoji: str = "",
     room_channel_id: str | None = None,
 ) -> Observation | None:
-    """`MESSAGE_REACTION_REMOVE_ALL`/`REMOVE_EMOJI` → `reaction/clear`.
-
-    The covered scope is what the event itself names: the whole emoji set
-    for remove-all (`covered_emojis=()` — empties all observed), exactly the
-    one emoji for remove-emoji. The moderator who cleared is never named —
-    `actor_status="not_supplied"`, and no per-user removals are invented."""
+    """Clear only the named emoji or the entire set according to the event's explicit scope. The
+    moderator is never named and no per-user removals are invented."""
     try:
         guild_id = getattr(payload, "guild_id", None)
         message_id = str(getattr(payload, "message_id", "") or "")
@@ -623,12 +483,7 @@ def parse_discord_reaction_clear(
 def parse_discord_pin_message(
     message: Any, *, own_id: str, account_key: str,
 ) -> Observation | None:
-    """A type-6 `CHANNEL_PINNED_MESSAGE` service message → `pin/add`.
-
-    This is the REAL pin evidence: it names the pinned message
-    (`message_reference.message_id`) and the pinner (`author`), unlike
-    `CHANNEL_PINS_UPDATE`. The service message itself never becomes an
-    utterance — the observation is the event."""
+    """Use the pin service message as evidence because it identifies the pinned message."""
     mtype = getattr(message, "type", None)
     mtype = getattr(mtype, "value", mtype)
     if message is None or mtype != 6 or getattr(message, "guild", None) is None:
@@ -651,15 +506,8 @@ def parse_discord_pin_message(
 def parse_discord_pins_update(
     channel: Any, last_pin: Any, *, account_key: str,
 ) -> Observation | None:
-    """`CHANNEL_PINS_UPDATE` → an INCOMPLETE pin-set marker.
-
-    The event names only the channel and the latest pin's time — no pinned
-    message and no actor. A partial snapshot records that the set changed
-    with `targets`/`actor` as named gaps; the type-6 system message and any
-    later read are the real target evidence. An empty `pins` merges nothing
-    and can never claim the set emptied. The pin set is named for the
-    channel the event names — a thread's pins are its own set, folded
-    under the parent room's scope, never merged into the parent's."""
+    """Mark the pin set incomplete because an update names neither target nor actor. An empty set
+    never claims the pins emptied, and a thread's pins stay their own set."""
     guild = getattr(channel, "guild", None)
     if channel is None or guild is None:
         return None
@@ -682,10 +530,8 @@ def parse_discord_pins_update(
 def parse_discord_message_metadata(
     message: Any, *, account_key: str,
 ) -> Observation | None:
-    """A forward (`message_snapshots` + `message_reference`) →
-    `message_metadata/create` with the origin triple, riding the message's
-    own envelope. A snapshot with no resolvable reference stays only the
-    `[forwarded message]` marker — no synthetic origin is fabricated."""
+    """Attach the forwarded message's origin to its own envelope. Without a resolvable reference
+    the message stays a forwarded marker; no origin is fabricated."""
     snapshots = getattr(message, "message_snapshots", None) or ()
     if (message is None or not snapshots
             or getattr(message, "guild", None) is None):
@@ -747,11 +593,8 @@ def parse_discord_thread_create(
 def parse_discord_thread_update(
     data: Any, *, account_key: str,
 ) -> Observation | None:
-    """`RawThreadUpdateEvent.data` → `room/snapshot` of the AFTER state.
-
-    Discord carries only the AFTER object — "what changed" is a diff
-    against captured state, never a field of the event — so this is a
-    snapshot of the covered field vocabulary, not an invented delta."""
+    """Keep the after-state snapshot because Discord supplies no prior thread object for
+    comparison."""
     try:
         guild_id = str(data.get("guild_id") or "")
         thread_id = str(data.get("id") or "")
@@ -882,11 +725,8 @@ def parse_discord_role_update(
 def parse_discord_member_add(
     member: Any, *, account_key: str,
 ) -> Observation | None:
-    """`GUILD_MEMBER_ADD` → `membership/add` on the GUILD member set.
-
-    The object is the guild's member collection (`guild:{id}`), which the
-    design deliberately keeps distinct from any channel's audience — a
-    guild roster is never channel audience."""
+    """Scope joins to the guild's member collection because guild membership cannot establish
+    channel audience."""
     guild = getattr(member, "guild", None)
     if member is None or guild is None:
         return None
@@ -980,10 +820,7 @@ _SCHEDULED_EVENT_FIELDS = (
 def _scheduled_event_fields(
     ev: Any, *, source_user_count: int | None = None,
 ) -> dict[str, Any]:
-    """A `ScheduledEvent`'s readable fields as the typed room field dict —
-    user-authored names/times/status only. The entity URL (an external join
-    link) and the cover image are withheld, recorded as coverage gaps by the
-    caller."""
+    """Omit external join URLs and covers and report those gaps to the caller."""
     fields: dict[str, Any] = {}
     name = getattr(ev, "name", None)
     if isinstance(name, str) and name:
@@ -1007,10 +844,7 @@ def _scheduled_event_fields(
     end = _ev_ms(getattr(ev, "end_time", None))
     if end is not None:
         fields["end_ms"] = end
-    # discord.py unrolls `entity_metadata.location` onto the event itself;
-    # `entity_metadata` is not a public attr. `channel` is a cache-derived
-    # property that resolves through `guild` — None-safe via channel_id only
-    # when the guild is in cache.
+    # discord.py flattens metadata, so read location directly; channel needs the guild cache.
     loc = getattr(ev, "location", None)
     if isinstance(loc, str) and loc:
         fields["location_name"] = loc
@@ -1032,16 +866,8 @@ def parse_discord_scheduled_event(
     ev: Any, *, operation: Operation, account_key: str,
     source_user_count: int | None = None,
 ) -> Observation | None:
-    """A guild scheduled event's create/update/delete dispatch → an
-    `artifact/event` observation on the GUILD scope (its configured rooms
-    bind downstream; a guild event is never a channel's audience).
-
-    create carries the full reported field set; update is handed the
-    COMPLETE `after` object, so a covered field absent from it is a
-    source-declared clear — serialized as explicit null metadata the fold
-    drops — while a field the object cannot report stays a coverage gap
-    (an absent `user_count` is unknown, never zero); delete is `withdraw`.
-    The event URL/cover stay withheld — recorded as coverage gaps."""
+    """Record scheduled events at guild scope. A missing user count is unknown rather than zero.
+    Withhold the URL and cover as coverage gaps."""
     # `guild_id` is the direct payload field — `ev.guild` is a CACHE property
     # that is None whenever the guild dropped out of cache, and dropping the
     # observation on it would silently lose live dispatches.
@@ -1073,16 +899,14 @@ def parse_discord_scheduled_event(
         else:
             gaps.append("interested_count")
         if operation == "revise":
-            # `after` is the whole object: a covered field absent from it
-            # was REMOVED upstream — explicit None is the declared clear.
+            # `after` is complete: a covered field it omits is cleared with an explicit None.
             metadata = {k: v for k, v in metadata.items() if v != ""}
             for key in ("name", "status", "entity_type", "description",
                         "location_name", "start_time_s", "end_time_s"):
                 if key not in metadata:
                     metadata[key] = None
-            # `channel` resolves through the guild cache: an uncached
-            # channel is UNKNOWN (a gap), never a clear — only a declared
-            # `external` entity proves the event has no channel.
+            # `channel` resolves through the guild cache: an uncached channel is UNKNOWN (a gap),
+            # never a clear — only a declared `external` entity proves the event has no channel.
             if "channel_name" not in metadata:
                 if entity_type == "external":
                     metadata["channel_name"] = None
@@ -1109,10 +933,8 @@ def parse_discord_scheduled_event(
 def parse_discord_scheduled_event_user(
     ev: Any, user: Any, *, added: bool, account_key: str,
 ) -> Observation | None:
-    """`scheduled_event_user_add`/`remove` → an `artifact/event` revise
-    carrying one responder's RSVP under `response` — folded per-responder,
-    never a last-response scalar. Discord has one RSVP vocabulary
-    (`interested`); a remove is a withdrawn response."""
+    """Fold RSVP changes per responder so one person's update cannot replace the full response
+    set."""
     guild_id = getattr(ev, "guild_id", None) if ev is not None else None
     ev_id = str(getattr(ev, "id", "") or "")
     user_id = str(getattr(user, "id", "") or "")

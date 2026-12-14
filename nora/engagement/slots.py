@@ -1,28 +1,4 @@
-"""R-10's single-in-flight lock and R-30's per-conversation FIFO queue, as ONE
-collaborator.
-
-WHY ONE OBJECT
---------------
-The lock's ownership is split across `admission.run` (acquires) and the
-pipeline's `finally` (releases); getting that wrong strands a queued tag
-forever.
-
-The graph proactive poller contends for the same slot:
-a reminder must not run while a tag is in flight for that conversation, and a
-tag must not start while a reminder is firing. A release that does not start
-the next queued turn strands whatever queued behind the fire turn until the
-NEXT tag arrives, and that tag would then jump the queue. So the pair lives
-behind one object both paths hold.
-
-WHY `enqueue` TAKES A FACTORY
------------------------------
-The queued work is a pipeline method (`_run_queued`). Storing a bound coroutine
-would make this class hold a reference back into the pipeline; storing a
-CALLBACK would be the `*_fn` hook CLAUDE.md's test-seam policy forbids. A
-zero-argument factory is neither: the pipeline closes over its own state, and
-this class needs nothing but `spawn`, which it takes at construction like any
-other collaborator.
-"""
+"""Coordinate the speaking lock and FIFO so queued turns cannot be overtaken during handoff."""
 
 from __future__ import annotations
 
@@ -66,7 +42,7 @@ class ConversationSlots:
         return self.key(key) in self._in_flight
 
     def acquire(self, key: Key) -> None:
-        """R-10 acquire. The caller owns the matching `release_and_dispatch`."""
+        """Pair acquisition with release_and_dispatch."""
         self._in_flight.add(self.key(key))
 
     def try_acquire(self, key: Key) -> bool:
@@ -83,10 +59,8 @@ class ConversationSlots:
         self._queues.enqueue(self.key(key), factory)
 
     def release_and_dispatch(self, key: Key) -> None:
-        """Release the slot, then immediately start the next queued turn if
-        there is one — re-acquiring the slot for it. Both operations are
-        synchronous with no await between them, so no arriving tag can slip
-        into the run-now path in the gap."""
+        """Release and reacquire synchronously for the next queued turn so a new tag cannot slip
+        between them."""
         key = self.key(key)
         self._in_flight.discard(key)
         factory = self._queues.dequeue(key)
