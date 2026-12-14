@@ -70,24 +70,36 @@ review, run affected checks and push the candidate. Use `nora-review` on the
 whole effort. Verify any repairs and state which revision and changes the
 review covered. Update the PR with actual evidence and author/reviewer details.
 - A fix reports its mutation result (`docs/engineering/conventions.md` Proving a fix).
+- A recurring SQL read or repair brings generated history-size scaling and
+  background/foreground probes under the normal lease before final review
+  ([Postgres standards](../../../docs/engineering/code-standards.md#postgres-and-alembic)).
 
-Check [scanner findings](reference.md#pre-merge-scanner-findings) and required
-checks on the final head. Mark the existing draft ready and use an authored
-merge commit. Confirm the target, final SHA and merge authority first. Set
-`PR` to the existing PR number and `FINAL_SHA` to the verified commit.
+Confirm the target, final SHA and merge authority. Set `PR` to the existing PR
+number and `FINAL_SHA` to the reviewed commit. Check
+[scanner findings](reference.md#pre-merge-scanner-findings) on it, then mark the
+draft ready: the Affected checks start only on a non-draft PR, so required checks
+are read after this, never before.
 
 ```bash
 gh pr ready "$PR"
-gh pr checks "$PR" --required && \
+gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 pass, 8 pending
+```
+
+`RC=8`: resume when the checks complete and read them again. Any other nonzero
+`RC`: stop and fix. On `RC=0`, confirm the head is still `FINAL_SHA` and the
+scanner dispositions still hold, then merge with an authored merge commit and
+read back only after the merge succeeds:
+
+```bash
+[ "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$FINAL_SHA" ] && \
 gh pr merge "$PR" --merge --match-head-commit "$FINAL_SHA" \
-  --subject "merge: $SUMMARY" --body-file "$LOG/merge-body.md"
-gh pr view "$PR" --json state,mergeCommit
+  --subject "merge: $SUMMARY (#$PR)" --body-file "$LOG/merge-body.md"; MERGE_RC=$?; echo "MERGE_RC=$MERGE_RC"
 MERGE_SHA=$(gh pr view "$PR" --json mergeCommit --jq '.mergeCommit.oid')
 git fetch origin && git merge-base --is-ancestor "$MERGE_SHA" "origin/$BASE"
 git log -1 --format='%p | %s' "$MERGE_SHA"
 ```
 
-Use the returned merge SHA. Confirm MERGED, target ancestry and two parents.
+On `MERGE_RC=0`, use the returned merge SHA. Confirm MERGED, target ancestry and two parents.
 For migration or decision changes, check `make heads` or `make decision-numbers`
 on the landed tree. Follow [cleanup](../../../docs/engineering/conventions.md#cleanup)
 for settled work and `nora-release` for publication.

@@ -7,9 +7,13 @@ for it. Install dependencies only for selected checks.
 
 ## Hosted-only test failure
 
-Start with the exact failed node ID from the hosted CI report. Dispatch on the
-branch under investigation and read the per-ID outcomes from the
-`named-acceptance-*` artifact after each rung.
+Start with the exact failed node ID from the hosted CI report. A node is
+admitted only from the CI ledger or a failure in a completed trusted run of the
+last 30 days (CI on the branch or master, Complete on master, Affected on the
+branch); otherwise the dispatch refuses with `No eligible hosted failure`.
+Dispatch on the branch under investigation and read the per-ID outcomes and the
+`evidence` source run from the `named-acceptance-*` artifact's `report.json` after
+each rung. Record when that source run is not the failure you started from.
 
 ```bash
 gh workflow run ci.yml --ref "$BRANCH" -f level=named -f tests="$NODE" \
@@ -18,9 +22,10 @@ gh workflow run ci.yml --ref "$BRANCH" -f level=named -f tests="$NODE" \
 
 If the node passes all twenty repeats, rerun with `context=file` and
 `repeat=1`. If the file passes, change to `context=worker` to replay the
-recorded predecessors and the failed node in order. If that passes, repeat
-under load with `stress=on`. Record the first rung that reproduces the
-failure and its run ID. If worker order is unavailable, record the gap.
+recorded predecessors and the failed node in order; this needs a selected report
+with recorded worker order. If that passes, repeat under load with `stress=on`.
+Record the first rung that reproduces the failure and its run ID. If worker order
+is unavailable, record the gap.
 Never dispatch a complete run to chase this failure.
 
 ## Pre-merge scanner findings
