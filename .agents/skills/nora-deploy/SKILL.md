@@ -1,6 +1,6 @@
 ---
 name: nora-deploy
-description: Follows automatic Nora deployment and verifies it when required; handles explicit manual deployment, host config changes and failure recovery. Selects the installed checkout or Komodo deployment mode, serializes deployment, validates config and reads back owned services. Load for deploy, ship, rebuild, recreate, restart or live config edits. Not for trace/metric/row evidence (nora-readback).
+description: Follows automatic Nora deployment and verifies it when required; handles explicit manual deployment, host config changes and failure recovery. Confirms Komodo owns the installation, serializes deployment, validates config and reads back owned services. Load for deploy, ship, rebuild, recreate, restart or live config edits. Not for trace/metric/row evidence (nora-readback).
 ---
 
 # nora-deploy
@@ -17,24 +17,25 @@ Use deployment read-back when acceptance requires live evidence. Manual dispatch
 rebuild or recreation is reserved for an explicit operator request, host config
 changes or failure recovery; the procedures below do not expand task scope.
 
-Examples: SSH alias `nora-host`, checkout `~/workspace/nora`; substitute installed paths.
+Examples: SSH alias `nora-host`, runtime root `~/workspace/nora`; substitute installed paths.
 Background: `AGENTS.md`, `docs/engineering/conventions-rationale.md`, `docs/operations/runbook.md` (§3/3b).
 
 - Run multi-line work as `ssh nora-host bash -s <<'EOF' ... EOF`, never a long
-  `ssh nora-host '...'` (Host notes).
+  `ssh nora-host '...'` ([host notes](reference.md)).
 - Capture every rc before reading its log: `cmd > log 2>&1; RC=$?`. Never pipe
   a step whose success matters.
 - Report each item as VERIFIED (with the reading), UNVERIFIED (why) or FAILED.
 
-## 0. Select the installed deployment mode
+## 0. Confirm Komodo owns deployment
 
 Inspect production `/etc/komodo/nora-deploy/{release-deploy,release-attempt}.json`
 on the host (through existing Periphery if needed); never use rehearsal state.
-Unreadable state or unavailable Periphery is UNVERIFIED, not checkout mode.
+Unreadable state, unavailable Periphery or both files absent is UNVERIFIED: stop
+and report it, since Komodo is the only deployment path.
 An outstanding attempt requires native failure recovery, even without a success receipt.
 
 **Receipt exists: Komodo owns deployment.** Use the existing production Stack and
-runtime root, following [the procedure](../../../deploy/komodo/README.md). Checkout steps do not apply:
+runtime root, following [the procedure](../../../deploy/komodo/README.md):
 
 - Code, doctrine, Dreamer and runtime skills ship through a complete release or
   manually selected master bundle and native Stack deployment. A master pull alone
@@ -46,11 +47,6 @@ runtime root, following [the procedure](../../../deploy/komodo/README.md). Check
   the same lock and validates again.
 - Rollback reverts the selecting commit on `deployments`, then uses the native
   Stack. This does not roll back database schema or host config (step 4).
-
-**Both files confirmed absent: checkout mode.** Komodo is the normal path; checkout
-mode exists only on an installation without it. Follow
-[the checkout procedure](reference.md#legacy-checkout-mode); it rechecks the mode under
-the lock before every mutation.
 
 ## 1. What deploys
 
@@ -101,13 +97,15 @@ Changing the backend is a restart boundary.
 **Edit under the lock.** Hold `flock -o -E 75 -w 900 /tmp/nora-deploy.lock`. Back up
 first, edit a candidate copy, validate it through the running container, then copy
 it into place in situ (preserving the mount inode). On failure restore the backup
-under the lock.
+under the lock. Never `sed -i` the live file: it writes a new inode that a running
+container never sees. Never bind-mount from `~/workspace/nora` to validate: Docker
+creates a missing source as root.
 
 **Then branch once on what the edit touches** ([live policy change](../../../docs/design/identity/access.md#live-policy-change)):
 
 | edit | applies by | after the copy |
 |---|---|---|
-| `identity.toml` / `policy.toml`: rooms, admission, people, accounts, names, labels, tools, trust flags | in-process hot reload within three seconds | release the lock; read each consumer's `nora_config_reloads_total` `applied` outcome and `/health` config staleness. `refused` keeps the last good file: fix or restore the copy |
+| `identity.toml` / `policy.toml`: rooms, admission, people, accounts, names, labels, tools, trust flags | in-process hot reload within three seconds | release the lock; read each consumer's `nora_config_reloads_total` `applied` outcome and `/health` config staleness (`stale` false with a non-null `disk_mtime`; a null `disk_mtime` proves nothing). `refused` keeps the last good file: fix or restore the copy |
 | workspace structure, a unit's workspace, which unit is primary (outcome `restart_required`, which refuses the whole file) | restart only | scoped reload request |
 | `config.toml`, `secret.toml`, `.env` | loaded once | scoped reload request |
 
@@ -136,4 +134,5 @@ version order. Preserve failure evidence and follow native recovery for a retry.
 A revert does **not** roll back database schema: migrations upgrade to head on
 startup. It also does not roll back host config. Check schema/config compatibility
 before selecting an older bundle; otherwise roll forward or use a coordinated,
-tested database restore. Never use legacy local retag/recreate commands here.
+tested database restore. Never use local retag/recreate commands. A revert PR that
+rolls forward keeps its migration file: the database is already at that revision.
