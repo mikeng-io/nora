@@ -152,8 +152,9 @@ When acceptance requires live evidence, read back the automatic deployment
 stamp agree on. Compare the skill at that source with the running image:
 
 ```bash
-git fetch -q origin && git cat-file blob "$SRC:nora/skills/<name>/SKILL.md" > skill.at-src; RC=$?
-echo "RC=$RC"; [ "$RC" = 0 ] && shasum -a 256 skill.at-src
+F=$(mktemp); trap 'rm -f "$F"' EXIT
+git fetch -q origin && git cat-file blob "$SRC:nora/skills/<name>/SKILL.md" > "$F"; RC=$?
+echo "RC=$RC"; [ "$RC" = 0 ] && shasum -a 256 "$F"
 ssh nora-host 'cd ~/workspace/nora && python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T nora sha256sum /app/nora/skills/<name>/SKILL.md'
 ```
 
