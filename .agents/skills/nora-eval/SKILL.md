@@ -1,17 +1,27 @@
 ---
 name: nora-eval
-description: Confirms a built change to a prompt, doctrine, objective, tool text, gate, routing or model setting with Nora's before/after eval. Find the cause offline first. Use nora-prove-fix for deterministic code fixes.
+description: Runs Nora's eval on real data, either as an authorized first observation of a path or as a before/after that confirms a built change to a prompt, doctrine, objective, tool text, gate, routing or model setting. Find the cause offline first. Use nora-prove-fix for deterministic code fixes.
 ---
 
 # nora-eval
 
-Start with the [real run](../../../docs/engineering/orchestration.md#run-the-real-thing-first).
-Check the eval checkout against the working branch. Show Mike the safe output
-before building evaluation tools. Respect spend limits throughout.
+Two entry cases. Check the eval checkout against the working branch and respect
+spend limits in both.
 
-For an authorized scored comparison, use the [eval SOP](../../../docs/operations/eval-sop.md).
-Use [the measurement contract](../../../docs/engineering/evaluation-measurement.md)
-for evidence, binding rules and comparability.
+- **A first observation** of a path on real data follows
+  [run the real thing first](../../../docs/engineering/orchestration.md#run-the-real-thing-first),
+  once it is authorized: it observes and scores nothing. Show Mike the safe output
+  before building evaluation tools.
+- **A scored comparison** of a built change starts offline (step 1), then follows
+  the [eval SOP](../../../docs/operations/eval-sop.md) and
+  [the measurement contract](../../../docs/engineering/evaluation-measurement.md)
+  for evidence, binding rules and comparability.
+
+Every paid invocation needs fresh, explicit operator authorization of the
+invocation and both caps: calibration, each arm and any repeat after a failure or
+fix. A failed or interrupted launch consumes its authorization. Subject inputs
+from `subject-config` stay outside all checkouts, the deployment's own files stay
+untouched, and credentials come through the environment.
 
 1. **Diagnose offline.** Read the case's anchor, stimuli, rendered inputs, tool
    results and expectations. If the judgment turns on time, identity or
@@ -27,8 +37,9 @@ for evidence, binding rules and comparability.
    activation. The operator owns every `approve` command.
 4. **Plan each arm.** Use `python -m evals plan` with the SOP's live options,
    explicit request and output-token caps, and the restore check last. Review
-   both budgets with the operator. Follow the
-   [budget and rerun rules](reference.md#budget-and-reruns).
+   both budgets with the operator. The transport counts physical attempts,
+   retries included, and reserves output tokens; an exhausted budget leaves
+   ERROR trials.
 5. **Run each authorized arm once.** Use `python -m evals run --plan` with the
    SOP's private inputs. The built-in smoke phase runs first and stops on FAIL
    or ERROR. Retain the exit code and the printed run directory.
