@@ -1,18 +1,5 @@
-"""Scripted model double, shared by `tests/` and `evals/` — one definition.
-
-`ScriptedTurn`/`FakeAgentRunner` replay a scripted tool-call sequence against the
-REAL tools and the REAL guards a pipeline builds, structurally satisfying
-`nora.engagement.stages.invoke.AgentRunner`'s `Protocol` (never imported here —
-`nora.engagement` sits above `nora.testing` in the layers contract, so the match
-is structural, the same way `nora.app.agent_runner.LiveAgentRunner` satisfies it).
-`AgentRunner` is a stage-level `Protocol` (`nora/engagement/stages/invoke.py`),
-not one of `nora/domain/ports.py`'s ports, so it is not bound by this project's
-"a port never gains a second implementation without a shared contract suite"
-rule.
-
-`group_event` builds the signal-cli-shaped raw event dict every scripted
-scenario feeds into a pipeline's `Dispatcher.on_event`.
-"""
+"""Share scripted turns against production tools and guards. Match AgentRunner structurally because
+engagement sits above testing. This stage protocol falls outside the domain port contract rule."""
 
 from __future__ import annotations
 
@@ -29,14 +16,8 @@ from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 def group_event(*, body: str, sender: str = "+852111", conv: str = "g1",
                  name: str = "Miles", ts: int = 1,
                  mentions: list[dict] | None = None) -> dict:
-    """The signal-cli-shaped raw event every scripted scenario feeds a pipeline.
-
-    `mentions` is the parallel array a Signal @-mention really travels in —
-    `{name, number, uuid, start, length}` per mention, with `body` carrying
-    U+FFFC at each `start`. Omitted by default because most scenarios have no
-    mention; there is no way to express one WITHOUT it, which is how a scenario
-    reproduces DEC-34's bug.
-    """
+    """Build Signal events with optional parallel mentions. Each requires its own metadata and a
+    U+FFFC placeholder at the stated body offset."""
     data: dict = {"message": body, "groupInfo": {"groupId": conv}, "timestamp": ts}
     if mentions:
         data["mentions"] = mentions
@@ -46,20 +27,8 @@ def group_event(*, body: str, sender: str = "+852111", conv: str = "g1",
 
 @dataclasses.dataclass
 class ScriptedTurn:
-    """One model turn: tool calls to perform, then the final text.
-
-    `bypass_guard` is an escape hatch for tests that specifically exercise a lower
-    layer's own defenses (e.g. Deliverer's own empty-text/leak checks) independent of
-    ReplyGuard's pre-tool veto — everywhere else it stays False and behavior is
-    unchanged.
-
-    `total_tokens`/`output_tokens` are what this cycle COSTS, so that a
-    scripted turn can reach R-8's caps the way a real one does. They default
-    to 0, which is the honest cost of a scripted turn that is not exercising
-    the budget at all — a turn that wants to trip `total_tokens = 64000`
-    states the number that trips it, and stops tripping it if the operator
-    raises the cap. See `limit_stop_reason` below.
-    """
+    """Bypass guards only to isolate lower-layer defenses. Token costs default to zero. Declare
+    actual spend to exercise configured caps so raising a limit changes the result."""
     tool_calls: list[tuple[str, dict]] = dataclasses.field(default_factory=list)
     final_text: str = ""
     bypass_guard: bool = False
@@ -70,34 +39,11 @@ class ScriptedTurn:
 def limit_stop_reason(
     *, cycles: int, total_tokens: int, output_tokens: int, limits: dict | None,
 ) -> str | None:
-    """The `stop_reason` Strands would return for this much spend — or None.
-
-    A faithful transcription of `strands.agent.invocation_context._reached_own_limit`
-    (strands 1.64.0), INCLUDING its priority order — turns, then
-    total_tokens, then output_tokens — and its `>=` comparisons. The order is
-    load-bearing rather than cosmetic: it is what decides which cap gets the
-    blame when a turn crosses two at once, and the whole point of R-23 is that
-    the reported reason is the true one.
-
-    A cap that is absent from `limits` is not a cap: the SDK skips it, so an
-    incomplete `limits` dict silently means "unbounded" for whatever it omits,
-    which is why `nora.config.LimitsConfig` makes all three required.
-
-    **A cap can only bind on a cycle that used tools.** `_reached_own_limit` runs
-    at the TOP of an event-loop cycle, and the loop only reaches another cycle
-    when the previous one ended in `tool_use` — so a turn that answers in one
-    shot can never trip a limit however much it spent. Callers must therefore
-    only consult this after a cycle that would recurse; `FakeAgentRunner`
-    below does. Nora's turns always use tools (`reply_send` IS one and
-    `tool_choice="required"` forces a call — DEC-21), so this is the shape
-    every real turn has. Pinned by
-    `tests/test_agent_runner_stop_reason.py`, which drives the REAL SDK.
-
-    Transcribed rather than imported because `nora.testing` must not import
-    `strands` (`tests/test_boundaries.py::test_strands_import_boundary`), and
-    because the SDK function takes an `Agent` and reads its live
-    `event_loop_metrics` — there is no scalar entry point to call.
-    """
+    """Mirror Strands 1.64.0 after tool cycles only because limits run at the next cycle's start.
+    Compare with >= in turns, total tokens, output tokens order to resolve ties. Missing caps are
+    unbounded."""
+    # Testing cannot import Strands and its limit helper requires live Agent metrics, so mirror the
+    # scalar checks here.
     if not limits:
         return None
     turns_cap = limits.get("turns")
@@ -113,22 +59,9 @@ def limit_stop_reason(
 
 
 def _accepted_arguments(tool, kwargs: dict) -> dict:
-    """The subset of a model's arguments that would actually reach the tool body.
-
-    Production never passes a model's raw arguments to the function. Strands
-    validates `tool_use["input"]` through a pydantic model built from the
-    callable's signature (`DecoratedFunctionTool.stream` →
-    `FunctionToolMetadata.validate_input`), and pydantic ignores properties the
-    model does not declare — so an argument that is not in `inputSchema` is
-    silently dropped, and the call succeeds without it.
-
-    A scripted turn that called `tool(**kwargs)` directly would instead raise
-    `TypeError`, which is not a failure mode production has. That difference
-    matters here specifically: DEC-24 removed the conversation parameters, and
-    the behaviour that has to stay reproducible is a model supplying one ANYWAY
-    — counted by `ReplyGuard`, dropped before the body. A fake that exploded on
-    it could not express the case at all.
-    """
+    """Drop undeclared arguments as Strands and Pydantic do after guard accounting."""
+    # A raw call would raise TypeError on unexpected conversation fields that production counts then
+    # ignores.
     schema = (tool.tool_spec.get("inputSchema") or {}).get("json") or {}
     if "properties" not in schema:
         return kwargs
@@ -144,27 +77,8 @@ async def _invoke_tool(tool, **kwargs):
     return result
 
 
-# ---- the SDK's hook dispatch, as this double performs it ------------------
-#
-# The guard is a `strands.hooks.HookProvider`. Production NEVER calls
-# `evaluate`/`record` — it hands the provider to a `HookRegistry` and the SDK
-# dispatches events at three points. Calling the two methods by hand would
-# diverge: skipping `record` on a veto would cost no budget here and cost one
-# in production, which CLAUDE.md's "make the fake behave like the real server"
-# rule forbids — a regression test written against such a replay could not
-# fail, because the guard's after-tool decision was never consulted.
-#
-# So the replay goes through `register_hooks` and dispatches the same three
-# events Strands does, with the same field values (see `tests/
-# test_strands_api_contract.py`, which asserts those fields against the real
-# SDK). What a hook DECIDES is then the guard's business, not this module's.
-#
-# Keyed by class NAME rather than by the event class itself: `nora.testing` must
-# not import `strands` (`tests/test_boundaries.py::test_strands_import_boundary`),
-# and `add_callback` is handed the real class object, whose `__name__` needs no
-# import to read.
-
-
+# Dispatch all three Strands hooks so even vetoed calls consume the same budget. Key callbacks by
+# class name because testing cannot import Strands.
 class _HookRegistry:
     """The `strands.hooks.HookRegistry` surface a `HookProvider` actually uses."""
 
@@ -194,13 +108,8 @@ class _BeforeToolCall:
 
 
 class _AfterToolCall:
-    """Fired for a call that RAN **and for one `_before_tool` cancelled**.
-
-    `exception` is None in both cases — `cancel_tool` produces an error
-    `ToolResult`, not a raised exception (`strands.tools.executors._executor`,
-    strands 1.50.2) — so `cancel_message` is the only field that tells
-    the two apart. Carrying it is the whole point of this class.
-    """
+    """Strands 1.50.2 emits after-tool events even on cancellation. Both cases have no exception
+    because cancellation returns an error result. Only cancel_message distinguishes them."""
 
     sdk_event = "AfterToolCallEvent"
 
@@ -222,25 +131,14 @@ class _AfterToolCall:
             self.result = {"toolUseId": "t1", "status": "success", "content": [{"text": "True"}]}
 
 
-#: `nora.agent.tool_choice.FIRST_CALL`, transcribed rather than imported —
-#: `nora.testing` sits BELOW `nora.agent` in the layers contract
-#: (`pyproject.toml`'s import-linter config), the same reason
-#: `limit_stop_reason` above transcribes Strands' `_reached_own_limit`.
-#: `tests/test_scripted_agent_fidelity.py` asserts the two agree, so the copy
-#: cannot drift silently.
+# Keep FIRST_CALL aligned with agent.tool_choice because testing sits below agent and cannot import
+# it.
 TOOL_CHOICE_FIRST_CALL = "required"
 
 
 class ScriptedModel:
-    """The `OpenAIModel` surface a hook reaches through `event.agent.model`.
-
-    `update_config` is `self.config.update(...)` — the REAL strands 1.50.2 semantics,
-    a shallow dict update, so `update_config(params={...})` REPLACES the whole
-    params dict. That is not a convenience: `ReplyGuard` relaxes `tool_choice`
-    by writing `params` back whole, and a double that merged instead would let
-    a relaxation which silently dropped `max_tokens`, `temperature` and
-    `reasoning_effort` pass every test here and lose them in production.
-    """
+    """Match Strands 1.50.2 shallow updates. Replacing all params exposes a guard relaxation that
+    drops token, temperature or reasoning settings. Deep merging would hide it."""
 
     def __init__(self, params: dict | None = None) -> None:
         self.config: dict = {
@@ -260,11 +158,8 @@ class ScriptedModel:
 
 
 class _Agent:
-    """`HookEvent.agent` — a required dataclass field on every single-agent hook
-    event, and the ONLY route a `BeforeModelCallEvent` hook has to the model
-    (`_can_write` is `return name == "cancel"`, so the event itself is
-    read-only except for cancellation). Carrying it is what lets `ReplyGuard`'s
-    relaxation run here exactly as it does under the SDK."""
+    """The event permits writes only to cancel. Hooks need the required agent field to reach the
+    model and relax tool choice."""
 
     def __init__(self, model: ScriptedModel) -> None:
         self.model = model
@@ -281,37 +176,9 @@ class _BeforeModelCall:
 
 
 class FakeAgentRunner:
-    """Replays a scripted turn sequence against the real tools and the real guards.
-
-    Satisfies `nora.engagement.stages.invoke.AgentRunner` — the injected-collaborator
-    seam the test-seam policy requires (never an `_invoke_fn` hook on a
-    production class). Stands in for
-    `nora.app.agent_runner.LiveAgentRunner`: what a scripted scenario must prove is
-    *our* orchestration, not Strands' agent loop (a separate contract test covers
-    that).
-
-    **The guard is driven through its HOOKS, never by calling `evaluate`/`record`
-    directly** — see the `_HookRegistry` block above for why. `register_hooks`
-    is the SDK's own entry point, so what a vetoed call
-    costs, and what ends a turn, are decided by `ReplyGuard` here exactly as they
-    are in production; this module only supplies the events.
-
-    **A FRESH `ScriptedModel` PER `invoke`**, mirroring
-    `nora.app.agent_runner.LiveAgentRunner`'s per-tag
-    `nora.agent.factory.ModelSource`. Without it a scenario could not
-    tell "`tool_choice` was relaxed for this tag" from "it was relaxed for the
-    previous one and never reset", which is the exact confusion the per-tag
-    source exists to remove.
-
-    `on_call`, if given, is invoked with this call's kwargs before anything else —
-    the hook callers use to keep a cumulative call log that survives swapping the
-    active runner mid-scenario. `models` and `tool_choices` are the same kind of
-    bookkeeping: `tool_choices` records the value in force at EVERY model call
-    across every invocation, in order, so a scenario can assert the
-    `required → auto` sequence rather than a final state. All TEST-side,
-    unbounded for exactly as long as one scenario's harness lives — nothing
-    production retains any of it.
-    """
+    """Drive guards through hooks on a fresh model per invocation so relaxation cannot carry across
+    tags. Record each tool choice in order. Invoke on_call first so logs span runner swaps. This
+    double exercises orchestration, leaving SDK behavior to separate checks."""
 
     def __init__(self, turns: list[ScriptedTurn] | None = None, *, delay: float = 0.0,
                  raises: Exception | None = None,
@@ -336,30 +203,9 @@ class FakeAgentRunner:
         self.tool_choices: list = []
 
     async def invoke(self, **kwargs) -> tuple[str | None, str, TagTrace]:
-        """Replay the script and return `(stop_reason, final_text, trace)` —
-        what the real loop would.
-
-        `final_text` is `ScriptedTurn.final_text` for the LAST turn replayed,
-        and it is what makes DEC-93 reproducible here: a scenario whose script
-        ends with prose and no `reply_send` is exactly the shape that reached
-        the group as silence, and this double has to be able to express it.
-
-        The budget check is not a flag this double is TOLD to return — it is
-        computed from what the script actually spent against the `limits` dict
-        the pipeline actually passed, in Strands' own order, and it STOPS the
-        replay exactly like the SDK does. So a scenario written to trip
-        `total_tokens` stops tripping it if `[llm.limits] total_tokens` is
-        raised, and a scenario that spends nothing gets `end_turn` — the fake
-        does not answer every turn the same way, which is the only way this
-        seam can catch R-23 regressing.
-
-        `trace` is a blank, valid `TagTrace` (`messages=()`, `transcript=()`)
-        — scripted mode has no `agent.messages` to extract from, the same
-        shape `evals/harness.py` already has for the analogous `tool_calls`
-        field ("scripted mode has no script to read tool intent from"). The
-        real extraction is `nora.app.agent_runner.LiveAgentRunner`'s, over a
-        real Strands `agent`.
-        """
+        """Return the last prose even without a send so silent turns remain reproducible. Stop on
+        actual spend against configured limits in SDK order. The trace is empty because scripted
+        agents have no message history."""
         self.invocations += 1
         if self._on_call is not None:
             self._on_call(kwargs)
@@ -367,9 +213,7 @@ class FakeAgentRunner:
             await asyncio.sleep(self.delay)
         if self.raises:
             raise self.raises
-        # `ctx` is optional here, not required: a fidelity test exercising
-        # this double below the `invoke.run` seam (e.g.
-        # `tests/test_scripted_agent_fidelity.py`) supplies none.
+        # Allow absent context for callers exercising the runner below the invocation stage.
         ctx = kwargs.get("ctx")
         trace = TagTrace(
             tag_id=ctx.tag_id if ctx is not None else "",
@@ -395,10 +239,8 @@ class FakeAgentRunner:
             self.turns, hooks=hooks, agent=agent, model=model,
             tools_by_name=tools_by_name, limits=limits, spent=spent,
         )
-        # The real runner's one continuation: consulted only after a loop that
-        # ended on its own, and only when a cap is left. The spend is NOT
-        # reset, so the follow-up is bounded by what the first pass left —
-        # `factory.remaining_limits`'s arithmetic, expressed as one counter.
+        # Continue once only on natural completion with budget left. Carry spend forward so the
+        # second pass cannot reset limits.
         follow_up = kwargs.get("follow_up")
         if follow_up is not None and stop == "end_turn" and limit_stop_reason(
             cycles=spent[0], total_tokens=spent[1], output_tokens=spent[2], limits=limits,
@@ -418,20 +260,12 @@ class FakeAgentRunner:
         self, turns: list[ScriptedTurn], *, hooks: _HookRegistry, agent: _Agent,
         model: ScriptedModel, tools_by_name: dict, limits: dict | None, spent: list[int],
     ) -> tuple[str, str]:
-        """One loop over `turns` → `(stop_reason, final_text)`, charging
-        `spent` in place. The body `invoke` always had, lifted so a follow-up
-        can replay a second script over the same hooks."""
+        """Replay against shared hooks and charge cumulative spend for follow-ups."""
         for turn in turns:
             cancel = (await hooks.dispatch(_BeforeModelCall(agent))).cancel
             if cancel:
-                # A terminal verb has run and the guard ended the turn, so the
-                # SDK never calls the MODEL. It does still synthesise an
-                # assistant message carrying the cancel text and yield
-                # `end_turn` (`strands/event_loop/event_loop.py`) — so this double
-                # does too, rather than returning "": a fake that returned ""
-                # there would hide a defect that delivers the guard's own veto
-                # string to the group. CLAUDE.md's rule: make the fake behave
-                # like the real server, INCLUDING its wrong-call shapes.
+                # After cancellation Strands skips the model but synthesizes assistant text and
+                # end_turn. An empty result would hide accidental delivery of the veto.
                 return "end_turn", cancel if isinstance(cancel, str) else ""
             # Recorded AFTER the hooks, because that is when the SDK reads the
             # model's config to build the request — a value sampled before them
@@ -461,18 +295,8 @@ class FakeAgentRunner:
                 output_tokens=spent[2], limits=limits,
             )
             if stop is not None:
-                # `final_text` on a budget stop, not "". The REAL runner
-                # returns words here: either prose the cut-off completion
-                # left behind, or the draft `LiveAgentRunner` makes over the
-                # context already gathered. A fake that always answered ""
-                # could not express the case the pipeline branches on, which
-                # is exactly the "fake answers every request the same way"
-                # shape the conventions forbid — reverting the pipeline branch
-                # would not turn anything red.
-                #
-                # So a ScriptedTurn that trips a cap WITH `final_text` is a
-                # runner that drafted; one without is a draft that came back
-                # empty. Both are real production states.
+                # Preserve final_text at a budget stop so the pipeline sees both real outcomes, a
+                # partial completion or draft and an empty draft.
                 return stop, turn.final_text or ""
         final = (turns[-1].final_text or "") if turns else ""
         return "end_turn", final

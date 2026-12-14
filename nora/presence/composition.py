@@ -1,20 +1,6 @@
-"""The presence collector's composition root — the ONE place it reads Config.
-
-Mirrors `nora.app.composition`: everything downstream receives dependencies, and
-only this module (plus `nora.presence.__main__`, which passes `cfg` straight
-through) knows `Config`'s shape. It is a SECOND top-level composition root
-because the collector is a second process.
-
-`build_collector` returns a wired `PresenceCollector`, or `None` when presence is
-disabled — the inert default (DEC-54/55). A disabled collector is not an error:
-the daemon logs it and exits cleanly, exactly as an operator would expect from a
-process they started before turning the feature on.
-
-Enabled-but-misconfigured IS an error, and it refuses to start (R-5: a collector
-that cannot authenticate is silently broken, indistinguishable from a quiet
-circle). The credentials are read from the environment by NAME (DEC-8); a
-missing one is a `PresenceStartupError`.
-"""
+"""Configure the separate collector process here. Disabled returns None for clean exit. Enabled but
+invalid setup, including missing named environment credentials, must fail startup because
+authentication failure can look like a quiet circle."""
 
 from __future__ import annotations
 

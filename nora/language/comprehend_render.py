@@ -22,12 +22,8 @@ _ROW = {name: (order, key) for name, order, key in _BLOCKS}
 def preview_text(preview: Preview, *, tokens: int = 1500,
                  shown_keys: set[tuple[str, str]] | None = None,
                  shown_relations: set[str] | None = None) -> str:
-    """Whole labelled rows within the budget; an omitted row always says more.
-
-    `shown_keys`, when handed a set, collects the node keys of the rows the
-    budget actually emitted — never an omitted, truncated or merely-cited key.
-    `shown_relations` collects the relation ids of the emitted edge rows the
-    same way — the correction catalogue, which cannot out-live the prompt."""
+    """Fit whole rows and signal omissions. Collect only emitted node and relation IDs so
+    corrections cannot target omitted, truncated or merely cited items."""
     graphs = (preview.graph, *preview.candidates)
     rows: list[str] = []
     row_keys: dict[str, tuple[tuple[str, str], ...]] = {}

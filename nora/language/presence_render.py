@@ -1,13 +1,5 @@
-"""`<presence>` — the ONE renderer for where she is.
-
-Called by the tag and fire paths (`nora.agent.prefill`); it lives in
-`nora.language`, the layer every occasion can import. No occasion builds its
-own copy, because two sources for «which network am I on» is the drift the
-context-assembly registry exists to prevent.
-
-**Situation, never ability.** Every line says where she is or what is around
-her. Abilities are described by the tool catalogue.
-"""
+"""Share network and room context across tag and fire to prevent drift. The catalogue describes
+abilities."""
 
 from __future__ import annotations
 
@@ -66,8 +58,7 @@ def _here_line(presence: Presence) -> str:
 
 
 def _handles_line(presence: Presence) -> str:
-    """`You are @a on X and Y, and @b on Z.` — grouped by handle, so a name
-    she uses on four networks is said once."""
+    """Group networks by handle so shared names appear once."""
     ordered = sorted(
         presence.handles,
         key=lambda pair: (_NETWORK_ORDER.get(pair[0], len(_NETWORK_ORDER)), pair[0]),
@@ -93,8 +84,7 @@ def _rooms_line(presence: Presence) -> str:
 
 
 def _transport_line(presence: Presence) -> str:
-    """Which of this group's networks are up. One state per network: two rooms
-    on one network share one adapter, so they cannot differ."""
+    """Show one state per network because its rooms share an adapter."""
     states: dict[str, TransportState] = {}
     if presence.here_state is not None:
         states[presence.platform] = presence.here_state
@@ -134,13 +124,8 @@ def render_unit_presence(presence: Presence) -> ContextBlock:
 
 
 def render_presence(presence: Presence, *, room_is: str | None = None) -> ContextBlock:
-    """`<presence>` for one turn. Always a block: the here line cannot be
-    empty, and a turn with no situational model is the bug this replaces.
-
-    `room_is` is the operator's own description of the room she is in
-    (`policy.Conversation.description`), carried as the `this_room_is`
-    attribute. Absent renders no attribute.
-    """
+    """Always render the nonempty location line so every turn has context. Omit the room attribute
+    when the operator supplies no description."""
     lines = [
         _here_line(presence),
         _handles_line(presence),

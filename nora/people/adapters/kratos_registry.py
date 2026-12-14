@@ -1,12 +1,5 @@
-"""`IdentityRegistry` over the pinned Kratos admin client — the managed
-identity record (`docs/design/people/identity.md`).
-
-`ensure_identity` is the concurrency-critical verb: a create that hits the
-`external_id` unique constraint is resolved by READ-BACK of the identity
-that already holds it — the collision is proof a Kratos identity exists for
-the person, never proof two persons are one. Everything else is a direct
-client call; the client has already classified absent/denied/unavailable.
-"""
+"""Resolve concurrent external_id conflicts by reading the existing Kratos identity. The collision
+proves existence only and cannot establish that two people are one."""
 
 from __future__ import annotations
 

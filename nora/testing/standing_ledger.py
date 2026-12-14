@@ -1,13 +1,5 @@
-"""`InMemoryStandingLedger` — the scoped Standing Ledger's in-memory sibling.
-
-`InMemoryStandingStore` next door is bound to `SqlStandingStore` by a shared
-contract test; this fake follows the same rule for `SqlStandingLedger`: it
-runs the REAL `check_ledger_op` — the validator the SQL store itself calls
-inside `apply` — so a write that Postgres would refuse is refused here too,
-and nothing in a test can pass `status` on an `open`, skip `base`, or close
-without `outcome`. The one thing it does not model is concurrency: `apply`
-is serial by construction, which is exactly why `base` is still asserted.
-"""
+"""Use the SQL ledger's validator so invalid status, missing base or missing closing outcome cannot
+slip through. Serial application does not model concurrency, so still check base explicitly."""
 
 from __future__ import annotations
 

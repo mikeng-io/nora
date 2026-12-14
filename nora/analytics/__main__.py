@@ -1,19 +1,7 @@
-"""Entry point: python -m nora.analytics
-
-The Rollup daemon — the same codebase as `python -m nora`, a DIFFERENT
-command and a SEPARATE process. Mirrors `nora.presence.__main__`: load
-config, build the object graph through `nora.analytics.composition.
-build_rollup`, serve a metrics/health endpoint, and every tick run the whole
-Rollup on the current build to the earliest observed input frontier. On start,
-and whenever the pointer names a build of other code or parameters, it
-rebuilds first.
-
-`python -m nora.analytics rebuild` builds the Rollup again from the Record
-into a new build, switches the pointer to it, and exits.
-
-When analytics is disabled (the inert default) this exits 0 after serving
-nothing.
-"""
+"""Run analytics separately from Nora, serving health and metrics while enabled. Each tick folds the
+current build to the earliest observed input frontier. Rebuild on startup if code or parameters
+differ. The rebuild command switches to a fresh build and exits. Disabled analytics exits
+successfully without serving."""
 
 from __future__ import annotations
 
@@ -37,14 +25,8 @@ log = logging.getLogger("nora.analytics.__main__")
 
 __all__ = ["build_parser", "main"]
 
-# When a subject's fold last completed WITHOUT raising, and when a subject was
-# first seen (this process's first tick that reached it). Both hold wall-clock
-# seconds and back `nora_analytics_rollup_age_seconds` — the same shape
-# `nora.presence.collector`'s `_last_success_ms` / `_first_seen_ms` pair uses
-# (`_publish_liveness`'s docstring): a subject that has never yet succeeded
-# still emits a CLIMBING age from when it was first attempted, rather than no
-# series at all. The wall clock here is for liveness only; it never enters a
-# Rollup row.
+# Wall seconds track liveness only, never Rollup rows. Age starts at first attempt until the first
+# successful fold, so even a subject that always fails has a rising gauge.
 _LastSuccessAt = dict[str, float]
 
 
@@ -81,16 +63,7 @@ async def _tick(
     deps: AnalyticsDependencies, last_success: _LastSuccessAt,
     first_seen: _LastSuccessAt, *, clock: Callable[[], float] | None = None,
 ) -> None:
-    """Run the Rollup to the earliest reported input frontier.
-
-    `ensure_build` first: a rebuild started elsewhere (`python -m
-    nora.analytics rebuild`) may have switched the pointer, and a build of
-    other code or parameters is rebuilt, not extended.
-
-    Isolation: one subject's failure neither aborts
-    the sweep nor advances THAT subject's fold (its commit never happened),
-    so it retries next tick — every other subject still gets processed, and
-    the daemon (and its `/metrics` endpoint) stays up."""
+    """Recheck the build for external switches. Failed subjects retry without blocking others."""
     runner = deps.runner
     if runner is None:
         return  # `_run` only loops here once it has confirmed the runner is set
@@ -110,6 +83,8 @@ async def _tick(
         if through_ms is not None:
             build_id = await runner.ensure_build(through_ms=through_ms)
             report = await runner.run(build_id=build_id, through_ms=through_ms)
+            # Uncommitted folds cannot advance. Keep the sweep and its metrics available for other
+            # subjects.
             failed = set(report.failed)
     except Exception:
         log.exception("analytics rollup run failed — retried next tick")
@@ -118,10 +93,7 @@ async def _tick(
         first_seen.setdefault(sid, now_s)
         if sid not in failed:
             last_success[sid] = now_s
-        # Computed fresh every tick, success or failure — never hardcoded to
-        # 0.0, or the gauge could never climb to reveal «up but not
-        # deriving». Baseline is the last SUCCESS, falling back to
-        # first-seen for a subject that has never yet succeeded.
+        # Recompute even on failure so the gauge exposes a live daemon that stopped deriving.
         baseline = last_success.get(sid, first_seen[sid])
         deps.metrics.gauge(
             "nora_analytics_rollup_age_seconds", max(0.0, now_s - baseline), subject=sid,
@@ -134,8 +106,7 @@ async def _run(config_path: Path, *, rebuild: bool = False) -> None:
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format, secrets=cfg.redaction_values(),
     )
-    # Same observability bootstrap as the main process (ADR 0034): this
-    # process's errors and traces were never wired. Never load-bearing.
+    # Observability failures must not prevent startup.
     from nora.obs.errors import setup_errors
     from nora.obs.tracing import build_sampler
 

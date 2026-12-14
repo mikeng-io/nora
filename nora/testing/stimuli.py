@@ -1,14 +1,5 @@
-"""`InMemoryStimulusStore` and `InMemorySourceHealthLog` — the doubles for
-`nora.infra.sql.stimuli.SqlStimulusStore` and
-`nora.infra.sql.source_health.SqlSourceHealthLog`, bound to them by
-`tests/contract/test_stimulus_store_contract.py` and
-`tests/contract/test_source_health_log_contract.py`.
-
-Both are append-only lists, as the tables are. The watermark is computed from
-the newest wake row exactly as the SQL does (`nora.domain.stimuli.Watermark`),
-so a test on the evaluator runs against the same consumption rule production
-has, not a copy of it.
-"""
+"""Append stimuli and health records only. Derive consumption from the latest wake using the shared
+watermark rule so evaluations match SQL."""
 
 from __future__ import annotations
 
@@ -42,10 +33,7 @@ from nora.domain.stimuli import (
 
 
 def live_stimulus(retracted: Collection[int], stimulus_id: int | None) -> bool:
-    """THE retraction predicate, the double's twin of
-    `nora.infra.sql.stimuli.live_stimulus`: every read that can surface a
-    stimulus (pending, the carry side door, the ledger's pending self-wakes)
-    asks it, and nothing else decides it."""
+    """Apply one retraction predicate to pending stimuli, carry reads and ledger self-wakes."""
     return stimulus_id is None or stimulus_id not in retracted
 
 
@@ -62,10 +50,8 @@ class OutcomeRow:
 
 class InMemoryStimulusStore:
     def __init__(self, ledger: Any = None) -> None:
-        """`ledger`: the `InMemoryCognitionStore` that shares this
-        store's database, as the SQL twins share one: the retraction set is
-        ONE set both read (`ledger.retracted`), so the ledger's pending
-        self-wakes apply the same predicate the pending read does."""
+        """Share the ledger's retraction set so self-wakes and pending reads match the same database
+        state."""
         self.stimuli: list[Stimulus] = []
         self.wakes: list[WakeRow] = []
         #: `(id, wake_id, NewCarry)` in append order; the newest counted row
@@ -146,12 +132,8 @@ class InMemoryStimulusStore:
                 mark_wake = wake
                 break
         mark = Watermark.of(mark_wake)
-        # Consumption is a per-row fact, as the SQL `stimulus_claim` read makes
-        # it: claimed by a wake that did not fail. The SQL store walks
-        # `stimulus_pending`, the materialized «not permanently consumed» set;
-        # here the same set is computed — committed, live, eligible, and
-        # claimed by no non-failed wake of this (unit, mode): an OPEN claim
-        # suppresses while it stands, a failed or expired one releases.
+        # Require committed, live, eligible rows. Claims suppress only their unit and mode,
+        # including while open. Failure or expiry releases the row.
         claimed = {
             sid for w in mine for sid in w.claimed_ids
             if (st := self._state(w, stale_before_ms)) is None or st.state != "failed"

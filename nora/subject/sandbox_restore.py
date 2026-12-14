@@ -182,18 +182,8 @@ async def sandbox_as_of(
     revocations: RestoreRevocations | None = None, revocation_authority_url: str | None = None,
     migrated_source: str | None = None,
 ) -> AsyncGenerator[tuple[str, SeedReport]]:
-    """A fresh sandbox (`sandbox_database`) holding EVERY restorable store as
-    it stood at `at` in the source — `nora snapshot --at T`'s seeding, into
-    the per-case database the harness clones from the blank template.
-
-    Unlike `sandbox_from_snapshot`, which reconstructs one room's four tiers
-    and rewrites them through the stores, this copies every row with its own
-    ids, sender ids included, so a subject composed against the result reads
-    what Nora read then. Seeded BEFORE any subject is composed against it, so
-    the target is empty (`snapshot_at.seed` refuses one that is not).
-    Memory, the Rollup before migration 0071 and events before 0074 are not
-    restored; `snapshot_at.EXCEPTED` says why. Yields the sandbox's URL and what was copied.
-    """
+    """Seed an empty sandbox before composition and preserve IDs including sender IDs. Return its
+    URL and receipt. Exclude memory, Rollup before migration 0071 and events before 0074."""
     from nora.subject.sandbox import sandbox_database
 
     authority = require_revocation_authority(revocation_authority_url)

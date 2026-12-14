@@ -1,14 +1,6 @@
-"""Managed-to-file export, the preparation phases — the complete inventory
-model, the refusals each source produces and the emitted `identity.toml`/
-`policy.toml` documents (`managed_export.py` holds the service that
-composes these; `managed_export_verify.py` holds the live-authority proof).
-
-The inventory covers what active-only port reads hide — suspended people,
-revoked accounts, `left` memberships, holds, unfinished journals, authority
-blocks and link state (`AdmissionFacts`'s inverse: not "is the target
-empty" but "exactly what is in it"). The archived `file_admission` source
-supplies authored metadata only — never ownership or grant authority.
-"""
+"""Prepare file documents and refusals from complete inventory, including inactive rows and
+unfinished operations hidden by active reads. Archived admission files supply authored metadata
+only, never ownership or authority."""
 
 from __future__ import annotations
 
@@ -68,8 +60,6 @@ _OPEN_OPERATIONS = frozenset({"pending", "incomplete", "blocked"})
 _FOLDABLE_STRUCTURAL = frozenset({"member", "restricted"})
 
 
-# -- the inventory (what the SQL-aware probe returns) -------------------------
-
 
 @dataclass(frozen=True)
 class InventoryPerson:
@@ -128,11 +118,8 @@ class InventoryScopedName:
 
 @dataclass(frozen=True)
 class ExportInventory:
-    """The COMPLETE managed inventory under the gate — including the rows
-    the active-only port reads hide: suspended people, revoked accounts,
-    `left` memberships, holds, unfinished journals, authority blocks and
-    link state (`AdmissionFacts`'s inverse — not "is the target empty" but
-    "exactly what is in it")."""
+    """Include suspended people, revoked accounts, departed memberships, holds, pending journals,
+    blocks and link state under the gate because active reads hide them."""
     persons: tuple[InventoryPerson, ...]
     accounts: tuple[InventoryAccount, ...]
     identifiers: tuple[InventoryIdentifier, ...]
@@ -180,15 +167,11 @@ class ExportProbe(Protocol):
 
 @dataclass(frozen=True)
 class ExportRefusal:
-    """One refusal. `code` is the bounded vocabulary the command prints;
-    `detail` carries the identifying specifics (person ids, scope ids,
-    identifier values) and lives only in the private report artifact —
-    never on stdout, stderr or in exception logs."""
+    """Print only bounded codes. Keep identifying details in the private report and out of streams
+    and exception logs."""
     code: str
     detail: str = ""
 
-
-# -- the emit model (pure) ----------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -222,8 +205,6 @@ def _digest(data: bytes) -> str:
 def _scope_key(scope: Scope) -> str:
     return f"{scope.kind.value}:{scope.id}"
 
-
-# -- source loading ------------------------------------------------------------
 
 
 def _read_policy(policy_path: Path) -> tuple[Policy, str] | Outcome:
@@ -264,8 +245,6 @@ def _topology_refusals(policy: Policy) -> list[ExportRefusal]:
             f"unsupported-input:dm-admission:{len(policy.dm_persons)}-persons"))
     return refused
 
-
-# -- phase 1: the SQL inventory's own refusals ---------------------------------
 
 
 def _inventory_refusals(inv: ExportInventory) -> list[ExportRefusal]:
@@ -354,8 +333,6 @@ def _inventory_refusals(inv: ExportInventory) -> list[ExportRefusal]:
     return refused
 
 
-# -- phase 2: Kratos (verified correlation + descriptive truth, fail-closed) ----
-
 
 async def _read_identities(
     probe: ExportProbe, people: tuple[InventoryPerson, ...],
@@ -405,8 +382,6 @@ async def _read_identities(
     return traits, refused
 
 
-# -- phase 3: Keto relation classification -------------------------------------
-
 
 def _classify_relations(
     relations: dict[Scope, frozenset[tuple[str, str]]],
@@ -435,8 +410,6 @@ def _classify_relations(
                 folded.append((_scope_key(scope), relation, subject))
     return refused, folded
 
-
-# -- phase 4: the people model -------------------------------------------------
 
 
 def _parse_archive(inv: ExportInventory) -> dict[str, Any] | str | None:
@@ -678,8 +651,6 @@ def _archived_person_fields(
             out["aliases"] = sorted(str(a) for a in entry["aliases"])
     return out
 
-
-# -- phase 6: document building (tomlkit — the installed TOML writer) ----------
 
 
 def _build_identity(people: tuple[_EmitPerson, ...]) -> str:

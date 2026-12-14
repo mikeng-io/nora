@@ -57,9 +57,7 @@ def _make_member_list(deps):
             # A count, never the ids: the only thing Nora holds for these
             # accounts is a phone number or an ACI, kept off the wire.
             "members_i_have_no_name_for": view.unnamed,
-            # What the platform's roster actually IS. Discord has no "who is in
-            # this channel" endpoint — `nora.platform.discord. roster` reads the
-            # GUILD's member list, which may exceed this channel's audience (the
+            # Discord exposes guild membership, which may exceed the channel audience.
             "scope": (
                 "this Discord server's member list, which can exceed this channel's audience"
                 if room.platform == "discord"
@@ -324,7 +322,7 @@ async def _activity_read__states(c):
         c.presence_checked = c.presence_states is not None
 
     def _steam_state(ref: PersonRef) -> SteamPlayerState | None:
-        """The one answered summary for this person, or None — an id"""
+        """Return an answered Steam summary for the person or None."""
         if c.players is None:
             return None
         for sid in sorted(c.steam_ids_by_person[ref.person_id]):
@@ -363,7 +361,7 @@ async def _activity_read__states(c):
     c._presence_state = _presence_state
 
     def _discord_fields(state: DiscordPresenceState) -> dict:
-        """The Discord-presence half of an `online` entry: Discord's own"""
+        """Project Discord status and activity for an online entry."""
         out: dict = {"discord_status": state.status}
         if state.game:
             out["discord_game"] = state.game

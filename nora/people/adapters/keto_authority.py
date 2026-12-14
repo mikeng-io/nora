@@ -1,12 +1,6 @@
-"""`AuthorityBackend` over the pinned Keto client — the managed deployment's
-scoped-grant engine (`docs/design/people/authority.md`).
-
-Relation hygiene is enforced HERE, at the write boundary: only the
-declared relations may be written — `member`, `admin`, `restricted`,
-`grant_<permit>`, `deny_<permit>` — never a computed permit's name, which
-strict mode would treat as authoritative and the model forbids writers
-from using. Containment links go through `publish_containment` alone.
-"""
+"""Allow only declared membership, administration, restriction and grant or deny relations. Strict
+Keto treats direct writes to computed permits as authoritative. Only publish_containment may
+write containment links."""
 
 from __future__ import annotations
 

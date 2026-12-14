@@ -1,25 +1,7 @@
-"""`register_otp_routes` — the one-time code API (`nora.app.otp`).
-
-    POST /app/v1/otp/request  {"identifier", "platform", "purpose"} -> 202 {"challengeId"}
-    POST /app/v1/otp/verify   {"challengeId", "code", "purpose"?}   -> 200 {"personId"} | 401
-
-`purpose` defaults to `sign_in` on both; a code is good only for the purpose it
-was asked for.
-
-**A bearer token, unlike every other `/app/v1` route.** Those trust the private
-docker network and the portal proxy in front of them, which is enough for reads
-the portal already scoped to its viewer. These two hand out a `personId` for a
-code, which is a sign-in, so a caller must hold the token (`[otp]
-api_token_env`), compared in constant time.
-
-`request` answers 202 with a challenge id whether or not anything was sent (see
-`nora.app.otp` for why). `verify` answers 401 with one fixed body for every
-refusal, so a wrong code, an expired one and an unknown id cannot be told apart.
-A malformed body is a 400: that is the caller's bug, not a guess.
-
-Joins the health app like `register_web_routes` and `register_voice`, so it
-needs no second port.
-"""
+"""Require constant-time bearer verification because sign-in cannot trust the network. Bind codes to
+purpose, defaulting to sign_in. Return 202 with an ID regardless of delivery and the same 401 for
+wrong, expired or unknown codes to prevent disclosure. Malformed bodies get 400. Share the health
+app to avoid another port."""
 
 from __future__ import annotations
 

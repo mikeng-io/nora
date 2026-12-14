@@ -57,9 +57,7 @@ class StoresWiring:
 
 def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
 
-    # The computer audit log (DEC-243). Built UNCONDITIONALLY, like `tool_call_log_store`:
-    # the computer tools write a row on every call, `unavailable` included, so a call made
-    # while `[computer]` is off is audited too. Only the runtime is behind the flag.
+    # Audit even disabled calls returning unavailable. Only the runtime is gated.
     computer_events: ComputerEventStore = SqlComputerEventStore(engine)
     # Computer sessions, derived by code on every computer call, and the process's ONE lease
     # table: one instance shared by every turn and the sweeper, which is what makes an in-
@@ -78,9 +76,8 @@ def stores(cfg: Any, engine: Any, metrics: Any)-> StoresWiring:
         from nora.infra.computer.client import ComputerdRuntime
 
         computer_token = _computer_token(cfg)
-        # The computer as a metric (DEC-261): built ONLY here, so with `[computer] enabled =
-        # false` there is no `nora_computer_up` series at all (not applicable, which is not
-        # down) and no zero-valued calls series either. `prime()` creates them at zero, so a…
+        # Disabled computers have no series because disabled differs from down. Prime enabled
+        # metrics at zero.
         computer_metrics = ComputerMetrics(metrics, audit_tools=COMPUTER_TOOLS)
         computer_metrics.prime()
         computer = ComputerdRuntime(
@@ -301,7 +298,7 @@ async def _scoped_computer_queues(
 
     async def _reconcile_scope(scope: str)-> str:
 
-        """Is work REALLY running on the scope's VM? Read through"""
+        """Reconcile running work against the scope's own VM."""
         state = await computer.state(scope=scope)
         verdict = anything_running(state)
         if verdict is None and lifecycle is not None:
@@ -356,7 +353,7 @@ def _computer_event_callbacks(
     """The ComputerEvent writers the queue and tab manager publish through."""
     async def _queue_audit(task: Any, transition: str)-> None:
 
-        """A queue lifecycle transition (granted/cancelled/interrupted/"""
+        """Record queue lifecycle transitions such as grants and interruptions."""
         if computer_events is None:
             return
         origin = dict(task.origin or {})
@@ -386,7 +383,7 @@ def _computer_event_callbacks(
 
     def _browser_event(scope: str, transition: str, subject: Any)-> Any:
 
-        """A browser lifecycle transition (tab expired, browser stopped)"""
+        """Record browser transitions such as tab expiry and shutdown."""
         ctx = computer_context()
         if ctx is not None:
             ctx.invalidate(scope)
@@ -529,9 +526,8 @@ class SettingsWiring:
 
 def settings(cfg: Any)-> SettingsWiring:
 
-    # Nora's computer (DEC-243): `ComputerdRuntime`, built ONLY when `[computer] enabled`.
-    # Off leaves it `None` and every computer tool answers `unavailable` (R-5).
-    # `ComputerToolSettings` is the conversion point from config to a domain value…
+    # Disabled runtimes leave tools unavailable. ComputerToolSettings converts config to domain
+    # values.
     computer_settings = ComputerToolSettings(
         run_timeout_seconds=cfg.computer.run_timeout_seconds,
         max_run_timeout_seconds=cfg.computer.max_run_timeout_seconds,
@@ -553,9 +549,8 @@ class ExportsWiring:
 
 def exports(engine: Any)-> ExportsWiring:
 
-    # `computer_export`: its record of what left the computer, built unconditionally like
-    # the audit store. The same store is the portal's Artifacts read (ADR 0023), and a link
-    # is the portal's `<[documents] public_url>/artifacts/<artifact_id>`: without a…
+    # Record exports even when disabled. The portal reads this same store and links artifacts under
+    # its public URL.
     computer_exports: ComputerExportStore = SqlComputerExportStore(engine)
     return ExportsWiring(computer_exports=computer_exports)
 
@@ -630,7 +625,7 @@ def sweeper(
 
 def _computer_token(cfg: Any)-> str:
 
-    """computerd's bearer token, checked at BOOT when `[computer] enabled`:"""
+    """Check computerd's bearer token at boot when enabled."""
     token = cfg.credentials.get(cfg.computer.token_env, "")
     if not token.strip():
         raise StartupError(

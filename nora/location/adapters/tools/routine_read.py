@@ -39,7 +39,7 @@ def _make__movement_person(deps):
         live: dict | None,
         with_evidence: bool = False,
     ) -> dict | str | None:
-        """One person's usual arrival at (or departure from) a place, as"""
+        """Describe usual arrival or departure at a place."""
         from nora.location.adapters.tools.routes import _make__bind_place
 
         c = SimpleNamespace(
@@ -224,7 +224,7 @@ def _movement_person__targets(c):
     c._when = _when
 
     def _hedged(habits: tuple, total: int, *, thin: bool) -> str:
-        """The usual time as a friend says it: «should … around 19:20»,"""
+        """Express a usual time approximately."""
         act = f"gets to {c.named}" if c.arrival else f"leaves {c.named}"
         if not habits or not total:
             return f"{act} at no fixed time"

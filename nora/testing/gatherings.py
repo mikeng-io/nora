@@ -1,10 +1,5 @@
-"""In-memory `GatheringStore` for tests. Must reproduce the REAL store's
-failure/edge shapes — a duplicate `create` raises `DuplicateGatheringError`
-exactly like `SqlGatheringStore` does, `update` appends a revision and moves
-the head (refusing a stale `base_revision_id` with `StaleEventRevisionError`),
-`add_rsvp` is append-only and `rsvps_for` projects the newest row per person,
-`list_for_conversation` sorts by `created_at` — never a fake that answers
-every call the same way (CLAUDE.md's rule)."""
+"""Mirror SQL duplicate and stale-head refusals. Append revisions and RSVPs, project the latest RSVP
+per person and list gatherings in creation order."""
 
 from __future__ import annotations
 
@@ -44,10 +39,8 @@ def _revision_of(event: Gathering, *, parent_revision_id: UUID | None) -> EventR
 
 
 class FakeGatheringStore:
-    """`message_rooms` is the Record the real store looks a cited message up
-    in (id to the room key it was said in); `rollup_lineages` the current
-    Rollup rows (key to their lineage). `citations` is what the edge table
-    would hold."""
+    """Map cited messages to rooms and Rollup keys to current lineages so citations mirror the edge
+    table."""
 
     def __init__(
         self, *, message_rooms: Mapping[int, str] | None = None,

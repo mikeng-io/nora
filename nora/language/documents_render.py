@@ -1,15 +1,5 @@
-"""`render_documents`: the `<documents>` block.
-
-A deterministic window, never a model's fold, over `DocumentsView`: one line per
-document, title then id then revision then how long ago it was last revised. **An age on
-every line**: whether to revise an existing document or start a new one turns on WHEN it
-was last touched (AGENTS.md, the spine).
-
-A title is a model's words and a member's words shaped them, so it is collapsed to one
-line, cut to `TITLE_CHARS`, stripped of the straight quote its line wraps it in, and
-escaped by `render_bullets` like every record: it can neither forge a line, forge a
-field nor close the tag.
-"""
+"""Show each document's revision age to inform whether to revise or start anew. Bound, collapse,
+strip quotes and escape member-influenced titles so they cannot forge fields, rows or tags."""
 
 from __future__ import annotations
 

@@ -126,25 +126,11 @@
    "Whereis.locate": 182
   }
  },
- "nora/analytics/__main__.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
- "nora/analytics/composition.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
  "nora/analytics/rollup.py": {
-  "comment_blocks": 19,
-  "file_lines": 1078,
+  "file_lines": 808,
   "functions": {
-   "MobilityRollup._reconcile_places": 124,
-   "MobilityRollup._segment_batch": 304
-  },
-  "internal_docstrings": 11
- },
- "nora/analytics/units.py": {
-  "internal_docstrings": 3
+   "MobilityRollup._segment_batch": 159
+  }
  },
  "nora/app/bridge_queue.py": {
   "file_lines": 1147,
@@ -184,15 +170,6 @@
  },
  "nora/config.py": {
   "file_lines": 2291
- },
- "nora/doctrine/loader.py": {
-  "comment_blocks": 11,
-  "file_lines": 926,
-  "internal_docstrings": 6
- },
- "nora/documents/check.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 10
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -415,32 +392,6 @@
    "run": 136
   }
  },
- "nora/instructions/dreamer.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 2
- },
- "nora/instructions/frontmatter.py": {
-  "comment_blocks": 1
- },
- "nora/instructions/reload.py": {
-  "comment_blocks": 3
- },
- "nora/language/computer_render.py": {
-  "comment_blocks": 1,
-  "functions": {
-   "render_computer": 121
-  }
- },
- "nora/language/doctrine_check.py": {
-  "comment_blocks": 1
- },
- "nora/language/note_render.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
- },
- "nora/language/presence_render.py": {
-  "internal_docstrings": 2
- },
  "nora/obs/health.py": {
   "functions": {
    "build_health_app": 121
@@ -448,9 +399,6 @@
  },
  "nora/obs/metric_specs.py": {
   "file_lines": 1565
- },
- "nora/people/app/managed_authority.py": {
-  "internal_docstrings": 1
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1799,
@@ -471,111 +419,18 @@
    "parse_observations": 222
   }
  },
- "nora/presence/__main__.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 1
- },
- "nora/presence/collector.py": {
-  "comment_blocks": 9,
-  "internal_docstrings": 4
- },
- "nora/skills/loader.py": {
-  "comment_blocks": 3
- },
- "nora/subject/as_of.py": {
-  "comment_blocks": 1
- },
- "nora/subject/circle.py": {
-  "comment_blocks": 1
- },
- "nora/subject/environment.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 1
- },
  "nora/subject/evidence.py": {
   "functions": {
    "evidence_at": 138
-  },
-  "internal_docstrings": 3
- },
- "nora/subject/knowledge.py": {
-  "comment_blocks": 10,
-  "functions": {
-   "know": 131
-  },
-  "internal_docstrings": 2
- },
- "nora/subject/obtain.py": {
-  "comment_blocks": 14,
-  "internal_docstrings": 1
- },
- "nora/subject/sandbox.py": {
-  "comment_blocks": 11,
-  "file_lines": 1125,
-  "internal_docstrings": 6
- },
- "nora/testing/decision_log.py": {
-  "comment_blocks": 3
- },
- "nora/testing/eval_backends.py": {
-  "comment_blocks": 4
+  }
  },
  "nora/testing/fakes.py": {
-  "comment_blocks": 13,
-  "file_lines": 2830,
-  "internal_docstrings": 5
- },
- "nora/testing/google_drive.py": {
-  "internal_docstrings": 2
- },
- "nora/testing/memory_index.py": {
-  "internal_docstrings": 2
- },
- "nora/testing/mobility.py": {
-  "internal_docstrings": 1
- },
- "nora/testing/note_store.py": {
-  "comment_blocks": 6,
-  "internal_docstrings": 9
- },
- "nora/testing/observations.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 4
- },
- "nora/testing/reminders.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 2
- },
- "nora/testing/scripted_agent.py": {
-  "comment_blocks": 5,
-  "internal_docstrings": 2
- },
- "nora/testing/standing_store.py": {
-  "comment_blocks": 1
- },
- "nora/testing/stimuli.py": {
-  "comment_blocks": 1
- },
- "nora/testing/voice.py": {
-  "comment_blocks": 3,
-  "internal_docstrings": 2
+  "file_lines": 2408
  },
  "nora/web/api.py": {
-  "comment_blocks": 5,
   "functions": {
-   "register_web_routes": 389
-  },
-  "internal_docstrings": 2
- },
- "nora/web/documents.py": {
-  "internal_docstrings": 1
- },
- "nora/web/presence.py": {
-  "comment_blocks": 2,
-  "internal_docstrings": 2
- },
- "nora/web/voice.py": {
-  "comment_blocks": 2
+   "register_web_routes": 380
+  }
  },
  "scripts/affected_tests.py": {
   "comment_blocks": 1,

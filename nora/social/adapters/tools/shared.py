@@ -188,13 +188,8 @@ _INSTAGRAM_SEARCH_MAX_ACCOUNTS = 5
 
 
 def social_read_vocabulary() -> Mapping[str, frozenset[tuple[str, str]]]:
-    """Every `(platform, what)` each social tool can SEND to the router — the
-    ONE read-only vocabulary table R-86 derives its three layers from.
-
-    Derived from the per-tool constants above rather than restated, so the
-    table cannot drift from what the closures actually construct. The tools'
-    sets are disjoint by test: no read ever has two tools.
-    """
+    """Derive the disjoint platform and read pairs from tool constants so router checks cannot drift
+    from actual calls."""
     return MappingProxyType(
         {
             "x_read": frozenset(("x", what) for what in _X_READ_VOCABULARY),

@@ -22,12 +22,8 @@ class _PersonPlan:
 
 @dataclass(frozen=True)
 class PreparedImport:
-    """The exact intended effect — captured and validated ONCE per
-    invocation, immutable for every consumer. The loaders' model, the
-    journaled snapshot, the retained private source text and the derived
-    effect rows all describe the same read: a source change during setup
-    either keeps this captured effect or never reaches a write — it never
-    substitutes a second read behind the plan the first one reported."""
+    """Bind the model, private sources, journal snapshot and derived rows to one immutable read so
+    setup cannot substitute changed files after planning."""
     import_id: str
     _snapshot_json: str = field(repr=False)
     persons: Persons
@@ -54,4 +50,3 @@ class PreparedImport:
     def snapshot(self) -> MappingProxyType[str, Any]:
         """A detached JSON-shaped view; edits never change the captured effect."""
         return MappingProxyType(json.loads(self._snapshot_json))
-

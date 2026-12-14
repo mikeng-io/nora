@@ -1,22 +1,6 @@
-"""A fake signal-cli HTTP daemon for route/capture tests — real wire, real JSON-RPC.
-
-`nora.platform.signal.send.SignalSender`, `SignalReactor` and the bridge
-wrapper's `_rpc`/`capture` paths all speak HTTP to signal-cli's daemon mode:
-`POST /api/v1/rpc` for JSON-RPC methods and `GET /api/v1/events` for the SSE
-capture stream. This double serves both over REAL aiohttp, so a test drives
-the same client code production runs instead of a fake that bypasses it.
-
-Failure knobs model what the real daemon does, not invented shapes:
-
-- `drop_next_rpc` — severs the connection without answering (the deployed
-  "send landed but the answer was lost" window: the client's `ok=False`
-  genuinely cannot say whether the effect applied);
-- `rpc_errors` — a JSON-RPC `error` body for a named method (the daemon
-  answering a bad call, distinct from a transport failure).
-
-Every accepted call is recorded (`sent`, `reactions`, `attachments`) so a
-test asserts on upstream EFFECTS, not on internal bookkeeping.
-"""
+"""Serve signal-cli JSON-RPC and SSE over aiohttp to exercise production clients. A dropped response
+leaves delivery uncertain even on failure. An explicit RPC error rejects the request. Record
+accepted calls to verify upstream effects."""
 
 from __future__ import annotations
 
@@ -50,8 +34,6 @@ class FakeSignalDaemon:
         self._attachment_result_shape = attachment_result_shape
         self._events: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
-    # ---- test surface ------------------------------------------------------
-
     async def emit(self, event: dict[str, Any]) -> None:
         """Queue one signal-cli receive event onto the SSE stream."""
         await self._events.put(event)
@@ -61,8 +43,6 @@ class FakeSignalDaemon:
         app.router.add_get("/api/v1/events", self.events)
         app.router.add_post("/api/v1/rpc", self.rpc)
         return app
-
-    # ---- the wire -----------------------------------------------------------
 
     async def events(self, request: web.Request) -> web.StreamResponse:
         resp = web.StreamResponse(

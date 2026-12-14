@@ -199,7 +199,7 @@ def _make_gif_search(deps):
         gif_candidates.clear()
         gif_candidates.update({candidate.id: candidate for candidate in found})
         gif_query[0] = " ".join(query.split())
-        # ADR 0015: how to read the candidates rides with them.
+        # Keep candidate interpretation with the results.
         return (
             {
                 "status": "ok",

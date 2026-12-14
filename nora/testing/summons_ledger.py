@@ -1,14 +1,5 @@
-"""`InMemorySummonsLedger` — the double for
-`nora.infra.sql.summons.SqlSummonsLedger`, bound to it by
-`tests/contract/test_summons_ledger_contract.py`.
-
-Its `claim` is atomic the way the SQL one is: there is no `await` between the
-membership check and the insert, so two concurrent claims on one card (one
-message id) in one event loop cannot both win. `bind_comment` is the same
-shape over the comment id, which stays unique across rows. A fake that could
-let both through would pass a test the real store fails, and the property
-under test is exactly that.
-"""
+"""Keep membership checks and inserts free of awaits so only one claim wins per card on a single
+loop. Bind comment IDs atomically for the same uniqueness guarantee."""
 
 from __future__ import annotations
 

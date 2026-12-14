@@ -1,11 +1,5 @@
-"""Finite request-aware responses for the production cognition and fire journey.
-
-Dispatch is by the request's own production characteristics — the model lane,
-the `<dreamer_objective>` tag the Dreamer stamps into its passes, the offered
-tool schemas, the unit fold's scope marker — never one global phase or the
-assumption that every unstreamed request is a judge. A request that matches no
-applicable occasion is a recorded, named failure, never a silent answer.
-"""
+"""Dispatch finite responses by model lane, objective, schemas and unit scope because unstreamed
+calls can serve different purposes. Record and name every unexpected request."""
 
 import html
 import json
@@ -203,11 +197,8 @@ class CausalProtocol:
         )["response"]
 
     def result(self, request):
-        """One scenario call -> `(occasion, response)`. The occasion names
-        what the request's own shape served — a `cognition` or `turn` model
-        call or a unit fold — and every served scenario call
-        advances `phase`, while a shape its phase does not expect is a
-        recorded error that advances nothing."""
+        """Return occasion and response for expected shapes only. Advance phase on success and
+        record unexpected requests without advancing."""
         text = "\n".join(texts(request["messages"]))
         tools = {t["function"]["name"] for t in request.get("tools", [])}
         assert request.get("stream") is True
@@ -361,17 +352,9 @@ class CausalProtocol:
         return None
 
     def answer(self, body):
-        """Dispatch one captured request body -> `(scenario, occasion, response)`.
-
-        `scenario` marks a call that advances the journey's conscious stage:
-        the untagged dream-model turns, tag-lane turns and their folds. Every
-        other served call names its background occasion and moves only
-        `background`. Raises `UnmatchedError` for every named refusal — unknown
-        model lane, unstreamed request on a streamed lane, unsupported
-        objective or occasion, exhausted plan or background — and
-        `AssertionError`/`StopIteration` from the scenario's own shape
-        checks, so the caller records the failure rather than hiding it
-        behind a canned answer."""
+        """Advance the journey only for scenario turns and folds. Background calls use separate
+        counters. Raise on mismatched shapes and exhausted plans so callers can record the
+        refusal."""
         model = body.get("model")
         if model in {self.dream_model, self.judge_model} and body.get("stream") is True:
             tagged = self.objective_tag.search(
@@ -398,14 +381,8 @@ class CausalProtocol:
         raise UnmatchedError("unknown_model", repr(model))
 
     def dispatch(self, body: dict) -> tuple[int, dict]:
-        """Capture and answer one request — the world-facing entry.
-
-        Every body lands in `requests` before it is read. A served request
-        counts into `occasions` by the name it actually served and moves
-        `phase` only when it was scenario work — a background pass can never
-        consume the journey's stage. A refused request lands in `errors`
-        under its kind and answers `(status, {"error": ...})`; nothing is
-        dropped or silently answered."""
+        """Record each request before parsing. Count the served occasion and advance phase only for
+        scenario work. Keep typed errors and return explicit failures for refusals."""
         self.requests.append(body)
         try:
             scenario, occasion, response = self.answer(body)

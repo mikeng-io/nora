@@ -54,23 +54,19 @@ def _make_transit_read(deps):
         try:
             out = await transit_source.arrivals(route, near=near)
         except Exception:
-            # `TransitClient.arrivals` is documented never to raise (it turns
-            # every transport failure into `unavailable` itself). This is the belt
-            # for those braces, and it must land on `unavailable` rather than on
+            # Preserve unavailable even if the transit client raises instead of reporting failure.
             log.exception("transit_read failed")
             out = {
                 "status": "unavailable",
                 "note": "I could not check the buses just now. Say so, and do "
                 "not say there are no buses or guess a time.",
             }
-        # The same hole `_asked_about` and `math_run` exist for, in the third place a
-        # MODEL-SUPPLIED string is handed straight back. The route number is already narrowed
-        # to `[A-Z0-9]{1,7}` before it reaches a URL, so nothing that looks like a
+        # Screen echoed model input even though route numbers are constrained before URL
+        # construction.
         if scan_identifiers(str(out.get("route", "")), content_checks=content_checks) is not None:
             out.pop("route", None)
-        # And the fourth: `near` is free text, echoed back as `near.asked` for the
-        # same two-calls-one-turn disambiguation `_asked_about` buys, and screened
-        # HERE because `nora.infra` sits below the scanner and cannot reach it. The
+        # Echo near.asked to distinguish calls in one turn. Screen free text here because infra
+        # cannot reach the scanner.
         near_info = out.get("near")
         if isinstance(near_info, dict):
             for key in ("asked", "stop"):
@@ -106,7 +102,7 @@ def _make__bind_place(deps):
     _bound_places = deps._bound_places
 
     def _bind_place(name: str, place_id: int, owner: str) -> str:
-        """The words to show for this place, unique within the turn: the plain"""
+        """Choose a place label unique within the turn."""
         base = name.strip()
         first = owner.split()[0] if owner.strip() else ""
         candidate, n = base, 1
@@ -201,7 +197,7 @@ def _make_route_search(deps):
 
 def _make__place_read_ok_note(deps):
     def _place_read_ok_note(*, has_rating: bool) -> str:
-        """How to report a `place_read` `ok` (ADR 0015 §3), with the rating"""
+        """Adapt reporting guidance to rating availability."""
         rating = (
             'Quote the rating as the one Google gives, with "about" in front of it.'
             if has_rating
@@ -257,9 +253,8 @@ def _make__place_by_name(deps):
     link_carry = deps.link_carry
 
     async def by_name(name: str) -> dict:
-        # The FULL R-28 screen-call-screen sandwich (outbound
-        # identifier/coordinate/person screen, the actual call wrapped in try/except,
-        # and a return-path screen on Google's own name/address) lives in
+        # Screen identifiers, coordinates and people before the call and Google's name and address
+        # on return.
         result = await _screen_and_resolve_place(
             name,
             route_source=route_source,
@@ -287,9 +282,7 @@ def _make__place_by_name(deps):
             }
         out = result.data
         if out is None:
-            # Unreachable in practice — `status == "resolved"` always carries
-            # `data` by construction — but degrades honestly (R-5) instead of
-            # trusting that invariant with an `assert` in production code.
+            # Treat missing resolved data as unavailable even though construction promises it.
             _record(metrics, "place_read", "unavailable")
             return {
                 "status": "unavailable",
@@ -301,8 +294,7 @@ def _make__place_by_name(deps):
                 for c in out["could_be"]
                 if scan_identifiers(str(c), content_checks=content_checks) is None
             ]
-        # ADR 0015 §3: the client answers these three bare; how to report each
-        # rides in the result, not in the description.
+        # Supply reporting guidance in results because the client returns bare answers.
         if out.get("status") == "ambiguous":
             out["note"] = (
                 "Several places match that name; could_be lists them. Ask which one they mean."
@@ -312,14 +304,11 @@ def _make__place_by_name(deps):
         elif out.get("status") != "ok":
             out["note"] = _PLACE_READ_UNAVAILABLE
         if out.get("status") == "ok":
-            # A Google Maps link to the PLACE (search deep link, keyless), built
-            # from the asked name — never a resolved coordinate (R-28, the same
-            # rule route's maps_url follows). The full URL, never shortened (ADR 0023).
+            # Use the full keyless Maps URL with the requested name to avoid exposing resolved
+            # coordinates.
             maps_url = "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(name)
             out["maps_url"] = maps_url
-            # DEC-89: offer it to the turn's carrier so that a reply which NAMES
-            # this place carries the link whether or not the model remembered to
-            # quote it. Two anchors for one url, because the words she is likely
+            # Offer both names so a mention carries the link even if the model omits it.
             link_carry.offer(anchor=name, url=maps_url)
             link_carry.offer(anchor=str(out.get("name", "")), url=maps_url)
             out["note"] = _place_read_ok_note(has_rating=out.get("rating") is not None)
@@ -362,9 +351,7 @@ def _make_place_list(deps):
             location_trusted=location_trusted,
             content_checks=content_checks,
         )
-        # `None` is a FAILED READ, not an empty answer (R-27). Folding it into «no
-        # names» would tell the model `ok` with an empty list while the presence store
-        # is unreachable, and Nora would say 「你冇 save 過任何地方」 with `status="ok"` in the
+        # None means a failed read. An empty success would falsely imply no saved places.
         if places is None:
             _record(metrics, "place_list", "unavailable")
             return {
@@ -372,16 +359,14 @@ def _make_place_list(deps):
                 "note": "I couldn't check the saved places just now. Say you "
                 "couldn't look, not that there aren't any.",
             }
-        # Names only — the coordinate is never model-facing (DEC-24/60). Empty in a
-        # non-subset room (resolvable_places fell through), which is the R-35 shape:
-        # the model simply has no household names to offer, and a guarded name stays
+        # Never expose coordinates. Rooms outside the permitted subset get no household names.
         names = sorted({p.name for p in places})
         # Addresses are carried for the names Life360 stores them on: a saved
         # place question («我返工嗰度個地址係咩») needs the street address
         # (SavedPlace.address). Never a coordinate; address only.
         addresses = {p.name: p.address for p in places if p.address}
         _record(metrics, "place_list", "ok", count=len(names))
-        # ADR 0015 §3: how to use the list rides with it, per field present.
+        # Attach guidance for the fields actually returned.
         if names:
             note = (
                 "Match their words to one of these names and pass that name "

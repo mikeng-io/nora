@@ -1,22 +1,6 @@
-"""One run of the whole Rollup to a watermark, and the build lifecycle around
-it.
-
-- `run(build_id, through_ms)` folds every person's presence to the watermark
-  (`MobilityRollup.run_once`), then computes every unit's rollups over the
-  same build and the Record at the same watermark (`UnitRollups`), then
-  records the watermark on the build. The daemon calls it every tick on the
-  current build; a rebuild calls the SAME method on a fresh build — which is
-  why the two agree: they are one function of the Record.
-- `ensure_build` keeps the pointer on a build of THIS code and these
-  parameters: when the current build was made by other code (a deploy) or
-  other parameters (a config change), or there is none, it rebuilds from the
-  Record into a new build and switches the pointer atomically. The build it
-  replaces is superseded and kept.
-
-`CODE_VERSION` names what the rows are a function of; bump it with any
-change to what a run computes, so the next start rebuilds instead of
-extending a build made by other code.
-"""
+"""Fold people before units at one watermark, then record it on the build. Rebuilds run the same
+computation and switch atomically, retaining the superseded build. Bump CODE_VERSION whenever
+computed rows change so incompatible builds are rebuilt instead of extended."""
 
 from __future__ import annotations
 

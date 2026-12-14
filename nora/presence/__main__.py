@@ -1,15 +1,5 @@
-"""Entry point: python -m nora.presence
-
-The presence collector daemon — the same codebase as `python -m
-nora`, a DIFFERENT command and a SEPARATE process. Thin by the same design as
-`nora.__main__`: load config, build the object graph through
-`nora.presence.composition.build_collector`, serve a metrics/health endpoint,
-and run the per-circle loops until cancelled.
-
-When presence is disabled (the inert default) the collector exits 0 after
-serving nothing — a process an operator started before turning the feature on
-should stop cleanly, not error.
-"""
+"""Run per-circle collection with health and metrics until cancellation. Disabled collectors exit
+successfully without serving so deployment can precede enablement."""
 
 from __future__ import annotations
 
@@ -41,27 +31,8 @@ def _metrics_app(
     identity_file: str | None = None, started_at: float | None = None,
     identity_status: Any = None, directory_key: str | None = None,
 ) -> web.Application:
-    """A minimal /metrics + /health app for the collector process — it has no
-    adapter or record store to report on, only its own metrics registry (which
-    carries the liveness heartbeat and the canary counters).
-
-    Plus `POST /refresh?person_id=…` (DEC-67): Nora's `location_read` calls it to force
-    a LIVE on-demand reading for one person — the collector owns Life360 and the
-    DB write, so `location_read` stays a pure DB reader and no Life360 credential lands
-    in Nora. 200 once a fresh fix is written, 408 on timeout / nothing fresher,
-    503 when collection is disabled. Best-effort: never 500s (a failed refresh
-    leaves `location_read` reading the last stored fix).
-
-    ACCEPTED RISK — no rate-limit, no coalescing (DEC-69).
-    Each call fires an independent Life360 location request, so N simultaneous
-    «location_read Miles» tags would fire N pings for one member (and a flapping caller
-    could hammer Life360 toward its 429 ban). This is accepted, not overlooked,
-    because the surface is INTERNAL: the endpoint binds the compose network only,
-    is reachable solely by Nora (not the internet), and `location_read`'s own budget
-    (2/tag) bounds the per-tag rate. The collector's `auth_failures` back-off is
-    the real ban guard (a 429 stops the loop); this endpoint adds no throttle on
-    top. A second internal caller would need a per-person cooldown and
-    concurrent-request coalescing."""
+    """Keep Life360 credentials and writes here so Nora only reads stored fixes."""
+    # Expose only collector metrics because this process has no adapter or record store.
     app = web.Application()
 
     async def metrics_endpoint(_: web.Request) -> web.Response:
@@ -71,10 +42,8 @@ def _metrics_app(
         )
 
     async def health(_: web.Request) -> web.Response:
-        # The LOADED-config summary: the circles this collector actually polls
-        # + whether identity.toml changed on disk since it started. `1 circle,
-        # 1 member` or `identity.stale=true` explains a member who gets no fix,
-        # visible in one GET.
+        # Report loaded circles and on-disk drift so missing fixes can be traced to stale
+        # membership.
         body: dict[str, object] = {"status": "ok"}
         if collector is not None:
             body["circles"] = collector.circle_summary()
@@ -107,6 +76,8 @@ def _metrics_app(
         except Exception:  # noqa: BLE001 — failed inventory carries no provider identifiers
             return web.json_response({"status": "unavailable"}, status=503)
 
+    # Internal-only refresh sends independent pings under a two-per-tag budget. A second caller
+    # would need per-person cooldown and coalescing. Collector auth backoff guards against bans.
     async def refresh(request: web.Request) -> web.Response:
         if collector is not None and collector.managed and not authorized(request):
             return web.json_response({"status": "denied"}, status=403)
@@ -130,7 +101,7 @@ def _metrics_app(
     app.router.add_get("/health", health)
     app.router.add_post("/refresh", refresh)
     app.router.add_get("/memberships", memberships)
-    # Application-HTTP coverage (ADR 0034); /health + /metrics polls excluded.
+    # Exclude routine health and metrics polls from application HTTP coverage.
     try:
         from nora.obs.tracing import instrument_aiohttp_app
 
@@ -145,10 +116,7 @@ async def _run(config_path: Path) -> None:
     setup_logging(
         level=cfg.obs.logging.level,
         format=cfg.obs.logging.format,
-        # The collector's own credentials, redacted the way `nora.__main__`
-        # redacts the LLM key. The username is included on purpose: it is an
-        # email address — an identifier, exactly what this repo keeps out of
-        # log files.
+        # Redact the username too because the email address identifies the account.
         secrets=[
             value
             for value in (
@@ -165,10 +133,8 @@ async def _run(config_path: Path) -> None:
             if value
         ],
     )
-    # Same observability bootstrap as the main process (ADR 0034): errors and
-    # traces were never wired here, so this process's failures were invisible
-    # outside its own log. Never load-bearing — a bad endpoint degrades, it
-    # does not stop the collector.
+    # Export errors and traces beyond local logs without making endpoint health a startup
+    # dependency.
     from nora.obs.errors import setup_errors
     from nora.obs.tracing import build_sampler
 

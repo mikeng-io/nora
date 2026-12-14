@@ -1,20 +1,7 @@
-"""`render_subagents`: the `<subagents>` block.
-
-A deterministic window, never a model's fold, over `SubagentsView`: one line per job of THIS
-room, running first and then finished, each newest first. **An age on every line** (when it
-started, when it finished): whether a job is overdue, whether its result is news, whether to
-mention it again all turn on WHEN (AGENTS.md, the spine).
-
-A line is led by its state, so `done` cannot be read of a job that is running. `delivered to
-the room` is said where the record says the result reached it, and `not delivered` where it
-does not, because a result already in the room is not to be announced again. A running job's
-progress is the backend's own figure, or the line says it is unknown; it is never estimated.
-
-An objective is a member's words restated, a report and a title are a model's: each is
-collapsed to one line, cut, stripped of the straight quote its line wraps it in, and escaped
-by `render_bullets`, so none can forge a line, a field or the closing tag. `row.error` never
-reaches here; the failure is the controlled word `failure_reason`.
-"""
+"""Show this room's running jobs first, then finished jobs, newest first within each. Lead with
+state and age to expose delays. Include delivery status to avoid repeat announcements. Use
+reported progress or unknown and controlled failure reasons only. Bound and escape quoted lines
+to prevent forged fields or tags."""
 
 from __future__ import annotations
 

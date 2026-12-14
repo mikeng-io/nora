@@ -1,13 +1,5 @@
-"""The generated world behind one autonomous-journey case's isolated services.
-
-`JourneyServices` is the `Spec.services` plan an autonomous-journey case
-declares: opening it binds every external the composition will reach —
-the model (finite request-aware `CausalProtocol` for subject calls, a
-payload-inspecting `GeneratedJudge` for the two judge aliases) and the
-signal bridge's action/daemon routes — to listeners this process owns,
-with a Redis for the real bridge queue.
-The world is generated rehearsal input, never Nora's control loop.
-"""
+"""Bind the finite subject protocol, payload-aware judge aliases and Signal routes to case-owned
+listeners with Redis for the real bridge queue. Only external services are generated."""
 
 from __future__ import annotations
 
@@ -72,12 +64,8 @@ def _record_request(protocol: CausalProtocol, body: dict) -> None:
 
 
 def finite_boundary(protocol: CausalProtocol) -> web.Application:
-    """The served model endpoint of a finite protocol.
-
-    The subject, not the protocol, owns the served boundary: each
-    received request is recorded as case evidence before the protocol
-    names and answers it.
-    """
+    """Record each received request as subject evidence before the protocol classifies or answers
+    it."""
     application = web.Application()
 
     async def respond(request: web.Request) -> web.StreamResponse:
@@ -119,13 +107,8 @@ def action_service(runtime: Any, environment: IsolatedServices) -> DurableAction
 
 
 class GeneratedJudge:
-    """Answers each judge request from ITS received payload, never a fixed string.
-
-    Finite and inspecting: it verifies the digest's required evidence axes and
-    answers against the expectation's own kind in the shown `state_after`,
-    citing the ids it actually read — so judge citations resolve to the
-    evidence the judge was shown, not to a scripted verdict.
-    """
+    """Check required evidence and the expected kind in the received state. Cite only IDs actually
+    present so verdicts resolve to shown evidence."""
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
@@ -248,14 +231,8 @@ class GeneratedJudge:
 
 
 class JourneyServices:
-    """A `Spec.services` plan: one case's generated world, opened as
-    `IsolatedServices` beside the case's own database.
-
-    Carries the case's composition inputs (`policy`, `identity`, `room`,
-    `overrides`) as well as the world's state — the `subject_spec` the
-    drive composes comes from the same values, so the model the finite
-    protocol answers and the subject the case composes cannot drift.
-    """
+    """Share composition inputs between the case's isolated services and subject spec so the
+    generated protocol sees the same world as the subject."""
 
     def __init__(self, *, policy: str, room: tuple[str, str] = ("signal", "g1"),
                  identity: str = "", overrides: dict[str, Any] | None = None,

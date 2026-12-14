@@ -1,4 +1,3 @@
-"""The memory area."""
 from importlib import import_module
 
 from nora.memory.app.act_scope import ActRefused as ActRefused

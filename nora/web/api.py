@@ -1,14 +1,4 @@
-"""Registers GET /app/v1/status, GET /app/v1/memory, GET /app/v1/doctrine, the
-GET /app/v1/presence*, the read-only
-the documents routes and the Artifacts routes
-(`nora.web.artifacts`) onto an existing aiohttp Application — same
-process/container as Nora.
-
-Deliberately a `register_*` function taking an existing `web.Application`,
-not a `build_*_app` returning a new one: these routes join the health app
-nora/obs/health.py::build_health_app already builds and nora/__main__.py
-already serves on :9100 — a second app would mean a second port.
-"""
+"""Mount portal routes on Nora's existing health application to avoid opening another port."""
 
 from __future__ import annotations
 
@@ -64,11 +54,7 @@ _DAY_MS = 24 * 60 * 60 * 1000
 def _needs_a_build(
     handler: Callable[[web.Request], Awaitable[web.Response]],
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    """The derived-presence endpoints read the CURRENT Rollup build. With none
-    yet (a fresh database, before the analytics process's first rebuild
-    switches one in) the answer is 503 «no build yet» — R-27's
-    `unavailable` — never an empty 200, which would say the person has no
-    places, no rhythm and no routes."""
+    """Return 503 without a current Rollup build because empty success implies no activity."""
 
     async def wrapped(request: web.Request) -> web.Response:
         try:
@@ -130,9 +116,7 @@ def _analytics_subject_ids(circles: tuple[Circle, ...]) -> list[str]:
 
 
 def _viewer_circles(request: web.Request) -> tuple[Circle, ...] | None:
-    """The circles the viewer (`personId`, set from the portal session) belongs
-    to: presence is visible only between people who share a circle, so a known
-    person in no circle sees nothing. `None` is a missing or unknown viewer."""
+    """Limit visibility to shared circles. None marks an absent or unknown viewer."""
     person_id = request.query.get("personId")
     if not person_id or _ctx(request)["web_persons"].by_person.get(person_id) is None:
         return None
@@ -192,10 +176,8 @@ def _corridor_payload(corridor: dict[str, Any]) -> dict[str, Any]:
         "sampleCount": corridor["sample_count"],
         "firstSeenTs": corridor["first_seen_ts"],
         "lastSeenTs": corridor["last_seen_ts"],
-        # The address-sequence ends are the corridor's provisional NAME ("A →
-        # B") on the portal's person profile until the stay-adjacency place
-        # join lands — corridors are directional (a reversed sequence clusters
-        # apart), so from/to is honest, not decorative.
+        # Use address endpoints as provisional names because reverse sequences form distinct
+        # corridors.
         "sequence": corridor["sequence"],
     }
 
@@ -257,11 +239,8 @@ def register_web_routes(
         return web.json_response(body)
 
     async def tools(request: web.Request) -> web.Response:
-        # The tool catalog is a pure function over the registry — no per-request
-        # state, no app-stored collaborators, no I/O until a tool would be
-        # CALLED (which this endpoint never does). Same posture as `skills`:
-        # a malformed tool must not sink the endpoint, handled inside
-        # `build_tools_payload` (R-27).
+        # Read registry metadata without invoking tools. A malformed entry must not take down the
+        # catalogue.
         return web.json_response(build_tools_payload())
 
     async def person_profile(request: web.Request) -> web.Response:
@@ -288,10 +267,8 @@ def register_web_routes(
         if circles is None:
             return web.json_response(_VIEWER_REQUIRED, status=400)
         a = _ctx(request)
-        # Bind through a local NAME, not `a["web_mobility"].method(...)` — the
-        # store-caller architecture walk only credits attribute calls on a
-        # Name/Attribute receiver, so a subscript receiver reads as "no
-        # production caller" (fail-closed by design).
+        # Use a local name because the architecture check cannot identify callers through subscript
+        # receivers.
         mobility = a["web_mobility"]
         if a["web_presence"] is None or mobility is None:
             return web.json_response({"subjects": []})
@@ -491,10 +468,8 @@ def register_web_routes(
         return web.json_response(body)
 
     async def documents_media(request: web.Request) -> web.Response:
-        # One picture of one document. The same viewer rule as the detail route, plus: the
-        # picture must be one the document names, and its bytes must BE a raster picture
-        # (read off the bytes). Every refusal is the same 404; `Content-Security-Policy:
-        # sandbox` and `nosniff` keep a mislabelled file from ever running on this origin.
+        # Require viewer access, a document reference and verified raster bytes. Return the same 404
+        # for all refusals. Sandbox and nosniff prevent mislabeled content executing on this origin.
         a = _ctx(request)
         if a["web_documents"] is None or a["web_rooms_of"] is None:
             return _documents_unavailable()
@@ -527,10 +502,8 @@ def register_web_routes(
         )
 
     async def documents_state(request: web.Request) -> web.Response:
-        # Archive, delete or restore (the portal's one write). The viewer comes from the
-        # session through the portal's proxy, exactly as on the reads, and the gate is the
-        # read gate: a document the viewer may not open, or a deleted one, is the same 404
-        # as no such document. Body: {"state": "active" | "archived" | "deleted"}.
+        # Gate state changes like reads using the proxy session. Deleted, inaccessible and missing
+        # documents share a 404.
         a = _ctx(request)
         if a["web_documents"] is None or a["web_rooms_of"] is None:
             return _documents_unavailable()

@@ -25,9 +25,7 @@ class QuoteWiring:
 
 
 def quote(audit, cfg, metrics) -> QuoteWiring:
-    # ONE quote-aware window resolver for the whole process (DEC-195), handed to every
-    # transcript read that can grow past `context_window` to resolve a reply's quote: the
-    # tag assembler AND the fire path's `build_context` — the same `MediaJoin` precedent…
+    # Share one resolver between tag and fire so both can extend the transcript to resolve quotes.
     quote_window = QuoteWindow(
         audit=audit,
         metrics=metrics,
@@ -84,9 +82,8 @@ class RelayWiring:
 async def relay(
     access, allowlist, content_checks, metrics, presence_reader, slots, fire_path
 ) -> RelayWiring:
-    # DEC-105: the cross-room relay. It does NOT send — it occasions a fire turn into the
-    # destination (DEC-99's ruling), so R-1b's three links hold and the relayed message is
-    # audited into the room it lands in. `fire_path` is genuinely circular: `FirePath`…
+    # Relay through a destination fire turn so the message follows the normal links and is audited
+    # where it lands. The fire path dependency is circular.
     async def _relay_speak(occasion: Any) -> str:
         fp = fire_path()
         if fp is None:

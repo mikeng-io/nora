@@ -602,7 +602,7 @@ async def _media_fetch__gather_data(c):
     c.prompt = f"{_QUERY_FRAME}\n\n{c.question}" if c.question else ""
 
     async def _ask(payload: bytes, windows: int):
-        """One describer call on this modality's model, provider and"""
+        """Call the describer configured for this modality."""
         try:
             return await c.vision_source.describe(
                 data=payload,

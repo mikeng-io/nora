@@ -233,11 +233,8 @@ async def _register(
 
 
 class RegisteredTemplates:
-    """Cache completed templates until the owning run closes its exit stack.
-
-    A keeping run renames each completed template to a name derived from its
-    key, so a later run with the same key reuses it and any changed key builds
-    anew. Kept templates outlive the run until `drop_kept`."""
+    """Cache through run teardown. Rename retained templates by key for reuse only on exact matches.
+    They persist until drop_kept."""
 
     def __init__(
         self, stack: AsyncExitStack, *, source_cut: str = "", code_sha: str = "",

@@ -3,7 +3,6 @@
 from collections.abc import Iterable, Iterator
 from typing import TypeVar
 
-# E6 exchange boundaries: https://github.com/mikeng-io/nora/pull/1204#issuecomment-7546189672
 EXCHANGE_GAP_MS = 10 * 60 * 1000
 MAX_EXCHANGE_MESSAGES = 24
 MAX_EXCHANGE_TEXT_BYTES = 4096

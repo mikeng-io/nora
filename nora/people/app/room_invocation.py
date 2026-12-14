@@ -1,43 +1,8 @@
-"""One authenticated in-room management invocation, for both entries.
-
-`docs/design/people/authority.md` «In-room management»: a
-delegated operator asks Nora, in the room itself, to register one referenced
-platform account or to add/remove one person's scoped membership. Two entry
-surfaces land on the same invocation here:
-
-- the explicit `!!!member` room command (readable, replyable), and
-- the `member_update` model tool — same intent, same enforcement.
-
-Usage:
-    !!!member register            — register the account this message
-                                    @-mentions, under a new independent person
-    !!!member register <account>  — register one exact platform account
-    !!!member add @who            — add the referenced person to this room
-    !!!member remove @who         — remove the referenced person from this room
-
-A request carries the intent alone. Everything authority-relevant comes off
-the verified `NormalizedMessage`: the actor is the transport-verified
-sender resolved to a canonical person NOW, the scope is the room the
-message actually arrived in, and the operation id is the message's own key,
-so a retried delivery replays instead of duplicating. A body/model/quote
-can never assert any of those — the model tool cannot even name them.
-
-The invocation authenticates through the one existing gate —
-`HumanManagement` — under a `RoomAuthentication`: no session, no login
-method, no binding claim (a platform message is not an OAuth or code
-login); the gate resolves the current binding, lifecycle, holds and scoped
-authority live inside `mutation()` at commitment, so a delegation revoked
-between the message and the write refuses there, not here. A live scoped
-check also precedes target resolution itself — an unauthorized sender
-meets one refusal for every target state and cannot use resolution as an
-oracle — and the resolved target's provenance is re-read inside the gate,
-so a binding or identity that moved while the invocation waited refuses
-rather than mutating the stale person.
-
-Nothing here falls back to file mode: without a managed service graph the
-invocation is an authoritative `denied`, matching `IdentityAccess` mode
-honesty.
-"""
+"""Share one management path for room commands and member_update. Only verified transport supplies
+actor, room and replay key. A message proves no login or binding. Check authority before
+resolving targets so all unauthorized requests see the same refusal. Recheck live authority and
+target provenance under the gate to reject revoked delegation or moved bindings. File mode
+denies."""
 
 from __future__ import annotations
 
@@ -121,16 +86,9 @@ _UNAVAILABLE_REPLIES = {
 
 @dataclass(frozen=True)
 class RoomRequest:
-    """The scoped-management intent both entries submit — never the
-    authority context, which only `invoke` derives from the message.
-
-    `kind`: `register` a referenced unbound account as a new independent
-    person, `add`/`remove` a person's membership in THIS room.
-    `reference`: the target as the caller named it — an @-mention marker
-    (`None`), a platform account id, or (membership only) a name the room
-    resolves. `reference_kind` says which of those three it is; it is a
-    resolution hint, not authority.
-    """
+    """Carry intent only. None selects a mention, an account can register an independent person, and
+    a room name can target membership only. Reference kind guides lookup without granting
+    authority."""
 
     kind: RequestKind
     reference: str | None = None
@@ -139,27 +97,16 @@ class RoomRequest:
 
 @dataclass(frozen=True)
 class Clarify:
-    """No effect was submitted — the request cannot name exactly one
-    target, and a consequential scope/target never gets guessed at.
-
-    `status` is the tool result's axis: `ambiguous` when resolution could
-    not pick one target (several candidates, or none named yet),
-    `nothing_found` when the named target is genuinely absent — the two
-    are never interchangeable, as with every three-state read.
-    """
+    """Submit nothing without one target. Ambiguous covers multiple candidates or no named target.
+    Only confirmed absence returns nothing_found."""
 
     question: str
     status: Literal["ambiguous", "nothing_found"] = "ambiguous"
 
 
 def is_room_command(message: NormalizedMessage) -> bool:
-    """Whether this fresh transport message IS a `!!!member` command —
-    the dispatcher's early predicate, before any engage decision.
-
-    Only a fresh message's own body can invoke: an edit carries the new
-    text but is not a fresh instruction, a touch/reaction is not a message,
-    and a quote is metadata — its content is never the body checked here.
-    """
+    """Dispatch before engagement only from a fresh message's own command text. Edits, reactions and
+    quoted content cannot supply new instructions."""
     if message.edit_of is not None or message.touch is not None:
         return False
     body = message.body.lstrip()
@@ -424,8 +371,6 @@ class RoomManagement:
 
         actor = Actor(ActorKind.OPERATOR, person_id=person_id, scope=scope)
         return actor, authentication, scope, digest, operation_id
-
-    # -- target resolution -------------------------------------------------
 
     async def _account_forms(
         self, message: NormalizedMessage

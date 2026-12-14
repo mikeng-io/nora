@@ -65,9 +65,8 @@ def _make__serve_media(deps):
                 "note": f"{withheld} {_COVER_NOTE}" if cover else withheld,
             }
         _record_media(metrics, "ok", cached=cached, chars=len(description))
-        # ADR 0015 §3: the framing rides with the `description` it is about. A vision
-        # model wrote it about somebody else's bytes, so it is how it looks, not a
-        # fact; and it is notes for her eyes, not a reply to hand back to whoever sent
+        # Vision descriptions are private impressions of someone else's media. Frame them as such to
+        # prevent quoting them back as facts.
         served: dict[str, object] = {
             "status": "ok",
             "code": code,
@@ -87,7 +86,7 @@ def _make__canonical_self(deps):
     media_store = deps.media_store
 
     async def _canonical_self(marker: str, tool: str) -> str | None:
-        """DEC-193's narrow custody exemption: the sha of her canonical self"""
+        """Limit the custody exemption to the canonical self image hash."""
         if len(marker) != 64 or media_store is None:
             return None
         try:
@@ -109,7 +108,7 @@ def _make__held_image(deps):
     _held_media = _make__held_media(deps)
 
     async def _held_image(marker: str, tool: str) -> tuple[str, bytes, bool] | None:
-        """The custody check, conversation FIRST: a code in THIS"""
+        """Check conversation custody first."""
         held = await _held_media(marker, tool)
         return None if held is None else held[:3]
 
@@ -121,11 +120,13 @@ def _make__held_media(deps):
     conversation_id = deps.conversation_id
     store = deps.store
     _canonical_self = _make__canonical_self(deps)
+    # Match media_fetch's prefill and transcript_read window so visible picture markers resolve and
+    # older ones miss.
     _media_window = deps._media_window
     now_ms = deps._now_ms
 
     async def _held_media(marker: str, tool: str) -> tuple[str, bytes, bool, str] | None:
-        """`_held_image`'s custody check, with the blob's media type as the"""
+        """Check custody while retaining the blob's media type."""
         truncated = False
         try:
             if tool == "image_create":

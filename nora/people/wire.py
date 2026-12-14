@@ -27,10 +27,8 @@ from nora.people.adapters.tools import build as _build
 
 
 def room_management(services, *, rosters=None):
-    """The in-room management invocation (`!!!member`, `member_update`)
-    over ONE services graph — file services answer `denied` inside
-    `invoke`, which is why composition always builds this rather than
-    branching on the backend."""
+    """Build one invocation for command and tool on either backend because invoke handles file-mode
+    denial."""
     from nora.people.app.room_invocation import RoomManagement
 
     return RoomManagement(services, rosters=dict(rosters or {}))
@@ -49,9 +47,8 @@ class UnitRoomsWiring:
 
 
 def unit_rooms(allowlist) -> UnitRoomsWiring:
-    # The one Standing view (docs/design/cognition/graph.md): ONE reader over
-    # the canonical stores, held by the tag assembler, the fire path and the cognition
-    # session — a second copy per path would be the second store the design rules out.…
+    # Share one Standing reader over canonical stores across tag, fire and cognition to avoid
+    # duplicate state.
     unit_rooms = LiveMapping(
         lambda: {
             unit: [(c.platform, c.primary_id) for c in allowlist.rooms() if c.unit == unit]
@@ -67,9 +64,8 @@ class SteamWiring:
 
 
 def steam(cfg) -> SteamWiring:
-    # `activity_read`'s Steam half is wired ONLY when `[online] enabled` AND the key the
-    # section NAMES is present — the enabled-AND-keyed gate `search` uses. Off, or keyless,
-    # leaves the registry without a provider and the `online`/`playing` arms answer…
+    # Steam activity requires enablement and the configured key. Without either there is no
+    # provider.
     steam_client: SteamPresenceProvider | None = None
     if cfg.online.enabled:
         steam_key = cfg.credentials.get(cfg.online.api_key_env, "")
@@ -104,11 +100,7 @@ def lineage(allowlist, cfg, persons, access=None) -> LineageWiring:
     return LineageWiring(lineage=lineage)
 
 
-# ---------------------------------------------------------------------------
-# Managed identity (`docs/design/people/README.md`): reached only through `nora.people`.
-# ---------------------------------------------------------------------------
-
-
+# Access managed identity only through nora.people.
 def file_services(persons, policy):
     """The `file` backend's services over the loaded Persons/Policy —
     reads answer, every managed mutator refuses (`denied`)."""
@@ -140,15 +132,9 @@ def managed_services(
     freshness: ObservationFreshness | None = None,
     circle_observations: CircleObservations | None = None,
 ) -> ManagedServices:
-    """The `managed` backend's services: PostgreSQL bindings, the Keto
-    authority engine, Kratos identity records — topology still read from the
-    loaded `Policy`, because topology stays Nora configuration in every
-    backend (`authorization.md`).
-
-    `managed` is a validated `ManagedOryConfig`; `session` the shared
-    aiohttp session the runtime owns. `credentials` is Config.credentials:
-    private secret values with explicit environment overrides.
-    """
+    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials
+    including explicit environment overrides. Policy retains topology across backends because
+    Nora owns configuration."""
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
@@ -193,11 +179,8 @@ def holder_links(
     *,
     signal_delivery: LinkChallengeDelivery | None = None,
 ) -> HolderLinkService:
-    """The holder-facing link lifecycle (`account-linking.md`) over one
-    `ManagedServices` — request, private view, decision and holder-exact
-    unlink. `signal_delivery` (a `LinkChallengeDelivery`) is injected per
-    deployment: absent, no challenge is pushed and the holder's
-    authenticated view still carries their own side."""
+    """Share one managed graph for requests, private views, decisions and exact unlink. Without
+    Signal delivery, challenges remain visible only through the holder's own authenticated view."""
     from nora.people.app.holder_link import HolderLinkService
 
     return HolderLinkService(

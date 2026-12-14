@@ -1,14 +1,6 @@
-"""`DoctrineCheck` — one instrument call: does this lesson loosen or contradict
-a LAW rule?
-
-It is handed the lesson and the law subset that reaches a unit's turns
-(`LAW_SURFACES`, DEC-291), asks a model that is NOT the Lessons session, and
-returns a `CheckVerdict` read strictly by `parse_verdict`. Its instruction is
-`nora/dreamer/objectives/doctrine-check.md`, read per call (bind-mounted, so an
-edit reaches the next check without a rebuild). A failed call, a timeout, a
-cut-off or an answer that does not parse is `error`: the caller refuses the
-lesson and writes no tension row.
-"""
+"""Have a separate model check lessons against law visible to the unit. Reload the mounted objective
+each call. Failure, timeout, truncation or malformed output means error, refusing the lesson
+without recording tension."""
 
 from __future__ import annotations
 
@@ -82,10 +74,8 @@ def render_check_input(*, lesson: str, rules: Sequence[LawRule]) -> str:
             attrs=lambda r, i: (("n", str(i)), ("file", r.file)),
             body=lambda r: r.text,
         ))),
-        # ESCAPED: the lesson is model-written from members' messages, and a
-        # `</lesson_to_check>` in it would otherwise close the block and let
-        # it forge a verdict. The law is escaped by
-        # `render_elements`.
+        # Escape member-derived lesson text so it cannot close its tag and forge a verdict. The
+        # element renderer escapes law.
         ContextBlock(name="lesson_to_check", order=_ROW["lesson_to_check"][0],
                      key=_ROW["lesson_to_check"][1], body=compose_body(escape(lesson))),
     ], sep="\n\n")
