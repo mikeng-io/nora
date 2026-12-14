@@ -426,7 +426,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
     """`render_tag_blocks` hands the called pass the SAME inputs the live
     pass gets — the tagging row's `messages.id` and a `Room` on the recorded
     roster — through `called_pass_prompt`, not the pipeline's privates."""
-    from nora.subject.sandbox_roster import RecordedRoster
+    from nora.app.audience import RecordedRosterAt
 
     tag = NormalizedMessage(
         platform="signal", conversation_id="room-1", conversation_type="group",
@@ -452,4 +452,4 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
                             row_id=42)
     kwargs = prompt.await_args.kwargs
     assert kwargs["row_id"] == 42
-    assert isinstance(kwargs["room"]._roster_source, RecordedRoster)
+    assert isinstance(kwargs["room"]._roster_source, RecordedRosterAt)

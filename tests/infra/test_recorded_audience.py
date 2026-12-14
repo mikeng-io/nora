@@ -160,6 +160,15 @@ async def test_a_past_clock_reads_the_roster_recorded_by_then(engine: Any) -> No
     assert await source.roster(conversation_id=ROOM) == Roster(available=False)
 
 
+async def test_a_failed_past_clock_read_is_unavailable_and_never_raises() -> None:
+    unreachable = create_sql_engine("postgresql+asyncpg://nobody@127.0.0.1:1/none")
+    try:
+        got = await RecordedRosterAt(unreachable, "signal", lambda: T1).roster(conversation_id=ROOM)
+    finally:
+        await unreachable.dispose()
+    assert got == Roster(available=False)
+
+
 async def test_an_unreadable_roster_is_recorded_unreadable_not_empty(engine: Any) -> None:
     source = FakeRosterSource(groups={ROOM: ()})
     roster = _recording(engine, source)

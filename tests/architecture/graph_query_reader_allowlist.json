@@ -6741,15 +6741,6 @@
     "proof": "Reports the count of registered messages after the registration write."
   },
   {
-    "module": "nora.subject.sandbox_roster",
-    "symbol": "RecordedRoster.roster",
-    "fingerprint": "a7e90eb5ded8137d02d4",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Recorded author roster by room/cut",
-    "guard": "guarded"
-  },
-  {
     "module": "nora.subject.source_cut",
     "symbol": "source_snapshot",
     "fingerprint": "7b37c2a1b745035135a9",

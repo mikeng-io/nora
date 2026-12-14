@@ -13,12 +13,13 @@ from datetime import datetime
 
 from nora.agent.prefill import TAG_HEADER, engagement_floor
 from nora.agent.room import Room, trigger_message_ids
+from nora.app.audience import RecordedRosterAt
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagementRequest
+from nora.infra.sql import create_readonly_sql_engine
 from nora.persons import sanitize_unmapped
 
 from .obtain import Subject
-from .sandbox_roster import RecordedRoster
 
 __all__ = [
     "LIVE_BLOCKS",
@@ -70,7 +71,7 @@ async def render_tag_blocks(
     subject: Subject, *, message: NormalizedMessage, now: datetime,
     row_id: int | None = None, prepare_lexical_index: bool = False,
 ) -> dict[str, str]:
-    """Render through production at the given time using recorded room speakers as roster. Anchor
+    """Render through production at the given time with the roster recorded by then. Anchor
     the window on the already-stored tagging row as live turns do. Omit the live catalogue."""
     if prepare_lexical_index:
         import sqlalchemy as sa
@@ -97,23 +98,25 @@ async def render_tag_blocks(
         ctx, display_name=display_name, tagger_name=tagger_name,
         context_window=subject.cfg.store.context_window, now=now, catalogue="",
     )
-    room = Room(
-        platform=message.platform, conversation_id=message.conversation_id,
-        roster_source=RecordedRoster(
-            platform=message.platform,
-            database_url=subject.database_url, now=now),
-        access=subject.deps.access,
-        tagger=ctx.tagger,
-        self_ids=frozenset(getattr(
-            subject.deps.registry.identity_for(message.platform), "aliases", ())),
-        trigger_message_ids=trigger_message_ids(
-            ctx.transcript, sender_id=message.sender_id,
-            timestamp=message.timestamp),
-    )
-    _prefill, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
-        ctx, floor=floor, display_name=display_name, now=now,
-        header=TAG_HEADER, row_id=row_id, room=room,
-    )
+    rosters = create_readonly_sql_engine(subject.database_url)
+    try:
+        room = Room(
+            platform=message.platform, conversation_id=message.conversation_id,
+            roster_source=RecordedRosterAt(rosters, message.platform, lambda: now),
+            access=subject.deps.access,
+            tagger=ctx.tagger,
+            self_ids=frozenset(getattr(
+                subject.deps.registry.identity_for(message.platform), "aliases", ())),
+            trigger_message_ids=trigger_message_ids(
+                ctx.transcript, sender_id=message.sender_id,
+                timestamp=message.timestamp),
+        )
+        _prefill, tag_message, _shown = await subject.deps.engagement.called_pass_prompt(
+            ctx, floor=floor, display_name=display_name, now=now,
+            header=TAG_HEADER, row_id=row_id, room=room,
+        )
+    finally:
+        await rosters.dispose()
     return blocks_of(tag_message)
 
 

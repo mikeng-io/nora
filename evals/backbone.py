@@ -59,7 +59,7 @@ from evals.case import substitute_trigger
 from evals.measurement import PROTOCOL, Measurement
 from evals.outcome import ERROR, FAIL, PASS, REVIEW
 from evals.recall import recall_facts
-from evals.services import obtain_replay, outcome_with_budget_error, recording_for
+from evals.services import outcome_with_budget_error, recording_for
 from evals.situation import (
     deployment_handles,
     deployment_networks,
@@ -1213,7 +1213,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
                 environment=environment, overrides=spec.overrides, identity=identity, policy=policy,
                 now=now,
             )
-            subject = await obtain_replay(obtain, drawn_subject, now if spec.full_restore else None)
+            subject = await obtain(drawn_subject)
             names = surface_tool_names(subject)
             if not {"graph_search", "graph_read"} <= names:
                 raise ValueError("the canonical subject did not compose its memory read tools")
@@ -1497,8 +1497,7 @@ async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str,
                      if initial.anchor is not None else None)
             journey_spec = plan.subject_spec(
                 initial.database_url, environment, workdir=workdir, start=start)
-            subject = await obtain_replay(obtain, journey_spec,
-                                          (start or now) if spec.full_restore else None)
+            subject = await obtain(journey_spec)
             await initial.verify(subject)
             from nora.subject.eval_evidence import current, fingerprint
 

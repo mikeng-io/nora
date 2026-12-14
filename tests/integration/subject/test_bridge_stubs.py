@@ -101,30 +101,22 @@ async def test_a_call_the_stub_does_not_serve_is_an_undeclared_world_call(clean_
     assert [row.get("path") for row in mismatch] == ["/v1/reads"]
 
 
-async def test_whatsapp_roster_is_unavailable_and_other_reads_are_undeclared(clean_pg_url):
-    platform = "whatsapp"
+@pytest.mark.parametrize(("platform", "status"), [("whatsapp", 404), ("discord", 400)])
+async def test_a_bridge_roster_read_is_an_undeclared_world_call(clean_pg_url, platform, status):
+    """An eval's members come from the recorded roster: no bridge answers one."""
     service = f"platforms.{platform}.base_url"
-    stubs = BridgeStubs({platform: "up"}, {})
+    stubs = BridgeStubs({platform: "up"}, {}, {"100": {}})
     env = IsolatedServices(database_url=clean_pg_url,
                            applications={service: _app(stubs, platform)}, promote_denials=True)
     stubs.environment = env
     with pytest.raises(BoundaryEvidenceError, match="external_response_not_recorded"):
-        async with env, aiohttp.ClientSession() as session:
-            url = env.urls[service]
-            params = {"conversation_id": "100000001@g.us"}
-            async with session.post(
-                url + "/v1/reads", json={"op": "roster", "params": params},
-            ) as r:
-                assert r.status == 200
-                assert await r.json() == {"available": False, "members": []}
-            async with session.post(
-                url + "/v1/reads", json={"op": "unknown", "params": params},
-            ) as r:
-                assert r.status == 400
-            assert await _get(url, "/v1/unknown") == (404, None)
+        async with env, aiohttp.ClientSession() as session, session.post(
+            env.urls[service] + "/v1/reads",
+            json={"op": "roster", "params": {"conversation_id": "100/200"}},
+        ) as r:
+            assert r.status == status
     assert [(row["operation"], row["method"]) for row in env.denied] == [
-        ("unrecorded_response", "POST"), ("unrecorded_response", "GET"),
-    ]
+        ("unrecorded_response", "POST")]
 
 
 @pytest.mark.parametrize(("platform", "room", "transport", "op", "state"), [

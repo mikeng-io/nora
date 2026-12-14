@@ -78,7 +78,6 @@ from nora.subject.run_budget_transport import bounded_http_client
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_index import IndexCache, index_sandbox
 from nora.subject.sandbox_registration import RegisteredTemplates, require_file_identity
-from nora.subject.sandbox_roster import RecordedRoster
 from nora.subject.sandbox_trial import verify_trial_cut
 from nora.subject.seed import seed_compute_job, seed_document
 from nora.subject.transport import held_states
@@ -515,9 +514,6 @@ class Runner:
                    if self.embedder is not None and self.embedder.upstream else None)
         if custody is not None and (evidence := current()) is not None:
             evidence.protect_credentials((os.environ[USER_ENV], os.environ[PASSWORD_ENV]))
-        if spec.room[0] in {"signal", "discord"}:
-            bridge.wire_roster(spec.room[1], RecordedRoster(
-                platform=spec.room[0], database_url=spec.database_url, now=cut))
         apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
         computer = None
         if "computer" in case.requires and self.computer_scope is not None:

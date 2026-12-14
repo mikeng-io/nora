@@ -27,7 +27,6 @@ CHANNEL = "100000000000000002"
 async def test_subject_uses_composed_policy_with_real_guild_directory(
     clean_pg_url, evaluation_config, tmp_path, monkeypatch, available, restored,
 ):
-    from evals.services import obtain_replay
     from nora.agent.room import Room
     from nora.domain.ports import Roster
     from nora.infra.sql import create_sql_engine
@@ -95,8 +94,7 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
                        '[[persons.ada.discord]]\nuser_id = "100000000000000003"\n')
 
     async def acquire():
-        return await obtain_replay(obtain, replace(spec, environment=environment),
-                                   instant if restored else None)
+        return await obtain(replace(spec, environment=environment))
 
     async with environment:
         if available:

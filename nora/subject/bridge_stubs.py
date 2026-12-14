@@ -1,8 +1,7 @@
 """Case bridges serve `/v1/self`, `/v1/health`, attachment custody and ledger-backed `/v1/actions`.
-Signal serves its case roster via `/v1/reads` or `listGroups`. Discord serves
-cache reads and the private channel snapshot. WhatsApp serves `/v1/reads` rosters.
-Instagram serves `/threads/{id}/members` and direct-mode `/health` identity.
-Undeclared requests fail the trial.
+Discord serves cache reads and the private channel snapshot; Instagram serves
+direct-mode `/health` identity. Room members are read from the recorded
+roster, never a bridge. Undeclared requests fail the trial.
 """
 
 from __future__ import annotations
@@ -16,7 +15,6 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.domain.ports import RosterSource
 from nora.platform.bridge.service import (
     ActionReply,
     DurableActionService,
@@ -72,7 +70,6 @@ class BridgeStubs:
         self._channels = channels
         self.environment: IsolatedServices | None = None
         self._actions: dict[str, DurableActionService] = {}
-        self._rosters: dict[str, tuple[str, RosterSource]] = {}
         self._attachments: dict[str, dict[str, bytes]] = {}
 
     def overrides(self) -> dict[str, Any]:
@@ -102,66 +99,6 @@ class BridgeStubs:
             return ActionReply(outcome)
         return ActionReply("confirmed", platform_ms=clock_ms())
 
-    def wire_roster(self, room: str, source: RosterSource) -> None:
-        """Use the snapshot's roster for the case room."""
-        self._rosters[source.platform] = (room, source)
-
-    async def _read_roster(self, platform: str, room: str) -> tuple[frozenset[str], ...] | None:
-        roster = self._rosters.get(platform)
-        if roster is None or roster[0] != room or self.transports.get(platform, "up") != "up":
-            return None
-        result = await roster[1].roster(conversation_id=room)
-        return result.members if result.available else None
-
-    async def _signal_members(self, room: str) -> list[dict[str, str]] | None:
-        members = await self._read_roster("signal", room)
-        if members is None:
-            return None
-        return [dict(zip(("number", "uuid", "username"), sorted(ids), strict=False))
-                for ids in members]
-
-    async def _bridge_roster(self, platform: str, request: web.Request) -> web.Response:
-        try:
-            body = await request.json()
-        except ValueError:
-            return self._undeclared(request)
-        if not isinstance(body, dict) or body.get("op") != "roster":
-            return self._undeclared(request)
-        params = body.get("params")
-        if not isinstance(params, dict) or not isinstance(params.get("conversation_id"), str):
-            return self._undeclared(request)
-        room = params["conversation_id"]
-        if platform == "whatsapp":
-            roster = await self._read_roster(platform, room)
-            members = [sorted(ids) for ids in roster] if roster is not None else None
-            return web.json_response({"available": members is not None, "members": members or []})
-        signal_members = await self._signal_members(room)
-        return web.json_response({
-            "available": signal_members is not None, "members": signal_members or [],
-        })
-
-    @staticmethod
-    async def _instagram_roster(_request: web.Request) -> web.Response:
-        return web.json_response(
-            {"error": {"code": "unavailable", "message": "No recorded Instagram roster"}},
-            status=503,
-        )
-
-    async def _signal_directory(self, request: web.Request) -> web.Response:
-        try:
-            body = await request.json()
-        except ValueError:
-            return self._undeclared(request)
-        if not isinstance(body, dict) or body.get("method") != "listGroups":
-            return self._undeclared(request)
-        groups = []
-        if "signal" in self._rosters:
-            room = self._rosters["signal"][0]
-            members = await self._signal_members(room)
-            if members is not None:
-                groups.append({"id": room, "isMember": True, "members": members})
-        return web.json_response({"jsonrpc": "2.0", "id": body.get("id"), "result": groups})
-
     async def _discord_reads(self, request: web.Request) -> web.Response:
         try:
             body = await request.json()
@@ -170,13 +107,6 @@ class BridgeStubs:
         if not isinstance(body, dict) or not isinstance(params := body.get("params"), dict):
             return self._undeclared(request)
         op = body.get("op")
-        if op == "roster" and isinstance(room := params.get("conversation_id"), str):
-            members = await self._read_roster("discord", room)
-            if members is not None:
-                return web.json_response({"available": True, "value": {
-                    "members": [sorted(ids) for ids in members],
-                }})
-            return self._cache_unavailable()
         if op in ("member_presence", "voice_presence", "members", "channel"):
             return self._cache_unavailable()
         if op != "channels" or not isinstance(params.get("guild_id"), str):
@@ -259,11 +189,6 @@ class BridgeStubs:
         handle = self.handles.get(platform, fallback_handle)
         if state not in _HEALTH:  # `not_running`: the adapter is absent, nothing answers
             return
-        if not recorded:
-            if platform == "whatsapp":
-                app.router.add_post("/v1/reads", partial(self._bridge_roster, platform))
-            if platform == "instagram":
-                app.router.add_get("/threads/{room}/members", self._instagram_roster)
         if platform == "instagram" and direct:
             if handle is not None:
                 app.router.add_get("/health", self._instagram_health(state, handle))
@@ -287,11 +212,6 @@ class BridgeStubs:
         if not direct:
             app.router.add_put("/v1/attachments/{key}", partial(self._put_attachment, platform))
             app.router.add_get("/v1/attachments/{key}", partial(self._get_attachment, platform))
-        if platform == "signal" and "signal" in self._rosters:
-            if direct:
-                app.router.add_post("/api/v1/rpc", self._signal_directory)
-            else:
-                app.router.add_post("/v1/reads", partial(self._bridge_roster, platform))
 
     @staticmethod
     def _instagram_health(state: str, handle: str) -> Callable[[web.Request], Any]:
