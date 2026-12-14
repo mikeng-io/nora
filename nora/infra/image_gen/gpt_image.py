@@ -1,11 +1,5 @@
-"""OpenAI's GPT Image wire, shared by every lane that reaches it.
-
-`images/generations` and `images/edits` take the same JSON on the ChatGPT
-(Codex) backend and on the platform API; a lane differs only in how it
-authenticates (`_send`). Prompts go to the renderer without a text-model
-rewrite. References remain custody bytes, never external URLs. Only decoded
-PNG results are ok; missing, malformed or wrong-format results are
-unavailable.
+"""Share GPT Image request formatting across authentication lanes. Forward the prompt directly
+so a text model cannot rewrite it.
 """
 
 from __future__ import annotations

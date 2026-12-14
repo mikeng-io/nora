@@ -1,12 +1,5 @@
-"""Image generation provider factory — the only place that maps a
-`[image_gen].provider` name to a concrete `ImageGenerator` implementation.
-
-DEC-137: the port is provider-agnostic; the composition root asks for a
-named provider and this module answers: `xai` (DEC-137), `openai_codex`
-(DEC-304) or `openai`, the platform API on a key. Any other `provider` value degrades to
-None (M6): the `image_create` tool answers `unavailable` with
-a composition-side warning, exactly like an unset token — never a raise at
-boot and never a guessed provider.
+"""Map configured image providers to adapters. An unrecognized provider disables generation with
+a warning because guessing a provider could misroute prompts.
 """
 
 from __future__ import annotations
@@ -39,17 +32,8 @@ def build_image_generator(
     base_url: str | None = None,
     max_gif_frames: int = 0,
 ) -> ImageGenerator | None:
-    """Build the `ImageGenerator` the config selects.
-
-    Pass an existing `oauth` (the process-lifetime lane the keepalive also
-    holds, DEC-308: one refresh lock) OR a fresh `refresh_token` +
-    `state_file` (for the CLI / one-shot paths). The `openai` lane takes an
-    `api_key` instead.
-    Returns None when the lane cannot be constructed (empty token, or an
-    unknown provider — the honest wiring-gap state the tool answers
-    `unavailable` for, never a crash and never a guessed provider). M6: an
-    unknown provider name degrades to None with a composition-side warning,
-    matching the weather/presence lanes, instead of raising at boot.
+    """Share the live OAuth lane with keepalive so refreshes use one lock. Return None on
+    missing credentials or an unknown provider so the tool reports unavailable.
     """
     if provider == "openai":
         if not api_key:
@@ -103,12 +87,8 @@ def build_image_generator(
             timeout_seconds=timeout_seconds,
             max_reference_images=max_reference_images,
         )
-    # M6 (Kimi audit): an unknown provider must DEGRADE, not crash the
-    # production daemon at boot — the same fail-soft posture every sibling
-    # lane (weather, presence) takes. A typo'd `provider = "foo"` now leaves
-    # the `image_create` tool answering `unavailable` with a logged
-    # warning, instead of ValueError taking down the whole agent. The
-    # composition root logs the warning (it owns the config context).
+    # Leave generation unavailable on unknown providers because this optional adapter must not
+    # prevent startup.
     return None
 
 

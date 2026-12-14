@@ -1,12 +1,5 @@
-"""The `location_read` LIVE-refresh client (DEC-67).
-
-Calls the presence collector's `POST /refresh?person_id=…` to force an on-demand
-Life360 reading before `location_read` reads the store. The COLLECTOR owns Life360 and
-the DB write (the operator's chosen boundary), so this only triggers it —
-Nora's process holds no Life360 credential and `location_read` stays a pure reader.
-
-Never load-bearing: any failure returns False and `location_read` reads the last
-stored fix, so the on-demand path can be down without `location_read` breaking.
+"""Ask the collector to refresh so Nora needs no Life360 credentials. False tells location_read
+to fall back to the last stored fix.
 """
 
 from __future__ import annotations
@@ -19,13 +12,8 @@ log = logging.getLogger("nora.presence_refresh")
 
 
 class HttpLocationRefresher:
-    """`refresh(person_id)` → the collector's `/refresh`. True only on a 200
-    (a fresh fix was written); False on timeout / non-200 / transport error.
-
-    Its own timeout is deliberately LARGER than the collector's refresh timeout,
-    so Nora waits for the collector to finish pinging the phone rather than
-    cutting it off — the collector bounds the actual wait, this is the ceiling on
-    the whole round trip.
+    """Allow longer than the collector's deadline because the phone ping can take the full
+    interval. True means a fresh fix was written. Failures return False.
     """
 
     def __init__(self, *, base_url: str, timeout_seconds: float = 10.0, key: str = "") -> None:

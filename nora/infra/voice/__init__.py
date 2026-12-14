@@ -1,11 +1,5 @@
-"""The audio-controller seam (docs/design/voice/README.md).
-
-The audio-controller is the SOLE holder of the Discord voice connection;
-nora drives it over HTTP and never opens a voice socket itself. This package
-is the whole of nora's side of that contract: `VoiceControllerClient` (the
-raw HTTP verbs), `HttpVoiceSession` (the music player's `VoiceSession` over
-those verbs), and `VoiceControllerHub` (the per-guild session registry the
-command and application layers talk to).
+"""The audio controller owns voice sockets. Nora sends decisions over HTTP so connection state
+remains on one side of the boundary.
 """
 
 from .http_controller import (

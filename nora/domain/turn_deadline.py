@@ -1,26 +1,5 @@
-"""The wall-clock deadline of the agent turn this code is running inside.
-
-A turn runs under ONE `asyncio.wait_for` — `[llm].timeout_seconds` on the tag
-path, `[heartbeat].timeout_seconds` on a fire turn — and when it fires the turn
-dies SILENTLY (`invocation_timeout`, R-5). A tool that spends wall clock on a
-model call of its own has to know how much of that budget is LEFT, not only
-how much one call may take, because calls the model makes in SEPARATE turns of
-the loop add up. The vision describer's per-call ceiling
-(`nora.infra.vision.client.derive_vision_timeout`) bounds one invocation; three
-`media_fetch` reads issued one after another at 120 s each are 360 s, the whole
-of a 360 s loop (DEC-197).
-
-A `ContextVar`, set around the `wait_for` that bounds the turn: `wait_for`
-wraps the coroutine in a task, a task copies the context it is created in, and
-every tool Strands runs inside that turn inherits it. Code running OUTSIDE any
-turn — ingest comprehension, the Dreamer's own passes — sees `None` and keeps
-its own ceilings unchanged.
-
-The same mechanism carries the envelope one level DOWN: a social read holds
-each item's look to its own `wait_for`, and `look_deadline` marks that inner
-allowance so a nested read — a video's chunked pass — spends a timed-out
-window's recovery from the SAME budget that kills the look, never beside it.
-Code running outside any item envelope sees `None` and keeps its own ceiling.
+"""Share a turn deadline across tool calls because individual timeouts cannot bound cumulative
+work across model rounds.
 """
 
 from __future__ import annotations
@@ -35,12 +14,7 @@ _DEADLINE: ContextVar[float | None] = ContextVar("nora_turn_deadline", default=N
 
 @contextmanager
 def turn_deadline(seconds: float) -> Generator[None]:
-    """Mark everything started inside this block as bounded by `seconds`.
-
-    Enter it around the `asyncio.wait_for(..., timeout=seconds)` that bounds
-    the turn, with the SAME number, so the deadline a tool reads and the one
-    that kills the turn cannot disagree.
-    """
+    """Bind child work to the turn's actual timeout so tools cannot budget past cancellation."""
     token = _DEADLINE.set(time.monotonic() + seconds)
     try:
         yield
@@ -65,12 +39,7 @@ _LOOK_DEADLINE: ContextVar[float | None] = ContextVar("nora_look_deadline", defa
 
 @contextmanager
 def look_deadline(seconds: float) -> Generator[None]:
-    """Mark everything started inside this block as bounded by `seconds`.
-
-    Entered around the `wait_for` that bounds a social read's item look,
-    with the SAME number, so a nested read's budget and the envelope that
-    kills the look cannot disagree (module docstring).
-    """
+    """Share the enclosing look's timeout with nested reads so their budget matches cancellation."""
     token = _LOOK_DEADLINE.set(time.monotonic() + seconds)
     try:
         yield

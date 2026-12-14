@@ -83,11 +83,7 @@ class LiveSet(Set[T]):
 
     @classmethod
     def _from_iterable(cls, iterable: Iterable[_S]) -> "LiveSet[_S]":
-        """`Set`'s algebra (`-`, `&`, `|`, `^`) builds its result as
-        `cls(iterable)` — `cls` takes a READER, not an iterable, so the
-        materialized set is wrapped in one. Without this the result's `_read`
-        is the generator itself and its first use raises 'generator' object is
-        not callable."""
+        """Wrap set results because this class needs a reader and set algebra passes an iterable."""
         data = frozenset(iterable)
         return LiveSet(lambda: data)
 

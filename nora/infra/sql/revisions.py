@@ -1,14 +1,5 @@
-"""What instructions, config and code were in force, recorded at load.
-
-The doctrine and `nora/dreamer/` hot-reload on mtime from the deploy host's
-own checkout, `config.toml`/`policy.toml`/`identity.toml` live only on that
-host, and the code is whatever image is running. None of that is answerable
-as of T from git alone, so each load writes a row here, and
-`nora.infra.sql.snapshot_at.in_force` reads the newest at or before T.
-
-Content is stored once per distinct body (`revision_blob`, keyed by sha256)
-and every revision row names it, so a restart that loads the same tree adds
-a row, not a copy. Append-only: this store inserts and never updates.
+"""Record loaded instructions, configuration and code because host files and deployed images
+cannot reconstruct historical state after replacement.
 """
 
 from __future__ import annotations
@@ -102,8 +93,7 @@ class SqlRevisionStore:
             ))
 
     async def history_sizes(self) -> dict[str, tuple[int, int]]:
-        """`table -> (versions, bytes)` in `row_history`: how much history each
-        table has cost, for the gauges DEC-232's reversal condition reads."""
+        """Report version counts and bytes per table so history growth remains attributable."""
         async with self._engine.connect() as conn:
             rows = (await conn.execute(sa.text(
                 "SELECT table_name, count(*), coalesce(sum(pg_column_size(h.*)), 0) "

@@ -1,21 +1,5 @@
-"""The job CHECKPOINT: a sub-agent worker's working state, kept apart from what code knows.
-
-A long job needs a place to keep its place: what is done, what is in hand, what is next and
-what it decided. That is Standing's shape and Standing's failure (a model's fold drops an open
-plan, and what the fold says about what exists is the model's word). The checkpoint differs on
-the two points that failure turns on:
-
-- it is TYPED and written by the worker itself, through one tool with four capped lists, and
-  each call REPLACES the whole of it (no merge, so nothing stale survives a correction);
-- it is never the record of what EXISTS. Code keeps the hard facts outside it, from tool
-  results: the documents a `document_publish` returned `ok` for, the files exported with
-  `to="keep"`. A checkpoint that names an output code does not have is the worker's words and
-  nothing more (`nora.language.checkpoint_render` renders the two apart).
-
-`Checkpoint` is the worker's four lists and when it wrote them. `Outputs` is code's. Both are
-persisted on the job row (`compute_jobs.checkpoint` / `checkpoint_at`): the four lists under
-their own keys, and the kept files under `kept_files`, a key only code writes (the tool has no
-argument for it).
+"""Workers replace their entire checkpoint so corrections leave no stale plans. Keep confirmed
+outputs separately because only successful tool results prove that a document or file exists.
 """
 
 from __future__ import annotations
@@ -58,10 +42,9 @@ class Checkpoint:
 
 @dataclass(frozen=True)
 class Outputs:
-    """What code recorded, never what the worker said: `documents` are the ids a successful
-    `document_publish` returned (with a title only where a reader could look one up),
-    `kept_files` the workspace paths a successful `computer_export` to `keep` stored, and
-    `rounds` the model calls so far (shown to Nora, never to the worker)."""
+    """Confirmed outputs and model rounds from execution. Include document titles only where the
+    reader could look them up.
+    """
 
     documents: tuple[tuple[str, str], ...] = ()
     kept_files: tuple[str, ...] = ()
@@ -73,11 +56,9 @@ class Outputs:
 
 
 def parse_lists(**raw: object) -> tuple[dict[str, tuple[str, ...]], str]:
-    """The worker's four lists, normalised, or `({}, problem)`. A list is a real list of
-    strings (a bare string would otherwise split into characters); blank items are dropped,
-    each item is one line, and past `MAX_ITEMS` items or `MAX_ITEM_CHARS` characters the whole
-    call is refused rather than cut: a silently shortened plan is a plan the worker did not
-    write."""
+    """Normalize four lists of one-line strings or return an empty result and a problem. Reject
+    oversized plans because truncation changes the worker's instructions.
+    """
     out: dict[str, tuple[str, ...]] = {}
     for name in SECTIONS:
         value = raw.get(name)

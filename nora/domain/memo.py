@@ -92,10 +92,7 @@ class Memo:
 
 
 class MemoStore(Protocol):
-    """The memo tier's store: `nora.infra.sql.memo.SqlMemoStore` in production,
-    `nora.testing.memo_store.InMemoryMemoStore` in tests, both held to
-    `tests/contract/test_memo_store_contract.py`. Every read is scoped by unit:
-    another unit's memo is not found."""
+    """Scope all memo reads by unit so another unit's memo appears absent."""
 
     async def kept(self, *, unit: str) -> tuple[Memo, ...]:
         """The unit's kept memos with their heads, oldest first."""

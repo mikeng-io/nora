@@ -90,11 +90,9 @@ class KratosClient:
         self, *, external_id: str, traits: dict[str, Any],
         metadata_admin: dict[str, Any] | None = None,
     ) -> tuple[Outcome, KratosIdentity | None]:
-        """`POST /admin/identities`. A 409 is `denied` ("conflict") — the
-        caller then reads the identity back by `external_id` rather than
-        trusting the create path's failure shape. `metadata_admin` rides the
-        same write when given: admin-only metadata, durable at create time,
-        never a holder-editable trait."""
+        """Report creation conflicts for caller read-back. Include administrative metadata at
+        creation because holder-editable traits cannot establish it.
+        """
         body: dict[str, Any] = {
             "schema_id": self.schema_id,
             "traits": traits,
@@ -205,10 +203,9 @@ class KratosClient:
     async def set_display_name(
         self, *, kratos_identity_id: str, display_name: str
     ) -> Outcome:
-        """`PATCH /admin/identities/{id}` — JSON-patch only
-        `/traits/display_name`, so every other trait, credential and the
-        record itself is preserved; the patched body must read the new
-        name back before `complete`."""
+        """Patch only the display name to preserve credentials and unrelated traits. Confirm the
+        returned name before reporting success.
+        """
         result = await request(
             self.session,
             "PATCH",

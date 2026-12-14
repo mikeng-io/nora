@@ -33,11 +33,8 @@ from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION
 
 __all__ = ["WORD_SIMILARITY_MIN", "SqlTranscriptHistory"]
 
-#: pg_trgm's word similarity at which a message counts as mentioning the
-#: words. 0.5 fits the real case, a three-character
-#: Cantonese term inside a sentence (`word_similarity('大步行', '我今日去咗大步行')`
-#: = 0.5), where pg_trgm's own default (0.6) misses it; an unrelated Chinese
-#: string scored 0.
+#: Lower the trigram threshold because embedded Chinese names can score below PostgreSQL's
+#: default.
 WORD_SIMILARITY_MIN = 0.5
 
 
@@ -113,14 +110,8 @@ class SqlTranscriptHistory:
         needle = (q.text or "").strip()
         contains: Any = None
         if needle:
-            # WHAT IS SAID NOW (or as of `as_of_ms`), and only by a message
-            # still standing. A text
-            # match is a claim about the words: matched against an earlier
-            # version of an edited message, or against a deleted one, a hit
-            # would prove the words were there even with the body withheld.
-            # So the current text is the newest
-            # edit's, or the body when there is none, and a deleted message
-            # never matches.
+            # Match only visible text at the requested instant because even a hidden-body hit
+            # would reveal that deleted words existed.
             edit_seen = [
                 MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
                 graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
@@ -263,16 +254,9 @@ class SqlTranscriptHistory:
         self, rooms: Sequence[tuple[str, str]], *, start_ms: int, end_ms: int,
         limit: int, as_of_ms: int | None = None,
     ) -> tuple[RecordHit, ...]:
-        """Nora's OWN delivered sends in these rooms over `[start_ms, end_ms)`,
-        oldest first, at most the `limit` newest (D1, DEC-245): what a session's
-        agenda shows beside the messages that raised it, so it can tell what
-        they are answering. Only rows `messages` marks hers and `sent` (a queued
-        or failed send never reached the room); the same select as every
-        transcript read, so a hidden row is absent and an unsent one is marked
-        deleted. The caller's rooms are the whole boundary, as for `query`.
-        `as_of_ms` carries `by_refs`'s same bound into the edit/delete/
-        reaction/hidden folds; `end_ms` (the caller's session instant) still
-        bounds the window itself."""
+        """Include only delivered sends within the half-open interval because queued and failed
+        messages cannot explain a human response.
+        """
         if not rooms or limit <= 0 or end_ms <= start_ms:
             return ()
         in_rooms: sa.ColumnElement[bool] = sa.or_(*(

@@ -1,102 +1,6 @@
-"""`SqlMemoryIndex`, the memory index's read. `nora.infra.sql.memory_index`
-is the one writer; this is the one reader, and it writes nothing.
-
-**Scope is applied inside every statement, on every node it returns**: the
-seed scan, the `about` seeds and each hop's join to
-`memory_node`. A node out of scope is never read into the process, so a path
-is cut at its first out-of-scope node by construction: the walk
-(`nora.agent.graph_search`) can only step onto what a read returned. The
-filter, for a node `n` (`_in_scope`, and `nora.domain.memory_index.in_scope`
-in Python, which the contract suite holds to the same answers):
-
-    n.state = 'live'
-    AND n.kind NOT IN (hubs)
-    AND (n.unit = ANY($units) OR n.origin_room = ANY($rooms)
-         OR (n.unit IS NULL AND n.origin_room IS NULL
-             AND n.kind IN ('stay', 'trip', 'social', 'social_media',
-                            'social_location')))
-    AND n.persons <@ $listed_here
-    AND (cardinality(n.exclude_persons) = 0
-         OR (NOT $exclude_strict AND NOT n.exclude_persons && $people_here))
-    AND (n.kind NOT IN ('outing', 'stay', 'trip', 'social_location')
-         OR n.persons <@ $presence_persons)
-    AND (n.kind NOT IN ('social', 'social_media', 'social_location')
-         OR NOT n.persons && $social_off)
-
-Location-bearing collective Profile lines check their code-recorded source
-subjects against that same presence permission; an absent subject is unknown.
-The presence line is `PRESENCE_KINDS`: an episode, and the place a social
-item is tagged with, which is a node of its own so that this line can gate
-it while the item stays readable by its caption. The last line is a
-person's `social = false` (`MemoryScope.social_off`), read per read: their
-social items are out of every read, including those recorded before the
-switch, and the projector never needs to know.
-
-**The question's narrowing rides on the same filter** (`MemoryScope.only`,
-`graph_search`'s `kinds`, `since`, `until` and `person`; `_narrowed`, and
-`nora.domain.memory_index.narrowed` in Python): ANDed onto it, so it is
-inside whichever read is handed it, never a cut of a top k. A node outside
-it is not read, so it takes no slot and bridges nothing. The caller decides
-which reads carry `kinds`: `nora.agent.graph_search` hands it to the seeds
-only, and runs the hops on the same scope without it. A person narrows to nodes with an
-`about`, `authored_by` or `shared_by` edge to them (an `EXISTS` on the
-edge's primary key) or listing them in `persons`, said in a room that lists
-them or in no room.
-
-**A hub carries no scope** (a person, room, unit, Nora or a place):
-`neighbours` returns one only as a direct neighbour of an in-scope frontier
-node, and no read seeds from one. Keeping a hub off the next frontier (the
-hub rule) is the walk's, so a person node is never a bridge from one message
-to everything said by or about that person. `places` returns the place hubs
-a question names, which the walk anchors on and never returns (step 3a,
-`nora.agent.graph_search._anchors`); every node reached from one is read
-through the scope like any other.
-
-**A dangling edge drops itself**: every hop joins `memory_node` on both the
-edge's kind and id, so an edge into a hidden message or a switched-out
-episode reaches nothing (0105).
-
-**Three seeds.** `dense` is the search; `exact` pins literal
-references ahead of it; `seed`, the lexical seed, is the fallback the walk
-uses when there is no query vector, and beside `dense` it reads only the
-nodes no vector reaches yet.
-
-- **`dense`, two stages in one statement.** The candidates are the
-  `DENSE_CANDIDATES` nearest by the leading 256 dimensions, through
-  `idx_memory_node_embedding_256` (the ORDER BY is that index's expression,
-  with its constants written as literals so the planner can match it), with
-  the scope filter and the model fingerprint INSIDE the same scan; those are
-  then re-scored by cosine on the full 2048 and the best `limit` kept. Two
-  settings, local to the statement's transaction:
-  `hnsw.iterative_scan = relaxed_order` (pgvector 0.8), because HNSW returns
-  at most `hnsw.ef_search` rows BEFORE the filter, so a room whose unit holds
-  few of the nearest vectors would otherwise get fewer than its 50, or none;
-  the scan goes on until 50 rows pass or it has visited
-  `hnsw.max_scan_tuples = HNSW_MAX_SCAN_TUPLES` tuples. And `hnsw.ef_search
-  = HNSW_EF_SEARCH`. The constants say why. The re-score orders the
-  candidates afresh, so the relaxed order of the first stage costs nothing.
-- **`exact`**: a node containing a term literally (`nora.domain.memory_index.
-  exact_holds`): a Latin term on its own, as a regular expression with
-  look-arounds (`~`, or `~*` for a term matched in any case); any other as a
-  substring, `LIKE` (or `ILIKE`). Both forms are served by
-  `idx_memory_node_text_trgm`, so the OR of the terms is a bitmap OR of
-  index scans, never a scan of the table. Ranked by how many terms it holds,
-  then by cosine to the query when a vector of the current model is given
-  (returned as the seed's `near`), then newest.
-- **`seed`, lexical, is `record_query`'s** (`WORD_SIMILARITY_MIN`, the `<%`
-  operator, containment ranked first): per term, a node matches when its
-  text contains the term or pg_trgm's word similarity finds it at the
-  threshold; its score is the mean over the terms of 1 for containment, else
-  the word similarity, so a node holding every term ranks above one holding
-  one. `idx_memory_node_text_trgm` serves both operators. With
-  `unembedded_of` it reads only the embeddable nodes holding no vector of
-  that model, waiting for one or given up on, which the dense seed cannot
-  reach: a line said a moment ago is found by its words before the worker's
-  next tick embeds it.
-- **`index_state`** counts the vector coverage within the search's scope
-  (`_in_scope`), so a node waiting in another unit does not hold this
-  room's answers `partial`; with `fresh_seconds`, how many of the waiting
-  nodes with a text have owed their vector for less (`IndexState.fresh`).
+"""Filter every seed and hop in SQL before limiting so ineligible nodes cannot displace results
+or bridge scopes. Hubs may anchor walks but cannot propagate them. Use iterative HNSW scans
+because pgvector applies scope filters after candidate selection.
 """
 
 from __future__ import annotations
@@ -142,19 +46,11 @@ __all__ = ["DENSE_CANDIDATES", "HNSW_EF_SEARCH", "HNSW_MAX_SCAN_TUPLES", "SqlMem
 #: The first stage's candidates, re-scored on the full 2048: the k at which no
 #: bake-off query lost an item against an exact 2048 search.
 DENSE_CANDIDATES = 50
-#: HNSW's candidate list per scan. It must be at least `DENSE_CANDIDATES`: a
-#: scan returns at most this many rows before the iterative scan resumes it.
-#: Recall at a fixed list falls as the graph grows, so this is twice the
-#: candidates, the margin pgvector's own docs show. The cost is one HNSW scan
-#: of a 100-entry list, about linear in this number.
+#: Keep the scan list at least as large as DENSE_CANDIDATES because it caps each scan. Double it
+#: to protect recall as the graph grows.
 HNSW_EF_SEARCH = 100
-#: How many tuples an iterative scan may visit before it stops, short of its
-#: `DENSE_CANDIDATES` or not. pgvector's default is 20,000, which could cut
-#: off a unit holding few of the nearest vectors with candidates still
-#: unvisited. This is above the whole index: a scoped scan gives up only after
-#: it has seen every vector. The cost falls on a scope holding fewer than
-#: `DENSE_CANDIDATES` vectors, which walks the whole graph every search;
-#: `nora_memory_dense_short_total` counts every search that came back short.
+#: Allow scans to exhaust the index because small scopes can have few visible neighbors among
+#: global candidates.
 HNSW_MAX_SCAN_TUPLES = 50_000
 
 _TEXTS = pg.ARRAY(sa.Text)
@@ -166,8 +62,7 @@ def _array(values: Sequence[str] | frozenset[str]) -> Any:
 
 
 def _narrowed(n: Any, scope: MemoryScope) -> list[sa.ColumnElement[bool]]:
-    """`scope.only` for the `memory_node` alias `n` (the module docstring);
-    nothing when it narrows nothing."""
+    """Return no additional predicate for an unrestricted question."""
     f = scope.only
     if f is None:
         return []
@@ -202,8 +97,7 @@ def _profile_location(p: Any) -> sa.ColumnElement[bool]:
 
 
 def _in_scope(n: Any, scope: MemoryScope) -> sa.ColumnElement[bool]:
-    """The module docstring's filter, for the `memory_node` alias `n`, with
-    the question's narrowing (`_narrowed`) ANDed on."""
+    """Apply visibility and question filters together to each candidate."""
     excluded_ok = sa.or_(
         sa.func.cardinality(n.c.exclude_persons) == 0,
         sa.and_(
@@ -251,9 +145,7 @@ def _in_scope(n: Any, scope: MemoryScope) -> sa.ColumnElement[bool]:
 
 
 def _leading(column: Any) -> Any:
-    """`(subvector(embedding, 1, 256))::halfvec(256)`, written with literal
-    constants: `idx_memory_node_embedding_256`'s own expression, which the
-    planner matches only when no part of it is a bind parameter."""
+    """Use literal dimensions because bind parameters prevent expression-index matching."""
     return sa.cast(
         sa.func.subvector(
             column, sa.literal_column("1"),
@@ -270,8 +162,7 @@ def _vector(values: Sequence[float], width: int) -> Any:
 def _dense_statement(
     vector: Sequence[float], scope: MemoryScope, *, model: str, limit: int,
 ) -> sa.Select[Any]:
-    """`SqlMemoryIndex.dense`'s query (the module docstring's two stages),
-    apart so a test can ask the planner about it."""
+    """Build the two-stage dense query separately for query-plan inspection."""
     if len(vector) != EMBEDDING_DIMENSIONS:
         raise ValueError(f"a query vector of {len(vector)}, not {EMBEDDING_DIMENSIONS}")
     n = MEMORY_NODE.alias("n")
@@ -301,11 +192,7 @@ def _like(term: str) -> str:
 
 
 def _holds(text: Any, term: ExactTerm) -> sa.ColumnElement[bool]:
-    """`exact_holds` in SQL, in a form `idx_memory_node_text_trgm` serves: a
-    Latin term as a regular expression (`~`, or `~*` uncased), any other as
-    `LIKE` (or `ILIKE`) on a substring. Never `strpos`, which no index
-    serves: one such term in the OR would turn the whole read into a scan of
-    the table."""
+    """Use indexed matching because one unindexed term can force the entire OR into a scan."""
     if is_latin(term.text):
         op = "~" if term.cased else "~*"
         pattern = sa.bindparam(None, exact_pattern(term.text), type_=sa.Text)
@@ -491,10 +378,8 @@ class SqlMemoryIndex:
             .where(n.c.kind == "place", n.c.text != "")
             .order_by(n.c.source_id)
         )
-        # ponytail: every named place hub is read and matched here, not in
-        # SQL (a name must be held by the question, the reverse of a seed);
-        # they are the group's venues and the districts and cities around
-        # them, hundreds. A name index if they ever grow to many thousands.
+        # ponytail: Match names locally because the question contains the place name, reversing
+        # the seed lookup. Index names if the set reaches thousands.
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [_node(r) for r in rows if place_named(r.text, query)][:limit]

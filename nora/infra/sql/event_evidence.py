@@ -1,16 +1,5 @@
-"""What an event write rests on, resolved against the database in the write's
-own transaction (migration `0086_event_citations`).
-
-`nora.infra.sql.gatherings.SqlGatheringStore.update` passes its
-`EventEvidence` to `apply_evidence`. It does the
-lookups the pure `nora.domain.gatherings.event_lineage` needs (the room each
-cited message was said in, the lineage each cited Rollup row carries, the
-event's own room key). The reads use the caller's connection, so the row, its
-revision and its lineage are one fact.
-
-A hidden message (`hidden_at`) is treated as gone: a citation of it resolves
-`unresolved`, never to the room it was said in. A Rollup key that matches no
-current row, or one whose text is not a key, resolves the same way.
+"""Resolve event evidence on the writer's connection so row, revision and lineage commit
+together. Treat hidden messages as inaccessible evidence.
 """
 
 from __future__ import annotations
@@ -80,8 +69,7 @@ async def _room_key_of(conn: AsyncConnection, conversation_id: str) -> str | Non
 
 
 def _instant(text: str) -> int | None:
-    """An interval end as `rollup_read` printed it (ISO 8601 with an offset, to
-    the second) in epoch ms; `None` for anything else."""
+    """Convert a zoned Rollup timestamp to epoch milliseconds or return None."""
     try:
         at = datetime.fromisoformat(text)
     except ValueError:
@@ -92,11 +80,9 @@ def _instant(text: str) -> int | None:
 async def rollup_lineage(
     conn: AsyncConnection, *, key: str, unit: str,
 ) -> Lineage | None:
-    """The lineage of the current-build Rollup row `key` names
-    (`rollup(kind|subject|from/to)`, `nora.domain.note_body.rollup_key`), the
-    union of every row it matches; `None` when it names none, is not a key, or
-    is a unit row of another unit than `unit`. `rollup_read` prints an interval
-    to the second, so each end is matched within its second."""
+    """Compare interval ends to the second because rendering omits milliseconds. Return None
+    when no current evidence matches within this unit.
+    """
     kind, _, rest = key.partition("|")
     subject, _, interval = rest.rpartition("|")
     start_text, _, end_text = interval.partition("/")
@@ -148,11 +134,9 @@ async def apply_evidence(
     conn: AsyncConnection, *, event: Gathering, held: Lineage,
     evidence: EventEvidence,
 ) -> tuple[Lineage, int | None]:
-    """The lineage and `as_of` of `event` after a write that rests on
-    `evidence`. `held` is the
-    lineage the row carries now (read under the row lock by `update`; the row's
-    own on `create`). `as_of` is the newest cited message's time when that is
-    newer than the row's."""
+    """Update lineage with the event and advance as_of only when the newest cited message is
+    later.
+    """
     ids = {int(c.ref) for c in evidence.citations if c.store == CITED_MESSAGE and c.ref.isdigit()}
     rooms, newest = await _message_rooms(conn, ids)
     rollups: dict[str, Lineage | None] = {}

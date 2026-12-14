@@ -1,44 +1,5 @@
-"""The four measures that grade the ambient path against something other than
-its own opinion.
-
-**Why this module exists.** Today the verdict IS the measurement: the
-participation path counts what a model said about an instruction someone wrote,
-and `proactive_decide` does the same. A model agreeing with its own instruction
-is not evidence about the room. Worse, a `no_go` is unfalsifiable by
-construction — she stays silent, nothing happens, and silence is also what
-success looks like — so a refusal is indistinguishable from health in every log
-the system keeps.
-
-**None of these four defines when she should intervene, and none needs a
-model.** They are arithmetic over rows the rooms produce anyway. Two are
-labelled by her own state and two by human behaviour, on purpose: a pair that
-could only be wrong together would be self-attesting, which is the thing being
-escaped.
-
-| measure | labelled by | shape |
-|---|---|---|
-| `expiry_without_action` | her own store | a note passed its anchor still open, never raised |
-| `holding_refusals` | her own store | the gate refused room R while she held something for R |
-| `overrides` | the room | a human tagged her in R shortly after a `no_go` |
-| `ignored` | the room | she spoke unprompted and the next human line did not engage |
-
-**Every instant in this module is EPOCH MILLISECONDS**, because that is what
-`messages.ts`, `decision_log.ts`, `note.created_at` and `note.retired_at` are.
-The one exception in the schema is `note.anchor_date`, which is a `YYYYMMDD`
-CALENDAR DAY and not epoch anything — it is converted at the boundary by
-`anchor_bounds_ms`, and doing that conversion is not optional: comparing a
-raw `20260914` against a `now` of `1_789_...` silently classifies EVERY
-anchored note as expired.
-
-**Everything here is pure.** Inputs are rows; there is no store, no clock and no
-I/O. `nora.app.participation_measures` gathers; this decides. The split is not
-tidiness: `refusals` arrives from a DIFFERENT and much weaker instrument than
-everything else (see `Refusal`), and a function that fetched its own inputs
-could not be handed a better one when it lands.
-
-**Every threshold here is a placeholder.** The 600-second windows are not
-measured and cannot be until these measures have run long enough to have a
-distribution. They are arguments, not constants, so a caller can sweep them.
+"""Evaluate ambient participation against independently observable outcomes because
+self-reported success can repeat the decision's own error.
 """
 
 from __future__ import annotations
@@ -65,12 +26,7 @@ __all__ = [
 ]
 
 class NoteLike(Protocol):
-    """The four fields of a `Note` these measures read.
-
-    A Protocol and not `nora.domain.notes.Note` so this module stays testable
-    against a two-line stub, and so a store that grows a field cannot quietly
-    change what a measure means.
-    """
+    """Bound the measure's inputs so unrelated changes to stored notes cannot alter its judgment."""
 
     @property
     def id(self) -> str: ...
@@ -94,11 +50,8 @@ class DecisionLike(Protocol):
 
 
 class MessageLike(Protocol):
-    """The four fields of a stored message `ignored` reads.
-
-    `quoted_ts` is the join that makes «engaged» decidable without a model: it
-    is the ts of the message being quoted, so it matches `Spoke.at` exactly
-    when the room replied TO HER TURN rather than merely after it.
+    """Match a quote timestamp to the sent message so engagement can be established without
+    model inference.
     """
 
     @property
@@ -111,39 +64,13 @@ class MessageLike(Protocol):
     def quoted_ts(self) -> int | None: ...
 
 
-#: Default nearness for "shortly after", in EPOCH MILLISECONDS like everything
-#: else here — 10 minutes. From the founding anecdote: a `no_go`, then 34
-#: seconds later the member gave up and tagged her, then a correct answer.
-#:
-#: Named `_MS` rather than taking seconds and converting, because a second
-#: conversion is a second place to be wrong and this module has already been
-#: wrong about units once (see the module docstring). UNMEASURED.
+#: Keep the window in epoch milliseconds to avoid a second unit conversion.
 NEAR_MS = 600_000
 
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
-    """One gate refusal, at a time, attributable to a room.
-
-    `provenance` is a first-class field because the two sources are not
-    interchangeable and a reader must not have to guess which one produced a
-    number:
-
-    - `"counter"` — reconstructed from historical positive counter
-      deltas. A delta at time *t* means AT LEAST ONE refusal in the scrape
-      interval ending at *t*, never exactly one, so counts derived from it are
-      lower bounds and times are accurate only to that interval. It is also
-      lossy in a way no summation repairs: Prometheus labels lazily, the
-      process restarts, and a refusal that is never scraped before a restart
-      leaves no trace at all.
-    - `"row"` — a durable per-verdict row. Does not exist: DEC-179 excluded the
-      gate from `decision_log` deliberately. This module does not reopen that;
-      it names the shape so that when one lands, nothing here changes.
-
-    A measure fed `"counter"` refusals is APPROXIMATE and says so in its
-    `ceiling`. That is not a disclaimer — it is the difference between the two
-    measures that could grade a refusal and the two that cannot.
-    """
+    """Keep refusal provenance explicit because the two sources capture different events."""
 
     conversation_id: str
     at: int
@@ -152,12 +79,7 @@ class Refusal:
 
 @dataclass(frozen=True, slots=True)
 class Tag:
-    """A human addressed her in a room, at a time.
-
-    From `decision_log` where `writer = "tag"` — a row exists whether she
-    replied or failed, which is what makes it a record of the ROOM's act rather
-    than of her success at answering it.
-    """
+    """Count human tags even if delivery fails because the measure concerns the human's action."""
 
     conversation_id: str
     at: int
@@ -165,18 +87,8 @@ class Tag:
 
 @dataclass(frozen=True, slots=True)
 class Spoke:
-    """She spoke unprompted in a room, at a time.
-
-    From `decision_log` where `writer = "participation"` and `verdict =
-    "spoke"`. Unprompted is carried by the writer, not inferred: the tag path
-    writes `writer = "tag"`, so there is nothing to disentangle.
-
-    **`at` is the ts of the MESSAGE she sent, not the ts of the decision row.**
-    They are close but not equal, and `ignored` decides engagement by matching
-    a reply's `quoted_ts` against this value exactly — fed the decision's ts it
-    would match nothing and report every turn as ignored. Joining the two is
-    the gatherer's job and is the one place this measure can be wired wrongly
-    and still look plausible.
+    """Use the sent message timestamp because quotes match it exactly. A decision timestamp
+    would make every reply look ignored.
     """
 
     conversation_id: str
@@ -197,14 +109,8 @@ class Observation:
 
 @dataclass(frozen=True, slots=True)
 class Measure:
-    """A measure's whole answer, INCLUDING what it structurally cannot see.
-
-    `ceiling` is a required field and not a docstring, because every one of
-    these four has a blind spot that changes how its number should be read, and
-    a number that travels without it gets read as a rate. `considered` is the
-    denominator: `len(hits) / considered` is the only ratio these support, and
-    `considered == 0` means the measure did not run rather than that it found
-    nothing.
+    """Carry blind spots with each result so readers can interpret the ratio. A zero denominator
+    means the measure did not run.
     """
 
     name: str
@@ -225,24 +131,8 @@ def expiry_without_action(
     *,
     now: int,
 ) -> Measure:
-    """A note passed its `anchor_date` while still open, and she never raised it.
-
-    `now` is EPOCH MILLISECONDS. `anchor_date` is NOT — it is a `YYYYMMDD`
-    calendar day, converted here by `anchor_bounds_ms`, and a note counts as
-    passed only once the LAST instant of that day is behind us: an arrangement
-    for today is not missed at 00:01.
-
-    Her own store labels this one: no human has to do anything for it to fire,
-    which is what makes it the only one of the four that is blind to nobody.
-
-    "Raised it" is a `proactive_decide` row with `verdict = "remind"` naming the
-    note, at any time before the anchor passed. A `decline` is NOT raising it —
-    that is the decision this measure exists to grade.
-
-    **Notes with no `anchor_date` are not considered** (the field is optional —
-    a living thread has no date). They are not failures and not successes; they
-    are outside this instrument, and folding them into the denominator would
-    dilute the rate with rows that could never fire.
+    """Count expired, unraised open notes. Exclude dateless notes because they cannot expire by
+    this measure.
     """
     reminded = {d.note_id for d in decisions if d.verdict == "remind" and d.note_id}
 
@@ -254,10 +144,8 @@ def expiry_without_action(
             continue
         bounds = anchor_bounds_ms(n.anchor_date)
         if bounds is None:
-            # A stored value that is not a date this can read. Counted and
-            # reported rather than skipped silently: it is a note whose anchor
-            # can never fire, which looks identical to a note that has not
-            # expired yet.
+            # Report unreadable dates because otherwise they look like anchors still in the
+            # future.
             unreadable += 1
             continue
         passed_at = bounds[1]  # the LAST instant of the day; it is not late until the day is over
@@ -288,21 +176,8 @@ def holding_refusals(
     refusals: Sequence[Refusal],
     notes: Sequence[NoteLike],
 ) -> Measure:
-    """The gate refused room R while she held an open note born in R.
-
-    **The note arm only.** The intended definition included «or the room's
-    `standing` records an unmet commitment», and that arm DOES NOT COMPUTE:
-    `standing` is `body TEXT` plus a length CHECK, with no field, flag or
-    structure for a commitment. Computing it needs a regex over
-    free Cantonese or a model, and a model re-imports the exact proxy failure
-    these four exist to escape.
-
-    **Held FOR R means born in R.** A note is unit-scoped and
-    `established_in` is a routing key rather than a filter, so in principle
-    every room in the unit shares it. The narrower reading is used because
-    the wider one counts a note answered in a room it was not born in, on a
-    different platform. Where she would raise it
-    is where she can be said to be holding it.
+    """Match refusals to notes originating in the same room to avoid attributing activity
+    elsewhere to this decision.
     """
     open_forever = 1 << 62  # a note with no `retired_at` is open, not expired
     by_room: dict[str, list[tuple[int, int, str]]] = {}
@@ -345,20 +220,8 @@ def overrides(
     *,
     near_ms: int = NEAR_MS,
 ) -> Measure:
-    """A human tagged her in R within `near_ms` after the gate refused R.
-
-    The room labels this one, and the founding anecdote is an instance: a
-    `no_go`, then 34 seconds later the member gave up and tagged her, then a
-    correct answer. A human overruled the gate and the transcript recorded it.
-
-    **A lower bound that can never be the true rate.** It only fires when
-    somebody cares enough to tag, so most refusals are never labelled at all —
-    and it is blind to the failure that matters most, which is the room quietly
-    giving up.
-
-    Each refusal is counted at most once even if several tags follow it, and
-    each tag can confirm several refusals: the question is «was this refusal
-    overruled», not «how much traffic followed».
+    """Count near-term tags after a refusal as a lower bound because most missed opportunities
+    produce no explicit tag.
     """
     ordered = sorted(tags, key=lambda t: t.at)
     hits: list[Observation] = []
@@ -398,22 +261,9 @@ def ignored(
     *,
     near_ms: int = NEAR_MS,
 ) -> Measure:
-    """She spoke unprompted, and the next human line did not engage.
-
-    **«Engage» is mechanical and deliberately narrow**: the next human message
-    in that room either quotes her turn (`quoted_ts`) or is itself a tag. No
-    model reads the reply, because a model reading a reply to decide whether it
-    engaged is the same proxy failure one layer over — and a wrong answer there
-    would be invisible, since nothing downstream would disagree with it.
-
-    The cost of narrowness is stated rather than hidden: a room that answers
-    「好呀」 without quoting is scored as ignoring her. So this OVER-reports, and
-    is a ceiling on how well she is doing rather than a floor.
-
-    A turn with no following human line inside the window is NOT counted either
-    way — it is not evidence of being ignored, it is evidence of a quiet room,
-    and folding the two together is how a measure starts reporting the room's
-    bedtime as a failure.
+    """Count only a quote or tag in the next human line as engagement, which misses some
+    replies. Exclude turns with no next line because a quiet room cannot show that Nora was
+    ignored.
     """
     ordered = sorted(human_messages, key=lambda m: m.ts)
     hits: list[Observation] = []

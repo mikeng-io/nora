@@ -1,19 +1,5 @@
-"""Which content addresses a row still names: what a blob deletion asks first.
-
-A blob is keyed by the hash of its bytes, so the same bytes are one blob
-however many rows name them: a story frame a member also sent to a room, an
-image the computer audit recorded, a post that repeats a frame. Bytes may go
-only when nothing names them but the rows the caller is letting go.
-
-`BLOB_KEY_COLUMNS` is every column that names a key, and `held_elsewhere`
-reads each of them. `tests/infra/test_blob_refs.py` fails on a schema column
-that looks like a key, or is JSON (which can hold a key under any name), and
-is in neither it nor `NOT_BLOB_KEYS`, so a new store that names blobs is read
-here, or says why not.
-
-A `media_objects` row is the bytes' own index entry, not a reference, unless
-another source wrote it first: one row per address, first source wins, so a
-row a room, a tool or a generation wrote says that path holds the bytes too.
+"""Check all owners before deleting bytes because distinct messages, stories and audit rows can
+share one content hash.
 """
 
 from __future__ import annotations
@@ -205,12 +191,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("cognition_wake", "detail"): "why a wake fired or was braked",
     ("compute_jobs", "result_document_ids"): "documents a job wrote, by id",
     ("compute_jobs", "checkpoint"): "the compute backend's own resume state",
-    # 0147_computer_tasks: the scope-FIFO task ledger and its tab bindings.
-    # `payload` is the typed work (op, command, refs) and `result` the typed
-    # outcome plus provenance — a capture's workspace `path` and file digest,
-    # a landing `url`, an `exit_code`; execution bytes live on the scope VM
-    # and in the `computer_events.output_ref`/`computer_exports` custody
-    # trail, never in these rows.
+    # Task and tab rows point to VM state. Audit outputs and exports own retained bytes.
     ("computer_tasks", "payload"): "typed work ops and refs; never byte custody",
     ("computer_tasks", "origin"): (
         "delivery provenance (room, person, turn, session, operation ids); "
@@ -289,11 +270,8 @@ async def held_elsewhere(
     def text(column: sa.ColumnElement[object]) -> sa.ColumnElement[str]:
         return sa.cast(column, sa.Text)
 
-    # ponytail: `media_json`, `media_ref` and the audit's JSON are matched as
-    # text, a scan per key; the deletion pass asks for a few keys a day. An
-    # index of keys if that grows.
-    # A story frame whose bytes were deleted after it was recorded no longer
-    # holds them: bytes stored again since belong to the rows written since.
+    # ponytail: Scan JSON per key while deletions are rare. Index keys if volume grows. A
+    # tombstoned story cannot claim bytes later stored again under the same hash.
     deleted_since = sa.exists().where(
         BLOB_TOMBSTONE.c.sha256 == k, BLOB_TOMBSTONE.c.deleted_at > i.c.recorded_at,
     )

@@ -1,12 +1,5 @@
-"""Where the probe's alerts go.
-
-The human channel is the durable log line `LogSink` writes: the SigNoz log
-pipeline carries it off the container's stdout into the centralized store,
-where it is searchable and a logs-based alert can page on it. The retired
-Alertmanager->alert-bridge webhook path went with the stack it delivered to.
-
-Sinks never raise: an alert path that throws would take the probe's own
-record with it. A failed delivery is returned as False and logged.
+"""Record alerts durably even when delivery fails. False reports a failed delivery without
+losing the probe result.
 """
 
 from __future__ import annotations

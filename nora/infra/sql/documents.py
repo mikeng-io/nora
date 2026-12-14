@@ -1,21 +1,5 @@
-"""`DocumentStore` over SQLAlchemy Core (ADR 0020, `nora.domain.documents`).
-
-Two append-only tables: `documents` (identity) and `document_revision` (a snapshot
-per revision). The current document is the highest revision of each id; nothing is
-updated. A revision written from a stale base raises a unique violation on
-`(document_id, revision)`, which `add_revision` reads as `conflict`.
-
-Visibility is part of the read, in SQL: a document is visible to a person who
-created it or whose room set contains its `(platform, conversation_id)`.
-
-State is part of the read too. A third append-only table, `document_state`, holds one
-row per change; the current state is the latest row (`_state`, a correlated read on
-`idx_document_state_latest`), and no row is `active`. Every person-facing read filters
-on it in SQL, so a deleted document is never a row a caller could forget to drop.
-
-`add_revision` and `set_state` both lock the document's identity row (`FOR UPDATE`) first,
-so a revision and a change of state on one document are serialized: a revision can never
-land on a document that was archived or deleted after it read the state.
+"""Keep identity and immutable snapshots separately. Derive the current document from the
+highest revision so a duplicate cache cannot drift.
 """
 
 from __future__ import annotations
@@ -149,10 +133,7 @@ def _current() -> sa.Select[Any]:
 
 
 def _matches(needle: str) -> sa.ColumnElement[bool]:
-    """The CURRENT revision's title or search text contains `needle`, ignoring case. A
-    plain `ILIKE '%needle%'` with `%`, `_` and the escape character escaped, so a query is
-    text and never a pattern. It runs only over what `_visible` and `_state` already kept
-    (one person's documents), so it needs no trigram index."""
+    """Escape pattern characters because searches match literal text in current revisions."""
     return sa.or_(
         _spaced(_R.title).icontains(needle, autoescape=True),
         _spaced(_R.text).icontains(needle, autoescape=True),
@@ -160,9 +141,7 @@ def _matches(needle: str) -> sa.ColumnElement[bool]:
 
 
 def _spaced(column: sa.ColumnElement[str]) -> sa.ColumnElement[str]:
-    """`column` with every run of whitespace collapsed to one space: the query is collapsed
-    the same way (`normalize_query`), so "two words" finds text that has them on two lines
-    (the checker joins a document's parts with a newline) or with a doubled space."""
+    """Normalize both sides so phrases can match across document line breaks."""
     return sa.func.regexp_replace(column, r"\s+", " ", "g")
 
 

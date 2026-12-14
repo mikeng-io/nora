@@ -1,22 +1,5 @@
-"""A room's browser in Nora's computer, driven over CDP.
-
-computerd serves each room's Chrome as one authenticated websocket
-(`GET /v1/browser?scope=`), each frame a CDP message relayed to Chrome's
-`--remote-debugging-pipe` (deploy/computer/computerd.py). This module is
-the client half: `open_browser` connects, attaches to the room's page, and
-yields a `BrowserPage` with the few actions the browse sub-agent is given.
-
-What the model sees of a page is an accessibility snapshot: the interactive
-elements, each with a short ref (`e1`, `e2`, ...), its role, its accessible
-name and its value, the way agent-browser and Playwright's ARIA snapshots
-do. Actions take a ref, never a selector or a pixel; a
-screenshot draws the same refs on the page (Set-of-Marks), so an answer read
-off the picture is still a ref. Refs live for one snapshot: a new snapshot
-renumbers them, and an action on a ref the last snapshot did not give is
-refused.
-
-Everything here returns or raises plainly; the statuses the model is told are
-decided by the caller (`nora.agent.web_browse`). No credential path exists.
+"""Control the room browser through CDP. Reuse snapshot references on marked screenshots so
+actions identify the same elements without guessing selectors or coordinates.
 """
 
 from __future__ import annotations
@@ -231,16 +214,8 @@ class CdpConnection:
 
 @dataclass
 class BrowserPage:
-    """The room's one page, through an attached CDP session.
-
-    Nothing here runs in the page's own JavaScript world. Reads (the url, the
-    title, the load state, the page text) and the per-element calls run in an
-    ISOLATED world created for each document (`Page.createIsolatedWorld`, the
-    approach Patchright takes): it shares the DOM but not the page's scripts,
-    so a page can neither see them nor redefine what they read. Navigation is
-    told by the main frame's `loaderId` changing, never by a marker left on the
-    page, and the Set-of-Marks boxes are drawn onto the screenshot here, never
-    into the page.
+    """Read the DOM in isolation because page scripts can redefine inspection helpers. Track
+    navigation on the main frame.
     """
 
     cdp: CdpConnection
@@ -315,11 +290,9 @@ class BrowserPage:
         return str(await self.evaluate("location.href") or url)
 
     async def settle(self, before: str = "", *, expect_navigation: bool = False) -> None:
-        """Wait until the page is loaded. After an action that may navigate (a
-        click, Enter, a submit, a select), the OLD document still reads
-        `complete` for a moment, so first wait for the frame's `loaderId` to
-        move off `before`: up to a second after an action, longer after an
-        explicit navigation. A loader that never moves did not navigate."""
+        """Wait for a loader change before checking readiness because the old document can
+        briefly remain complete. Bound the wait for actions that never navigate.
+        """
         loop = asyncio.get_running_loop()
         deadline = loop.time() + LOAD_SECONDS
         grace = loop.time() + (LOAD_SECONDS if expect_navigation else 1.0)
@@ -336,8 +309,7 @@ class BrowserPage:
         await asyncio.sleep(0.5)  # late scripts that render after `load`
 
     async def _is_password(self, backend: int) -> bool:
-        """Whether the element is an `<input type=password>`, read from the DOM,
-        never from its label (a label may be in any language)."""
+        """Check the DOM input type because password labels vary by language."""
         try:
             node = (await self._page("DOM.describeNode", {"backendNodeId": backend}))["node"]
         except (BrowserError, KeyError, TypeError):
@@ -424,9 +396,7 @@ class BrowserPage:
         return [t for t in got.get("targetInfos", []) if t.get("type") == "page"]
 
     async def _follow_new_tabs(self, known: set[str]) -> None:
-        """A link that opens a new tab opens it unattached: this page would
-        not change. Each new tab is closed and its address opened HERE, so the
-        task goes on where the person clicking would have looked."""
+        """Reopen popup URLs here because new tabs have no attached task session."""
         for target in await self._targets():
             if target.get("targetId") in known or target.get("targetId") == self.target_id:
                 continue
@@ -573,11 +543,9 @@ class BrowserPage:
 
     async def capture_image(self, *, full_page: bool = False,
                             max_height: int = 16000) -> tuple[bytes, str, bool]:
-        """An UNMARKED image of THIS tab for a person: `(bytes, media_type,
-        partial)`. The viewport is a PNG of what shows; `full_page` captures
-        beyond it from the layout metrics, capped at `max_height` pixels —
-        `partial` is True when the page ran past the cap, never silently
-        presented as complete. A CDP refusal raises `BrowserError`."""
+        """Capture the current tab without marks. Report partial coverage when capped and raise
+        on CDP refusal.
+        """
         params: dict[str, Any] = {"format": "png"}
         partial = False
         if full_page:
@@ -648,14 +616,9 @@ def _cut(text: str) -> str:
 @contextlib.asynccontextmanager
 async def open_browser(*, base_url: str, token: str, scope: str,
                        timeout_seconds: float = CALL_SECONDS) -> AsyncIterator[BrowserPage]:
-    """Connect to the room's browser through computerd and attach to its page.
-
-    Raises `BrowserError` when computerd refuses (another client holds this
-    room's browser, every browser slot is busy, the computer is off) or the
-    page cannot be attached. A refusal is NOT asked again to learn its reason:
-    any request to that address may start a browser (computerd answers a
-    refusal with JSON instead of upgrading, and a second plain GET would run
-    its start path again)."""
+    """Attach through computerd and read upgrade refusals directly because a second GET would
+    rerun browser startup.
+    """
     ws_url = base_url.rstrip("/").replace("http://", "ws://", 1).replace(
         "https://", "wss://", 1) + f"/v1/browser?scope={scope}"
     headers = {"Authorization": f"Bearer {token}"}
@@ -743,9 +706,7 @@ async def _prepare_page(cdp: CdpConnection, session_id: str) -> None:
 
 
 async def _attach_owned(cdp: CdpConnection, target_id: str | None) -> BrowserPage:
-    """Attach to the target `target_id` names (verifying it is a page target
-    that exists), or create one. The target id Chrome reports back is the
-    handle returned; nothing else is touched."""
+    """Verify a named page or create one without disturbing unrelated targets."""
     try:
         if target_id is not None:
             targets = {str(t.get("targetId")): t for t in
@@ -765,8 +726,7 @@ async def _attach_owned(cdp: CdpConnection, target_id: str | None) -> BrowserPag
 
 
 async def _attach(cdp: CdpConnection) -> BrowserPage:
-    """Attach to the room's page. Leftover tabs (a popup from an earlier task)
-    are closed, so a task always starts on, and stays on, one page."""
+    """Close leftover popups before attaching so the room task stays on one page."""
     try:
         targets = [t for t in (await cdp.call("Target.getTargets")).get("targetInfos", [])
                    if t.get("type") == "page"]

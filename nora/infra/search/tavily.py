@@ -1,44 +1,5 @@
-"""`TavilySearchProvider` — web search AND page extraction via Tavily, behind the
-`web_search`/`web_fetch` tools.
-
-Tavily is an agent-first search API that returns ranked results WITH a relevant
-content snippet per result in a SINGLE call, so «search then fetch» collapses
-into one verb for the search case (the two-verb shape let a turn spend its whole
-token budget fetching pages and never answer).
-
-`web_fetch` (DEC-116) covers the case a snippet doesn't: somebody pastes a link
-and wants what's actually on the page. `POST /extract` is a SEPARATE Tavily
-endpoint that, like `/search`, fetches from TAVILY'S servers, never Nora's.
-
-**No SSRF surface.** Tavily fetches from ITS servers, never Nora's, for BOTH
-`/search` and `/extract`, so a model-invented `http://127.0.0.1:18080` cannot
-reach anything of Nora's, whichever verb hands it over. No `is_global`/
-`getaddrinfo` precheck, post-redirect re-validation or per-tag `allowed_urls`
-fence is needed here.
-
-What survives is the discipline every grounding client holds:
-* NEVER raises — a non-200, non-JSON body, or transport error is a tool STATUS
-  (`unavailable`), never an exception into the loop (R-5).
-* Retrieved text is `fetched_page`-wrapped (R-13) — a page controls its own snippet,
-  so it cannot forge the boundary — and CLAMPED, because a tool result is re-sent
-  on every subsequent model call (the token lesson: bound what accumulates).
-* The query is an EGRESS surface — an identifier/coordinate is screened at the
-  tool layer (`nora.agent.tools`, unchanged) BEFORE it reaches here.
-
-`POST https://api.tavily.com/search`, `Authorization: Bearer tvly-…`. `country` is
-deliberately NOT sent — Hong Kong is not in Tavily's country list and sending it
-422s the whole call; the keyless default already
-returns HK results.
-
-`fetch` is `POST https://api.tavily.com/extract`, the same auth, a SEPARATE
-endpoint from `/search` — `urls: [url]`, `extract_depth`, `format: "markdown"`.
-Response envelope is `{results: [{url, raw_content}], failed_results: [...]}`,
-distinct from `/search`'s `{results: [{url, title, content}]}`; a URL Tavily
-could not reach lands in `failed_results`, not `results`, and reads as
-`nothing_found` — it is not a transport failure of the CALL, which is what
-`unavailable` means here. `raw_content` is CLAMPED the same way a search
-snippet is (`extract_max_chars`) — a full
-page is far bigger than a snippet, and this is the field most likely to blow it.
+"""Tavily fetches pages on its own servers. Omit country because Hong Kong causes a 422. Wrap
+outside text as untrusted and cap snippets because each later model request carries them again.
 """
 
 from __future__ import annotations
@@ -63,11 +24,7 @@ TAVILY_EXTRACT_URL = "https://api.tavily.com/extract"
 
 
 class TavilySearchProvider:
-    """Tavily web search AND page extraction, behind the `web_search`/`web_fetch`
-    tools. Constructed once per process with the resolved key (DEC-8, from the
-    environment at the composition root, never read here). Built only when
-    `[search] enabled` AND a key is present; unwired, both tools answer
-    `unavailable`."""
+    """Construct the search and extraction adapter only with enabled service and credentials."""
 
     def __init__(
         self,
@@ -95,15 +52,11 @@ class TavilySearchProvider:
         self._min_score = min_score
 
     async def search(self, *, query: str) -> dict[str, Any]:
-        """Ranked results with a content snippet each, capped and wrapped. NEVER
-        raises. Three states (R-27): `ok` with results, `nothing_found` for zero,
-        `unavailable` for any transport/auth failure — «I could not check», never
-        «nothing found»."""
+        """Return bounded ranked snippets. Only a successful empty search establishes no matches."""
         try:
             return await self._search(query)
         except Exception:
-            # The never-raises backstop: a contract violation degrades to
-            # unavailable, never propagates into the loop (R-5).
+            # Preserve the turn by reporting unexpected search errors as unavailable.
             log.exception("tavily search failed")
             return dict(UNAVAILABLE_SEARCH)
 
@@ -132,18 +85,8 @@ class TavilySearchProvider:
             url = str(item.get("url") or "")
             if not url:
                 continue
-            # Relevance floor: Tavily's own `score` separates signal from
-            # noise — opaque-ID and current-state queries return 0.02-0.05
-            # junk while real answers sit above 0.15. A
-            # below-floor result is dropped, not wrapped: five junk links are
-            # worse for the model than an honest «nothing found».
-            #
-            # FAIL CLOSED: a missing or
-            # malformed score (null, string, bool, NaN) cannot be measured
-            # against the floor, so it is dropped too — a response-shape
-            # change must not silently admit unmeasured content. `NaN`
-            # needs the explicit check: `NaN < x` is False, so it would
-            # otherwise bypass the floor.
+            # Reject missing and nonfinite scores explicitly because NaN compares below no
+            # threshold.
             score = item.get("score")
             if self._min_score > 0.0:
                 if not isinstance(score, (int, float)) or math.isnan(score):
@@ -167,19 +110,13 @@ class TavilySearchProvider:
         return {"status": "ok", "results": wrapped}
 
     async def fetch(self, *, url: str, max_chars: int | None = None) -> dict[str, Any]:
-        """One page's content, capped at `max_chars` (default
-        `extract_max_chars`) and NOT wrapped — `web_fetch` stores the raw text
-        and wraps each slice it serves (R-13), so the wrapper lives in the
-        tool, not here. NEVER raises. Three states (R-27): `ok` with `text`,
-        `nothing_found` when Tavily could not read the page (it landed in
-        `failed_results`, not a transport failure of the CALL), `unavailable`
-        for any transport/auth failure of the call itself — «I could not
-        check», never «nothing found»."""
+        """Return bounded raw text for storage. Wrap each served slice separately so untrusted
+        text remains contained.
+        """
         try:
             return await self._fetch(url, max_chars)
         except Exception:
-            # The never-raises backstop: a contract violation degrades to
-            # unavailable, never propagates into the loop (R-5).
+            # Preserve the turn by reporting unexpected extraction errors as unavailable.
             log.exception("tavily extract failed")
             return dict(UNAVAILABLE_FETCH)
 
@@ -198,12 +135,8 @@ class TavilySearchProvider:
         )
         if payload is POST_FAILED:
             return dict(UNAVAILABLE_FETCH)
-        # A real `/extract` 200 always carries BOTH `results` and
-        # `failed_results` as lists — the submitted url lands in exactly one.
-        # Either key missing or wrong-typed is the envelope not matching the
-        # documented shape, an `unavailable` wiring gap (R-27), NOT "nothing on
-        # the page": a change to Tavily's response shape must not silently read
-        # as a dead link.
+        # Require both results and failed_results because a malformed success response cannot
+        # prove a page is empty.
         if not isinstance(payload, dict):
             log.warning("tavily extract returned a non-object envelope")
             return dict(UNAVAILABLE_FETCH)
@@ -224,14 +157,8 @@ class TavilySearchProvider:
             return {"status": "nothing_found"}
         cap = max_chars if max_chars is not None else self._extract_max_chars
         clamped, truncated = clamp_chars(raw_content, cap)
-        # RAW text, not `fetched_page`-wrapped: `web_fetch` seals this into the
-        # page store and wraps each slice it serves (R-13), so one fetch's text
-        # is stored once and wrapped per read. The key is `text`, NOT `content` —
-        # see the bridge client's identical note: Strands passes a dict with both
-        # `status` and `content` through unchanged, so a bare-string `content`
-        # reaches the model outside the standard text-block envelope and reads
-        # as "empty". `web_search` works precisely because its dict has no
-        # `content` key.
+        # Use text for unwrapped page storage because Strands treats status plus content as an
+        # already formatted response.
         out: dict[str, Any] = {
             "status": "ok",
             "url": url,

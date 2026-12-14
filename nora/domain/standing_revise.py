@@ -1,17 +1,5 @@
-"""Pure schema and mode checks for room Standing revisions.
-
-This module holds the checks that need no store: the tier's allowed reasoning
-modes (`deduced`, `abduced` and `said`) and the schema (`Where it stands` is
-required and non-blank; `I hold open` and `I owe` are optional and, when
-given, must not be blank: a section a caller means to clear is omitted,
-`None`, never sent empty). Persistence callers own head resolution and
-compare-and-write behavior.
-`nora/domain/`'s own rule: stdlib and dataclasses only, no store, no clock read
-(every timestamp is a caller's argument).
-
-`I hold open` and `I owe` (`nora.domain.standing.Standing.hold_open`/`.i_owe`)
-have a schema check, a render (`nora.language.standing_render.render_standing`)
-and a history (`standing_revision`).
+"""Validate room sections and reasoning modes before persistence. Require the current position
+and use None to omit optional sections because a blank string is ambiguous.
 """
 
 from __future__ import annotations
@@ -29,22 +17,14 @@ from nora.domain.standing import STANDING_BODY_CEILING_CHARS
 #: `induced` are Register/Character-only; a Standing row is `deduced`, `abduced` or `said`.
 ALLOWED_MODES: tuple[str, ...] = ("deduced", "abduced", "said")
 
-#: The section names a `standing_revise` caller may write, closed: a heading
-#: not in the schema is refused. `Found, not yet given` (`working_set`) is not
-#: here: it has its own validator run before a caller reaches this verb, and
-#: code-written sections (history,
-#: folds) are never a model argument.
+#: Limit writable sections because history and fold metadata belong to code.
 REQUIRED_SECTION = "where_it_stands"
 OPTIONAL_SECTIONS: tuple[str, ...] = ("hold_open", "i_owe")
 
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
-    """A refused `standing_revise` call: `ADR 0009`'s `refused` status,
-    answered with a reason from a closed vocabulary (the refusal names the rule
-    so the caller can rewrite) and counted by that reason, never silently
-    dropped.
-    """
+    """Explain and count each violated rule so the caller can repair the revision."""
 
     reason: str
     detail: str
@@ -64,18 +44,8 @@ def check_mode(mode: str) -> Refusal | None:
 def check_schema(
     *, where_it_stands: str, hold_open: str | None, i_owe: str | None,
 ) -> Refusal | None:
-    """`Where it stands` is required and non-blank; a given optional section
-    must not be blank. A caller that means "nothing to add here" omits the
-    section (`None`), it does not send an empty one.
-
-    Mirrors every invariant `nora.domain.standing.Standing.__post_init__`
-    enforces on these three fields, including the `STANDING_BODY_CEILING_CHARS`
-    ceiling on `hold_open`/`i_owe`, not just the blank check. A caller must be
-    able to tell "the model's answer breaks the schema" (refused) from "the
-    store did not respond" (unavailable) (R-27); checking the ceiling HERE,
-    before `Standing(...)` is constructed, keeps the constructor's own
-    `ValueError` unreachable through this verb, so it is never mistaken for a
-    store failure.
+    """Reject missing required text and blank optional sections before storage so schema errors
+    remain distinct from failed writes.
     """
     if not where_it_stands or not where_it_stands.strip():
         return Refusal(
@@ -107,19 +77,8 @@ def check_schema(
 def check_stale_base(
     *, base_revision_id: str | None, current_revision_id: str | None,
 ) -> Refusal | None:
-    """A `base_revision_id` that is not the current revision is refused
-    `stale_base`.
-
-    The token is `standing_revision.id`, the id `standing_read` shows as
-    `revision` (DEC-250). Every write to the head appends a `standing_revision`
-    row in the same transaction (`SqlStandingStore.write`), so the id changes
-    whenever the head does; `fold_count` would not, since it does not move when
-    a write passes `increments_fold_count=False`.
-
-    `base_revision_id=None` means the caller asserts no base (a caller
-    serialized through `ConversationSlots`) and always passes. A base against a
-    head that has no revision id (no head, or a head the chain does not end at)
-    is stale: a token that names nothing cannot be the current one.
+    """Compare revision ids because writes can leave fold_count unchanged. None skips comparison
+    for serialized callers. A supplied base requires a matching head token.
     """
     if base_revision_id is None:
         return None

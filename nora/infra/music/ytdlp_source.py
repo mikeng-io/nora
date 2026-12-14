@@ -1,32 +1,5 @@
-"""`YtDlpSource` — the `TrackSource` port's yt-dlp implementation.
-
-Resolves a query or URL to one or more direct, streamable media URLs
-WITHOUT downloading (`extract_info(..., download=False)`). The returned `url`s
-are handed to `ffmpeg` by the caller;
-nothing here ever writes a byte to disk.
-
-**Playlist expansion is deliberately narrow, not "any URL yt-dlp would
-expand".** A `/playlist?list=...` link (what YouTube's own UI hands you
-from a playlist's page) expands into every video it contains, capped at
-`_MAX_PLAYLIST_TRACKS`. A `/watch?v=...&list=...` link (an ordinary video
-that happens to carry an incidental `list=`/`index=` — sharing a video
-FROM inside a playlist, or YouTube's autoplay "Mix" queue) resolves to
-that ONE video only, by construction: `_target_for` strips those params
-before the URL ever reaches yt-dlp, so there is nothing left for it to
-expand. Least-surprise: pasting a video link never silently queues fifty
-unrelated tracks.
-
-**A playlist listing is flat, not fully resolved.** Expanding a 50-track
-playlist by fully resolving every entry's playable stream URL upfront
-(one `extract_info` per video) makes a single `/music play` call block on
-up to 50 network round-trips before it can even reply. Instead, a
-playlist target is extracted with `extract_flat=True` — title and video
-ID per entry, no per-track stream lookup — and each entry's real stream
-URL is resolved lazily, on demand, right before it plays
-(`MusicPlayer._advance`). This is why
-`ResolvedTrack.locator` exists: it is always a re-derivable `query_or_url`
-for that specific track, so a later `resolve()` call gets the actual
-stream URL back.
+"""Resolve YouTube tracks and search terms with yt-dlp. Expand only explicit playlist links
+because a shared video can carry incidental playlist parameters.
 """
 
 from __future__ import annotations
@@ -56,11 +29,7 @@ _ALLOWED_HOSTS = frozenset(
 # not flood a guild's queue from one /music play call.
 _MAX_PLAYLIST_TRACKS = 50
 
-# `format=bestaudio/best` is what makes a resolved single-format info dict
-# carry a top-level `url` (yt-dlp's own behaviour when exactly one format is
-# selected) rather than a `formats` list this adapter would have to rank
-# itself. No `noplaylist` here — playlist expansion is gated by URL SHAPE
-# instead (`_target_for`), not by refusing it outright.
+# Select one audio format to obtain a playable URL. Decide playlist expansion from link shape.
 _YDL_OPTS: dict[str, Any] = {
     "format": "bestaudio/best",
     "quiet": True,
@@ -69,21 +38,14 @@ _YDL_OPTS: dict[str, Any] = {
     "socket_timeout": 20,
 }
 
-# A playlist LISTING only needs title + video ID per entry — `extract_flat`
-# skips the per-video format lookup entirely, which is what keeps expanding
-# a 50-track playlist from blocking a single `/music play` call on up to 50
-# network round-trips (module docstring). No `format` option: flat entries
-# never carry a `formats` list to select from.
+# List flat entries because resolving each stream upfront adds a network round trip per track.
 _FLAT_YDL_OPTS: dict[str, Any] = {
     "extract_flat": True,
     "quiet": True,
     "no_warnings": True,
     "skip_download": True,
-    # `Task.cancel()` on the coroutine awaiting an extraction does NOT stop the
-    # underlying thread (`to_thread` has no forced interrupt), so a stale
-    # prewarm/retry keeps a thread-pool slot pinned until the request itself
-    # gives up. Without a bound, enough of these pile up to starve the default
-    # executor and silently stall every later autoplay attempt.
+    # Bound network waits because coroutine cancellation cannot interrupt a running extractor
+    # thread.
     "socket_timeout": 20,
 }
 
@@ -92,31 +54,15 @@ class _Extractor(Protocol):
     def extract_info(self, url: str, *, download: bool) -> Any: ...
 
 
-# How long one `YoutubeDL` may be reused before it is thrown away and rebuilt.
-#
-# A `YoutubeDL` owns a private cookiejar holding a negotiated YouTube visitor
-# session (`VISITOR_INFO1_LIVE`, `YSC`, `GPS`), and `videoplayback` locators are
-# bound to the session that resolved them. A long-lived instance's session rots:
-# its locators then draw `HTTP error 403` from the googlevideo CDN, ffmpeg exits
-# 1, and a failed stream advances the queue (`nora/app/voice_events.py`).
-# Rebuilding negotiates a fresh session.
-#
-# The shortest session cookie (`GPS`) lives 30 minutes; 15 leaves margin inside
-# that and costs at most one extra session negotiation per quarter hour in which
-# music is played. This is not the player-JS cache: the image ships no JS runtime
-# for yt-dlp to use, so that cache stays empty.
+# Rotate within fifteen minutes because locators depend on the visitor session and the shortest
+# cookie lasts thirty minutes.
 _EXTRACTOR_TTL_SECONDS = 900.0
 
 
 class _RotatingExtractor:
-    """A `_Extractor` that throws its delegate away once it is older than
-    `ttl_seconds`, so a process-lifetime source can never serve locators from
-    a stale YouTube visitor session (`_EXTRACTOR_TTL_SECONDS`).
-
-    Only the DEFAULT extractors rotate. An injected one (tests, or a caller
-    with its own lifecycle) is held as-is by `YtDlpSource.__init__` and never
-    rebuilt — rotation is this module's own repair, not a contract it imposes
-    on whatever it is handed."""
+    """Retire expired visitor sessions before resolving tracks so stale credentials cannot
+    produce unplayable URLs.
+    """
 
     def __init__(
         self,
@@ -128,11 +74,8 @@ class _RotatingExtractor:
         self._build = build
         self._ttl_seconds = ttl_seconds
         self._monotonic = monotonic
-        # `extract_info` runs under `asyncio.to_thread`, so the swap is
-        # reachable from several worker threads at once: without the lock two
-        # concurrent resolves could each build a replacement and one would be
-        # dropped on the floor mid-use. Building a `YoutubeDL` touches no
-        # network, so the lock is held only across the decision.
+        # Lock the swap because parallel worker threads can both observe expiration.
+        # Construction does no network work.
         self._lock = threading.Lock()
         self._delegate: _Extractor | None = None
         self._built_at = 0.0
@@ -141,20 +84,16 @@ class _RotatingExtractor:
         with self._lock:
             now = self._monotonic()
             if self._delegate is None or now - self._built_at >= self._ttl_seconds:
-                # The retired instance is dropped, never `close()`d: a resolve
-                # already in flight on a worker thread still holds it, and
-                # closing its opener underneath that call would turn a routine
-                # rotation into the very failure this exists to prevent.
+                # Drop the old reference without closing because an in-flight resolver may still
+                # use its opener.
                 self._delegate = self._build()
                 self._built_at = now
             return self._delegate
 
     def invalidate(self) -> None:
-        """Drop the delegate NOW, so the next call builds a fresh one rather
-        than waiting out the remaining TTL. Called when a locator this
-        extractor produced turned out to be unplayable: the TTL bounds how
-        long a session may rot unnoticed, but once something has actually
-        failed there is no reason to keep resolving through it."""
+        """Invalidate an unplayable visitor session immediately because its remaining lifetime
+        cannot guarantee valid locators.
+        """
         with self._lock:
             self._delegate = None
 
@@ -163,10 +102,8 @@ class _RotatingExtractor:
 
 
 def _default_extractor() -> _Extractor:
-    # `_YDL_OPTS`'s TypedDict stub demands an exact `_Params` shape; the
-    # documented `yt_dlp.YoutubeDL` API is "pass it a dict of option names"
-    # (same argument as `nora/infra/vision/client.py`'s own `type: ignore`
-    # for a gateway whose contract is the wire JSON, not the SDK's stub).
+    # The option dictionary follows yt-dlp's public API because the stub requires an exact
+    # private parameter shape.
     return _RotatingExtractor(lambda: yt_dlp.YoutubeDL(_YDL_OPTS))  # type: ignore[arg-type]
 
 
@@ -205,13 +142,7 @@ class YtDlpSource:
         video_id = _video_id_from_locator(locator)
         if video_id is None:
             return ()
-        # YouTube's own "Mix" — a `list=RD<id>` on that video's own watch URL
-        # is the well-known trick for the SAME autoplay queue YouTube's own
-        # UI offers, seeded from this one track. Flat, like an ordinary
-        # playlist listing (module docstring) — an autoplay pick that turns
-        # out unresolvable by play time is exactly `_advance`'s existing
-        # "skip to the next queued track" case, not worth resolving streams
-        # for upfront.
+        # Use a flat seeded Mix because the player can skip unavailable tracks at playback time.
         target = f"{_watch_url(video_id)}&list=RD{video_id}"
         try:
             info = await asyncio.to_thread(
@@ -226,31 +157,21 @@ class YtDlpSource:
         return tuple(t for t in tracks if t.source_id != video_id)
 
     async def refresh_session(self) -> None:
-        """Discard the negotiated YouTube visitor session (`TrackSource.
-        refresh_session`) by dropping both rotating extractors, so the next
-        resolve signs its locators with a new one.
-
-        An INJECTED extractor is deliberately untouched: it owns its own
-        lifecycle (`_RotatingExtractor`'s docstring), and this adapter has
-        no business reaching into something it was handed. That makes this a
-        no-op under test, which is correct — a fake extractor has no session
-        to rot."""
+        """Rotate both owned extractors together so later locators use fresh visitor sessions.
+        Leave injected extractors under caller control.
+        """
         for extractor in (self._extractor, self._flat_extractor):
             if isinstance(extractor, _RotatingExtractor):
                 extractor.invalidate()
 
 
 def _is_playlist_page(parsed: SplitResult) -> bool:
-    """True only for `/playlist?list=...` — the link YouTube's own UI gives
-    you FROM a playlist's page, never a video link that merely carries an
-    incidental `list=`."""
+    """Expand only explicit playlist pages because video links can carry incidental list ids."""
     return parsed.path.rstrip("/").endswith("/playlist") and "list" in parse_qs(parsed.query)
 
 
 def _without_playlist_params(url: str) -> str:
-    """Strips `list`/`index`/`start_radio` so a shared VIDEO link — even one
-    copied from inside a playlist or an autoplay Mix — resolves to that one
-    video, never silently expands."""
+    """Strip playlist and radio parameters so a shared video stays a single track."""
     parsed = urlsplit(url)
     kept = {
         k: v for k, v in parse_qs(parsed.query).items()
@@ -261,9 +182,7 @@ def _without_playlist_params(url: str) -> str:
 
 
 def _target_for(query_or_url: str) -> str | None:
-    """A real URL must be YouTube (`_ALLOWED_HOSTS`); anything else is
-    treated as a search query, the same way a person typing into a search
-    box does not need to know yt-dlp's `ytsearch1:` syntax exists."""
+    """Treat non-YouTube input as search text so callers need no extractor syntax."""
     parsed = urlsplit(query_or_url)
     if parsed.scheme in ("http", "https"):
         host = (parsed.hostname or "").lower()
@@ -280,22 +199,13 @@ def _watch_url(video_id: str) -> str:
 
 
 def _video_id_from_locator(locator: str) -> str | None:
-    """`ResolvedTrack.locator` for `source="youtube"` is always exactly
-    `_watch_url(video_id)` (`_track_from_flat_entry`/`_track_from_resolved_
-    info`, both above) — never a search string or a stripped-but-still-
-    query-bearing URL — so the `v` param round-trips cleanly back to it."""
+    """Read the video id from the canonical watch locator to preserve the resolved selection."""
     values = parse_qs(urlsplit(locator).query).get("v")
     return values[0] if values else None
 
 
 def _unwrap_search_result(raw: dict[str, Any] | None) -> dict[str, Any] | None:
-    """`ytsearch1:...` comes back wrapped in the SAME `{"_type": "playlist",
-    "entries": [...]}` shape a real playlist page does, even for a single
-    result — yt-dlp treats every search as a mini-playlist. This is
-    distinct from `_is_playlist_page`'s TARGET-shape check above (a search
-    query is never treated as a playlist link to expand); it only unwraps
-    this one already-known-single-result shape so `_track_from_resolved_
-    info` sees the same plain info dict a direct video URL resolves to."""
+    """Unwrap the playlist-shaped result because a single-result search is still one track."""
     if raw is not None and raw.get("_type") == "playlist":
         entries = raw.get("entries") or []
         return entries[0] if entries else None
@@ -315,10 +225,7 @@ def _tracks_from_flat_playlist(raw: dict[str, Any] | None) -> Sequence[ResolvedT
 
 
 def _track_from_flat_entry(entry: dict[str, Any] | None) -> ResolvedTrack | None:
-    """A flat playlist entry carries an ID and a title only — no per-track
-    stream lookup happened (module docstring). `stream_url` stays empty;
-    `locator` is what `MusicPlayer._advance` later hands back to `resolve()`
-    to get the real stream URL, right before this track plays."""
+    """Leave stream_url empty because flat entries resolve only when playback reaches them."""
     if entry is None:
         return None
     video_id = entry.get("id")
@@ -340,16 +247,10 @@ def _track_from_resolved_info(info: dict[str, Any] | None) -> ResolvedTrack | No
         return None
     stream_url = info.get("url")
     if not stream_url:
-        # A live stream still buffering, or an extractor result this
-        # adapter's single-format `_YDL_OPTS` didn't resolve to a URL --
-        # "could not resolve a playable stream" is a plain, expected outcome
-        # here, not an error.
+        # Missing playable URLs are expected for some live or incomplete extractor results.
         return None
     video_id = str(info.get("id") or "")
-    # The resolved video's own ID, never the original `target` -- a search
-    # query re-resolved later (`ytsearch1:...`) could land on a DIFFERENT
-    # top result; the video this call actually found is what `locator` must
-    # keep pointing at.
+    # Persist the selected video id because repeating a search could return a different track.
     locator = _watch_url(video_id) if video_id else stream_url
     return ResolvedTrack(
         title=info.get("title") or info.get("id") or "unknown",

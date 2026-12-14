@@ -1,18 +1,5 @@
-"""Shared graph contract for docs/design/cognition/graph.md; no runtime wiring.
-
-Entity ids are store-owned strings; event_entry is a Register row, event an
-entity. Evidence snapshots are hydrated by the caller from sources actually
-shown to the session, never accepted from model output.
-`cites`, `supersedes`, `draws_on`, `disputes` and `feedback_on` stay
-`memory_edge` projections, written by code from the row's own citation columns
-(25 §2); each item writer writes them through the existing projector in its own write.
-
-The unit is the read boundary (DEC-231), so an entity belongs to exactly one
-unit and never moves. A person, room, unit or the agent pointer is therefore one
-entity PER UNIT: `pointer_entity` keys it `<unit>:<kind>:<authored id>` (unique
-across kinds, since the table's key is the id alone) and keeps the
-authored id in `attributes["ref"]`. One person in two units is two entities,
-and neither unit's graph can reach the other's.
+"""Graph contracts rely on source snapshots supplied by code because a model cannot attest to
+what the session saw. Keep evidence relations distinct.
 """
 
 from __future__ import annotations
@@ -454,12 +441,8 @@ class WorkItem:
 
 
 class MemoryGraph(Protocol):
-    """Stage valid parts atomically; callers supply trusted shown-source snapshots.
-
-    upsert_entity is for code identity pointers/updates; new model entities must
-    enter through stage_and_admit, as endpoints of an admitted relation.
-    Claims use attempt fencing and leases. Same source/hash is idempotent;
-    changed hashes create new retained work. Live and historical claims are separate.
+    """Admit new model entities only through accepted relations. Fence claims by attempt and
+    lease, separating live and historical work. Changed source hashes retain new work.
     """
 
     async def upsert_entity(self, entity: Entity) -> Entity:

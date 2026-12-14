@@ -1,29 +1,6 @@
-"""The media join: `[image a3f2c1]` becomes `[image a3f2c1: …]`, for EVERY
-transcript a model is about to read.
-
-**One join, not a method on the tag assembler.** Every transcript consumer
-(the tag and fire paths, the standing fold, the note tier's adaptors) must
-see what a photo, sticker or voice note showed; a join living in one builder
-leaves the others blind to it.
-
-**Why the DOMAIN layer.** `nora/language/` sits two layers below `nora/agent/`
-in the import contract, so a join living beside `scan_identifiers` could not
-be reached by the note tier. The screen is INJECTED instead (`screen`), which
-puts this at the bottom of the graph where every caller can import it and
-keeps the identifier rule itself in one place. It is also the test-seam
-policy's own shape: a collaborator through `__init__`, not a module-level
-import somebody could forget to apply.
-
-Every caller gets screened readings. Visible custody without a reading keeps
-its bare handle. Unavailable visibility leaves the message text.
-
-**Scoped by `media_json`, never by the body alone.** A handle is six hex
-characters and a body is sender-supplied, so resolving `[image a3f2c1]` out of
-prose would let a member type another room's handle and have its description
-rendered into this one. `media_json` is written by the custody stage from bytes
-Nora actually held for THAT row, so it is the evidence that the row's own
-conversation holds those bytes. A row with no `media_json` contributes nothing
-(`UnattributedRow` carries the column for that reason).
+"""Resolve media from the same row's media_json alone because typed placeholders could import
+another room's descriptions. Inject the screen so every transcript reader can apply the same
+checks without importing the agent layer.
 """
 
 from __future__ import annotations
@@ -55,25 +32,14 @@ from nora.domain.ports import MediaLookup, MediaObjectStore
 
 log = logging.getLogger("nora.domain.media_join")
 
-# The two row shapes a transcript is built from. A VALUE-constrained
-# TypeVar rather than a bound: mypy then checks `replace` against each concrete
-# dataclass, which a `Protocol` bound could not do, and a third row type is a
-# deliberate edit here rather than something that silently type-checks.
+# Constrain both row types explicitly so enrichment preserves the caller's type.
 Row = TypeVar("Row", TranscriptRow, UnattributedRow)
 
 # What `scan_identifiers` is: text in, the KIND of identifier found, or None.
 # Injected rather than imported (module docstring).
 Screen = Callable[[str], str | None]
 
-#: WHO paid for a join. One named vocabulary, and the metric's help text is
-#: derived from it (`nora.obs.metric_specs`) rather than hand-copied. The two
-#: histograms are labelled by this, the only thing separating a tag window
-#: from a thousand-row backfill in a series whose buckets differ by two orders
-#: of magnitude.
-#:
-#: A `Literal` plus `get_args`, AND a runtime check in `_count`: `nora/domain`
-#: is inside the strict mypy override, but not every call site is in a package
-#: it reaches, so a static-only guard would be a claim.
+#: Check payer labels at runtime because some callers lack static checks.
 JoinPath = Literal[
     "tag", "fire", "debrief", "dreamer", "cognition", "wake",
     "transcript_read",
@@ -82,12 +48,8 @@ JoinPath = Literal[
 ]
 JOIN_PATHS: tuple[str, ...] = get_args(JoinPath)
 
-#: How many distinct blobs one QUERY may ask about. A bound on the round trip,
-#: not on how much of the window gets served: `enrich` batches, and every blob
-#: is asked about. Truncating instead would lose data on a backfill, which
-#: reads each row once and never revisits a blob left as a bare handle. The
-#: number of queries is bounded by the CALLER's own row limit, which every
-#: caller already has.
+#: Bound each query and batch the rest because a one-pass backfill cannot recover truncated
+#: rows.
 DEFAULT_QUERY_BLOBS = 200
 
 #: How long one query may take before the join renders the message text.
@@ -96,12 +58,8 @@ DEFAULT_TIMEOUT_SECONDS = 3.0
 
 
 class JoinMetrics(Protocol):
-    """The two verbs this class uses, named so `nora/domain` stays inside the
-    strict mypy override.
-
-    `Any` would opt the class out of it, and the failure mode is specific:
-    `Metrics.inc` raises `KeyError` for an undeclared name, the raise lands
-    inside `enrich`'s own `except`, and renders lose their media custody.
+    """Type the metric calls without importing observability because an invalid counter name
+    raises at runtime.
     """
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None: ...
@@ -110,17 +68,7 @@ class JoinMetrics(Protocol):
 
 
 class MediaJoin:
-    """Renders each row's stored comprehension into its own placeholders.
-
-    One instance per process, built by the composition root and handed to every
-    transcript builder, so «what a photo showed» is one answer.
-
-    `render_chars` bounds what ONE attachment may spend of a prompt. It does not
-    apply to a voice note, whose detail is the words somebody actually said,
-    and it never applies to the CAVEAT, which is appended after the clip: a
-    caveat inside the bound is one a rich description pushes out, exactly when
-    a confident partial read does the most damage.
-    """
+    """Join each row to its stored readings with a separate render budget per attachment."""
 
     def __init__(
         self,
@@ -142,19 +90,8 @@ class MediaJoin:
     async def enrich(
         self, rows: Sequence[Row], *, path: JoinPath = "unknown",
     ) -> tuple[Row, ...]:
-        """The rows with every resolvable placeholder rendered, or the rows.
-
-        `path` names the CALLER. Callers differ in cost: a tag window is a few
-        blobs and must stay under a reply's latency, while a backfill is a
-        thousand-row replay. One unlabelled series would put
-        both in the same histogram, where the backfill saturates `+Inf`.
-
-        Total. The store port promises never to raise, so the catch below is
-        belt and braces, but this runs on the critical path of a tagged turn,
-        and an implementation that broke the promise must cost a thinner prompt
-        rather than the reply. It is COUNTED, not merely logged: container logs
-        are not on the docker log driver, so a permanently failing join would
-        otherwise be silent on the deployment.
+        """Return original rows on lookup failure. Separate replay cost from live traffic
+        because backfill would saturate the latency histogram.
         """
         try:
             return await self._enrich(rows, path=path)
@@ -188,14 +125,8 @@ class MediaJoin:
                 wanted[sha] = sha[:HANDLE_CHARS]
         if not wanted:
             return tuple(rows)
-        # The label comes from the record, and the body only refines it.
-        # `body` is sender-supplied: a member who types the literal string
-        # `[voice note a3f2c1]` would otherwise win the last-write-wins map
-        # keyed on the handle, and `voice note` is the one label whose detail
-        # is rendered UNCLIPPED, so a typed string would turn off
-        # `comprehension_render_chars`, the only bound on per-attachment prompt
-        # spend. A claimed label is accepted only when it AGREES with the media
-        # type the custody stage recorded.
+        # Trust recorded types before body labels because a forged voice-note placeholder could
+        # change how content renders.
         claimed: dict[str, str] = {}
         for row in rows:
             for label, handle in placeholders_in(row.body or ""):
@@ -209,8 +140,7 @@ class MediaJoin:
         for start in range(0, len(shas), self._query_blobs):
             found = await self._lookup(store, shas[start:start + self._query_blobs])
             if not found.available:
-                # Visibility is unknown for this window. Render its text and
-                # keep the lookup failure observable as unavailable (R-27).
+                # Preserve text and report unavailable when visibility cannot be established.
                 self._count(path, "unavailable", found.reason or "store")
                 return tuple(_without_media(row, frozenset(shas)) for row in rows)
             objects.update(found.objects)
@@ -266,13 +196,7 @@ class MediaJoin:
         )
 
     async def _lookup(self, store: MediaObjectStore, shas: tuple[str, ...]) -> MediaLookup:
-        """One query, BOUNDED. `enrich` catches exceptions; it cannot catch a
-        hang. `nora/infra/sql/engine.py` sets no `command_timeout`, so a
-        slow-but-alive Postgres (a pool saturated by a burst of comprehension
-        jobs, say) would hold every tag reply until the agent loop's own budget
-        killed the turn as `invocation_timeout`. Render the message text instead.
-        The bound lives here rather than at each
-        call site so no caller can omit it."""
+        """Bound lookup time because a hung query can consume the entire reply deadline."""
         return await asyncio.wait_for(
             store.lookup(sha256s=shas), timeout=self._timeout,
         )
@@ -306,14 +230,8 @@ def _without_media(row: Row, withheld: frozenset[str]) -> Row:
 
 
 def shas_in(media_json: str | None) -> tuple[str, ...]:
-    """Every sha256 in one row's `messages.media_json`, or `()`. Public
-    because the memory index reads a message's attachments with it too
-    (`nora.infra.sql.memory_index`), so the two cannot parse the column apart.
-
-    Total, like everything else on this path: a row whose JSON does not decode
-    contributes nothing rather than raising into a turn. The column is written
-    by `nora.domain.media.media_json`, so a malformed value means something
-    else wrote it, which is a reason to render the bare handle, not to fail.
+    """Share attachment parsing with memory indexing. Malformed JSON yields no hashes so bare
+    handles can still render.
     """
     if not media_json:
         return ()
@@ -333,11 +251,8 @@ def shas_in(media_json: str | None) -> tuple[str, ...]:
 
 
 def body_with_custody_slots(body: str, media_json: str | None) -> str:
-    """Restore missing legacy attachment slots from this row's custody only.
-
-    Never infer voice/sticker semantics or a filename's type. Covers are
-    deliberately held on demand; a missing cover slot is not ours to revive.
-    The original Record body remains untouched.
+    """Restore missing slots only from this row's custody. Preserve on-demand cover handling and
+    never infer voice or sticker status from filenames.
     """
     try:
         blobs = blobs_from_media_json(media_json)

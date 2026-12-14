@@ -1,23 +1,5 @@
-"""`PresenceStore` over SQLAlchemy Core — the presence record.
-
-A SECOND store in the SAME `nora` database as `SqlRecordStore`, over the same
-kind of `AsyncEngine`. It holds the change-recorder's write, two reads, and the
-retention prune. No semantics live here — classification (`wire_state`),
-disclosure (R-21) and the daemon loop are all above it.
-
-**The write is a change-recorder, not a sampler.** `record_fix`
-inserts a row ONLY when the incoming `ts` strictly exceeds the member's last
-stored `ts`. Polling buys zero freshness — a stationary phone returns the
-identical fix for many minutes — so recording every poll would be pure
-duplication. The `since`-style dedup (read the member's latest `ts`, compare,
-insert-or-skip, in one transaction) is what makes the table a time-series of
-DISTINCT fixes: two reads of an unmoved member produce one row.
-
-**Prune is a periodic sweep off the write path**, the identical
-shape `SqlRecordStore.prune_all` uses and for the identical reason: a retention
-chore must never contend with a collection write. It is time-windowed (older
-than `retention_days`), not count-windowed like messages — presence is bounded
-by age, not by per-conversation depth.
+"""Deduplicate fixes by member and source timestamp because stationary phones can return one
+position over many successful polls.
 """
 
 from __future__ import annotations
@@ -49,12 +31,7 @@ _MS_PER_DAY = 86_400_000
 
 
 class PresenceStore:
-    """The read/write seam over `presence_fixes`.
-
-    Built over the SAME engine as `SqlRecordStore` in production (one `nora`
-    database, one pool), but takes its own `AsyncEngine` so a test — or a
-    separate collector process — can own its lifecycle independently.
-    """
+    """Accept an engine independently so the collector can own its database lifecycle."""
 
     def __init__(
         self,
@@ -65,11 +42,7 @@ class PresenceStore:
         registration: SqlItemRegistration | None = None,
         aggregate_graph: Any = None,
     ) -> None:
-        """`metrics` is INJECTED, never imported, for the reason
-        `SqlRecordStore` documents: `nora.infra` sits below `nora.obs` in the
-        import-linter layers, so importing `nora.obs.metrics` here breaks
-        contract. `None` means this store does not count — correct for unit
-        tests that assert only on rows."""
+        """Inject metrics because storage cannot import observability. None disables counting."""
         self._engine = engine
         self._retention_days = retention_days
         self._metrics = metrics
@@ -89,15 +62,8 @@ class PresenceStore:
         return {person: tuple(circles) for person, circles in out.items()}
 
     async def record_fix(self, *, fix: PresenceFix) -> bool:
-        """Insert one copy of `fix` in each observing unit whose last stored `ts` it advances.
-
-        Returns True when a row was written, False when the fix was a duplicate
-        of (or older than) the last one — which is the ordinary steady state for
-        a still or backgrounded phone. The read and the conditional insert run
-        in ONE transaction so a concurrent writer cannot slip a newer fix
-        between them; today there is one collector process, so this is belt for
-        braces, but it keeps the change-recorder invariant true by construction
-        rather than by deployment assumption.
+        """Compare and insert in one transaction so a newer fix cannot slip between them. False
+        means no unit advanced, as when a stationary phone repeats a position.
         """
         latest = sa.select(sa.func.max(PRESENCE_FIXES.c.ts)).where(
             PRESENCE_FIXES.c.circle_id == fix.circle_id,
@@ -162,11 +128,7 @@ class PresenceStore:
     async def latest_fix(
         self, *, circle_id: str, person_id: str, as_of_ms: int | None = None,
     ) -> PresenceFix | None:
-        """The member's most recent stored fix, or None if there is none.
-
-        The read `whereis` makes: one row off the `(circle_id, person_id, ts
-        DESC)` index. `None` is «nothing recorded», which `whereis` renders as
-        `unavailable` — never null-island."""
+        """Return None when no fix is recorded because zero coordinates would invent a location."""
         stmt = (
             _select_fix()
             .where(
@@ -186,12 +148,8 @@ class PresenceStore:
     async def window(
         self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int
     ) -> list[PresenceFix]:
-        """One member's fixes in `[since_ts, until_ts]`, OLDEST FIRST.
-
-        The read derivation makes (stay-points, "before"): a member's fixes over
-        a time window, clustered app-side. Oldest-first
-        because a movement history has to be read chronologically, the same
-        ordering `RecordStore.unattributed` is careful about.
+        """Read the inclusive interval oldest first so movement history follows the order of
+        fixes.
         """
         stmt = (
             _select_fix()
@@ -344,15 +302,8 @@ class PresenceStore:
         )))
 
     async def prune(self, *, now_ms: int) -> int:
-        """Delete every fix older than the retention window and return the count.
-
-        Time-windowed, not count-windowed: `now_ms - retention_days` in
-        milliseconds, computed here so the cutoff is never a hard-coded constant.
-        Called by the collector's periodic sweep, never on the write path. The
-        exact rows deleted are returned by the delete itself, so expiry coverage
-        can only be written for input this sweep actually removed. That coverage
-        is operational evidence for the Rollup's silence judgement; it is not a
-        graph tombstone.
+        """Prune fixes older than the configured retention cutoff during sweeps to keep deletion
+        work off the collection path.
         """
         cutoff = now_ms - self._retention_days * _MS_PER_DAY
         stmt = sa.delete(PRESENCE_FIXES).where(PRESENCE_FIXES.c.ts < cutoff).returning(

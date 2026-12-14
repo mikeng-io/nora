@@ -1,19 +1,5 @@
-"""`MobilityStore` over SQLAlchemy Core — the presence Rollup's read/write seam.
-A SECOND store in the SAME `nora` database as `PresenceStore`.
-
-**Builds.** Every presence Rollup row carries the build that computed it
-(`build_id`, migration 0071). An instance is either BOUND to one build
-(`scoped(build_id)`: the analytics process writes and reads its own build
-through it) or UNBOUND (`build_id=None`: every read resolves the CURRENT build
-through `rollup_build`'s one `current` row, the pointer). Every reader the
-agent, the portal and the tools use is an unbound instance, so a rebuild that
-switches the pointer moves all of them at once, and a superseded build is
-never read again but never deleted. Writing through an unbound instance is a
-programming error and raises.
-
-This store does not classify or schedule — that is `nora.domain.mobility`
-(pure) and `nora.analytics.rollup` (the fold) above it. It reads the Record
-in the fold's canonical order, writes rows, and nothing else.
+"""Bind writers to a Rollup build. Unbound readers follow the current pointer so publication
+switches all derived reads together.
 """
 
 from __future__ import annotations
@@ -74,10 +60,8 @@ _MAX_ANALYTICS_POINTS = 5_000
 _MAX_ANALYTICS_PLACES = 100
 _ANALYTICS_TZ_NAME = "Asia/Hong_Kong"
 
-#: A poll row is written within `HEALTH_WRITE_TIMEOUT_SECONDS` (5 s) of the
-#: cycle it records (`nora.presence.collector`), so its `at_ms` is never this
-#: far behind its `recorded_at`. Only an index hint: the poll read narrows on
-#: `(source, at_ms)` with it, and the canonical order is still `recorded_at`.
+#: Use the bounded delay between poll and health write only to narrow the index scan. Event time
+#: still determines eligibility.
 _POLL_WRITE_LAG_BOUND_MS = 10 * 60 * 1000
 
 
@@ -92,9 +76,7 @@ def current_build_id() -> sa.ScalarSelect[Any]:
 
 
 def _trip_from_row(r: Any) -> Trip:
-    """One `presence_trips` row -> `Trip`. `sequence` is JSONB (a JSON list
-    of road names, or NULL on a row written before migration 0020) and
-    `Trip.corridor` is a tuple, so the conversion is explicit."""
+    """Decode nullable JSON road sequences into immutable trip corridors."""
     return Trip(
         subject_id=r.subject_id, person_id=r.person_id, circle_id=r.circle_id,
         started_ts=r.started_ts, ended_ts=r.ended_ts,
@@ -240,11 +222,7 @@ class SqlMobilityStore(MobilityWrites):
             return ((start, end),) if result.scalar_one() else ()
 
     async def _read_build(self) -> int:
-        """The build a read reads: the bound one, else the current one. With
-        no current build (a fresh database before the first rebuild switches
-        one in) there is NOTHING derived to read, which is not «nothing
-        found»: it raises `NoRollupBuildError`, and every reader above this
-        store already answers an exception as R-27 `unavailable`."""
+        """Raise when no build exists because an empty result would imply a completed fold."""
         if self._build_id is not None:
             return self._build_id
         async with self._engine.connect() as conn:
@@ -254,15 +232,11 @@ class SqlMobilityStore(MobilityWrites):
         return int(build)
 
     async def places_with_aggregates(self, *, subject_id: str) -> list[dict[str, Any]]:
-        """Read derived places and their stay aggregates for one subject.
-
-        Aggregates follow `presence_stays.place_id` — the link the rollup
-        wrote — not a second containment test, which would count a stay near
-        two places at both and a stay at a place whose row had moved.
-        SELECT-only; the web consumer never re-runs derivation.
+        """Aggregate by assigned place id because repeating containment checks can count one
+        stay twice near overlapping places.
         """
-        # The cap keeps the most RECENTLY seen places: places are unbounded
-        # per subject (DEC-190), and an id-ascending cut would drop the newest.
+        # Limit by recent sightings first because ordering by id would discard newly discovered
+        # places.
         build = await self._read_scope(subject_id)
         places_stmt = (
             sa.select(PRESENCE_DERIVED_PLACES)
@@ -322,14 +296,9 @@ class SqlMobilityStore(MobilityWrites):
         return out
 
     async def rhythm_bins(self, *, subject_id: str, window_ms: int) -> list[dict[str, int]]:
-        """Stays inside a trailing window, dwell SPLIT across the local
-        hours-of-week each one covers.
-
-        Crediting a stay's WHOLE dwell to the hour it started in would put a
-        10-hour overnight stay beginning Monday 22:00 all on «Monday 22:00»
-        and none on the small hours. `hour_of_week_bins` is the same split
-        Tier 3's occupancy uses, clipped to the window; `stay_count` counts the stays
-        that touch a bin."""
+        """Split dwell across local hour boundaries because assigning an overnight stay to its
+        starting hour distorts the forecast.
+        """
         window_ms = min(max(window_ms, 0), 180 * 86400000)
         if window_ms == 0:
             return []
@@ -371,20 +340,7 @@ class SqlMobilityStore(MobilityWrites):
     async def stays_for_subject_window(
         self, *, subject_id: str, window_ms: int,
     ) -> list[dict[str, Any]]:
-        """Read bounded stays for ONE subject inside a trailing window, with
-        the derived place's `kind`/`label` when the substrate linked one.
-
-        The `day` consumer's read (DEC-155):
-        the same shape as `rhythm_bins` — one SELECT, clamped, `window_ms=0`
-        answers empty — plus a LEFT JOIN onto `presence_derived_places` so a
-        stay carries the KIND/LABEL of the place the substrate filed it under.
-        Coordinates ARE selected (DEC-156): the `day` arm carries them so the
-        model can fetch an exact location via a street-view/maps tool. They
-        never enter a REPLY (R-28's speech half stands); the joined
-        `kind`/`label` remain the speakable part of the linkage.
-        SELECT-only, bounded by `_MAX_ANALYTICS_POINTS`, like every read the
-        web portal serves.
-        """
+        """Read bounded stays with the kind and label of their assigned place in the same build."""
         window_ms = min(max(window_ms, 0), _MAX_ANALYTICS_WINDOW_MS)
         if window_ms == 0:
             return []
@@ -548,8 +504,7 @@ class SqlMobilityStore(MobilityWrites):
         return [_trip_from_row(r) for r in rows]
 
     async def places_for_subject(self, *, subject_id: str) -> list[DerivedPlace]:
-        """Every place for the subject in the build, id-ascending — any
-        number of them, two homes included (DEC-190)."""
+        """Return all places by id because one subject can have multiple homes."""
         build = await self._read_scope(subject_id)
         stmt = (
             sa.select(PRESENCE_DERIVED_PLACES)
@@ -634,13 +589,9 @@ class SqlMobilityStore(MobilityWrites):
         self, *, person_ids: Sequence[str], circle_ids: Sequence[str],
         after: EventPosition, through_ms: int, limit: int,
     ) -> list[Event]:
-        """This person's Record events strictly after `after` and recorded at
-        or before `through_ms`, in the canonical order, at most `limit`:
-        their admitted fixes (accuracy ≤ 100 m, `live`) and the presence
-        collector's SUCCESSFUL polls of their circles. Each source is read in
-        order and cut at `limit`, then the two are merged and cut again, so
-        the result is exactly the first `limit` events of the merged
-        stream."""
+        """Read each event stream to the same bound before merging and limiting so the first
+        combined page cannot miss an earlier event.
+        """
         fix = PRESENCE_FIXES.c
         fix_recorded = fix.recorded_at
         first_fix = PRESENCE_FIXES.alias("original_fix").c
@@ -734,10 +685,7 @@ class SqlMobilityStore(MobilityWrites):
         ]
 
     async def _seed_fix_for_test(self, **kw: Any) -> None:
-        """Contract-suite seeding ONLY (tests/contract/…) — this store does
-        not write presence_fixes in production; `PresenceStore.record_fix`
-        does. Exists so the shared contract suite can seed identical rows
-        against BOTH implementations without importing PresenceStore."""
+        """Seed comparable fix records for store contracts. The live collector owns writes."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(PRESENCE_FIXES), {"circle_id": "c1", **kw})
 
@@ -745,9 +693,7 @@ class SqlMobilityStore(MobilityWrites):
         self, *, at_ms: int, recorded_ms: int | None = None, scope: str = "c1",
         outcome: str = "ok",
     ) -> None:
-        """Contract-suite seeding ONLY — `source_health` is written by the
-        collector (`SqlSourceHealthLog`) in production. `recorded_ms`
-        defaults to `at_ms`, as a poll row is written right after its cycle."""
+        """Seed poll history with recording time defaulting to cycle completion."""
         recorded = at_ms if recorded_ms is None else recorded_ms
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(SOURCE_HEALTH), {
@@ -758,9 +704,7 @@ class SqlMobilityStore(MobilityWrites):
             })
 
     async def _seed_build_for_test(self, *, current: bool = False) -> int:
-        """Contract-suite seeding ONLY — builds are made by
-        `nora.infra.sql.rollup_builds` in production. A current build
-        supersedes the one that was."""
+        """Seed builds while preserving the single-current-build invariant."""
         async with self._engine.begin() as conn:
             if current:
                 await conn.execute(
@@ -776,16 +720,14 @@ class SqlMobilityStore(MobilityWrites):
             return int(result.scalar_one())
 
     async def _seed_trips_for_test(self, trips: list[Trip]) -> None:
-        """Contract-suite seeding ONLY — trips in the bound build as a fold
-        would have written them."""
+        """Seed trips inside the bound build."""
         await self.commit_fold(
             subject_id=trips[0].subject_id if trips else "", stays=[], trips=trips,
             state=FoldState(),
         )
 
     async def _seed_tagged_place_for_test(self, tag: TaggedPlace) -> None:
-        """Contract-suite seeding ONLY — `presence_places` is written by the
-        presence collector in production, never by this store."""
+        """Seed saved places without taking over the collector's live writes."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(PRESENCE_PLACES), {
                 "circle_id": tag.circle_id, "place_id": tag.place_id,

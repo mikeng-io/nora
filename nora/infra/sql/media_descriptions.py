@@ -1,11 +1,5 @@
-"""`MediaDescriptionStore` over SQLAlchemy Core — the two-level media dedup
-cache, rooted on `media_objects` (DEC-138). Shaped
-like `nora.infra.sql.tool_call_log`, plus upserts, because a sticker is seen
-many times.
-
-**Never raises.** The port says so and the ingest path depends on it: a cache
-failure must cost one re-description, never the message. Every method wraps
-its own statement, logs, and degrades — a read to a miss, a write to a no-op.
+"""Cache descriptions by content and sticker identity. Keep ingestion available on cache
+failures because frequent sightings can be described again.
 """
 
 from __future__ import annotations
@@ -60,15 +54,8 @@ class SqlMediaDescriptionStore:
             log.exception("media_objects read failed; treating as a miss")
             return None
         if row is None or not row.description:
-            # EMPTY description is a MISS, not a hit. The DEC-138 M4 inbound
-            # write (ingest/stages/media.py) gives every byte Nora takes
-            # custody of a `description=""` row BEFORE any vision model has
-            # run — the row is the index entry, not a description. Serving
-            # that placeholder as a cached description made every first
-            # `media_fetch` of an undescribed medium return ok+chars=0 and
-            # NEVER call the describer. Empty/None must reach the caller as
-            # None so `VisionCache.aget`/`media_fetch` treat it as a miss
-            # and actually describe the bytes.
+            # Treat an empty description as a miss because custody can create the row before
+            # vision runs. A hit would suppress all later attempts.
             return None
         return str(row.description)
 
@@ -76,27 +63,8 @@ class SqlMediaDescriptionStore:
         self, *, platform: str, token: str, blob: MediaBlob,
         description: str, model: str,
     ) -> None:
-        """Both levels in ONE transaction, so a crash between them cannot leave
-        an identity pointing at a hash with no description — the state that
-        would make every later sighting re-describe while looking like a hit.
-
-        `token=""` means "no sticker identity" (`VisionCache.aput`, called from
-        `media_fetch`: an image a human pointed at by handle has only content,
-        never a platform-side identity). The `sticker_index` write is guarded
-        on a non-empty token for that case — every `media_fetch` write shares
-        `platform=""`/`token=""`, and without the guard they would all upsert
-        the SAME junk row, each one clobbering the last hash it wrote. The
-        description row is written regardless: content-level dedup is the
-        whole point even when there is no identity to index.
-
-        `description=""` means "index this identity, describe nothing" — the
-        shape `StickerReader` uses, because the model pass runs in the spawned
-        comprehension job, off the ingest path. It must NOT clobber
-        a description already on the row: the empty string is what every
-        un-comprehended row already carries (`describe` reads it as a MISS),
-        so an unguarded overwrite would silently erase a real comprehension
-        every time the same sticker was seen again. `nullif`+`coalesce` is what
-        makes the write index-only in that case.
+        """Commit both cache levels together because a dangling sticker mapping could look like
+        a hit without text. An empty token skips sticker indexing.
         """
         desc_insert = pg_insert(MEDIA_OBJECTS).values(
             sha256=blob.sha256, media_type=blob.media_type, size=blob.size,
@@ -105,21 +73,14 @@ class SqlMediaDescriptionStore:
         )
         desc_stmt = desc_insert.on_conflict_do_update(
             index_elements=[MEDIA_OBJECTS.c.sha256],
-            # Description is a pure function of the bytes: a later describer
-            # may refresh it (DEC-138). Provenance is NEVER overwritten — the
-            # first source to hold the bytes wins. `source` stays as first
-            # seen; a sticker described as 'inbound' is inbound even if the
-            # same art was later generated. An EMPTY incoming description
-            # keeps whatever is there — see the docstring.
+            # Preserve first-source provenance even when another model improves the description.
             set_={
                 "description": sa.func.coalesce(
                     sa.func.nullif(desc_insert.excluded.description, ""),
                     MEDIA_OBJECTS.c.description,
                 ),
-                # Moves WITH the description or not at all: a row whose
-                # description was kept must keep the model that wrote it, or
-                # the provenance of the text on the row would name a describer
-                # that never produced it.
+                # Change the model only with the description because retaining one alone would
+                # misattribute the text.
                 "describe_model": sa.case(
                     (
                         desc_insert.excluded.description != "",
@@ -138,13 +99,8 @@ class SqlMediaDescriptionStore:
                     )
                     index_stmt = index_stmt.on_conflict_do_update(
                         index_elements=[STICKER_INDEX.c.platform, STICKER_INDEX.c.fetch_token],
-                        # `sha256`/`media_type`/`size` are updated TOGETHER,
-                        # deliberately: they are one indivisible fact about
-                        # the held blob (`MediaBlob`), so a future column
-                        # derived from the blob (e.g. a dimension, a
-                        # duration) belongs in this same set, never added to
-                        # only one of the three and left to drift from the
-                        # others on a re-upsert.
+                        # Update hash, type and size together because mixing fields from
+                        # different writes would describe the wrong blob.
                         set_={
                             "sha256": index_stmt.excluded.sha256,
                             "media_type": index_stmt.excluded.media_type,

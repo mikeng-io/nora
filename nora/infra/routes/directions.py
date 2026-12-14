@@ -1,29 +1,5 @@
-"""Google's computeRoutes envelope turned into one bounded answer. Pure; never raises.
-
-This is `route_search`'s `nora.infra.transit.arrivals`: no socket, no clock, no
-injected collaborator, one public entry point (`describe`), and every shortfall
-expressed as a returned value. `nora.infra.routes.client` does the I/O and hands
-the payload here.
-
-WHAT THE ROUTES API SENDS (v2 reference). `computeRoutes` returns
-`routes[]`, each with `duration` ("358s" — a string of seconds with a trailing
-`s`), `distanceMeters` (an int), and `legs[]`. A TRANSIT leg's `steps[]` carry a
-`transitDetails` on the riding steps (walking steps carry none), and that object
-holds everything a rider needs: `transitLine.nameShort` ("K73"),
-`transitLine.vehicle.type` ("BUS" / "TRAM" / "SUBWAY"), `transitLine.agencies[]`
-`.name` (the operator), `stopDetails.departureStop.name`, `stopDetails.
-departureTime` (RFC 3339 UTC), `headsign` (where the vehicle is signed for) and
-`stopCount`.
-
-**Every field rendered here is TYPED** — a duration, a distance, an enum vehicle
-type, an RFC 3339 instant, or a name from Google's transit feed (GTFS, the same
-kind of published operator table KMB's `dest_en` comes from). So the envelope is
-NOT wrapped `untrusted="true"`, exactly as the transit
-envelope is not. There is deliberately no free-text field to wrap: `route_search`'s
-field mask does not request `navigationInstruction` (Google-authored step prose)
-or place `reviews` (stranger-written), which are the two free-text surfaces this
-API can return — so there is nothing here an adversary writes, and nothing is
-wrapped. Were a later tool to render either, THAT field would be wrapped.
+"""Bound Google route descriptions to structured journey details. Keep free-form navigation text
+outside the result because it would need separate handling as outside content.
 """
 
 from __future__ import annotations
@@ -32,10 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-# A journey has a handful of legs; more than this is either a pathological
-# result or a place so vague the route is meaningless. Bounds the intake the
-# same way `arrivals.MAX_DIRECTIONS` does — a tool result is re-sent on every
-# subsequent model call, so its cost is `tokens x calls remaining`.
+# Cap unusually long itineraries to bound intake even for pathological routes.
 MAX_STEPS = 8
 # Names from the GTFS feed run long ("Tin Shui Chi Station Public Transport
 # Interchange"); clipped rather than refused, like `arrivals.MAX_TOWARDS_CHARS`.
@@ -74,8 +47,7 @@ def _text(value: Any, limit: int = MAX_NAME_CHARS) -> str:
 
 
 def _duration_seconds(value: Any) -> int | None:
-    """`"358s"` -> 358. The API sends durations as a string of seconds with a
-    trailing `s`; anything else is None rather than a guess."""
+    """Parse provider durations in seconds and leave other formats unknown."""
     if not isinstance(value, str) or not value.endswith("s"):
         return None
     try:
@@ -166,18 +138,8 @@ def describe(
     journey: Journey | None,
     reachable: bool,
 ) -> dict[str, Any]:
-    """One bounded, model-facing answer. NEVER raises.
-
-    Three states, distinct notes: `ok` (a journey Google
-    returned), `no_route` (Google was reached and returned no way to connect
-    the two points), `unavailable` (Google could not be reached, so nothing is
-    known either way). `origin`/`destination` are echoed as Nora resolved them —
-    the model's own words are screened for identifiers at the tool seam, not
-    here (this module sits below the scanner).
-
-    The envelope is NOT wrapped `untrusted="true"`: see the module docstring —
-    every field is typed, and the two free-text surfaces this API can return
-    are not in the field mask.
+    """Report the resolved endpoints with a bounded journey. Distinguish a confirmed missing
+    route from a failed request.
     """
     if not reachable:
         return {
@@ -206,8 +168,7 @@ def describe(
 
 
 def _render_leg(leg: TransitLeg) -> dict[str, Any]:
-    """One transit leg as a bounded dict, empty fields dropped so the result
-    stays small."""
+    """Omit empty transit fields to bound the rendered leg."""
     rendered: dict[str, Any] = {}
     for key, value in (
         ("line", leg.line), ("vehicle", leg.vehicle), ("agency", leg.agency),

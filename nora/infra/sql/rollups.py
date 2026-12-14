@@ -1,25 +1,5 @@
-"""The Rollup's builds and its unit rollups over SQLAlchemy Core
-(migration 0071).
-
-- **Builds.** `rollup_build` holds one row per build; exactly one is
-  `current` and that row is the pointer every reader resolves. `create`
-  starts a build, `advance` records the watermark it has reached, `switch`
-  makes it current and supersedes the one that was, in ONE transaction, so a
-  reader sees either the old build whole or the new one whole. A superseded
-  build's rows are never touched again, never deleted.
-- **Inputs.** The Record the unit rollups read, bounded by a `RecordMark`
-  (the newest row id of each table recorded at or before the watermark):
-  person-authored messages of a unit's rooms, reactions to them, Nora's
-  sends and what answered them, and source health.
-- **Rows.** Each unit rollup is written DIFFED against what the build holds,
-  by its natural key, so a run that computes the same rows writes nothing
-  (and no version in `row_history`).
-- **Citation by overlap.** `resolve` answers a `(kind, subject, interval)`
-  citation against the current build.
-
-Not a port with a second implementation: the unit rollups are exercised
-against Postgres (`tests/integration/test_rollup_determinism.py`), and their
-arithmetic is pure (`nora.domain.rollup`).
+"""Publish each Rollup build and supersede the prior one atomically because readers must see one
+complete generation. Retain prior rows for historical reads.
 """
 
 from __future__ import annotations
@@ -132,10 +112,9 @@ class RecordMark:
 
 @dataclass(frozen=True)
 class UnitRooms:
-    """What the unit rollups need to know about one unit from `policy.toml`
-    and `identity.toml`, as plain values (`nora.infra` never imports the
-    policy): its rooms, its members (by subject), and how a platform account
-    resolves to a member."""
+    """Supply unit membership, rooms and account resolution as values because infrastructure
+    cannot import live policy.
+    """
 
     unit: str
     rooms: tuple[tuple[str, str], ...]
@@ -214,10 +193,9 @@ class SqlRollupStore:
             )
 
     async def switch_build(self, *, build_id: int) -> None:
-        """Make `build_id` current and supersede the build that was, in one
-        transaction. The old build's rows stay; the memory index's episodes
-        move to the new build in the same transaction, so a reader of the
-        index never sees two builds' outings at once."""
+        """Switch the current build and indexed episodes in one transaction because mixed
+        generations would duplicate outings.
+        """
         now = sa.func.clock_timestamp()
         async with self._engine.begin() as conn:
             # Retiring and indexing episodes refresh search per row: hold once instead.
@@ -395,19 +373,9 @@ class SqlRollupStore:
         follow_window_ms: int = int(FOLLOW_WINDOW_SECONDS * 1000),
         nora_names: Sequence[str] = FOLLOW_NAMES,
     ) -> tuple[list[MessageFact], list[ReactionFact], list[SendFact], list[ResponseEvidence]]:
-        """The unit's person-authored messages (with the person each one
-        replies to and the members it mentions), the reactions of members
-        to members' messages, Nora's sends, and every reply, reaction or edit
-        of a reply that answered a send, and the unquoted messages read as
-        answering one (`unquoted_follows`) — all at or below `mark`.
-
-        Her own account ids are the `sender_id` of her rows in the unit's
-        rooms, per platform: what her sends were written under, which is the
-        platform's own answer to who she is (`PlatformIdentity.primary`). The
-        analytics process has no platform registry, so this is the one place
-        it can read them from; a mention of her under an id form that never
-        wrote a row (a Signal ACI alone) does not resolve here, and the
-        message is then read by what it says."""
+        """Resolve replies and mentions from recorded identity forms because analytics has no
+        live platform registry.
+        """
         stmt, reactions_stmt, edits_stmt = self._message_fact_queries(unit, mark)
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
@@ -698,10 +666,9 @@ class SqlRollupStore:
         ]
 
     async def resolve(self, citation: Citation) -> Resolution:
-        """A citation resolved against the CURRENT build: the rows of its
-        kind and subject whose valid interval overlaps its interval (25 §2).
-        A person-scoped kind (`stay`, `trip`) names the person as its
-        subject; a unit kind names `<unit>|<key>` as `Citation` documents."""
+        """Match citation intervals against the current build using the person or composite unit
+        subject appropriate to the episode.
+        """
         if citation.kind in _PERSON_TABLES:
             ptable = _PERSON_TABLES[citation.kind]
             stmt = sa.select(
@@ -761,9 +728,7 @@ def _send_tag(raw_json: str | None) -> str | None:
 
 
 def _send_intent(raw_json: str | None) -> str | None:
-    """The brief's intent a fire turn's Deliverer wrote into the send's raw_json, or None.
-
-    Exactly `tell` or `ask`; a tag reply, an older row or anything else is None, never `tell`."""
+    """Accept only explicit tell or ask intent. None means no recorded brief."""
     try:
         intent = json.loads(raw_json).get("intent") if raw_json else None
     except (ValueError, AttributeError):

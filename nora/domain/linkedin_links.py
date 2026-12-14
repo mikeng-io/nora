@@ -1,26 +1,5 @@
-"""One LinkedIn link parser, for `linkedin_read`.
-
-The rules follow `nora.domain.instagram_links` and `nora.domain.x_links`:
-
-* **The host is an exact match** on the parsed hostname: `linkedin.com`, or
-  one subdomain of it that is `www` or a two-letter country code
-  (`hk.linkedin.com`). Never a suffix or a substring match on the whole host,
-  so `linkedin.com.evil.example` is refused. A port, credentials in the
-  netloc, or a scheme other than http(s) refuse the link.
-* **Each path segment is checked whole against its own charset**, ASCII
-  only: a person's public id is letters, digits and `-` (3 to 100), a
-  company's slug the same (1 to 100). An id LinkedIn percent-encodes (a
-  non-Latin name) is refused, not decoded.
-* **The query and the fragment are dropped.** Only the validated id or slug
-  leaves.
-
-A link names a person (`/in/<id>`, with anything after it such as
-`/recent-activity/all/` ignored), a company (`/company/<slug>`, likewise), or
-one post (`/posts/...`, `/feed/update/...`, `/pulse/...`). A post is
-recognized only so the tool can say it cannot be read from its link: no
-backend reads one LinkedIn post by its URL. Everything else is `None`.
-
-Framework-free and standard library only, as everything in `nora.domain` is.
+"""Validate LinkedIn hosts exactly, including supported country subdomains, because substring
+matches admit unrelated hosts. Reject credentials and ports.
 """
 
 from __future__ import annotations

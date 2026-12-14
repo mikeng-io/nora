@@ -1,20 +1,5 @@
-"""The public Instagram summons: the typed model
-of one summons, the ledger port that makes it answered at most once, and the
-ONE rendering of what she reads.
-
-Comprehend once. A summons card from the bridge's SSE stream becomes a
-`SummonsCard` (the platform adapter parses it, once); the post and its
-comments become a frozen `SummonsContext`; `render_summons` is the only
-thing that turns that context into text, and nothing downstream re-reads a
-bridge body. The context carries what every judgement she is asked to make
-turns on: WHEN (an age on the summons, the post and every comment, and which
-end of the thread is newest), WHO (usernames only, never an igid or a
-`person_id`), and WHOSE words (everything a stranger wrote is wrapped as a
-`social_post` block, never an instruction).
-
-**What never leaves this module into a log line or a span**: a comment id, an
-igid, a username, a shortcode, a caption or a comment's text. The ledger's
-own uuid is the one handle telemetry may carry.
+"""Parse each public Instagram summons once. Freeze its context before rendering so downstream
+readers never reinterpret the bridge payload.
 """
 
 from __future__ import annotations
@@ -30,23 +15,8 @@ from nora.domain.composed import compose_body
 from nora.domain.framing import SummonsHead
 from nora.domain.prompt import escape
 
-#: Every state a ledger row can be in. Three are OPEN and the rest are final
-#: (`finish` refuses to move a final row):
-#:
-#: * `claimed` — the run owns the row and has not ended;
-#: * `staged` — the reply passed every guard and is stored; final in
-#:   `dry_run`, and in `live` it is waiting for its flush (or for the
-#:   bridge's `too_soon` / a pre-claim 503 to clear);
-#: * `flushing` — ONE flush has taken the row (`take_for_flush`) and its POST
-#:   is in flight. Nothing else can take it, and a row left here by a dead
-#:   process is swept to `ambiguous`, never posted again.
-#:
-#: A `claimed` row older than the claim timeout is swept to `failed`, never
-#: retried (a double public comment is worse than a missing one).
-#:
-#: `unresolved` is final and costs no read and no model call: the bridge could
-#: not find which post the card points at (`resolved = false`), so there is
-#: nothing she could answer under.
+#: Staging ends dry runs. Fail expired claims and mark interrupted flushes ambiguous because
+#: retrying an uncertain post risks a duplicate public reply.
 SummonsState = Literal[
     "claimed", "unresolved", "ignored_summoner", "stale", "unreadable", "silent", "staged",
     "flushing", "published", "refused", "capped", "duplicate", "ambiguous", "failed",
@@ -58,30 +28,17 @@ SUMMONS_STATES: tuple[str, ...] = get_args(SummonsState)
 SummonsMode = Literal["dry_run", "live"]
 SUMMONS_MODES: tuple[str, ...] = get_args(SummonsMode)
 
-#: `nora_summons_total`'s `outcome` label: every state a run can END in, plus
-#: `already_claimed` (another tick or process holds the row, so this run wrote
-#: nothing). `claimed` itself is never an outcome: a run that ended there did
-#: not end. DERIVED, so the help text and the increments cannot disagree.
+#: Count final run outcomes and lost claims separately. A claim alone proves no work finished.
 ALREADY_CLAIMED = "already_claimed"
 SUMMONS_OUTCOMES: tuple[str, ...] = (
     *(s for s in SUMMONS_STATES if s not in ("claimed", "flushing")), ALREADY_CLAIMED,
 )
 
-#: `nora_summons_follow_ups_total`'s `outcome` label: what one follow-up
-#: (`nora.app.summons.UNSENT_REPLY_FOLLOW_UP`) ended in. `replied` is a
-#: `reply_send` that passed the guards and was held (the flush may still
-#: refuse it, and a dry run posts nothing); `silent` is nothing held;
-#: `timed_out` / `failed` is nothing held because the invocation hit its
-#: timeout or raised after the follow-up began.
+#: Distinguish a held follow-up from timeout or failure after invocation began.
 FollowUpOutcome = Literal["replied", "silent", "timed_out", "failed"]
 FOLLOW_UP_OUTCOMES: tuple[str, ...] = get_args(FollowUpOutcome)
 
-#: `nora_summons_intake_total`'s `outcome` label: what became of one `summons`
-#: event from the bridge's SSE stream. `queued` reached the consumer's inbox;
-#: `disabled` arrived while `[social.instagram.summons]` is off and was
-#: dropped; `malformed` failed to parse (fail closed: no row, no answer);
-#: `overflow` is an OLDER queued card pushed out of the full inbox by a newer
-#: one. DERIVED, so the help text and the increments cannot disagree.
+#: Include evictions because a newer card can displace an accepted one from a full inbox.
 IntakeOutcome = Literal["queued", "disabled", "malformed", "overflow"]
 INTAKE_OUTCOMES: tuple[str, ...] = get_args(IntakeOutcome)
 
@@ -90,30 +47,14 @@ INTAKE_OUTCOMES: tuple[str, ...] = get_args(IntakeOutcome)
 #: is what the bridge's `utf8.RuneCountInString` counts.
 MAX_COMMENT_CHARS = 2200
 
-#: The longest reply she POSTS, far under Instagram's limit: a comment is a
-#: sentence or two (public/voice.md). It is a hard cap, refused whole rather
-#: than cut, since a cut fact-check can say the opposite of the whole one. The
-#: summons head states this number to her (`SummonsHead`); no doctrine names it.
+#: Refuse oversized comments whole because clipping a fact-check can reverse its meaning.
 PUBLIC_REPLY_MAX_CHARS = 320
 
-#: How many of a post's items she is shown, and every one of them is READ
-#: before her turn (`nora.app.summons`: `media_fetch` itself, through the
-#: `instagram_read` mechanism). A carousel can hold 20; the rest are counted,
-#: never silently dropped, and never read: four looks is one wave of
-#: `READ_CONCURRENCY`, so a carousel costs no more wall time than one reel.
+#: Keep visible items within one wave of reads to bound latency. Count every omitted carousel
+#: item.
 MAX_ITEMS_SHOWN = 4
 
-#: What looking at one item came to (`ItemReading.state`):
-#:
-#: * `seen` — read; `text` says what it shows, and a video's `coverage`
-#:   sentence says how much of it was watched when that was not all of it;
-#: * `withheld` — read, and what it shows carries what looks like a phone
-#:   number or ID, so the words are not passed on (`media_fetch`'s screen);
-#: * `unreadable` — the look failed, ran out of time, or never got to start:
-#:   she is told it could not be read, never left to guess;
-#: * `too_long`, `unknown_length`, `over_video_cap` — a video the reading
-#:   does not open by design (longer than the automatic read limit, a post video
-#:   with no stated length, or past the per-post video cap), said so.
+#: Distinguish unreadable items from readings withheld because they contain sensitive text.
 ItemReadState = Literal[
     "seen", "withheld", "unreadable", "too_long", "unknown_length", "over_video_cap",
 ]
@@ -130,19 +71,9 @@ NEAREST_COMMENTS = 3
 
 @dataclass(frozen=True)
 class SummonsCard:
-    """One `summons` event from the bridge's SSE stream: somebody's comment
-    (or caption) tagged her, and Instagram told her so as a DM card from the
-    commenter. Parsed ONCE, by `nora.platform.instagram.summons`.
-
-    The card does NOT carry the comment's id: the
-    occasion finds it by reading the post's comments and matching
-    `sender_igid` and her word-bounded `@handle` (`summons_comment`).
-    `resolved` is False when the bridge could not name the post (its thread
-    refetch failed, or carried no `target_url`); then `shortcode` and
-    `media_id` are empty, and the occasion records it and never answers.
-    `sender_igid` is "" when the wire's was not a decimal id, which matches
-    nobody (the summoner gate fails closed). `text` is the comment text as the
-    card showed it, never shown to her: she reads the comment itself.
+    """Cards omit comment ids, so match sender and mention on the post. An empty sender_igid
+    matches nobody. With resolved=False the post is unknown, so record the card without
+    answering.
     """
 
     message_id: str
@@ -157,11 +88,7 @@ class SummonsCard:
 
 
 class SummonsSink(Protocol):
-    """Where the Instagram adapter hands a parsed summons card: the one seam
-    between the platform layer, which reads the SSE stream, and the summons
-    occasion, which is composed above it. The production answer is
-    `nora.app.summons_inbox.SummonsInbox`. Neither method may block or raise:
-    the SSE loop calls them inline."""
+    """Never block or raise because the adapter submits cards inline on its event stream."""
 
     def offer(self, card: SummonsCard) -> None: ...
 
@@ -170,10 +97,9 @@ class SummonsSink(Protocol):
 
 @dataclass(frozen=True)
 class ItemReading:
-    """What one item of the post SHOWS, or why that is not known
-    (`ItemReadState`). `text` is a vision model's words about bytes a
-    stranger posted: untrusted, so it is rendered only inside the post's
-    `social_post` block. It is present exactly when `state` is `seen`."""
+    """Only successful readings contain text. Render it inside the untrusted post block because
+    strangers control the content.
+    """
 
     state: ItemReadState
     text: str | None = None
@@ -214,9 +140,9 @@ class SummonsPost:
 
 @dataclass(frozen=True)
 class Comment:
-    """One comment. `author_igid` is kept for ONE use, finding the summoner's
-    own comment (`summons_comment`); it never reaches a `ThreadRow`, so a
-    model never sees one (R-18). "" when the wire's was not a decimal id."""
+    """Use author ids only to locate the summoner's comment. An invalid id becomes empty and no
+    id reaches the model.
+    """
 
     id: str
     parent_id: str | None
@@ -236,17 +162,8 @@ class ThreadRow:
 
 @dataclass(frozen=True)
 class SummonsContext:
-    """Everything one summons turn reads, built ONCE and frozen.
-
-    `question` is the summons comment with her own `@handle` removed; empty
-    means "the post above" (somebody tagged her with nothing else). `summoner`
-    is a username, never a `person_id`: who they are in `identity.toml` is the
-    gate's business, not something strangers' thread needs to hear about.
-    `thread` is oldest first and keeps the summons plus its nearest
-    neighbours; `elided_comments` and `elided_items` count what was left out,
-    so an absence is never silent. Each of `items` carries its `reading` once
-    the occasion has looked at it (`with_readings`), BEFORE the turn: what a
-    post shows is part of what she reads, not something she must go and get.
+    """Freeze the public question and context once. Use the summoner's username because private
+    identity resolution belongs to admission.
     """
 
     summons_id: str
@@ -288,23 +205,8 @@ class SummonsRow:
 
 
 class SummonsLedger(Protocol):
-    """One reply per summons, claimed BEFORE the model runs.
-
-    `claim` is the idempotency line: `INSERT ... ON CONFLICT (message_id) DO
-    NOTHING`, keyed on the summons CARD's message id, so of two concurrent
-    claims on one card exactly one gets an id and the other gets `None` and
-    stops. `bind_comment` then records which comment the card resolved to,
-    once, and only if no other row holds that comment (`comment_id` stays
-    UNIQUE): two cards that resolve to one comment get one answer.
-
-    `finish` moves a row only out of an `OPEN_STATES` state and answers
-    whether it did: a final row is final, so a second writer (an old
-    container overlapping a new one, a sweep racing a run) cannot overwrite
-    what the first recorded. `take_for_flush` is the live write's lock:
-    `staged` -> `flushing` atomically, so of two flushes of one row exactly
-    one POSTs. `sweep_stale_claims` fails a `claimed` row and makes a
-    `flushing` row `ambiguous`, each only once it is older than
-    `older_than` — a row another process is still working is left alone.
+    """Claim the card before model work so concurrent handlers cannot both reply. None tells the
+    losing handler to stop.
     """
 
     async def claim(
@@ -342,16 +244,7 @@ class SummonsLedger(Protocol):
 
 
 def _handle_pattern(handle: str) -> re.Pattern[str]:
-    """Her `@handle` as a WHOLE word, case-insensitive. Not preceded by a
-    username character (`me@noraexample` is not a tag), and not followed by
-    one either: `@noraexample2` and `@noraexample.x` are somebody else. A
-    trailing `.` that ends a sentence is punctuation, since no username ends
-    in one.
-
-    `re.ASCII` is load-bearing: case folding is ASCII-only, as the bridge's is.
-    Without it, Unicode folding matches a dotless i (U+0131) or a dotted
-    capital I (U+0130) against `i`, and a look-alike of her handle spelled
-    with one (somebody else's) would read as hers."""
+    """Match whole ASCII handles because Unicode case folding can admit lookalikes."""
     return re.compile(
         rf"(?<![A-Za-z0-9._])@{re.escape(handle)}(?![A-Za-z0-9_]|\.[A-Za-z0-9_])",
         re.IGNORECASE | re.ASCII,
@@ -373,16 +266,9 @@ def question_of(text: str, handle: str) -> str:
 def summons_comment(
     comments: tuple[Comment, ...], *, igid: str, handle: str, text: str = "",
 ) -> Comment | None:
-    """The comment a summons card stands for: written by the card's SENDER
-    (`author_igid == igid`, both non-empty) AND tagging her by `@handle`.
-
-    Of several, the one whose text EQUALS the card's `text` (the card shows
-    the comment's own text; whitespace-normalised, otherwise exact) is
-    preferred, so a card is answered under the comment it was sent for. Only
-    when none equals it is the newest taken (a card is sent for the comment
-    just written); one with no time sorts oldest. `None` when none matches:
-    she does not answer a summons whose comment she cannot find, and she
-    never answers one that somebody else wrote."""
+    """Require the sender and mention. Prefer equal normalized text, then newest, so replies
+    land under the intended comment. Return None if no match is safe to answer.
+    """
     if not igid:
         return None
     matches = [
@@ -434,10 +320,9 @@ def build_context(
     summoned_at: datetime, handle: str, post: SummonsPost,
     comments: tuple[Comment, ...],
 ) -> SummonsContext | None:
-    """Comprehend once. `None` when the summons comment is not among the
-    comments read (no reply to what she cannot read).
-    `comment_id` is the comment `summons_comment` found; `summoned_at` is the
-    card's own time; `summoner` the card sender's username."""
+    """Return None when the target comment is absent because a card alone cannot establish what
+    to answer.
+    """
     found = nearest_thread(comments, comment_id)
     if found is None:
         return None
@@ -459,11 +344,9 @@ def build_context(
 def with_readings(
     ctx: SummonsContext, readings: tuple[ItemReading, ...], *, now: datetime,
 ) -> SummonsContext:
-    """`ctx` with what each of its items shows, one reading per item in the
-    context's own order, and `now` moved to when the reading ENDED: the read
-    can take minutes, and every age she is shown is measured from `now`. A
-    count that does not match is a wiring bug and raises: a reading pinned to
-    the wrong item is worse than none."""
+    """Require one reading per item in order because a shifted result would describe the wrong
+    item.
+    """
     if len(readings) != len(ctx.items):
         raise ValueError(
             f"{len(readings)} reading(s) for {len(ctx.items)} item(s): one per item",
@@ -507,11 +390,7 @@ def _who(name: str | None) -> str:
     return f"@{name}" if name else "someone"
 
 
-#: What an item line says when there is no reading to show, by state. FACTS
-#: ONLY: no instruction to her and no pointer to a tool. What she does with
-#: an unread item is `public/conduct.md`'s to say, not this render's (an
-#: instruction such as "say you couldn't see it" on a public surface is the
-#: doctrine's call, not a data line's).
+#: Explain missing readings as facts. Leave public reply instructions to doctrine.
 _NOT_SEEN: dict[str, str] = {
     "withheld": "not shown: what it shows contains what looks like a phone number or ID",
     "unreadable": "could not be read",
@@ -522,16 +401,13 @@ _NOT_SEEN: dict[str, str] = {
 
 
 def _clip(text: str, limit: int) -> str:
-    """One line, brackets turned round (so it cannot forge a media marker,
-    `render._clean`'s rule), clamped to `limit` and marked when cut."""
+    """Flatten brackets before clipping so outside text cannot forge media markers."""
     line = _one_line(text).replace("[", "(").replace("]", ")")
     return line if len(line) <= limit else line[:limit].rstrip() + " …"
 
 
 def _reading_line(reading: ItemReading | None) -> str:
-    """What an item shows, or why that is not known. A video's coverage
-    sentence is a suffix the clamp never cuts: a partial read that loses its
-    caveat reads as whole."""
+    """Keep coverage outside the clamp because a cut caveat makes partial video look complete."""
     if reading is None:
         return "not read"
     if reading.state == "seen" and reading.text:
@@ -540,22 +416,7 @@ def _reading_line(reading: ItemReading | None) -> str:
     return _NOT_SEEN.get(reading.state, _NOT_SEEN["unreadable"])
 
 
-#: What the summons prompt carries after its head, declared as data.
-#:
-#: `render_summons` hands its blocks to `assemble()`, so `order` IS the order
-#: the model reads (the goldens in `tests/unit/test_summons_assembly_goldens.py`
-#: pin the whole prompt byte for byte). Every row is the ONE type
-#: `social_post`, so a row says WHICH of the
-#: three it is by its `source`, the fourth field, and not by its name: a table
-#: keyed on the name alone could hold one row, and the order of the three would
-#: be the order they were listed in, a comment and not data. `key="turn"`
-#: throughout: this is the turn's own message, no cached prefix.
-#:
-#: The head is NOT in the table. It is the occasion's own sentences (what she is
-#: being asked, the clock, who tagged her, and when), authored text with no
-#: opening tag, and a `ContextBlock` cannot render without one; carrying it as a
-#: block would add bytes the model reads. It stays
-#: the first line of the prompt (`_head`).
+#: Declare section order explicitly because the post, thread and question share one turn.
 _BLOCKS: tuple[tuple[str, int, BlockKey, str], ...] = (
     ("social_post", 10, "turn", "the instagram post"),
     ("social_post", 20, "turn", "comments under that post"),
@@ -573,11 +434,7 @@ _SEP = "\n"
 
 
 def _social_post(source: str, text: str) -> ContextBlock:
-    """One stranger-written piece, as the block `wrap_outside_text` builds (the
-    same name, the same `source` attribute, the same `escape`: R-13), at its
-    row in `_BLOCKS` and kept when its body is empty. A question or a line of
-    control characters escapes to nothing, which renders as an empty pair that
-    `assemble` would otherwise drop."""
+    """Retain empty wrappers when escaping strips all outside text."""
     order, key = _ROW[source]
     return ContextBlock(
         name="social_post", attrs=(("source", source),), body=compose_body(escape(text)),
@@ -586,9 +443,7 @@ def _social_post(source: str, text: str) -> ContextBlock:
 
 
 def _head(ctx: SummonsContext) -> str:
-    """What she is reading, in our own sentences: the first line of the prompt,
-    outside every wrap (nothing a stranger wrote is in it but a username). The
-    text is `nora.domain.framing.SummonsHead`; this says who and when."""
+    """Introduce the summoner and time separately from the untrusted post."""
     now = ctx.now
     return SummonsHead(
         now=now, summoned_by=_who(ctx.summoner), summoned=age(ctx.summoned_at, now),
@@ -597,10 +452,9 @@ def _head(ctx: SummonsContext) -> str:
 
 
 def render_summons(ctx: SummonsContext) -> str:
-    """The ONE rendering of a summons: what she is reading, then the post, the
-    thread and the question, each stranger-written part wrapped as a
-    `social_post` block. Our own sentences stay outside the wraps; nothing a
-    stranger wrote is outside one."""
+    """Wrap each outside contribution independently so strangers' words stay separate from
+    trusted framing.
+    """
     now = ctx.now
     post_lines = [
         f"posted by {_who(ctx.post_author)} "
@@ -639,12 +493,9 @@ def render_summons(ctx: SummonsContext) -> str:
 
 @dataclass(frozen=True)
 class SummonsOutcome:
-    """What one run did: the ledger state it left, the bridge code behind it
-    when there was one, and whether the run called the bridge at all. The
-    consumer backs off on a `needs_human` or 503 answer and clears its backoff
-    only on a run that reached the bridge and was answered: a card filed
-    without a bridge call (unresolved, stale, a stranger) says nothing about
-    the session."""
+    """Report ledger state and bridge outcome separately because only a received bridge answer
+    can clear transport backoff.
+    """
 
     state: str
     bridge_code: str | None = None

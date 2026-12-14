@@ -1,12 +1,5 @@
-"""What the `<computer>` block is built from.
-
-**Not a model's fold.** A deterministic window over two sources, read fresh
-at the start of every tag and fire turn: the live machine (the `state`
-endpoint: recent files, tmux) and the database (`computer_sessions`, and
-`computer_events` for recent commands and each session's progress). It is
-rebuilt each turn, so it cannot go stale, and nothing in it is written by a
-model. `nora.engagement.computer_context.ComputerContextReader` reads it;
-`nora.language.computer_render.render_computer` renders it.
+"""Rebuild the computer view from audit rows and live state each turn because a model summary
+can lose running work.
 """
 
 from __future__ import annotations
@@ -62,10 +55,9 @@ class RunLine:
 
 @dataclass(frozen=True)
 class LinkLine:
-    """One portal link the room made with `computer_export(to="link")`, from
-    its two audit rows: the link's `artifact_id` (what a revision passes to
-    keep the same link), its `url`, the title and workspace `path` it was
-    made from, whether this was a revision, and when."""
+    """A room's exported link and its source path. Revisions reuse the artifact id to preserve
+    the URL.
+    """
 
     artifact_id: str
     url: str
@@ -77,10 +69,7 @@ class LinkLine:
 
 @dataclass(frozen=True)
 class TaskLine:
-    """One `computer_tasks` row as the block shows it ([computer.scoped]):
-    the task's short id (what `task=` on `web_browse`/`computer_capture`
-    and `computer_cancel` take), its kind, its state — `queued`, `running`
-    or a terminal word — when it was created, and how it ended (`note`)."""
+    """A scoped execution task with its short control id, current state and completion note."""
 
     task_id: str
     kind: str
@@ -91,13 +80,9 @@ class TaskLine:
 
 @dataclass(frozen=True)
 class TabLine:
-    """One `browser_tasks` row as the block shows it: which task owns the
-    tab, its last observed url/title (untrusted text), whether it is open or
-    expired, and when it was last touched. `expires_in` seconds left before
-    the idle sweep retires it (negative: already due). `reason` is why it
-    closed when it did (the row's recorded `close_reason`, or the dead
-    instance it was bound to); `last_op`/`last_result` are the owning
-    task's latest tool and outcome — the record of what the tab's work did."""
+    """Tab ownership, last observation and latest tool result. A dead VM invalidates the binding
+    even without a recorded close.
+    """
 
     task_id: str
     url: str
@@ -113,12 +98,9 @@ class TabLine:
 
 @dataclass(frozen=True)
 class ComputerView:
-    """Everything one render needs. Sessions and runs are newest first and
-    NOT yet capped: the renderer applies the caps, so it can say how many it
-    left out. `tmux` is None when the machine could not be read or could not
-    list tmux; `files` are already limited to `recent_file_days`. `tasks`
-    and `tabs` are the scoped runtime's queue/tab state — `None` on the
-    shared-VM shape (no `computer_tasks`/`browser_tasks` stores wired)."""
+    """Leave sessions and runs uncapped so the renderer can report omissions. Files are bounded
+    and tmux is None when unreadable.
+    """
 
     now: datetime
     caps: ComputerContextCaps

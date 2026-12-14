@@ -1,9 +1,5 @@
-"""`SqlTensionStore` — tension rows: a lesson the doctrine check refused, and the
-law it pulled against.
-
-Append-only. **Operator-only:** `nora lessons tensions` reads it; nothing a model
-holds does (no read tool, no block, pinned by
-`tests/unit/test_doctrine_check.py::test_no_model_surface_reads_a_tension_row`).
+"""Retain rejected lessons for operator inspection. Exclude tensions from model reads because
+the doctrine check refused their admission.
 """
 
 from __future__ import annotations

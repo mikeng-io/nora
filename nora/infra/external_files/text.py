@@ -1,47 +1,6 @@
-"""A shared file's bytes as text, and text as numbered parts.
-
-Vendor-neutral: any adapter that downloads a PDF, a Word, Excel or PowerPoint
-file reads it here, and pages what it read with `pages`. Nothing is kept: each
-function is a pure function of its input (the never-cached rule,
-`tests/architecture/test_external_files_are_never_cached.py`, reads this
-module too).
-
-**The Office formats are read with the standard library** (`zipfile` and
-`pyexpat`), not a parser per format: what is wanted is the words in order
-(paragraphs, table rows, cells, slide text), a few element names per format,
-and three dependencies for that would be three supply chains for one read.
-PDF has no such shortcut, so it is `pypdf` (pure Python, no dependencies of
-its own). Images, charts, comments and formatting are dropped.
-
-**Every count is bounded while it is being read, never after.**
-The file is somebody else's and may be crafted:
-
-- *Bytes in.* One `_Budget` of `max_bytes` covers EVERY ZIP member a read
-  opens, together: members are read in chunks and the budget is charged with
-  the bytes actually decompressed (a member's declared size is never
-  trusted), so a zip bomb or a thousand small parts stop at the cap.
-- *Text out.* A second budget, `max_chars`, is charged with every piece of
-  text before it is kept, padding included: a spreadsheet cell placed at
-  column 16,000 costs its 16,000 empty cells before one is allocated, and a
-  column past Excel's last (XFD) is refused outright. A PDF is cut off at
-  `MAX_PDF_PAGES` pages and at the same text budget.
-- *XML.* Parsed with `pyexpat` directly, whose handlers refuse ANY document
-  type declaration, entity declaration or external entity reference as the
-  parser meets it (so the guard and the parser cannot disagree about
-  encodings or spellings, as a byte pre-scan could). OOXML never declares
-  one; the five predefined entities still read.
-- *Shape.* Each part is walked ONCE, as
-  expat's events stream past (no tree, no `iter()` inside `iter()`, which
-  is quadratic in nesting); an element deeper than `_MAX_DEPTH` refuses the
-  file. A ZIP member compressed with anything but stored or deflate (bzip2,
-  LZMA: inflated whole by `zipfile`, past the chunked budget) is refused
-  before it is opened. A spreadsheet's tabs share ONE text budget.
-- *Time.* Not bounded here: these functions run only inside the killable
-  child of `parse`, under its wall-clock deadline and memory cap.
-
-A breach of either budget is `ExternalFileError("refused", TOO_LARGE)`; any
-other failure to parse is `("refused", NOT_TEXT)`: a file that cannot be read
-as text is the user's answer, not an outage.
+"""Extract text without caching shared files. Charge actual decompressed bytes across all Office
+ZIP members because declared sizes cannot be trusted. Charge text and padding before allocation
+so sparse sheets cannot exhaust memory. Delegate PDF decoding to pypdf.
 """
 
 from __future__ import annotations
@@ -118,10 +77,9 @@ def _cell(value: object) -> str:
 def sheets_text(
     tabs: list[tuple[str, list[object]]], max_chars: int = MAX_TEXT_CHARS,
 ) -> str:
-    """Every tab of a spreadsheet, in order, each as its name and a pipe table,
-    one line per row. ONE budget for the whole read (a
-    budget per tab would let N tabs return N times the cap). Empty trailing rows are
-    dropped; an empty tab says so."""
+    """Apply one budget across all tabs because a per-tab limit multiplies with sheet count.
+    Preserve order and identify empty tabs.
+    """
     budget = _Budget(max_chars)
     out = []
     for title, rows in tabs:
@@ -141,10 +99,9 @@ def sheets_text(
 
 
 def pdf_text(data: bytes, max_chars: int = MAX_TEXT_CHARS) -> str:
-    """Each page's text under `## Page n`. An encrypted or unparseable PDF is
-    `refused` (`NOT_TEXT`); more than `MAX_PDF_PAGES` pages or `max_chars`
-    of text is `refused` (`TOO_LARGE`). pypdf bounds each decompressed
-    stream itself (`pypdf.filters.ZLIB_MAX_OUTPUT_LENGTH`)."""
+    """Extract text by page within a shared limit. Refuse encrypted or malformed documents
+    rather than fabricating page contents.
+    """
     from pypdf import PdfReader  # deferred: only an open of a PDF pays the import
 
     budget = _Budget(max_chars)
@@ -167,12 +124,8 @@ def pdf_text(data: bytes, max_chars: int = MAX_TEXT_CHARS) -> str:
     return "\n\n".join(out)
 
 
-# --- Office Open XML ---------------------------------------------------------
-#
-# ONE streaming pass per part, no tree (walking a tree with
-# `iter()` inside `iter()` is quadratic in the nesting). Each reader is a small state machine fed
-# expat's events; text is charged to the char budget as it arrives, and an element nested
-# deeper than `_MAX_DEPTH` refuses the file.
+# Stream XML under depth and character limits because a full tree can exhaust memory before text
+# extraction.
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
@@ -407,10 +360,9 @@ class _Book(_Reader):
 
 
 class _Sheet(_Reader):
-    """One worksheet: each `<c>` becomes a cell at its column, its padding
-    charged before it is allocated; each row's line is charged in full when it
-    is made, less what its cells already paid (otherwise a row's
-    `| ... |` would go uncharged, and millions of empty rows would add up)."""
+    """Charge column padding and row delimiters alongside cell contents because even empty rows
+    can exhaust the output budget.
+    """
 
     def __init__(self, chars: _Budget, shared: list[str]) -> None:
         self.chars = chars

@@ -1,41 +1,7 @@
-"""One Instagram link parser, for everything that reads an Instagram URL
-
-Two readers need it and they must not disagree:
-
-* the Instagram adapter's parser (`nora/platform/instagram/parser.py`), which
-  renders a SHARED item's link into the transcript and must never render a
-  raw one;
-* `instagram_read` (`nora/agent/tools.py`), which turns a link a person pasted
-  into a read, and must never send the bridge anything the link did not
-  validly name.
-
-A second copy in the tool would be two readings of one URL, which is how two
-copies drift: the day one of them loosens its host check, the other is still
-green. So both read here:
-
-* **The host is an exact match** on the parsed hostname against
-  `instagram.com` and `www.instagram.com`. Never a suffix or a substring:
-  `www.instagram.com.evil.x` contains the allowed text and lands elsewhere,
-  and `m.instagram.com`, `instagr.am` and the trailing-dot spelling of an
-  allowed host are refused as well. A port,
-  credentials in the netloc, or a scheme other than http(s) refuse the link.
-* **Each path segment is checked against its own charset**, whole
-  (`fullmatch`): a shortcode is Instagram's base64url alphabet, a username is
-  letters, digits, `.` and `_` (at most 30) with at least one non-digit, a
-  story pk is digits. The charsets are ASCII by construction, so a
-  full-width or Cyrillic lookalike is refused.
-* **The query and the fragment are dropped.** A link is REBUILT from its
-  validated segments onto a fixed origin (`InstagramLink.url`). A story
-  link's query carries `reel_owner_id`, the owner's igid (R-18), and a
-  fragment can carry the same, so nothing after the path survives.
-
-`link_shape` answers only which kind a path is SHAPED like. The parser needs
-that on its own, because a shared item keeps its kind label when its link
-fails validation («somebody shared a reel», with no link). `parse_link` is
-the strict answer, and it is the only one a caller may act on.
-
-Framework-free and standard library only, as everything in `nora.domain` is,
-so the adapter layer and the agent layer can both import it.
+"""Use one parser for shared links and reads so they name the same target. Require instagram.com
+or www.instagram.com exactly because suffixes can lead elsewhere. Reject credentials, ports and
+non-HTTP(S) links. Check whole ASCII path segments to reject lookalikes and discard queries and
+fragments.
 """
 
 from __future__ import annotations
@@ -61,50 +27,32 @@ INSTAGRAM_HOSTS = frozenset({"instagram.com", "www.instagram.com"})
 SHORTCODE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 USERNAME_RE = re.compile(r"[A-Za-z0-9._]{1,30}")
 STORY_PK_RE = re.compile(r"[0-9]{1,25}")
-# A username must carry at least one non-digit. The charset above admits an
-# all-digit segment, and an all-digit "username" is exactly the shape an igid
-# takes, which `scan_identifiers` deliberately lets through, because bare
-# digit runs are ordinary chat content.
+# Require a nondigit because a numeric handle could smuggle an igid past checks that allow
+# ordinary numbers.
 _HAS_NON_DIGIT = re.compile(r"[^0-9]")
 
-#: First path segments Instagram uses for its own pages. A one-segment path is
-#: a profile only when its segment is not one of these: `instagram.com/explore/`
-#: names no account. Not exhaustive, and it need not be: a word missed here is
-#: sent as a username, and the bridge's exact lookup answers «no such account»
-#: or names the account that really holds it.
+#: Exclude reserved routes because a single path segment need not identify a profile.
 _RESERVED_FIRST_SEGMENTS = frozenset({
     "about", "accounts", "api", "challenge", "developer", "direct",
     "directory", "emails", "explore", "graphql", "legal", "locations", "p",
     "privacy", "reel", "reels", "session", "stories", "terms", "tv", "web",
 })
 
-#: The second segment of a `/stories/...` path that names no account.
-#: `/stories/highlights/<id>/` is a saved highlight, addressed by the
-#: highlight's own id, and `highlights` passes the username charset, so
-#: without this it would read as a story by `@highlights`. No route reads a
-#: highlight, so the link is unsupported.
+#: Exclude highlights because the route otherwise looks like a story by a valid username.
 _NOT_A_STORY_OWNER = frozenset({"highlights"})
 
 
 def is_handle(value: str) -> bool:
-    """A string that can stand as an Instagram handle: the username charset,
-    whole, with at least one non-digit. One predicate for every place a
-    handle is read (a story link's segment, a profile link, a shared item's
-    author, a typed handle), so an igid cannot ride in through whichever of
-    them was checked less."""
+    """Apply the same nondigit and character requirements to every handle source so public ids
+    cannot enter through a weaker path.
+    """
     return bool(USERNAME_RE.fullmatch(value)) and bool(_HAS_NON_DIGIT.search(value))
 
 
 @dataclass(frozen=True)
 class InstagramLink:
-    """A validated Instagram link: its kind and the segments that name it.
-
-    `key` is the username for a `profile` or a `story`, the shortcode for a
-    `post` or a `reel`. `story_pk` is set for a story link that names one
-    frame (`/stories/<user>/<pk>/`) and empty for a story-ring link
-    (`/stories/<user>/`, the whole current story). Every field has passed
-    its charset, so each is safe to put in a URL path or a bridge query as
-    it is.
+    """Validated path segments safe for bridge queries. A story ring names the user's current
+    stories as a whole.
     """
 
     kind: LinkKind
@@ -129,8 +77,7 @@ class InstagramLink:
 
 
 def _split(url: object) -> tuple[SplitResult, list[str]] | None:
-    """`url` → its parts and its path segments, one trailing slash ignored;
-    `None` for anything that is not a non-blank string urlsplit can read."""
+    """Split a readable URL into parts and segments, ignoring one trailing slash."""
     if not isinstance(url, str) or not url.strip():
         return None
     try:
@@ -159,14 +106,9 @@ def _shape(segments: list[str], *, story_ring: bool = True) -> LinkKind | None:
 
 
 def link_shape(url: object, *, story_ring: bool = True) -> LinkKind | None:
-    """The kind `url`'s PATH is shaped like, or `None`. No segment, host or
-    charset is checked: this is a label, never a licence to read. Act only
-    on `parse_link`.
-
-    `story_ring=False` keeps a two-segment `/stories/<user>/` path out of
-    the `story` shape. The transcript render passes it: a shared item's
-    kind is only established for the three-segment form, so the two-segment
-    ring form keeps its non-story rendering there."""
+    """Label path shape only. Require parse_link before reading because this classification
+    checks neither host nor characters. Disable story rings where a single story is required.
+    """
     split = _split(url)
     return None if split is None else _shape(split[1], story_ring=story_ring)
 

@@ -1,39 +1,5 @@
-"""Profile: one account per entity, kept as typed lines (docs/design/cognition/graph.md).
-
-An account is who an entity is to Nora, in three parts: **facts** (who or
-what it is), **traits** (what it is like) and **guesses** (why it is
-like that). Identity carries named typed values (75); traits and explanations
-carry prose slots (47).
-The part, kind, reasoning mode,
-citations and state are typed and checked, and what it says is not
-enumerated (45 §0: the structure is the container, the content is prose).
-
-This module is the write's one judge. `plan_write` takes the account's held
-lines, the ops a writer asks for and what that writer was shown, and returns
-either every refusal (nothing is applied) or the exact rows to insert. The
-store (`nora.infra.sql.profile`) runs it inside the write's own transaction,
-so no row reaches `profile_line` without passing it.
-
-The reasoning-mode rules are 45 §3's table, enforced here at write time:
-
-- `told` (facts): the message it was said in, by `told_by`; an
-  `instruction` only by its subject.
-- `deduced` (facts, traits): at least 2 premises (citations plus
-  `draws_on` lines), none `abduced`, every premise line current.
-- `induced` (traits): at least 3 instances on at least 2 calendar days
-  (HKT), resolved from distinct occasion roots; an aggregate is no exemption.
-
-- `abduced` (guess): at least one current `induced` trait it explains
-  (`draws_on`), a prediction, its observable and a window end still ahead.
-
-A member's social item (`social:<network>:<item id>`) is evidence about its
-author only, on the author's own account: a `deduced` premise or an `induced`
-instance (on its `taken_at` day), never what a `told` line cites.
-
-Precedence when two lines conflict (45 §3): told by the subject > told by
-someone else > deduced > induced. A writer names the conflict
-(`conflicts_with`); code decides who wins, both lines stay, and the lower is
-`outranked`.
+"""Maintain typed lines per entity. Validate reasoning and evidence inside the write transaction
+so a line cannot bypass admission.
 """
 
 from __future__ import annotations
@@ -163,10 +129,8 @@ PROFILE_HKT = timezone(timedelta(hours=8), "HKT")
 #: `response` is cited per episode instead (`response:<send id>`).
 ROLLUP_AGGREGATE_KINDS = frozenset({"colocation", "outing", "daybook", "tie"})
 
-#: Every value `nora_profile_session_total{outcome}` may carry: `written` (a
-#: session's write landed rows), `kept` (it settled with none), `refused` (one
-#: call of a verb was refused), `unsettled` (it ended without settling, so the
-#: batch is held) and `abandoned` (the third unsettled run of one batch).
+#: An unsettled session holds the batch. Repeated failures on the same batch lead to
+#: abandonment.
 PROFILE_OUTCOMES = frozenset({"written", "kept", "refused", "unsettled", "abandoned"})
 
 #: How a dispute was raised (35 §2): `dispute` («that's wrong») or `forget`
@@ -240,14 +204,9 @@ def rollup_citation(kind: str, subject: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Said:
-    """One citable Record row, response episode or social item, as the
-    validator checks it (45 §4 prerequisite 1: `Citable` widened from an id to
-    `(ts, person, room)`).
-
-    `ts` is epoch ms (a social item's `taken_at`); `person_id` is who said it
-    (`None` for an episode, which is her send and what followed; a social
-    item's author); `room` is the room's `primary_id`, `None` for a social
-    item, which was published, not said in a room."""
+    """One citable source with author and scope. Social items use None for room because they are
+    published outside chat.
+    """
 
     ts: int
     person_id: str | None
@@ -260,14 +219,9 @@ class Said:
 
 @dataclass(frozen=True, slots=True)
 class ProfileCitable:
-    """What one writer may cite, built by CODE from what it handed the model.
-
-    `messages` are Record rows by id, `episodes` Rollup response episodes by
-    her send's id, `rollup_keys` the aggregate keys it was shown
-    (`rollup_citation`), `social` the subject's social items it was handed, by
-    `network:item_id` (room `None`). `listed_rooms` are the rooms the account's
-    subject is listed in: evidence about a person counts only if said in one of
-    them (35 §3); `None` for an account with no such rule (a collective, Nora)."""
+    """Limit evidence to material actually shown. None for listed rooms means no person-specific
+    restriction applies.
+    """
 
     messages: Mapping[int, Said] = field(default_factory=dict)
     episodes: Mapping[int, Said] = field(default_factory=dict)
@@ -281,12 +235,8 @@ class ProfileCitable:
     interpretation_only: frozenset[int] = frozenset()
     sources: Mapping[str, Said] = field(default_factory=dict)
     social_subjects: frozenset[str] = frozenset()
-    #: Admitted memory-graph relation ids this writer may rest a line on
-    #: (27 §9: a line `draws_on` the relations it generalises, spelled
-    #: `relation:<id>` in `draws_on`). Declared by the caller; an undeclared
-    #: ref is `unknown_premise`. A graph relation is a PREMISE like a held
-    #: line, never independent evidence — the line still cites Record/Rollup
-    #: sources for its own support.
+    #: A graph relation supplies a premise only because the line still needs independent source
+    #: evidence.
     relations: frozenset[str] = frozenset()
 
 
@@ -376,18 +326,9 @@ NewLine = ProfileLine
 
 @dataclass(frozen=True, slots=True)
 class ProfileView:
-    """One entity's account as a prompt renders it (45 §5): who the block is
-    of, the account's chain heads, and the AUTHORED identity lines — the
-    `identity.toml` names and accounts — which are rendered, never written
-    (45 §3: an authored line carries no mode).
-
-    `entity` is `nora`, `room`, `unit` or `person`; `of` is how the block
-    names the entity by id (person_id, room id, unit id or "nora").
-    `lines` holds every chain head, whatever its state: which states render
-    is the renderer's rule, not the reader's, so a view is the same thing the
-    write path read. A line whose `exclude_persons` names somebody the
-    rendering room lists is dropped by the assembler BEFORE the view is built,
-    never by the renderer guessing."""
+    """Render one entity's account with derived reasoning information kept separate from
+    authored text.
+    """
 
     entity: str
     of: str
@@ -474,10 +415,9 @@ class ProfilePlan:
 
 @dataclass(frozen=True, slots=True)
 class ProfileWriteResult:
-    """What a `profile_write` came to: `ok` (committed at `revision`, the new
-    rows' ids in `written`), `refused` (nothing applied; every reason in
-    `refusals`) or `conflict` (the account moved since the writer read it, or
-    a racing writer superseded the same line; nothing applied)."""
+    """A successful write advances the revision. Concurrent changes produce a conflict with no
+    partial effect.
+    """
 
     status: Literal["ok", "refused", "conflict"]
     revision: int | None
@@ -487,11 +427,9 @@ class ProfileWriteResult:
 
 @dataclass(frozen=True, slots=True)
 class ProfileDispute:
-    """One `profile_dispute` row (35 §2): a dispute of an account's line is a
-    Record item — who disputed, the claim as they put it, and the message they
-    said it in. `line_id` is the held line the claim matched, or `None` when
-    none matched unambiguously (the row still wakes the account's session,
-    which weighs it there)."""
+    """Record disputes even when no unique line matches. A None target still wakes the account
+    for assessment.
+    """
 
     id: str
     profile_key: str
@@ -506,10 +444,9 @@ class ProfileDispute:
 
 @dataclass(frozen=True, slots=True)
 class DisputeResult:
-    """What a `record_dispute` came to. `effect`: `hidden` (the subject's own
-    dispute or «forget that»: the line is hidden at once, 35 §2 rule 2),
-    `disputed` (anyone else's: the line is marked, awaiting weighing), or
-    `recorded` (no held line matched the claim, so only the row landed)."""
+    """Subject disputes can hide lines, others mark them for assessment and unmatched claims
+    remain recorded.
+    """
 
     status: Literal["ok", "refused", "conflict"]
     dispute_id: str | None = None
@@ -518,11 +455,9 @@ class DisputeResult:
 
 
 class ProfileWriter(Protocol):
-    """The one Profile write (`nora.infra.sql.profile.SqlProfileStore`):
-    judged by `plan_write` inside its own transaction, every text through the
-    store's own egress screen. `record_dispute` is the turn's other door (35
-    §2): a dispute or «forget that», matched and ruled on inside its own
-    transaction the same way."""
+    """Validate profile changes and disputes inside their write transactions so matching and
+    application see the same state.
+    """
 
     async def account_state(self, *, key: str) -> tuple[int, int | None]: ...
 
@@ -586,12 +521,9 @@ def _normalise_claim(text: str) -> str:
 
 
 def match_disputed_line(claim: str, heads: Sequence[ProfileLine]) -> ProfileLine | None:
-    """The one HELD line a dispute's claim names, or None.
-
-    Exact after normalisation (case-folded, whitespace collapsed), else a
-    unique containment either way. Zero matches and several matches are both
-    None — the dispute is recorded and the account's session weighs it, and
-    no line is hidden or marked on a guess."""
+    """Require a unique normalized match before hiding or marking a line because ambiguous
+    claims need session judgment.
+    """
     wanted = _normalise_claim(claim)
     if not wanted:
         return None
@@ -609,10 +541,7 @@ def match_disputed_line(claim: str, heads: Sequence[ProfileLine]) -> ProfileLine
 
 
 def countable_observable(prediction_observable: str | None) -> str | None:
-    """The Rollup key a guess's observable IS, when code can count it (45
-    §3: «a count over a Rollup key where it is countable, else a described
-    event»). The observable must be exactly one `rollup:<kind>:<subject>`
-    citation; anything prose is the judge model's, never parsed out of it."""
+    """Count only observables naming exactly one Rollup key. Prose predictions require a judge."""
     if prediction_observable is None:
         return None
     match = _ROLLUP.fullmatch(prediction_observable.strip())
@@ -642,9 +571,7 @@ def _opt_str(value: object) -> str | None:
 
 
 def _window_end(value: object) -> int | None:
-    """A prediction window's end as a writer may give it: epoch ms, or a
-    `YYYY-MM-DD` day, which is the END of that day in HKT. Raises
-    `ValueError` on anything else, which `parse_ops` refuses as malformed."""
+    """Treat calendar deadlines as end of day in Hong Kong and reject malformed values."""
     if value is None:
         return None
     if isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit()):
@@ -781,10 +708,8 @@ def _resolve(
                 "message's `n`, a `response:<n>` episode, a `rollup:<kind>:<subject>` key "
                 "or a `social:<network>:<item id>` item")
     for s in items:
-        # An item has no room, so 35 §3's listed-room rule reads: it is
-        # evidence about its author alone (never a person it tags or
-        # mentions), and only where the author is listed in a room of this
-        # unit.
+        # Social items support their author alone because mentions cannot establish evidence
+        # about others.
         if ((subject is None and s.person_id not in citable.social_subjects)
                 or (subject is not None and s.person_id != subject)):
             return ProfileRefusal(
@@ -995,17 +920,9 @@ def plan_write(
     apply_decay: bool,
     aliases: Mapping[str, str] | None = None,
 ) -> ProfilePlan:
-    """Judge one write against the account's chain heads and return what to
-    insert, or every refusal. Nothing is repaired for the writer: one refused
-    op refuses the call.
-
-    `screen` is the R-18/R-28 egress screen (`nora.agent.dream_screen.offence`
-    in production), returning a refusal reason or `None`. `apply_decay` is a
-    session's settle: held traits unsupported for `TRAIT_DECAY_MS` that this
-    call neither keeps with new evidence nor revises are retired by code (a
-    bare `keep` is not new evidence).
-    `aliases` maps every row id of the account to its chain head's id, so a
-    revision that does not restate `draws_on` keeps premises revised since."""
+    """Judge writes against current chain heads so retained premises follow revisions even when
+    omitted from the request.
+    """
     aliases = aliases or {}
     handles = handles_for(heads)
     by_id = {h.id: h for h in heads}
@@ -1189,10 +1106,8 @@ def plan_write(
             # Unrestated premises carry over, each followed to its chain head:
             # a premise kept or revised since is the same line under a new row.
             carried = {aliases.get(lid, lid) for lid in old.draws_on}
-            # A relation premise the line already held rides the revision
-            # UNRESTATEMENT: it was admitted and declared when the line was
-            # written, so it needs no `citable.relations` membership now —
-            # only premises the writer STATES this call must be declared.
+            # Recheck newly stated relations only because inherited premises were admitted with
+            # the original line.
             carried_rels = tuple(
                 c[len("relation:"):] for c in carried
                 if op.draws_on is None and c.startswith("relation:"))

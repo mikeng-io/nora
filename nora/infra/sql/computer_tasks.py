@@ -1,10 +1,5 @@
-"""`ComputerTaskStore` over SQLAlchemy Core (`computer_tasks`, migration
-`0147`; `nora.domain.computer_tasks`).
-
-`claim` is the compare-and-set that admits a queued segment to the scope's
-one running slot; `finish` persists the terminal result before the stream
-entry is acked; `request_cancel` takes a queued row to `cancelled` or flags a
-running one. Nothing deletes.
+"""Persist scoped FIFO tasks before publication and record completion before stream
+acknowledgement. Cancel queued work directly but signal running owners so they can stop safely.
 """
 
 from __future__ import annotations
@@ -71,19 +66,10 @@ class SqlComputerTaskStore:
         return _row(row) if row is not None else None
 
     async def try_claim_head(self, task_id: UUID, *, now: datetime) -> ComputerTask | None:
-        """Claim ONLY if this row may run now: still `queued`, the scope's
-        OLDEST `queued` row, and NO row of its scope `running`. The running
-        exclusion is a separate predicate, not folded into the head pick —
-        picking the oldest open row lets a late-committed older `queued` row
-        start while another segment is already mid-flight.
-
-        The exclusion is serialized on the scope itself: `pg_advisory_xact_
-        lock` on the scope key, taken INSIDE this transaction before the
-        update. A `NOT EXISTS` on the statement snapshot alone cannot
-        exclude a concurrent grant — two claims each miss the other's
-        uncommitted `running` row; the lock makes the second claimer's
-        update see the first's committed row (each statement re-reads
-        under READ COMMITTED)."""
+        """Lock the scope before updating because concurrent READ COMMITTED snapshots can each
+        miss the other's grant. Check running work separately from queue order because an older
+        row can commit late.
+        """
         now = ensure_utc_event(now, field="now")
         scope = sa.select(T.c.scope).where(T.c.id == task_id).scalar_subquery()
         head = sa.select(T.c.id).where(
@@ -196,10 +182,9 @@ class SqlComputerTaskStore:
 
     async def elect_delivery(self, task_id: UUID, *, now: datetime,
                              job: Any = None) -> ComputerTask | None:
-        """One transaction: stamp `delivered_at` where still unset (and the
-        row is terminal), then — when `job` rides along — file the
-        `compute_jobs` outbox row in the same commit. The live handoff and
-        the deferred path both elect; exactly one wins."""
+        """Stamp terminal delivery and insert any deferred job in the same transaction so live
+        handoff and outbox cannot both win or lose the delivery.
+        """
         from nora.infra.sql.compute_jobs import _job_values
         from nora.infra.sql.schema import COMPUTE_JOBS
 

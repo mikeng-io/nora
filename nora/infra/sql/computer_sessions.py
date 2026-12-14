@@ -1,11 +1,5 @@
-"""`ComputerSessionStore` over SQLAlchemy Core (`computer_sessions`, migration
-`0082_computer_sessions`; `nora.domain.computer_sessions`).
-
-`continue_or_open` is atomic by the partial unique index on `(scope) WHERE
-status = 'open'`: an UPDATE continues the open session; with none, an
-INSERT ... ON CONFLICT DO NOTHING opens one; a call that lost that race to a
-concurrent one re-runs the UPDATE and continues the winner's. `expire` is a
-compare-and-set on `last_activity_at`. Nothing here deletes a row.
+"""Serialize concurrent opens by continuing the winning session. Compare last activity before
+expiration because a fresh call can supersede a sweep.
 """
 
 from __future__ import annotations

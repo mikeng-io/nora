@@ -1,36 +1,6 @@
-"""The host-side READ-ONLY bridge between Nora's container and OpenCLI
-(DEC-151).
-
-Nora runs in a Docker container with host networking; `opencli` exists only on
-the host (daemon on localhost:19825, driving an authenticated Chrome via the
-Browser Bridge extension). This process is the narrow seam between them: the
-X and LinkedIn tools (`x_read`, `x_search`, `linkedin_read`,
-`linkedin_search`) POST `{platform, what, target, limit}` to `/read`, and
-this bridge turns that into `opencli <site> <command> <target> -f json` — or
-refuses to.
-
-**This process is the security boundary, and the allowlist below is why.** The
-tool's own validation is layer one, but the tool runs in the container beside
-a model that can be prompt-injected by the very content it fetches — so the
-mapping from a request to an `opencli` argv is re-enforced HERE, host-side, and
-a write verb (`twitter post`/`like`/`follow`/`delete`, `instagram post`/`like`/
-`follow`/`comment`, …) is UNREACHABLE: the command string only ever comes from
-`READ_ONLY_ALLOWLIST`'s values, never from the request, and there is no
-free-form command passthrough anywhere in this module. A refused request
-spawns NO subprocess.
-
-**This process reads NO `nora.config`** — it is not a composition root. It is
-configured by environment variables alone (`OPENCLI_BIN`,
-`NORA_SOCIAL_BRIDGE_PORT`) so it can run as a plain systemd user service on the
-host, tracking whichever checkout the unit points at.
-
-Exit-code mapping follows sysexits, which OpenCLI uses: 0 is a read with a
-JSON body on stdout, 66 (EX_NOINPUT) is «nothing there» → `nothing_found`,
-69 (EX_UNAVAILABLE) / 77 (EX_NOPERM, not logged in) are «could not check» →
-`unavailable`, and anything else — including a timeout — is `unavailable`
-(R-27: an error is never a pass). stderr is logged, NEVER echoed into a
-response body: it can carry session detail, and the response is read by a
-model.
+"""Enforce the read-only allowlist on the host because a compromised caller could otherwise
+drive the authenticated browser. Only exit 66 proves absence. Keep stderr out of responses
+because it may contain session details.
 """
 
 from __future__ import annotations
@@ -48,25 +18,15 @@ from aiohttp import web
 
 log = logging.getLogger("nora.social.bridge")
 
-# The ONE mapping a request can resolve to an argv through (DEC-151) —
-# `(platform, what) -> (site, command)`, frozen so nothing at runtime can add
-# a row. Every command it can produce is one OpenCLI 1.8.7 marks `access:
-# "read"` in `opencli list -f json`.
-#
-# **X only, and no Instagram row at all** (`test_r86_…` asserts it). Every
-# Instagram read goes through the instagram-bridge, and a verb's OpenCLI row is
-# deleted in the same change that gives it a bridge route (`instagram_search`
-# uses the bridge's `GET /accounts?query=`).
+# Freeze command selection to the OpenCLI 1.8.7 read allowlist so request data cannot introduce
+# verbs.
 READ_ONLY_ALLOWLIST: MappingProxyType[tuple[str, str], tuple[str, str]] = (
     MappingProxyType({
         ("x", "post"): ("twitter", "thread"),
         ("x", "profile"): ("twitter", "profile"),
         ("x", "posts"): ("twitter", "tweets"),
         ("x", "search"): ("twitter", "search"),
-        # LinkedIn (DEC-201): every command
-        # below is `access: "read"` in `opencli list -f json` (1.8.7).
-        # `search` is `people-search`, never OpenCLI's
-        # `linkedin search`, which searches JOBS.
+        # Use people-search because OpenCLI's LinkedIn search command returns jobs.
         ("linkedin", "profile"): ("linkedin", "profile-read"),
         ("linkedin", "experience"): ("linkedin", "profile-experience"),
         ("linkedin", "posts"): ("linkedin", "posts"),
@@ -75,13 +35,8 @@ READ_ONLY_ALLOWLIST: MappingProxyType[tuple[str, str], tuple[str, str]] = (
     })
 )
 
-# OpenCLI's write verbs (1.8.7, `access: "write"` in `opencli list -f json`)
-# — the set the allowlist must stay disjoint from. The
-# R-86 acceptance test asserts that disjointness so an edit adding a write
-# verb to the mapping above goes red here even without re-reading OpenCLI's
-# catalogue. This list being incomplete would NOT open a hole — the argv's
-# command slot is only ever filled from the frozen mapping — it would only
-# weaken the tripwire, so extend it when OpenCLI grows verbs.
+# Keep known write verbs as a cross-check. Only the frozen positive mapping supplies executable
+# commands.
 OPENCLI_WRITE_VERBS = frozenset({
     "accept", "block", "bookmark", "comment", "delete", "follow",
     "follow-batch", "hide-reply", "like", "list-add", "list-add-batch",
@@ -94,11 +49,8 @@ OPENCLI_WRITE_VERBS = frozenset({
     "connect", "safe-send", "salesnav-message",
 })
 
-# The commands that accept a `--limit <n>` flag (per
-# `opencli list -f json`, 1.8.7). `twitter thread` takes one too
-# but its `limit` bounds THREAD LENGTH, not «how many posts» — the tool's
-# `limit` semantic — so it is deliberately not passed there. When in doubt
-# about a flag name, omit the limit rather than guess one.
+# Omit the thread limit because OpenCLI interprets it as thread length rather than the requested
+# number of posts.
 _LIMIT_COMMANDS = frozenset({
     ("twitter", "tweets"),
     ("twitter", "search"),
@@ -111,22 +63,15 @@ _LIMIT_COMMANDS = frozenset({
 _LIMIT_CEILINGS: MappingProxyType[tuple[str, str], int] = MappingProxyType({
     ("linkedin", "people-search"): 10,
 })
-# The LinkedIn commands that take the person as `--profile-url <url>` rather
-# than as a positional argument. **Each one reads the LOGGED-IN account
-# (`/in/me/`) when the flag is absent**, so an argv built without it would
-# answer with Nora's own account and look like a successful read. The argv
-# for these is built from the validated id and nothing else (`_argv`).
+# Always supply the profile URL because OpenCLI otherwise returns the logged-in account as a
+# plausible success.
 _PROFILE_URL_COMMANDS = frozenset({
     ("linkedin", "profile-read"),
     ("linkedin", "profile-experience"),
     ("linkedin", "posts"),
 })
 
-# Re-validated HERE, host-side, even though the tool validates too — the
-# bridge trusts nothing about its caller. Usernames (X and Instagram share one
-# charset), tweet ids (a bare id, or one parsed out of an x.com/twitter.com
-# status URL with any query junk stripped), and search queries (non-empty,
-# length-capped).
+# Validate again at the host boundary because a bridge caller can bypass the tool.
 _USERNAME_RE = re.compile(r"[A-Za-z0-9_.]{1,30}")
 _TWEET_ID_RE = re.compile(r"[0-9]{1,25}")
 _TWEET_URL_RE = re.compile(
@@ -149,12 +94,7 @@ Runner = Callable[[list[str], float], Awaitable[tuple[int | None, str, str]]]
 
 
 async def _spawn_opencli(argv: list[str], timeout_seconds: float) -> tuple[int | None, str, str]:
-    """Run `opencli` as an argv vector — NEVER a shell, never string
-    interpolation into a command line. Never raises: a missing binary or a
-    timeout is `(None, "", "")`, which the handler maps to `unavailable`.
-
-    OpenCLI's own browser-command timeout is 60s; the default 75s here leaves
-    it room to answer rather than being killed mid-read."""
+    """Run argv without a shell. Missing binaries and timeouts yield no exit status."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv,
@@ -206,10 +146,8 @@ def _linkedin_company(target: str) -> str | None:
     return stripped if _LINKEDIN_COMPANY_RE.fullmatch(stripped) is not None else None
 
 
-#: How each command's target is validated, keyed on `(site, command)`. TOTAL
-#: over `READ_ONLY_ALLOWLIST`'s values by test, and a command it does not
-#: name is refused (`_validate_target`), so no command is ever validated as free
-#: text.
+#: Require a declared target shape per command because unknown commands cannot safely accept
+#: arbitrary text.
 _VALIDATORS: MappingProxyType[tuple[str, str], Callable[[str], str | None]] = MappingProxyType({
     ("twitter", "thread"): _extract_tweet_id,
     ("twitter", "profile"): _username,
@@ -224,13 +162,7 @@ _VALIDATORS: MappingProxyType[tuple[str, str], Callable[[str], str | None]] = Ma
 
 
 def _validate_target(site: str, command: str, target: str) -> str | None:
-    """The argument to hand `opencli`, or None to refuse WITHOUT spawning. A
-    command with no validator is refused: nothing is validated by default.
-
-    **A target that starts with `-` is refused for every command.** It sits
-    in the argv as a bare word, so OpenCLI would read it as a FLAG: a company
-    link `/company/-f/` produced `linkedin company -f -f json`, and a search
-    for `--limit` collides with the bridge's own `--limit`."""
+    """Reject flag-like targets before spawning because OpenCLI parses them as options."""
     validator = _VALIDATORS.get((site, command))
     value = None if validator is None else validator(target)
     return None if value is None or value.startswith("-") else value
@@ -241,20 +173,14 @@ def _linkedin_profile_url(person_id: str) -> str:
 
 
 def _target_args(site: str, command: str, target_arg: str) -> list[str]:
-    """The argv words that carry the validated target. A profile command
-    ALWAYS carries `--profile-url`: without it, OpenCLI reads the logged-in
-    account (`_PROFILE_URL_COMMANDS`)."""
+    """Always name profile targets because omission selects the logged-in account."""
     if (site, command) in _PROFILE_URL_COMMANDS:
         return ["--profile-url", _linkedin_profile_url(target_arg)]
     return [target_arg]
 
 
 def _source_url(site: str, command: str, target_arg: str) -> str | None:
-    """Where the read came from, for provenance on the wrapped content.
-
-    `x.com/i/status/<id>` is X's own canonical id-only status URL. A command
-    this function does not name carries None, and the client falls back to
-    naming the platform as the provenance."""
+    """Build canonical provenance URLs and return None where no mapping exists."""
     if site == "twitter":
         if command == "thread":
             return f"https://x.com/i/status/{target_arg}"
@@ -282,12 +208,7 @@ class SocialBridge:
         timeout_seconds: float = 75.0,
         runner: Runner | None = None,
     ) -> None:
-        # Every read names Nora's Browser Bridge profile. OpenCLI's DEFAULT
-        # profile belongs to whoever ran `opencli profile use` last (on norty,
-        # the operator's own Chrome, which another agent reads through), so a
-        # read without `--profile` would run in the wrong browser. An unknown
-        # or disconnected profile fails closed in OpenCLI (exit 69); it never
-        # falls back to the default.
+        # Specify Nora's browser profile because the OpenCLI default can select another session.
         if not opencli_profile.strip():
             raise ValueError("opencli_profile must name Nora's Browser Bridge profile")
         self._opencli_bin = opencli_bin
@@ -305,11 +226,8 @@ class SocialBridge:
         return web.json_response({"ok": True})
 
     async def read(self, request: web.Request) -> web.Response:
-        """`{platform, what, target, limit}` → one allowlisted OpenCLI read.
-
-        Every refusal is a 400 with an `unavailable` body and NO subprocess:
-        a request this rejects could only have been constructed around the
-        tool's own validation, which is exactly the case to fail closed on.
+        """Revalidate request fields before constructing an allowlisted read so callers cannot
+        rely on bypassing the tool.
         """
         try:
             body: Any = await request.json()
@@ -349,7 +267,7 @@ class SocialBridge:
             log.warning("opencli %s %s stderr: %s", site, command, stderr.strip()[:500])
         if returncode == 66:  # EX_NOINPUT — the read ran and found nothing
             return web.json_response({"status": "nothing_found"})
-        if returncode != 0:  # 69/77/None/anything else: could not check (R-27)
+        if returncode != 0:  # 69, 77 and timeouts mean unavailable
             log.warning("opencli %s %s exited %s", site, command, returncode)
             return web.json_response({"status": "unavailable"})
         try:
@@ -358,10 +276,8 @@ class SocialBridge:
             log.warning("opencli %s %s returned non-JSON on exit 0", site, command)
             return web.json_response({"status": "unavailable"})
         if not data:
-            # Exit 0 with `[]` (or `{}`, `null`) is «the read ran and found
-            # nothing». `twitter thread` prints `[]` for an id that names
-            # no post; passed on as `ok` it would reach the model as an empty
-            # post to describe.
+            # Treat an empty successful response as no result because an empty object cannot
+            # support a post description.
             return web.json_response({"status": "nothing_found"})
         payload: dict[str, Any] = {"status": "ok", "data": data}
         url = _source_url(site, command, target_arg)

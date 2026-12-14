@@ -1,36 +1,5 @@
-"""Fit a held clip or voice note to the video provider's reference limits, with ffmpeg.
-
-MiniMax H3 takes a reference video or audio only inside fixed ranges: a clip is
-MP4 or MOV, H.264 or H.265, AAC or MP3 sound, 2 to 15 s, 256 to
-5760 px a side, aspect 0.4 to 2.5, 23.976 to 60 fps, at most 50 MB; audio is WAV or MP3, 2 to 15 s,
-at most 15 MB. What people send rarely fits: a voice note is Opus or AAC, a screen recording runs
-at 12 fps, a phone clip is a minute long. A clip outside the ranges is not refused at create: the
-create answers 200 with a task id and the task fails seconds later (a 12 fps
-clip: `video fps 12.000, expected [23.976, 60]`; an `audio/mpeg` data URI: `audio format ".mpeg"
-not allowed`). So every reference is re-encoded here, before the create, into one shape that fits:
-
-- **a clip**: the first `seconds` of it, centre-cropped into aspect 0.4 to 2.5, scaled so the long
-  side is at most `VIDEO_MAX_EDGE` and the short side at least 256, at a frame rate clamped into
-  `VIDEO_FPS_RANGE`, H.264 yuv420p, its sound (if any) as AAC, metadata stripped (a phone clip
-  carries its location, the reason `strip_exif` exists for photos, DEC-47), `+faststart`.
-- **audio**: the first `seconds`, mono MP3 at 128 kb/s, metadata stripped.
-
-A clip's sound is kept only when the caller says so (`sound`): `video_create` passes it only with
-`allow_reference_audio` on, since a clip of someone talking lends their voice exactly as a voice
-note does. A clip or audio shorter than `MIN_SECONDS` (for a clip, its picture's own length, not
-the container's) is never padded: it is refused (`too_short`), since a loop or silence would be
-a reference nobody sent. A clip is cut by frame count as well as by time, so whole frames at a
-rate like 29.97 never run it past its seconds (15.015 s for 15).
-
-Both ffprobe and ffmpeg read the held bytes as a local file in a known media container only
-(`_INPUT_GUARD`): a blob that is really a playlist (HLS, concat) would otherwise make ffmpeg
-open the files or links it names and send what it found to the provider.
-
-The stored blob is never touched; this makes a transient copy for one create call. Never raises:
-every failure is a `Fitted` with `data=None` and a `reason`.
-
-The subprocess runner is injectable (`runner`), the test seam `nora.infra.vision.preprocess`
-uses; the happy-path tests run real ffmpeg.
+"""Trim reference media by time and frame count because time alone can exceed the provider
+limit. Refuse short inputs rather than inventing loops or silence.
 """
 
 from __future__ import annotations
@@ -201,8 +170,7 @@ def _clock_seconds(text: object) -> float:
 
 
 def _stream_seconds(stream: dict[str, Any], fps: float) -> float:
-    """A stream's own length: its `duration`, else Matroska's `DURATION` tag (WebM and MKV put
-    no duration on a stream), else frames over rate; 0 when none."""
+    """Fall back to Matroska tags then frame rate for duration. Zero means unknown."""
     try:
         own = float(stream.get("duration") or 0.0)
     except (TypeError, ValueError):
@@ -291,10 +259,8 @@ async def _fit(
             picture = [
                 "-map", "0:v:0",
                 "-vf", f"crop={cw}:{ch},scale={w}:{h},fps={fps:g},format=yuv420p",
-                # Whole frames only, never past `keep` (`-t` alone rounds up to the next frame),
-                # and never under the 2 s floor, which rounding down would cross at a 2 s share
-                # and 29.97 fps (59 frames, 1.97 s). A clip that passed the
-                # floor has those frames to give.
+                # Bound whole frames because time cuts can round up. Respect the duration floor
+                # too, since rounding down at fractional frame rates can fall below it.
                 "-frames:v", str(max(math.floor(keep * fps), math.ceil(MIN_SECONDS * fps))),
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                 "-movflags", "+faststart",

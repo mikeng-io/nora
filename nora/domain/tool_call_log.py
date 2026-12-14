@@ -22,13 +22,8 @@ def ensure_utc_log(value: datetime, *, field: str) -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class ToolCallLogEntry:
-    """One cacheable tool's successful call, logged for later reuse.
-
-    `tag_id` is the transcript anchor this call happened under — given a
-    row, you can find which turn produced it, bounded by however long that
-    turn's own row survives `messages`'s own pruning.
-    `tool_input`/`tool_result` are the tool's own arguments and return
-    value as stored.
+    """Keep successful calls for reuse. The tag id identifies the originating turn only while
+    its transcript row survives pruning.
     """
 
     id: UUID
@@ -48,10 +43,9 @@ def normalise_tool_call_log_entry(entry: ToolCallLogEntry) -> ToolCallLogEntry:
 @runtime_checkable
 class ToolCallLogStore(Protocol):
     async def append(self, entry: ToolCallLogEntry) -> None:
-        """Insert-only. Never called for a vetoed call or a call whose own
-        `status` was not `"ok"` (R-48) — that discipline lives in the
-        WRITER (`nora.agent.guards.ToolCallLog`), not here; this
-        port stores exactly what it's given."""
+        """Append supplied records only. The writer excludes vetoed and unsuccessful calls
+        before they can enter the reuse log.
+        """
         ...
 
     async def recent(

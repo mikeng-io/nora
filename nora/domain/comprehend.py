@@ -132,11 +132,9 @@ async def named_candidates(
     as_of: datetime | None = None, historical: bool = False,
     limit: int = 5, drop: Callable[[Entity], bool] | None = None,
 ) -> tuple[Subgraph, ...]:
-    """One name/kind's resolution candidates (27 §7a): `graph.candidates`'
-    same-kind, same-unit exact-alias-then-trigram order, each walked to its
-    three strongest relations. `resolution_candidates` calls it per kind
-    over an item's names; `memory_propose` admission calls it for a
-    `{new: ...}` endpoint's one name and kind."""
+    """Resolve aliases before trigrams within the same unit and kind. Walk the three strongest
+    relations so comprehension and admission see the same candidates.
+    """
     resolved = []
     choices = await graph.candidates(
         unit=unit, kind=kind, name=name, near=near, window=window, limit=limit
@@ -242,10 +240,8 @@ LOOKUPS = get_args(Lookup)
 EGRESS_REASONS = get_args(EgressReason)
 REFUSAL_REASONS = (*get_args(RefusalReason), *CLAIM_DROP_REASONS, *get_args(ExtraRefusal))
 
-# Each primary refusal reason's rejected field and the one repair that answers
-# it — what the proposal tool returns so a refused statement can be fixed
-# rather than re-guessed. Keyed on the same vocabulary the checks refuse
-# with: a reason outside this map must not reach the model without its repair.
+# Each refusal needs a field and a repair so the model can correct its proposal without
+# guessing.
 REFUSAL_REPAIR: dict[str, dict[str, str]] = {
     # A reading dropped by the provenance checks.
     "citation_outside_batch": {

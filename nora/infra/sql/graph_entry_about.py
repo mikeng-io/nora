@@ -1,24 +1,6 @@
-"""Entries are reachable from their subjects: profile lines, Characters and
-events project notebook-layer `about` relations from the same index edges the
-search pointers use (`profile_line.profile_key`/relationship `fact_value`,
-`culture.key`, `events.people`/`event_rsvps`/`venue_place_id`), admitted like
-any relation — evidence is the entry's citations resolved to the Record/Rollup
-nodes beneath them, never the entry itself, so an entry whose citations
-resolve to nothing projects nothing. Persons are the union the entry and its
-evidence both permit; an `authored_by`/`mentions` edge carries a message's
-person scope because its node names none.
-
-`project_about` runs inside `project_source`, after the owner's previous
-relations are retired, so every caller of the one projection path — a live
-write, a rebuild, a queued retry, the backfill — retires and recreates in the
-same savepoint; nothing can bypass the pair.
-
-Evidence eligibility is resolved the way the graph resolves a node's scope:
-a Record node by its unit or origin room, a person-scoped Rollup (a stay, a
-trip) into the member units of the persons it names. A citation that
-establishes no eligibility — its node is gone, excluded, or scoped nowhere —
-refuses the whole relation fail-closed; the evidence is never dropped to
-keep it.
+"""Project subject relations after retiring old ones in the same savepoint so retries cannot
+leave stale links. Require underlying Record or Rollup evidence because entries cannot cite
+themselves. Respect both entry and evidence scope, including people identified by message edges.
 """
 
 from __future__ import annotations
@@ -60,10 +42,9 @@ async def project_about(
     conn: AsyncConnection, kind: str, sid: str, *, owner: str, state: str,
     scopes: Mapping[str, tuple[str, ...]], at: datetime, cfg: ProjectionContext,
 ) -> None:
-    """The entry's code-owned `about` relations, one per unit its evidence is
-    eligible for. Called by `project_source` with the owner's scopes already
-    resolved; a hidden or retired entry keeps nothing (its relations were
-    retired upstream)."""
+    """Project only eligible units from resolved evidence. Hidden and retired owners regain no
+    relations.
+    """
     if kind not in _ENTRY_ABOUT or state != "live" or not scopes:
         return
     about = (

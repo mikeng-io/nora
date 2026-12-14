@@ -1,25 +1,6 @@
-"""`SqlObservationStore` — the typed platform-observation Record.
-
-`platform_observation` is the append-mostly history (one row per admitted
-source transition, replayed source digests deduped by the unique
-constraint); `platform_object_state` is the fold's compare-and-swap head.
-The incremental update and `as_of` run ONE fold —
-`nora.domain.observations.fold_observation`/`rebuild_head` — so the current
-head, a full replay and the fake agree by construction.
-
-`append` writes the row and the folded head in one `engine.begin()`
-transaction — the "Record append + cheap current head update committed
-together" of docs/design/platform/README.md — and
-`tx_hook` lets a caller join that transaction
-the way `RecordStore.append`'s does. Concurrent appends to one object
-serialize on the head row's `FOR UPDATE` read; the FIRST writer claims the
-row with an `ON CONFLICT DO NOTHING` insert and a loser re-reads under the
-same lock, so two simultaneous first appends cannot race the insert.
-
-`tx_hook` may be a plain callable or return an awaitable: a downstream
-obligation that itself awaits (an enqueue, a state write) is awaited INSIDE
-the transaction — a hook detached as a task would be an obligation the
-commit never joined.
+"""Commit each observation and folded head together. Lock the head before folding and reread
+after losing a first-insert race so concurrent appends cannot overwrite one another. Await the
+hook inside the transaction because detached work could outlive a failed commit.
 """
 
 from __future__ import annotations
@@ -131,18 +112,7 @@ def _rx_union_stmt(
     scope: SourceScope, refs: frozenset[str], *,
     unit: str | None, through_id: int | None = None, per_object: int = REACTION_STATES_MAX,
 ) -> Any:
-    """One tagged row set for a union reaction read — the head surfaces'
-    batched counterpart of `audit.reaction_states`.
-
-    `t` rows: the scope's typed reaction rows for `refs`, ranked per
-    `(account_key, thread, object_ref)` and bounded, each carrying its
-    recording clock; `n` rows: the same groups' REAL totals (before the
-    bound), so a cut is detectable. `l` rows: bounded latest-per-key
-    `message_reaction` tuples for the targets the typed rows resolved to;
-    `m` rows: their real totals. `b` rows (as-of only): whether the bound
-    resolved — a bound that names no row cannot order legacy events, which
-    the fold must flag rather than guess.
-    """
+    """Count standing rows before limiting so clipped reaction reads remain detectable."""
     null_int = sa.cast(sa.null(), sa.BigInteger)
     null_text = sa.cast(sa.null(), sa.Text)
     null_json = sa.cast(sa.null(), pg.JSONB)
@@ -253,11 +223,7 @@ def _split_rx_rows(
     dict[int, tuple[int, int, int]],
     int,
 ]:
-    """The tagged union row set back into per-object typed rows, per-object
-    totals, per-target legacy tuples and per-target totals — and the as-of
-    bound's existence (`b`, -1 when no bound was read). A typed row that
-    fails to parse is counted by `tmeta`'s real total anyway, so the head's
-    partial flag covers it rather than folding without it."""
+    """Keep parse failures in the total because omitting them would hide incomplete coverage."""
     typed: dict[tuple[str, str, str], list[StoredObservation]] = {}
     tmeta: dict[tuple[str, str, str], tuple[int, int]] = {}
     legacy: dict[int, list[ReactionRow]] = {}
@@ -296,13 +262,7 @@ def _rx_fold(
     lmeta: dict[int, tuple[int, int, int]],
     *, gap: bool = False, partial: bool = False,
 ) -> ObservationHead | None:
-    """`head` re-folded across BOTH stores — the ST row's existence plus
-    the union fold's state, so `current`/`heads`/`head_for_handle`/`as_of`
-    for `kind="reaction"` read the same answer the target annotation
-    carries. `partial`/`gap` are the caller's own bound flags; a typed
-    bound cut or a legacy standing cut is detected here from the real
-    totals. The ST row itself stays the typed-only incremental head — a
-    UNION head is always rebuilt on read, never stored."""
+    """Refold both reaction stores so object heads agree with message annotations."""
     key = (head.account_key, head.thread, head.object_ref)
     rows = typed.get(key, [])
     ttotal, tobs = tmeta.get(key, (0, 0))
@@ -321,11 +281,8 @@ def _rx_fold(
                       account_key=head.account_key, thread=head.thread)
 
 
-#: `object_handle`'s digest in SQL: sha256 of
-#: `account_key|thread|kind:object_ref`, first 12 hex chars —
-#: PostgreSQL's builtin `sha256(bytea)` (v11+), the same bytes Python's
-#: `hashlib.sha256` digests, so a handle resolves exactly, never by
-#: scanning a bounded head page.
+#: Hash the same scoped UTF-8 bytes as Python because a bounded page scan cannot reliably
+#: resolve handles.
 _HANDLE_DIGEST = sa.func.substr(
     sa.func.encode(
         sa.func.sha256(sa.func.convert_to(
@@ -437,14 +394,7 @@ class SqlObservationStore:
     async def _union_reactions(
         self, scope: SourceScope, heads: list[ObservationHead],
     ) -> list[ObservationHead]:
-        """The page's `reaction` heads re-folded across BOTH stores, one
-        batched statement — the same union `reaction_states` serves the
-        target annotations, so an object's current read and its message's
-        reaction line cannot disagree. Unresolved-target rows fold into
-        the object's head (they are its evidence) while the annotation
-        folds only resolved ones — the two disagree only where the link
-        itself is unproven, which `resolve_targets` closes later feeding
-        the SAME projection."""
+        """Batch both reaction sources so page heads agree with individual annotations."""
         refs = {h.object_ref for h in heads if h.kind == "reaction"}
         if not refs:
             return heads
@@ -482,10 +432,8 @@ class SqlObservationStore:
         if kind is not None:
             where = sa.and_(where, ST.c.source_kind == kind)
         async with self._engine.connect() as conn:
-            # MOST-RECENTLY-TOUCHED first (`updated_at` bumps on every
-            # folded head write), so a bounded page is the scope's freshest
-            # objects — relevance is recency, and a `limit + 1` caller can
-            # honestly say how many older heads it did not read.
+            # Sort by last touch before limiting so recent changes to older objects remain
+            # visible.
             rows = (await conn.execute(
                 sa.select(ST).where(ST.c.state == 'live', where, graph_visible(ST))
                 .order_by(ST.c.updated_at.desc(), ST.c.id)
@@ -532,16 +480,9 @@ class SqlObservationStore:
         self, *, scope: SourceScope, kind: str, object_ref: str,
         through_id: int, limit: int = 1000,
     ) -> tuple[ObservationHead | None, bool]:
-        """Bounded as-of: at most `limit` retained rows fold. `more` says the
-        history continues past the bound — the head then folds an EARLIER
-        point than `through_id` and the caller must treat it as partial,
-        never as the requested state.
-
-        For `kind="reaction"` the state is the same union `current` and the
-        target annotation read — typed rows at or before `through_id` plus
-        legacy deltas whose durable recording clock proves they preceded that
-        row's recording stamp. A bound naming no row cannot order legacy events:
-        they are excluded and the fold flags `unordered`, never guessed."""
+        """Fold at most the retained row limit. More history means the result is partial and
+        cannot establish state at the requested boundary.
+        """
         if kind == "reaction":
             async with self._engine.connect() as conn:
                 rows = (await conn.execute(_rx_union_stmt(
@@ -650,15 +591,7 @@ async def _resolve_target_row(
     conn: AsyncConnection, *, platform: str, conversation_id: str,
     target: EditTarget, target_author_id: str = "",
 ) -> int | None:
-    """The ONE target→row rule, callable inside an open transaction: the row
-    the target PROVABLY names, or None. Zero matches is an unresolved target;
-    several is an ambiguous one — an arbitrary same-timestamp pick would bind
-    evidence to a row it may not name —
-    docs/design/platform/README.md: ambiguity stays
-    unresolved.
-    The author's identity is preserved separately from the actor's (commit
-    `38b4a157f`): an author-qualified target resolves only a row that author
-    sent, and only when that author sent exactly one."""
+    """Leave ambiguous targets unresolved because a timestamp alone can match several rows."""
     if not target.message_id and target.sent_ts is None:
         return None
     # `SqlRecordStore`'s edit-target rule: a second edit can name the first
@@ -688,17 +621,9 @@ async def resolve_target_message_id(
     engine: AsyncEngine, *, platform: str, conversation_id: str,
     target: EditTarget | None, target_author_id: str = "",
 ) -> int | None:
-    """Resolve an observation's `target` to a `messages.id`, or None when the
-    Record cannot point at it — an unresolved target stays unresolved (the
-    observation is retained for `resolve_targets`), NEVER guessed at a
-    same-timestamp row.
-
-    `message_id` targets match `platform_message_id`. Timestamp targets match
-    `messages.ts` OR one of its edits (`SqlRecordStore`'s edit-target rule:
-    a second edit can name the first edit's timestamp) and require a UNIQUE
-    match under `target_author_id` when one is supplied — an ambiguous
-    same-timestamp answer stays NULL rather than naming whichever row
-    happened to sort first."""
+    """Resolve a target only with enough evidence to identify one message. Keep unresolved
+    references for later arrival rather than guessing.
+    """
     if target is None or (not target.message_id and target.sent_ts is None):
         return None
     async with engine.connect() as conn:
@@ -712,17 +637,9 @@ async def relink_arriving_targets(
     platform_message_id: str | None, sent_ts: int | None,
     sender_id: str | None,
 ) -> int:
-    """Re-link retained observations whose target names a message or edit
-    now being recorded — called INSIDE that arrival's transaction so
-    the link lands with it, never after it (the port's "resolve_targets
-    re-links the rest when the target arrives").
-
-    The arriving message generates every target key it could answer — `id:`
-    its platform handle, `ts:` its timestamp plain and author-qualified —
-    and each unresolved row carrying one is re-resolved through the SAME
-    fail-closed rule `_resolve_target_row` uses: an ambiguous same-timestamp
-    target stays unresolved rather than binding to whichever row happened to
-    arrive. Returns how many rows gained a link this call."""
+    """Relink matching observations inside the arriving message or edit transaction so the
+    record and its references become visible together.
+    """
     keys: list[str] = []
     if platform_message_id:
         keys.append(f"id:{platform_message_id}")

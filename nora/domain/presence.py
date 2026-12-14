@@ -1,24 +1,6 @@
-"""Platform-neutral presence contracts. Standard library only —
-the same framework-free rule as the rest of `nora.domain`.
-
-Two types, and the split matters:
-
-- `WireState` is how ONE read of a Life360 member classified — a typed enum.
-  It is recorded on every stored fix and emitted per member per
-  cycle, so «this member turned sharing off» is a KNOWN STATE, not a gap.
-  `unavailable` is the read-level failure — the daemon could not read the member
-  at all — and it must never be summed with `sharing_off`/`no_fix`, which are
-  the member's own reported condition. Collapsing «I could not look» into «they
-  are not sharing» is R-5's shape aimed at a location, and it is exactly the
-  ambiguity the collector's canary exists to keep visible.
-
-- `PresenceFix` is one stored row — a DISTINCT location fix, written only when
-  the member's `location.timestamp` advanced. `ts` is
-  epoch MILLISECONDS (Life360's own unit and the reason the column is BIGINT),
-  and `recorded_at` is when Nora wrote the row — the two are kept
-  apart because a stationary phone holds one fix for many minutes, so `ts` is the
-  age of the position and `recorded_at` is the age of the observation. `whereis`
-  carries the `ts` age to the model, never `recorded_at`.
+"""Keep unavailable reads separate from reported sharing_off or no_fix because a failed read
+says nothing about the member's choice. Stationary phones can repeat a position, so keep fix
+time distinct from observation time.
 """
 
 from __future__ import annotations
@@ -31,10 +13,7 @@ _EARTH_RADIUS_M = 6_371_000.0
 
 
 def haversine_distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    """Great-circle distance between two points, in metres. The one distance
-    calculation every presence-reading caller needs (`whereis`'s movement/
-    place-containment reads, the web map's stay-point snapping) — kept here,
-    not duplicated per caller, so a change to the formula is one edit."""
+    """Return great-circle distance in metres using one formula for all callers."""
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp = math.radians(lat2 - lat1)
     dl = math.radians(lng2 - lng1)
@@ -43,12 +22,7 @@ def haversine_distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> 
 
 
 class WireState(StrEnum):
-    """How one member read classified (the Life360 wire-state enum).
-
-    `StrEnum` so the stored `wire_state` column round-trips through
-    `WireState(row.wire_state)` and so a metric label is the bare word
-    (`"live"`) rather than `WireState.LIVE`.
-    """
+    """Preserve wire strings through storage and metric labels without enum prefixes."""
 
     # The phone reported a fresh position and is sharing it.
     LIVE = "live"
@@ -67,13 +41,8 @@ class WireState(StrEnum):
 
 @dataclass(frozen=True)
 class SavedPlace:
-    """One circle's named landmark («Home»), as stored and as read.
-
-    A STATIC household name for a position — deliberately a different type from
-    `PresenceFix`: a fix is where a PERSON was seen (surveillance-shaped,
-    R-31-guarded); a place is somewhere the household chose to name, so they
-    never share a type. `radius_m` is Life360's geofence radius; nothing reads
-    it yet.
+    """A household-defined landmark with geofence radius in metres. Keep named places distinct
+    from inferred stays.
     """
 
     circle_id: str
@@ -88,20 +57,7 @@ class SavedPlace:
 
 @dataclass(frozen=True)
 class PresenceFix:
-    """One distinct location fix for one circle member, as stored and as read.
-
-    Mirrors `TranscriptRow`: a typed row the store produces and `whereis`
-    consumes, never a `dict[str, Any]`. `lat`/`lng` are always present — a fix
-    is a position by definition, and a member with no position produces no fix
-    (its state is carried by `WireState` and the per-cycle metric instead, not
-    by a null-island row). The optional fields are optional because Life360
-    omits them for a member who is not driving, whose phone did not report a
-    battery, or whose coordinate did not reverse-geocode. `speed_kmh` is
-    Life360's own reported ground speed, converted from its wire m/s at parse
-    time (`nora.infra.life360.members`); Life360's `-1` "unknown" sentinel is
-    already collapsed to `None` there, so a fix carrying this field is a real
-    speed, never a stand-in for stationary.
-    """
+    """One distinct member fix. Missing fields can reflect device reporting or driving state."""
 
     circle_id: str
     person_id: str

@@ -1,20 +1,5 @@
-"""The pure decision: what the session probe does about what it measured.
-
-No IO, no clock, no environment: `decide` takes a fixed, already-interpreted
-snapshot and returns actions. Everything that touches Chrome, the bridge,
-docker or the disk lives in `probe.py`, so every branch below is a unit test.
-
-**PASS / FAIL / ERROR stay distinct** (the repo's fail-closed rule). An
-unreadable Chrome DB or an unreachable bridge is an `ErrorAction`, and
-`verdict()` maps any error to ERROR: «I could not check» is never «all
-sessions are fine». An alert is a FAIL: the check ran and the answer was bad.
-
-**Chrome is the owner, the bridge is a follower.** The probe never logs in
-anywhere. A session that is missing, expired or near expiry in Chrome itself
-needs a human in VNC, so it is an alert, not an action. The only thing the
-probe repairs is the follower: copy Chrome's Instagram cookies over the
-bridge's jar and restart the bridge (`SyncBridge`), at most `MAX_SYNC_ATTEMPTS`
-times in a row.
+"""Decide from supplied observations. Keep failed sessions separate from missing measurements
+because probe errors cannot establish session state.
 """
 
 from __future__ import annotations
@@ -28,10 +13,8 @@ from typing import Literal
 Network = Literal["instagram", "x", "linkedin"]
 NETWORKS: tuple[Network, ...] = ("instagram", "x", "linkedin")
 
-#: `disconnected` = /health says `authenticated` but the realtime socket is not
-#: connected, seen on two consecutive runs (the probe debounces; a bridge that
-#: just restarted is briefly disconnected). It is a session Instagram refuses
-#: (4003 Unauthorized) that the bridge's own state still calls authenticated.
+#: Authentication alone is insufficient because Instagram can reject the realtime socket while
+#: the bridge still reports a valid session.
 BridgeSession = Literal[
     "authenticated", "disconnected", "checkpointed", "logged_out", "unreachable"
 ]
@@ -212,19 +195,8 @@ def next_attempts(
     synced_now: bool,
     bridge_connected: bool | None = True,
 ) -> int:
-    """Consecutive-sync counter carried to the next run.
-
-    Reset when the bridge is authenticated AND connected (`bridge_connected`
-    is not False; `disconnected` and an authenticated-but-not-yet-debounced
-    disconnected bridge both count as not recovered), or when Chrome's cookie changed
-    (a human re-logged in: the earlier failures were about a different
-    cookie). Otherwise it counts syncs that did not yield `authenticated`.
-    An unreachable bridge tells us nothing, so the counter holds.
-
-    `last_known_chrome_hash` is the last NON-None hash the probe saw. A run
-    that could not read Chrome (`chrome_hash is None`) is no evidence that the
-    cookie changed, so it never resets the counter (else a single unreadable
-    run between syncs would defeat the cap).
+    """Reset only on recovery or a confirmed cookie change. Preserve the count across unreadable
+    observations because a missed probe must not defeat the retry cap.
     """
     if bridge_session == "authenticated" and bridge_connected is not False:
         return 0
