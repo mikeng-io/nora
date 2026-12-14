@@ -50,7 +50,9 @@ else, so either can be down without the other.
   through an authenticated service-private read without credentials or coordinates,
   and a failed source supplies no file fallback.
 - Saved places are static landmarks refreshed on a slow schedule that never outpaces
-  the back-off.
+  the back-off. Each saved place is its own place, with its own id and name, and is
+  never merged with another, even one at the same spot in another circle; a stay
+  belongs to the nearest saved place that reaches it.
 - A live read may ask the collector to refresh one person now. The collector paces
   that request against its own back-off, never past it.
 
