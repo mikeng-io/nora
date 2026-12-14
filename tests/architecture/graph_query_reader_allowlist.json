@@ -3574,7 +3574,7 @@
       "to": "excused",
       "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
       "proof_kind": "write-base",
-      "owner": "4d4bf58a255a5b443db1"
+      "owner": "27b8100901e211582bf5"
     },
     "excuse": "write-base"
   },
@@ -3594,7 +3594,7 @@
       "to": "excused",
       "reason": "Restore inserts rows from trusted-copy images; graph tables are probed only for a foreign-key parent, and the statement returns only a row count.",
       "proof_kind": "write-base",
-      "owner": "4d4bf58a255a5b443db1"
+      "owner": "27b8100901e211582bf5"
     },
     "excuse": "write-base"
   },

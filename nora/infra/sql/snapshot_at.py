@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import REGCLASS
+from sqlalchemy.dialects.postgresql import JSONB, REGCLASS
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -546,6 +546,7 @@ async def seed(
         raise SnapshotRefusedError("the target is the source; a snapshot never writes the source")
     copied: dict[str, int] = {}
     orphaned: dict[str, int] = {}
+    dropped: set[tuple[str, str]] = set()
     async with source.connect() as src, src.begin(), target.connect() as dst, dst.begin():
         await _read_only(src)
         await _require_history(src)
@@ -581,11 +582,13 @@ async def seed(
                     await _register_old_rollup_images(dst, computed, METADATA.tables[table], rows)
                 result = await dst.execute(sql, {"rows": json.dumps(rows, default=str)})
                 inserted += int(result.rowcount or 0)
+                if table in HISTORY_TABLES and int(result.rowcount or 0) < len(rows):
+                    dropped.update(await _unrestored(dst, table, rows))
             copied[table] = inserted
             if offered != inserted:
                 orphaned[table] = offered - inserted
             await _reset_sequences(dst, table)
-        history_rows = await _copy_history(src, dst, at)
+        history_rows = await _copy_history(src, dst, at, dropped)
         try:
             await restore_routes(dst)
         except RegistryRoutesUnavailableError as exc:
@@ -595,6 +598,30 @@ async def seed(
         await install_rollup_revocations_in(dst, overlay)
         await _rebuild_derived(dst)
     return SeedReport(at=at, copied=copied, orphaned=orphaned, history_rows=history_rows)
+
+
+async def _unrestored(
+    dst: AsyncConnection, table: str, rows: list[dict[str, Any]],
+) -> set[tuple[str, str]]:
+    """The `row_history` keys, as `_history_key` spells them, of `rows` the target lacks."""
+    columns = METADATA.tables[table].c
+    names = HISTORY_TABLES[table]
+    key = ", ".join(f"'{name}', j.image -> '{name}'" for name in names)
+    held = " AND ".join(
+        f't."{name}" IS NOT DISTINCT FROM r."{name}"' if columns[name].nullable
+        else f't."{name}" = r."{name}"' for name in names
+    )
+    keys = await dst.scalars(sa.text(
+        f"SELECT jsonb_build_object({key}) AS row_key "  # noqa: S608 — table and column names are module constants, never input
+        "FROM jsonb_array_elements(CAST(:rows AS jsonb)) AS j(image), "
+        f'jsonb_populate_record(NULL::"{table}", j.image) AS r '
+        f'WHERE NOT EXISTS (SELECT FROM "{table}" t WHERE {held})'
+    ).columns(row_key=JSONB), {"rows": json.dumps(rows, default=str)})
+    return {(table, _history_key(key)) for key in keys}
+
+
+def _history_key(row_key: dict[str, Any]) -> str:
+    return json.dumps(row_key, sort_keys=True)
 
 
 async def _register_old_rollup_images(
@@ -641,7 +668,9 @@ async def _rebuild_derived(dst: AsyncConnection) -> None:
     ))
 
 
-async def _copy_history(src: AsyncConnection, dst: AsyncConnection, at: datetime) -> int:
+async def _copy_history(
+    src: AsyncConnection, dst: AsyncConnection, at: datetime, dropped: set[tuple[str, str]],
+) -> int:
     """Clear supersessions after the cutoff so the sandbox sees the historical chain."""
     cleared = sa.case((ROW_HISTORY.c.superseded_at > at, None),
                       else_=ROW_HISTORY.c.superseded_at)
@@ -659,8 +688,13 @@ async def _copy_history(src: AsyncConnection, dst: AsyncConnection, at: datetime
     total = 0
     result = await src.stream(stmt)
     async for part in result.partitions(2000):
-        rows: list[Mapping[str, Any]] = [dict(r._mapping) for r in part]
-        await dst.execute(sa.insert(ROW_HISTORY), rows)
+        # A version of a row the restore dropped would hold that row with no row behind it.
+        rows: list[Mapping[str, Any]] = [
+            dict(r._mapping) for r in part
+            if not dropped or (r.table_name, _history_key(r.row_key)) not in dropped
+        ]
+        if rows:
+            await dst.execute(sa.insert(ROW_HISTORY), rows)
         total += len(rows)
     await _reset_sequences(dst, "row_history")
     return total

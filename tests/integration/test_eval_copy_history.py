@@ -211,6 +211,13 @@ async def _before_0165(conn, *tables: sa.Table) -> None:
         ).values(image=h.image.op("-", return_type=JSONB)(planes)))
 
 
+async def _history_keys(conn, table: sa.Table) -> tuple[set[int], set[int]]:
+    """The ids `table`'s versions name, and the ids its rows hold."""
+    named = await conn.scalars(sa.select(ROW_HISTORY.c.row_key["id"].as_integer()).where(
+        ROW_HISTORY.c.table_name == table.name))
+    return set(named), set(await conn.scalars(sa.select(table.c.id)))
+
+
 async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
     clean_pg_url: str, pg_template: str,
 ) -> None:
@@ -237,6 +244,7 @@ async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
         async with source.connect() as conn:
             assert await conn.scalar(sa.select(sa.func.count()).select_from(
                 PRESENCE_DERIVED_PLACES)) == len(UNITS)
+            copied, _ = await _history_keys(conn, PRESENCE_DERIVED_PLACES)
         target = await _sandbox(stack, clean_pg_url, pg_template)
 
         await seed(source, target, T2)
@@ -248,5 +256,12 @@ async def test_a_seed_before_registration_restores_only_the_unregistered_rows(
             saved = (await conn.execute(sa.select(
                 PRESENCE_PLACES.c.unit, PRESENCE_PLACES.c.graph_id,
             ))).all()
+            seeded = await _history_keys(conn, PRESENCE_DERIVED_PLACES)
+        await wire.register_rows(target, policy=policy, persons=persons)
+        async with target.connect() as conn:
+            registered = await _history_keys(conn, PRESENCE_DERIVED_PLACES)
     assert places == [(None, None)], places
     assert saved == [(None, None)], saved
+    assert len(copied) == len(UNITS), "the copy's versions were written at registration"
+    assert seeded[0] == seeded[1] and len(seeded[1]) == 1, seeded
+    assert registered[0] == registered[1] and len(registered[1]) == len(UNITS), registered
