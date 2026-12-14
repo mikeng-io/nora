@@ -29,7 +29,14 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
 )
 from nora.infra.sql.social_item_writes import current_place, social_item_hidden
-from nora.memory.adapters.query_engine_held import Held, _held_version, _id_key, held_at, held_join
+from nora.memory.adapters.query_engine_held import (
+    Held,
+    _held_version,
+    _id_key,
+    held_at,
+    held_join,
+    held_place,
+)
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.registration import (
@@ -219,15 +226,17 @@ def _row_revoked(
 MARKED_PLACE_KINDS = ("home", "work")
 
 
-def _stay_place(c: Any, unit: Any, value: Any, *shown: Any) -> sa.ScalarSelect[Any]:
-    """`value` of the stay's own place, where the stay may show it."""
+def _stay_place(
+    c: Any, unit: Any, value: Any, *shown: Any, place_id: Any = None,
+) -> sa.ScalarSelect[Any]:
+    """`value` of the stay's place (its link, or `place_id`), where the stay may show it."""
     place = PRESENCE_DERIVED_PLACES.c
     return sa.select(value).where(
-        place.id == c.place_id, place.unit == unit,
+        place.id == (c.place_id if place_id is None else place_id), place.unit == unit,
         ~sa.func.nora_graph_revoked(unit, place.graph_id),
         place.excluded_identities.contained_by(c.excluded_identities),
         place.lineage == c.lineage, *shown,
-    ).scalar_subquery()
+    ).correlate_except(PRESENCE_DERIVED_PLACES).scalar_subquery()
 
 
 def _stay_label(c: Any, unit: Any) -> sa.ScalarSelect[str]:
@@ -286,16 +295,13 @@ _WITHHELD = sa.cast({"withheld_at_clock": True}, JSONB)
 def _stay_place_at(
     c: Any, unit: Any, at: datetime, held: Held,
 ) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
-    """The stay's label and marked kind: its place held at `at`, through its link held then."""
+    """The stay's label and kind: its linked place's own values held at `at`, shown as live."""
     place = held.place
     if place is None:
         row = _held_version("presence_stays", _id_key(c.id), at) if held.row is None else held.row
         place = _held_version("presence_derived_places", _id_key(row["place_id"]), at)
-    shown = sa.and_(
-        ~sa.func.nora_graph_revoked(unit, place.op("->>")("graph_id")),
-        place["excluded_identities"].op("<@")(sa.func.to_jsonb(c.excluded_identities)),
-        place["lineage"] == c.lineage,
-    )
+    linked = sa.cast(place.op("->>")("id"), sa.Integer)
+    shown = sa.func.coalesce(_stay_place(c, unit, sa.true(), place_id=linked), sa.false())
     kind = place.op("->>")("source_kind")
     label = sa.case((place.is_(None), sa.null()), (
         shown, sa.func.coalesce(place.op("->>")("label"), "unlabelled place"),
@@ -358,9 +364,10 @@ def content_image(
     """Project live or clock-held content for rendering and search."""
     c = table.c
     held = held or Held()
-    if source in HELD_AT_CLOCK and at is not None:
-        return _held_version(source, _id_key(c.id), at) if held.row is None else held.row
     image: Any = sa.func.to_jsonb(table.table_valued(), type_=JSONB)
+    if source in HELD_AT_CLOCK and at is not None:
+        row = _held_version(source, _id_key(c.id), at) if held.row is None else held.row
+        return sa.case((row.is_(None), sa.null()), else_=held_place(image, row))
     if source == "media_item":
         reading = (
             media_reading(c.sha256, at) if at is None or held.reading is None
@@ -450,11 +457,11 @@ def _live_rows(
     key = c["graph_id"] if "graph_id" in c else c["id"]
     source_table: Any = table
     held = None
-    if source in HELD_AT_CLOCK and event_ceiling is not None and not content:
+    if source in HELD_AT_CLOCK and event_ceiling is not None:
         lateral = held_join(source, _id_key(c.id), event_ceiling, f"held_{source}")
         source_table, held = table.outerjoin(lateral, sa.true()), lateral.c.image
     image = (
-        content_image(source, table, unit, event_ceiling) if content
+        content_image(source, table, unit, event_ceiling, Held(row=held)) if content
         else _live_image(source, table, content=False, clock=event_ceiling, held=held)
     )
     native = sa.cast(c.id, sa.Text) if "id" in c else sa.null()
@@ -513,12 +520,8 @@ def _live_image(
     image = sa.func.jsonb_build_object(*pairs, type_=JSONB)
     if held is None:
         return image
-    then = held.op("||")(sa.func.jsonb_build_object(
-        "aggregate_unavailable", aggregate_unavailable(table),
-        "lineage", _built_lineage(held["lineage"], held["build_lineage"]), type_=JSONB,
-    ))
     return sa.case((sa.cast(clock, sa.DateTime(timezone=True)).is_(None), image),
-                   (held.is_(None), _WITHHELD), else_=then)
+                   (held.is_(None), _WITHHELD), else_=held_place(image, held))
 
 
 def _built_lineage(lineage: Any, build_lineage: Any) -> Any:

@@ -77,20 +77,20 @@ async def place(
 async def stay(
     scenario, build_id: int, key: str, *, subject: str = PERSON, place_id: int | None = None,
     at: tuple[float, float] = (1.0, 2.0), located: bool = False,
-) -> None:
+) -> int:
     start = AT - timedelta(hours=1)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(
             id=key, unit=UNIT, kind="aggregate", table_name="presence_stays",
         ))
-        await conn.execute(sa.insert(PRESENCE_STAYS).values(
+        return await conn.scalar(sa.insert(PRESENCE_STAYS).values(
             subject_id=subject, person_id=subject, circle_id="generated-circle",
             started_ts=_ms(start), ended_ts=_ms(AT), lat=at[0], lng=at[1], radius_m=5.0,
             fix_count=2, place_id=place_id, build_id=build_id, build_lineage={},
             lineage=presence(subject) if located else {}, graph_id=key, unit=UNIT,
             identities=[subject], exposure="location", occurred_at=start, asserted_at=AT,
             valid_from=start, valid_to=AT,
-        ))
+        ).returning(PRESENCE_STAYS.c.id))
 
 
 def lines(rows: tuple[RetrievedRow, ...]) -> dict[str, str]:
@@ -325,6 +325,29 @@ async def test_a_place_at_a_past_clock_reads_only_its_version_held_then(scenario
     assert "later" not in rendered and "2026-11-06" not in rendered, rendered
     assert [row.graph_id for row in search.rows] == ["generated-revised-home"], search
     assert live.rows[0].content["place_kind"] == "unlabeled"
+
+
+async def test_a_stay_at_a_past_clock_names_its_place_only_where_the_place_may_show(scenario):
+    built = await build(scenario)
+    shown = await place(scenario, built, "generated-shown-home")
+    hidden = await place(scenario, built, "generated-hidden-home", at=(1.3, 2.3),
+                         excluded=("fixture-excluded-member",))
+    at_shown = await stay(scenario, built, "generated-stay-shown", place_id=shown)
+    at_hidden = await stay(scenario, built, "generated-stay-hidden", place_id=hidden,
+                           at=(1.3, 2.3))
+    await _held_since(scenario, AT, ("presence_derived_places", shown),
+                      ("presence_derived_places", hidden), ("presence_stays", at_shown),
+                      ("presence_stays", at_hidden))
+
+    read = await _read(scenario, AT + timedelta(hours=1), "generated-stay-shown",
+                       "generated-stay-hidden")
+
+    assert read.status == "ok", read
+    rows = {row.graph_id: row.content for row in read.rows}
+    assert rows["generated-stay-shown"]["place_kind"] == "home"
+    assert rows["generated-stay-shown"]["place_label"] == "Generated place label"
+    assert "place_kind" not in rows["generated-stay-hidden"], rows
+    assert rows["generated-stay-hidden"]["place_label"] == "unlabelled place"
 
 
 async def test_a_wake_at_a_past_clock_prefetches_the_places_held_then(scenario):

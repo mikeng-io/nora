@@ -103,7 +103,30 @@ def _id_key(native: Any) -> Any:
     return sa.func.jsonb_build_object("id", native, type_=JSONB)
 
 
-_PLACE_TEXT = ("source_kind", "label")
+#: A derived place's own values: what its writer derived, versioned with it. Its graph
+#: placement (state, scope, identity) is registration, read from the live row.
+PLACE_OWN_FIELDS = (
+    "subject_id", "circle_id", "lat", "lng", "radius_m", "source_kind", "place_confidence",
+    "label", "saved_place_id", "first_seen_ts", "last_seen_ts",
+)
+
+
+def place_span(image: Any) -> tuple[Any, Any]:
+    """A place's span from its own first and last sighting in `image`."""
+    first, last = (
+        sa.func.to_timestamp(sa.cast(image.op("->>")(name), sa.BigInteger) / 1000.0)
+        for name in ("first_seen_ts", "last_seen_ts")
+    )
+    return first, last
+
+
+def held_place(live: Any, held: Any) -> Any:
+    """`live` with the place's own values and span as `held`: registration stays live."""
+    start, end = place_span(held)
+    return live.op("||")(sa.func.jsonb_build_object(
+        *(part for name in PLACE_OWN_FIELDS for part in (name, held.op("->")(name))),
+        "occurred_at", start, "valid_from", start, "valid_to", end, type_=JSONB,
+    ))
 
 
 def place_at(table: Any, at: datetime | None) -> tuple[Any, dict[str, Any]]:
@@ -111,14 +134,14 @@ def place_at(table: Any, at: datetime | None) -> tuple[Any, dict[str, Any]]:
     at `at`, where a place with no version held then drops out."""
     c = table.c
     if at is None:
-        names = (*_PLACE_TEXT, "place_confidence", "valid_from", "valid_to")
+        names = ("source_kind", "label", "place_confidence", "valid_from", "valid_to")
         return table, {name: c[name] for name in names}
     held = held_join("presence_derived_places", _id_key(c.id), at, "held_place")
     image = held.c.image
-    moment = sa.DateTime(timezone=True)
+    start, end = place_span(image)
     return table.join(held, sa.true()), {
-        **{name: image.op("->>")(name) for name in _PLACE_TEXT},
+        **{name: image.op("->>")(name) for name in ("source_kind", "label")},
         "place_confidence": sa.cast(image.op("->>")("place_confidence"), sa.Float),
-        "valid_from": sa.cast(image.op("->>")("valid_from"), moment),
-        "valid_to": sa.cast(image.op("->>")("valid_to"), moment),
+        "valid_from": start,
+        "valid_to": end,
     }
