@@ -43,10 +43,11 @@ async def engine(clean_pg_url: str) -> AsyncIterator[Any]:
 
 
 async def _say(engine: Any, room: str, at: datetime, sender: str, name: str | None = None, *,
-               person: str | None = None, nora: bool = False, hidden: bool = False) -> int:
+               person: str | None = None, nora: bool = False, hidden: bool = False,
+               platform: str = "discord") -> int:
     async with engine.begin() as conn:
         return (await conn.execute(sa.insert(MESSAGES).values(
-            platform="signal", conversation_id=room, conversation_type="group",
+            platform=platform, conversation_id=room, conversation_type="group",
             sender_id=sender, sender_name=name, person_id=person, ts=_ms(at),
             body="generated message", is_nora=int(nora),
             hidden_at=_ms(at) + 1 if hidden else None,
@@ -76,12 +77,12 @@ async def seeded(engine: Any) -> Any:
             unit="", key_kind="messages", key_value=str(revoked)))
     await _say(engine, "g2", DAY0 + DAY + 12 * HOUR, "+85200000004", "Cy")
     await SqlRoomRosterStore(engine).record(
-        platform="signal", conversation_id="g2", observed_at=DAY0 + DAY + 18 * HOUR,
+        platform="discord", conversation_id="g2", observed_at=DAY0 + DAY + 18 * HOUR,
         roster=Roster(available=True, members=(frozenset({"+85200000004"}),)))
     await _say(engine, "g2", DAY0 + 2 * DAY, "+85200000005", "Late")
     await _say(engine, "g3", DAY0, "+85200000007", "Old")
     await SqlRoomRosterStore(engine).record(
-        platform="signal", conversation_id="g3", observed_at=DAY0 + 100 * DAY,
+        platform="discord", conversation_id="g3", observed_at=DAY0 + 100 * DAY,
         roster=Roster(available=True, members=()))
     return await rebuild(engine)
 
@@ -136,3 +137,10 @@ async def test_any_other_database_is_refused_before_it_is_opened(engine, clean_p
         await main(clean_pg_url)
     async with engine.connect() as conn:
         assert await conn.scalar(sa.select(sa.func.count()).select_from(ROOM_ROSTER)) == 0
+
+
+async def test_a_platform_without_live_names_is_rebuilt_without_names(engine, seeded) -> None:
+    await _say(engine, "g4", DAY0, "+85200000008", "Sig", platform="signal")
+    assert await rebuild(engine) == 1
+    rows = await _rows(engine, "g4")
+    assert [(r.members, r.member_names) for r in rows] == [([["+85200000008"]], None)]

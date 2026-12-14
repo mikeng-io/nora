@@ -26,6 +26,8 @@ from nora.infra.sql.schema import MESSAGES
 
 #: How far back a speaker still counts as a member.
 WINDOW_MS = 90 * 86_400_000
+#: Only Discord's live roster read returns member names; other rooms record ids only.
+NAMED_PLATFORMS = frozenset({"discord"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,7 +107,7 @@ async def _rebuild_room(conn: AsyncConnection, platform: str, conversation_id: s
         sa.select(sa.func.min(ROOM_ROSTER.c.observed_at)).where(room, ~ROOM_ROSTER.c.rebuilt))
     said = [Said(*row) for row in (await conn.execute(_visible(
         sa.select(MESSAGES.c.ts, MESSAGES.c.sender_id, MESSAGES.c.person_id,
-                  MESSAGES.c.sender_name)
+                  MESSAGES.c.sender_name if platform in NAMED_PLATFORMS else sa.null())
         .where(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == conversation_id)
         .order_by(MESSAGES.c.ts, MESSAGES.c.id)
     ))).all()]
