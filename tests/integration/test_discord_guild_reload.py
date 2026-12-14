@@ -131,6 +131,8 @@ async def test_guild_nickname_reaches_the_members_block(bridge):
     from nora.persons import Persons
     from nora.platform.discord.bridge_control import BridgeDiscordRoster
 
+    member = bridge["member"]
+    member.nick, member.global_name, member.name = "Guild Alice", "Alice", "alice"
     await bridge["bridge"].start()
     people = Persons(
         {"alice": PersonRef("alice", "Alice Example")}, {("discord", MEMBER): "alice"},
