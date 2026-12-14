@@ -1,5 +1,6 @@
 """Deduplicate controller callbacks only after successful transitions so failed attempts remain
-retryable. Validate current generation and playback before advancing music."""
+retryable. Validate current generation and playback before advancing music, under the manager's
+per-guild lock: checked earlier, an event racing a skip would advance twice."""
 
 from __future__ import annotations
 

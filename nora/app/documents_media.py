@@ -178,7 +178,8 @@ async def ground_maps(
     person_names: frozenset[str] | None,
     live_addresses: frozenset[str] | None = None,
 ) -> tuple[dict[str, Any], list[Finding], bool]:
-    """Resolve coordinates by name independently of model-supplied geometry."""
+    """Resolve coordinates by name independently of model-supplied geometry. A place that does not
+    resolve to exactly one is a finding, never a guess; the last value marks the locator down."""
     rewritten = copy.deepcopy(document)
     maps = document_maps(rewritten)
     if not maps:

@@ -1,6 +1,7 @@
 """Use a fresh guard per job because the ledger holds spent budget. Accept document IDs only from
 successful tool results because reports may invent them. Treat timeouts and limit stops as failures
-because Strands can return normally at a cap. Propagate cancellation."""
+because Strands can return normally at a cap. Propagate cancellation. Limits stay out of the
+prompt: a cap stated in words makes a model decline work instead of spending less."""
 
 from __future__ import annotations
 

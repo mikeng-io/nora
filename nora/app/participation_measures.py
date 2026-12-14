@@ -88,7 +88,8 @@ def pair_spoke(
 
 
 async def gather(url: str, *, since: int) -> GatheredRows:
-    """Read from an epoch-millisecond bound matching both decision and message timestamps."""
+    """Read from an epoch-millisecond bound matching both decision and message timestamps. Notes
+    are read without the bound: an old note can pass its anchor inside this window."""
     engine = create_readonly_sql_engine(url)
     try:
         async with engine.connect() as conn:

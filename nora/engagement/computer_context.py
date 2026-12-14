@@ -1,6 +1,6 @@
 """Check room activity in the database before contacting the VM so inactive rooms incur no machine
 reads. Cache good reads per room and fall back to database facts with an explicit warning on
-timeout."""
+timeout. Never raises: a failure is logged, counted and read as no block."""
 
 from __future__ import annotations
 
@@ -51,7 +51,8 @@ class ComputerContextReader:
         runtime: SandboxRuntime, caps: ComputerContextCaps,
         clock: Callable[[], datetime], metrics: object,
         unit_for: Callable[[str, str], str | None] | None = None,
-        # Use the same canonical room partition as scoped execution.
+        # Use the same canonical room partition as scoped execution. When set it wins over
+        # `unit_for`, so a DM renders its own scope's block, never a group unit's.
         scope_for: Callable[[str, str, str], str] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         # The scoped runtime's queue and tab stores ([computer.scoped]):

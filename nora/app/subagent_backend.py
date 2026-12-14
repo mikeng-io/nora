@@ -1,5 +1,6 @@
 """Run jobs as process-local tasks. A restart loses the worker, so boot recovery fails the row and
-the room is told."""
+the room is told. `launch` never raises: a bad brief or unknown requester is an already failed
+job."""
 
 from __future__ import annotations
 

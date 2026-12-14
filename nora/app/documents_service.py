@@ -73,7 +73,8 @@ class ReadResult:
 
 @dataclass(frozen=True, slots=True)
 class StateResult:
-    """Report old and current state on success. An unchanged state needs no write."""
+    """Report old and current state on success. An unchanged state needs no write. A refusal
+    carries a finding; unavailable means nothing is known to have changed."""
 
     status: Literal["ok", "refused", "unavailable"]
     document_id: UUID | None = None

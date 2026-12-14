@@ -48,8 +48,9 @@ from nora.persons import Persons
 
 log = logging.getLogger("nora.app.summons")
 
-# Exclude instagram_read because this session can read roster-scoped stories.
-# Omit image_create because public comments cannot carry images.
+# Nothing that reads a room, roster, memory, notes, persons or places. Exclude instagram_read
+# because this session can read roster-scoped stories; omit image_create because public comments
+# cannot carry images.
 PUBLIC_GRANT: frozenset[str] = frozenset({
     "message_send",
     "web_search", "web_fetch",
@@ -62,8 +63,8 @@ PUBLIC_GRANT: frozenset[str] = frozenset({
 #: `group` or `dm`: nothing that keys on those may mistake this for a room.
 CONVERSATION_TYPE = "public"
 
-# Budget 120 s for vision, 25 s for download and 5 s for encoding across the whole post. Timed-out
-# items stay unreadable.
+# One budget for all items together and for each: a single look can take 120 s of vision, 25 s of
+# download and 5 s of ffmpeg. Timed-out items stay unreadable.
 MEDIA_READ_SECONDS = 150.0
 
 # Match per-look and overall limits in production while keeping their timeout sources
@@ -107,7 +108,8 @@ _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.])[@\uff20][A-Za-z0-9._]+")
 
 
 def without_address(text: str, summoner: str | None) -> str:
-    """Remove the opening summoner mention because the thread already addresses them."""
+    """Remove the opening summoner mention because the thread already addresses them. Only that
+    handle, only at the start: any other @handle still reaches the mention check."""
     if not summoner:
         return text
     address = rf"^\s*[@\uff20]{re.escape(summoner)}(?:[\s,:\uff0c\uff1a]+|$)"
@@ -527,7 +529,7 @@ class SummonsOccasion:
         # normalized.
         body = without_address(undash(text), summoner).strip()
         # Check the final body after all transformations because edits can expose previously hidden
-        # text.
+        # text. A disclosure is never kept in the ledger, even when refused.
         disclosure = self._disclosure(body)
         refusal = (
             "empty" if not body
@@ -559,6 +561,8 @@ class SummonsOccasion:
         )
         if self._mode != "live":
             return SummonsOutcome("staged", reached_bridge=True)
+        # Take the row (staged to flushing) atomically before the POST: exactly one flush writes,
+        # and a row left flushing becomes ambiguous and never posts.
         if not await self._ledger.take_for_flush(summons_id, now=now):
             # Another flush holds it, or it is already final: nothing posts.
             return SummonsOutcome(ALREADY_CLAIMED, reached_bridge=True)

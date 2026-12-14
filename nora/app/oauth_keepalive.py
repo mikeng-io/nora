@@ -1,6 +1,7 @@
 """Refresh media logins proactively because idle refresh tokens can expire. Share locks with live
 calls so only one caller spends a rotating token. Jitter schedules so restarts do not synchronize
-refreshes. Retry failed runs without killing the daemon."""
+refreshes. Retry failed runs without killing the daemon. After a terminal refusal, try once per
+interval and log an ERROR each time."""
 
 from __future__ import annotations
 
