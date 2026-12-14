@@ -341,14 +341,11 @@
   "internal_docstrings": 6
  },
  "nora/app/fire.py": {
-  "comment_blocks": 46,
-  "file_lines": 1682,
+  "file_lines": 1195,
   "functions": {
-   "FirePath.__init__": 178,
-   "FirePath._invoke": 231,
-   "FirePath._turn": 346
-  },
-  "internal_docstrings": 11
+   "FirePath._invoke": 166,
+   "FirePath._turn": 281
+  }
  },
  "nora/app/oauth_keepalive.py": {
   "internal_docstrings": 1
@@ -400,9 +397,7 @@
   "comment_blocks": 5
  },
  "nora/config.py": {
-  "comment_blocks": 68,
-  "file_lines": 3568,
-  "internal_docstrings": 13
+  "file_lines": 2291
  },
  "nora/doctrine/loader.py": {
   "comment_blocks": 11,
@@ -425,11 +420,6 @@
  "nora/domain/block_types.py": {
   "comment_blocks": 14,
   "internal_docstrings": 1
- },
- "nora/domain/blocks.py": {
-  "comment_blocks": 16,
-  "file_lines": 950,
-  "internal_docstrings": 2
  },
  "nora/domain/bounds.py": {
   "comment_blocks": 3
@@ -519,13 +509,7 @@
   "comment_blocks": 11
  },
  "nora/domain/mobility.py": {
-  "comment_blocks": 20,
-  "file_lines": 1492,
-  "functions": {
-   "label_place": 126,
-   "segment_stays": 125
-  },
-  "internal_docstrings": 4
+  "file_lines": 1020
  },
  "nora/domain/mobility_forecast.py": {
   "comment_blocks": 1,
@@ -569,8 +553,7 @@
   "comment_blocks": 1
  },
  "nora/domain/ports.py": {
-  "comment_blocks": 9,
-  "file_lines": 2744
+  "file_lines": 1409
  },
  "nora/domain/profile.py": {
   "comment_blocks": 4,
@@ -655,12 +638,9 @@
   "internal_docstrings": 1
  },
  "nora/engagement/pipeline.py": {
-  "comment_blocks": 40,
-  "file_lines": 1240,
   "functions": {
-   "EngagementPipeline._run_turn": 650
-  },
-  "internal_docstrings": 6
+   "EngagementPipeline._run_turn": 383
+  }
  },
  "nora/engagement/self_presence.py": {
   "internal_docstrings": 2
@@ -925,9 +905,7 @@
   }
  },
  "nora/infra/sql/memory_index.py": {
-  "comment_blocks": 7,
-  "file_lines": 2698,
-  "internal_docstrings": 40
+  "file_lines": 2296
  },
  "nora/infra/sql/migrations/env.py": {
   "comment_blocks": 2,
@@ -1071,13 +1049,10 @@
   "comment_blocks": 4
  },
  "nora/infra/sql/notes.py": {
-  "comment_blocks": 13,
-  "file_lines": 1434,
+  "file_lines": 960,
   "functions": {
-   "SqlNoteStore._repoint_proactive_rows": 182,
-   "SqlNoteStore.merge_into": 185
-  },
-  "internal_docstrings": 14
+   "SqlNoteStore.merge_into": 123
+  }
  },
  "nora/infra/sql/observations.py": {
   "comment_blocks": 2,
@@ -1094,9 +1069,7 @@
   "internal_docstrings": 1
  },
  "nora/infra/sql/schema.py": {
-  "comment_blocks": 181,
-  "file_lines": 5799,
-  "internal_docstrings": 4
+  "file_lines": 4581
  },
  "nora/infra/sql/snapshot.py": {
   "comment_blocks": 7,
@@ -1271,8 +1244,7 @@
   "internal_docstrings": 4
  },
  "nora/obs/metric_specs.py": {
-  "comment_blocks": 74,
-  "file_lines": 2036
+  "file_lines": 1565
  },
  "nora/obs/metrics.py": {
   "internal_docstrings": 1

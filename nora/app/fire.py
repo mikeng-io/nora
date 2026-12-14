@@ -113,11 +113,7 @@ from nora.policy import Policy
 
 log = logging.getLogger("nora.app.fire")
 
-# The `audience` label every `nora_silent_failures_total` this path raises
-# carries — including the five inside `Deliverer`, which is why `deliver.build`
-# takes it. A8 (`docs/operations/runbook.md`) filters on `audience="tag"`, so a fire-turn
-# failure recorded without this would be charged to a budget whose
-# denominator counts only tags.
+# Keep heartbeat failures out of alerts whose denominator counts only tags.
 AUDIENCE = audience_names.HEARTBEAT
 
 # The four outcomes. The heartbeat derives the ROW's terminal state from the
@@ -129,82 +125,24 @@ FAILED_TIMEOUT = "failed_timeout"
 
 FAILED_ERROR = "failed_error"
 
-# The participation occasion's two additions to the outcome vocabulary.
-#
-# `PARTICIPATION_AUDIENCE` labels every series a participation turn moves
-# (silent failures, llm latency, stop reasons) so its failures are never
-# charged to the heartbeat's budget, and its doctrine is read at this audience
-# — the silence doctrine differs: a heartbeat turn is OBLIGED to speak, a
-# participation turn is PERMITTED to.
-#
-# `SILENT` is the outcome the other four kinds cannot produce: the turn ran,
-# the model concluded "nothing here is worth saying", and that is SUCCESS —
-# the healthy default, counted on `nora_participation_silence_total`, never
-# on `nora_silent_failures_total`. A reminder that says nothing is broken; a
-# participation turn that says nothing is working.
+# Participation can decline the floor. Separate its doctrine and failure budget from
+# required deliveries.
 PARTICIPATION_AUDIENCE = audience_names.PARTICIPATION
 SILENT = "silent"
 
-#: The shared-view sources a proactive act's OWN checks rest on — pending and
-#: FIRING arbitration (`acts`), recorded delivery/turn facts (`turns`)
-#: and authored sends (`sends`). Any of them unread withholds the act; the
-#: rest of the view — positions, findings, ledger readbacks — is display
-#: coverage that may degrade the prompt but never starves proactive work.
+# Check pending and firing actions alongside recorded decisions before acting.
 _REQUIRED_ACTION_SOURCES = ("acts", "turns", "sends")
 
-# The proactive occasion's audience (DEC-162): a `kind="proactive"` reminder
-# row — written by Nora's own Cognition session, owed to nobody — coming due.
-# Its doctrine is read at this audience (`ProactiveHeader`'s may-speak rule
-# reaches it; the heartbeat's obliged-to-speak reading does not), its failures
-# are labelled apart from the heartbeat's and participation's, and a turn that
-# ends without speaking answers `SILENT`, the same healthy default
-# participation has and the heartbeat cannot.
+# Keep proactive decisions separate because a due intention can be declined.
 PROACTIVE_AUDIENCE = audience_names.PROACTIVE
 
-# WHICH OCCASIONS READ THE SHARED DECISION LOG, AND WITH WHICH WRITERS — one
-# statement, because they are one decision (`_read_decisions`). A kind absent
-# from this mapping renders no `<loop_decisions>` block at all: the compute
-# and relay occasions were decided when their work was started and are not
-# weighing whether to take a floor, so the read would cost a query and change
-# nothing.
-#
-# Both values are `nora.domain.decision_log`'s own constants and neither is
-# spelled out here, so the writers a query asks for and the deciders the
-# block's note glosses cannot drift apart — the module's own rule, and the
-# reason those constants exist at all.
-# The shadow mirror's audience label: the mirror IS a send (it goes
-# through `deliver.build` and every guard that carries), but it is operator
-# review traffic, never room speech — its failures must not pollute the tag,
-# heartbeat or participation budgets, and a mirrored "spoke" must never read
-# as a live send on `nora_participation_spoke_total` (that counter moves only
-# on the live path below; the mirror has its own Deliverer and never touches
-# it).
+# Only undecided occasions need prior decisions. Shadow sends use a separate audience
+# so operator traffic cannot count as live speech.
 SHADOW_AUDIENCE = audience_names.SHADOW
 
 
 def proactive_occasion(rows: Sequence[Reminder]) -> Event:
-    """A `kind="proactive"` row — Nora's own earlier decision — coming due
-    (DEC-162): the ACT turn of the OODA loop whose DECIDE step wrote this row.
-
-    `person_id=None`, participation's shape: the row's owner is the reserved
-    `ai_peer` id, which is nobody in `identity.toml` by construction,
-    so this turn runs on nobody's authority and `build_context` accepts every
-    consequence of a `None` tagger. `speak` skips the unmapped-person refusal for it
-    exactly as it does for a participation turn.
-
-    `body` is the INTENT the Cognition session's `remind` wrote — «raise the dinner plan now
-    that people know where they are coming from» — put to her as what was
-    asked, in the asker's words, and the asker is her earlier self. The header carries
-    when she decided it and for when, and names the note it is about
-    (`payload["note_title"]`, stamped in code by `remind` at decision
-    time). The room transcript and graph presentations ground the act turn's
-    decision about whether the intention is still worth raising.
-
-    The heartbeat has already screened the row (`ProactiveScreen`): the flag,
-    and whether the note moved on the tag path since the row was linked. So a
-    row reaching this factory is one still worth a
-    turn. She may still decline: `SILENT` is reachable for this kind.
-    """
+    """Reconsider a due proactive intention in the current room before acting."""
     row = rows[0]
     # The brief's intent. Older rows hold free text here, so only exactly tell/ask
     # counts; a batch that asks anything is an ask, since one answer is then expected.
@@ -227,29 +165,8 @@ def compute_occasion(
     job: ComputeJob, result: JobResult, readback: DocumentReadBack | None = None,
     *, checkpoint: str = "", kept_files: tuple[str, ...] = (), kept: MediaBlob | None = None,
 ) -> Event:
-    """A finished compute job, as the occasion it is, delivered through
-    `FirePath.speak` (DEC-97).
-
-    `body` is the job's own task description PLUS its result summary —
-    the backend's own account of what it built (this text
-    passes R-18 like any other reply; the artifact bytes themselves do not).
-    Nora composes the actual group-facing message from this in her own
-    voice; this function only assembles what she is TOLD, not what she says.
-
-    `readback` is what code found when it read back each `document_id` the result named
-    (R-100). `None` means nobody read them back, so every id is reported missing: a link the
-    turn was not handed would be stripped anyway, and an unverified document is not saved.
-    The read-back URLs ride on the `Event` so the fire turn can seed its link carrier.
-
-    `checkpoint` is where a job that stopped had got to, already rendered to plain markdown by
-    the one checkpoint renderer; `kept_files` are the files code saw the
-    worker keep. Neither is the worker's report, and neither is read from it.
-
-    A result that carries its artifact's bytes (`result.media`, a video clip) is delivered as an
-    ATTACHMENT on her message, and its provider link is neither attached nor put in the body:
-    the room receives the clip, never a link that expires. `kept` is its custody handle when the
-    poller stored it in the library, so the audit row records the clip as Nora-held.
-    """
+    """Supply the task and result summary for composition. Only verified document
+    readbacks grant links. Treat unread documents as missing."""
     if readback is None:
         readback = DocumentReadBack(missing=tuple(result.document_ids))
     attachments: tuple[OutboundAttachment, ...] = ()
@@ -287,22 +204,8 @@ def compute_occasion(
 def relay_occasion(
     *, destination: Any, requester: PersonRef, text: str, from_platform: str,
 ) -> Event:
-    """A message somebody asked to be passed into another room (DEC-105),
-    following DEC-99's ruling: a new way for Nora to speak is an occasion on
-    this path, never a further send mechanism.
-
-    That ruling is what keeps R-1b's three links intact. A relay that called
-    `adapter.send` itself would bypass R-2's latch, R-4, R-6's leak scan,
-    R-18's egress scan AND A9's audit-first write in one step — and the last of
-    those is the one that bites quietly: the relayed message would appear in
-    the destination room with no row recording it, leaving a hole in that
-    room's transcript that Nora cannot see.
-
-    `person_id` is the REQUESTER's, so the destination's fire turn runs under
-    the authority of somebody `policy.is_allowed` has already cleared for that
-    room — and so the policy re-check at fire time applies to them, as it does to a
-    reminder's owner.
-    """
+    """Carry a requested message to a different room under the destination's
+    delivery guards."""
     return Event(
         platform=destination.platform,
         conversation_id=destination.primary_id,
@@ -317,20 +220,8 @@ def relay_occasion(
 
 
 def lost_job_occasion(job: ComputeJob) -> Event:
-    """A job whose delivery was lost across a restart.
-
-    Boot recovery cannot know whether the container finished: its handle lives
-    in an in-process backend's in-memory registry and did not survive
-    (`nora.app.compute_poller.recover`). So this must never say the job
-    FAILED — that is a claim about a container nobody looked at, and it may
-    well have built the thing perfectly.
-
-    What is true, and all that is true, is that she lost track of it. That is
-    R-27's `unavailable` — «I couldn't check», not «there is nothing» — and
-    saying it is what closes a promise that was otherwise left open forever:
-    the requester was told «I'm working on it» and would otherwise hear
-    nothing ever again.
-    """
+    """Report lost delivery after restart without claiming that the unobservable job
+    itself failed."""
     return Event(
         platform=job.platform,
         conversation_id=job.conversation_id,
@@ -345,22 +236,8 @@ def lost_job_occasion(job: ComputeJob) -> Event:
 def participation_occasion(
     *, platform: str, conversation_id: str, conversation_type: str = "group",
 ) -> Event:
-    """A room that has gone quiet, as the occasion it is.
-
-    The occasion with no stored row and nobody's request behind it —
-    `person_id=None`, because no person requested the turn. Every consequence
-    of a `None` tagger that
-    `build_context` documents is accepted here as it is there.
-
-    `body` is EMPTY on purpose, and the header says so: nothing was put to
-    her. The whole basis for the determination is the injected context — the
-    transcript and graph presentations assembled for the engagement prompt.
-    If the value of speaking is not visible in what is already in front of her,
-    it is not worth saying.
-
-    NOT in the reminder-derived event registry: the registry maps a due ROW's
-    kind to its factory, and there is no row. Driven directly through `FirePath.speak`.
-    """
+    """Offer the floor in a quiet room without inventing a requester or stored
+    event."""
     return Event(
         platform=platform,
         conversation_id=conversation_id,
@@ -377,30 +254,7 @@ _MIRROR_STYLE = RowStyle(handle="bullet")
 
 
 def _mirror_window(d: Determination) -> str:
-    """The closed window, rendered HERE rather than in `nora.obs.determination`.
-
-    That module is gated on importing no `nora.*` at all
-    (`test_the_module_imports_nothing_from_nora`), so it cannot reach the shared
-    renderer, and a private copy of the line format there is what must not
-    exist. Its ONE consumer is this file, which can import
-    `nora.domain.blocks` freely, so the render moves to the caller and the
-    constraint holds without a second implementation. (The COLLAPSE stays in
-    that module, in `window_from`, because `WindowRow.body` promises one line to
-    everything that reads it — the log record included, which never comes
-    through here.)
-
-    **`markup=False`: this is a Discord message, not a prompt.** An operator
-    reads these verdicts in a review channel, so `a < b && c` has to arrive as
-    `a < b && c` and a link has to stay clickable. The renderer is a PROMPT
-    renderer by default, whose escaping would write `&amp;` in front of a
-    person and break every URL on the line.
-
-    **`WINDOW_BODY_CHARS` is applied to text `window_from` has already
-    collapsed**, so the bound counts characters the reviewer will see. It is
-    applied BEFORE the renderer; with `markup=False` that is the same count
-    either way (under `markup=True` escaping could expand a clip of 120 `&`
-    into 600 characters).
-    """
+    """Render here to keep observability independent of engagement types."""
     if not d.window:
         return ""
     return render_rows(
@@ -458,12 +312,7 @@ class FirePath:
         # holds. `None` while `[documents]` is off.
         documents: DocumentsContextReader | None = None,
         tag_trace_store: Any = None,
-        # The unit's shared cognitive state reader (docs/design/cognition/context.md):
-        # bound at the composition root
-        # over the canonical stores, `None` in every harness that wires none.
-        # A PROACTIVE occasion withholds on an `unavailable` view — a claimed
-        # due row is not proof the act is still needed, and an unread premise
-        # is no check at all.
+        # Share unit state with tag turns so both paths see the same evidence.
         shared: Callable[..., Awaitable[SharedView]] | None = None,
         access: Any = None,  # `nora.access.IdentityAccess`; `None` → file `Persons` reads
     ) -> None:
@@ -471,31 +320,21 @@ class FirePath:
         self._shared_reader = shared
         self._computer = computer
         self._documents = documents
-        # BOUNDED, for the reason the debrief stage's own store calls are:
-        # the heartbeat holds this conversation's slot around the whole fire
-        # turn (`heartbeat.py` try_acquire -> release_and_dispatch), and
-        # `create_sql_engine` sets no `command_timeout`, so an unbounded read
-        # here wedges the conversation exactly as the unbounded read in
-        # `debrief.run` did.
+        # Bound storage waits because the heartbeat holds the conversation slot
+        # throughout the turn.
         self._standing_store_timeout_seconds = standing_store_timeout_seconds
-        # Lineage: the SAME value the
-        # tag path's assembler holds (`nora.app.assembler.lineage_policy`), so
-        # a fire turn's derived blocks are filtered for its room exactly as a
-        # tag reply's are. `None` is `[lineage] mode = "off"`.
+        # Apply the tag path's lineage policy so a different occasion cannot widen
+        # disclosure.
         self._policy = policy
         self._lineage = lineage
         self._persons = persons
         self._access = access or IdentityAccess.for_files(persons, policy)
         self._ambient = ambient or AmbientEngagement(EngagementGraph(self._access))
         self._records = records
-        # The shared quote-window resolver (DEC-195). `None` keeps
-        # `build_context`'s plain `context_window` fetch.
+        # Without a quote resolver, keep the plain transcript window.
         self._quote_window = quote_window
-        # The shared media join. A fire turn renders the SAME
-        # transcript block through the SAME prefill as a tag, so leaving it out
-        # here would reintroduce the two-consumer split on exactly the path
-        # nobody is watching when it fires — the argument the
-        # `name_transcript` projection below already makes.
+        # Join media on fire turns too so the same transcript renders consistently
+        # across occasions.
         self._media_join = media_join
         self._doctrine_store = doctrine_store
         self._metrics = metrics
@@ -504,9 +343,8 @@ class FirePath:
         # same map: fire-path eligibility is NOT platform-specific, so a
         # reminder set in a Discord channel fires into that channel.
         self._adapters = adapters
-        # Kind -> factory, the dispatch point for row-derived Events
-        # (DEC-139). Defaults to proactive rows only; the composition root wires
-        # the real registry.
+        # Dispatch row kinds through factories so only explicitly wired events can
+        # produce an occasion.
         self._event_registry = dict(
             event_registry if event_registry is not None else {"proactive": proactive_occasion}
         )
@@ -522,20 +360,8 @@ class FirePath:
         # a human is staring at a group chat — is the wrong bound here.
         self._timeout_seconds = timeout_seconds
         self._clock = clock
-        # Optional for the reason it is optional on the pipeline: `Room` reports
-        # an absent source as UNAVAILABLE rather than as an empty room, so a
-        # harness degrades honestly instead of answering "nobody is here" (R-5).
-        # Platform -> roster source: each room is looked up in its own
-        # platform's source, since a source does not know another platform's
-        # conversation ids (it would come back `available=False` and every
-        # room-scoped tool would answer «I could not look»).
-        #
-        # A MISSING platform here degrades rather than raising, unlike
-        # `_adapter_for`: `Room` already documents an absent source as
-        # UNAVAILABLE (never as an empty room), so the honest answer is already
-        # built, and an offline/eval composition legitimately has no roster at
-        # all. Delivering to the wrong platform is catastrophic; failing to
-        # read a roster is merely blind, and blind-but-saying-so is allowed.
+        # An unwired roster means membership is unavailable, never that the room is
+        # empty.
         self._rosters: Mapping[str, RosterSource] = rosters or {}
         self._profile_self_ids = self_ids
         # The link-preview fetcher, `None` unless `[preview].enabled` — see the
@@ -543,54 +369,22 @@ class FirePath:
         # `deliver.build`'s `composer` does not.
         self._preview_source = preview_source
         self._llm_state = llm_state
-        # Same tool-recall-log store the tag path threads (nora.engagement.
-        # pipeline.EngagementPipeline._tool_call_log_store) — `None` keeps
-        # this path exactly as inert as it already is for a deployment that
-        # has not wired one.
+        # Share tool recall with tag turns so earlier calls remain discoverable.
         self._tool_call_log_store = tool_call_log_store
-        # The durable reasoning-strip record. Optional and inert when `None`, exactly
-        # like `tool_call_log_store` above — the participation occasion is one
-        # of the two paths the watch labels, and this is where its rows come
-        # from.
+        # Without a store, reasoning removal has no durable record.
         self._reasoning_strip_store = reasoning_strip_store
-        # The participation occasion's runner:
-        # the SAME AgentRunner shape composed with `tool_choice="auto"` —
-        # the determination may end in silence, which `required` (the tag
-        # runner's pin) makes inexpressible. `None` whenever
-        # `[participation] enabled = false`; `_invoke` selects it by occasion
-        # kind, and a participation turn arriving with no runner composed is
-        # a wiring fault, not a turn to run on the tag runner.
+        # Participation needs automatic tool choice so declining the floor remains
+        # possible.
         self._participation_runner = participation_runner
-        # The proactive occasion's runner:
-        # the SAME `tool_choice="auto"` shape participation needs, for the
-        # same reason — the act turn may end in silence, and the tag runner's
-        # `required` pin makes that inexpressible. The composition root hands
-        # the one auto-runner object to both parameters when both occasions
-        # are wired; `None` whenever no proactive adaptor is composed, and a
-        # proactive row arriving then is a wiring fault `_invoke` raises on.
+        # Proactive acts may also decline a stale intention.
         self._proactive_runner = proactive_runner
-        # The shadow mirror. `shadow_channel` None means shadow mode is
-        # OFF (the shipped default — `[participation] shadow = false`), and
-        # `_mirror` returns without doing anything; set, every participation
-        # determination — speak AND silence — is mirrored to that channel on
-        # `shadow_platform`, through the same `deliver.build`/guards as any
-        # send, under `SHADOW_AUDIENCE`. The composition root wires it only
-        # when `enabled` AND `shadow` are both on, so a mirrored determination
-        # always cleared the room opt-in first.
+        # A configured mirror holds participation sends out of the live room.
         self._shadow_channel = shadow_channel
         self._shadow_platform = shadow_platform
-        # The gate's own review channel, separate config from
-        # the participation mirror above: one deployment may want gate
-        # verdicts without turn drafts, and while shadow is on there ARE no
-        # turn drafts to mirror.
-        # The shared decision log, written from `_determined` — the ONE method
-        # all four determination exits converge on, so the writer cannot come
-        # apart from the record it writes. `None` is the dormant default.
+        # Gate decisions and participation drafts can require different operator
+        # channels.
         self._decisions = decisions
-        # `<presence>` — the SAME reader the tag
-        # path's assembler holds, so a participation turn, a reminder and a
-        # proactive act turn know where they are the way a tag does. Read per
-        # turn; `None` renders the network alone.
+        # Apply the same presence disclosure policy to every occasion.
         self._presence = presence
 
     async def build_context(self, occasion: Event) -> TagContext:
@@ -602,16 +396,8 @@ class FirePath:
 
         transcript: tuple[TranscriptRow, ...] = ()
         if self._quote_window is not None:
-            # DEC-195. A fire occasion carries no
-            # single triggering message — `participation_occasion`'s
-            # `body=""`, `person_id=None`: she owes the turn to no one row —
-            # so there is no ONE quote to check the way the tag path has.
-            # `recent_for_window` reads the plain window first and, if a row
-            # INSIDE it quotes a parent that window does not itself resolve,
-            # grows to reach it — the same condition `_parent_of`
-            # (`nora.agent.prefill`) would otherwise fail on when this
-            # transcript is rendered. Its failure handling is the
-            # `stage="fire_context"` one below.
+            # Without a triggering row, any visible quote can require a wider window.
+            # Expand only for unresolved parents.
             transcript = await self._quote_window.recent_for_window(
                 conversation_id=occasion.conversation_id,
                 context_window=self._context_window,
@@ -623,18 +409,13 @@ class FirePath:
                     conversation_id=occasion.conversation_id, limit=self._context_window,
                 ))
             except Exception:
-                # `TranscriptInjection`'s behaviour, deliberately copied: a thinner
-                # turn beats no turn (R-5-adjacent). The counter is what says the
-                # turn ran blind.
+                # Preserve the turn with reduced context and count the missing read.
                 log.exception("fire context read failed; continuing with an empty transcript")
                 self._metrics.inc(
                     "nora_errors_total", stage="fire_context", platform=occasion.platform,
                 )
 
-        # The same one-name-space projection the tag path applies (DEC-80). A fire
-        # turn renders the SAME transcript block through the SAME prefill, so
-        # leaving it out here would reintroduce the two-name-space bug on exactly
-        # the path nobody is watching when it fires.
+        # Resolve transcript names consistently with tag turns.
         transcript = await self._access.name_transcript(
             transcript, platform=occasion.platform, scope=scope)
         if self._media_join is not None:
@@ -682,16 +463,14 @@ class FirePath:
         return SharedView(unit=unit or "", status="unavailable", as_of_ms=now_ms)
 
     async def _room_members(self, occasion: Event) -> tuple[PersonRef, ...]:
-        """This room's listed persons for `<room_members>` (a pure lookup, no
-        read), the same answer the tag path's assembler gives."""
+        """Return configured room members without a live roster lookup."""
         if self._policy is None and self._access.is_file_backend:
             return ()
         return await self._access.room_refs(
             occasion.platform, occasion.conversation_id)
 
     async def _read_computer(self, occasion: Event) -> ComputerView | None:
-        """`<computer>` for this occasion's room, or `None` (no reader, or a
-        room not using the computer). The reader never raises."""
+        """Read current computer state when the room has access."""
         if self._computer is None:
             return None
         return await self._computer.read(
@@ -700,8 +479,7 @@ class FirePath:
         )
 
     async def _read_documents(self, occasion: Event) -> DocumentsView | None:
-        """`<documents>` for this occasion's room, or `None` (no reader, none yet,
-        or the read failed). The reader never raises."""
+        """Omit the document block on missing, empty or failed reads."""
         if self._documents is None:
             return None
         return await self._documents.read(
@@ -710,9 +488,7 @@ class FirePath:
         )
 
     async def _read_presence(self, occasion: Event) -> Presence | None:
-        """Where she is for this occasion's room, read now, or `None` with no
-        reader wired. Never raises: the reader is written not to, and a
-        failure here costs `<presence>` its detail, never the turn."""
+        """Read room-scoped presence at turn time without propagating failures."""
         if self._presence is None:
             return None
         try:
@@ -781,20 +557,8 @@ class FirePath:
         # into — carries the tag id without naming it (nora.obs.logging's
         # contextvar bridge), so a fire turn is greppable exactly like a tag.
         bind_tag_id(ctx.tag_id)
-        # A PROACTIVE act withholds when its fresh-fact check could not run:
-        # the claimed due row is not proof the act is still needed, and a
-        # shared view that failed to read is «could not check», never
-        # «nothing pending». `failed_error` is the honest resolution for a
-        # turn that never ran; the heartbeat resolves the row on it and the
-        # crash-sweep does not mistake it for a delivery.
-        # A proactive act's own REQUIRED checks are fail-closed: pending
-        # and FIRING arbitration (`acts`), the delivery/turn facts
-        # (`turns`) and authored sends (`sends`) — any of those unread is
-        # «could not check» for THIS act, never «nothing pending». Optional
-        # display coverage (positions/findings/ledger readbacks) may degrade
-        # the prompt without starving every proactive act forever (design
-        # 20 §5, "unrelated old history or a display-only cap must not
-        # permanently prevent all proactive activity").
+        # A claimed row proves only that an act is due. Withhold it if current evidence
+        # cannot establish need.
         if occasion.kind == "proactive" and ctx.shared is not None:
             failed = {
                 name for name, state in ctx.shared.sources
@@ -818,31 +582,12 @@ class FirePath:
                     platform=occasion.platform,
                 )
                 return "failed_error"
-        # TRUE SHADOW: while the mirror is wired, a participation turn NEVER
-        # live-sends — `send_permitted` is forced False so the Deliverer holds
-        # the message at the last inch and `_turn` mirrors the draft instead.
-        # The operator reviews determinations on the shadow channel; the room
-        # hears nothing until the flip (shadow = false). This is what makes
-        # shadow a review surface rather than a live send with a copy.
+        # Block delivery at the send boundary so only the operator mirror can receive a
+        # shadow draft.
         if occasion.kind == "participation" and self._shadow_channel is not None:
             send_permitted = False
         try:
-            # THE ROOT SPAN, for EVERY occasion: without it a kind's `_turn`
-            # path would produce a trace with NO ROOT (sibling spans, no name,
-            # none of the `nora.*` attributes), which is N traces rather than
-            # one with gaps, and the instrument catalogue's first rule is one
-            # root per entry point. An outcome such as `failed_timeout` is in
-            # Postgres, so the trace needs a span to annotate it onto.
-            #
-            # An unprompted path is where this matters MOST: nobody is waiting
-            # on it, so a silent failure has no human to notice it.
-            #
-            # `generation` kind on every occasion, not just participation: each
-            # of them contains a real model call, which is what the Langfuse
-            # sampler selects on. `nora.outcome` is annotated on the way out so
-            # the string an occasion answers with — `sent`,
-            # `failed_timeout`, `failed_policy`, `failed_error`, `SILENT` — is
-            # readable in the trace rather than only in the row.
+            # Group all stage spans under a single root per occasion.
             with span(
                 occasion.kind,
                 **{TRACE_KIND: "generation",
@@ -868,16 +613,7 @@ class FirePath:
             clear_tag_id()
 
     def _adapter_for(self, platform: str) -> PlatformAdapter:
-        """The adapter this occasion is owed on, or a hard failure.
-
-        Raises rather than falling back to any wired adapter, the same
-        judgement `EngagementPipeline._adapter_for` makes and for the same
-        reason: speaking a reminder into a room on another platform is worse
-        than not speaking it. Raised inside `_turn`, whose outer guard turns it
-        into `failed_error` plus `nora_silent_failures_total{reason=
-        "handler_error"}` — so the wiring fault is observable rather than
-        silent (R-5), and the row is not left claiming it fired.
-        """
+        """Fail rather than crossing platforms when the destination adapter is missing."""
         try:
             return self._adapters[platform]
         except KeyError:
@@ -891,10 +627,7 @@ class FirePath:
         adapter: PlatformAdapter | None = None,
     ) -> str:
         """Run the fire turn and let shutdown cancellation reach its caller."""
-        # The three the `finally` reads. LOCALS, never attributes: `FirePath` is
-        # built once per process and outlives every turn, so state parked on
-        # `self` would let one turn's stop reason describe the next one's
-        # delivery — the shape `Handler._guards` had.
+        # Keep cleanup state local because concurrent occasions share one FirePath.
         handle = None
         stop_reason: str | None = None
         completed = False
@@ -926,11 +659,8 @@ class FirePath:
             )
             identity = await bound_adapter.resolve_identity()
             self_ids = frozenset(getattr(identity, "aliases", ()))
-            # Without this every @-mention in the transcript — including mentions
-            # of Nora herself — reaches the model as U+FFFC. Same placement as the
-            # tag path: on the assembled context, never at ingest (the audit
-            # stores what arrived) and never in the prefill (which may not import
-            # nora.platform).
+            # Replace mention placeholders with names before the transcript reaches the
+            # model.
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,
                 self_ids=self_ids, metrics=self._metrics,
@@ -974,39 +704,15 @@ class FirePath:
                 cacheable_tools=self._registry.cacheable_tools(),
                 tool_call_log_store=self._tool_call_log_store,
                 reasoning_strip_store=self._reasoning_strip_store,
-                # The participation SEND cooldown. True on every other
-                # occasion — the heartbeat has no cooldown, and this keyword's
-                # whole reason for travelling through `deliver.build` rather
-                # than sitting in the trigger alone is that the trigger decides
-                # and the `Deliverer` enforces, at the last inch.
+                # Only unsolicited participation observes a send cooldown.
                 send_permitted=send_permitted,
-                # R-97, armed on the participation occasion ALONE. `None` everywhere else is the
-                # rule off, and each
-                # `None` is a decision rather than an omission: a reminder, a
-                # relay and a finished compute job
-                # all exist BECAUSE something is owed to somebody, so a turn
-                # that looked and found nothing still owes them that sentence
-                # — `lost_job_occasion` is the extreme case, a whole occasion
-                # whose only content is «I couldn't check». Proactive is the
-                # one near-miss: it shares participation's right to silence
-                # and nobody asked there either, but its false-speak
-                # rate is unmeasured, and arming a rule on an occasion no
-                # instrument is watching ships a change with nothing able to
-                # report what it did.
-                #
-                # The set comes from the REGISTRY, so the tools R-97 watches
-                # are derived from the same table that declares them; a
-                # literal here would be a second copy of it.
+                # Apply the false-speak guard only to participation. Requested
+                # deliveries can owe an explicit unavailable answer.
                 lookups=(
                     self._registry.lookup_tools() if participation else None
                 ),
-                # A fire turn is still a message into a real group, so it gets
-                # the same outbound decoration the tag path does — the same
-                # `roster_source`, the same `Persons`. Threaded rather than
-                # left `None` for the reason this module reuses `deliver.build`
-                # at all: a reminder answered in her own voice that cannot tag
-                # the person it is FOR ("@grant 你話要我提你…") is the one
-                # shape where a mention is most obviously wanted.
+                # Route fire messages through the same outbound decoration as direct
+                # replies.
                 composer=OutboundComposer(
                     platform=occasion.platform, conversation_id=occasion.conversation_id,
                     metrics=self._metrics, access=self._access,
@@ -1019,9 +725,8 @@ class FirePath:
             room = Room(
                 platform=occasion.platform, conversation_id=occasion.conversation_id,
                 roster_source=self._rosters.get(occasion.platform), access=self._access,
-                # `None` for an occasion nobody asked for, which is what makes
-                # `Room.scope()` report UNAVAILABLE there rather than a room —
-                # the honest state (R-21), not a degraded one.
+                # Omit an invented requester so room tools report unavailable scope
+                # when nobody asked.
                 tagger=tagger, self_ids=self_ids,
             )
             # Shadow-held participation stays strict because the draft goes
@@ -1053,16 +758,11 @@ class FirePath:
                 # onward (8765_44837).
                 relay_turn=occasion.kind == "relay",
                 location_trusted=fire_convo.location if fire_convo is not None else False,
-                # DEC-89: the same carrier `handle`'s `Deliverer` holds. A fire
-                # turn can absolutely recommend a place («你話要我提你訂枱») and
-                # is a message into a real group, so it gets the link behaviour
-                # for the same reason it gets the `OutboundComposer` above.
+                # Share earned links with the deliverer so it can restore omitted
+                # references.
                 links=handle.links,
             )
-            # R-100: the documents code read back for this occasion (a finished job's) were
-            # handed to her in the body, so their links are hers to repeat. Seeded AFTER the
-            # surface is built, because building the tools arms the carrier; before it, the
-            # mint is a no-op and delivery would strip the very links we are delivering.
+            # Seed the carrier only with verified document URLs supplied to this turn.
             for url in occasion.document_urls:
                 handle.links.mint_document(url, published=False)
             for url in occasion.attached_urls:
@@ -1093,27 +793,15 @@ class FirePath:
                 participation=participation, proactive=proactive,
                 audience=audience,
             )
-            # `truncation_reason`'s "the turn reached the end of its try block",
-            # decided HERE rather than at the end of it. The tag path can leave
-            # it to the last line because a failed invocation returns early
-            # there; a fire turn that timed out AFTER delivering still answers
-            # `sent` (the outcome is `sent` iff the group heard something),
-            # so it runs on to the end of this block, and a `completed = True`
-            # down there would tell `truncation_reason` the invocation finished
-            # when it was abandoned mid-reply — the one case this counter exists
-            # for.
+            # Capture invocation completion now because a timeout after delivery still
+            # counts as sent but can truncate the reply.
             completed = failure is None
             if not handle.deliverer.delivered:
                 if failure is not None:
                     return failure
                 if participation:
-                    # WHAT the declined floor was made of. Two completely
-                    # different turns end here — she had nothing to say, or she
-                    # wrote the answer as prose and never routed it through
-                    # `reply_send` — and `nora_participation_silence_total`
-                    # counts them as one. The length goes to INFO because it
-                    # separates them without putting group speech in the log;
-                    # the prose itself is DEBUG, for a deliberate diagnosis.
+                    # Distinguish a genuine decline from a drafted message held at
+                    # delivery.
                     if final_text.strip():
                         log.info(
                             "participation turn declined the floor holding %d "
@@ -1124,12 +812,8 @@ class FirePath:
                             "unrouted participation prose (tag=%s): %s",
                             ctx.tag_id, final_text,
                         )
-                    # SILENT, not FAILED_ERROR: a participation turn that
-                    # delivered nothing is the HEALTHY default, whether
-                    # the model declined the floor or the send cooldown held
-                    # its message — `_invoke` has already filed the turn under
-                    # `nora_participation_silence_total`, or as an ordinary
-                    # silent failure if a budget cap cut it off.
+                    # A completed participation turn may intentionally leave the room
+                    # silent.
                     await self._determined(
                         occasion, ctx, doctrine, verdict="silent",
                         texts=handle.deliverer.held_texts or (
@@ -1140,25 +824,15 @@ class FirePath:
                     )
                     return SILENT
                 if proactive:
-                    # SILENT, for participation's reason: she was
-                    # offered her own earlier intention and declined it —
-                    # the note moved, somebody already said it, it would not
-                    # help. The heartbeat maps this to DONE with
-                    # outcome="silent", so the decision log reads a
-                    # restraint as a restraint and not as a failure.
-                    # `_invoke` has already counted it on
-                    # `nora_proactive_silence_total`, or as a silent failure
-                    # if a budget cap cut the turn off before it decided.
+                    # A fresh check can invalidate an earlier intention. Declining it
+                    # is healthy.
                     if final_text.strip():
                         log.info(
                             "proactive turn declined holding %d chars of "
                             "unrouted prose (tag=%s)", len(final_text), ctx.tag_id,
                         )
-                    # Proactive has no send cooldown and no mirror, so `held`
-                    # is False and `_determined` reaches the log alone — which
-                    # is the whole reason this call exists: otherwise the act
-                    # turn's restraint would leave only a counter and a row with
-                    # `outcome="silent"`, nothing saying what it declined.
+                    # Proactive decisions have no cooldown or mirror but still belong
+                    # in the log.
                     await self._determined(
                         occasion, ctx, doctrine, verdict="silent",
                         texts=(final_text,) if final_text.strip() else (),
@@ -1167,10 +841,7 @@ class FirePath:
                     return SILENT
                 return FAILED_ERROR
 
-            # A delivered reply implies a successful invocation — the touch
-            # `deliver.check_outcome` performs, reimplemented rather than
-            # inherited. Without it a process whose only recent speech was
-            # a reminder reports a stale LLM on `GET /health`.
+            # Record the successful delivery even when later invocation work fails.
             if self._llm_state is not None:
                 self._llm_state.last_success_at = time.time()
             if proactive:
@@ -1252,40 +923,13 @@ class FirePath:
         proactive: bool = False,
         audience: str = AUDIENCE,
     ) -> tuple[str | None, str | None, str]:
-        """The model call, with the heartbeat's own timeout and its own
-        accounting. Returns `(failure, stop_reason, final_text)`: the
-        failure name — or None if the loop finished — how the loop ENDED, and
-        the prose the model wrote (DEC-93).
-
-        A `None` failure does NOT mean she spoke — `_turn` asks the `Deliverer`
-        that. It means the invocation completed, which is a different fact, and
-        conflating them is what `deliver.check_outcome`'s `stop_reason`
-        parameter exists to prevent (R-23).
-
-        `stop_reason` is handed back rather than only counted here for the
-        reason `invoke.run` hands it back: `truncation_reason` needs it, and
-        `None` (the invocation never returned) means something different from
-        `"limit_turns"` — a distinction `_turn`'s `finally` cannot recover
-        afterwards.
-
-        `final_text` travels for the shadow mirror: on a participation
-        turn it is the DECLINE draft — what she would have said and why she
-        stayed silent — which the mirror posts for review. The DEC-93 recovery
-        branch below never fires on that occasion, so there it is only ever a
-        draft, never a delivered message.
-        """
+        """Invoke under the heartbeat timeout and retain failure, stop reason and prose for outcome handling."""
         started = time.perf_counter()
         stop_reason: str | None = None
         # Optional prose is kept for the calling room's recovery path.
         final_text = ""
         failure: str | None = None
-        # The participation occasion runs on its OWN runner — the composition
-        # root builds it with `tool_choice="auto"`, because a determination
-        # that ends in silence must be expressible and the tag runner's
-        # `required` pin would demand a send. `None` means the occasion was
-        # admitted with no runner composed — a wiring fault, raised (and so
-        # counted as `handler_error` by `_turn`), never quietly downgraded to
-        # the tag runner.
+        # Use automatic tool choice for optional speech so silence remains possible.
         runner = self._runner
         if participation:
             if self._participation_runner is None:
@@ -1338,41 +982,22 @@ class FirePath:
             )
             failure = FAILED_ERROR
         finally:
-            # `audience` on both, and it is not symmetry for its own sake: this
-            # turn was bounded by `[heartbeat] timeout_seconds`, not the tag
-            # tier's, so an unlabelled sample blends two populations with two
-            # different ceilings and describes neither. Same for the stop
-            # reason — the `limit_.*` alarm has to say which path ran out of
-            # budget, because the caps differ.
+            # Attribute timeout and latency to the audience whose budget governed the
+            # turn.
             self._metrics.observe(
                 "nora_llm_latency_seconds", time.perf_counter() - started,
                 audience=audience,
             )
-        # AFTER the try/finally and before anything is recovered or delivered,
-        # for `nora.engagement.stages.invoke.run`'s reason: a fire turn that
-        # timed out or raised still writes what its loop had already done, and
-        # awaiting inside a `finally` on a cancelled task re-raises out of the
-        # cleanup path. `flush` is idempotent, swallows its own exceptions and
-        # no-ops when the loop never went multi-turn.
-        #
-        # BOUNDED INSIDE `flush`, by the rule `_standing_store_timeout_
-        # seconds` states in this class's `__init__`: the heartbeat holds this
-        # conversation's slot around the whole fire turn, and an unbounded
-        # store await here would wedge it.
+        # Flush partial reasoning records after cleanup, before recovery. Awaiting
+        # inside cancelled cleanup risks losing the record. Bound the wait while
+        # holding the slot.
         if reasoning_watch is not None:
             await reasoning_watch.flush()
         if stop_reason is not None:
             self._metrics.inc(
                 "nora_llm_stop_reason_total", reason=stop_reason, audience=audience,
             )
-        # DEC-93, before the silent-failure accounting: recover the prose she
-        # wrote without routing it through the tool. Same narrow conditions as
-        # the tag path — `end_turn` only, nothing delivered, non-empty — and
-        # through `deliver`, so every guard still applies. NEVER on the
-        # participation occasion: there the prose was written under
-        # `tool_choice="auto"`, so ending in text IS the model declining the
-        # floor — "no grounded value is silence", and recovering the draft
-        # would deliver exactly the turn the determination declined.
+        # Recover eligible completed prose before counting a missing send.
         if (
             not participation
             # NEVER on the proactive occasion either, for the same reason:
@@ -1380,10 +1005,8 @@ class FirePath:
             and not proactive
             and failure is None
             and stop_reason == "end_turn"
-            # See the tag path: a cancelled model call ends with the GUARD's
-            # string. Worse here — recovering it would set `delivered`, so
-            # `_turn` returns SENT, the reminder row is written done and never
-            # retried, and a reminder that never fired is recorded as fired.
+            # Cancelled calls contain guard text. Recovering it would expose the veto
+            # and falsely mark delivery.
             and not guard.cancelled_model_call
             and not deliverer.delivered
             and final_text.strip()
@@ -1395,21 +1018,11 @@ class FirePath:
                 "(tag=%s, %d chars)", ctx.tag_id, len(final_text),
             )
 
-        # `called`, not `attempted` — as in the tag path's
-        # `check_outcome`. A fire turn whose reply
-        # was guard-refused DID call the tool, and reporting it as
-        # `no_send_call` double-counts one failure under two names. A
-        # participation turn whose send was held by the cooldown is the same
-        # shape: `called` is True, and the hold was policy, not malfunction.
+        # A refused reply still called the tool. Keep that distinct from an omitted
+        # call.
         if failure is None and not deliverer.delivered and not deliverer.called:
             if participation and stop_reason not in deliver.BUDGET_STOP_REASONS:
-                # THE HEALTHY DEFAULT: the
-                # model was offered the floor and declined it. Its own series,
-                # gated on a completed invocation and a non-budget stop — a
-                # turn R-8's caps cut off before it could decide is an ordinary
-                # malfunction and falls through to `nora_silent_failures_total`
-                # below, NEVER here, or the budget-cut signal would read as
-                # success.
+                # Count a voluntary decline only after a completed invocation.
                 self._metrics.inc(
                     "nora_participation_silence_total", platform=platform,
                 )
@@ -1421,11 +1034,8 @@ class FirePath:
                     "nora_proactive_silence_total", platform=platform,
                 )
             else:
-                # The loop finished and she never called `reply_send`, or one of
-                # R-8's caps cut it off. Labelled the way `check_outcome` labels it
-                # (R-23) — `no_send_call` and `limit_total_tokens` are different
-                # failures. Every OTHER way of not delivering implies
-                # `attempted` and has already counted itself inside `Deliverer`.
+                # Distinguish missing send calls from budget exhaustion for required
+                # deliveries.
                 reason = (
                     stop_reason if stop_reason in deliver.BUDGET_STOP_REASONS else "no_send_call"
                 )
@@ -1466,25 +1076,7 @@ class FirePath:
         verdict: Verdict, texts: Sequence[str], held: bool,
         stop_reason: str | None,
     ) -> None:
-        """Record ONE determination — a turn that could have spoken, and what
-        it decided — on every sink that is wired for it.
-
-        Two sinks, and the difference between them is the point. The log takes
-        every determination, participation's and proactive's alike, needs no
-        channel and costs no send; the shadow mirror takes participation's
-        only, and only where the operator wired a channel to review them in.
-        Without the log, a proactive decision (the act turn declining its own
-        earlier intention) would be readable nowhere but as a counter and a
-        database row, and a participation decision in a room with no mirror
-        nowhere at all.
-
-        Called at four sites in `_turn`: participation and proactive, silent
-        and spoke. `held` is only ever true for participation — proactive has
-        no send cooldown — which is why `shadow_hold` is conjoined with the
-        occasion rather than read off the channel alone: a proactive
-        determination is never held by anything, and a field that says
-        otherwise would be a fact nothing produced.
-        """
+        """Log all determinations and mirror only configured participation decisions."""
         d = Determination(
             occasion=occasion.kind,
             platform=occasion.platform,
@@ -1504,32 +1096,7 @@ class FirePath:
             await self._mirror(occasion, ctx, doctrine, d)
 
     async def _log_decision(self, occasion: Event, d: Determination) -> None:
-        """The determination as a DECISION-LOG row — the sink another decider
-        can read.
-
-        The log and the mirror are both write-only as far as a prompt is
-        concerned: one goes to a file, one goes to a channel an operator reads.
-        Neither is reachable from the gate deciding whether to admit the next
-        window in this room, or from a proactive decider deciding what to raise
-        in it later. That is the gap this sink closes: three decision paths,
-        one room, shared state.
-
-        **`disposition`, never her words.** `Determination.texts` is her reply
-        or the draft she declined to send; it stays in the DEBUG half of the
-        determination log and in the audit rows. What goes in the row is the
-        four-way outcome — `spoke` / `held_shadow` / `held_cooldown` /
-        `declined` — which is a label this codebase derives rather than a
-        model authors. That is what lets the row ride into a cheap external
-        gate call without becoming an egress question.
-
-        Only the two occasions that CAN decline the floor are logged. A
-        compute result or a relay is not a decision about whether to
-        speak — it was decided when the work was started — and putting it here
-        would dilute the block with rows no decider can act on.
-
-        `record` never raises and never blocks past its own timeout, so this
-        cannot change the turn's outcome, the property `_mirror` also holds.
-        """
+        """Share each determination with other deciders independently of mirror delivery."""
         if self._decisions is None:
             return
         writer: DecisionWriter | None = (
@@ -1549,26 +1116,7 @@ class FirePath:
         self, occasion: Event, ctx: TagContext, doctrine: Any,
         d: Determination,
     ) -> None:
-        """The shadow mirror: post one participation determination —
-        speak AND silence — to the shadow channel, for operator review before
-        the flip.
-
-        NOT a third send path: the mirror goes through `deliver.build` and
-        the `Deliverer`'s guards (R-2/R-4/R-6/R-18, audit-first) exactly like
-        any send, under `SHADOW_AUDIENCE` so its failures never read as tag,
-        heartbeat or participation room speech. It is never counted on
-        `nora_participation_spoke_total` — that series moves only on the live
-        path in `_turn`, and this Deliverer is a separate one. It runs for
-        participation occasions only (`_turn`'s two call sites), and only
-        when the composition root wired a channel (`[participation] shadow =
-        true`, which itself sits on top of `enabled` and the room opt-in).
-
-        Fail-soft in both directions an operator cares about: a missing
-        adapter or a faulted send is logged and counted
-        (`nora_errors_total{stage="participation_shadow"}`), and NEVER changes
-        the reviewed turn's outcome — review traffic must not be able to break
-        the path it reviews.
-        """
+        """Send participation decisions, including silence, only to the operator channel."""
         if self._shadow_channel is None:
             return
         try:
@@ -1609,21 +1157,13 @@ class FirePath:
                 send_permitted=True,
                 content_checks=self._registry.content_checks,
             )
-            # `d.shadow_hold` is true here by construction: this method returns
-            # early without a channel, and `_determined` conjoins the channel
-            # with the participation occasion. That is the true-shadow reading:
-            # a held text is held by the shadow
-            # gate, never by the cooldown, because the mirror exists to review
-            # cooldown-held messages and so is never cooldown-gated.
+            # A configured mirror implies that live delivery was held.
             mirrored = await handle.deliverer.deliver(
                 render_mirror(d, window=_mirror_window(d)), source="shadow",
             )
             if not mirrored:
-                # A guard REFUSAL returns False rather than raising, so without
-                # this check the stage would count zero errors while dropping
-                # determinations the operator was waiting to review. False
-                # also covers a send that reached the wire and failed, so the
-                # line names `last_outcome` rather than asserting a guard.
+                # A guard can refuse delivery without raising. Count that refusal as a
+                # mirror failure.
                 log.error(
                     "participation shadow mirror not delivered: %s (tag=%s)",
                     handle.deliverer.last_outcome or "unknown", ctx.tag_id,
@@ -1642,31 +1182,7 @@ class FirePath:
 def _synthetic_message(
     occasion: Event, ref: PersonRef | None,
 ) -> NormalizedMessage:
-    """The synthetic message of a fire turn. Built in memory only — nothing writes it.
-
-    `body` is `Event.body`: for a proactive row the intent her earlier pass
-    wrote, put to her at the due time AS a request. The circumstances deliberately do NOT
-    go here — they belong in the header — because a body that is anything other
-    than what somebody actually wrote breaks that premise.
-
-    `sender_id` and `timestamp` are blank/0: falsy, which is what makes
-    `indicate.begin` return None and "no reactions" hold without a flag
-    anywhere. `timestamp` is `0` and not `None` because the field is `int`.
-
-    `sender_name` falls back to `Event.speaker` when no `PersonRef` resolved,
-    so a turn nobody asked for still names the author of the words it carries.
-
-    **`voice` is left at its `False` default, DELIBERATELY.** Every occasion
-    that reaches here — a reminder, a proactive row, a participation turn, the
-    destination half of `room_send` — goes out as TEXT, even when the request
-    that created it was SPOKEN: a reminder asked for aloud at 14:00 arrives as
-    a message in the room at 20:00.
-
-    The routing key is the TURN, so this default is what decides the surface;
-    a deferred reply can always be a text message. Speaking unprompted into a
-    voice channel is a much larger claim than answering a question that was
-    just asked in one.
-    """
+    """Build an in-memory trigger from the occasion without adding a transcript row."""
     return NormalizedMessage(
         platform=occasion.platform,
         conversation_id=occasion.conversation_id,
