@@ -371,24 +371,19 @@ async def append_only_as_of(
 
 
 async def copy_versions(
-    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict, dict]],
+    conn: AsyncConnection, table: str, copies: list[tuple[dict, dict, dict]],
 ) -> None:
-    """Give each copy (source key, copy key, overlay, links) its source's versions, so a past
-    clock holds it when it held the source. `links` maps a link column's source parent to its
-    copy; any other link is kept as it was. The copy's own insert closes the chain."""
+    """Give each copy (source key, copy key, overlay) its source's versions, links as they were,
+    so a past clock holds it when it held the source. The copy's own insert closes the chain."""
     if not copies:
         return
     await conn.execute(sa.text("""
         WITH pairs AS (
             SELECT * FROM jsonb_to_recordset(CAST(:pairs AS jsonb))
-                AS p(source_key jsonb, copy_key jsonb, overlay jsonb, links jsonb)
+                AS p(source_key jsonb, copy_key jsonb, overlay jsonb)
         ), ordered AS (
             SELECT h.id AS source_id, h.superseded_by AS source_next, p.copy_key, h.op,
-                   h.image || p.overlay || coalesce((
-                       SELECT jsonb_object_agg(l.key, l.value -> (h.image ->> l.key))
-                         FROM jsonb_each(p.links) l WHERE l.value ? (h.image ->> l.key)
-                   ), '{}'::jsonb) AS image,
-                   h.recorded_at, h.superseded_at
+                   h.image || p.overlay AS image, h.recorded_at, h.superseded_at
               FROM row_history h JOIN pairs p ON h.row_key = p.source_key
              WHERE h.table_name = :table
              ORDER BY h.recorded_at, h.id
@@ -402,8 +397,8 @@ async def copy_versions(
           FROM versions v
           LEFT JOIN versions n ON n.source_id = v.source_next AND n.copy_key = v.copy_key
     """), {"table": table, "pairs": json.dumps([
-        {"source_key": source, "copy_key": copy, "overlay": overlay, "links": links}
-        for source, copy, overlay, links in copies
+        {"source_key": source, "copy_key": copy, "overlay": overlay}
+        for source, copy, overlay in copies
     ], default=str)})
 
 

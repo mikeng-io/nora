@@ -134,22 +134,21 @@ async def _hold_copies_as_sources(
     # A saved place's every unit row is a copy; its unscoped original is deleted, not kept.
     if not isinstance(keys, tuple) or table is PRESENCE_PLACES:
         return
-    links = await _unit_parents(conn, table, sources, copies)
     await copy_versions(conn, table.name, [(
         {key: source[key] for key in keys},
         {key: copy[key] for key in keys},
         {name: copy[name] for name in (*keys, "unit", "graph_id", "kind")},
-        link,
-    ) for source, copy, link in zip(sources, copies, links, strict=True)])
+    ) for source, copy in zip(sources, copies, strict=True)])
+    if (column := _LINKS.get(table.name)) is not None:
+        await relink_versions(conn, table.name, column, await _unit_parents(
+            conn, table, column, sources, copies))
 
 
 async def _unit_parents(
-    conn: AsyncConnection, table: sa.Table, sources: list[RowData], copies: list[dict],
-) -> list[dict[str, dict[str, int]]]:
-    """Map each parent a source's versions name to that parent's copy in the copy's unit."""
-    column = _LINKS.get(table.name)
-    if column is None:
-        return [{} for _ in copies]
+    conn: AsyncConnection, table: sa.Table, column: str, sources: list[RowData],
+    copies: list[dict],
+) -> list[dict]:
+    """Each parent a source's versions name that has a copy in a copy's unit, as a move."""
     h = ROW_HISTORY.c
     named = sa.cast(h.image[column].astext, sa.Integer)
     held = await conn.execute(sa.select(h.row_key["id"].as_integer(), named).distinct().where(
@@ -159,18 +158,14 @@ async def _unit_parents(
     parents: dict[int, set[int]] = defaultdict(set)
     for source, parent in held.all():
         parents[source].add(parent)
-    asked = [(slot, parent) for slot, source in enumerate(sources)
-             for parent in sorted(parents[source["id"]])]
+    asked = sorted({(copy["unit"], parent) for source, copy in zip(sources, copies, strict=True)
+                    for parent in parents[source["id"]]})
     batch = AggregateInputs()
-    await batch.span_links(conn, [
-        ({column: parent}, copies[slot]["unit"], False) for slot, parent in asked
-    ])
+    await batch.span_links(conn, [({column: parent}, unit, False) for unit, parent in asked])
     found = batch.links.get(column, {})
-    links: list[dict[str, dict[str, int]]] = [{column: {}} for _ in copies]
-    for index, (slot, parent) in enumerate(asked):
-        if index in found:
-            links[slot][column][str(parent)] = found[index]
-    return links
+    return [{"unit": unit, "source": parent, "copy": found[index]}
+            for index, (unit, parent) in enumerate(asked)
+            if index in found and found[index] != parent]
 
 
 async def _relink_children(
