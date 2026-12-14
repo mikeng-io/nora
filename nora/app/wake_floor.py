@@ -11,7 +11,7 @@ import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent.egress import mask_coordinates
 from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
+from nora.agent.room import Room, RoomView
 from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
@@ -19,8 +19,10 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import LiveRoom, room_key, split_room
 from nora.domain.media_join import MediaJoin
+from nora.domain.ports import Roster
 from nora.domain.presence import PresenceFix, recent_fix
 from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.self_presence import UnitRooms
 from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
@@ -188,13 +190,19 @@ class WakeRoomFloor:
                 rooms[key] = room
 
         aliases = frozenset(keys) - direct
+        # Each room's members are read once: the unit's presence and directory reuse them.
+        read = {key: self._room(room.platform, room.primary_id, now) for key, room in rooms.items()}
+        async with asyncio.TaskGroup() as tasks:
+            seen = {key: tasks.create_task(room.scope()) for key, room in read.items()}
         async with asyncio.TaskGroup() as tasks:
             views = {
-                key: tasks.create_task(self._unit_room(room, now, by_room[key], allowed, aliases))
+                key: tasks.create_task(self._unit_room(
+                    room, seen[key].result(), now, by_room[key], aliases))
                 for key, room in rooms.items()
             }
-            directory = tasks.create_task(self._unit_directory(allowed, claim, now))
-            presence = tasks.create_task(self._unit_presence(allowed))
+            unit = tasks.create_task(self._unit_reads(
+                allowed, claim, now, {key: room.roster for key, room in read.items()}))
+        presence, directory = unit.result()
         sections: dict[str, list[ContextBlock]] = {"members": [], "documents": []}
         lines: list[TranscriptLine] = []
         unavailable: list[str] = []
@@ -238,9 +246,9 @@ class WakeRoomFloor:
                 )), when_empty="self_close")
                 for name, blocks in sections.items()
             ),
-            presence.result(),
+            presence,
             transcript,
-            directory.result(),
+            directory,
             render_reads(
                 tuple((label, label) for label in await self.shared_rooms(scope.unit)),
                 whole_unit=True,
@@ -248,13 +256,12 @@ class WakeRoomFloor:
         ), frozenset(shown)
 
     async def _unit_room(
-        self, room: Conversation, now: datetime, stimuli: list[GraphStimulus],
-        allowed: frozenset[str], aliases: frozenset[str],
+        self, room: Conversation, view: RoomView, now: datetime, stimuli: list[GraphStimulus],
+        aliases: frozenset[str],
     ) -> tuple[tuple[ContextBlock, ...], TranscriptRead | None]:
         platform, id_ = room.platform, room.primary_id
         key = room_key(platform, id_)
         label = room.label or key
-        view = await self._room(platform, id_, now).scope()
         unavailable = not view.available or view.degraded
         now_ms = int(now.timestamp() * 1000)
         documents = await self._document_index(room, id_, room.unit, now_ms)
@@ -305,27 +312,28 @@ class WakeRoomFloor:
             return None
         return tuple(sorted(latest.items()))
 
-    async def _unit_presence(self, allowed: frozenset[str]) -> ContextBlock:
-        if self._presence_unavailable_cause is not None:
-            return _unavailable("presence", cause=self._presence_unavailable_cause)
+    async def _unit_reads(
+        self, allowed: frozenset[str], claim: WakeClaim, now: datetime,
+        known: dict[str, Roster],
+    ) -> tuple[ContextBlock, ContextBlock]:
+        """The unit's presence and room directory, from one read of each."""
         platform, id_ = split_room(min(allowed, default=""))
         if platform is None:
-            return _unavailable("presence")
-        return render_unit_presence(await self._presence.read(
-            platform=platform, conversation_id=id_, allowed_rooms=allowed,
-        ))
-
-    async def _unit_directory(
-        self, allowed: frozenset[str], claim: WakeClaim, now: datetime,
-    ) -> ContextBlock:
-        if not allowed:
-            return render_rooms((), now=now)
-        platform, id_ = split_room(min(allowed))
-        if platform is None:
-            return _unavailable("rooms")
-        directory = await self._presence.rooms(
-            platform=platform, conversation_id=id_, allowed_rooms=allowed,
+            return (_unavailable("presence", cause=self._presence_unavailable_cause),
+                    render_rooms((), now=now) if not allowed else _unavailable("rooms"))
+        presence, directory = await self._presence.unit(
+            platform=platform, conversation_id=id_, allowed_rooms=allowed, known=known,
         )
+        return (
+            _unavailable("presence", cause=self._presence_unavailable_cause)
+            if self._presence_unavailable_cause is not None
+            else render_unit_presence(presence),
+            await self._directory(directory, claim, now),
+        )
+
+    async def _directory(
+        self, directory: UnitRooms, claim: WakeClaim, now: datetime,
+    ) -> ContextBlock:
         if directory.rooms is None:
             return _unavailable("rooms")
         since_ms = int(min((s.eligible_at for s in claim.stimuli), default=now).timestamp() * 1000)

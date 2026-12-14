@@ -149,6 +149,11 @@ class Room:
         """
         return self._tagger_card_injected
 
+    @property
+    def roster(self) -> Roster:
+        """The roster `members()` read; unavailable before the first read."""
+        return self._roster
+
     async def members(self) -> RoomView:
         """The room as the platform reports it. `available=False` if it could not be read."""
         if self._view is None:

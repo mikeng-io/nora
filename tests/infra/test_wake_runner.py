@@ -3,6 +3,7 @@
 import json
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter
 from collections.abc import AsyncIterable, Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -30,6 +31,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.media import MediaObject
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import EditTarget, NormalizedMessage, Touch
+from nora.domain.ports import AdapterHealth
 from nora.domain.prompt import HKT, stamp
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
@@ -57,6 +59,7 @@ from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import WakeClaim, WakeClosed, WakeGroup, wire
 from nora.memory.app.act_scope import pass_shown
 from nora.obs.metrics import Metrics
+from nora.policy import Conversation, Policy
 from nora.testing import FakeMediaObjectStore
 from nora.testing.fakes import FakeRosterSource
 from nora.testing.scripted_agent import ScriptedTurn
@@ -110,7 +113,7 @@ class WakeModel(_ScriptedModel):
 def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None, occasion="wake",
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
-    lookup_source=None, replaying=False,
+    lookup_source=None, replaying=False, adapters=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -131,7 +134,8 @@ def runner(
     floor = WakeRoomFloor(
         scenario.policy, access, room_for, transcripts or SqlTranscriptHistory(scenario.engine),
         records,
-        PresenceReader(policy=scenario.policy, adapters={}, rosters={"signal": roster}), None,
+        PresenceReader(policy=scenario.policy, adapters=adapters or {},
+                       rosters={"signal": roster}), None,
         lambda text: "fixture-secret" if "fixture-secret" in text else None,
         display_name="Nora", record_chars=4000, prompt_window=prompt_window, media_join=media_join,
     )
@@ -437,6 +441,32 @@ async def test_a_unit_wake_shows_each_room_once(scenario):
     assert [room.get("name") for room in prompt.findall("transcript/room")] == sorted(rooms)
     assert all("room" not in line.attrib and "room_id" not in line.attrib for line in transcript)
     assert {person.get("id") for person in prompt.findall("members/room/person")} == {PERSON, OTHER}
+
+
+class _Health:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def health(self) -> AdapterHealth:
+        self.calls += 1
+        return AdapterHealth(platform="signal", connected=True)
+
+
+async def test_a_unit_wake_reads_each_room_and_each_platform_once(scenario):
+    stimuli = await _two_room_inputs(scenario)
+    third = Conversation("signal", frozenset({"third-room"}), frozenset({PERSON}),
+                         primary_id="third-room", unit=UNIT)
+    scenario.policy = Policy((*scenario.policy.rooms(), third))
+    roster = FakeRosterSource(groups={ROOM: (frozenset({PERSON}),),
+                                      OTHER_ROOM: (frozenset({OTHER}),),
+                                      "third-room": (frozenset({PERSON}),)})
+    health = _Health()
+    model = WakeModel([])
+    assert await runner(scenario, model, roster=roster, adapters={"signal": health}).run(
+        claim(*stimuli)) == WakeClosed()
+    assert Counter(roster.calls) == {ROOM: 1, OTHER_ROOM: 1, "third-room": 1}
+    assert health.calls == 1
+    assert len(_prompt_blocks(model).findall("rooms/room")) == 3
 
 
 async def test_a_post_claimed_twice_is_shown_once(scenario):
