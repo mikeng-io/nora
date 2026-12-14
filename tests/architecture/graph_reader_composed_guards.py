@@ -37,7 +37,6 @@ _INDEX = "nora.subject.sandbox_index"
 _DEBRIEF = "nora.memory.adapters.debrief_store"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.audit"
-_PARTICIPATION = "nora.infra.sql.participation_state"
 _SOURCE_CUT = "nora.subject.source_cut"
 SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
@@ -114,11 +113,6 @@ _COMPOSITIONS = (
         {f"{_AUDIT}:SqlRecordStore.quoted_ts_of": "76db7725cf78e140625a"}
         | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
                  visible_message_parent="2d963ded769efa9dac03"),
-    ),
-    (
-        _sites(_PARTICIPATION, ("SqlParticipationStateStore.read_cursors", "38bce52c0f696f1d8b40")),
-        {f"{_PARTICIPATION}:SqlParticipationStateStore.read_cursors": "5c9b4a409e9a7a977e98"}
-        | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab"),
     ),
 )
 
