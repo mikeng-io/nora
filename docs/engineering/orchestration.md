@@ -45,6 +45,12 @@ Use a fresh reviewer from a different vendor than every author, including
 any orchestrator who committed. Choose the reviewer and any qualifying fallback
 from [lanes](../../.agents/lanes.md). A lane row selects who fills a role when
 this workflow calls for it; it does not add a review round.
+
+Security review is adaptive. The orchestrator triages each change first. A
+separate security review round runs only when triage finds the change touches a
+security surface: egress, disclosure or exposure, credentials or secrets, auth, or
+another trust boundary. Otherwise the review above covers security. The
+security-reviewer lane names who takes that round when triage calls for it.
 Check the [findings](review.md), fix blockers and verify repairs. Merge the
 same PR once the review and required checks pass. Report what was verified
 and what remains unknown.
