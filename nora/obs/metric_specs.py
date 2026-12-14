@@ -798,8 +798,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "(prior=read|absent). A sustained absent rate is a defect.",
         ("prior",),
     ),
-    # Occasional consolidation is expected when capacity binds. Persistent pressure can
-    # signal insufficient headroom.
     _CounterSpec(
         "nora_debrief_clips_total",
         "Blocks the debrief render cut at its bound before the fold saw "
@@ -807,9 +805,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "thinking / tool_call / tool_result).",
         ("block",),
     ),
-    # A declared metric with no call site renders a series that is always zero,
-    # which reads as «never fired» rather than «no longer exists», so retired
-    # Standing series are not declared here.
+    # Omit retired Standing series because constant zeros suggest live counters.
+    # Occasional consolidation is expected when capacity binds. Persistent pressure can
+    # signal insufficient headroom.
     _CounterSpec(
         "nora_standing_overflow_refusals_total",
         "Standing writes refused for exceeding [standing] max_chars, by "

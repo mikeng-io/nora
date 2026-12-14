@@ -1182,7 +1182,7 @@ class FirePath:
 def _synthetic_message(
     occasion: Event, ref: PersonRef | None,
 ) -> NormalizedMessage:
-    """Build an in-memory trigger from the occasion without adding a transcript row."""
+    """Falsy sender_id and timestamp suppress reactions. Leave voice false to send deferred turns as text."""
     return NormalizedMessage(
         platform=occasion.platform,
         conversation_id=occasion.conversation_id,

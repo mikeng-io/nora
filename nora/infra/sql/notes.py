@@ -183,7 +183,7 @@ def _keep_open_row(
 def _repoint_stmt(
     reminder_id: Any, state: str, survivor_id: str, revision_id: str,
 ) -> Any:
-    """Merge note and revision IDs into JSONB together without losing unrelated payload keys."""
+    """Move both IDs or the duplicate's revision looks stale on the survivor's chain and cancels a live reminder."""
     return (
         sa.update(REMINDERS)
         .where(REMINDERS.c.id == reminder_id, REMINDERS.c.state == state)
@@ -855,8 +855,7 @@ class SqlNoteStore:
             return
         keep, drop = _keep_open_row(d_row, s_row)
         if drop.state == ReminderState.FIRING.value:
-            # Both sends are in flight. Leave each row intact for the heartbeat to
-            # settle.
+            # Both sends are in flight. Let the heartbeat settle each row.
             log.info(
                 "merge_into: reminders %s and %s both stay firing, "
                 "untouched — both were in flight; the heartbeat's own "
@@ -865,6 +864,7 @@ class SqlNoteStore:
             if on_reminder_outcome is not None:
                 on_reminder_outcome("skipped_firing_collision")
             return
+        # Cancel before repointing because PostgreSQL checks open-note uniqueness per statement.
         result = await conn.execute(_cancel_stmt(
             drop.id, drop.state, CANCELLED_DUPLICATE_NOTE, fired_at,
         ))
