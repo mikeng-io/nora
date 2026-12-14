@@ -20,7 +20,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from nora.agent.prefill import render_transcript
 from nora.documents.check import check_document
@@ -30,7 +30,7 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.models import TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.reminders import Reminder, ReminderState
-from nora.infra.sql import create_readonly_sql_engine, history
+from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, history
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
     current_revision,
@@ -39,6 +39,7 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
     sync_url_for,
 )
+from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.snapshot import Snapshot, snapshot
 from nora.persons import Persons
@@ -603,6 +604,7 @@ async def sandbox_from_snapshot(
                 subject.deps.persons.room_members(subject.listed_persons)
             ],
         )
+        await _copy_rosters(engine, subject.database_url, subject.deps.clock())
     finally:
         await engine.dispose()
     if not shot.transcript:
@@ -636,6 +638,22 @@ async def sandbox_from_snapshot(
             now=subject.deps.clock(),
         ),
     )
+
+
+async def _copy_rosters(source: AsyncEngine, target_url: str, at: datetime) -> None:
+    """Every room's recorded rosters at or before `at`: the members the subject reads."""
+    target = create_sql_engine(target_url)
+    try:
+        async with source.connect() as src, target.begin() as dst:
+            async for images in history.append_only_as_of(src, "room_roster", at):
+                await dst.execute(sa.insert(ROOM_ROSTER), [{
+                    **{column: image.get(column) for column in (
+                        "platform", "conversation_id", "status", "members", "member_names")},
+                    "observed_at": datetime.fromisoformat(image["observed_at"]),
+                    "recorded_at": datetime.fromisoformat(image["recorded_at"]),
+                } for image in images])
+    finally:
+        await target.dispose()
 
 
 async def restored_room(

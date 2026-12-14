@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -29,8 +29,9 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
 ):
     from evals.services import obtain_replay
     from nora.agent.room import Room
-    from nora.domain.models import NormalizedMessage
-    from nora.infra.sql import SqlRecordStore, create_sql_engine
+    from nora.domain.ports import Roster
+    from nora.infra.sql import create_sql_engine
+    from nora.infra.sql.room_roster import SqlRoomRosterStore
     from nora.people.adapters.tools import _make_member_search
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
@@ -82,15 +83,15 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
     environment = IsolatedServices(database_url=clean_pg_url, applications=apps, redis=True)
     instant = datetime(2026, 1, 1, tzinfo=UTC)
     if restored:
-        store = SqlRecordStore(create_sql_engine(clean_pg_url))
+        engine = create_sql_engine(clean_pg_url)
         try:
-            await store.append(message=NormalizedMessage(
-                *spec.room, "group", "100000000000000003", None,
-                int(instant.timestamp() * 1000) - 1, "Earlier message", {},
-            ))
+            await SqlRoomRosterStore(engine).record(
+                platform="discord", conversation_id=spec.room[1], roster=Roster(
+                    available=True, members=(frozenset({"100000000000000003"}),)),
+                observed_at=instant - timedelta(seconds=1))
         finally:
-            await store.aclose()
-        spec = replace(spec, identity='[persons.ada]\nname = "Ada Example"\n'
+            await engine.dispose()
+        spec = replace(spec, now=instant, identity='[persons.ada]\nname = "Ada Example"\n'
                        '[[persons.ada.discord]]\nuser_id = "100000000000000003"\n')
 
     async def acquire():

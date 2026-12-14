@@ -30,7 +30,9 @@ from nora.policy import Policy, load_policy
 
 log = logging.getLogger("nora.app.audience")
 
-__all__ = ["RecordedAudience", "RecordingRoster", "audience_at", "record_rosters"]
+__all__ = [
+    "RecordedAudience", "RecordedRosterAt", "RecordingRoster", "audience_at", "record_rosters",
+]
 
 T = TypeVar("T")
 
@@ -67,6 +69,29 @@ class RecordingRoster:
             return Roster(available=False)
         self._recorded[conversation_id] = state
         return roster
+
+
+class RecordedRosterAt:
+    """A `RosterSource` serving the roster recorded at or before `clock()`:
+    every read of a past room's members. No record by then is unavailable."""
+
+    def __init__(
+        self, engine: AsyncEngine, platform: str, clock: Callable[[], datetime],
+    ) -> None:
+        self.platform = platform
+        self._engine = engine
+        self._clock = clock
+
+    async def roster(self, *, conversation_id: str) -> Roster:
+        try:
+            async with self._engine.connect() as conn:
+                found = await SqlRoomRosterStore.roster_at(
+                    conn, platform=self.platform, conversation_id=conversation_id,
+                    at=self._clock())
+        except Exception:  # the port never raises: a failed read is unavailable
+            log.exception("recorded_roster_read_failed platform=%s", self.platform)
+            return Roster(available=False)
+        return found if found is not None else Roster(available=False)
 
 
 def record_rosters(

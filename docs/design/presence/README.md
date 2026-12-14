@@ -141,6 +141,8 @@ That audience is recorded as it changes, so a past time can be read through it
 - A room's roster is recorded whenever a read sees a different membership or a
   member listed under different names. A roster that could not be read is recorded as
   unreadable, never as empty.
+- A subject on a past clock (an eval, a replay) reads each room's members from this
+  record as it stood at its clock; a room with no record by then is unavailable.
 - A past-time read takes circles only from a recorded source: where the identity
   backend in force at τ keeps its circles outside this record, they are
   unavailable.

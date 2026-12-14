@@ -5,6 +5,7 @@ import importlib
 import logging
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import nora.memory as memory
@@ -300,8 +301,11 @@ class PoliciesWiring:
 
 def policies(
     allowlist: Any, cfg: Any, discord_control: Any, discord_token: Any,
-    registry: Any, engine: Any = None, metrics: Any = None,
+    registry: Any, engine: Any = None, metrics: Any = None, *,
+    record: bool = False, as_of: Callable[[], datetime] | None = None,
 ) -> PoliciesWiring:
+    """`as_of` is the clock of a past-time subject: its rooms' members are the
+    ones recorded by then. Otherwise `record` records every live read."""
 
 
     # First match wins, with deterministic text first. Share self-tag aliases across platforms
@@ -354,7 +358,11 @@ def policies(
         from nora.platform.instagram.roster import InstagramRoster
 
         rosters["instagram"] = InstagramRoster(cfg.platforms.instagram.base_url)
-    if engine is not None and metrics is not None:
+    if as_of is not None:
+        from nora.app.audience import RecordedRosterAt
+
+        rosters = {platform: RecordedRosterAt(engine, platform, as_of) for platform in rosters}
+    elif record:
         # Each membership a read sees is recorded on change, so presence can
         # be read through the roster of a past time (`nora.app.audience`).
         from nora.app.audience import record_rosters

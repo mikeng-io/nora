@@ -485,18 +485,16 @@ async def test_member_list_reads_the_restored_signal_roster(
 ):
     import json
 
+    from nora.infra.sql.room_roster import ROOM_ROSTER
+
     recorded = datetime.fromtimestamp((CUT_MS - 1) / 1000, UTC)
     engine = create_sql_engine(clean_pg_url)
     try:
         async with engine.begin() as conn:
-            await conn.execute(MESSAGES.insert().values(
-                platform=ROOM[0], conversation_id=ROOM[1], conversation_type="group", ts=CUT_MS - 1,
-                sender_id="+852222", person_id="ada", body="generated prior message",
-                is_nora=0, sender_name="Ada", created_at=recorded.isoformat(),
+            await conn.execute(ROOM_ROSTER.insert().values(
+                platform=ROOM[0], conversation_id=ROOM[1], status="ok", members=[["+852222"]],
+                observed_at=recorded, recorded_at=recorded,
             ))
-            await conn.execute(ROW_HISTORY.update().where(
-                ROW_HISTORY.c.table_name == "messages",
-            ).values(recorded_at=recorded))
     finally:
         await engine.dispose()
     model = GeneratedModel(first_tool=("member_list", {}))

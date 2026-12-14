@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.app.audience import RecordingRoster, audience_at
+from nora.app.audience import RecordedRosterAt, RecordingRoster, audience_at
 from nora.domain.ports import Roster
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
@@ -141,6 +141,23 @@ async def test_a_row_recorded_without_names_reads_back_with_no_names(engine: Any
         ), {"room": ROOM, "members": '[["+85200000002"]]', "at": T1})
     held = await _names_at(engine, T2)
     assert held is not None and held.members == (ADA,) and held.member_names == {}
+
+
+async def test_a_past_clock_reads_the_roster_recorded_by_then(engine: Any) -> None:
+    store = SqlRoomRosterStore(engine)
+    t3 = T2 + timedelta(hours=1)
+    for at, members, names in ((T1, (MILES,), {"aci-miles": ("Nick One",)}),
+                               (t3, (MILES, ADA), {"aci-miles": ("Nick Two",)})):
+        await store.record(platform="signal", conversation_id=ROOM, observed_at=at,
+                           roster=Roster(available=True, members=members, member_names=names))
+    clock = [T2]
+    source = RecordedRosterAt(engine, "signal", lambda: clock[0])
+    assert await source.roster(conversation_id=ROOM) == Roster(
+        available=True, members=(MILES,), member_names={"aci-miles": ("Nick One",)})
+    clock[0] = t3
+    assert set((await source.roster(conversation_id=ROOM)).members) == {MILES, ADA}
+    clock[0] = T1 - timedelta(seconds=1)
+    assert await source.roster(conversation_id=ROOM) == Roster(available=False)
 
 
 async def test_an_unreadable_roster_is_recorded_unreadable_not_empty(engine: Any) -> None:

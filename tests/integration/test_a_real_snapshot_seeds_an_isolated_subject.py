@@ -34,6 +34,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.reminders import SqlReminderStore
+from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.standing import SqlStandingStore
 from nora.subject import (
@@ -399,6 +400,23 @@ async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
         "are we still on for friday", "i can't make it", "want me to move it?",
         "moved it to saturday",
     )
+
+
+async def test_the_sandbox_reads_the_roster_recorded_by_the_moment(
+    sandbox, source, engine,
+) -> None:
+    """Rosters recorded by the moment come with the copy, later ones do not,
+    and the subject's rooms read their members from them."""
+    for at_ms, member in ((BEFORE_MS - HOUR, "+88387175396"), (BEFORE_MS + HOUR, "+85200000009")):
+        at = _at(at_ms)
+        async with engine.begin() as conn:
+            await conn.execute(ROOM_ROSTER.insert().values(
+                platform=ROOM[0], conversation_id=ROOM[1], status="ok", members=[[member]],
+                member_names={member: ["Miles"]}, observed_at=at, recorded_at=at))
+    await _seed(sandbox, source)
+    roster = await sandbox.deps.engagement._rosters[ROOM[0]].roster(conversation_id=ROOM[1])
+    assert roster.members == (frozenset({"+88387175396"}),)
+    assert roster.member_names == {"+88387175396": ("Miles",)}
 
 
 # --- refusals ----------------------------------------------------------------

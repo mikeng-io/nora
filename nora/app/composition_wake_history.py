@@ -18,6 +18,7 @@ from nora.agent.egress import LeakGuard, scan_reply
 from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.app.audience import RecordedRosterAt
 from nora.app.cli import _database_url, _persons, _policy
 from nora.app.composition_dreamer import dreamer_model_source
 from nora.app.composition_stores import build_doctrine, instructions, managed_identity
@@ -27,7 +28,6 @@ from nora.app.wake_pass import WakePassRunner
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
 from nora.domain.blocks import ContextBlock
-from nora.domain.ports import Roster
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_slot_room
@@ -37,29 +37,12 @@ from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.item_registration import RuntimeRevisions
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
 
 REPLAY_PRESENCE_UNAVAILABLE_CAUSE = "transport_state_not_recorded_historically"
-
-
-class HistoricalRosterSource:
-    """Read recorded room membership as it stood at one instant."""
-
-    def __init__(self, engine: AsyncEngine, platform: str, at: datetime) -> None:
-        self.platform = platform
-        self._engine = engine
-        self._at = at
-
-    async def roster(self, *, conversation_id: str) -> Roster:
-        async with self._engine.connect() as conn:
-            found = await SqlRoomRosterStore.roster_at(
-                conn, platform=self.platform, conversation_id=conversation_id, at=self._at,
-            )
-        return found if found is not None else Roster(available=False)
 
 
 class WakeHistoryRooms:
@@ -116,7 +99,7 @@ def replay_wake_rooms(
     def room_at(platform: str, id_: str, at: datetime) -> Room:
         return Room(
             platform=platform, conversation_id=id_,
-            roster_source=HistoricalRosterSource(engine, platform, at),
+            roster_source=RecordedRosterAt(engine, platform, lambda: at),
             access=access,
         )
 
