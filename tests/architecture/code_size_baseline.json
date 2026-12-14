@@ -930,132 +930,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 1
  },
- "nora/infra/sql/migrations/versions/0005_reminder_recurrence.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0006_version_announcements.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0009_compute_job_hashes.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0010_tool_call_log.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0023_dreamer_instruction_sha256.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0024_dreamer_model_provenance.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0026_note_tier.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0032_media_objects.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/migrations/versions/0038_note_body_ceiling.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0039_fact_object_relax.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0040_fact_asserter.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/migrations/versions/0043_disputed.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0049_note_candidate_create.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0051_reminder_subday_recurrence.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0055_culture.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0056_speech_trigger_state.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0057_reasoning_strip_log.py": {
-  "comment_blocks": 3
- },
- "nora/infra/sql/migrations/versions/0058_unit_rename.py": {
-  "comment_blocks": 3
- },
- "nora/infra/sql/migrations/versions/0059_standing_revision.py": {
-  "comment_blocks": 1
- },
- "nora/infra/sql/migrations/versions/0068_system_time_history.py": {
-  "comment_blocks": 3,
-  "functions": {
-   "upgrade": 141
-  }
- },
- "nora/infra/sql/migrations/versions/0069_cognition_signal.py": {
-  "functions": {
-   "upgrade": 133
-  },
-  "internal_docstrings": 1
- },
- "nora/infra/sql/migrations/versions/0070_stimulus_rename.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/migrations/versions/0071_rollup_builds.py": {
-  "functions": {
-   "upgrade": 221
-  }
- },
- "nora/infra/sql/migrations/versions/0073_lineage.py": {
-  "functions": {
-   "upgrade": 131
-  }
- },
- "nora/infra/sql/migrations/versions/0074_event_revision.py": {
-  "comment_blocks": 1,
-  "functions": {
-   "upgrade": 167
-  }
- },
- "nora/infra/sql/migrations/versions/0075_withdrawal.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/migrations/versions/0079_cognition_pace_remind.py": {
-  "functions": {
-   "upgrade": 170
-  }
- },
- "nora/infra/sql/migrations/versions/0117_persona.py": {
-  "functions": {
-   "upgrade": 123
-  }
- },
- "nora/infra/sql/migrations/versions/0129_message_readings.py": {
-  "functions": {
-   "upgrade": 148
-  }
- },
- "nora/infra/sql/migrations/versions/0130_profile_names.py": {
-  "functions": {
-   "_migrate": 130
-  }
- },
- "nora/infra/sql/migrations/versions/0133_standing_ledger.py": {
-  "internal_docstrings": 1
- },
- "nora/infra/sql/migrations/versions/0144_platform_observation.py": {
-  "comment_blocks": 2,
-  "functions": {
-   "upgrade": 135
-  }
- },
- "nora/infra/sql/migrations/versions/0150_due_ticks.py": {
-  "comment_blocks": 2
- },
- "nora/infra/sql/migrations/versions/0151_stimulus_claims.py": {
-  "comment_blocks": 2
- },
  "nora/infra/sql/migrations_runner.py": {
   "comment_blocks": 3,
   "internal_docstrings": 1
@@ -1917,17 +1791,11 @@
   "comment_blocks": 2,
   "internal_docstrings": 3
  },
- "tests/infra/test_alembic.py": {
-  "file_lines": 989
- },
  "tests/infra/test_audit_store.py": {
   "internal_docstrings": 1
  },
  "tests/infra/test_engine.py": {
   "comment_blocks": 1
- },
- "tests/infra/test_lineage_store.py": {
-  "internal_docstrings": 2
  },
  "tests/infra/test_migration_lock.py": {
   "internal_docstrings": 2
@@ -1938,19 +1806,11 @@
  "tests/infra/test_pii_hooks.py": {
   "file_lines": 962
  },
- "tests/infra/test_profile_names_migration.py": {
-  "functions": {
-   "test_upgrade_downgrade_upgrade_preserves_every_row_and_cursor": 172
-  }
- },
  "tests/infra/test_profile_store.py": {
   "internal_docstrings": 1
  },
  "tests/infra/test_rollup_lineage.py": {
   "internal_docstrings": 1
- },
- "tests/infra/test_row_history.py": {
-  "comment_blocks": 2
  },
  "tests/infra/test_schema_parity.py": {
   "comment_blocks": 4,
@@ -1964,9 +1824,6 @@
   "internal_docstrings": 1
  },
  "tests/infra/test_standing_revision.py": {
-  "comment_blocks": 2
- },
- "tests/infra/test_stimulus_claims_migration.py": {
   "comment_blocks": 2
  },
  "tests/infra/test_stimulus_store_plan.py": {

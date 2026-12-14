@@ -393,7 +393,7 @@ def test_refuse_if_source_diverges_from_head_refuses_when_source_has_no_revision
 def test_revision_is_known_is_true_for_a_real_ancestor_revision():
     # The very first migration — always an ancestor of head, whatever head
     # currently is.
-    assert revision_is_known("0001_pg_baseline") is True
+    assert revision_is_known("0163_managed_history") is True
 
 
 def test_revision_is_known_is_false_for_an_unknown_revision():

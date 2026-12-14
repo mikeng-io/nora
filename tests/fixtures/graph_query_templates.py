@@ -56,7 +56,7 @@ def fixture_digest(shape: str, revision: str, recipe: str = "") -> str:
     digest = sha256(f"{_MARKER}\0{shape}\0{revision}\0{recipe}\0".encode())
     paths = tuple(_ROOT / location for location in _CASE_INPUTS)
     migrations = _ROOT / "nora/infra/sql/migrations/versions"
-    for path in (*paths, *sorted(migrations.glob("*.py"))):
+    for path in (*paths, *sorted(migrations.glob("*.py")), *sorted(migrations.glob("*.sql"))):
         digest.update(str(path.relative_to(_ROOT)).encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 

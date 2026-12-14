@@ -15,7 +15,6 @@ import json
 
 import pytest
 import sqlalchemy as sa
-from alembic import command as alembic_command
 
 from nora.domain.lineage import (
     BODY,
@@ -29,130 +28,14 @@ from nora.domain.lineage import (
 )
 from nora.domain.standing import Standing, WorkingSetItem
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.migrations_runner import alembic_config, run_migrations, sync_url_for
 from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.standing import SqlStandingStore
 
 ROOM_A = "room-a"
 ROOM_B = "room-b"
-ROOM_C = "room-c"
-
-
-def _insert_message(conn, *, room: str, ts: int, body: str = "a line") -> int:
-    return conn.execute(sa.text(
-        "INSERT INTO messages (platform, conversation_id, conversation_type, "
-        "sender_id, ts, body) VALUES ('signal', :room, 'group', 'sender-1', :ts, :body) "
-        "RETURNING id"
-    ), {"room": room, "ts": ts, "body": body}).scalar_one()
-
-
-def _insert_note(conn, *, note_id: str, origin: str, revisions: list[tuple[str, str, int]]) -> None:
-    """A note and its chain, the head at the last revision, as a pre-0070
-    writer left them."""
-    head = revisions[-1][0]
-    conn.execute(sa.text(
-        "INSERT INTO note (id, unit, title, description, uncertainty, "
-        "closing_condition, anchor_date, established_in, created_at, head_revision_id) "
-        "VALUES (:id, 'unit-1', :title, 'd', 'u', 'c', 20260929, :origin, 1, :head)"
-    ), {"id": note_id, "title": f"note {note_id[:4]}", "origin": origin, "head": head})
-    parent = None
-    for rev_id, body, written_at in revisions:
-        conn.execute(sa.text(
-            "INSERT INTO note_revision (id, note_id, body, parent_revision_id, "
-            "written_at, established_by) VALUES (:id, :note, :body, :parent, :at, 'tag:p1')"
-        ), {"id": rev_id, "note": note_id, "body": body, "parent": parent, "at": written_at})
-        parent = rev_id
-
-
-def _entries(raw, section: str) -> set[tuple]:
-    """The stored triples of one section: the array itself on a per-row
-    store, the section's array on a per-section one."""
-    triples = raw if isinstance(raw, list) else raw[section]
-    return {tuple(e) for e in triples}
 
 
 KEY_A, KEY_B, KEY_C = "signal:room-a", "signal:room-b", "signal:room-c"
-
-
-@pytest.mark.fresh_database
-def test_the_backfill_derives_lineage_from_citations_and_unresolved_otherwise(clean_pg_url):
-    run_migrations(clean_pg_url)
-    alembic_command.downgrade(alembic_config(clean_pg_url), "0072_row_history_search_path")
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    n1 = "00000000-0000-0000-0000-000000000001"
-    n2 = "00000000-0000-0000-0000-000000000002"
-    n3 = "00000000-0000-0000-0000-000000000003"
-    try:
-        with engine.begin() as conn:
-            in_a = _insert_message(conn, room=ROOM_A, ts=1_000)
-            in_b = _insert_message(conn, room=ROOM_B, ts=5_000)
-            # n1: raised in A, first revision cites a line said in B, the
-            # second (a legacy body) cites nothing from a room nobody recorded.
-            _insert_note(conn, note_id=n1, origin=ROOM_A, revisions=[
-                ("00000000-0000-0000-0001-000000000001", f"- a plan [{in_b}]", 10),
-                ("00000000-0000-0000-0001-000000000002", "legacy prose", 20),
-            ])
-            # n2: raised in A, cites nothing: it rests on the room it was raised in.
-            _insert_note(conn, note_id=n2, origin=ROOM_A, revisions=[
-                ("00000000-0000-0000-0002-000000000001", "legacy prose", 30),
-            ])
-            # n3: cites a message since pruned.
-            _insert_note(conn, note_id=n3, origin=ROOM_A, revisions=[
-                ("00000000-0000-0000-0003-000000000001", f"- x [{in_a}, 999999]", 40),
-            ])
-            conn.execute(sa.text(
-                "INSERT INTO standing (platform, conversation_id, body, updated_at, "
-                "last_folded_row_id) VALUES ('signal', :room, 'a position', 9000, :last)"
-            ), {"room": ROOM_A, "last": in_b})
-            conn.execute(sa.text(
-                "INSERT INTO culture_revision (id, culture_key, body, written_at, "
-                "established_by) VALUES ('00000000-0000-0000-0009-000000000001', "
-                ":room, 'an account', 777, 'dreamer:culture')"
-            ), {"room": ROOM_A})
-    finally:
-        engine.dispose()
-
-    run_migrations(clean_pg_url)
-
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    try:
-        with engine.connect() as conn:
-            revs = {r.id: r for r in conn.execute(sa.text(
-                "SELECT id::text, lineage, as_of FROM note_revision"
-            ))}
-            notes = {r.id: r for r in conn.execute(sa.text(
-                "SELECT id::text, lineage, as_of FROM note"
-            ))}
-            standing = conn.execute(sa.text(
-                "SELECT lineage, as_of FROM standing")).one()
-            culture = conn.execute(sa.text(
-                "SELECT lineage, as_of FROM culture_revision")).one()
-    finally:
-        engine.dispose()
-
-    first = revs["00000000-0000-0000-0001-000000000001"]
-    assert isinstance(first.lineage, list)   # per row: step 2a's array of triples
-    assert _entries(first.lineage, ROW) == {
-        ("message", None, KEY_B), ("message", None, KEY_A),
-    }
-    assert first.as_of == 5_000  # the cited message's time, not the write's
-    later = revs["00000000-0000-0000-0001-000000000002"]
-    assert _entries(later.lineage, ROW) == {(UNRESOLVED, None, KEY_A)}
-    assert later.as_of == 20
-    assert _entries(notes[n1].lineage, ROW) == {
-        ("message", None, KEY_B), ("message", None, KEY_A), (UNRESOLVED, None, KEY_A),
-    }
-    assert notes[n1].as_of == 5_000
-    assert _entries(notes[n2].lineage, ROW) == {("message", None, KEY_A)}
-    assert _entries(notes[n3].lineage, ROW) == {
-        ("message", None, KEY_A), (UNRESOLVED, None, KEY_A),
-    }
-    own = {("message", None, KEY_A), (UNRESOLVED, None, KEY_A)}
-    assert _entries(standing.lineage, BODY) == own
-    assert _entries(standing.lineage, WORKING_SET) == own
-    assert standing.as_of == 5_000  # the newest message the fold read
-    assert _entries(culture.lineage, BODY) == own
-    assert culture.as_of == 777
 
 
 @pytest.fixture

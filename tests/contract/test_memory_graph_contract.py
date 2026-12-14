@@ -549,17 +549,14 @@ async def test_correction_cannot_cross_write_unit(graph: MemoryGraph) -> None:
 
 
 def test_entity_name_has_trigram_index() -> None:
-    import importlib
-
     from sqlalchemy.dialects import postgresql
     from sqlalchemy.schema import CreateIndex
 
-    for module in ("nora.infra.sql.schema", "nora.infra.sql.migrations.versions.0137_memory_graph"):
-        entity = (vars(importlib.import_module(module))["ENTITY"] if "migrations" in module
-                  else vars(importlib.import_module(module))["LEGACY_ENTITY"])
-        ddl = [str(CreateIndex(index).compile(dialect=postgresql.dialect()))
-               for index in entity.indexes]
-        assert any("USING gin (name gin_trgm_ops)" in sql for sql in ddl)
+    from nora.infra.sql.schema import LEGACY_ENTITY
+
+    ddl = [str(CreateIndex(index).compile(dialect=postgresql.dialect()))
+           for index in LEGACY_ENTITY.indexes]
+    assert any("USING gin (name gin_trgm_ops)" in sql for sql in ddl)
 
 
 def test_projection_ownership_is_documented() -> None:
