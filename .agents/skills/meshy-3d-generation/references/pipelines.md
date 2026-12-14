@@ -22,7 +22,7 @@ commands use the v1 envelope; never scrape task IDs from human-readable progress
 | A character that must move | textured humanoid in A/T pose → rigging → bundled walk/run, a library action, or a generated motion | see rigging and animation below |
 | A different format / size of an existing asset | convert / resize on that task | one step, no regeneration |
 | A concept image, or a style reference before committing to 3D | text-to-image / image-to-image | optional, and only when offered and accepted |
-| A printable physical object | hand the whole job to the printing skill | it sets geometry, format and texture from the start |
+| A printable physical object | hand the whole job to the printing skill where it is installed; otherwise report printing as unsupported | it sets geometry, format and texture from the start |
 
 Prefer the shortest chain that satisfies the request. An untextured mesh does not need refine;
 a GLB does not need a convert step; a plain preview does not need a 2D concept first.
