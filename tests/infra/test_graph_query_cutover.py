@@ -567,9 +567,10 @@ async def test_online_preparation_lock_retry_exhaustion_is_resumable(pg_url, cap
             await _write_claim_while_preparing(holder, 1, {})
             with pytest.raises(RuntimeError, match=r"0193_claim_revocations.*2 attempts"):
                 await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
-            assert await asyncio.to_thread(migrations_runner.current_revision, pg_url) == (
-                "0192_replay_ready"
-            )
+            # Below the 0212 merge the graph and registry arms are two tips.
+            assert set(await asyncio.to_thread(migrations_runner.current_heads, pg_url)) == {
+                "0192_replay_ready", "0164_resource_registry",
+            }
             assert await holder.scalar(sa.text(
                 "SELECT to_regclass('graph_claim_revocation') IS NULL"
             ))
