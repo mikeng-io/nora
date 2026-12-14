@@ -117,7 +117,8 @@ rerun settled checks unless the change affects their basis.
 - Before authorizing a repair, check the finding's requirement, real trigger,
   harm and relation to the candidate. Repair only an admitted in-scope defect
   or unmet original condition; choose the smallest correction and proving check.
-  Distinguish an amended requirement, implementation defect, unfinished wiring
+  Send it to the builder's running conversation and the re-check to the
+  reviewer's (policy «One builder and one reviewer per brief»). Distinguish an amended requirement, implementation defect, unfinished wiring
   and unavailable proof before choosing the action; a probe alone adds no goal.
 - Keep adjacent improvements outside it; defer once under the Linear convention:
   owner, next action and revisit trigger, otherwise a review limitation.

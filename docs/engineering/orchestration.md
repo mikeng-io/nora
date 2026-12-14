@@ -137,11 +137,22 @@ hosted complete run: its required PR checks, its own gates and its review decide
   a fallback meets the same bar, and a changed model is a new, linked launch.
 - On observed failure or ambiguity, reread the input and spec before another run.
 
-**Reviewer independence.** A reviewer is a fresh session, neither the builder
+**Reviewer independence.** A reviewer is its own session, neither the builder
 nor the brief-author, whose vendor differs from every author's — an
 orchestrator that commits is one; a same-vendor endpoint is not independence.
 The lanes table names the reviewer and its fallback chain; the next qualifying
 one replaces an unavailable one unasked. Blocked only when the chain is exhausted.
+
+**One builder and one reviewer per brief.** The builder that implemented a
+brief fixes its review findings, and the reviewer that reviewed it does the
+re-check: the orchestrator sends the findings back into the builder's
+conversation and the new commit range into the reviewer's, so no round rebuilds
+the context. A new agent starts only when that conversation is gone or broken,
+or a different model or setting is needed that it cannot take (such as raised
+builder effort after repeated failures). Against anchoring, a re-check message
+asks for the whole new delta, everything the repair changed, not only the
+reviewer's own earlier findings. How a session host continues a conversation
+is in `.agents/runtimes/`.
 
 **Execution briefs and handoffs** follow `nora-dispatch`: the worker owns its
 slice, the orchestrator integration and acceptance. Reviews spawn no agents; a
