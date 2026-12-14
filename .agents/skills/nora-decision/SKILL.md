@@ -68,15 +68,16 @@ spending or deployment authority.
    the spec, papers), including sources that argue against you.
 2. **Next number:**
    ```bash
-   T=$(mktemp -d)
+   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
    git fetch origin master || echo FETCH_FAILED
-   git ls-tree --name-only origin/master docs/adr/ | grep -oE '/[0-9]{4}-' | tr -d '/-' | sort -n | uniq -c
+   git ls-tree --name-only origin/master docs/adr/ > "$T/adrs.txt" || echo LS_FAILED
+   grep -oE '/[0-9]{4}-' "$T/adrs.txt" | tr -d '/-' | sort -n | uniq -c
    gh pr list --state open --limit 1000 --json number,files > "$T/prs.json" || echo LIST_FAILED
    jq 'length' "$T/prs.json"
    jq -r '.[] | select(any(.files[]; .path | startswith("docs/adr/"))) | .number' "$T/prs.json"
    ```
-   One above the highest. Check: a count above 1 is a collision. `FETCH_FAILED`,
-   `LIST_FAILED` or a length of 1000 (the list may be cut) is an incomplete check,
+   One above the highest. Check: a count above 1 is a collision. `LS_FAILED`
+   stops: there is no highest number. `FETCH_FAILED`, `LIST_FAILED` or a length of 1000 (the list may be cut) is an incomplete check,
    never "no collision". Re-run at merge time (§4).
 3. **Shape.** `NNNN-kebab-title.md` in `docs/adr/`, header as in 0015: **Status**
    (`proposed`), **Date**, optional **Supersedes**, **Index** (the row, or
@@ -117,7 +118,7 @@ conflict, so the number is chosen immediately before merge ([`nora-land` Finish]
 1. **Bring master in** with an authored `merge:` subject.
 2. **Highest number ever used**, including deleted rows:
    ```bash
-   T=$(mktemp -d)
+   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
    git log -p origin/master -- design docs > "$T/history.patch" || echo HISTORY_FAILED
    for ns in DEC R; do
      n=$(grep -ohE "(^|[^A-Za-z])$ns-[0-9]+" "$T/history.patch" | grep -oE '[0-9]+' | sort -n | tail -n 1)
@@ -128,6 +129,7 @@ conflict, so the number is chosen immediately before merge ([`nora-land` Finish]
    ERROR (fetch or path). Yours is one above.
 3. **Rows open PRs are adding:**
    ```bash
+   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
    gh pr list --state open --limit 1000 --json number --jq '.[].number' > "$T/open.txt" || echo LIST_FAILED
    wc -l < "$T/open.txt"
    for n in $(cat "$T/open.txt"); do
