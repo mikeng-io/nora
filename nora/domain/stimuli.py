@@ -30,7 +30,7 @@ WakeReason = Literal[
 WAKE_REASONS: tuple[str, ...] = get_args(WakeReason)
 
 #: Claim passive stimuli on every wake so they can be processed without triggering extra
-#: sessions. Daily time floors bound the wait; with time_floors = [] a silent unit has none.
+#: sessions.
 RIDES_ALONG: frozenset[str] = frozenset({"rollup"})
 
 #: Why a unit with pending stimuli did NOT wake this tick.

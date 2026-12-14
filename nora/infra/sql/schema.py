@@ -1044,7 +1044,6 @@ CONSOLIDATION_WATERMARK = sa.Table(
     sa.Column("consolidator_name", sa.Text, primary_key=True),
     sa.Column("scope_id", sa.Text, primary_key=True),
     sa.Column("last_message_id", sa.BigInteger, nullable=False, server_default=sa.text("0")),
-    # timestamptz, not epoch ms: the dream cycle compares it against now in SQL.
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.text("now()")),
     # Profile source snapshots share the existing progress/settlement seam.
@@ -1080,8 +1079,7 @@ LANGUAGE_OBSERVATION = sa.Table(
     # Epoch MILLISECONDS — the MESSAGE's own ts, arriving from a platform wire.
     sa.Column("observed_at", sa.BigInteger, nullable=False),
     sa.Column("extractor_confidence", sa.Float, nullable=False),
-    # Preserve the digest of the exact extraction instructions on each observation. No
-    # server default, which would fabricate an attribution; NULL reads as «I could not check».
+    # Preserve the digest of the exact extraction instructions on each observation.
     sa.Column("instruction_sha256", sa.Text),
     # Record the model separately because identical instructions can yield different
     # readings across models.
@@ -1125,8 +1123,7 @@ ROOM_LEXEME = sa.Table(
     sa.Column("instruction_sha256", sa.Text),
     # Inherit the model from the same ranked row as the digest to avoid inventing a pairing.
     sa.Column("model", sa.Text),
-    # A single correction can challenge both a lexeme and a fact. These survive rescore
-    # because its upsert names its columns explicitly.
+    # A single correction can challenge both a lexeme and a fact.
     sa.Column("disputed_at", sa.BigInteger),
     sa.Column("disputed_by", sa.Text),
     sa.Column("disputed_reason", sa.Text),
@@ -1515,8 +1512,7 @@ FACT = sa.Table(
         pg.UUID(as_uuid=False),
         sa.ForeignKey("fact_entity.id", name="fact_object_entity_id_fkey"),
     ),
-    # Keep the room's wording even when the object resolves to an entity. NOT NULL: dedup
-    # compares it, and a NULL would never dedupe.
+    # Keep the room's wording even when the object resolves to an entity.
     sa.Column("object_literal", sa.Text, nullable=False),
     # Record the kind of supporting evidence independently of the claim.
     sa.Column("warrant_kind", sa.Text, nullable=False,
@@ -1538,7 +1534,7 @@ FACT = sa.Table(
     sa.Column("model", sa.Text, nullable=False),
     sa.Column("established_by", sa.Text, nullable=False),
     # Confidence and currency are independent. A well-supported fact can become
-    # obsolete. The default underclaims, never overclaims.
+    # obsolete.
     sa.Column("fidelity", sa.Text, nullable=False,
               server_default=sa.text("'tentative'")),
     # Mark disputes without suppressing the underlying evidence.
@@ -1687,8 +1683,7 @@ IDX_RENDERED_CLAIM_WINDOW = sa.Index(
 )
 
 
-# Attribute assertions to speakers independently of the run that established the fact. No FK on
-# message_id: pruning a message must not delete who said it.
+# Attribute assertions to speakers independently of the run that established the fact.
 FACT_ASSERTER = sa.Table(
     "fact_asserter",
     METADATA,
@@ -2050,8 +2045,7 @@ STANDING = sa.Table(
     sa.Column("updated_at", sa.BigInteger, nullable=False),
     # Preserve the consumed verdict ID on existing standing rows.
     sa.Column("consumed_verdict_tag", sa.Text, nullable=True),
-    # NULL is the only never-folded state: a sentinel could equal a real row id. Advanced in the
-    # same upsert as the position.
+    # NULL is the only never-folded state: a sentinel could equal a real row id.
     sa.Column("last_folded_row_id", sa.BigInteger, nullable=True),
     # Track undelivered findings separately from the room's prose summary.
     sa.Column(

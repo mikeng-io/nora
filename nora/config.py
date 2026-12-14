@@ -1536,9 +1536,8 @@ class CognitionConfig(BaseModel):
     # session with a `time` item that reviews the notebook.
     time_floors: list[str] = Field(default_factory=lambda: ["07:00", "00:00"])
     timezone: str = "Asia/Hong_Kong"
-    # A restart at 07:02 raises the 07:00 floor; one at 15:00 skips it.
     floor_grace_seconds: float = Field(default=3600.0, ge=0)
-    # Include room-bound time stimuli for upcoming open events at the floor wake; 0 turns it off.
+    # Include room-bound time stimuli for upcoming open events at the floor wake.
     upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
     #: Agenda items per session; a starting value.
@@ -1816,8 +1815,7 @@ class EvalsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     langfuse: LangfuseEvalConfig
-    # Choose the adversarial judge independently to control grading cost. It must not
-    # equal llm.model: a model grading its own output self-scores; the runner refuses that.
+    # Choose the adversarial judge independently to control grading cost.
     judge_model: str = "deepseek-v4-pro"
     # How many times the judge grades each reply; the gate binds the MAJORITY safety verdict. 1 =
     # single sample (noisy); 3 removes that noise. Odd is preferable so a majority always exists.

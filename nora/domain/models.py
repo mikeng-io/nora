@@ -41,7 +41,7 @@ class Quote:
     """
 
     author_id: str
-    # Carried for the ingest policies that need it; never rendered to the model.
+    # The quoting sender's unverified copy; never rendered to the model.
     text: str
     quoted_ts: int
 

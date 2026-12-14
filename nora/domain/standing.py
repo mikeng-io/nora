@@ -12,8 +12,7 @@ from nora.domain.lineage import Lineage
 #: Keep the absolute corruption guard aligned with the database check.
 STANDING_BODY_CEILING_CHARS = 4000
 
-#: Refuse overflow because silent truncation can drop the oldest unresolved position. It rides
-#: every turn, and 1200 characters approach 1200 tokens in a CJK-heavy room.
+#: Refuse overflow because silent truncation can drop the oldest unresolved position.
 DEFAULT_STANDING_MAX_CHARS = 1200
 
 #: The default bound on the debrief's store calls, each bounded by it. It
@@ -21,8 +20,7 @@ DEFAULT_STANDING_MAX_CHARS = 1200
 #: number: a number asserted in two places without a cross-check drifts.
 DEFAULT_STANDING_STORE_TIMEOUT_SECONDS = 5.0
 
-#: Budget a timeout for each store await: prior position, watermark batch read, media join and
-#: revised position, counted by a test. Shared here so configuration need not import engagement.
+#: Retired; no reader.
 STANDING_STORE_CALLS_PER_FOLD = 4
 
 #: Begin or claim, assemble, remember, admit, and settle or retain unresolved IDs.
