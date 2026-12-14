@@ -8,7 +8,9 @@ ENGINE_SQL_OWNERS = (
             "read_routes",
             "read_versions",
             "_row_revoked",
+            "_stay_place",
             "_stay_label",
+            "_stay_kind",
             "_live_rows",
             "_entity_has_successor",
             "_history_rows",
@@ -82,6 +84,7 @@ ENGINE_SQL_OWNERS = (
             "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
+    | {("nora.memory.adapters.query_engine_places", "member_place_ids")}
     | {
         ("nora.memory.adapters.query_engine_review", name)
         for name in (

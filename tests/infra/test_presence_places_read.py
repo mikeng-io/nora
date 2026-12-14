@@ -1,7 +1,9 @@
 """A presence place reads as whose home or workplace it is, only where its owner may be placed."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, RoomFacts
@@ -14,6 +16,8 @@ from nora.infra.sql.schema import (
 )
 from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.domain.retrieval import RetrievedRow
+from nora.persons import Life360Membership
+from nora.policy import Policy
 from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, PERSON, READ, ROOM, UNIT, references
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -41,7 +45,7 @@ async def place(
     scenario, build_id: int, key: str, *, subject: str = PERSON, kind: str = "home",
     label: str | None = "Generated place label", at: tuple[float, float] = (1.0, 2.0),
     radius: float = 50.0, confidence: float = 0.9, first: datetime = AT, last: datetime = AT,
-    located: bool = False,
+    located: bool = False, excluded: tuple[str, ...] = (),
 ) -> int:
     """A derived place of `subject`; `located` carries its subject's presence lineage."""
     async with scenario.engine.begin() as conn:
@@ -53,8 +57,9 @@ async def place(
             radius_m=radius, source_kind=kind, label=label, place_confidence=confidence,
             first_seen_ts=_ms(first), last_seen_ts=_ms(last), build_id=build_id,
             build_lineage={}, lineage=presence(subject) if located else {}, graph_id=key,
-            unit=UNIT, identities=[subject], exposure="location", occurred_at=first,
-            asserted_at=last, valid_from=first, valid_to=last,
+            unit=UNIT, identities=[subject], excluded_identities=list(excluded),
+            exposure="location", occurred_at=first, asserted_at=last, valid_from=first,
+            valid_to=last,
         ).returning(PRESENCE_DERIVED_PLACES.c.id))
 
 
@@ -137,3 +142,64 @@ async def test_a_colocation_names_no_home_when_the_read_can_name_no_one(scenario
 
     assert result.status == "ok" and "at_home_of" not in result.rows[0].content
     assert "fixture-unnamed-member" not in lines(result.rows)["generated-unnamed-home"]
+
+
+async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> None:
+    built = await build(scenario)
+    own = await place(scenario, built, "generated-own-home", kind="home")
+    plain = await place(scenario, built, "generated-plain-place", kind="unlabeled",
+                        at=(1.2, 2.2))
+    await place(scenario, built, "generated-other-work", subject=OTHER, kind="work",
+                at=(1.1, 2.1), excluded=("fixture-excluded-member",))
+    # 100 m north of the other member's workplace: inside its 50 m radius and 150 m more.
+    await stay(scenario, built, "generated-stay-home", place_id=own)
+    await stay(scenario, built, "generated-stay-work", at=(1.1009, 2.1))
+    await stay(scenario, built, "generated-stay-plain", place_id=plain, at=(1.2, 2.2))
+
+    result = await scenario.service().retrieve(READ, references(
+        "generated-stay-home", "generated-stay-work", "generated-stay-plain",
+    ), BOUNDS)
+
+    assert result.status == "ok", result
+    rows = {row.graph_id: row for row in result.rows}
+    assert rows["generated-stay-home"].content["place_kind"] == "home"
+    assert "home_of" not in rows["generated-stay-home"].content
+    assert rows["generated-stay-work"].content["work_of"] == ["Fixture other reader"]
+    assert "place_kind" not in rows["generated-stay-work"].content
+    assert "fixture-excluded-member" in rows["generated-stay-work"].excluded_identities
+    plain_row = rows["generated-stay-plain"].content
+    assert not {"place_kind", "home_of", "work_of"} & plain_row.keys(), plain_row
+    shown = lines(result.rows)
+    assert '"work_of": ["Fixture other reader"]' in shown["generated-stay-work"]
+
+
+@pytest.mark.parametrize("shared_circle", [False, True], ids=["apart", "together"])
+async def test_a_room_that_may_place_one_member_never_marks_their_stay_at_anothers_home(
+    scenario, shared_circle,
+) -> None:
+    scenario.policy = Policy(tuple(
+        replace(room, location=room.primary_id == ROOM) for room in scenario.policy.rooms()
+    ))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),
+        Life360Membership(OTHER, "generated-other-member",
+                          "generated-circle" if shared_circle else "generated-other-circle"),
+    ))
+    built = await build(scenario)
+    await place(scenario, built, "generated-their-home", subject=OTHER, located=True)
+    await stay(scenario, built, "generated-visit", located=True)
+
+    result = await scenario.service().retrieve(
+        READ, references("generated-visit", "generated-their-home"), BOUNDS,
+    )
+
+    assert result.status == "ok", result
+    rows = {row.graph_id: row for row in result.rows}
+    assert "generated-visit" in rows
+    if shared_circle:
+        assert "generated-their-home" in rows
+        assert rows["generated-visit"].content["home_of"] == ["Fixture other reader"]
+    else:
+        assert "generated-their-home" not in rows
+        assert "home_of" not in rows["generated-visit"].content
+        assert "Fixture other reader" not in lines(result.rows)["generated-visit"]

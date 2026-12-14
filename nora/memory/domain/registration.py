@@ -82,7 +82,7 @@ NonGraphReason = Literal[
     "graph kind", "operational", "transport", "blob storage", "legacy", "derived",
 ]
 ROLLUP_CONTENT_FIELDS = MappingProxyType({
-    "presence_stays": ("place_label", "address"),
+    "presence_stays": ("place_label", "address", "place_kind"),
     "presence_trips": ("distance_m", "avg_speed_kmh"),
     "presence_derived_places": ("source_kind", "label"),
     "rollup_colocation": ("place_label", "open"),

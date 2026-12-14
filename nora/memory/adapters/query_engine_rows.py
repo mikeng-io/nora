@@ -214,14 +214,29 @@ def _row_revoked(
     return revoked
 
 
-def _stay_label(c: Any, unit: Any) -> sa.ScalarSelect[str]:
+#: The place kinds a stay is marked by: whose home or workplace it is.
+MARKED_PLACE_KINDS = ("home", "work")
+
+
+def _stay_place(c: Any, unit: Any, value: Any, *shown: Any) -> sa.ScalarSelect[Any]:
+    """`value` of the stay's own place, where the stay may show it."""
     place = PRESENCE_DERIVED_PLACES.c
-    return sa.select(place.label).where(
+    return sa.select(value).where(
         place.id == c.place_id, place.unit == unit,
         ~sa.func.nora_graph_revoked(unit, place.graph_id),
         place.excluded_identities.contained_by(c.excluded_identities),
-        place.lineage == c.lineage,
+        place.lineage == c.lineage, *shown,
     ).scalar_subquery()
+
+
+def _stay_label(c: Any, unit: Any) -> sa.ScalarSelect[str]:
+    return _stay_place(c, unit, PRESENCE_DERIVED_PLACES.c.label)
+
+
+def _stay_kind(c: Any, unit: Any) -> sa.ScalarSelect[str]:
+    """Whether the stay is at its subject's own home or workplace; NULL otherwise."""
+    kind = PRESENCE_DERIVED_PLACES.c.source_kind
+    return _stay_place(c, unit, kind, kind.in_(MARKED_PLACE_KINDS))
 
 
 #: The versions the row-history trigger wrote at the moment of the write. A
@@ -345,18 +360,24 @@ def _id_key(native: Any) -> Any:
     return sa.func.jsonb_build_object("id", native, type_=JSONB)
 
 
-def _stay_label_at(c: Any, unit: Any, at: datetime, held: Held) -> sa.ColumnElement[Any]:
-    """The stay's label at `at`: its place as held then, through the stay's link held then."""
+def _stay_place_at(
+    c: Any, unit: Any, at: datetime, held: Held,
+) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
+    """The stay's label and marked kind: its place held at `at`, through its link held then."""
     place = held.place
     if place is None:
         row = _held_version("presence_stays", _id_key(c.id), at) if held.row is None else held.row
         place = _held_version("presence_derived_places", _id_key(row["place_id"]), at)
-    return sa.case((place.is_(None), sa.null()), (sa.and_(
+    shown = sa.and_(
         ~sa.func.nora_graph_revoked(unit, place.op("->>")("graph_id")),
         place["excluded_identities"].op("<@")(sa.func.to_jsonb(c.excluded_identities)),
         place["lineage"] == c.lineage,
-    ), sa.func.coalesce(place.op("->>")("label"), "unlabelled place")),
-        else_="unlabelled place")
+    )
+    kind = place.op("->>")("source_kind")
+    label = sa.case((place.is_(None), sa.null()), (
+        shown, sa.func.coalesce(place.op("->>")("label"), "unlabelled place"),
+    ), else_="unlabelled place")
+    return label, sa.case((sa.and_(place.is_not(None), shown, kind.in_(MARKED_PLACE_KINDS)), kind))
 
 
 def _without(image: Any, fields: Iterable[str]) -> Any:
@@ -424,12 +445,12 @@ def content_image(
     if source == "social_item":
         image = image.op("||")(_social_content(c, at))
     if source == "presence_stays":
-        label = (
-            sa.func.coalesce(_stay_label(c, unit), "unlabelled place") if at is None
-            else _stay_label_at(c, unit, at, held)
+        label, kind = (
+            (sa.func.coalesce(_stay_label(c, unit), "unlabelled place"), _stay_kind(c, unit))
+            if at is None else _stay_place_at(c, unit, at, held)
         )
         image = image.op("||")(sa.func.jsonb_strip_nulls(
-            sa.func.jsonb_build_object("place_label", label, type_=JSONB),
+            sa.func.jsonb_build_object("place_label", label, "place_kind", kind, type_=JSONB),
         ))
     if at is None or source not in EPISODE_SOURCES:
         return image
