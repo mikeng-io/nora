@@ -1,35 +1,5 @@
-"""Unmapped senders, correlated into ACCOUNTS.
-
-THE UNIT IS AN ACCOUNT, NOT AN ID. Under Signal's sealed sender the same
-registration reaches Nora as a phone number on one message and as an ACI uuid
-on another — `nora.platform.signal.parser` takes `source or sourceNumber or
-sourceUuid`, so `messages.sender_id` holds whichever one happened to be
-present. Listing those two rows as two pending entries would invite the
-operator to paste them into two `[[persons.x.signal]]` blocks, and that is
-exactly the copy-paste duplicate `nora.persons.load_persons` refuses to
-start on — the tool built to fix the identity file would be
-the thing that broke it.
-
-So ids are merged, by union-find, over three kinds of evidence:
-
-  1. **One envelope.** Every id form on a single stored envelope
-     (`source`, `sourceNumber`, `sourceUuid`) named the same sender by
-     construction.
-  2. **A group roster.** `listGroups`' `members[]` pairs `number` with `uuid`
-     for every member. This is the strongest link available: few contacts
-     carry both forms, while every group member does.
-  3. **A contact.** `listContacts` pairs `number`/`uuid`/`username` and is the
-     only source of the display name the operator actually recognises.
-
-2 and 3 need the daemon. Without it, correlation degrades to 1 alone and every
-name reads `unknown` — which is reported, never hidden, because a pending list
-that silently splits one person in two is worse than one that says it could
-not check.
-
-Everything here is a pure function over rows and daemon reads. Nothing writes:
-the operator adopts by hand-editing identity.toml and restarting, at which
-point `nora.app.adoption` backfills the history (DEC-16).
-"""
+"""Correlate unknown senders by account because sealed sender can expose multiple IDs per
+registration."""
 
 from __future__ import annotations
 
@@ -65,9 +35,7 @@ class PendingAccount:
 
 
 class _Union:
-    """Union-find over id strings. Instantiated per call — never at module
-    level, which `tests/architecture/test_no_module_level_mutable_singletons.py`
-    would catch."""
+    """Group related identifiers within one correlation pass."""
 
     def __init__(self) -> None:
         self._parent: dict[str, str] = {}
@@ -104,12 +72,7 @@ class _Seen:
 
 
 def envelope_ids(row: UnattributedRow) -> tuple[frozenset[str], str]:
-    """Every id form on one audited row, plus its `sourceName`.
-
-    `sender_id` is always included — it is the one id that is certainly the
-    same string the ingest path resolved against, and a row whose `raw_json` is
-    missing or unparseable must still be listed rather than silently dropped.
-    """
+    """Always include the audited sender ID alongside envelope IDs and the sender's profile name."""
     ids = {row.sender_id} if row.sender_id else set()
     profile_name = ""
     try:
@@ -134,20 +97,7 @@ def correlate(
     contacts: list[SignalContact] | None = None,
     groups: list[SignalGroup] | None = None,
 ) -> list[PendingAccount]:
-    """Group unattributed rows into accounts, dropping any that now resolve.
-
-    `persons` is applied AFTER merging, so a phone number the operator has
-    already mapped also retires the ACI that arrived on the same account's
-    other messages — the pair is one account, and half an account is not
-    pending.
-
-    Two passes over the rows, and the second one is not redundant: linking is
-    what decides which ids share a root, and a link made while reading row 3
-    can merge the roots row 1 and row 2 were filed under. Grouping in the same
-    pass that links would leave those two filed apart under stale roots — the
-    split-account bug this module exists to prevent, reintroduced by the code
-    meant to prevent it.
-    """
+    """Merge before checking current mappings so one known alias resolves the whole account."""
     contacts, groups = contacts or [], groups or []
     union = _Union()
     for contact in contacts:
@@ -202,13 +152,7 @@ def correlate(
 
 
 def _name_for(ids: set[str], contacts: list[SignalContact]) -> str:
-    """The daemon's name for this account, or `UNKNOWN_NAME`.
-
-    Never falls back to the envelope's `sourceName`. That is a profile name the
-    SENDER chose and can change at will; printing it here, in
-    the column the operator reads as "who this is", would dress an unverified
-    string as an identification. It is reported separately and labelled.
-    """
+    """Use UNKNOWN_NAME without a daemon match because senders control sourceName."""
     for contact in contacts:
         if contact.ids & ids and contact.name:
             return contact.name
@@ -216,22 +160,12 @@ def _name_for(ids: set[str], contacts: list[SignalContact]) -> str:
 
 
 def id_kind(platform: str, value: str) -> str | None:
-    """Classify one observed id into `platform`'s vocabulary.
-
-    Signal only. Every other platform returns None — the parser produces
-    nothing but Signal rows today, and guessing a Telegram `user_id` from a
-    bare string would emit a stanza that resolves the wrong person. The caller
-    prints such ids for hand-mapping instead.
-    """
+    """Classify Signal identifiers only. Other platforms return None."""
     if platform != "signal":
         return None
     if value.startswith("+"):
         return "phone"
     if _UUID_RE.match(value):
         return "uuid"
-    # NOT `username`: it is not a matchable kind (a handle its owner can rename
-    # must never resolve a person), so a stanza
-    # naming one would be refused at startup. `None` means "print it for
-    # hand-mapping", which is what the caller already does for every platform
-    # it cannot infer a kind for.
+    # Mutable usernames cannot establish identity. None requests manual mapping.
     return None

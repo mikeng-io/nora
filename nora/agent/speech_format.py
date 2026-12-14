@@ -1,29 +1,4 @@
-"""The speech formatter: a late, lite call that fits a spoken reply to the TTS
-voice, between her words being final and MiniMax reading them.
-
-**Why it is not Nora's job.** Her doctrine is written chat, and her reply
-text is recorded: the audit row and the notes carry it
-exactly as she wrote it. Pause markers and interjection tags are for the ear.
-Putting them in her reply would put `<#0.40#>` into every store that reads
-garnish a cheap model never chooses (`nora.agent.
-reaction`'s docstring). So the formatter runs where the reaction picker runs,
-after her reply is written, and it sees only the copy that is about to be
-spoken. Nothing it returns is recorded anywhere but the audio.
-
-**It may add, never change.** It may add pauses and interjection tags from
-MiniMax's closed list, and the deterministic half (`nora.domain.
-speech_markup.normalise`) removes what must not be read: emoji, markdown,
-stray symbols. Whether the model kept every word is not trusted to the model:
-`speech_markup.check` compares the letters and digits of its output, markup
-removed, against her normalised reply, and any difference, any malformed
-pause, any tag outside the list, a timeout, an error or an empty answer
-speaks her normalised reply instead. A spoken reply is never delayed past
-`timeout_seconds` and never dropped over formatting.
-
-**A reply too short to pace skips the model** (`min_chars`): a pause needs a
-stretch of speech on both sides, and most voice replies are a single short
-clause.
-"""
+"""Fit finalized spoken text to the TTS voice immediately before synthesis."""
 
 from __future__ import annotations
 

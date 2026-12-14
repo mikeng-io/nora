@@ -1,12 +1,4 @@
-"""The media and map grounding pipeline a published document runs through.
-
-`resolve_media` rewrites every Image's room-scoped media code to its full
-sha256 — a stored document holds content addresses, never the short code a
-model typed. `ground_maps` fills every Map place's coordinates from its NAME,
-through the same outbound and return-path screens `place_read` runs. Both
-answer `(document, findings, down)`: `down` marks a store or locator failure,
-which the caller answers `unavailable`, never a pass.
-"""
+"""Ground media references and map locations for publication."""
 
 from __future__ import annotations
 
@@ -76,18 +68,16 @@ async def sightings(
     conversation_id: str,
     code: str,
 ) -> set[str] | None:
-    """The distinct full sha256 of every picture in this room whose sha256
-    starts with `code`, or `None` when the room could not be read, or when the
-    scan was cut short and found nothing (`could not check that far` is never
-    `no such picture`)."""
+    """Return distinct matching hashes in this room. None signals a failed read or a truncated scan
+    without matches."""
     found: set[str] = set()
     truncated = False
     try:
         ids = room_ids(platform, conversation_id) | {conversation_id}
         now = now_ms()
         for cid in sorted(ids):
-            # The one resolver the sandbox session shares (DEC-251): the recent window
-            # plus the room's last 90 days of message rows, keyed by the message row.
+            # Share the sandbox resolver's recent window and 90-day room history keyed by message
+            # row.
             seen = await room_sightings(
                 records, conversation_id=cid, now_ms=now, window=window, media=media,
             )
@@ -188,14 +178,7 @@ async def ground_maps(
     person_names: frozenset[str] | None,
     live_addresses: frozenset[str] | None = None,
 ) -> tuple[dict[str, Any], list[Finding], bool]:
-    """Fill every Map place's coordinate from its NAME.
-
-    The model writes names and never a coordinate (DEC-24), so whatever `lat`, `lng` or
-    `route_search` a spec carries is DISCARDED and the pair is looked up here, through the same
-    outbound and return-path screens `place_read` runs: a person's name, an identifier or a
-    coordinate in the name is refused before any call. A place that does not resolve to
-    exactly one is a finding that names it, never a guess. Returns the document, the
-    findings, and whether the locator was down."""
+    """Resolve coordinates by name independently of model-supplied geometry."""
     rewritten = copy.deepcopy(document)
     maps = document_maps(rewritten)
     if not maps:
@@ -211,8 +194,8 @@ async def ground_maps(
     async def look(name: str) -> None:
         folded = key(name)
         if any(a in folded or folded in a for a in live):
-            # R-57: an address `place_read` gave out THIS turn is a live position, the
-            # one `route_search` already refuses; naming it on a Map would pin it in a document.
+            # Reject addresses revealed by place_read this turn because mapping would publish a live
+            # position.
             resolved[key(name)] = {"status": "refused", "reason": "live_position"}
             return
         async with gate:

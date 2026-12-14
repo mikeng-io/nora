@@ -20,15 +20,7 @@ HOT_TOOLS: frozenset[str] = frozenset(
 
 
 def hot_tools(occasion: str | None = None) -> frozenset[str]:
-    """The tools resident on a turn of `occasion` under deferral (DEC-256).
-
-    `HOT_TOOLS` on every turn, plus every tool whose `hot_on` names the
-    occasion. `None` (a text turn) is `HOT_TOOLS` and nothing else, so a text
-    turn's surface does not change when a tool declares an occasion. An
-    occasion outside `TOOL_OCCASIONS` raises rather than reading as «no
-    extras»: a misspelt occasion would otherwise ship the text set to a voice
-    turn and report nothing.
-    """
+    """Add occasion-specific residents to the common set. Text turns have no occasion."""
     if occasion is None:
         return HOT_TOOLS
     if occasion not in TOOL_OCCASIONS:

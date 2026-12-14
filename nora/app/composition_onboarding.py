@@ -1,19 +1,5 @@
-"""composition step — `[identity.onboarding]` → `PlatformOnboarding`.
-
-Rules are built ONLY when the managed backend is selected AND the operator
-declared a collection; both conditions failing leaves `None` and the
-runtime spawns nothing (the default file mode and empty config keep
-today's behavior exactly — see `config_identity.OnboardingConfig`).
-
-Each rule's discovery is platform-shaped: Discord gets the guild member
-read (direct REST or the bridge's `/v1/reads` mirror), Signal the
-`listGroups` member rows (direct RPC or the bridge's roster op), and a
-platform that cannot enumerate a member set — Telegram's OIDC identity,
-WhatsApp — refuses to BUILD rather than fabricate a roster. A rule that
-survives to `OnboardingRule` inherits the provisioning service's own
-actor, so every roster the runner pushes is admitted under the same
-credential+scope check the private endpoint applies.
-"""
+"""Build onboarding only for managed identity with a declared collection. Reject platforms that
+cannot enumerate members instead of inventing rosters."""
 
 from __future__ import annotations
 

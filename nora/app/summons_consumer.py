@@ -1,41 +1,5 @@
-"""`SummonsConsumer` — the public summons' one worker: it takes summons cards
-from `SummonsInbox`, ONE AT A TIME, and hands each to `SummonsOccasion`.
-
-**Events, not a poll.** The notification feed (`GET /mentions` over
-`/api/v1/news/inbox/`) never carries a comment mention of her. A mention
-reaches her as a DM card instead, and the bridge emits a `summons` event on
-its SSE stream for it. The consumer keeps no clock and spends no requests on a
-feed: a card arrives, one card is worked, the next waits.
-
-**One at a time.** The same Instagram session carries her group chats, so what
-this loop spends is requests on that session. A card that goes on to read its
-post and comments, and perhaps write, is worked to its end before the next is
-taken.
-
-**A LIVE row left `staged`** (the bridge said `too_soon`, or answered a 503
-before claiming) is retried before any new card is taken, by its flush alone
-(no model call), and the loop pauses `RETRY_SECONDS` after a retry that is
-still staged, so a `too_soon` is waited out rather than hammered.
-
-**It backs off on `needs_human` and 503.** A checkpointed session is not
-retried at once (retrying a challenge is how a captcha becomes a ban): after
-such an answer the loop pauses, doubling from `2 * RETRY_SECONDS` up to 30
-minutes, while cards wait in the inbox. The backoff clears on the first run that
-reaches the bridge and is answered otherwise; a card filed without a bridge call
-leaves it as it was.
-
-**Recovery, at boot and at the top of every step**: a row left `claimed` for
-longer than `CLAIM_TIMEOUT` becomes `failed`, and one left `flushing` (its
-POST in flight when the process died) becomes `ambiguous`. Neither is ever
-retried: whether its comment went out is unknown, and a double public comment
-is worse than a missing one. A younger row is left alone, because during a
-recreate the old container may still be working it. An idle consumer wakes
-every `RETRY_SECONDS` to run it.
-
-A failed step is logged by its exception TYPE only (`_guarded`): a database
-error renders its bound parameters, which here are message ids, igids and
-reply text.
-"""
+"""Process one summons card at a time because the Instagram session also serves group chats. Comment
+mentions arrive as direct-message cards outside the notification feed."""
 
 from __future__ import annotations
 
@@ -51,10 +15,7 @@ from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.app.summons_consumer")
 
-#: How long an idle consumer waits for a card before it runs the sweep again,
-#: and how long it pauses before retrying a flush that is still `staged`. Above
-#: the bridge's 30-second floor between two comments, so a `too_soon` retry
-#: is not refused for the same reason again.
+# Bound idle waits and retry delays so staged replies receive another sweep.
 RETRY_SECONDS = 60.0
 
 #: The longest the consumer pauses while backing off.
@@ -147,11 +108,7 @@ class SummonsConsumer:
         self._note(await self._occasion.run(card))
 
     async def _guarded(self, step: Callable[[], Awaitable[object]], what: str) -> None:
-        """Run one step; a failure is logged by its TYPE and a fixed message.
-
-        Never `str(exc)` and never a traceback: a SQLAlchemy error renders its
-        statement's BOUND PARAMETERS — a message id, an igid, a reply's text —
-        into both, and this log line is where they would leak."""
+        """Log only error types because SQL tracebacks can include private parameters."""
         try:
             await step()
         except Exception as exc:  # noqa: BLE001 — a loop that must outlive any step

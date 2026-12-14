@@ -1,26 +1,4 @@
-"""The Assess adaptor's nightly, deterministic data-quality checks
-(`nora.domain.assess.DQ_CHECKS`, in that order). One function per check, each
-a plain read over an `AsyncConnection` with no model, returning a
-`DqCheckResult`.
-
-`sections_past_age_horizon` and `induced_line_no_aggregate` always return
-`not_applicable`: they need per-section `last_supported_at` and
-`reasoning = 'induced'` rows that no table here carries. A check that queried
-an absent table and reported "0 failing" would be indistinguishable from one
-that ran and found nothing wrong; fail-closed (`AGENTS.md`) keeps those
-different facts.
-
-`rollup_rebuild_divergence` takes both builds from its caller. Producing the
-second build (`nora.analytics.runner.RollupRunner.rebuild(switch=False)`) costs
-a real rebuild, so this module only diffs two already-computed builds;
-`nora.app.assess_run` decides whether and how often to pay for a fresh one.
-
-One check raising never drops the report. `run_deterministic_checks` runs each
-check through `_isolated`, which catches whatever that check raises and
-reports it as `status="error"` (exception type and message in `detail`).
-`error` is its own `DqStatus`, distinct from `fail`: a check that never
-reached a verdict is not a check that found a violation.
-"""
+"""Run deterministic nightly checks in DQ_CHECKS order and isolate failures by check."""
 
 from __future__ import annotations
 
@@ -92,11 +70,7 @@ async def rollup_rebuild_divergence(
     conn: AsyncConnection, *, build_a: int | None, build_b: int | None,
     since_ms: int, through_ms: int,
 ) -> DqCheckResult:
-    """Diffs `presence_stays` between two already-built Rollup builds over
-    one window: the incremental build in service and a from-scratch batch
-    rebuild produced for the same watermark. The incremental path and a batch
-    rebuild are the same function and must agree exactly; any differing row
-    is a failure."""
+    """Compare incremental and rebuilt stays over the same window."""
     if build_a is None or build_b is None:
         return DqCheckResult(
             check="rollup_rebuild_divergence", status="not_applicable",
@@ -209,11 +183,7 @@ async def empty_lineage_rows(conn: AsyncConnection) -> DqCheckResult:
 
 
 async def _isolated(check: str, awaitable: Awaitable[DqCheckResult]) -> DqCheckResult:
-    """Run one check's coroutine to a result, never letting it raise past
-    here. A check that raises (query error, connection drop, bug) reports
-    `status="error"` with the exception's type and message in `detail`; it
-    must not take the other checks, or verdicts already recorded, down with
-    it. An ERROR is never a PASS."""
+    """Contain query failures within one check so other results remain available."""
     try:
         return await awaitable
     except Exception as exc:  # noqa: BLE001 - isolate any check's failure, by design

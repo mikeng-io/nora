@@ -22,11 +22,7 @@ from .tool_choice import FIRST_CALL
 
 T = TypeVar("T", bound=BaseModel)
 
-#: The Strands SDK defaults an unnamed `Agent(name=None)` to "Strands Agents",
-#: which makes every `ask_text`/`ask_structured` span identical and
-#: unsearchable. A caller that names its call gets a span it can filter on. The
-#: default stays honest ("structured") rather than pretending to be a caller's
-#: lane.
+# Use distinct names because unnamed Strands agents share a generic trace label.
 DEFAULT_STRUCTURED_AGENT_NAME = "structured"
 
 
@@ -40,10 +36,7 @@ class StructuredResult:
     #: none. Serialised rather than returned as the model so a caller's own
     #: parser and fail-closed rules stay the ones in force.
     content: str
-    #: Translated into the raw-completion vocabulary a caller already checks:
-    #: the SDK's budget stop becomes `"length"`, because a caller's truncation
-    #: rule is written against that word and an unrecognised stop reason would
-    #: read as a clean answer.
+    # Map budget stops to length so callers recognize truncated output.
     finish_reason: str
     #: `(prompt, completion, total)`, ACCUMULATED across the exchange's turns.
     #: None when the provider reported none — never zeros, which would assert
@@ -57,27 +50,7 @@ def build_structured_model(
     tool_choice: str = FIRST_CALL, default_headers: dict[str, str] | None = None,
     http_client: Any = None,
 ) -> OpenAIModel:
-    """The provider for a structured call. Its own client args rather than the
-    shared `AsyncOpenAI`, because `OpenAIModel` owns its transport and the
-    alternative is reaching into a client this package did not build.
-
-    **`tool_choice` is DECLARED, not left to the SDK.** Strands sends
-    `tool_choice: None` when nothing sets it, and a provider that then applies
-    its thinking-mode default refuses the call outright:
-
-        opencode-go/deepseek-v4-flash-none: [400] Upstream request failed:
-        Thinking mode does not support this tool_choice
-
-    A combo fans out, so the same case can fail on one member and succeed on
-    another. Declaring the value with `reasoning_effort="none"` — which is what
-    a structured call wants anyway, one classification with a fixed output —
-    keeps every member of a combo able to serve it. `factory.create_model_provider` carries the
-    same argument for the tag path: a setting left to the route is a setting
-    nobody chose.
-    Dash-free for the same reason as the tag path: what these calls write
-    (notes, the standing position, a reaction pick) is read back into her
-    prompt, so a dash here reappears there (`nora.agent.punctuation`).
-    """
+    """Provide client arguments because the structured model owns its transport."""
     client_args: dict[str, Any] = {"api_key": api_key, "base_url": base_url,
                    **({"default_headers": default_headers} if default_headers else {})}
     if http_client is not None:
@@ -99,30 +72,8 @@ async def ask_structured(
     system_prompt: str | None = None,
     agent_name: str = DEFAULT_STRUCTURED_AGENT_NAME,
 ) -> StructuredResult:
-    """One call, `tools=[]`, no streaming, bounded.
-
-    `system_prompt` is the caller's instruction, and it goes in the SYSTEM
-    role rather than being concatenated onto `prompt`. That is the whole
-    reason this exists: a caller that glues its rules and its untrusted input
-    into one user string has thrown away the only structural difference
-    between the two, and nothing downstream can put it back.
-
-    `agent_name` names the Strands agent span (`invoke_agent <name>`) so a
-    Langfuse trace is filterable by the CALLER's lane instead of collapsing
-    into the SDK default "Strands Agents" — set it to the lane that owns the
-    call (e.g. "gate-measuring" from `eval_support`), never leave the default
-    in production code paths that a filter needs to tell apart.
-
-    A fresh `Agent` per call: `OpenAIModel` carries mutable `config["params"]`
-    and an agent carries conversation state, so a shared one would let one
-    call's exchange decide the next one's (`factory.ModelSpec`'s argument, and
-    `create_agent` builds per-tag for exactly this).
-
-    Unlike `ask_text`, this does not catch `MaxTokensReachedException`, so
-    `finish_reason="length"` below is unreachable on a real cutoff. Its only
-    caller is `tests/offline_eval_support.py`, not a production path; a caller
-    that gains one needs the catch `ask_text` has.
-    """
+    """Run one bounded tool-free call with instructions in the system role and return validated
+    output."""
     agent = Agent(model=model, tools=[], callback_handler=None,
                   hooks=[*replay_hooks(), SpanParityHooks()],
                   system_prompt=system_prompt, name=agent_name)
@@ -154,42 +105,8 @@ async def ask_text(
     agent_name: str = DEFAULT_STRUCTURED_AGENT_NAME,
     trace_attributes: Mapping[str, AttributeValue] | None = None,
 ) -> StructuredResult:
-    """One call returning TEXT, through the SDK, with no loop and no tools.
-
-    Some callers want prose-or-JSON in the body rather than a validated object,
-    so they get this instead of `ask_structured` —
-    same agent construction, same system/user split, no tool specification in
-    the request at all. `content` is the model's text; `finish_reason` is
-    translated into the raw-completion vocabulary its callers already check.
-
-    `agent_name` means what it means in `ask_structured`: the span the call
-    traces under, so the debrief's calls are distinguishable in Langfuse
-    instead of all reading `invoke_agent Strands Agents`.
-
-    `trace_attributes` rides `Agent`'s own `trace_attributes` kwarg, which the
-    SDK's event loop copies onto both the agent span and the `chat`
-    model-invoke span underneath it. That is what lets call-specific attributes
-    land on the actual model-call span.
-
-    `MaxTokensReachedException` is caught here, matching `nora.agent.
-    factory.invoke`'s catch for the tag turn. Strands' event loop raises it on
-    `stop_reason == "max_tokens"` rather than returning normally, so the
-    `stop == "max_tokens"` branch below can never fire for a genuine cutoff.
-    Without the catch, a call that hits the token ceiling would raise into its
-    caller's outer exception handling and count as a hard error rather than the
-    `finish_reason="length"` outcome its caller can handle cleanly. The partial
-    text is recovered from `agent.messages` the
-    way `factory.invoke` does (Strands appends it before raising), with the
-    same exclusion for the SDK's canned tool-recovery notice — moot here since
-    `ask_text` never grants tools, kept for parity.
-
-    `usage=None` on the cutoff path is unreported, not unrecoverable:
-    `agent.event_loop_metrics.accumulated_usage` is populated before Strands
-    raises, but this does not read it, and None avoids asserting that a call
-    that exhausted its ceiling was free. The caller (`nora.app.composition`'s
-    `_DebriefModelClient`) discards `usage` either way, and Strands' own span
-    records `gen_ai.usage.*` independently.
-    """
+    """Return raw text from one tool-free call. On cutoff, usage=None means usage was unreported
+    even though the SDK has accumulated it."""
     # OTel 1.45 widened AttributeValue; Strands still filters to its own type.
     agent = Agent(model=model, tools=[], callback_handler=None,
                   hooks=[*replay_hooks(), SpanParityHooks()],

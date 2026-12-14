@@ -1,29 +1,6 @@
-"""`DocumentsContextReader`: the `<documents>` block's one read,
-shared by the tag path (`TranscriptInjection`) and the fire path (`FirePath`).
-
-She can only revise a document whose id she can see. A revision request ("make it
-8pm") arrives in a later turn, where a lookup she must remember to call is skipped
-(an optional act is almost never chosen unprompted); a line already in view is not.
-
-**Put away, too.** The room's archived and deleted documents (at most
-`PUT_AWAY_SHOWN`) come back as `put_away`, each with its state, because nothing else a
-later turn sees carries their ids, and "bring it back" needs one. It is the room's own
-list, read for this room only, so a deleted document is shown to the room it was made in
-and to nobody else.
-
-**This room's documents only, and only those the asker may read.** The room is matched by
-every conversation id it answers to, as `DocumentService` matches it, and a document made in
-another room never appears, whoever made it. Within the room the store lists only what the
-turn's requester may read (`may_read`: the creator's own, and everything in a room that names
-them), and it applies that before each limit, so the block's N are N documents the asker may
-see (Aikido, PR 203). In a `persons = "*"` room that is the creator's documents only, so another
-member's creator-only ids are not enumerated (8765_44827). A turn with no requester (a
-participation turn) renders no block at all.
-
-**Never raises, and never a wrong id.** A store that is down, or slow past `timeout`,
-is logged, counted (`nora_errors_total{stage="documents_context"}`) and returned as
-an unavailable view. A turn never waits on it beyond the bound and never fails because of it.
-"""
+"""Apply room and requester access before limiting the list so only readable IDs can fill it.
+Include archived and deleted IDs for restoration. Open rooms expose only creator-owned documents.
+Omit the block without a requester."""
 
 from __future__ import annotations
 

@@ -1,45 +1,7 @@
-"""The model-facing tools (spec C.7). Thin wrappers over injected dependencies.
-
-Since ADR 0037 the tool bodies live in their areas'
-adapters (`nora/<area>/adapters/tools*`); this module is
-the assembly point — `build_tool_specs` keeps the signature
-and surface every caller knows, and the runtime/toolkit
-helpers they share sit in `nora.agent.toolkit`,
-`nora.agent.tool_deps` and `nora.agent.computer_ctx`.
-
-Docstrings are the LLM-facing schema — they are written for a model, not a developer.
-Strands derives BOTH halves of what the model sees from the callable itself
-(`strands.tools.decorator.FunctionToolMetadata.extract_metadata`): the text above the
-`Args:` block becomes the tool `description`, and each annotated parameter becomes one
-`inputSchema` property carrying its `Args:` line as that property's description. So a
-parameter that exists here is a value the model is REQUIRED to invent on every call —
-which is why none of them describes a conversation (DEC-24): both scoped tools resolve
-their conversation from the closure, so asking for it adds nothing and costs one
-reply per wrong guess.
-
-`conversation_type` and `context_window` are injected but unread. They stay on the
-builder because `ToolRegistry` passes the same set to every tool it will ever
-register, not because anything here uses them. `metrics` is injected too, and is read
-by EVERY tool, because the counter cannot live anywhere else: a transport can make
-"asked and nothing known" and "could not ask" look alike, and only the call site
-knows which it got. See `_log_call` for the other half of the same argument —
-the one an operator greps rather than alerts on.
-
-`room` and `question` are what the three room-scoped tools close over so the model
-never has to supply them: `room` is this conversation's membership (see
-`nora.agent.room` — scope is enforced where the answer is assembled, never at
-egress), and `question` is the tagging message. Both are values Nora already
-holds, so under DEC-24 neither may appear in a schema.
-
-`build_tool_specs` builds each tool as a plain, undecorated `ToolSpec`
-(`nora.agent.ports`) closed over this tag's dependencies — no `strands` import
-here at all. `build_tools` is the thin, Strands-flavoured wrapper over it
-(`nora.agent.ports.adapt` per spec), kept so every existing caller (the engagement
-pipeline, `tests/test_tools.py`) that wants ready-to-use Strands tool objects
-still can, without knowing `ToolSpec` exists. `NATIVE_TOOL_BUDGETS` is the single
-source both draw budgets from — `nora.agent.registry.ToolRegistry.budgets()`
-reads the very same mapping, so the number `ReplyGuard` enforces and the number
-each tool is declared to cost can never drift apart (DEC-10)."""
+"""Assemble tools from area adapters. Strands takes tool and parameter descriptions from callable
+docstrings. Bind the conversation in the closure so the model never guesses it. Count failures where
+they remain distinct from empty results. Share the registry budget map so declared costs and guard
+limits agree."""
 
 from __future__ import annotations
 
@@ -201,17 +163,10 @@ def build_tool_specs(
     describe_models: Mapping[str, str] | None = None,
     describe_providers: Mapping[str, str] | None = None,
     describe_max_bytes: Mapping[str, int] | None = None,
-    # `[media.describe.video]`'s chunk geometry, threaded in as
-    # VALUES like every other describer knob, so the deliberate read
-    # (`media_fetch`) and the automatic one (the comprehension pass) use the
-    # same ceiling and cannot disagree about how much of a clip was seen.
+    # Share video window settings so deliberate reads agree with automatic descriptions.
     video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
     video_max_chunks: int = VIDEO_MAX_CHUNKS,
-    # The SHARED media join. `transcript_read` is a transcript builder and the
-    # only one inside a tool: it hands the model
-    # rows the prefill has already rendered WITH their comprehensions, so it
-    # must render them the same way or one prompt carries two answers about
-    # one photo.
+    # Share the media join with prefill so repeated transcript rows have consistent descriptions.
     media_join: MediaJoin | None = None,
     search_source=None,
     # `web_fetch`'s own backend when `[search] fetch_provider` splits it;
@@ -241,17 +196,9 @@ def build_tool_specs(
     # A relayed turn may answer here but cannot send onward to another room.
     relay_turn: bool = False,
     dream_adaptor: str = "",
-    # The caller's tool ceiling (`surface(grant=...)`), kept here
-    # only so a queued computer segment's durable origin can record what it
-    # was admitted under; the deferred dispatch re-applies it through
-    # `ToolScope`. Never read by the live path — `surface` enforces it.
+    # Preserve the admitting grant in the queued segment's origin.
     grant: frozenset[str] | None = None,
-    # THE THIRD provenance: the id of the background job this set
-    # is built for, `""` for every tag, fire turn and Dreamer pass. Non-empty makes the
-    # computer and document actor `subagent`, the audit path `subagent`, and the
-    # computer lease its own (`job:<id>`), so a tag turn holding the room's lease never
-    # blocks the worker. It changes nothing else: WHICH tools the worker holds is the
-    # grant `nora.agent.subagent_tools` passes to `ToolRegistry.surface`.
+    # An empty job ID marks tag, fire and Dreamer turns. Only worker calls carry a job ID.
     subagent_job: str = "",
     # The running worker's progress record: where `checkpoint_update`
     # writes. `None` for every occasion that is not a worker, where the tool is not offered.
@@ -262,18 +209,11 @@ def build_tool_specs(
     releases=None,
     giphy_source: GifSource | None = None,
     reaction_picker: ReactionPicker | None = None,
-    # Nora's computer (DEC-243): the runtime, its
-    # audit store and its bounds. `computer=None` is `[computer]` off (and
-    # every offline/eval composition): each computer tool answers
-    # `unavailable`. A runtime without `computer_events` is refused the same
-    # way, so no call runs unaudited.
+    # None marks a disabled computer, including offline and eval compositions.
     computer: SandboxRuntime | None = None,
     computer_events: ComputerEventStore | None = None,
     computer_settings: ComputerToolSettings | None = None,
-    # Sessions, derived by code: every
-    # computer call continues the room's open session or opens one. `None`
-    # (offline, eval) runs every call without a session. Leases: the
-    # process's one `ComputerLeases`; `None` locks nothing.
+    # Continue the room's open session or start one. None disables session tracking.
     computer_sessions: ComputerSessionStore | None = None,
     computer_leases: ComputerLeases | None = None,
     # `computer_export`: its record of what left
@@ -282,11 +222,8 @@ def build_tool_specs(
     computer_exports: ComputerExportStore | None = None,
     # Browser runners are withheld by the registry when unwired.
     browser: BrowserRunner | None = None,
-    # The scoped-computer runtime: `ComputerAdmission` (per-scope FIFO,
-    # `nora.app.computer_queue`) and `ScopeBrowserManager` (task-owned tabs,
-    # `nora.infra.computer.manager`). `None` — the shared-VM shape — runs
-    # every computer call synchronously exactly as before and answers
-    # `computer_capture`/`computer_cancel` `unavailable`.
+    # Serialize scoped writes through admission and keep browser tabs task-owned. None keeps
+    # shared-VM calls synchronous.
     computer_admission: Any = None,
     browser_manager: Any = None,
     # Scoped mode binds tools to the same workspace as the queue and context.
@@ -294,9 +231,7 @@ def build_tool_specs(
     # Called with the scope after a mutating segment lands, so the context
     # block's cache cannot serve the turn a stale workspace/browser view.
     computer_context_invalidate: Callable[[str], None] | None = None,
-    # `computer_export(to="link")`'s portal origin (ADR 0023), `[documents]
-    # public_url`: a link is `<origin>/artifacts/<artifact_id>`. `""` answers a
-    # link `unavailable`.
+    # An empty portal origin makes link export unavailable.
     artifact_link_base: str = "",
     relay: Relay | None = None,
     unit_for: Callable[[str, str], str | None] | None = None,
@@ -312,19 +247,10 @@ def build_tool_specs(
     # `unavailable`; the registry withholds both tools before that matters.
     documents: DocumentPublisher | None = None,
     shelf: ToolShelf | None = None,
-    # WHAT A DREAMER PASS LOADED. Called
-    # with the rows `transcript_read` returns, so the pass's
-    # grounding (`Shown`) can admit a citation of a row the model read through
-    # a tool, not only one rendered in its prompt. Set only by
-    # `RegistryToolSource.build` for a session that asks for it, and then the
-    # two tools also carry each row's id (`n`), the number a batch line
-    # carries, so a loaded row can be cited at all. `None` — every tag turn —
-    # is the unchanged result: no ids, nothing recorded.
+    # Record returned rows so Dreamer can cite newly seen history. None leaves tag turns unchanged
+    # and records no IDs.
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
-    # The room tools' one collaborator: the
-    # presence reader, seen through `RoomDirectory`. `None` (offline, eval,
-    # every test that does not care) makes `room_list` and named transcript reads answer
-    # `unavailable`, never an empty list of rooms.
+    # Without a presence reader, room tools cannot establish membership.
     rooms: RoomDirectory | None = None,
     # (offline, eval, every test that does not care) answers `unavailable`.
     # Typed platform observations for poll and observation reads.
@@ -344,11 +270,7 @@ def build_tool_specs(
     # `None` answers `unavailable`; the registry withholds the tool before that matters.
     video: VideoDesk | None = None,
     video_ref_kinds: frozenset[str] = frozenset(),
-    # `file_fetch`'s source: the process's one
-    # read-only `ExternalFilesSource`, from `ToolRegistry`. `None`
-    # (`[external_files]` off, a credential missing, offline, eval) answers
-    # `unavailable`; the tool is still offered, so a claimed link has
-    # somewhere to go and «I can't open that» is said, not guessed around.
+    # Without the shared read-only source, external file access is unavailable.
     external_files: ExternalFilesSource | None = None,
     # `[google] account`: Nora's own Google
     # mailbox, named in `file_fetch`/`computer_import`'s NOT_SHARED note so the
@@ -521,17 +443,10 @@ def build_tools(
     describe_models: Mapping[str, str] | None = None,
     describe_providers: Mapping[str, str] | None = None,
     describe_max_bytes: Mapping[str, int] | None = None,
-    # `[media.describe.video]`'s chunk geometry, threaded in as
-    # VALUES like every other describer knob, so the deliberate read
-    # (`media_fetch`) and the automatic one (the comprehension pass) use the
-    # same ceiling and cannot disagree about how much of a clip was seen.
+    # Keep deliberate video reads aligned with automatic chunk settings.
     video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
     video_max_chunks: int = VIDEO_MAX_CHUNKS,
-    # The SHARED media join. `transcript_read` is the only transcript
-    # builder inside a tool: it hands the model
-    # rows the prefill has already rendered WITH their comprehensions, so it
-    # must render them the same way or one prompt carries two answers about
-    # one photo.
+    # Share the media join so transcript reads agree with prefill.
     media_join: MediaJoin | None = None,
     search_source=None,
     fetch_source=None,

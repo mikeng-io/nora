@@ -52,12 +52,10 @@ def build_shared(
         rosters=rosters,
         self_ids=registry.self_aliases(),
         policy=allowlist,
-        # The media join. The same instance every other transcript builder holds — the
-        # comprehension a spawned job wrote is the one the transcript renders, the one the note
-        # tier reads and the one `media_fetch` serves, and separate copies of that decision…
+        # Share the media join so transcripts, notes and deliberate reads agree about stored
+        # descriptions.
         media_join=media_join,
-        # The shared quote-window resolver (DEC-195). Same instance
-        # `FirePath` below is given — the point of building it once.
+        # Use the same quote-window resolver as fire turns.
         quote_window=quote_window,
         presence=presence_reader,
         # `<computer>`: `None` while
@@ -75,9 +73,7 @@ def build_shared(
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:
 
-        # IngestPipeline's `spawn` is `Callable[[Coroutine], None]` — it never needs the Task
-        # back. `BackgroundTasks.spawn` returns one (callers that DO want it, like Dispatcher,
-        # call it directly), so this drops the return value rather than widening the pipeline's…
+        # Discard the task handle to satisfy the ingest pipeline's fire-and-forget contract.
         background.spawn(coro)
 
     return SharedWiring(
@@ -188,9 +184,7 @@ def build_engagement(
         context_assembler=assembler, graph=graph,
         runner=runner,
         tool_registry=tool_registry,
-        # `allowlist` — policy.toml, the SAME instance the ingest pipeline already checked this
-        # conversation is admitted under (DEC-18). This is the second read of it: which MCP
-        # servers, not whether to engage at all (DEC-71).
+        # Read MCP permissions from the policy that already admitted this conversation.
         policy=allowlist,
         debounce=debounce,
         canary=cfg.doctrine.canary,

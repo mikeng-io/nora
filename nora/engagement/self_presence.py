@@ -1,30 +1,4 @@
-"""`PresenceReader` — where she is, read from the systems that know it.
-
-ONE implementation, two callers: the tag path's assembler
-(`TranscriptInjection`) and the fire path (`FirePath.build_context`, which
-serves participation, reminders and the proactive act turn). None of them
-builds its own idea of which rooms exist.
-A further reader reads it through `rooms()`: the room tools `room_list` and
-`transcript_read`, which need the same rooms plus a member count and each room's
-store key.
-
-Two sources, both already in the process:
-
-- **The room table**, `policy.toml` as loaded at startup. It changes only on a
-  restart, so within a process it is stable.
-- **Adapter health**, `PlatformAdapter.health()`. It changes at any moment, so
-  it is read on EVERY call and this class keeps nothing between calls. A
-  cached "up" is how she promises a send that then fails.
-
-And her own handles: declared in `[agent.handles]` (composition passes the
-mapping; this layer never reads config), overlaid with a LIVE read wherever an
-adapter can report one — today Instagram, from the bridge's `/health`. A handle
-neither source has is omitted, never guessed.
-
-**Never raises.** A failure anywhere is less text, not a lost turn: a health
-read that raises is `unknown` (R-27's «I could not check», never «up»), and a
-live handle read that fails falls back to the declared value or to nothing.
-"""
+"""Share current platform and room presence across tagged and scheduled turns."""
 
 from __future__ import annotations
 
@@ -98,10 +72,7 @@ class PresenceReader:
         self, platform: str, conversation_id: str, direct: bool,
         allowed_rooms: frozenset[str] | None,
     ) -> tuple[Conversation | None, tuple[Conversation, ...] | None, bool]:
-        """This room in policy, its unit's OTHER rooms, and whether any room
-        lies outside the unit. The one resolution `read()` and `rooms()`
-        share, so `<presence>` and `room_list` cannot disagree about which
-        rooms exist."""
+        """Resolve the same unit boundary for presence and room enumeration."""
         convo = None if direct else self._policy.conversation(platform, conversation_id)
         unit_convos: tuple[Conversation, ...] | None = None
         other_groups = bool(self._policy.rooms()) if direct else False
@@ -131,8 +102,7 @@ class PresenceReader:
         )
         return Presence(
             platform=platform,
-            # The operator's label, or nothing — never `primary_id`, which is
-            # an identifier (R-18).
+            # Omit an absent label because the primary ID is private.
             label=convo.label if convo is not None else "",
             direct=direct,
             here_state=states[platform],
@@ -148,14 +118,8 @@ class PresenceReader:
         self, *, platform: str, conversation_id: str, direct: bool = False,
         allowed_rooms: frozenset[str] | None = None,
     ) -> UnitRooms:
-        """Every room of this turn's unit, this one included, for the room
-        tools.
-
-        Health and rosters are read on EVERY call, gathered, each under the
-        same bound as `read()`. A roster that cannot be read is `members=None`
-        («could not check»), never 0. Other units are never read at all: only
-        whether one exists, the same D1 = B line `<presence>` renders.
-        """
+        """Bound each room read to this unit. Return members=None on a failed roster read because
+        zero would assert an empty room."""
         convo, unit_convos, other_groups = self._resolve(
             platform, conversation_id, direct, allowed_rooms,
         )
@@ -187,9 +151,7 @@ class PresenceReader:
         )
 
     async def _members(self, convo: Conversation) -> int | None:
-        """How many accounts the platform lists in `convo`, Nora excluded, or
-        `None` when it could not say. A count and never a list: the room tools
-        do not name anyone."""
+        """Exclude Nora and return only a count. None means membership was unreadable."""
         source = self._rosters.get(convo.platform)
         if source is None:
             return None
@@ -211,15 +173,7 @@ class PresenceReader:
         return dict(zip(ordered, results, strict=True))
 
     async def state(self, network: str) -> TransportState:
-        """One network's transport, read now, bounded, never raising.
-
-        Public because `room_send` asks the same question at call time
-        (`nora.agent.relay`): whether a relay may be
-        attempted is decided by the SAME mapping and the same bound that
-        rendered «Discord is down» into `<presence>`, so the block and the
-        tool cannot disagree about a network. Nothing is cached, here or
-        there: a health read is always of this moment.
-        """
+        """Read current network health within a deadline for both presence and send admission."""
         adapter = self._adapters.get(network)
         if adapter is None:
             return "not_running"

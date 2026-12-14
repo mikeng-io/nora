@@ -1,24 +1,10 @@
-"""Strip synthetic (non-Nora-authored) artifacts from `agent.messages` before
-they fold into a `TagTrace`, and cap the result to a token-ish character
-budget -- truncating assistant narration, never a human's own words (intent
-cannot be reconstructed from the work that followed).
-
-Three synthetic shapes (Strands 1.50.2: `strands/event_loop/event_loop.py`,
-`_recover_message_on_max_tokens_reached.py`), listed in `_GUARD_VETO_STRINGS`
-and the two constant-text matches below. A future SDK bump may change these;
-this module degrades to "nothing stripped" rather than raising if a shape is
-absent, per `nora.agent.tag_trace_extract`'s defensive-throughout rule.
-"""
+"""Remove SDK-generated messages before applying the trace token budget."""
 
 from __future__ import annotations
 
 import re
 
-# ReplyGuard's own veto strings that can reach agent.messages as a synthesised
-# assistant turn when BeforeModelCallEvent.cancel fires. Not imported from
-# nora.agent.guards to avoid a runtime dependency on that module's internal
-# string literals; kept here as the sanitizer's own contract, pinned by the
-# test above quoting one verbatim.
+# Guard cancellation produces synthetic assistant prose that must never be attributed to Nora.
 _GUARD_VETO_STRINGS = frozenset({
     "Reply already sent — the turn is finished.",
     "model call denied by hook",

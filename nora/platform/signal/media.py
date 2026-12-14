@@ -1,38 +1,6 @@
-"""`SignalMediaSource` — attachment bytes out of signal-cli, over the RPC it
-already answers.
-
-**Why RPC and not the filesystem.** signal-cli writes attachments into its own
-store (`$XDG_DATA_HOME/signal-cli/attachments/`, bind-mounted at
-`./state/signal-cli`). Reading that directory would need a read-only bind mount
-into Nora's container beside the account store she is explicitly kept out of
-("she has no business reading Signal identity keys" — `docker-compose.yml`), and
-a trap under it: Docker creates a missing mount point ROOT-owned, and signal-cli
-runs as uid 1000, so it could no longer write attachments at all.
-
-`getAttachment` avoids the question: it is the same daemon, the same
-`POST /api/v1/rpc`, the same loopback port Nora already uses for `send`,
-`listGroups` and `listContacts`. No mount, no ownership, no second view of
-somebody else's filesystem.
-
-`id` alone is accepted, so no `recipient`/`groupId` is sent. A miss answers
-`{"code":-1,"message":"Could not find attachment with ID: …"}`, distinct from an
-unknown method (`{"code":-32601,"message":"Method not implemented"}`).
-
-The shape of a SUCCESSFUL `getAttachment` result is not pinned. `_decode`
-accepts the two shapes signal-cli plausibly returns — a bare base64 string, or
-an object carrying it under `data` — and anything else becomes
-`available=False, reason="bad_payload"` with the result's KEYS (never its
-values) in the log line, so a new shape says exactly what to change in one line.
-Accepting one shape and silently dropping the other would be a decorative
-implementation.
-
-`getSticker`'s success shape is `{"result":{"data":"<base64>"}}`, the
-object-with-`data` branch `_decode` already has.
-
-Never raises: `nora.domain.ports.MediaSource`'s contract, for `RosterSource`'s
-reason. The caller is the ingest path, and an exception there costs the whole
-MESSAGE — the record — to save bytes that are only ever a bonus.
-"""
+"""Read attachments via RPC to avoid mounting account storage or creating root-owned directories the
+daemon cannot write. Accept bare base64 and data objects. Keep failures local so missing media
+cannot cost the message."""
 
 from __future__ import annotations
 
@@ -63,13 +31,7 @@ _STICKER_PREFIX = "sticker:"
 
 
 def _sticker_params(token: str) -> dict[str, object] | None:
-    """`getSticker`'s params out of this adapter's own token, or None.
-
-    `packId` is a string,
-    `stickerId` an int, and passing either under another name returns a
-    NullPointerException rather than a result — so the names are load-bearing
-    and are written once, here.
-    """
+    """Require the daemon's string pack ID and integer sticker ID."""
     rest = token[len(_STICKER_PREFIX):]
     pack, sep, index = rest.rpartition(":")
     if not sep or not pack or not index.isdigit():
@@ -94,13 +56,7 @@ class SignalMediaSource:
         self._max_bytes = max_bytes
 
     async def fetch(self, *, ref: MediaRef) -> MediaBytes:
-        """The bytes for one attachment, or an unavailable answer saying why.
-
-        `reason` is a small closed vocabulary because it becomes a metric
-        label: `no_id`, `unreachable`, `not_found`, `bad_payload`, `too_large`,
-        `bad_token`. Each names a different thing to go fix, which is the
-        entire reason this is not a `bytes | None`.
-        """
+        """Return attachment bytes or a bounded failure reason suitable for metric labels."""
         if ref.fetch_token.startswith(_STICKER_PREFIX):
             params = _sticker_params(ref.fetch_token)
             if params is None:
@@ -111,19 +67,14 @@ class SignalMediaSource:
                 return MediaBytes(available=False, reason="bad_token")
             method, params_out = "getSticker", params
         elif not ref.platform_id:
-            # An attachment signal-cli described without an id. There is
-            # nothing to ask for; saying so is not a failure of the daemon and
-            # must not be counted as one. (Stickers carry a token and take the branch
-            # above.)
+            # A missing attachment ID prevents lookup without implying daemon failure.
             return MediaBytes(available=False, reason="no_id")
         else:
             method, params_out = "getAttachment", {"id": ref.platform_id}
 
         if ref.size is not None and ref.size > self._max_bytes:
-            # Refused on the platform's CLAIM, before transferring anything.
-            # The claim can be wrong, which is why `_decode` checks the real
-            # length too — but when it is right this saves moving 100 MiB to
-            # then throw it away.
+            # Check declared size before transfer and verify decoded length because the claim can be
+            # wrong.
             return MediaBytes(available=False, reason="too_large")
 
         url = f"{self._base_url.rstrip('/')}/api/v1/rpc"
@@ -153,12 +104,8 @@ class SignalMediaSource:
         if not isinstance(body, dict):
             return MediaBytes(available=False, reason="bad_payload")
         if body.get("error"):
-            # The miss shape: `{"code": -1, "message": "Could not find
-            # attachment/sticker with ID: …"}`. The handle is signal-cli's own,
-            # not a person's identifier, but the message is echoed at debug
-            # rather than warning because a miss is already counted and the
-            # log line adds nothing an operator alerts on. Never the token —
-            # only the platform id, or a fixed placeholder for a sticker.
+            # Count misses without logging fetch tokens. Use a fixed placeholder for sticker
+            # references.
             log.info(
                 "%s: signal-cli did not produce %s",
                 method, ref.platform_id or "<sticker>",
@@ -167,8 +114,7 @@ class SignalMediaSource:
         return self._decode(body.get("result"))
 
     def _decode(self, result: Any) -> MediaBytes:
-        """Base64 out of whichever shape the daemon used. See module docstring
-        for why two shapes are accepted and why an unknown one is loud."""
+        """Accept bare base64 or a data field and reject unknown payload shapes."""
         encoded: Any = None
         if isinstance(result, str):
             encoded = result

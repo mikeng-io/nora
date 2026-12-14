@@ -1,44 +1,6 @@
-"""The sticker dedup ladder — CUSTODY, and the identity that makes a repeat
-sighting free.
-
-Separated from `nora.ingest.stages.media` because the responsibilities really
-are two: that module makes the body's media claims TRUE (fetch, strip, hash,
-store, render), and this one decides whether any of that work is needed at all.
-Folding the ladder into `_take` would put four cache branches inside the
-function whose job is custody.
-
-**There is no model rung: this module is only custody.** Describing a sticker
-is the spawned comprehension job's, one job for every medium
-(`nora/ingest/comprehension.py`). What lives here is what that job cannot do:
-turn a repeat sighting into zero platform RPC, before any bytes move, on a path
-the ingest listener awaits.
-
-**Order matters.** Repeats are common and grow as a group's sticker vocabulary
-saturates, so the cheapest check runs first.
-
-* **Level 1, identity** (`resolve`) — known at parse time. A hit means ZERO
-  platform RPC: the blob Nora already holds IS the answer.
-* **Level 2, custody** — a miss fetches once, stores once, and records the
-  identity so the next sighting is a level-1 hit. Content-level dedup (the same
-  art in a second pack) still happens, one layer up: the comprehension job
-  keys on the sha256 and a row that is already comprehended is never read again.
-
-**Nothing here is cached on failure.** A fetch that does not land records no
-identity — a remembered identity pointing at a blob Nora does not hold would
-serve itself as a custody claim on every later sighting.
-
-**Single-flight** sits outside all of it. Signal ingest is serialized, but the
-Discord listener is a separate task, so two people sending the same new sticker
-seconds apart is a real race, not a theoretical one; without it that costs two
-fetches and two model calls for one answer — and two concurrent `remember`
-calls racing on the same row.
-
-**`read` is total.** It runs on the ingest path a sticker must never cost the
-message over, so any exception from a collaborator degrades to an honest
-`unavailable` outcome rather than propagating, and the in-flight entry is
-always cleaned up — on the success path and the exception path alike, or a
-leaked future would wedge every later sighting of that sticker forever.
-"""
+"""Check sticker identity before fetching so repeat sightings cost no platform call. Remember only
+successful custody or later hits would promise absent bytes. Share concurrent fetches and always
+release waiters so a failed read cannot stall future sightings."""
 
 from __future__ import annotations
 
@@ -59,17 +21,7 @@ log = logging.getLogger("nora.ingest.stickers")
 
 @dataclass(frozen=True)
 class StickerOutcome:
-    """What one sticker cost and what it yielded.
-
-    `level` is a metric label, not a branch: `identity` / `content` / `none` —
-    which rung of the ladder actually answered. It is what makes "the cache is
-    working" an observation instead of a belief, and it is a SEPARATE
-    vocabulary from `nora_media_fetch_total`'s boolean `cached` label —
-    enumerated here so a caller cannot confuse the two.
-
-    It carries no `description`: the comprehension is the spawned job's, keyed
-    on this blob's sha256.
-    """
+    """Distinguish identity hits, content hits and misses from the custody outcome."""
 
     blob: MediaBlob | None
     level: str = "none"
@@ -77,11 +29,7 @@ class StickerOutcome:
 
 
 class StickerReader:
-    """Owns the ladder and the in-flight map. One instance per process, built
-    by the composition root and handed to the pipeline — never a module-level
-    singleton, which CLAUDE.md's test-seam policy forbids and which would make
-    two tests share a cache.
-    """
+    """Share the in-flight map across the process to deduplicate concurrent sightings."""
 
     def __init__(
         self,
@@ -114,15 +62,8 @@ class StickerReader:
         )
         self._inflight[key] = future
         try:
-            # NESTED try, deliberately: `except Exception` below must not catch
-            # `asyncio.CancelledError` (a `BaseException` since 3.8) — a
-            # cancelled winner has to stay cancelled, not degrade to an
-            # "error" outcome it never actually reached. But a cancellation
-            # DOES skip `future.set_result` on this line, and the outer
-            # `finally` runs regardless — otherwise a cancelled winner would
-            # leave every waiter blocked on this future forever. The outer
-            # `finally` is the safety net for that one case; this inner block
-            # is the ordinary one.
+            # Let cancellation escape the inner error handler while the outer cleanup releases
+            # waiters.
             try:
                 outcome = await self._read(platform=platform, ref=ref, source=source)
             except Exception:
@@ -136,12 +77,7 @@ class StickerReader:
             # degrade, and cancellation alike.
             del self._inflight[key]
             if not future.done():
-                # Reached only when the inner `try` was cancelled before
-                # `future.set_result` above ran. Resolving it here — rather
-                # than leaving it pending — is what keeps `read` total for
-                # every OTHER task already awaiting this same future; the
-                # cancelled task itself still propagates `CancelledError`
-                # past this `finally`, unaffected.
+                # Resolve a cancelled producer's future so waiting callers cannot hang.
                 future.set_result(StickerOutcome(blob=None, reason="cancelled"))
         return await future
 
@@ -157,37 +93,11 @@ class StickerReader:
             fetched = await source.fetch(ref=ref)
             if not fetched.available:
                 return StickerOutcome(blob=None, reason=fetched.reason or "unavailable")
-            # The type as DECLARED (or filename-guessed) — but Signal declares
-            # none for a sticker at all (no `contentType` on
-            # `dataMessage.sticker`), so `sniff_media_type` reads the real
-            # container off the fetched bytes and wins when it recognises one.
-            # Resolved BEFORE hashing: it is what lands in the `MediaBlob`
-            # and the interpreter call — an unresolved `""` here would make the
-            # interpreter's `_INTERPRETABLE` gate refuse every real Signal
-            # sticker. Never invented when
-            # neither source resolves one: the declared/guessed fallback
-            # stays `""`.
+            # Sniff bytes when Signal omits sticker content type and no filename supplies it.
             declared = resolve_media_type(declared=ref.media_type, filename=ref.filename)
             media_type = sniff_media_type(fetched.data) or declared
-            # STICKERS SKIP THE STRIP — deliberately; do not "restore consistency"
-            # with `stages.media._take`'s strip without re-reading both reasons
-            # below.
-            #
-            # 1. DEC-47 exists to remove GPS/device-id PII from photographs a
-            #    PERSON took. Sticker pack art is published, platform-
-            #    distributed, and byte-identical for everyone who has the
-            #    pack — there is no personal metadata in it to strip, so
-            #    re-encoding here is pure loss for no PII benefit.
-            # 2. Re-encoding makes the content hash depend on the PILLOW
-            #    VERSION, not just the bytes — and `strip_exif` does not pass
-            #    `save_all`, so an animated image is silently flattened to
-            #    its first frame before it is ever hashed. Both failure
-            #    modes land on `media_descriptions`/`sticker_index`, which
-            #    are DURABLE caches keyed on this exact hash: a Pillow
-            #    upgrade would silently change every sticker's sha256 and
-            #    orphan every existing row, and flattening would hide an
-            #    animated sticker's later frames from the model.
-            #    Hashing the platform's own bytes is stable by construction.
+            # Hash published pack art unchanged because it has no personal photo metadata.
+            # Re-encoding varies with Pillow versions and discards animation frames.
             data = fetched.data
             try:
                 sha256 = await self._blobs.put(data=data)
@@ -199,30 +109,15 @@ class StickerReader:
                 "content",
             )
 
-        # LEVEL 2 — the identity write. On an identity hit there is nothing
-        # left to record: the row already points at this blob and `resolve`
-        # just read it. On a MISS the bytes have just landed in custody, so
-        # the identity is written now — that write is what makes every LATER
-        # sighting of this sticker a level-1 hit and costs no platform RPC.
-        #
-        # `description=""` is deliberate and load-bearing: it means "index
-        # this identity, describe nothing". `SqlMediaDescriptionStore.remember`
-        # keeps whatever description is already on the row rather than
-        # clobbering it, so a sticker seen again after the comprehension job
-        # has read it does not erase what that job wrote. The description
-        # itself is the job's business — `nora/ingest/comprehension.py` —
-        # and it is keyed on this same sha256.
+        # Skip identity writes on hits because the row already points at the resolved blob.
         if level == "content":
             await self._descriptions.remember(
                 platform=platform, token=ref.fetch_token, blob=blob,
                 description="", model="",
             )
         elif data is None:
-            # An identity hit. Nothing was fetched, so PROVE custody before
-            # returning the blob: `[sticker a3f2c1]` promises `a3f2c1` can be
-            # produced, and an identity row outliving its bytes (a rotated key,
-            # a pruned volume) would make that promise a lie.
-            # One `get` on a hit is the price of the claim.
+            # Verify custody on identity hits because a handle promises retrievable bytes even when
+            # nothing was fetched.
             try:
                 held = await self._blobs.get(key=blob.sha256)
             except Exception:

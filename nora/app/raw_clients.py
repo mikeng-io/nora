@@ -62,9 +62,7 @@ class _StructuredCompletionClient:
             "response_format": {"type": "json_object"}, "max_tokens": self._max_tokens,
             "temperature": self._temperature, "reasoning_effort": self._reasoning_effort,
         }
-        # A span of its own — `start_raw_model_span`/`end_raw_model_span`
-        # (`nora.agent.telemetry`, thin wrappers around Strands'
-        # `Tracer.start_model_invoke_span`/`end_model_invoke_span`) — nested under whatever…
+        # Nest a separate raw generation span under the current trace.
         span = start_raw_model_span(
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model,
@@ -105,28 +103,7 @@ class _StructuredCompletionClient:
 
 
 class _DebriefModelClient:
-    """Satisfies the graph debrief model-client boundary — a raw one-shot
-    text completion over the process-wide OmniRoute client, with three things
-    on it that every other raw `chat.completions.create` in this repo needs.
-
-    **`finish_reason` comes back with the content.** A raw
-    `chat.completions.create` does not raise on a cut-off the way a Strands
-    agent's `MaxTokensReachedException` does — it returns
-    `finish_reason="length"` and a **silently truncated body**, which can still
-    parse as JSON into something shorter and wrong. That is the R-27
-    substitution (an ERROR reported as a PASS) one layer down from where this
-    repo usually enforces it, and the only way to keep it out is to hand the
-    caller the field it must check.
-
-    **`response_format={"type": "json_object"}`**, because prompt-only JSON
-    enforcement is insufficient: nothing on the wire would ask the provider to
-    honour it.
-
-    **An explicit `asyncio.wait_for`**, because the bare `AsyncOpenAI` default
-    is 600s x retries — and this call HOLDS THE CONVERSATION'S SLOT, so an
-    unbounded one is not a slow background job, it is a room that stops
-    answering.
-    """
+    """Carry finish_reason with graph debrief text because truncated JSON may still parse."""
 
     def __init__(
         self,
@@ -142,9 +119,8 @@ class _DebriefModelClient:
     ) -> None:
         self._model_id = model
         self._timeout_seconds = timeout_seconds
-        # `agent_name` becomes the Strands agent span (`invoke_agent <name>`) inside `ask_text`
-        # — without it every debrief/standing-fold Strands agent falls back to the SDK default
-        # "Strands Agents", so the call under `engagement.debrief.fold` would be…
+        # Name agents explicitly because the default SDK label cannot distinguish debrief and
+        # Standing folds.
         self._agent_name = agent_name
         self._provider = build_structured_model(
             base_url=base_url,

@@ -1,13 +1,4 @@
-"""`BridgeAdapter` — the PlatformAdapter whose transport is the shared bridge
-wire API instead of a platform SDK or listener.
-
-Inbound never flows through `listen` here: events arrive via Redis Streams and
-the elected stream reader; `listen` idles so existing supervision semantics
-stay intact. Outbound `send`/`react` are POST /v1/actions calls carrying a
-durable `ActionOwner` when one is bound via `bind_owner` — the binding is how
-a turn work row's fenced identity reaches the action reservation without
-changing the port's signature.
-"""
+"""Adapt the bridge wire API while leaving inbound delivery to stream readers."""
 
 from __future__ import annotations
 
@@ -54,10 +45,7 @@ class BridgeUnavailableError(RuntimeError):
 
 
 def bridge_not_ready(exc: BaseException) -> bool:
-    """True only while a bridge is up but still starting: `/v1/self`
-    answering 503 (the platform login has not landed yet) or the connection
-    refused (its HTTP surface is not bound). Anything else — another
-    status, a malformed body, a timeout — is a real startup failure."""
+    """Recognize only startup failures such as a pending platform login or refused connection."""
     if not isinstance(exc, BridgeUnavailableError):
         return False
     if exc.status == 503:
@@ -106,10 +94,7 @@ class BridgeAdapter(DegradeLatch):
 
     @property
     def action_owner(self) -> ActionOwner | None:
-        """The bound durable owner, or None when unbound — `Deliverer` reads
-        this to decide whether its record-first append must mint the
-        `live_invocation` owner (a bound `work`/`otp_challenge` owner is
-        never replaced)."""
+        """Return None when unbound so delivery can mint authority from its pending audit append."""
         return self._owner
 
     async def _client(self) -> aiohttp.ClientSession:
@@ -127,10 +112,7 @@ class BridgeAdapter(DegradeLatch):
             await self._session.close()
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        # The ambient span's W3C context rides the POST headers — the
-        # bridge's deliver span links to it instead of opening an orphan
-        # root. Standard OTel propagation only: headers, never the body, so
-        # the request hash and idempotence never see it.
+        # Propagate W3C context so bridge delivery links back to the caller.
         carrier: dict[str, str] = {}
         try:
             TraceContextTextMapPropagator().inject(carrier)
@@ -223,10 +205,7 @@ class BridgeAdapter(DegradeLatch):
                               preview: LinkPreview | None = None,
                               attachments: tuple[OutboundAttachment, ...] = (),
                               quote: OutboundQuote | None = None) -> SendResult:
-        """The send body, with `target`/`text` positional so an adapter
-        wrapping this one (`BridgeDiscordAdapter`'s voice branch) delegates
-        the same way `SignalAdapter` delegates to its sender — an
-        adapter-internal hop, not a new caller of the port."""
+        """Keep target and text positional for wrappers delegating platform sends."""
         # The same DM-recipient guard `SignalSender`/`WhatsAppSender` run
         # app-side: a 1:1 to an address `identity.toml` does not know is
         # refused here, not delegated to the bridge (it has no policy file).
@@ -237,12 +216,8 @@ class BridgeAdapter(DegradeLatch):
             elif self._dm_recipients \
                     and target.conversation_id not in self._dm_recipients:
                 return SendResult(ok=False)
-        # Attachment bytes ride through custody first — the action request
-        # references keys, never inline bytes. Each key consumes a `send`
-        # ordinal BEFORE the action's own id is minted below, so a key
-        # embeds `send:N` while its action is `send:N+k` — the binding is
-        # still deterministic per bound-owner retry, and a re-PUT with
-        # different bytes is a 409 (fail-closed), never a silent swap.
+        # Upload custody keys before minting the action ID because each key consumes a send ordinal.
+        # Retries must reproduce that order and reject changed bytes.
         keys = []
         for i, a in enumerate(attachments):
             key = f"out-{self._next_action_id('send')}-{i}"
@@ -267,11 +242,8 @@ class BridgeAdapter(DegradeLatch):
         try:
             data = await self._action("send", request, action_id)
         except BridgeUnavailableError:
-            # The POST answer was lost — the reservation may already have
-            # executed upstream. Reconcile through the persisted truth
-            # (GET /v1/actions/{id}) instead of guessing: the deterministic
-            # action id makes the read idempotent, and a lost `confirmed`
-            # resolves the SAME audit row, never a second send.
+            # Read persisted state after a lost POST response because another submission could
+            # repeat an effect.
             data = await self._reconcile(action_id)
         state = data["state"]
         if state == "confirmed":
@@ -295,12 +267,7 @@ class BridgeAdapter(DegradeLatch):
         raise BridgeUnavailableError(f"send left {state}")
 
     async def _reconcile(self, action_id: str) -> dict[str, Any]:
-        """One `GET /v1/actions/{id}` after a lost POST answer — the honest
-        recovery, not a retry. An absent reservation can belong to a POST
-        still in flight, so a 404 remains `uncertain`, like a failed read.
-        A bound `live_invocation` owner's `message_id`
-        must match the audit row it bound; a mismatch means the row that
-        answered is not ours, which is `uncertain`, not a claim."""
+        """Keep missing or mismatched records uncertain because the POST may still be in flight."""
         try:
             session = await self._client()
             async with session.get(
@@ -383,11 +350,7 @@ def _member_record(m: object) -> bool:
 
 
 class BridgeRoster:
-    """`RosterSource` over the bridge's `POST /v1/reads` op `roster` for one
-    group: signal-cli member records on Signal, a list of every known id form
-    per member on WhatsApp. Fail-closed: an unlisted group or a malformed member is
-    `available=False`.
-    """
+    """Read platform-specific group identifiers through the bridge roster operation."""
 
     def __init__(self, platform: str, endpoint: BridgeEndpoint) -> None:
         self.platform = platform

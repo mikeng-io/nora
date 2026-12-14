@@ -1,35 +1,6 @@
-"""Lazy adoption — attribute the audited messages of a person who was unmapped
-when they arrived.
-
-A sender absent from `identity.toml` is audited with `person_id` NULL. Mapping
-hot-reloads for new messages, but every earlier row stays unattributed unless
-the startup sweep resolves it, and the memory graph reads `messages.person_id`
-live, so an unattributed row is a message no person's memory can claim.
-
-This module reconciles that at startup: find audited rows with no `person_id`
-whose `(platform, sender_id)` NOW resolves against the freshly-loaded
-`Persons` index, and record the `person_id` on the row.
-
-Three properties are load-bearing:
-
-1. **Off the ingest hot path, and never blocking startup.** `nora.infra.sql.
-   audit`'s module docstring: WAL permits exactly one writer, an extra
-   per-message write can raise SQLITE_BUSY under a burst, and the ingest path
-   drops the message on failure. So this chore is scheduled like
-   `prune_loop`: `App.run` spawns it through `BackgroundTasks` after the
-   health server is up, and it starts after a delay so it does not compete
-   with the first burst of ingest writes. `SqlRecordStore.set_person_id`
-   writes one row per statement for the same reason.
-
-2. **Best-effort.** A failing sweep is logged and counted and cannot take
-   startup or the process down (the discipline `nora.app.runtime.prune_loop`
-   already follows). Whatever was already marked stays adopted; the rest is
-   retried on the next start.
-
-3. **Idempotent, with `person_id` itself as the marker.** A marked row no
-   longer matches "person_id IS NULL", so a second run finds nothing and marks
-   nothing. There is no separate ledger to keep in sync.
-"""
+"""Resolve missing person IDs on audited rows at startup so earlier messages can enter memory. Delay
+the background sweep to avoid competing with the first ingest writes. A failed sweep must not stop
+startup."""
 
 from __future__ import annotations
 
@@ -44,11 +15,7 @@ from nora.persons import Persons
 
 log = logging.getLogger("nora.app.adoption")
 
-# The audit table is already bounded by retention (`store.max_per_conversation`
-# per conversation), so this cap is belt-and-braces rather than the real bound:
-# it stops one pathological start from holding an unbounded row list in memory.
-# A backlog past it is not lost — the next restart picks up where this one
-# stopped, because marking is what removes a row from the scan.
+# Bound backfill work independently of per-conversation audit retention.
 DEFAULT_SCAN_LIMIT = 1000
 
 # Let the listener settle before the backfill contends for the store (a habit
@@ -104,8 +71,7 @@ async def backfill(
         metrics.inc("nora_errors_total", stage="adoption")
 
     counts = AdoptionCounts(scanned=scanned, resolved=resolved, marked=marked)
-    # Unconditional, including the all-zero case. "The backfill found nothing"
-    # and "the backfill never ran" must not look the same from the log (R-5).
+    # Report even zero counts to distinguish an empty backfill from a skipped run.
     log.info(
         "lazy adoption: scanned %d unattributed row(s), %d now resolve to a person, "
         "marked %d",

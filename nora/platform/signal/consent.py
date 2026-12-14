@@ -55,12 +55,8 @@ def _matches_service(event: dict, own_account: str) -> bool:
 def parse_link_decision(
     event: dict, *, own_account: str,
 ) -> SignalLinkDecision | None:
-    """Read only fresh private data messages on the trusted daemon connection.
-
-    The caller must supply the configured service account, not a client claim.
-    Sender aliases are retained together for binding-store conflict checking;
-    neither names nor body content can supply a sender identifier.
-    """
+    """Accept only fresh private messages from the trusted daemon for the configured account. Keep
+    sender aliases together for conflict checks. Never infer identity from names or text."""
     if not own_account or not _matches_service(event, own_account):
         return None
     try:
@@ -105,16 +101,8 @@ ConsentDecider = Callable[..., Awaitable[Outcome]]
 
 
 class SignalLinkDelivery:
-    """Private challenge delivery over signal-cli (`account-linking.md`).
-
-    The recipient is always an account identifier the binding store already
-    owns — the request's bound pair — never `identity.toml`'s direct-message
-    allowlist, which exists to stop room-chat DMs, not this narrow consent
-    transport. `dm_recipients=None` lifts that other check for exactly this
-    reason: the link service supplies a store-bound address, and a
-    transport failure answers `False` so the caller can report the
-    challenge through the authenticated view instead.
-    """
+    """Send challenges only to addresses bound in the store. The link service supplies that address,
+    so dm_recipients=None bypasses the chat allowlist for consent delivery alone."""
 
     def __init__(
         self, base_url: str, *, sender: SignalSender | None = None,
@@ -158,13 +146,7 @@ def _reply_address(sender: frozenset[Identifier]) -> Identifier | None:
 
 
 class SignalLinkConsent:
-    """Dispatch parsed private decisions to the holder-link service and
-    answer privately — the same bound account address, never a room.
-
-    `dispatch` returns True when the event WAS a consent message (whether
-    the decision was recorded or refused), so the caller can consume it
-    before the ordinary room parser would drop it as a non-room DM.
-    """
+    """Answer private decisions on the same bound account without posting to a room."""
 
     def __init__(
         self, *, own_account: str, decide: ConsentDecider,

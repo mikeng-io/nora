@@ -1,17 +1,5 @@
-"""`TranscriptInjection` — assembles the `TagContext` a tag reply needs.
-Replaces `Handler._collect_context`; this module preserves its two
-failure-shaped behaviours:
-
-- A transcript read failure logs, counts `nora_errors_total{stage="context"}`,
-  and continues with an EMPTY transcript rather than raising — a thinner
-  reply beats no reply (R-5-adjacent).
-- An unmapped sender (`Persons.resolve` returns `None`) yields `tagger=None`.
-
-Takes an `EngagementRequest`, not a bare message, because `decision` is the
-only route by which a classifier's `rationale` can reach the prefill; `assemble`
-accepts it even though nothing reads it yet, so that seam needs no signature
-change later.
-"""
+"""Assemble one tag's context. Unknown senders have tagger=None. Count failed transcript reads and
+continue with an empty window so a missing history cannot silence the reply."""
 
 from __future__ import annotations
 
@@ -90,19 +78,12 @@ class _Prefetch(NamedTuple):
     now: datetime
 
 
-#: The pre-fetch's bound: the embedder's own query timeout (10 s,
-#: `nora.infra.embedder.QUERY_TIMEOUT_SECONDS`) and a few seconds for the
-#: walk's reads, which the engine does not bound. Past it the turn goes on
-#: without the block, counted, as a slow culture read does.
-#: ponytail: a fixed bound read from no trace yet; size it from the
-#: `store.memory_index.prefetch` span's latency once the flag is on.
+# Allow 10 s for embedding plus database reads, then continue without prefetch. ponytail: Size the
+# fixed bound from prefetch span latency once enabled.
 PREFETCH_TIMEOUT_SECONDS = 12.0
 
-#: What the shown transcript already carries, so the pre-fetch never spends
-#: its budget showing it again: this room's messages and their attachments.
-#: ponytail: dropped after the search's own cut (`RESULT_MAX`, the pins), so
-#: a shown row can take a slot there; pass the window into the search if a
-#: block comes up short for it.
+# Exclude visible messages and attachments to avoid repeats. ponytail: Filtering after the search
+# cutoff can waste slots. Move it into search if results fall short.
 _TRANSCRIPT_KINDS = frozenset({"message", "media"})
 
 
@@ -155,23 +136,13 @@ class TranscriptInjection:
         self._ai_peer = ai_peer
         self._display_name = display_name
         self._policy = policy
-        # THE MEDIA JOIN. `messages.body` carries `[image a3f2c1]` and nothing
-        # more; the comprehension lives in `media_objects`, and the join is
-        # where the two meet — in the ASSEMBLER and not in
-        # `nora/agent/prefill.py`, which is a pure renderer over `TagContext`
-        # and must not gain a store. `None` is the inert state and renders
-        # exactly what is stored. The object is shared with the other transcript
-        # builders; see `nora.domain.media_join`.
+        # Join media objects because stored bodies contain placeholders. None keeps the stored text.
         self._media_join = media_join
         # WHERE SHE IS: the room, the unit's other rooms with live transport
         # state, her handles. `None` is a harness with no reader, and the
         # prefill then renders the network alone.
         self._presence_reader = presence
-        # WHO THIS ROOM IS, for lineage. A pure value built at the composition
-        # root; `None` is `[lineage] mode = "off"` for a harness that wires none.
-        # No read: the room's facts are policy, and the live roster the
-        # `presence` predicate needs is not read here (a predicate that needs the
-        # roster denies without it).
+        # None disables lineage when a harness has no room identity.
         self._lineage = lineage
         # `<computer>`. `None` while `[computer]` is off; the reader itself
         # gates each room and never raises, so it is safe inside the gather.
@@ -218,8 +189,7 @@ class TranscriptInjection:
         )
 
     async def _room_members(self, msg: NormalizedMessage) -> tuple[PersonRef, ...]:
-        """This room's listed persons, for `<room_members>`; empty for a room
-        outside the policy or a `persons = "*"` room (`Persons.room_members`)."""
+        """List explicit policy members only because open rooms do not enumerate people."""
         if self._policy is None and self._access.is_file_backend:
             return ()
         return await self._access.room_refs(msg.platform, msg.conversation_id)
@@ -246,11 +216,7 @@ class TranscriptInjection:
     def _shown(
         self, read: Sequence[TranscriptRow], msg: NormalizedMessage,
     ) -> tuple[TranscriptRow, ...]:
-        """The rows the prompt renders: the newest `prompt_window` of `read`,
-        reaching further back only to include the quoted parent (R-20, DEC-195)
-        so a reply never loses the message it answers. Deterministic in
-        (`read`, `msg.quote`), so it can be applied again after the rows are
-        named and enriched and land on the same rows."""
+        """Extend the newest prompt window only to include a quoted parent."""
         rows = tuple(read)
         if self._prompt_window is None or len(rows) <= self._prompt_window:
             return rows
@@ -265,9 +231,7 @@ class TranscriptInjection:
         return rows[start:]
 
     async def _computer(self, msg: NormalizedMessage) -> ComputerView | None:
-        """What is on her computer for this room, or `None` (no reader, or a
-        room not using the computer). `ComputerContextReader.read` never
-        raises."""
+        """Return None without a reader or an applicable room computer."""
         if self._computer_reader is None:
             return None
         return await traced_read("computer", "read", self._computer_reader.read(
@@ -278,8 +242,7 @@ class TranscriptInjection:
     async def _documents(
         self, msg: NormalizedMessage, ref: PersonRef | None,
     ) -> DocumentsView | None:
-        """This room's newest documents the tagger may read, or `None` (no reader, none
-        yet, no tagger, or the read failed). `DocumentsContextReader.read` never raises."""
+        """Include only documents the tagger may read, or None when unavailable or empty."""
         if self._documents_reader is None:
             return None
         return await traced_read("documents", "read", self._documents_reader.read(
@@ -290,9 +253,7 @@ class TranscriptInjection:
     async def _subagents(
         self, msg: NormalizedMessage, ref: PersonRef | None,
     ) -> SubagentsView | None:
-        """This room's sub-agent jobs, or `None` (no reader, none in the window, or the read
-        failed). The documents are titled for the tagger, `ref`, and for no one without one.
-        `SubagentsContextReader.read` never raises."""
+        """Scope job document titles to the tagger and omit absent or unreadable jobs."""
         if self._subagents_reader is None:
             return None
         return await traced_read("subagents", "read", self._subagents_reader.read(
@@ -301,12 +262,7 @@ class TranscriptInjection:
         ))
 
     async def _presence(self, msg: NormalizedMessage) -> Presence | None:
-        """Where she is, read at turn start, or `None` with no reader wired.
-
-        `PresenceReader.read` is written never to raise; guarded anyway for
-        the reason every read in the `gather` is — an unreachable exception
-        is not a thinner prompt but six cancelled reads and a dead turn.
-        """
+        """Read at turn start without letting presence failures abort the reply."""
         if self._presence_reader is None:
             return None
         try:
@@ -322,17 +278,7 @@ class TranscriptInjection:
             return None
 
     async def _recent(self, msg: NormalizedMessage) -> tuple[TranscriptRow, ...]:
-        """The transcript, or an empty one — a thinner reply beats no reply.
-
-        Delegates to `QuoteWindow.recent_for_quote` (DEC-195) when one was wired
-        in, which is the tag path's own shape — `msg.quote` is the ONE quote to
-        check, known before any fetch. With `quote_window is None` it falls back
-        to the plain `context_window` fetch. Either way a read failure yields an
-        empty transcript: a thinner reply beats no reply (R-5-adjacent).
-
-        Both branches go through `traced_read` (`nora.obs.tracing`) as
-        `store.record.recent` — the one wrapper this class's reads share.
-        """
+        """Fall back to an empty window so a history outage cannot silence the reply."""
         if self._quote_window is not None:
             return await traced_read(
                 "record", "recent", self._quote_window.recent_for_quote(
@@ -426,11 +372,7 @@ class TranscriptInjection:
         # Preserve the recency bound for resolving event targets.
         heads = [h for h in heads if h.applied > 0]
         shown = heads[: _SOURCE_OBJECT_MAX]
-        # The affected messages the shown events and heads name, resolved
-        # in two bounded reads through the room's own boundary — the
-        # event's `target` says what it acted on when that message is not
-        # in the transcript window (its words and author as labelled
-        # context, never the reactor's).
+        # Resolve event and head targets in two bounded reads within the room boundary.
         targets = await self._observation_targets(
             msg, scope, rows[:limit], [h.head_id for h in shown])
         events = tuple(
@@ -443,16 +385,7 @@ class TranscriptInjection:
         self, msg: NormalizedMessage, scope: SourceScope,
         rows: Sequence[Any], head_ids: Sequence[int],
     ) -> dict[int, TargetContext]:
-        """The shown events' and heads' affected messages, keyed by message ID.
-
-        TWO bounded reads, both inside the room's own boundary:
-        `observations.by_ids` maps each shown head's newest applied row to
-        its `target_message_id`, then `RecordStore.by_ids` resolves those
-        ids — same-room only, hidden rows absent, recorded deletes named.
-        A failed read resolves NOTHING (fail-soft and counted, like the
-        observation reads themselves): `target` stays absent rather than
-        guessed, and `target_unresolved` on the render says why.
-        """
+        """Key affected messages by ID using two bounded room-scoped reads."""
         try:
             head_rows = (
                 await traced_read(

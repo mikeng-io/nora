@@ -1,16 +1,5 @@
-"""How Nora states the time: ONE formatter for every place she is told it.
-
-Two surfaces tell her when it is: the clock line at the top of every turn
-(`nora.agent.prefill._now_line`) and the `clock_read` tool, which she may call in
-the middle of one. Both read `local_now()` and render through `state_time`, so
-they cannot disagree about anything but the minute that passed between them.
-
-The place is the zone's own city (`Asia/Hong_Kong` is Hong Kong), not a
-location feed: it is where the clock is, which is what the deployment's zone
-was set to for (`docker-compose.yml`'s `TZ`, «The group is in Hong Kong»). A
-zone that names no place (`UTC`, `Etc/GMT+8`) or cannot be named renders no
-place, never a guessed one.
-"""
+"""Share the clock and formatter between turn context and clock_read so both state time
+consistently."""
 
 from __future__ import annotations
 
@@ -32,10 +21,8 @@ def local_now() -> datetime:
 
 
 def local_zone() -> ZoneInfo | None:
-    """The process's own IANA zone: `TZ` (the container sets it), else the zone
-    `/etc/localtime` links to (a developer machine), else None. The same source
-    `datetime.now().astimezone()` reads, so the zone named and the time stated
-    cannot come from two different places."""
+    """Use the process zone source that supplies local time, returning None when no IANA key is
+    known."""
     name = os.environ.get("TZ", "").lstrip(":")
     if not name:
         _, found, name = os.path.realpath("/etc/localtime").partition("zoneinfo/")
@@ -48,12 +35,8 @@ def local_zone() -> ZoneInfo | None:
 
 
 def zone_key(now: datetime) -> str | None:
-    """The IANA name of the zone `now` is stated in, or None.
-
-    A `ZoneInfo`-aware clock carries its own key. `local_now()` carries only an
-    offset and an abbreviation, so the process's own zone is named for it, and
-    only when that zone's offset at `now` IS `now`'s offset: a clock stated in
-    some other zone gets no name rather than the wrong one."""
+    """Prefer the clock's IANA key. Use the process zone only if its offset matches at that instant,
+    otherwise return None."""
     key = getattr(now.tzinfo, "key", None)
     if isinstance(key, str) and key:
         return key

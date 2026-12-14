@@ -1,41 +1,4 @@
-"""Platform adapter transitions and periodic healthy probes as Record.
-
-Makes "every source healthy for the interval" a query, not an assumption. The
-presence collector records its own polls (`nora.presence.collector`); this
-records the adapters, from the samples the liveness loop takes every 10 s
-(`App._update_last_event_age`).
-
-Transitions and healthy probes. A row is written the first time a platform is
-observed after a start (so a restart is visible as a fresh `up` or `down`)
-and whenever its state changes. A steady `up` records periodic probes. States:
-
-| state | from `AdapterHealth` |
-|---|---|
-- `up`: `connected`, not `degraded`, an event within `STALE_AFTER_SECONDS`;
-- `stale`: `connected` and not `degraded`, but no event for
-  `STALE_AFTER_SECONDS` — a socket that says it is open and delivers
-  nothing is not `up`;
-- `degraded`: present, unable to act until a human intervenes;
-- `down`: not `connected`;
-- `unknown`: `health()` itself raised — «could not check» is not «down»
-  (R-27).
-
-`stale` is the SAME threshold the `PlatformSilent` alert fires on
-(`deploy/prometheus/rules/nora.yml`, 900 s), so the Record and the alert agree
-on what «silent» means. A genuinely quiet room reads `stale` too on a
-platform with no heartbeat of its own (Discord stamps only its connect
-edges); that is the alert's semantics as well, and it is why a later step
-treats `stale` as «not proven healthy», never as «down».
-
-A row that could not be written — including one that did not finish within
-`timeout_seconds`: the sampler also publishes the liveness gauges, and a hung
-database write must not freeze them — is retried on the next sample (the
-state is only remembered once written), and counted
-(`nora_errors_total{stage="source_health"}`).
-
-Resolution is the sampler's 10 s: a flap shorter than that is invisible here,
-as it is to the liveness gauges.
-"""
+"""Record adapter transitions and periodic healthy probes so interval coverage can be checked."""
 
 from __future__ import annotations
 

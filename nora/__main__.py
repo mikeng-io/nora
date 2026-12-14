@@ -1,11 +1,4 @@
-"""Entry point: python -m nora
-
-Thin by design (spec C.1, D.1): `build_app` loads config, builds the object
-graph through `nora.app.composition.build_dependencies`, and constructs an
-`App`. All fatal, ordered startup validation (`StartupError`) now lives in
-`build_dependencies` itself — this module only wraps the one step that comes
-before it, loading `cfg` from disk.
-"""
+"""Load config before build_dependencies runs ordered startup validation."""
 
 from __future__ import annotations
 
@@ -43,14 +36,9 @@ from .web.voice import register_voice
 PRUNE_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
-# How often computerd is asked whether it answers (DEC-261). 30s, the scrape
-# interval: a faster probe is a series Prometheus never sees, and ComputerDown
-# waits minutes anyway. One authenticated read of a scope that does not exist.
+# Match the 30 s scrape interval. An absent scope exercises authentication without reading data.
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
-# The participation loop ticks fast enough that a closed window is evaluated
-# promptly (its settle window is ~10s; a 2s tick bounds the lag), and sweeps
-# rooms idle for a day — the trigger's cursors are per-room, so the TTL is
-# about a room going quiet for good, not about a conversation gap.
+# A 2 s tick bounds lag after settling. Expire idle room cursors only after a day of silence.
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -80,13 +68,8 @@ async def build_app(config_path: Path) -> App:
         format=cfg.obs.logging.format,
         secrets=cfg.redaction_values(),
     )
-    # BEFORE `setup_tracing` and before anything that can fail: the whole point
-    # is to capture a startup crash, and a reporter wired after the code that
-    # crashes reports nothing. It is wired AFTER `setup_logging` because it
-    # rides that logger's records.
-    # The installed artifact's own version — `nora.infra.version` reads the
-    # baked `nora/version.json`; a dev checkout has none and reports nothing
-    # rather than a guessed SHA (R-27).
+    # Install after logging but before tracing to capture startup failures. Only a baked version
+    # identifies the release.
     from .infra.version import VersionManifest
 
     _manifest_entry = VersionManifest().current().entry
@@ -171,10 +154,7 @@ class App:
         return FileScopeEndpoints(scoped.registry).status
 
     def start_platform_recovery(self, *, sleep=asyncio.sleep):
-        """Spawn the background re-resolution of every platform degraded at
-        startup (`AdapterRegistry.recover_forever`) — the one spawn `run`
-        makes, so a promoted platform needs no restart
-        (docs/design/platform/README.md)."""
+        """Retry degraded platforms in the background so they can recover without a restart."""
         return self.deps.background.spawn(
             self.deps.registry.recover_forever(sleep=sleep))
 
@@ -204,11 +184,8 @@ class App:
             register_otp_routes(health_app, otp=deps.otp, api_token=deps.otp_api_token)
         await mount_management(health_app, cfg=self.cfg, services=deps.managed_services,
                                link_delivery=deps.managed_link_delivery)
-        # The voice channel's text entry point: the wake service POSTs transcripts
-        # here, and they enter through the dispatcher exactly like a typed Discord
-        # message (same adapter callback, ingest and reactive path). `on_voice_event`
-        # is the audio-controller's callback channel, present only when the consumer
-        # was built (hub + music manager).
+        # Voice transcripts take the typed Discord ingest path. Controller events require a
+        # consumer.
         register_voice(
             health_app, ingest=deps.dispatcher.on_message,
             # A guild's speech is recorded in the room the operator marked
@@ -220,10 +197,7 @@ class App:
                 if deps.voice_event_consumer is not None else None
             ),
         )
-        # The queue readout lives on the same authenticated health app —
-        # a deployment observer reads depth through the shared bearer,
-        # exactly like the voice routes above. Registered BEFORE `serve`:
-        # aiohttp freezes the router once the runner is set up.
+        # Register on the authenticated health app before serve freezes the aiohttp router.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
@@ -240,10 +214,7 @@ class App:
             recorder, started_at=datetime.fromtimestamp(started_at, tz=UTC),
         ))
         deps.background.spawn(self._update_last_event_age())
-        # Lazy adoption, spawned exactly like the prune sweep and for the same
-        # reason: it writes to the record store, and the ingest path drops a
-        # message it cannot audit. Nothing awaits it; a slow or failing
-        # backfill must not delay the adapters coming up.
+        # Backfill competes with mandatory ingest audits, so it must never delay adapter startup.
         deps.background.spawn(self._adopt_pending())
         horizons = self.cfg.memory.retention.horizon_days.keys() - {"fetched_pages"}
         if self.cfg.store.prune_enabled or horizons:
@@ -263,16 +234,12 @@ class App:
             deps.background.spawn(deps.wake_poller.run())
         else:
             log.info("graph wake not composed for this subject")
-        # The OAuth keepalive (DEC-308): HERE and not in composition, because
-        # the eval subject composes the same graph and must not spend the
-        # deployment's rotating refresh tokens. `None` with image generation
-        # off or no lane token set.
+        # Start here because evals share composition and must never rotate deployment tokens. None
+        # means generation is off or no lane has a token.
         if deps.oauth_keepalive is not None:
             deps.oauth_keepalive.start(deps.background.spawn)
-        # The social stream's poller, HERE for the keepalive's reason: the
-        # eval subject composes the same graph and must not poll through the
-        # deployment's Instagram login. `None` under `[social.poll] enabled =
-        # false`, the shipped default.
+        # None disables polling. Start here because evals share composition and must never use the
+        # deployment's Instagram login.
         if deps.social_poller is not None:
             deps.background.spawn(deps.social_poller.run())
             if deps.social_perception is not None:
@@ -296,7 +263,6 @@ class App:
         # runtime is on; `__main__` and the eval subject share it.
         if deps.computer_lifecycle is not None:
             deps.computer_lifecycle.start(deps.background)
-        # The timed probe of computerd (DEC-261), the same flag.
         if deps.computer_probe is not None:
             deps.background.spawn(runtime.computer_probe_loop(
                 deps.computer_probe, deps.metrics,
@@ -306,14 +272,8 @@ class App:
             deps.debounce, deps.metrics,
             interval_seconds=DEBOUNCE_SWEEP_INTERVAL_SECONDS,
             ttl_seconds=DEBOUNCE_SWEEP_TTL_SECONDS))
-        # EVERY enabled adapter, not just Signal's: one that never had
-        # `listen()` called would be present in `/health` yet deaf. Each
-        # platform gets its own supervised task, so one wedged Gateway cannot
-        # take Signal down with it.
-        # The platform-bridge runtime: one elected reader per Redis stream +
-        # the work runner. Spawned beside the adapter supervisors — under
-        # `mode = "bridge"` a platform's SupervisedAdapter.listen() only idles
-        # (inbound is the reader's), so there is no dual listener.
+        # Supervise each platform independently so a stalled gateway cannot block others. In bridge
+        # mode listen idles because the elected stream reader owns inbound traffic.
         if deps.bridge_runtime is not None:
             deps.background.spawn(deps.bridge_runtime.run())
             # Inspection ticks beside the reader and stops on the same _stop.
@@ -354,10 +314,7 @@ class App:
             deps.background.spawn(deps.graph_observe.run())
 
     async def _adopt_pending(self) -> None:
-        """Adapts `adoption.backfill`'s `AdoptionCounts` return to the
-        `Coroutine[Any, Any, None]` `BackgroundTasks.spawn` accepts. The counts
-        are for callers that want them (tests); production reads the log line
-        and `nora_lazy_adoptions_total`."""
+        """Discard counts to satisfy the background task's None return contract."""
         deps = self.deps
         await adoption.backfill(
             audit=deps.audit, persons=deps.persons, metrics=deps.metrics,
@@ -365,16 +322,7 @@ class App:
         )
 
     async def _update_last_event_age(self) -> None:
-        """Publish adapter liveness: the pinned Signal series, and one series
-        per platform.
-
-        `nora_last_event_age_seconds` stays UNLABELLED and stays Signal's.
-        Adding a label changes a series' IDENTITY: every dashboard or alert
-        selecting it by bare name would stop matching, silently. (`deploy/
-        watchdog.sh` itself reads `/health`'s `sse` block rather than this
-        metric, and alerts rather than restarting.) The per-platform answer
-        goes to its own series instead, which is append-only.
-        """
+        """Keep Signal unlabelled for existing alerts and publish platform ages separately."""
         recorder = self.deps.health_recorder
         while True:
             await asyncio.sleep(10.0)
@@ -425,18 +373,8 @@ def _listen_kwargs(deps: Dependencies, adapter: Any) -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The CLI surface: the daemon (no subcommand) plus the read-only control
-    plane (`groups`, `persons pending`).
-
-    `--config` works for the daemon (`python -m nora`, `python -m nora
-    --config other.toml`) because the subparsers are not `required`. It is
-    also repeated on every subcommand through `_config_parent`, with
-    `default=argparse.SUPPRESS` so that a subcommand which does NOT carry the
-    flag leaves the top-level value in place instead
-    of overwriting it with a second default. That is what makes both
-    `nora --config c.toml groups` and the more natural `nora groups --config
-    c.toml` work.
-    """
+    """Accept --config before or after the subcommand. SUPPRESS prevents a missing subcommand flag
+    from overwriting the global value."""
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument("--config", default=argparse.SUPPRESS)
 
@@ -456,20 +394,8 @@ class _Serving(Protocol):
 async def run_until_stopped(
     app: _Serving, *, signals: Sequence[signal.Signals] = STOP_SIGNALS,
 ) -> None:
-    """Run `app` until it ends or a stop signal arrives, then shut it down.
-
-    Without a SIGTERM handler the process dies on the signal without
-    unwinding: `finally` never runs, so `App.shutdown` would be
-    reachable only by SIGINT. `docker stop` sends SIGTERM, so a restart would kill work
-    mid-flight. (`uv run`, the image's
-    entrypoint, forwards SIGTERM to the process it spawns.)
-
-    The first signal cancels `app.run()`, which stops the adapters and every
-    background loop (so no NEW wake starts) and returns to `finally:
-    app.shutdown()`. The handlers are removed on the first signal, so a SECOND one
-    takes the default action and ends the process at once: an operator who
-    cannot wait for the grace can still stop it, and `docker stop`'s SIGKILL after
-    `stop_grace_period` is the backstop for a shutdown that hangs."""
+    """On the first stop signal, cancel new work and unwind through shutdown even on Docker SIGTERM.
+    Restore default handlers so a second signal can force exit."""
     loop = asyncio.get_running_loop()
     serving = asyncio.ensure_future(app.run())
     stopping: list[signal.Signals] = []

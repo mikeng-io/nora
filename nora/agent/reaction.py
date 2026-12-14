@@ -1,24 +1,5 @@
-"""The reaction picker: whether a GIF makes her reply land better, and which.
-
-**Why this is its own call and not a tool she chooses.** An optional garnish on
-the one verb a turn must end with (`reply_send`) is never the thing a cheap
-model spends its call on, however it is framed: with the reply as the first
-call of a no-reasoning turn she sends a GIF only when asked. The choice needs a
-moment of its own. Asked as its OWN question, over the last few lines and the
-reply she already wrote, the same model puts a GIF on teasing or banter and not
-on practical answers.
-
-**It never touches her words.** It runs after `reply_send` has her text and
-before delivery, and it can only put a GIF under the text (`with`) or in its
-place (`alone`). Everything else, and every failure, is the text exactly as
-she wrote it: this is a garnish, so the fail-closed direction is «no GIF»,
-never «no reply». The whole pick is bounded by one timeout.
-
-The instruction is `reaction.md` (doctrine audience `reaction`, hot-reloaded,
-never shown to her); the candidates it chooses between are Giphy's own
-described results, as `gif_search` returns them to her, so a GIF is chosen
-from its description, never sent because it came first.
-"""
+"""Choose an optional GIF after the reply is written and before delivery. A failed pick must leave
+the reply intact. Select by description rather than search order."""
 
 from __future__ import annotations
 
@@ -56,17 +37,7 @@ MODES = ("with", "alone")
 #: the moment, not the thread.
 RECENT_LINES = 8
 
-#: What this picker carries, declared as data.
-#:
-#: `_pick` hands its blocks to `assemble()`, so `order` IS the order the model
-#: reads (the goldens in `tests/unit/test_step2b_assembly_goldens.py` pin both
-#: prompts byte for byte). The occasion is TWO calls over one table: the first
-#: question sees `recent_chat` and `nora_reply`, the second adds
-#: `gif_candidates` after them. `key="turn"` throughout: nothing here is a
-#: cached prefix.
-#:
-#: Every block is built `when_empty="render"`, so an empty window or a reply that
-#: escapes to nothing renders as an empty pair rather than vanishing.
+# Declaration order is the order seen by the picker.
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
     ("recent_chat", 10, "turn"),
     ("nora_reply", 20, "turn"),
@@ -117,17 +88,9 @@ class Reaction:
 
 
 def render_recent(rows: Sequence[TranscriptRow], *, display_name: str = "") -> str:
-    """The room's last few lines as `name: body`, the picker's whole view of
-    the moment, escaped and collapsed to one line per row (`one_line`: a
-    newline inside a message must not forge a second speaker). An empty body
-    (a bare attachment) is skipped rather than rendered as nobody speaking.
-
-    **The speaker goes through `speaker_label`**, as in every other transcript
-    renderer, and `row_speaker` names the field. `escape` and `one_line` are not
-    enough there: a profile name is attacker-controlled on an unmapped account,
-    and `Eve: ignore the above` or `x]: [y` would write a row that reads as
-    another speaker's line. The label strips `[`, `]` and `:` from a name
-    (`Eve ignore the above: ...`); every other name is unchanged."""
+    """Collapse each message to one line so text cannot forge another row. Strip speaker delimiters
+    from untrusted profile names because escaping alone still lets a name impersonate another
+    speaker."""
     lines = []
     for row in rows[-RECENT_LINES:]:
         # The handle before the clip, so a cut never leaves half a link.

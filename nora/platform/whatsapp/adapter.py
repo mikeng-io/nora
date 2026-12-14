@@ -1,12 +1,4 @@
-"""WhatsAppAdapter — the third `PlatformAdapter` implementation.
-
-Mirrors `nora.platform.signal.adapter.SignalAdapter`'s composition exactly:
-a thin class wiring a listener, parser, sender and reactor against the
-whatsapp-bridge's HTTP/SSE surface (`deploy/whatsapp-bridge`, the Baileys
-daemon). This adapter holds no
-normalization logic of its own — that lives in `parser.py`/`jid.py`, tested
-directly against the contract.
-"""
+"""Adapt WhatsApp bridge operations to the shared platform contract."""
 
 from __future__ import annotations
 
@@ -48,12 +40,7 @@ class WhatsAppAdapter(DegradeLatch):
         self._identity: PlatformIdentity | None = None
 
     async def resolve_identity(self) -> PlatformIdentity:
-        """Memoized after the first successful call — same rationale as
-        `SignalAdapter.resolve_identity`: a stable answer to "who am I" that
-        `/health` can poll without a daemon round trip every time. Memoized
-        on SUCCESS only: the bridge answers 503 until its socket opens, and
-        an identity cached from a half-paired bridge would be wrong for the
-        life of the process, so a failure here raises and is retried."""
+        """Memoize the first successful identity so health polling sees a stable answer."""
         self._identity = await resolve_cached_identity(
             self._identity, platform=self.platform, base_url=self._base_url,
             derive=derive_identity,
@@ -63,12 +50,7 @@ class WhatsAppAdapter(DegradeLatch):
     async def listen(
         self, *, on_message: Callable[[NormalizedMessage], Awaitable[None]]
     ) -> None:
-        """Satisfies the port's `listen(*, on_message)` — parsing happens
-        here, internally, via `nora.platform.whatsapp.parser.parse_event`, and
-        a `None` result (a non-message event, `from_me`, a broadcast JID, an
-        empty turn) is dropped before `on_message` is ever called. The
-        parse-and-drop step lives in the adapter, not the ingest pipeline,
-        same as `SignalAdapter.listen`."""
+        """Normalize bridge events before dispatching accepted messages."""
 
         async def _on_event(raw_event: dict) -> None:
             await forward_parsed_event(raw_event, on_message, parse_event)
@@ -86,13 +68,7 @@ class WhatsAppAdapter(DegradeLatch):
         attachments: tuple[OutboundAttachment, ...] = (),
         quote: OutboundQuote | None = None,
     ) -> SendResult:
-        # `quote` is ACCEPTED and dropped: the bridge exposes no reply shape
-        # here yet. Accepted rather than omitted because `PlatformAdapter` is a
-        # structural Protocol — a signature missing the keyword is not a
-        # platform that cannot thread, it is a platform that cannot be an
-        # adapter, and the failure would be a startup type error rather than
-        # an unthreaded message. `OutboundQuote` states the posture this
-        # relies on: a reply that lost its thread is still a reply.
+        # Accept the shared quote argument but omit it because this bridge has no reply shape.
         return await self._sender.send(
             target, text, mentions=mentions, styles=styles, preview=preview,
             attachments=attachments,
@@ -105,10 +81,8 @@ class WhatsAppAdapter(DegradeLatch):
         emoji: str,
         to_author: str,
         to_timestamp: int,
-        # Accepted and IGNORED: the bridge addresses a message by its stanza
-        # id, which is what `to_message_id` below carries — Signal's
-        # (author, timestamp) scheme cannot reconstruct one, the situation
-        # `nora.domain.ports.PlatformAdapter.react`'s additive parameter is for.
+        # Address reactions by stanza ID because the bridge does not use Signal author and timestamp
+        # pairs.
         to_message_id: str = "",
         remove: bool = False,
     ) -> ReactionResult:

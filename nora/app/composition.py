@@ -1,17 +1,4 @@
-"""The ONE place that reads Settings. Everything else receives dependencies.
-
-A stage never sees Config; it receives a RecordStore, a Persons.
-That is what makes stages testable in isolation and what stops the god object
-from reforming. Enforced by import-linter (DEC-12).
-
-`build_dependencies` is the whole composition root: it owns the ordered, fatal
-startup validation (`StartupError`, one `except` clause per fallible step) and
-builds the full object graph: `audit`/`persons`/`metrics`, the
-`EngagePolicy`, the `ContextAssembler`, both pipelines, the `Dispatcher` that
-glues them, and the runtime pieces (`BackgroundTasks`, `Debounce`).
-`nora.__main__.build_app` has exactly three steps: load config, await this
-function, construct `App`.
-"""
+"""Resolve settings once and supply collaborators to stages."""
 
 from __future__ import annotations
 
@@ -155,31 +142,7 @@ log = logging.getLogger("nora.app.composition")
 
 @dataclass(frozen=True)
 class Dependencies:
-    """The wired collaborators the app receives instead of `Config`.
-
-    Deliberately **no** `config`/`settings` field. A stage that can reach the
-    whole config is a stage that eventually will — that is how a god object
-    grows. Add a named collaborator here instead of widening this type's reach.
-
-    `audit`, `policy`, `assembler` are annotated with their ports
-    (`RecordStore`, `EngagePolicy`, `ContextAssembler`), not
-    their concrete classes — all three live inside mypy's strict override
-    (`nora.app.*`), so each is a permanent, statically-checked proof that its
-    concrete class conforms to the port, not just a one-time `isinstance`
-    name-check. `adapter` stays concrete (`SignalAdapter`, not
-    `PlatformAdapter`) because the few things reading it are Signal-specific BY
-    CONSTRUCTION and should say so out loud rather than pretend to be
-    platform-neutral: `nora_sender_id`, the signal-cli roster, and the `sse`
-    block `/health` pins for the watchdog. Everything that must work across
-    platforms reads `registry` instead (DEC-102) — so widening this field would
-    hide the split rather than close it. `persons`, `metrics`, `doctrine`,
-    `doctrine_store`, `debounce`, `background`, `llm_state`, `ingest`,
-    `engagement`, `dispatcher` stay concrete too: none has a port at all.
-
-    `client` (DEC-13): the process-wide `AsyncOpenAI` instance, constructed
-    exactly once by `build_dependencies` below. It is an ordinary collaborator,
-    and `nora.__main__.App.shutdown` closes it directly.
-    """
+    """Expose only wired dependencies so stages cannot reach into unrelated settings."""
 
     audit: SqlRecordStore
     persons: Persons
@@ -193,24 +156,14 @@ class Dependencies:
     media_join: MediaJoin
     metrics: Metrics
     policy: EngagePolicy
-    # A Discord guild id → where its SPOKEN utterances are recorded, or `None`.
-    # `__main__` hands
-    # this to `register_voice`; it is a callable rather than the room `Policy`
-    # because `nora.web` must not learn about policy loading, and because
-    # `policy` above is already taken by the ENGAGE policy, which is a
-    # different object answering a different question.
+    # Resolve guild speech to a recording room or None without exposing policy to the web layer.
     resolve_voice_room: Callable[[str], str | None]
-    # A person_id -> the Nora workspaces they belong to (DEC-214), for the
-    # portal's own-memory page. A callable for `resolve_voice_room`'s reason:
-    # `nora.web` never sees a `Policy`.
+    # Keep policy behind the portal's workspace membership lookup.
     workspaces_of: Callable[[str], tuple[str, ...]]
     profile_portal: SubjectClaims | None
     profile_screen: Callable[[str], str | None]
     profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None
-    # Documents (ADR 0020): the store the portal reads, the service that publishes into
-    # it (the `document_publish` tool's collaborator), and person_id -> the rooms whose
-    # `persons` name them, from the CURRENT policy, for the same reason as
-    # `workspaces_of`: `nora.web` never sees a `Policy`.
+    # Share the portal's document store with the publishing service.
     documents: DocumentStore
     document_service: DocumentService
     rooms_of: Callable[[str], frozenset[RoomKey]]
@@ -221,8 +174,7 @@ class Dependencies:
     # its pictures by sha256). `None` when media custody is off: the route then answers
     # `unavailable`, never a picture.
     blobs: BlobStore | None
-    # Artifacts (ADR 0023): `computer_export`'s record, which the portal lists for the
-    # rooms that name the viewer (`rooms_of`), with the bytes from `blobs`.
+    # Limit exported artifact listings to rooms naming the viewer.
     artifacts: ComputerExportStore
     assembler: ContextAssembler
     ingest: IngestPipeline
@@ -236,21 +188,14 @@ class Dependencies:
     #: Deployed entry point for compute results and explicitly driven ambient passes.
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
-    #: The ONE `<presence>` reader the tag path's
-    #: assembler and the fire path both hold. Named for the
-    #: same reason as the entry points above: reachable without a private.
-    #: NOT `presence` below,
-    #: which is the Life360 store — where the PEOPLE are; this is where SHE is.
+    # Share the presence reader between tagged and scheduled turns.
     self_presence: PresenceReader
     #: The clock this graph runs on, named so a harness can ask for it.
     clock: Callable[[], datetime]
 
     adapter: SignalAdapter | BridgeAdapter
-    # EVERY built adapter, keyed by platform. `adapter` above stays the concrete
-    # Signal one because a handful of call sites are still Signal-specific by
-    # construction (`nora_sender_id`, the signal-cli roster); this is what the
-    # paths that must not be — starting each listener, routing a reply back to
-    # the platform it came from, reporting health per platform — read instead.
+    # Keep the concrete Signal adapter available for platform-specific callers alongside the full
+    # registry.
     registry: AdapterRegistry
     account: str | None  # her Signal account; None while Signal is degraded
     doctrine: Doctrine
@@ -260,28 +205,13 @@ class Dependencies:
     llm_state: LLMState
     client: AsyncOpenAI
     model_clients: list[AsyncOpenAI]
-    # The SAME `presence_store`/`presence_circles` `Whereis` already reads
-    # (below) — exposed here so `nora.web.presence` can serve a map without a
-    # second `PresenceStore` over a second engine. `presence` is `None` when
-    # `[presence] enabled = false` or identity.toml yields no circle (the
-    # collector never wrote anything), matching `Whereis`'s own optionality.
-    # UNLIKE `Whereis.locate`, `nora.web.presence` does NOT apply
-    # `DisclosureGuard`/R-21 — that guard is a PER-ROOM, per-conversation
-    # check with no web equivalent (no "conversation" exists on a portal
-    # page); the web routes instead scope every read to the circles the
-    # signed-in viewer belongs to (`nora.web.api._viewer_circles`).
+    # Share the tool's presence store and circles. None means presence is off or no circle exists.
     presence: PresenceStore | None
     presence_circles: Sequence[Circle]
     # Read-only analytics dashboard consumer over the SAME engine as audit and
     # presence. It has no independent lifecycle; audit closes the shared pool.
     mobility: SqlMobilityStore
-    # The SAME directory `factory.build_agent`'s `skills_dir` argument
-    # already resolves (`cfg.doctrine.dir.parent / "skills"`) — exposed here
-    # so `nora.web.skills` can read the same on-disk metadata (name,
-    # description) for the portal, using its OWN `SkillStore` instance
-    # rather than the live agent's Strands `AgentSkills` plugin (that one
-    # is built per-tag inside `factory.create_agent` and holds no
-    # web-reachable listing method).
+    # Point the portal at the same skills directory as agent construction.
     skills_dir: Path
     dreamer_instructions: DreamerInstructions
     dreamer_runtime: DreamerRuntime | None
@@ -294,12 +224,7 @@ class Dependencies:
     # port like `audit`/`memory` above. `None` unless `enabled` AND a provider
     # AND its key are all present; callers must behave correctly with `None`.
     speaker: Speaker | None
-    # The audio-controller seam: the per-guild
-    # voice-session registry every voice path shares, and the consumer for
-    # the controller's `/app/v1/voice/event` callbacks. Both `None` when
-    # `[speech.tts] sidecars` is empty (the consumer additionally needs
-    # `[music] enabled`) — a deployment without a controller boots unchanged
-    # and every voice verb fails closed.
+    # No voice sidecars means no sessions or event consumer. The consumer also requires music.
     voice_hub: VoiceControllerHub | None
     voice_event_consumer: VoiceEventConsumer | None
     # The graph wake poller.
@@ -312,38 +237,25 @@ class Dependencies:
     # `runtime.computer_sweep_loop` on it every `sweep_seconds`.
     computer_sweeper: ComputerSessionSweeper | None = None
     computer_sweep_seconds: float = 300.0
-    # The scoped computer's queue granter (`ComputerQueueRunner`) and tab
-    # manager: `None` unless `[computer.scoped] enabled`. `nora/__main__.py`
-    # spawns `runtime.computer_queue_loop` on the runner and
-    # `runtime.computer_browser_sweep_loop` on the manager.
+    # None leaves queue grants and scoped tab management disabled.
     computer_queue_runner: Any = None
     browser_manager: Any = None
     browser_sweep_seconds: float = 30.0
-    # The scoped computer's ONE start/close owner
-    # (`nora.app.runtime.ComputerLifecycle`): `start` spawns the queue and
-    # tab-sweep loops, `close` stops admission and releases the Redis
-    # client and journal lock before the SQL/audit teardown. `None`
-    # unless `[computer.scoped] enabled`. `__main__` and the eval subject
-    # share it, so a subject runs the same maintenance the deployment
-    # does.
+    # Only scoped computers need this lifecycle. Stop admission and release Redis and the journal
+    # lock before SQL and audit teardown in both production and evals.
     computer_lifecycle: Any = None
     # The timed probe of computerd (`nora.infra.computer.probe`): `None`
     # unless `[computer] enabled`. `nora/__main__.py` spawns
     # `runtime.computer_probe_loop` on it.
     computer_probe: ComputerdProbe | None = None
-    # Platform adapter health transitions as Record. ALWAYS built:
-    # it is Record, not a subsystem that acts, and «was the source healthy
-    # for the span» must be answerable for the whole history, not only from
-    # the day an operator flipped a flag.
+    # Always record adapter health because source availability matters even without an acting
+    # subsystem.
     health_recorder: AdapterHealthRecorder | None = None
     # One-time codes (`nora.app.otp`): `None` unless `[otp] enabled`, and then
     # `nora/__main__.py` mounts `/app/v1/otp/*` behind `otp_api_token`.
     otp: OtpService | None = None
     otp_api_token: str = ""
-    # The OAuth keepalive (DEC-308, `nora.app.oauth_keepalive`): `None` unless
-    # `[image_gen] enabled` and at least one lane's token is set with
-    # `keepalive = true`. `nora/__main__.py` starts it; the eval subject,
-    # which composes the same graph, does not.
+    # Keepalive needs generation enabled and at least one opted-in lane with a token.
     oauth_keepalive: OAuthKeepalive | None = None
     # The memory index's embedding worker: `None` under `[memory.index] embed =
     # false`, the default. `__main__` hands it to the memory drain loop.
@@ -375,20 +287,8 @@ async def build_dependencies(
     operational_clock: Callable[[], datetime] | None = None, boot_config: BootConfig | None = None,
     eval_computer: ScopedEndpoint | None = None, graph_read_timeout_seconds: float | None = None,
 ) -> Dependencies:
-    """Build the process graph from cfg and return its runtime Dependencies.
-
-    This function is the only place in the codebase allowed to know `Config`'s
-    shape (besides `nora.__main__` itself, which only ever passes `cfg`
-    straight through here). Everything downstream takes a `Dependencies`.
-
-    `clock` sets the time that passes see. `operational_clock` defaults to it
-    and drives deadlines, leases and idle expiry. The eval subject can freeze
-    the time a pass sees while maintenance uses wall time.
-    **Startup failure closes what it built.** Each acquisition registers
-    with the `StartupOwner` before the next `await`; a raise or a cancel
-    unwinds it in shutdown order and the ORIGINAL error propagates. A
-    returned `Dependencies` transfers ownership to `close_dependencies`.
-    """
+    """Register acquisitions before the next await so failure or cancellation unwinds in shutdown
+    order. Separate operational time so deadlines advance while eval time is frozen."""
     return await StartupOwner.run(
         _compose_dependencies, cfg, clock=clock, operational_clock=operational_clock,
         eval_computer=eval_computer, graph_read_timeout_seconds=graph_read_timeout_seconds,
@@ -1155,17 +1055,7 @@ async def _compose_dependencies(
 
 
 def _voice_room_of(policy: Policy) -> Callable[[str], str | None]:
-    """A Discord `guild_id` → the `conversation_id` its speech is recorded in,
-    or `None`.
-
-    A free function for the same reason as `_note_unit_of`: the `None`
-    branch has to be nameable. A guild with no room marked `voice = true` has
-    nowhere its speech belongs, and `nora.web.voice` answers 400 — falling
-    back to the voice channel's own id would create per-channel rooms, one
-    spoken sentence at a time.
-
-    Returns the id rather than the `Conversation` so `nora.web` stays unaware
-    that `nora.policy` exists at all."""
+    """Return the guild's speech recording room or None."""
 
     def _resolve(guild_id: str) -> str | None:
         convo = policy.voice_room("discord", guild_id)

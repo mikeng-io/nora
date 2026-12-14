@@ -1,65 +1,5 @@
-"""`Relay` — the one way anything Nora is told reaches a room she is not in.
-
-R-2 says a turn's messages all go to the tagging conversation, and that holds
-for `reply_send`. This is the deliberate, gated exception (DEC-105): somebody in
-one room asks her to tell another, and she does — under their name, never her
-own.
-
-**Why this is not merely a second sender.** Every other guardrail is scoped to
-ONE conversation: `policy.toml` decides who may speak in a room, R-31 decides
-what may be disclosed into it, `location_read` refuses in a room holding an account
-it cannot name. A relay reaches past all of that by construction — the words
-appear in front of an audience that made its own trust decisions. So the gate is
-not "is this allowed here", it is "are these two rooms the same group of people,
-and is the asker one of them".
-
-The five checks, all fail-closed, in the order they are cheapest to decide:
-
-1. **An unmapped asker gets nothing.** A person Nora cannot name cannot be
-   attributed, and an unattributed relay is what this module exists to prevent.
-2. **The destination is a room name**, or a network with exactly one room
-   in this unit. Several rooms on a network return `ambiguous` and ask which;
-   an identifier is never an address the model can supply.
-3. **Both rooms must share a `unit`** (`nora.policy.Conversation`). Rooms in one
-   unit are one social unit reachable in more than one place (a friend group
-   with a Signal group AND a Discord channel), so the audience is already the
-   same. Rooms in different units are different groups of people, however
-   trusted each is on its own.
-4. **The asker must independently be allowed in the DESTINATION.** The unit
-   bounds which rooms may be paired; this decides who may use the pair. Without
-   it, anyone in one room of a unit could speak into every other room of it,
-   which is a promotion, not a relay.
-5. **The text must pass the same egress scan a reply does** (R-18). It is
-   outbound text authored partly by a person and partly by a model, and the
-   destination is a room that never saw either.
-
-**A network that is not up is not tried.** Once the five gates pass, the
-destination network's transport is read at call time through the SAME
-`PresenceReader.state` that renders `<presence>`, and anything but `up` answers
-`unavailable` without speaking. A mechanical refusal is used because a model
-told «Discord is down» still called `room_send`. It runs after the gates because
-they are policy and free, and a person not allowed in a room is told that, not
-how its network is doing. The note names the state in `<presence>`'s own words
-and never the adapter's `detail`, which is the operator's diagnostic and may
-name an account.
-
-**It does not send. It occasions a fire turn** (DEC-99): speaking into a room
-nobody tagged her in is what `nora.app.fire.FirePath` already is, and a relay is
-its fourth occasion. Calling `adapter.send` here would bypass R-2's latch, R-4,
-R-6's leak scan, R-18's egress scan and A9's audit-first write — and the last
-bites quietest: the message would appear in the destination with no row
-recording it, leaving a hole in that room's transcript Nora cannot see. This
-module therefore holds a `speak` callable rather than an adapter.
-
-**Attribution is not decoration.** What arrives always names who asked. Nora
-saying «dinner at 8» and Nora saying «Miles says: dinner at 8» are different
-claims to the people reading them, and only the second is true. Without it the
-tool puts words into a room under her name, the strongest voice in the room.
-
-Send-only: nothing mirrors, nothing subscribes, and a relayed message is not
-itself relayable. A bridge would need its own answers about loops and about
-what the destination's transcript claims.
-"""
+"""Relay across rooms under the requester's name. Check the destination separately because its
+audience can have different trust rules from the tagging room."""
 
 from __future__ import annotations
 
@@ -84,13 +24,7 @@ def _key(name: str) -> str:
 
 
 class Relay:
-    """Resolves a room by label, checks the five gates, and sends. Nothing else.
-
-    Holds process-lifetime collaborators only: the allowlist, the adapters, the
-    metrics sink. Per-turn facts (who asked, which room they are in) arrive as
-    arguments, so one instance serves every turn and holds nothing about any of
-    them.
-    """
+    """Resolve a destination by label and verify delivery gates using process-wide collaborators."""
 
     def __init__(
         self,
@@ -107,16 +41,9 @@ class Relay:
         self._content_checks = content_checks
         self._policy = policy
         self._access = access
-        # `PresenceReader.state`: one network's transport, read now, bounded
-        # by the reader's own timeout, and `unknown` (never `up`) when the
-        # read raises. Required, no default: a relay that cannot ask whether
-        # the destination is up can only refuse everything, so an unwired one
-        # is a construction error.
+        # Read current transport state within its deadline. Unknown cannot establish availability.
         self._transport = transport
-        # `FirePath.speak`, the same callable `ComputeJobPoller` is given.
-        # `None` is the not-configured state of the offline and eval
-        # compositions: `room_send` then answers `unavailable`, never a silent
-        # no-op.
+        # Without destination speech, offline and eval calls return unavailable.
         self._speak = speak
         # The SAME `ConversationSlots` every other path into a conversation
         # holds. A relay speaks into a room that may be mid-turn with somebody
@@ -246,8 +173,7 @@ class Relay:
         if refused is not None:
             return refused
 
-        # Attributed, always (module docstring). Built here rather than left to
-        # the model so it cannot be talked out of it.
+        # Build attribution here so model instructions cannot suppress it.
         outbound = f"{requester.name}: {body}"
         if kind := (internal_span(outbound)
                     or scan_reply(outbound, content_checks=self._content_checks)):
@@ -286,9 +212,7 @@ class Relay:
                 "note": "I can't reach that room right now. Say you couldn't send it.",
             }
 
-        # R-10's per-conversation lock, for the DESTINATION. `try_acquire`, not
-        # `acquire` (the heartbeat's rule): a room already mid-turn is not one to
-        # interrupt, and waiting would hold this turn open while another runs.
+        # Try the destination lock without waiting so neither room interrupts or blocks the other.
         key = (destination.platform, destination.primary_id)
         if not self._slots.try_acquire(key):
             self._count("busy")
@@ -319,8 +243,7 @@ class Relay:
                         "claim it did.",
             }
         self._count("ok")
-        # `room_send`'s «tell the asker whether it went» rides with the answer it
-        # is about (ADR 0015); every refusal above already says what to say.
+        # Keep reporting guidance with the delivery result so the asker learns the actual outcome.
         return {
             "status": "ok", "room": destination.label,
             "note": f"It went to {destination.label}. Tell the person here which room, "

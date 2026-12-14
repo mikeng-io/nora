@@ -94,36 +94,13 @@ async def close_dependencies(deps: Any, *, health_runner: Any = None) -> None:
 
 
 class StartupOwner:
-    """What `build_dependencies` owns before `Dependencies` exists.
-
-    Each resource is registered at acquisition — before the next `await`
-    that could strand it — so a startup step that fails or is cancelled
-    unwinds everything it already built. The registration records only the
-    close operation; the caller's `except` runs `aclose()`, which unwinds
-    through the same `_push_close_order` a normal shutdown uses. A successful
-    build transfers ownership by simply not unwinding: every registered
-    resource is reachable from `Dependencies` and `close_dependencies` —
-    nothing is held twice and nothing is closed twice. `own_computer` and
-    `own_bridge` REPLACE: the factory re-registers as it completes more of
-    itself, so the unwind runs the widest close that was reached.
-
-    `_push_close_order` is the shared half: one push order drives both
-    unwinds — an `AsyncExitStack` runs it back to front and keeps going
-    through a failing close, so one bad resource never strands the ones
-    pushed after it.
-    """
+    """Register each acquisition before the next await so startup can unwind safely."""
 
     @classmethod
     async def run(
         cls, build: Callable[..., Awaitable[_T]], /, *args: Any, **kwargs: Any
     ) -> _T:
-        """`await build(*args, owner=<fresh owner>, **kwargs)`, unwinding on failure.
-
-        A raise OR a cancellation anywhere below runs `aclose`, then the
-        ORIGINAL exception propagates — even when the unwind itself raises
-        or is cancelled: the cleanup failure is logged, never substituted
-        for what the caller must see.
-        """
+        """Unwind failure or cancellation and propagate the original error."""
         owner = cls()
         try:
             return await build(*args, owner=owner, **kwargs)

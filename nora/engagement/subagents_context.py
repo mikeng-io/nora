@@ -1,27 +1,4 @@
-"""`SubagentsContextReader`: the `<subagents>` block's one read.
-
-Nora must know what her sub-agents are doing and did without reading their execution
-history, and not through Standing (a model's fold, which drops open plans). So the block is
-read fresh from the job rows each turn by code; no model writes it.
-
-**This room's jobs only.** `ComputeJobStore.room_jobs` is the whole filter: another room's
-job is never read here, so it cannot be shown.
-
-**Running jobs carry live progress** from the backend's in-memory status. When no worker is
-attached or it does not know the job, the line says its progress is unknown; a job whose
-row is still `pending` but whose worker has stopped is `ended` (the result is on its way),
-never `running`.
-
-**Never raises, and never a wrong fact.** A store that is down, or slow past `timeout`, is
-logged, counted (`nora_errors_total{stage="subagents_context"}`) and read as no block.
-
-**Documents are read as the tagger, never as the requester.** A result document's id and
-title reach the block only when the person the block serves may read it; anyone else, no
-viewer, or a read that fails, leaves the document out whole. A job's requester can be gone
-from identity, so the requester's read is not a read the room may rely on. `row.error` is
-never read: it is free text a worker or a backend wrote, and only `failure_reason` (a
-controlled word) reaches the block.
-"""
+"""Expose the room's running and finished worker jobs to the prompt."""
 
 from __future__ import annotations
 
@@ -170,9 +147,7 @@ class SubagentsContextReader:
     async def _titles(
         self, row: ComputeJob, person_id: str | None,
     ) -> tuple[tuple[str, str], ...]:
-        """`(id, title)` for each document `person_id` may read, read concurrently and each
-        bounded on its own so one slow read costs only that document. A document they may not
-        read, or whose read fails or times out, is left out whole: its id is not shown either."""
+        """Bound concurrent title reads individually and include only authorized documents."""
         documents = self._documents
         if documents is None or person_id is None:
             return ()
@@ -200,10 +175,7 @@ def _unfinished(row: ComputeJob) -> bool:
 
 
 def _finished(row: ComputeJob) -> tuple[str, bool]:
-    """`(state, delivered)` for a row no longer pending. `DONE` is the poller's record that
-    the delivery was sent, so a job that failed and was reported is `failed`, delivered. A
-    `FAILED` row did not record a delivery; with a report and no reason it is a finished job
-    whose delivery did not land."""
+    """Separate delivery from job success because a failed job can still be reported."""
     if row.state is ComputeJobState.CANCELLED:
         return "cancelled", False
     delivered = row.state is ComputeJobState.DONE

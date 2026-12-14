@@ -10,12 +10,7 @@ from nora.domain.social_stream import RecordedItem
 
 
 class RoomDirectory(Protocol):
-    """The rooms of a turn's unit, as the room tools need them.
-
-    `nora.engagement.self_presence.PresenceReader.rooms` is the one
-    implementation: the same resolution `<presence>` renders from. A Protocol
-    because `nora.agent` sits below `nora.engagement` and may not import it.
-    """
+    """Expose rooms in the turn's unit through the presence reader without importing engagement."""
 
     async def rooms(
         self,
@@ -27,12 +22,7 @@ class RoomDirectory(Protocol):
 
 
 class DocumentPublisher(Protocol):
-    """What `document_publish` and `document_read` run against
-    (`nora.app.documents_service.DocumentService`, the one implementation).
-    `nora.agent` may not import `nora.app`, so the tools see it through this.
-    Results are read by attribute: `status`, `document_id`, `revision`, `url`,
-    `findings` (each `path`, `rule`, `message`), `note`, and on a read `title`
-    and `spec`."""
+    """Expose document operations without importing the application service into the agent."""
 
     def catalog(self) -> str: ...
 
@@ -78,11 +68,7 @@ class DocumentPublisher(Protocol):
 
 
 class SocialItemsSource(Protocol):
-    """The social stream's read `social_read` runs (`nora.infra.sql.
-    social_stream.SqlSocialStreamStore.items_of`, the one implementation): one
-    person's readable items in an interval, newest first, under every id in
-    `persons` (their current id and each retired one). Readable is the
-    store's own rule: not opted out (`social = false`), not gone or hidden."""
+    """Read one person's recorded social items through a storage-independent interface."""
 
     async def items_of(
         self,

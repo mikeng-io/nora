@@ -1,23 +1,4 @@
-"""`SummonsInbox` — the bounded in-process hand-off between the Instagram
-adapter's SSE loop and the summons consumer.
-
-It satisfies `nora.domain.summons.SummonsSink`, so the platform layer holds
-only that port and never learns this module exists. Composition ALWAYS builds
-one and threads it into the adapter: when `[social.instagram.summons]` is off
-(or `[social.instagram]` is), `enabled` is False and every card is counted
-`disabled` and dropped, so a summons Nora is not answering is still visible
-on `nora_summons_intake_total` rather than silently absent.
-
-**Bounded, and it drops the OLDEST.** The consumer takes one card at a time,
-and a checkpointed session makes it back off for up to half an hour; cards
-arriving meanwhile wait here. Past `maxsize` the oldest queued card is pushed
-out and counted `overflow`: an old card is the one closest to `stale` anyway,
-and the SSE loop must never block on a slow consumer (it carries her group
-chats). A dropped card leaves no ledger row; the counter is its only trace.
-
-`offer` and `malformed` never block and never raise: the SSE loop calls them
-inline.
-"""
+"""Bound the handoff from the Instagram SSE listener to the summons worker."""
 
 from __future__ import annotations
 

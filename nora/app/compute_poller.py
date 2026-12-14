@@ -42,12 +42,7 @@ log = logging.getLogger("nora.app.compute_poller")
 
 BATCH_LIMIT = 50
 
-# `nora_compute_jobs_delivered_total{outcome}`'s one value that is not one of
-# `speak()`'s own outcomes: this module's own decision. A tag holds the
-# conversation, so nothing was said and NOTHING WAS CLAIMED: the row stays
-# `PENDING` and the next tick tries again. It is the one outcome here that is
-# not terminal, hence the counter: without one, a slot that never frees looks
-# identical on every dashboard to a job that was never finished.
+# Count busy destinations separately because the job stays pending and unclaimed for the next tick.
 DEFERRED = "deferred"
 
 
@@ -106,8 +101,7 @@ class ComputeJobPoller:
         persons: Any = None,
     ) -> None:
         self._store = store
-        # The grant is checked again at delivery, not only at launch: a job can finish long
-        # after its room or its requester was removed from policy (8765_44864).
+        # Recheck grants at delivery because the room or requester may disappear while work runs.
         self._policy = policy
         self._persons = persons
         # The selected backend's verdict at DELIVERY time — an unavailable
@@ -118,11 +112,7 @@ class ComputeJobPoller:
         # the blob store holds the bytes, the media index the row `media_search` finds.
         self._blobs = blobs
         self._media = media
-        # kind -> the backend that owns rows of that kind. A row whose kind has no entry is
-        # left alone while the process runs (logged once), never failed or delivered. Boot
-        # recovery (`recover`) fails every pending row whose kind's handle lives in memory (the
-        # sub-agent worker); a kind named in its `durable_kinds` (video: the handle is the
-        # provider's task id) stays pending and is polled again after a restart.
+        # Leave unknown job kinds alone because only their owning backend can determine the outcome.
         self._backends = dict(backends)
         self._documents = documents
         self._unowned: set[UUID] = set()
@@ -167,15 +157,7 @@ class ComputeJobPoller:
     async def _read_back(
         self, job: ComputeJob, ids: tuple[str, ...],
     ) -> DocumentReadBack | None:
-        """Read each `document_id` the result named back through the document store, in the
-        job's own room, as the requester. An id that is not a document here, or whose read
-        raised, is missing: fail closed, never linked (R-100).
-
-        A one-to-one (`dm`) job is the requester's own, so that is all it needs. Anything else
-        is a room's message, read by everyone the room names: a document's title, link and id
-        ride with it only where that audience may read it (`room_names_audience`), and a
-        document that is not shown is left out whole, with no «missing» line that would carry
-        its id. `None` (no document store, one-to-one) is the caller's answer for "not read"."""
+        """Omit unreadable IDs from room replies. None means no DM read was attempted."""
         room = job.conversation_type != "dm"
         if self._documents is None or (
             room and not room_names_audience(self._policy, job.platform, job.conversation_id)
@@ -200,11 +182,7 @@ class ComputeJobPoller:
         return DocumentReadBack(tuple(found), tuple(missing))
 
     async def _keep(self, job: ComputeJob, result: JobResult) -> MediaBlob | None:
-        """Keep a finished artifact's bytes in Nora's own storage, the generated-image library
-        shape (DEC-138): the bytes in the blob store, a `generated` row in the media index whose
-        description is the prompt, so `media_search` / `media_send` find and resend it after the
-        provider's link has expired. A failure costs the library entry, never the delivery: the
-        clip is still attached (as `image_create` does), and it is counted and logged."""
+        """Use the generated-image storage layout for finished artifacts."""
         data = result.media
         if result.status is not JobStatus.SUCCEEDED or not data:
             return None
@@ -248,9 +226,7 @@ class ComputeJobPoller:
     def _occasion(
         self, job: ComputeJob, result: Any, readback: Any, kept: MediaBlob | None = None,
     ) -> Event:
-        """The delivery's occasion. A job that STOPPED also carries where it had got to, from
-        the one checkpoint renderer; a job that finished does not (its report has the same
-        sections). The files it kept are code's, from the result, whatever the outcome."""
+        """Include the last checkpoint only for stopped jobs."""
         stored, kept_files = read_row(result.checkpoint, None)
         text = ""
         if result.status is not JobStatus.SUCCEEDED and stored is not None:
@@ -318,9 +294,7 @@ class ComputeJobPoller:
                 person_id=first.requester_person_id,
             )
             if not verdict.allowed:
-                # The room was removed, or the requester was, after the jobs were launched.
-                # Nothing is fetched, claimed or said: each row closes as policy-failed, and
-                # the outbound adapter is never called (8765_44864).
+                # Close revoked jobs before fetching, claiming or speaking.
                 log.warning(
                     "compute jobs not delivered: %s is no longer allowed in %s",
                     first.requester_person_id, first.conversation_id,
@@ -355,10 +329,8 @@ class ComputeJobPoller:
                 )
                 self._metrics.inc("nora_errors_total", stage="compute_poller")
                 outcome = FAILED_ERROR
-            # `SENT`, never the literal `"sent"`: the string decides the ROW's
-            # terminal state, so a typo would record a delivery that never
-            # happened — the reason `nora.app.fire` owns these four names
-            # (`fire.SENT`'s own comment).
+            # Use the shared success constant because this comparison determines the durable
+            # delivery state.
             state = ComputeJobState.DONE if outcome == SENT else ComputeJobState.FAILED
             for job, result, _ in claimed:
                 await self._mark(
@@ -415,36 +387,8 @@ async def recover(
     *, store: ComputeJobStore, metrics: Metrics, now: datetime,
     durable_kinds: frozenset[str] = frozenset(),
 ) -> list[ComputeJob]:
-    """Recover interrupted compute deliveries at boot.
-
-    `FIRING` means the process stopped during delivery.
-
-    `PENDING`: a pending compute job is a HANDLE (`backend_job_id`) into
-    `ComputeBackend`'s registry, and an in-process backend keeps that registry
-    in memory, so ANY restart, not just a crash, orphans every surviving
-    `PENDING` row. Left alone, the next tick would poll a handle nothing
-    recognises, get `FAILED("unknown job_id")` back, claim the row and tell the
-    group their job failed, which nobody knows: the container may have
-    finished and registered its artifact perfectly well.
-
-    Sweeping at boot records the one thing that IS known: the delivery was
-    lost across a restart. The orphaned container is not addressed here and
-    cannot be: this process has no handle to it either.
-
-    **The rows are RETURNED so somebody can still be told.** The database
-    must not claim the job failed (nobody knows), but the person who asked was
-    told «I'm working on it» and must not then hear nothing: a promise made and
-    never closed is R-5's own failure shape. What is spoken is an
-    `unavailable`, never a `failed`: «I lost track of it, ask me again», the
-    one statement that is true. See `nora.app.fire.lost_job_occasion`.
-
-    `durable_kinds` are the exception to the `PENDING` half: a kind whose handle is NOT in
-    memory (a video job's is the provider's task id, queryable for days) loses nothing across
-    a restart, so its pending rows stay pending and the next tick polls them. `FIRING` is
-    swept whatever the kind: a crash mid-delivery is at-most-once for every kind.
-
-    Returns the swept rows, both states together.
-    """
+    """Recover interrupted delivery at boot. Restarts orphan in-memory pending handles, so record
+    lost delivery without claiming the underlying computation failed."""
     firing = await store.sweep_firing(now=now)
     if firing:
         log.warning(

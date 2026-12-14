@@ -1,15 +1,5 @@
-"""Redis Streams producer contract — one stream per platform account.
-
-Dedupe resolves the canonical `source_key` first, THEN the `event_id` alias.
-The source key is key-version-independent, so a post-rotation replay (new
-alias, same source) still returns the ORIGINAL stream id — the second entry
-and second receipt a bare alias-dedupe would emit never exist.
-
-The Lua script is THE contract: `nq:src:{stream}:{source_key}` → original
-event_id, `nq:dedupe:{event_id}` → stream id. Written independently by the JS
-and Go bridges — the literal is duplicated there deliberately, so a drifted
-copy fails a parity test rather than agreeing.
-"""
+"""Deduplicate by source before event alias so key rotation reuses the original stream entry and
+receipt. Keep Lua semantics aligned across JavaScript and Go bridges."""
 
 from __future__ import annotations
 
@@ -19,10 +9,8 @@ import redis.asyncio as aioredis
 
 from .envelope import Envelope
 
-# KEYS[1] = stream, KEYS[2] = src->event_id key, KEYS[3] = dedupe prefix,
-# KEYS[4] = this event's dedupe key; ARGV[1] = envelope JSON, ARGV[2] = event_id.
-# Returns {stream_id, canonical_event_id} — the ORIGINAL alias under which the
-# entry was written, so receipts/actions key on one effect across rotation.
+# Keys carry stream, source mapping, dedupe prefix and alias key. Arguments carry envelope JSON and
+# event ID. Return the original alias so actions remain stable across rotation.
 ENQUEUE_LUA = """
 local orig = redis.call('GET', KEYS[2])
 if orig then
@@ -65,13 +53,8 @@ class StreamProducer:
         self._script = client.register_script(ENQUEUE_LUA)
 
     async def enqueue(self, envelope: Envelope) -> tuple[str, str]:
-        """Returns (stream_id, canonical_event_id) — the producer's only
-        receipt. Idempotent on source identity: a retry under the same OR a
-        rotated alias returns the original stream id and the ORIGINAL
-        event_id, never a second entry. Callers keying downstream effects
-        (enqueue receipts, action ids) on the event MUST use the canonical id
-        returned here, not `envelope.event_id` — a rotated retry carries a new
-        alias for the same effect."""
+        """Return the original stream and canonical event IDs even on replay with a rotated
+        alias."""
         payload = json.dumps(envelope.to_fields(), separators=(",", ":"))
         result = await self._script(
             keys=[

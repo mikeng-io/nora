@@ -1,25 +1,7 @@
-"""The video desk: what `video_create` calls.
-
-It is the one place a clip is started from a turn, so the two rules that guard the spend live
-once, in code, BEFORE any provider call:
-
-- **The daily cap, per room.** `max_per_room_per_day` clips per room (platform plus
-  conversation id) per local day (the deployment's timezone), counted from `compute_jobs`
-  itself (`ComputeJobStore.kind_since`), so a restart never resets it. A clip the
-  provider failed costs nothing and does not count
-  (`nora.domain.video.clip_counts`). Checked and launched under one lock (one lock for all
-  rooms: a per-room count under it is still race-free), so two calls racing cannot both pass
-  a cap of one. A create that broke after it was sent is recorded against
-  the cap as `uncertain`, since it may have rendered and a retry would spend again.
-- **One clip per turn.** A model that calls again in the same turn gets the first clip back,
-  never a second.
-
-The room is never an argument: the tool closure binds `platform` and `conversation_id` from the
-turn, and the row it writes is delivered into that room by `ComputeJobPoller`.
-
-The backend's provider vocabulary stays behind `VideoStarter.start`; this module speaks
-`nora.domain.video` only.
-"""
+"""Hold one process-wide lock through the provider call so competing requests cannot both claim the
+last clip, even though a slow call delays every room. Count durable jobs from midnight in the
+deployment timezone so restarts preserve the daily limit. Provider failures cost nothing and do not
+count."""
 
 from __future__ import annotations
 
@@ -38,9 +20,6 @@ from nora.domain.compute import ComputeJob, ComputeJobState, ComputeJobStore
 from nora.domain.video import VIDEO_KIND, VideoRequest, VideoStart, clip_counts
 
 log = logging.getLogger("nora.agent.video_desk")
-
-# ponytail: one process-wide lock held across the create call (up to its timeout), so a slow
-# create delays every room's next clip; per-room locks would let two rooms race the cap.
 
 
 class VideoStarter(Protocol):
@@ -78,10 +57,7 @@ class VideoDesk:
         # A create this turn that may have reached the provider without a delivery (`uncertain`,
         # `row_not_written`): repeated, never re-sent, so the tool's second call cannot pay twice.
         self._turn_spent: dict[tuple[str, str, str], str] = {}
-        # Rows whose write failed AFTER the provider accepted the clip (or after an uncertain
-        # create). They are held here and counted against the cap until `_reconcile` writes them,
-        # which the next create does before it reads the cap. Not durable: a restart during a
-        # database outage loses them, and that residual is named in the PR, not papered over.
+        # Count accepted or uncertain jobs even if persistence fails to prevent overspending.
         self._unrecorded: list[ComputeJob] = []
         # One reconcile at a time: the fast path reconciles without the create lock, so two of
         # them could both see a held row missing from the table and both insert it.
@@ -92,13 +68,8 @@ class VideoDesk:
         return datetime.combine(local.date(), time.min, tzinfo=self._tz)
 
     async def used_today(self, *, platform: str, conversation_id: str) -> int:
-        """This room's clips since local midnight; other rooms' rows are not counted.
-
-        Every cap read reconciles first, so a held row the store has taken back is counted once,
-        from the table. Held rows are counted too, so a failed write cannot reopen the cap in
-        this process, and only those from today: a held row from yesterday is not today's clip.
-        They are read BEFORE the table: a row reconciled during the read is then counted twice,
-        which fails closed, never once-too-few."""
+        """Reconcile before counting this room's jobs since local midnight so held rows count only
+        once."""
         await self._reconcile()
         day_start = self._day_start()
         held = sum(
@@ -114,10 +85,7 @@ class VideoDesk:
         )
 
     async def _persist(self, row: ComputeJob) -> bool:
-        """Write `row`. On failure it is held for `_reconcile` and False is returned: the
-        caller must not report a clip as recorded that the table does not hold. A cancellation
-        mid-write (a BaseException) holds the row too, because the provider has already accepted
-        the clip, and then propagates."""
+        """Hold failed writes for reconciliation and never claim they were persisted."""
         try:
             await self._jobs.create(row)
             return True
@@ -129,9 +97,7 @@ class VideoDesk:
             return False
 
     async def _reconcile(self) -> None:
-        """Write every held row that is still missing, oldest first. A row that still fails stays
-        held and does not stop the rows behind it; a row the table already holds (its write landed
-        but the call raised) is dropped, not re-inserted."""
+        """Retry oldest first and retain failures without blocking later rows."""
         async with self._reconcile_lock:
             for row in list(self._unrecorded):
                 try:
@@ -147,9 +113,7 @@ class VideoDesk:
         self, *, platform: str, conversation_id: str, conversation_type: str,
         requester_person_id: str, tag_id: str | None, request: VideoRequest, reason: str,
     ) -> None:
-        """A create whose request may have reached the provider and gave no task id: a
-        terminal `failed` row with reason `uncertain`, so the cap counts it (a retry would
-        spend again) and nothing ever polls or delivers it."""
+        """Charge uncertain requests because the provider may have accepted them without an ID."""
         row = _row(
             request=request, payload=request.as_payload(), backend_job_id="uncertain@0",
             platform=platform, conversation_id=conversation_id,
@@ -170,11 +134,7 @@ class VideoDesk:
         repeat = bool(tag_id) and (key in self._turn_jobs or key in self._turn_spent)
         to_fit = any(r.kind != "image" for r in request.references)
         if prepare is not None and not repeat and to_fit:
-            # Fitting a clip or a sound spends no quota but takes seconds of encoding, so it runs
-            # before the lock that every room's create waits on. A repeat in this turn skips it:
-            # the lock below answers it from memory. A room already at its cap is answered before
-            # any encode, so the cap bounds the work as well as the spend; the count is read
-            # again under the lock, which stays the rule.
+            # Encode before taking the shared create lock because fitting spends time but no quota.
             try:
                 used = await self.used_today(platform=platform, conversation_id=conversation_id)
             except Exception:

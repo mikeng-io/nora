@@ -34,10 +34,8 @@ async def build_computer(
     metrics: Any, op_clock: Any, owner: Any = None,
     eval_computer: ScopedEndpoint | None = None,
 ) -> ComputerWiring:
-    """stores → scoped → context. `background`/`computer_context` are
-    thunks resolved at use time — `build_dependencies` owns the forward
-    declarations they close over. `owner` is the startup's acquisition
-    register; `wire.scoped` re-registers as more of itself exists."""
+    """Build stores before scoped runtime and context. Defer forward references until use and
+    register acquisitions as ownership grows."""
     wire = importlib.import_module("nora.computer").wire
     stores = wire.stores(cfg=cfg, engine=engine, metrics=metrics)
     scoped = await wire.scoped(

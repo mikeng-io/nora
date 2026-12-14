@@ -1,14 +1,4 @@
-"""The httpx layer of the run budget — the dispatch boundary.
-
-`_BoundedTransport` admits every HTTP attempt on the FINAL wire body;
-`_BoundedStream` reconciles terminal usage and releases the attempt's
-reservation exactly once; `bounded_http_client` and `gate_client` put
-them on the clients a bounded run reaches — factory clients, the
-judge's direct client, and SDK-owned provider clients
-(providers resolve a fresh bounded transport for each SDK-owned
-client). Domain holds only the budget itself —
-`nora.domain.run_budget` stays standard-library.
-"""
+"""Gate every HTTP attempt on the final wire body and reconcile spend from the response."""
 
 from __future__ import annotations
 
@@ -40,8 +30,7 @@ CHARGE_ERROR_RESPONSES = "nora.bounded_charge_error_responses"
 
 
 def _usage_counts(usage: Any) -> tuple[int, int] | None:
-    """`prompt_tokens`/`completion_tokens` from a dict or usage object —
-    strict ints or None when the shape is not there at all."""
+    """Accept strict integer usage from mappings or objects, leaving absent counts unknown."""
     if usage is None:
         return None
     get: Any = (usage.get if isinstance(usage, dict)
@@ -53,17 +42,7 @@ def _usage_counts(usage: Any) -> tuple[int, int] | None:
 
 
 def _check_body_shape(body: dict[str, Any], budget: RunBudget) -> None:
-    """A bounded run admits the request shapes it can honestly measure:
-    `str` content, `{"type": "text"}` parts, and `{"type": "image_url"}`
-    parts — the browser journey's screenshots. Image input is measured
-    by the provider's own `usage` reconcile, so it is admitted only while
-    the budget carries no hard input-TOKEN bound (a `max_input_tokens`
-    budget is already `spent` at construction, so nothing dispatches
-    under one anyway); the serialized-input byte bound still caps the
-    wire body, image bytes included. Any other shape refuses AND LATCHES
-    the budget — an unsupported shape that only raised would let the
-    run's `finished` report success over a request the budget never
-    understood. Checked on the FINAL body, after every SDK transform."""
+    """Reject content shapes the run budget cannot measure before dispatch."""
     messages = body.get("messages")
     if messages is None:
         return
@@ -91,13 +70,7 @@ def _check_body_shape(body: dict[str, Any], budget: RunBudget) -> None:
 
 
 def _declared_ceiling(body: dict[str, Any]) -> int | None:
-    """The request's own output bound read from the FINAL body, after
-    `extra_body` merges. Both `max_tokens` and `max_completion_tokens`
-    may be set; the provider's own precedence is not ours to guess —
-    BOTH is a contradictory declaration the budget cannot bound, so it
-    is refused (a `None` return means "no valid ceiling": unbounded or
-    contradictory output is unsupported, refused before dispatch
-    rather than admitted under a pretend reservation)."""
+    """Return None for unbounded or conflicting output caps because precedence is ambiguous."""
     ceilings = [v for k in ("max_tokens", "max_completion_tokens")
                 if type(v := body.get(k)) is int and v > 0]
     return ceilings[0] if len(ceilings) == 1 else None
@@ -115,11 +88,8 @@ class _BoundedStream:
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         if self._done:
-            # openai 3 drains the response after the SSE parser stops
-            # (`drain_response_async`), which iterates this body a second
-            # time. A finished stream has already reconciled and released;
-            # a second pass over a replayable body would count the same
-            # usage twice.
+            # OpenAI 3 drains SSE responses a second time. Skip settled bodies to avoid charging
+            # twice.
             return
         budget = self._budget
         saw_done = False
@@ -468,14 +438,8 @@ class _BoundedTransport(httpx.AsyncBaseTransport):
             await exit_(*args)
 
 
-#: The declared transport seam for SDK-owned clients a bounded run
-#: must reach: when a provider builds its own `AsyncOpenAI` from
-#: client_args (the structured/Standing path), `bounded_http_client`
-#: wraps THIS client when the caller supplied none — the same
-#: MockTransport-bearing client a test injects through
-#: `factory.create_client(http_client=...)`, or None in production
-#: (a real `AsyncHTTPTransport` is wrapped instead). Set by the run
-#: that installed the budget; cleared with it.
+# Share the run's transport with SDK-created clients and clear it with the budget so no request
+# escapes accounting.
 injected_transport_client: ContextVar[Any] = ContextVar(
     "injected_transport_client", default=None)
 
@@ -528,21 +492,15 @@ def bounded_http_client(existing: Any = None) -> Any:
 
 async def gated_create(budget: RunBudget, create: Any,
                        *args: Any, **kwargs: Any) -> Any:
-    """Pre-dispatch refusal for a wrapped resource: a spent budget or an
-    expired deadline refuses BEFORE the SDK builds a request — the honest
-    `RunBudgetError`, not an SDK-wrapped transport error. Counting, the
-    wire-input bound and usage reconcile stay at the transport, which is
-    the only authoritative measure; this layer never admits anything."""
+    """Refuse spent or expired runs before the SDK constructs a request."""
     budget.would_admit()
     _check_body_shape(kwargs, budget)
     return await create(*args, **kwargs)
 
 
 def gate_client(client: Any) -> Any:
-    """Bound an already-built AsyncOpenAI: wrap its transport so every
-    HTTP attempt admits through the installed budget, and pin
-    `max_retries=0` so one API call is one attempt (a client we cannot
-    reach refuses — a bounded run must not dispatch ungated)."""
+    """Wrap every HTTP attempt and disable SDK retries so one call costs one attempt. Refuse clients
+    whose transport cannot be reached."""
     budget = active_run_budget.get()
     inner_client = getattr(client, "_client", None)
     if inner_client is None or getattr(inner_client, "_transport", None) is None:

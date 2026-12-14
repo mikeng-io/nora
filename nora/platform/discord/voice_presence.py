@@ -1,22 +1,5 @@
-"""`DiscordVoicePresence` — the `VoicePresenceSource` port's real
-implementation. Answers "who is in a voice channel
-right now" from the LIVE client's guild cache — the same `member.voice`
-read `DiscordMusicToolBridge` makes before joining, pointed at every guild
-the client can see instead of one conversation's guild, because the
-`activity_read` question is room-scoped, not channel-scoped.
-
-Zero new intents: `voice_states` is already in `Intents.default()`
-(`adapter.py`), which is what keeps `member.voice` populated. Voice
-membership answers ONLY the narrow "who is in which voice channel"
-question — it does not stand in for "Discord online"; per-person status +
-rich presence is `discord_presence.py`'s read, behind the `presences` intent.
-
-NEVER raises — matches `TrackSource`/`WeatherProvider`'s discipline
-(`nora/domain/ports.py`): no live client, a guild-cache miss, or anything
-discord.py throws mid-scan is `None` — the WHOLE READ unavailable (R-5) —
-and a member simply not in a voice channel is an ABSENT KEY, their
-`nothing_found`. The two never share a shape.
-"""
+"""Read voice membership across cached guilds because activity is room-scoped. A voice state
+supplies channel membership but cannot establish general online status."""
 
 from __future__ import annotations
 
@@ -46,7 +29,7 @@ class DiscordVoicePresence:
             return {}
         try:
             return self._scan(member_ids=member_ids)
-        except Exception:  # the never-raises backstop (R-5)
+        except Exception:
             log.exception("voice presence scan failed")
             return None
 

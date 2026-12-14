@@ -211,18 +211,10 @@ class DreamerRuntime:
         max_trace_chars: int = 10_000,
         tool_hooks: Sequence[Any] = (),
     ) -> AgentRunResult:
-        """Run the bounded agent loop.
-
-        `spend` is the caller's mutable holder: its `.total`, `.messages` and
-        `.requirements` are filled even on a failed or cancelled loop, because
-        a failed session is the costliest kind. An unread usage stays `None`
-        — `unavailable`, never a quiet zero. `tool_hooks` adds a surface's own
-        providers (a `ToolSurface` shelf loader) beside the recording."""
-        # The default guard is the SESSION shape (DEC-247): the tools passed
-        # are the R-7 membership set, R-99 reads the runtime's own
-        # argument-name table and the result caps hold — but no count vetoes
-        # a call; rounds, tokens and the wall clock are a session's bound.
-        # Callers holding ceilings pass their own guard.
+        """Record spend, messages and requirements even on cancellation or failure. Unreadable usage
+        stays None because a failed session can still cost tokens."""
+        # Session budgets bound rounds, tokens and time while membership, arguments and result caps
+        # still apply.
         g = guard or DreamGuard(
             adaptor=agent_name,
             budgets=dict.fromkeys(
@@ -252,15 +244,7 @@ class DreamerRuntime:
         max_trace_chars: int,
         spend: Any, tool_hooks: Sequence[Any] = (),
     ) -> AgentRunResult:
-        """One bounded agent loop: `_invoke_once` creates the agent and runs
-        it inside the deadline, then this reads its
-        usage and its trace — on EVERY exit, failure and cancellation
-        included, because a failed session is the costliest kind and its
-        usage lives in the agent.
-
-        It RAISES on failure, the session contract (`CognitionAgentRunner`'s):
-        a timed-out or errored loop is not a session that returned, and only
-        a loop that returned may close its items."""
+        """Capture usage and trace on every exit and propagate failures."""
         recording = TurnRecording()
         created: dict[str, Any] = {}
         result: Any = None
@@ -279,15 +263,8 @@ class DreamerRuntime:
                     adaptor=agent_name, reason=str(stop_reason),
                 )
         finally:
-            # The trace and the spend, on EVERY exit: a failed, timed-out or
-            # cancelled loop is the costliest kind and its usage lives in the
-            # agent even when no result came back. Sync work only — nothing
-            # here may await, for the reason `_invoke_once`'s flush comment
-            # gives. `created` is filled BY `_invoke_once` the moment the
-            # agent exists — the usage and the retained partial messages
-            # live there even when the loop raises or is cancelled before
-            # returning. `agent` may not exist (a `create_dream_agent`
-            # failure) — nothing to extract then.
+            # Collect synchronously on every exit because cancellation can interrupt awaited cleanup
+            # and lose spend.
             agent = created.get("agent")
             baseline = created.get("baseline", 0)
             trace = (
@@ -322,19 +299,7 @@ class DreamerRuntime:
         tool_hooks: Sequence[Any] = (),
         agent_out: dict[str, Any] | None = None,
     ) -> tuple[Any, int, Any]:
-        """Create and invoke an agent under its guard and deadline.
-
-        Returns `(agent, baseline, result)`: `baseline` is the agent's
-        message count before the loop, for a caller's trace extraction.
-        When `agent_out` is given it is filled with `agent` and `baseline`
-        the MOMENT the agent exists — before the loop runs — so a caller's
-        `finally` still reaches the usage and the retained partial messages
-        when the loop raises or is cancelled and no tuple returns.
-        RAISES on timeout, failure and cancellation — translating those is
-        the caller's contract. The reasoning watch is flushed on EVERY exit,
-        success included, before the exception propagates or the result
-        returns.
-        """
+        """Invoke within the deadline, retaining the pre-loop message count for tracing."""
         watch = ReasoningStripWatch(
             path=dreamer_path(agent_name), store=self._reasoning_strip_store,
             metrics=self._metrics,
@@ -366,10 +331,8 @@ class DreamerRuntime:
                         ),
                     )
         except BaseException:
-            # Flushed here rather than in `finally`: an await in `finally`
-            # on a cancelled task re-raises out of the cleanup path, and a
-            # record of something that already happened must never change
-            # how a run ends. `flush` is idempotent.
+            # Flush before cancellation can interrupt an await in cleanup and lose an existing
+            # record.
             await watch.flush()
             raise
         await watch.flush()
@@ -377,11 +340,8 @@ class DreamerRuntime:
 
 
 def as_strands_tools(*tool_groups: Sequence[Any]) -> list[Any]:
-    """The runtime's ONE way to a Strands tools list, for a session adaptor
-    that holds verbs, tools or both: Strands `tool_spec`s pass through, bare
-    callables go through `nora.agent.ports.adapt` (`_as_tool`, the one place
-    a `ToolSpec` becomes a tool), first occurrence kept by tool name so a
-    session cannot register the same verb twice."""
+    """Pass Strands tools through and adapt bare verbs. Keep the first occurrence of each name to
+    prevent duplicate registration."""
     out: dict[str, Any] = {}
     for tools in tool_groups:
         for tool in tools:
@@ -403,9 +363,7 @@ def _fill_spend(
     spend: Any, total: int | None, messages: tuple[Mapping[str, Any], ...],
     requirements: Mapping[str, Any],
 ) -> None:
-    """The caller's mutable spend holder, filled on every exit —
-    `spend`-as-`SessionTokens`, duck-typed so the runtime never imports an
-    app-layer type."""
+    """Fill spend on every exit without importing the app's holder type."""
     if spend is None:
         return
     spend.total = total
@@ -414,11 +372,7 @@ def _fill_spend(
 
 
 def _agent_usage(agent: Any) -> Any:
-    """The usage record one loop left on the agent (a Strands accounting
-    mapping), there to be read even when the loop never returned a result —
-    the failed-session case `run_agent`'s `spend` holder exists for. A read
-    that itself fails answers None: it must never mask the loop's own
-    error."""
+    """Read failed-loop usage without masking the original error."""
     try:
         return getattr(
             getattr(agent, "event_loop_metrics", None), "accumulated_usage", None,
@@ -429,18 +383,14 @@ def _agent_usage(agent: Any) -> Any:
 
 
 def _usage(usage: Any) -> int | None:
-    """`usage["totalTokens"]` of a Strands accounting mapping, or None when it
-    is absent, not a number, or ZERO: a loop that made a model call spent
-    something, so a zero is a provider that reported no usage, not a free
-    session. An unread count is never a zero."""
+    """Treat zero as missing usage because a model call cannot be free."""
     total = usage.get("totalTokens") if isinstance(usage, Mapping) else None
     ok = isinstance(total, int) and not isinstance(total, bool) and total > 0
     return total if ok else None
 
 
 def _total_tokens(result: Any) -> int | None:
-    """The loop's total tokens as Strands accumulated them over every cycle
-    (`AgentResult.metrics.accumulated_usage`), or None (see `_usage`)."""
+    """Read cumulative tokens across all cycles or None if unavailable."""
     return _usage(getattr(getattr(result, "metrics", None), "accumulated_usage", None))
 
 
@@ -448,9 +398,7 @@ VERB_CALLS = 6
 
 
 def _as_tool(verb: Callable[..., Any]) -> Any:
-    """An adaptor's write verb (a typed closure) as a Strands tool, through
-    `nora.agent.ports.adapt`, the one place a `ToolSpec` becomes one (ADR 0015:
-    the schema comes from the closure's signature and docstring)."""
+    """Derive the write tool's schema from its closure signature and docstring."""
     return adapt(ToolSpec(
         name=verb.__name__, description="", schema={}, call=verb, budget=VERB_CALLS,
     ))

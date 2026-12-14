@@ -1,26 +1,6 @@
-"""`DiscordPresence` — the `DiscordPresenceSource` port's real
-implementation.
-Answers "what is this person's Discord presence right now" — per-person
-status (`online` / `idle` / `dnd` / `offline`) plus rich presence (game
-title, listening activity) — from the LIVE client's guild cache, pointed
-at every guild the client can see because the `activity_read` question is
-room-scoped, not channel-scoped.
-
-"Discord online" is `member.status` and
-`member.activities`, NOT voice-channel membership — a member typing in a
-forum thread is online on Discord and in no voice channel. Voice
-membership stays with `DiscordVoicePresence`, the narrow `voice` sub-arm.
-
-Needs the `presences` privileged intent, which `adapter.py` enables —
-without it `member.status` reads `offline` for everyone and the rich
-fields never populate.
-
-NEVER raises — matches `DiscordVoicePresence`'s discipline: no live
-client, a guild-cache miss, or anything discord.py throws mid-scan is
-`None` — the WHOLE READ unavailable (R-5) — and a member the client
-cannot see is an ABSENT KEY, their `nothing_found`. The two never share
-a shape.
-"""
+"""Read Discord status and activities from the live guild cache. Voice membership alone misses
+online members outside voice channels. None means the whole read failed, while a missing key means
+the member was not visible."""
 
 from __future__ import annotations
 
@@ -52,7 +32,7 @@ class DiscordPresence:
             return {}
         try:
             return self._scan(member_ids=member_ids)
-        except Exception:  # the never-raises backstop (R-5)
+        except Exception:
             log.exception("discord presence scan failed")
             return None
 
@@ -77,10 +57,7 @@ def _rich_presence(
         | discord.Streaming | discord.Spotify
     ] | None,
 ) -> dict[str, str | None]:
-    """The rich-presence half of one member's activities: a `Game` title,
-    a listening activity (Spotify's own, or any `listening`-typed one),
-    and the custom status text. Only fields the activity actually names
-    are taken — present-optional, never load-bearing."""
+    """Extract game and listening details from the member's activities."""
     game: str | None = None
     listening: str | None = None
     custom: str | None = None

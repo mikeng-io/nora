@@ -47,7 +47,7 @@ _UNCHECKED = "could not check"
 
 
 def _room_name(room: KnownRoom) -> str:
-    """What a room is called to her: the operator's label, or its network when"""
+    """Use the operator's label or fall back to the network name."""
     return room.label or platform_name(room.platform)
 
 
@@ -94,7 +94,7 @@ def _joined(names: Sequence[str]) -> str:
 
 
 def _busiest_sentence(listed: Sequence[Mapping[str, object]]) -> str:
-    """The activity comparison `room_list` states in its `note`, so she does"""
+    """Compare room activity while distinguishing unchecked rooms."""
     window = f"the last {ROOM_ACTIVITY_WINDOW_HOURS} hours"
     unchecked = [str(e["room"]) for e in listed if not isinstance(e[_ACTIVITY_KEY], int)]
     if len(unchecked) == len(listed):
@@ -102,8 +102,7 @@ def _busiest_sentence(listed: Sequence[Mapping[str, object]]) -> str:
     by_messages, messages = _leaders(listed, _ACTIVITY_KEY)
     by_people, people = _leaders(listed, _SPEAKERS_KEY)
     if messages == 0:
-        # R-27: an absence is claimed only over rooms that were READ. With a
-        # room unchecked, «no room had messages» would cover it too.
+        # Limit absence claims to rooms read successfully.
         sentence = (
             f"The rooms that could be checked had no messages in {window}."
             if unchecked
@@ -148,7 +147,7 @@ def _ambiguous_person(
     *,
     by_id: bool,
 ) -> dict:
-    """`ambiguous`, with `could_be` only when every candidate has something"""
+    """Offer alternatives only when every candidate has a distinguishing label."""
     labels = tell_apart(matches, among, by_id=by_id)
     if any(label is None for label in labels):
         return {"status": "ambiguous", "note": _AMBIGUOUS_ASK}
@@ -161,7 +160,7 @@ def _readable_rooms(
     *,
     all_rooms: bool,
 ) -> tuple[list[RoomFacts], int]:
-    """The rooms a scoped read may reach for `here`, and how many of the"""
+    """Return readable rooms in this unit and count withheld rooms."""
     if not all_rooms:
         return [here], 0
     rooms: list[RoomFacts] = []

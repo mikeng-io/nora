@@ -1,26 +1,6 @@
-"""`ComputerContextReader`: the `<computer>` block's one read,
-shared by the tag path
-(`TranscriptInjection`) and the fire path (`FirePath`).
-
-**The gate comes first and costs one database read.** A room renders the
-block only when it used the computer within `active_days` (a `computer_events`
-row by anyone but the sweeper) OR has an open or lapsed session. Every other
-room gets `None` and nothing is asked of the VM: the block's cost lands only
-on rooms that use the computer. The reader exists only while `[computer]
-enabled`, so an off deployment renders nothing anywhere.
-
-**The machine read never holds a reply.** It has its own budget
-(`read_timeout_seconds`, 1.5 s by default); past it, or when the computer
-answers `unavailable`, the block renders from the database alone with a line
-saying the machine could not be read, and the miss is counted
-(`nora_computer_context_machine_unread_total{reason}`). A good read is kept
-per room for `state_cache_seconds`, so consecutive turns in a busy room do
-not each ask the VM. The per-session progress reads run concurrently.
-
-**Never raises.** A failure is logged, counted (`nora_errors_total{stage=
-"computer_context"}`) and read as no block: a turn never fails because the
-computer's summary could not be built.
-"""
+"""Check room activity in the database before contacting the VM so inactive rooms incur no machine
+reads. Cache good reads per room and fall back to database facts with an explicit warning on
+timeout."""
 
 from __future__ import annotations
 
@@ -71,11 +51,7 @@ class ComputerContextReader:
         runtime: SandboxRuntime, caps: ComputerContextCaps,
         clock: Callable[[], datetime], metrics: object,
         unit_for: Callable[[str, str], str | None] | None = None,
-        # The canonical scope resolver the whole scoped feature shares
-        # ([computer.scoped]): `(platform, conversation_id, conversation_type)`
-        # → the workspace key — a group to its unit, a DM to its `(person,
-        # anchor unit)` scope. When set it WINS over `unit_for`, so the block
-        # a DM room renders is its own scope's, never a group unit's.
+        # Use the same canonical room partition as scoped execution.
         scope_for: Callable[[str, str, str], str] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
         # The scoped runtime's queue and tab stores ([computer.scoped]):
@@ -110,10 +86,7 @@ class ComputerContextReader:
             inc(name, **labels)
 
     async def _state(self, scope: str) -> tuple[StateResult, datetime] | None:
-        """The room's machine state AND the time it was read, within the
-        read budget, from the cache when fresh; None when it could not be
-        read in time or at all. A cached hit stamps the read it serves,
-        never this turn's clock."""
+        """Return state with its read time from a fresh cache or bounded read, else None."""
         hit = self._cache.get(scope)
         if hit is not None and self._monotonic() - hit[0] < self._caps.state_cache_seconds:
             return hit[1], hit[2]
@@ -178,10 +151,7 @@ class ComputerContextReader:
                 # A wired store that could not be read renders
                 # `unavailable`, never a guessed empty queue.
                 tasks_unavailable = True
-        # Housekeeping is not the room's work: a `maintenance` segment (the
-        # browser lifecycle sweep claiming the scope's owner) is neither a
-        # task the model can act on nor proof of activity, so it never
-        # renders and never alone keeps the block alive.
+        # Exclude maintenance segments because browser sweeps do not represent the room's work.
         task_rows = [t for t in task_rows if t.kind != "maintenance"]
         sessions = await self._sessions.for_scope(
             scope=scope, limit=SESSIONS_READ,
@@ -337,9 +307,7 @@ def _runs(rows: list[ComputerEvent]) -> tuple[RunLine, ...]:
 
 
 def _links(rows: list[ComputerEvent]) -> tuple[LinkLine, ...]:
-    """The room's portal links from `computer_export`'s rows, newest first, one
-    per artifact (its newest export): only an export that answered `ok`
-    with a link, so a refused or failed one never shows as a link."""
+    """Keep only the newest successful link per artifact, newest first."""
     started = {r.operation_id: r for r in rows if r.phase == "started"}
     out: list[LinkLine] = []
     seen: set[str] = set()

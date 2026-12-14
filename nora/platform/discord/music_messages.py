@@ -1,23 +1,4 @@
-"""The ONE canonical message table for every user-facing music string.
-
-Three surfaces publish music messages: the slash commands
-(`music_commands.py`), the manager's channel auto-notify
-(`music_manager._notify_now_playing`), and the agent tool bridge's
-model-facing notes (`music_tool_bridge`). Every line renders here, as pure
-functions over typed inputs (no `discord.py` objects), so a surface can only
-rephrase a message by changing THIS file — visible in one diff, pinned by one
-test module.
-
-Language policy: system announcements are fixed English strings —
-deterministic, locale-independent, and the slash surface carries no LLM to
-localise. Nora's conversational reply on the tag path is her own
-doctrine-register wording and is deliberately NOT rendered here;
-`MusicPlayerManager.play` never posts a session-start line, so her reply is
-the one announcement a tag-path play produces.
-
-WHERE a message lands is `music_notify.py`, not here: this module owns the
-wording, that one owns the destination.
-"""
+"""Share user-facing music messages across commands, agent tools and lifecycle events."""
 
 from __future__ import annotations
 
@@ -90,11 +71,7 @@ def stopped_line() -> str:
 
 
 def controller_unavailable_line() -> str:
-    """A deferred command whose `MusicPlayerManager`
-    call raised `VoiceControllerError` — the audio-controller is down or
-    unreachable mid-command. Distinct from `join_failed_line` (a failed
-    JOIN specifically); this covers stop/skip/pause/resume/volume/exit
-    hitting the same outage after a session already exists."""
+    """Explain controller loss during a deferred command separately from player state."""
     return "Lost contact with the voice controller — try again in a moment."
 
 
@@ -149,10 +126,7 @@ def not_in_allowed_guild_note() -> str:
 
 
 def room_not_admitted_line() -> str:
-    """The projection admission refusal: this channel isn't one Nora is
-    admitted to (or the caller holds no sender grant for it). Distinct
-    from the guild allow-list line — the guild may be allowed while the
-    channel/caller pair is not."""
+    """Distinguish projection denial for the room or sender from guild voice admission."""
     return "I can't do that here — this isn't a channel I'm admitted to."
 
 

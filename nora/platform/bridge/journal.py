@@ -1,14 +1,4 @@
-"""The bridge capture journal: an append-only fsync'd spool of envelopes.
-
-Every bridge writes each accepted upstream transition here BEFORE enqueueing to
-Redis, so a bridge restart replays the tail instead of losing or re-deriving
-events. Format: one record per line, `{length} {crc32} {json}` — length-prefixed
-so a torn tail record (the acknowledged crash window) truncates cleanly on
-recover instead of poisoning the spool.
-
-The journal is also the Signal capture preflight: `probe()` must succeed —
-create dir, open, append+fsync — BEFORE signal-cli is launched on every restart.
-"""
+"""Fsync accepted transitions before enqueue so the spool survives interrupted delivery."""
 
 from __future__ import annotations
 
@@ -29,17 +19,7 @@ class JournalError(RuntimeError):
 def _transition_of(
     record: dict[str, Any],
 ) -> tuple[str, str, int, str | None] | None:
-    """The `(key, state, seq, upstream)` a record's `transition` field
-    commits, or None.
-
-    A transition rides ON its envelope's record — one append+fsync persists
-    the ledger step and the event atomically, so a crash can never leave a
-    committed sequence for an event that was never spooled (the phantom-bump
-    window the per-target ledger exists to refuse). `upstream` is the
-    proven upstream revision the event published under (`g:{session}:{s}`);
-    records predating the field read as `None` and resolve to the `l:`
-    identity they were minted with.
-    """
+    """Read transition metadata committed with its event so crashes cannot advance it alone."""
     t = record.get("transition")
     if not isinstance(t, dict):
         return None
@@ -57,10 +37,8 @@ class Journal:
     def __init__(self, path: Path, *, max_bytes: int = 512 * 1024 * 1024) -> None:
         self._path = path
         self._max = max_bytes
-        # The durable transition ledger — `key -> (last_state, seq,
-        # upstream)` — rebuilt lazily from records so a restart replays the
-        # same answer the process had when it journaled. `None` until first
-        # read; every successful `append` keeps it current.
+        # None until the first read rebuilds transition identities from durable records. Each
+        # successful append keeps them current.
         self._transitions: dict[str, tuple[str, int, str | None]] | None = None
 
     def probe(self) -> None:
@@ -96,14 +74,8 @@ class Journal:
                 f"journal append failed: {type(exc).__name__}") from exc
 
     def transition_ledger(self) -> dict[str, tuple[str, int, str | None]]:
-        """The clockless-transition ledger:
-        `key -> (last_state, seq, upstream_identity)`.
-
-        Rebuilt from the journal's own records on first read — the same
-        bytes the publisher replays, so restart recovery and live capture
-        answer the same question. Interior corruption raises `JournalError`
-        through `recover()`: a ledger that cannot be proven is not a ledger.
-        """
+        """Recover clockless state, sequence and upstream identity from the same journal on first
+        read."""
         if self._transitions is None:
             states: dict[str, tuple[str, int, str | None]] = {}
             for record in self.recover():
@@ -114,19 +86,8 @@ class Journal:
         return self._transitions
 
     def recover(self) -> list[dict[str, Any]]:
-        """Read all intact records. Two failure shapes are NOT the same:
-
-        * a TORN TAIL — the last line has no newline, or fails its length/CRC
-          check and nothing follows it. That is the acknowledged crash window
-          of append+fsync; the bytes after `intact_end` are truncated and
-          replay continues from the intact prefix.
-        * INTERIOR CORRUPTION — a malformed line with more data after it. A
-          crashed writer can only tear at the end, so corruption followed by
-          valid bytes is disk/operator damage, not a torn write. Refusing to
-          continue is the honest answer: the intact prefix is replayable but
-          silently discarding the rest would lose or reorder events, so this
-          raises JournalError instead of "recovering" a lie.
-        """
+        """Truncate only a torn final record because crashes can interrupt the last append. Raise on
+        interior corruption to prevent silent loss or reordering of later events."""
         if not self._path.exists():
             return []
         records: list[dict[str, Any]] = []

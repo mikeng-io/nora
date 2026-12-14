@@ -94,9 +94,7 @@ def database(
         run_migrations(database_url)
     except Exception as exc:
         raise StartupError(f"migration error: {exc}") from exc
-    # ONE engine (one pool) shared by the record store and the presence reader — the shape
-    # `PresenceStore`'s own docstring asks for. `audit.aclose()` (in
-    # `nora.__main__.App.shutdown`) disposes it for both; `PresenceStore.aclose` is…
+    # Share the record engine with presence. Audit shutdown owns disposal for both.
     engine = create_sql_engine(database_url)
     if semantic_clock is not None:
         bind_sql_clock(engine, semantic_clock)
@@ -153,9 +151,7 @@ class RuntimeStoresWiring:
 
 def runtime_stores(engine: Any)-> RuntimeStoresWiring:
 
-    # The compute-job outbox, REUSING `engine` for the same reason `reminders` does above.
-    # Built HERE, unconditionally, beside the other stores: boot recovery a few hundred
-    # lines down (beside `reminders`' own unconditional sweep) must find a store to sweep…
+    # Build the outbox unconditionally because boot recovery always needs the store.
     compute_jobs: ComputeJobStore = SqlComputeJobStore(engine)
     tool_call_log_store: ToolCallLogStore = SqlToolCallLogStore(engine)
     return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store)
@@ -169,13 +165,9 @@ class ObsStoresWiring:
 
 def obs_stores(engine: Any)-> ObsStoresWiring:
 
-    # The durable half of the reasoning-strip counter (`reasoning_strip_log`, ADR 0013),
-    # REUSING `engine` for the same reason the three stores above do. UNCONDITIONAL and
-    # behind no flag: an instrument that is off by default answers nothing, and the…
+    # Reuse the existing engine for durable reasoning observations.
     reasoning_strip_store = SqlReasoningStripStore(engine)
-    # The reasoning-continuity retention store, REUSING `engine` for the same reason
-    # `reminders`/`compute_jobs`/ `tool_call_log_store` do above. UNCONDITIONAL, unlike the
-    # Dreamer's own stores just below: the `[debrief]` flag gates the FOLD, not the raw…
+    # Debrief configuration gates folding while raw reasoning retention remains active.
     tag_trace_store = SqlTagTraceStore(engine)
     return ObsStoresWiring(
         reasoning_strip_store=reasoning_strip_store, tag_trace_store=tag_trace_store
@@ -189,9 +181,7 @@ class ObservationWiring:
 
 def observation(engine: Any)-> ObservationWiring:
 
-    # The typed platform-observation Record (docs/design/platform/observations.md 02): persisted
-    # whenever a bridge ingests typed source evidence. Cognition OFF still retains the rows
-    # — they simply wake no session (the obligation enqueued in the append's transaction is…
+    # Retain source observations even when cognition is disabled and no session wakes.
     observation_store = SqlObservationStore(
         engine, registration=engine.get_execution_options().get("item_registration"),
     )
@@ -205,9 +195,7 @@ class DecisionLogWiring:
 
 def build_decision_log(allowlist: Any, clock: Any, engine: Any, metrics: Any)-> DecisionLogWiring:
 
-    # The shared decision log. Built unconditionally beside `standing_store` for its reason
-    # — it costs one attribute where nothing reads it — and there is a second reason here:
-    # the log has FOUR writers on three different paths, so a flag gating it would be four…
+    # Share one unconditional log so all four writers record decisions consistently.
     decision_log = DecisionLogRecorder(
         store=SqlDecisionLogStore(engine),
         metrics=metrics,
@@ -229,9 +217,7 @@ class DoctrineWiring:
 
 def build_doctrine(cfg: Any, content_checks: Any, metrics: Any)-> DoctrineWiring:
 
-    # `[speech.tts]`'s speaker: wired ONLY when enabled AND a provider is named AND that
-    # provider's key is present — the same inert-ship rule as the transcriber above, plus
-    # the keyless- `route_search`/`search` shape. Off (or providerless, or keyless) leaves no…
+    # Wire speech only with an enabled provider and a usable key.
     try:
         doctrine_store = DoctrineStore(
             cfg.doctrine.dir,
@@ -364,15 +350,8 @@ async def identity_backend(
 async def managed_identity(
     cfg: Any, persons: Any, policy: Any, engine: Any, owner: Any = None,
 ) -> ManagedIdentityWiring:
-    """Backend selection is BOOT-TIME: `config.toml` is never reloaded, so a
-    backend change is a restart, and the two graphs cannot mix.
-
-    `managed` is refused half-wired — the probe below must see BOTH Ory
-    listeners before the app accepts the backend. An unreachable Kratos or
-    Keto is `StartupError`, never a fallback to file grants: falling back
-    would silently serve stale file authority as managed truth
-    (`docs/design/people/authority.md` «Failure»).
-    """
+    """Choose one identity backend at boot. Changing it requires a restart so the two graphs cannot
+    mix."""
     _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(

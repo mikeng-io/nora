@@ -1,41 +1,6 @@
-"""The operator control plane: the read-only commands (`nora groups`,
-`nora persons pending`, `nora presence members`) and
-the config write surface (`nora config set/get/unset/validate` — see
-`nora.app.config_cli`). Most of this module's commands only READ the record
-store; each one that writes says so where it is registered. Among them:
-`xai-login` and `openai-codex-login` (the host `secret.toml`),
-`lessons retire` (a graph lesson retirement, only with `--apply`),
-`snapshot --into` (a separate empty sandbox database), and
-`assess run-nightly` (an `assess_report` row).
-
-The read commands answer «which group does this ID belong to» without
-amending D6: they only READ. Adoption stays a hand-edit of `identity.toml`
-followed by a restart, at which point `nora.app.adoption` backfills the history
-(DEC-16).
-
-Three properties are load-bearing, and each is enforced by something rather
-than promised:
-
-* **Nothing is written.** The record store is opened through
-  `create_readonly_sql_engine` — every connection sets
-  `default_transaction_read_only=on`, so any write raises
-  `ReadOnlySqlTransaction` at the server — and the only daemon
-  calls go through `nora.platform.signal.directory`, whose method allowlist
-  holds exactly `listGroups` and `listContacts`. In the deployment this engine
-  additionally connects as a `GRANT SELECT`-only role whose write privileges do
-  not exist at all; that role is defence in depth on top of the session setting.
-* **It runs alongside `nora-db`, not the Nora agent.** Nothing here builds an
-  adapter, binds the metrics port, opens the SSE stream, runs a migration or
-  constructs an LLM client. `config.load(..., require_secrets=False)` keeps a
-  missing `OMNIROUTE_API_KEY` — injected into the CONTAINER, not the operator's
-  shell — from failing a command that never talks to the provider. It does need
-  the `nora` network to reach `nora-db`, so after the migration the operator
-  runs it via `docker exec` into a `nora`-network container as the read-only
-  role; the URL comes from `DATABASE_URL` there, same as Nora.
-* **A broken daemon degrades to a sentence, never a traceback.** `nora groups`
-  cannot do its job without signal-cli and says so with an exit code;
-  `nora persons pending` can, losing only the display names, and says that too.
-"""
+"""Run operator commands without starting the daemon or requiring model credentials. Record lookups
+use read-only database transactions and allowlisted directory calls. Without signal-cli, groups
+cannot resolve but pending people can still be listed without display names."""
 
 from __future__ import annotations
 
@@ -86,17 +51,8 @@ from nora.policy import Policy, PolicyError, load_policy
 # operator-initiated read that should cover the whole retained backlog.
 DEFAULT_SCAN_LIMIT = 5000
 
-# Smaller than `DEFAULT_SCAN_LIMIT` by two orders of magnitude, and deliberately:
-# that one scans an audit backlog for correlation, while this prints one block
-# per row to a terminal. `max_pending_per_requester` is 20 (design spec §9), so
-# 500 is a whole household's worth of backlog several times over — a listing
-# longer than this is the runaway itself, and the truncation notice says so.
 
-#: How far back `nora measure participation` reads by default. Seven days
-#: because that is what Prometheus retains, and the refusal-side measures
-#: cannot be joined past the shorter of the two horizons — a default that
-#: outran the weaker instrument would silently report the note-side measures
-#: over one window and the refusal-side ones over another.
+# Seven days matches Prometheus retention for participation comparisons.
 DEFAULT_MEASURE_DAYS = 7
 
 
@@ -110,13 +66,7 @@ def add_subcommands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
 ) -> None:
-    """Register `groups` and `persons` on an existing parser.
-
-    `nora/__main__.py` owns the top-level parser (and its `--config`, whose
-    behaviour is unchanged); this only adds to it, so the daemon invocation
-    `python -m nora --config config.toml` keeps working with no subcommand at
-    all.
-    """
+    """Register commands on the daemon parser while preserving its global configuration option."""
     groups = subparsers.add_parser(
         "groups", parents=[parent],
         help="every group signal-cli knows, with its id and policy verdict",
@@ -137,11 +87,7 @@ def add_subcommands(
     )
     pending.set_defaults(func=cmd_pending)
 
-    # `measure` — the four measures that grade the ambient path against
-    # something other than its own opinion. READ ONLY, and
-    # it changes no behaviour: it computes over rows that already exist.
-    #
-    # Historical refusal timestamps are optional input for the two refusal measures.
+    # Participation measures are read-only and never invoke a model.
     measure = subparsers.add_parser(
         "measure", parents=[parent],
         help="measures the rooms produce for free — no model, no behaviour change",
@@ -162,10 +108,7 @@ def add_subcommands(
     )
     measure_participation.set_defaults(func=cmd_measure_participation)
 
-    # `snapshot` — Nora as of T. The SOURCE is only ever read, through the read-only engine
-    # every other command here uses; the one write is into `--into`, a
-    # separate empty sandbox database, and without `--into` (or with
-    # `--dry-run`) nothing is written anywhere.
+    # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
         "snapshot", parents=[parent],
         help="every store as of T, plus the doctrine/config/deploy in force, "
@@ -265,11 +208,7 @@ def add_subcommands(
     )
     places.set_defaults(func=cmd_memory_backfill_places)
 
-    # `assess run-nightly` (DEC-240): the Assess adaptor's deterministic
-    # data-quality checks. WRITABLE engine, because `--record` (the default)
-    # writes one `assess_report` row; the
-    # checks themselves never write a tier (`nora.app.assess_run`'s own
-    # docstring). Refused when `[assess] mode` is `"off"`.
+    # Recording nightly checks requires a writable engine.
     assess = subparsers.add_parser(
         "assess", parents=[parent], help="the Assess adaptor's reports (operator only)",
     )
@@ -323,15 +262,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 async def execute(args: argparse.Namespace) -> int:
-    """`run` without the loop — this is where a `CliError` becomes a message
-    and an exit code, so the split is not cosmetic: `asyncio.run` refuses to
-    nest, and a test that has to reimplement this `except` clause to reach the
-    behaviour is a test of the copy, not of the code.
-
-    `args.func` is set by `set_defaults` and so is untyped as far as mypy is
-    concerned; `int(...)` keeps this function's own contract honest rather
-    than a `# type: ignore`.
-    """
+    """Map CLI errors to messages and exit codes outside the event loop runner."""
     try:
         return int(await args.func(args))
     except CliError as exc:
@@ -471,10 +402,7 @@ async def cmd_groups(args: argparse.Namespace) -> int:
     ):
         print(line)
 
-    # Discord: the guilds the bot is in, and the channels each server entry
-    # expands into. The policy is RELOADED against a `StaticChannelDirectory`
-    # filled from these same REST reads, so `conversation()` — and therefore
-    # the mode column — is the live verdict, not a copy of it.
+    # Reload policy against these same REST results so channel modes reflect live guild expansion.
     discord_cfg = cfg.platforms.discord
     if discord_cfg.enabled:
         token = cfg.credentials.get(discord_cfg.token_env, "")
@@ -524,10 +452,7 @@ def _policy_with(cfg: Config, channels: ChannelDirectory) -> Policy:
 
 
 async def cmd_presence_members(args: argparse.Namespace) -> int:
-    """`nora presence members` — one authenticated Life360 read that prints every
-    circle and member (id + name), so the operator can paste the ids into
-    identity.toml and config.toml. Reuses the SAME `Life360Client` the collector
-    runs on (one Life360 library) — nothing here is a second impl."""
+    """List Life360 circles and member IDs from one authenticated read."""
     cfg = _config(args)
     presence = cfg.presence
     creds = {
@@ -583,10 +508,7 @@ def _profile_tracing(cfg: Config) -> None:
 
 
 async def cmd_memory_backfill_places(args: argparse.Namespace) -> int:
-    """`nora memory backfill-places [--apply] [--per-second N] [--limit N]`
-    (`nora.app.place_backfill`). A WRITABLE engine, like `assess
-    run-nightly`. Cached areas come from the configured reverse geocoder. Prints counts
-    only. Exit 1 when a lookup or a write failed."""
+    """Backfill places with a writable engine for applied changes."""
     from nora.app.composition_readers import reverse_geocoder
     from nora.infra.geocode import CachingBilingualGeocoder
 
@@ -651,13 +573,7 @@ async def cmd_lessons_retire(args: argparse.Namespace) -> int:
 
 
 async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
-    """`nora assess run-nightly [--no-record]` (DEC-240). Refused with a clear message, not a stack
-    trace, when `[assess] mode` is `"off"` (`AssessDisabledError`). The
-    Rollup rebuild diff is not run from this command (`nora.app.assess_run`'s
-    own docstring: opt-in, a separate cost); it reports `not_applicable`.
-    Exit code is nonzero when ANY check came back `fail` OR `error` — a check
-    that raised is not a clean run either, and the operator paging on this
-    exit code must not read an errored check as a quiet night."""
+    """Report disabled assessment as a CLI error instead of a traceback."""
     cfg = _config(args)
     engine = create_sql_engine(_database_url(cfg))
     try:
@@ -678,22 +594,15 @@ async def cmd_assess_run_nightly(args: argparse.Namespace) -> int:
 
 
 async def cmd_measure_participation(args: argparse.Namespace) -> int:
-    """`nora measure participation` — the four, READ ONLY.
-
-    Nothing here is a verdict and nothing calls a model. Every number is
-    arithmetic over rows the rooms produced anyway, which is the point: a model
-    agreeing with the instruction someone wrote it is not evidence about the
-    room, and a `no_go` is unfalsifiable by construction.
-    """
+    """Calculate participation measures from recorded data without changing it or invoking
+    models."""
     cfg = _config(args)
     days = int(args.days)
     if days <= 0:
         raise CliError(f"--days must be positive; got {days}")
     now = datetime.now(UTC)
-    # EPOCH MILLISECONDS — `decision_log.ts`, `messages.ts` and the measures
-    # themselves are all ms. A seconds-valued bound is smaller than every row
-    # in the table, so the window silently becomes ALL TIME while still
-    # printing "last 7d".
+    # Use epoch milliseconds throughout because seconds would shift bounds away from the recorded
+    # messages and decisions.
     now_ms = int(now.timestamp() * 1000)
     since = now_ms - days * 86_400_000
 
@@ -724,17 +633,7 @@ async def cmd_measure_participation(args: argparse.Namespace) -> int:
 
 
 def _load_refusals(path: Path, *, since: int) -> tuple[tuple[Refusal, ...], str]:
-    """Read recorded refusal timestamps from a historical report.
-
-    `at` and `covers_from` are EPOCH MILLISECONDS, matching every other instant
-    these measures handle.
-
-    Refused rather than silently dropped when the file predates the window:
-    a refusal list that stops short makes both measures that read it look
-    clean, and «clean» is the answer they would give if the gate had refused
-    nothing at all. The two must never be confusable — that confusion is the
-    whole reason these measures exist.
-    """
+    """Read refusal and coverage times in epoch milliseconds to match report bounds."""
     try:
         payload = json.loads(path.read_text())
         rows = tuple(
@@ -793,15 +692,7 @@ async def cmd_pending(args: argparse.Namespace) -> int:
 async def _directory(
     *, base_url: str, account: str
 ) -> tuple[list[directory.SignalContact], list[directory.SignalGroup], str]:
-    """Contacts and group rosters, or empty lists and an honest note.
-
-    `persons pending` must survive an unreachable daemon — the operator's 3am
-    path is precisely the one where signal-cli may be the thing that is broken.
-    What is lost is real and is stated rather than absorbed: without contacts
-    there are no display names, and without either correlator a phone number
-    and an ACI that belong to one account can only be merged when they arrived
-    on the SAME envelope.
-    """
+    """Return empty rosters with an outage note so pending identities remain inspectable."""
     try:
         contacts = await directory.list_contacts(base_url=base_url, account=account)
         groups = await directory.list_groups(base_url=base_url, account=account)
@@ -888,11 +779,7 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
 
 
 def _database_url(cfg: Config) -> str:
-    """The PostgreSQL URL, from the env var `store.database_url_env` names (DEC-8).
-
-    A `CliError`, not a startup crash: the operator running this by hand needs a
-    readable sentence about the one variable to export, not a traceback.
-    """
+    """Report a missing database environment setting as a command error."""
     url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not url:
         raise CliError(
@@ -905,8 +792,7 @@ def _database_url(cfg: Config) -> str:
 
 
 def _redacted(url: str) -> str:
-    """`user@host:port/dbname`, never the password — this string is printed, and
-    a credential must never reach the report (DEC-8)."""
+    """Exclude passwords because this connection label appears in reports."""
     try:
         u = make_url(url)
     except ArgumentError:
@@ -916,29 +802,12 @@ def _redacted(url: str) -> str:
 
 
 def readonly_store(url: str) -> SqlRecordStore:
-    """The ONE place this package opens the record store.
-
-    Public, and a named function rather than an inline constructor call, so a
-    test can hold the actual object the commands use and prove a write through it
-    is refused. Asserting only that `create_readonly_sql_engine` refuses writes
-    proves nothing about whether the CLI calls it — swapping this line for
-    `create_sql_engine` would leave such a test green, because a command that
-    issues only SELECTs changes no bytes either way.
-    """
+    """Open a read-only store for operator queries."""
     return SqlRecordStore(create_readonly_sql_engine(url))
 
 
 async def _unattributed(url: str, *, limit: int) -> list[UnattributedRow]:
-    """Read the unattributed backlog through the port, read-only.
-
-    No `run_migrations` call, deliberately: migrating is a write, and a
-    control-plane command that silently upgraded the schema while claiming to be
-    read-only would be doing the single most dangerous thing available to it.
-
-    A store that cannot be reached at all — `nora-db` down, or a database that
-    does not exist yet because Nora has never run against it — becomes one
-    readable line, never a traceback.
-    """
+    """Skip migrations because even schema maintenance would write to the source."""
     store = readonly_store(url)
     try:
         return await store.unattributed(limit=limit)

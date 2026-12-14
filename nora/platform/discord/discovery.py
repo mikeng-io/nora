@@ -1,22 +1,4 @@
-"""`DiscordDiscovery` — Discord's collection-roster capability for managed
-onboarding (`identity.md` «Platform discovery and membership»).
-
-WHAT DISCORD CAN PROVE. `GET /guilds/{id}/members` enumerates a GUILD's
-member set — the roster is the guild's, and a guild is never a channel's
-audience (`room_audience=False` — see `roster.py`'s module docstring for
-why Discord has no "who is in this channel" read). Member add/remove/
-update gateway events already stream as membership observations, and a
-sender's snowflake types to `discord:user_id` without another read.
-
-The `fetch` seam returns the row list AND the instant the upstream read
-finished, so direct mode (`DiscordRoster.guild_members`, the real
-paginated REST read) and bridge mode (the bridge's own `members` read
-over `/v1/reads`, which stamps `observed_ms` on its envelope) share this
-one classification path — the bridge runs the same `DiscordRoster`
-upstream, so either way the rows carry the provider's own `bot`/`system`
-flags rather than a shape we guessed, and the observation time is the
-producer's, never re-stamped at delivery here.
-"""
+"""Discover managed onboarding members through Discord guild rosters."""
 
 from __future__ import annotations
 
@@ -53,15 +35,7 @@ def _observe(row: Any) -> ObservedMember:
 
 
 class DiscordDiscovery:
-    """`CollectionDiscovery` for Discord guilds.
-
-    `fetch` is `async guild_id -> ObservedRows | None`: the guild's raw
-    member rows plus the instant the upstream read finished, or `None`
-    when the read cannot complete (the same availability contract
-    `DiscordRoster.guild_members` keeps). Injecting it keeps the
-    transport choice — direct REST or the bridge's `/v1/reads` mirror —
-    out of the normalization.
-    """
+    """Keep the time of observation with each roster and distinguish an unavailable read."""
 
     platform = "discord"
 

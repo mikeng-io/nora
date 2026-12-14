@@ -12,12 +12,8 @@ from aiohttp import web
 
 
 def config_staleness(paths: dict[str, str | Path], started_at: float) -> dict:
-    """For each named bind-mounted config file, whether it changed on disk AFTER
-    this process started — the tell for the single-file bind-mount inode
-    problem (a recreate is needed, not a restart). `stale=True` means: the file
-    the operator edited is NOT the one this process loaded — recreate the
-    container. Never raises: a missing/unreadable file reports
-    `disk_mtime=None, stale=False`."""
+    """Changed bind-mounted files require container recreation because a restart can retain the old
+    inode. Unreadable files report disk_mtime=None and stale=False."""
     out: dict[str, dict] = {}
     for name, path in paths.items():
         try:
@@ -76,19 +72,12 @@ def build_health_app(
     config_reload=None, computer_health=None,
 ) -> web.Application:
     app = web.Application()
-    # Application-HTTP coverage (ADR 0034): request spans for the portal/API
-    # routes; the /health + /metrics polls are excluded inside the helper.
+    # Trace application requests while excluding routine health and metrics polls.
     from nora.obs.tracing import instrument_aiohttp_app
     instrument_aiohttp_app(app)
     app["adapter"] = adapter
-    # Every platform's adapter, keyed by name, beside `adapter`, which is the
-    # Signal one because `sse` is a pinned top-level contract
-    # (`deploy/watchdog.sh` parses `body['sse']['last_event_age_seconds']`;
-    # `tests/test_health.py::test_health_sse_key_set_is_pinned`). Without the
-    # per-platform map a wedged second platform would leave `/health` at 200 on
-    # Signal alone (R-5).
-    # `is not None`, so an explicitly empty mapping means "no platforms" rather
-    # than falling back to `adapter`.
+    # Keep Signal's sse health contract. An explicit empty platform map means no platforms, while
+    # None falls back to the adapter.
     if adapters is not None:
         app["adapters"] = dict(adapters)
     else:
@@ -114,10 +103,7 @@ def build_health_app(
                 "last_event_age_seconds": adapter_health.last_event_age_seconds,
                 "platform": adapter_health.platform,
             }
-            # `account` comes from resolve_identity(), not an AdapterHealth
-            # field: identity and connectivity are different concerns, and
-            # SignalAdapter.resolve_identity() is memoized, so this costs a
-            # network round trip at most once per process, not once per poll.
+            # Resolve account identity independently because adapter health describes connectivity.
             sse_degraded = adapter_health.degraded
             sse["account"] = await _account(registry, a["adapter"])
         except Exception:                      # noqa: BLE001 — a health check never raises
@@ -126,10 +112,7 @@ def build_health_app(
         if not sse.get("connected", False) and not sse_degraded:
             healthy = False
 
-        # One entry per enabled platform, same three facts `sse` carries. A
-        # platform that cannot report at all is recorded disconnected rather
-        # than omitted, since an absent key would read as "not enabled". Every
-        # enabled platform counts toward `healthy`.
+        # Treat unreadable platforms as disconnected so health cannot silently omit them.
         platforms = {}
         for name, plat_adapter in a["adapters"].items():
             try:
@@ -182,10 +165,8 @@ def build_health_app(
             "strands_version": _strands_version(),
         }
         body.update(_computer_block(a["computer_health"]))
-        # Staleness canary: identity.toml/policy.toml are bind-mounted and
-        # loaded ONCE at startup, and an atomic edit changes the inode so a
-        # restart keeps serving the OLD file; a recreate is needed.
-        # `config.<file>.stale=true` says the operator's edit hasn't taken.
+        # Atomic edits replace the inode, so startup reads of mounted identity and policy may become
+        # stale.
         if a["config_files"]:
             body["config"] = config_staleness(a["config_files"], a["started_at"])
             if a["config_reload"] is not None:
@@ -206,10 +187,7 @@ def build_health_app(
 
 
 async def serve(app: web.Application, port: int) -> web.AppRunner:
-    # `access_log=None`: no per-request line for this server. It routes only
-    # `/health` and `/metrics`, polled by a healthcheck and a scraper, so an
-    # access line per poll would dominate the log (cf. R-76). The cost is not
-    # seeing who called `/metrics`.
+    # Disable access logs to avoid a line per health check and scrape.
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     # health/metrics must be reachable from outside the container.

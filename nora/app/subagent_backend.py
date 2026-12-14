@@ -1,17 +1,5 @@
-"""`SubagentBackend`, the in-process `ComputeBackend` for the sub-agent worker.
-
-`launch` starts an asyncio task that runs `SubagentRunner` and returns an id at once; the task
-is the worker. `poll` answers from the job's in-memory state; `cancel` cancels the task and the
-job ends `cancelled`. The registry is in memory, so a restart loses a running job and
-`compute_poller.recover` fails its row at boot and the room is told. A job is not resumed: that
-would mean saving the worker's conversation.
-
-`launch` NEVER raises (the port's rule): a brief that is not a `SubagentBrief`, or a requester
-who is not on file, is a job that is already `FAILED`, reported by `poll`.
-
-Progress (rounds, last tool, the trace id) is held per running job in memory, for the
-model-facing read tool; reading Langfuse at runtime is not a dependency Nora takes.
-"""
+"""Run jobs as process-local tasks. A restart loses the worker, so boot recovery fails the row and
+the room is told."""
 
 from __future__ import annotations
 
@@ -87,10 +75,7 @@ class SubagentBackend:
         self._metrics = metrics
         self._clock = clock
         self._requester_name = requester_name
-        # The scoped computer's queue admission and scope resolver: when both
-        # are wired AND resolve a scope for the job's room, the job runs as a
-        # `worker` segment — its own durable row the queue's cancel/drain can
-        # reach, so a worker never executes outside the FIFO it calls into.
+        # Use a queued worker segment only when both collaborators resolve a scope for the room.
         self._admission = admission
         self._scope_for = scope_for
         self._worker_seconds = worker_seconds
@@ -132,13 +117,11 @@ class SubagentBackend:
         return ActInvocation(None, Outcome("uncertain"))
 
     async def _persist(self, backend_job_id: str, payload: Mapping[str, Any], at: datetime) -> None:
-        """Write a job's checkpoint to its row. The row is written after `launch` returns, so
-        an update that comes first finds none (False) and stays in memory until the next."""
+        """Keep early checkpoints in memory because the job row follows launch."""
         if self._store is not None and not await self._store.set_checkpoint(
             backend_job_id, payload, at,
         ):
-            # no pending row yet (the row is written after launch) or it has moved on: the
-            # checkpoint stays in memory and the terminal `mark` writes the final one
+            # A checkpoint can precede row creation. Retain it in memory for the terminal write.
             log.info("sub-agent %s: checkpoint not written, no pending row", backend_job_id)
             self._metrics.inc("nora_subagent_checkpoint_unwritten_total")
 
@@ -176,19 +159,7 @@ class SubagentBackend:
             log.exception("sub-agent act outcome could not be recorded (job=%s)", job.id)
 
     async def _run_admitted(self, job: _Job) -> SubagentOutcome:
-        """Run the job — inside the scope's `worker` segment when the queue
-        is wired for its room.
-
-        The job's own row is the FIFO slot: it queues behind the scope's
-        segments like anything else, `wait_for_grant` claims it when it
-        reaches the head (the runner never executes `worker` rows — only the
-        submitter may), and `run_segment` registers the executor so a
-        cancel drains THIS task. Inside, `current_segment` is set, so the
-        worker's own `computer_run`/`computer_import` calls inherit the
-        slot rather than queueing behind themselves. The job's own
-        `compute_jobs` row remains the room's delivery channel
-        (`origin.deliver == "job"` keeps the queue from filing a second
-        one)."""
+        """Use the job's own worker segment as its FIFO slot when scoped."""
         request = job.request
 
         async def run() -> SubagentOutcome:
@@ -265,8 +236,7 @@ class SubagentBackend:
             del self._jobs[job_id]
 
     def _mark_cancelled(self, job: _Job) -> None:
-        """Once per job, and also for a task cancelled before its first step, whose body never
-        ran to see the cancellation."""
+        """Record cancellation once even if the task never started."""
         if job.cancelled or job.outcome is not None:
             return
         job.cancelled = True

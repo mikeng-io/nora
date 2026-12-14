@@ -1,60 +1,5 @@
-"""Outbound content that must never be DROPPED — the mirror of `nora.agent.egress`.
-
-`egress` is the negative half of the outbound boundary: text that must not
-leave. This is the positive half: a fact a tool already minted, that the model
-then throws away.
-
-**Why it exists (DEC-89).** `place_read` returns a `maps_url` for every place it
-resolves — a real Google deep link (the full Maps URL, ADR 0023: no
-shortener), already screened, already in the tool result the
-model is reasoning over, and named in the tool's own docstring («include it in
-your reply so they can tap through»). The model can still drop it from the
-reply, and a maxim in the prompt does not reliably move behaviour (DEC-78,
-DEC-82), so the rule lives where the text LEAVES rather than being asserted
-again in prose.
-
-**Deliberately NARROW, because it edits her authored words** (the same bar
-`strip_markdown` is held to):
-
-* **Anchored.** A link is appended only when the reply actually NAMES the place
-  it belongs to. She looked up four restaurants and recommended two: the two
-  she named get their links, the two she dropped stay dropped. A tool call is
-  not a promise to link.
-* **Never a rescue.** Applied AFTER R-4, so no empty reply becomes a sendable
-  one — the same statement `strip_markdown`'s docstring makes, and for the same
-  reason: the obvious guess is the opposite.
-* **Idempotent.** A url already present in the text is never appended twice, so
-  a reply that DID quote the link is untouched. This is the whole no-op path for
-  a model that behaves.
-* **One url per place.** Two anchors (the name as asked and the name Google
-  resolved) can offer the same url; it lands once.
-* **Never fatal.** Decoration on a message a human is waiting for. Nothing here
-  may raise into `Deliverer.deliver`.
-
-It is not a leak guard: everything it appends was already screened by the tool
-that minted it and is screened again by R-6/R-18 downstream, because this runs
-BEFORE them and those guards must measure the bytes that actually leave.
-
-**A link to one of OUR documents is minted, never authored (R-100).**
-Only `document_publish`, `document_read` and `document_set_status` return a
-document URL, and the `<documents>` block she reads carries a title and an id,
-never a URL. So she has nothing to write and only something to copy. A document
-link the carrier was not handed is REMOVED, and the link of a document published
-this turn is added, which makes the claim true or absent. The link in the room
-is the receipt; if it is not there, nothing was saved.
-
-**A turn that reached for `document_publish` and saved nothing says so.** She
-may tell the room a document was made without ever publishing it, with no link
-in the reply for anything to strip. The one fact that is true in every such
-turn, whatever she wrote, is that nothing was saved, so the reply carries it
-once, whether or not a public origin is configured.
-
-It goes on a message that can be the last one, never on a progress message sent before the
-work: a catalog read alone does not mark a message sent through `reply_send` (she may still be
-writing), while a publish that was tried and refused does, and so does any message the turn
-ends on (recovered, salvaged, drafted or the fallback). A turn that ends through `reply_send`
-after reading the catalog and nothing else is not caught.
-"""
+"""Restore links earned by the reply and remove unsupported document links before delivery. Keep
+carried links and media local to a single turn."""
 
 from __future__ import annotations
 
@@ -67,11 +12,8 @@ from nora.domain.ports import OutboundAttachment
 
 log = logging.getLogger("nora.links")
 
-# Below this an anchor is not evidence that she named the place. Two characters
-# is the floor rather than a comfortable four because Cantonese place names are
-# routinely two (譚仔, 泰斗, 池記) — the length that would be reckless in English
-# is the common case here (and `\w` reasoning does not fit the scripts Nora
-# writes in, as `strip_markdown` also accounts for).
+# Two characters admit short Cantonese place names while excluding accidental single-character
+# matches.
 _MIN_ANCHOR = 2
 
 # Appended to a reply when `document_publish` was called this turn and none stored a document.
@@ -79,12 +21,7 @@ UNSAVED_DOCUMENT_NOTE = "(No document was saved.)"
 
 
 def own_document_link_pattern(public_url: str) -> re.Pattern[str]:
-    """`<public_url>/[locale/]documents/<hex run>`, scheme optional, any case: the shape a link
-    to one of our documents is built in (the portal serves it under a locale prefix too).
-    Group 1 is the whole hex run, so a run that is not exactly the handle is a different handle,
-    never a prefix of a real one. The boundaries are ASCII on purpose: Python's `\\w` and `\\b`
-    count a Chinese character as a word character, so a link written with no space beside
-    Cantonese would not match."""
+    """Recognize links to this portal's documents with optional scheme and locale, ignoring case."""
     host = public_url.split("://", 1)[-1].strip("/")
     return re.compile(
         rf"(?<![A-Za-z0-9.-])(?:https?://)?(?:www\.)?{re.escape(host)}(?::\d+)?/"
@@ -94,24 +31,14 @@ def own_document_link_pattern(public_url: str) -> re.Pattern[str]:
 
 
 class LinkCarry:
-    """Links minted for THIS turn, and the reply text with the dropped ones put back.
-
-    Per turn, constructed by `nora.engagement.stages.deliver.build` and shared
-    by exactly two collaborators: the tools that mint (`place_read`) and the
-    `Deliverer` that sends. A process-wide instance would carry one
-    conversation's places into another's reply, which is the shape of a real
-    disclosure rather than a cosmetic bug — so it is built per turn like every
-    other per-tag object here, and never as a module-level singleton
-    (`tests/architecture/test_no_module_level_mutable_singletons.py`).
-    """
+    """Keep links and media local to the turn whose tools produced them."""
 
     def __init__(self) -> None:
         # url -> the anchors that would justify appending it, in offer order.
         # Keyed by URL rather than by anchor because the unit of output is the
         # link: two names for one place must not append two lines.
         self._offered: dict[str, list[str]] = {}
-        # Our own documents (R-100). `None` until a documents tool arms it with the public origin,
-        # which is also the only time stripping is possible: no origin, no document links exist.
+        # None disables stripping until a document tool establishes the public origin.
         self._doc_pattern: re.Pattern[str] | None = None
         self._doc_handles: set[str] = set()            # handed to her this turn, may be repeated
         self._doc_receipts: dict[str, str] = {}        # handle -> url, published this turn
@@ -162,10 +89,7 @@ class LinkCarry:
             self._doc_receipts[handle] = url.strip()
 
     def attach(self, url: str) -> None:
-        """A link the room must receive with this turn's message, carried by code rather than
-        copied by the model: a finished video's signed URL is long and one wrong character
-        breaks its signature. Appended to a message that lacks it, until one that carries it
-        is sent. Not a document link, so the document rule never strips it."""
+        """Carry mandatory links independently of model copying."""
         url = (url or "").strip()
         if url and url not in self._attached:
             self._attached.append(url)
@@ -173,12 +97,7 @@ class LinkCarry:
     def carry_media(
         self, attachment: OutboundAttachment, blobs: tuple[MediaBlob, ...] = (),
     ) -> None:
-        """Media the room must receive with this turn's message, carried by code: a finished
-        video clip, which the model is told is attached and cannot attach itself. The
-        `Deliverer` appends it to the attachments of every message that passes R-4 (a non-empty
-        reply, or one with attachments of its own) until one is sent: a message a later guard
-        refuses, or the platform rejects, leaves it carried for the next. Nothing here falls
-        back when a platform rejects the attachment itself; that message simply fails."""
+        """Carry finished media directly so a promised attachment accompanies the reply."""
         if attachment not in self._media:
             self._media.append(attachment)
             self._media_blobs.extend(b for b in blobs if b not in self._media_blobs)
@@ -224,12 +143,7 @@ class LinkCarry:
         return self._stripped
 
     def offer(self, *, anchor: str, url: str) -> None:
-        """Record that `url` is the link for a place the group may hear named as `anchor`.
-
-        Called by the tool that minted the url, once per name that place is
-        known by. Silently ignores anything unusable — a tool must never fail
-        because its decoration did.
-        """
+        """Associate a tool-issued URL with each name the reply may use for the place."""
         anchor = (anchor or "").strip()
         url = (url or "").strip()
         if not url or len(anchor) < _MIN_ANCHOR:
@@ -244,20 +158,8 @@ class LinkCarry:
         return tuple(self._offered)
 
     def apply(self, text: str, *, final: bool = False) -> tuple[str, int]:
-        """`text` with every earned-but-missing link appended, and how many were added.
-
-        A link is EARNED when the reply names the place (case-folded substring
-        of one of its anchors) and MISSING when the url is not already in the
-        reply. Appended on their own lines, in offer order, so the shape is the
-        one a person sends: the answer, then the links.
-
-        `final` is true for a message the turn ends on, which is where the not-saved note may
-        follow a catalog read that was never followed by a publish.
-
-        The count is returned rather than counted internally because the
-        `Metrics` instance lives with the `Deliverer`, and giving this class one
-        would make it a second thing that knows how to count.
-        """
+        """Append missing links in offer order for places named in the reply. Return the added count
+        and defer any final save warning until the last message."""
         added = 0
         if text and self._doc_pattern is not None:
             text, added = self._apply_documents(text, self._doc_pattern)
@@ -282,8 +184,7 @@ class LinkCarry:
         return self._note_unsaved(text, final), added
 
     def _note_unsaved(self, text: str, final: bool) -> str:
-        """`text` with the not-saved note added once, when `document_publish` was called this
-        turn and no call stored a document. The note is true whatever the reply says."""
+        """Add one warning if publishing failed to store any document."""
         if (not text.strip() or not self._document_called or self._document_saved
                 or not (self._document_tried or final)
                 or self._unsaved_noted or UNSAVED_DOCUMENT_NOTE in text):
@@ -292,8 +193,7 @@ class LinkCarry:
         return text.rstrip() + "\n\n" + UNSAVED_DOCUMENT_NOTE
 
     def _remove_documents(self, text: str, pattern: re.Pattern[str]) -> tuple[str, int]:
-        """`text` without the document links she was not handed, and how many were removed. The
-        label of a Markdown link stays when its target goes."""
+        """Drop unissued document targets while preserving Markdown labels."""
         removed = 0
 
         def drop(match: re.Match[str]) -> str:
@@ -320,9 +220,7 @@ class LinkCarry:
         return text, removed
 
     def _apply_documents(self, text: str, pattern: re.Pattern[str]) -> tuple[str, int]:
-        """Remove every document link she was not handed, then add the link of each document
-        published this turn that this reply does not carry and no earlier message did. Returns the
-        text and how many links were added."""
+        """Drop unissued links before restoring missing links for documents published this turn."""
         text, removed = self._remove_documents(text, pattern)
         if removed:
             self._stripped += removed
@@ -336,8 +234,5 @@ class LinkCarry:
 
 
 def _present(url: str, text: str, decoded: str) -> bool:
-    """Whether the reply already carries `url`, as sent or percent-decoded. A full Maps
-    URL with a Chinese place name is mostly `%E9...` escapes, and a model copying it
-    often writes the characters themselves (or `+` for a space); read as absent, the
-    link would be appended a second time under the model's own copy (ADR 0023)."""
+    """Compare decoded URLs too because the model may spell escaped place names directly."""
     return url in text or unquote_plus(url) in decoded

@@ -1,14 +1,4 @@
-"""`Dispatcher` — the glue between the two pipelines that `Handler.on_event`
-used to be in one method (`nora/handler.py:63-97`, deleted in the same commit
-as this module).
-
-Neither `nora.ingest` nor `nora.engagement` may depend on the other — they are
-siblings in the layers contract — so the thing that runs `IngestPipeline`,
-reads its `EngageDecision`, and hands an admitted tag to `EngagementPipeline`
-cannot live in either package. It lives here, in `nora.app`, next to the
-composition root that builds it, and — like `nora.app.runtime` — takes
-dependencies only, never `Config`.
-"""
+"""Dispatch adapter messages through ingestion and engagement."""
 
 from __future__ import annotations
 
@@ -24,27 +14,7 @@ from .runtime import BackgroundTasks
 
 
 class Dispatcher:
-    """`on_message` is what a platform adapter's `listen()` loop calls per
-    already-parsed message — the direct replacement for `Handler.on_event`.
-    Renamed from `on_event` (which took a raw, platform-shaped dict) when the
-    platforms phase moved parsing onto the adapter itself
-    (`SignalAdapter.listen`, Trap B): `PlatformAdapter` deliberately has no
-    `parse()`, so by the time anything reaches this class the event is
-    already a `NormalizedMessage`, not a dict of unknown shape.
-
-    Ingest always runs, awaited inline: it is deterministic and never
-    constructs an Agent (R-1), so there is nothing in it worth spawning off
-    the listener's path. A tag that clears the engage gate is different — a
-    model call can take seconds or hang — so it is handed to
-    `EngagementPipeline.run` through `background.spawn` rather than awaited
-    here, the same fire-and-forget shape `Handler._spawn(self.handle_tag(msg))`
-    had. `EngagementPipeline.run` itself owns admission (debounce, in-flight,
-    self-tag) as its own first step, so two rapid events racing each other
-    resolve inside the pipeline, not here — see `nora.engagement.pipeline`'s
-    own docstring and `tests/unit/test_engagement_pipeline.py`'s concurrency
-    tests, which drive it the same way (`asyncio.create_task` + a short
-    yield) that this dispatcher does in production.
-    """
+    """Coordinate both pipelines for already parsed messages."""
 
     def __init__(
         self,

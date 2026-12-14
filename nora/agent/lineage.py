@@ -1,52 +1,5 @@
-"""The lineage predicates: may room B be shown this section? (DEC-222, DEC-225)
-
-Runtime composition defaults `[content_checks] enabled` to false. The original
-phone/UUID/coordinate, place/person-name and location-audience predicates remain
-available in enabled mode. Credentials and LeakGuard are independent of this
-switch; admission, unit scope, location opt-in and availability still apply.
-
-
-**Applied at assembly, never at egress** (docs/design/cognition/boundaries.md): when a pushed block
-renders (`nora.agent.prefill`) and when a read tool returns
-(`record_query`), for the room the turn is bound to. By the time text exists
-the disclosure is decided.
-
-One pure function per lineage kind, each answering for ONE entry and ONE room.
-Room B may be shown:
-
-- `message:<A>`: when B is A; or A and B are in one unit, B's listed persons
-  are a subset of A's, neither lists `*`, and B's live roster is readable,
-  names every account, and holds only listed persons of A;
-- `presence` (P): when B's `location` flag is on and the live DisclosureGuard
-  passes for P in B;
-- `face` (P): when B is the media's origin room; or P is listed in B and B
-  passes the media's own lineage;
-- `social` (P), `play` (P): when P is a listed person of B;
-- `perception`: when B passes the lineage of the item it reads.
-
-Details:
-
-- **`message`: same unit, and `*` on either side denies.** R-49 lets a message
-  cross only between rooms of one unit, and DEC-225 extends R-49 to derived
-  rows, so a room of another unit never passes. A `*` room in A's place has no
-  roster a subset can be checked against, so nothing from it leaves it; a `*`
-  room in B's place is refused.
-- **`presence`: the guard is not waived by the flag.** `location_read` treats
-  `location = true` as trust that relaxes the subset check (DEC-79). Here the
-  flag AND the guard must both pass: B's live roster is read, a degraded or
-  unreadable one denies (R-27), an account Nora cannot name denies (8765_44856:
-  the circle never approved a member it cannot name), and B's people must be a
-  subset of a circle holding P. Nothing here is DEC-79's waiver, which relaxes
-  `location_read` and not this predicate. A presence entry with no subject denies:
-  the guard is a rule about a person.
-- **Unknown is deny.** An entry of a kind with no predicate, `UNRESOLVED`
-  included, passes only in the row's origin room; so does a section with no
-  entries. With no origin, nowhere.
-
-`exclude_persons` is checked beside lineage for the whole row: a row naming
-anyone refuses a room listing one of them, a `*` room, a room with unmapped
-accounts, and a room whose live roster could not be read or holds one of them.
-"""
+"""Check lineage at prompt assembly because disclosure has already occurred once a section reaches
+another room's context."""
 
 from __future__ import annotations
 
@@ -114,8 +67,7 @@ def _message(entry: LineageEntry, target: RenderRoom) -> bool:
     b = target.room
     if b is None:
         return False
-    # The room the words were said in is the entry's ORIGIN
-    # (`nora.domain.lineage`, module docstring).
+    # The origin is the room where the words were spoken.
     if b.is_room(entry.origin):
         return True
     sources = target.resolve(entry.origin)
@@ -128,10 +80,7 @@ def _message(entry: LineageEntry, target: RenderRoom) -> bool:
         return False
     if not b.persons <= a.persons:
         return False
-    # Who is actually in B, not only who B lists: a listed-persons subset says
-    # nothing about an account that joined B and was never listed. B's live
-    # roster must be readable, whole, fully named, and every person in it a
-    # listed person of A; otherwise deny.
+    # Check actual members because declared lists can omit accounts that joined.
     live = target.live
     if live is None or not live.available or live.degraded or live.unnamed > 0:
         return False
@@ -166,8 +115,7 @@ def _listed(entry: LineageEntry, target: RenderRoom) -> bool:
 
 
 def _reads(entry: LineageEntry, target: RenderRoom) -> bool:
-    """B passes every entry of the item this one reads; an item with no
-    lineage of its own is unknown, so shown only where the entry came from."""
+    """Require every source entry to pass and confine unknown lineage to its origin."""
     if not entry.reads:
         return target.room is not None and target.room.is_room(entry.origin)
     return all(entry_permits(r, target, origin=entry.origin) for r in entry.reads)
@@ -336,10 +284,7 @@ class LineagePolicy:
 
 @dataclass(frozen=True)
 class DerivedView:
-    """What the derived blocks of one prompt may show in room B: the notes
-    whose row passes, and whether each Standing section does.
-    `withheld` counts, per block, what did not pass (0s omitted), for the
-    prefill span whatever the mode."""
+    """Describe which notes and Standing sections may appear in the reading room."""
 
     notes: tuple[Note, ...]
     standing: bool

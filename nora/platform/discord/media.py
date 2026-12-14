@@ -1,33 +1,4 @@
-"""`DiscordMediaSource` — sticker AND attachment bytes off Discord's own CDN.
-
-Discord media must not be fetched through `SignalMediaSource`: signal-cli asked
-for a Discord snowflake can only answer `not_found`, a reason that reads like
-"the platform lost it" when the truth is "wrong daemon". This module fetches
-stickers and, per DEC-118, attachments, mirroring `SignalMediaSource.fetch`.
-
-A sticker URL is DERIVED here from the id and format the parser recorded, never
-taken from the event: `StickerItem.url` is a platform-supplied string, and a
-fetcher that follows one is a fetcher a payload can point anywhere; the id is an
-integer and the format is one of four known words, so a URL built from them can
-only address Discord's own sticker CDN. An attachment has no such derivation —
-Discord's real per-file URL cannot be reconstructed from an id alone, so it has
-to come from `Attachment.url` on the event itself (`fetch_token`, DEC-118).
-That reopens exactly the worry the paragraph above raises, so it is mitigated
-instead of derived away: `_ATTACHMENT_HOSTS` allowlists the only hosts Discord
-itself ever serves attachments from, and anything else is `bad_token` before a
-socket opens. This is the same trust Signal already extends to signal-cli's
-`platform_id` — the platform's own client library, not arbitrary input.
-
-**Sticker URL shape is asserted, not probed:** the URL shape
-(`{cdn_base}/stickers/{id}.{ext}` on `media.discordapp.net`), the claim that
-`lottie` is served as `.json` rather than under its own extension, and the
-CDN's 404/error behaviour come from public Discord documentation, not from a
-live probe of the sticker path.
-
-Never raises: `nora.domain.ports.MediaSource`'s contract. The caller is the
-ingest path, and an exception there costs the MESSAGE to save bytes that are
-only ever a bonus.
-"""
+"""Retrieve Discord attachments and stickers directly from their own CDN."""
 
 from __future__ import annotations
 
@@ -47,14 +18,10 @@ DEFAULT_CDN_BASE = "https://media.discordapp.net"
 # listener awaits, so a wedged CDN costs seconds and an honest miss, never the
 # message.
 DEFAULT_TIMEOUT_SECONDS = 8.0
-# Sized for stickers (Discord's own ceiling is 512 KiB) at the class default;
-# `nora.app.composition` wires the real deployment to `media.max_bytes`
-# instead — the same 100 MiB ceiling `SignalMediaSource` uses — since an
-# attachment is not bounded the way a sticker is.
+# Default to Discord's 512 KiB sticker ceiling until composition supplies the deployment media
+# limit.
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
-# The only hosts Discord itself ever serves attachment bytes from. An
-# `attachment:` token whose host is anything else is refused before a socket
-# opens — see the module docstring.
+# Reject hosts outside Discord's attachment list before opening a socket.
 DEFAULT_ATTACHMENT_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
 
 _ATTACHMENT_PREFIX = "attachment:"
@@ -135,13 +102,5 @@ class DiscordMediaSource:
 
 
 async def _read_limited(stream: aiohttp.StreamReader, limit: int) -> bytes:
-    """Read a response body up to `limit` bytes, WITHOUT truncating early.
-
-    `StreamReader.read(n)` returns as soon as the FIRST buffered chunk
-    arrives — it does not wait for `n` bytes or EOF. Discord's CDN streams
-    attachments in ~1.4 KB packets, so a single `read(max_bytes + 1)` would
-    return a truncated body that is stored as if complete (DEC-118). Loop until EOF or the
-    ceiling, so a
-    body larger than `limit` is detected by MEASUREMENT, not by luck.
-    """
+    """Loop to the byte limit because one read can return only the first buffered chunk."""
     return await read_limited(stream, limit)

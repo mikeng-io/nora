@@ -1,33 +1,4 @@
-"""`AdapterRegistry` — builds every enabled platform from one table, resolves
-each one's own identity, and owns each platform's liveness
-(docs/design/platform/README.md).
-
-**One platform's failure stays on that platform.** R-12
-(`nora.engagement.stages.admission`) checks membership in a resolved
-`PlatformIdentity.aliases`, so an adapter whose identity nobody could
-establish must never emit an event. The rule is enforced at PLATFORM scope:
-an enabled platform whose identity cannot be resolved is registered DEGRADED
-— its `DegradeLatch` refuses sends, reactions and health, its inbound gates
-stay closed, and it has NO `identities` entry — while every other platform
-starts live. A background `recover` re-resolves it and `promote`s it with no
-restart: identity registered → latch cleared → inbound opened.
-
-**Misconfiguration still refuses to start** (`AdapterRegistryError`, routed
-through `StartupError` by `nora.app.composition_platforms`): a builder that
-cannot even be built (no Discord token, an underivable Signal account) and an
-identity answer of 401/403 to Nora's own credentials. A retry cannot cure
-those.
-
-**The table is the abstraction.** `PLATFORMS` lists every platform as a name
-and a builder; startup, the identity wait, degrade, recovery, promotion, the
-inbound gates, the state gauge and `/health` run once over it. A new platform
-is a config section, an adapter that joins `DegradeLatch`, and a row.
-
-**Nora's own account is never written to `identity.toml`** (DEC-9) — that
-file describes other people, not Nora. This module never writes to it and
-never reads it; the identity it resolves comes from the platform's own daemon,
-not from person mapping.
-"""
+"""Build enabled platforms from one table and track identity and liveness independently."""
 
 from __future__ import annotations
 
@@ -73,12 +44,7 @@ class AdapterRegistryError(Exception):
     start. (An identity that is merely unavailable degrades instead.)"""
 
 
-# A deploy that recreates nora and its bridges in the same moment asks
-# `/v1/self` before the bridge's platform login has landed, so the first
-# answer is the still-starting one (`bridge_not_ready`). Wait it out once
-# for every bridge-backed platform — a slow start, never a guessed
-# identity; the bound keeps a bridge that never readies a startup failure
-# instead of a hang.
+# Wait within a deadline because simultaneous restarts can reach the bridge before login completes.
 _BRIDGE_IDENTITY_WAIT_SECONDS = 60.0
 _BRIDGE_IDENTITY_INTERVAL_SECONDS = 2.0
 
@@ -89,15 +55,7 @@ async def _resolve_bridge_identity(
     sleep: Callable[[float], Awaitable[None]],
     clock: Callable[[], float],
 ) -> PlatformIdentity:
-    """`resolve_identity` with a bounded wait for a bridge that is
-    reachable but still starting. Only `bridge_not_ready` answers are
-    waited on — any other failure (another status, a malformed identity)
-    raises on the first answer, exactly as before.
-
-    The bound is wall time: each attempt is capped to what remains of it
-    and each sleep to what remains, so no request starts or is accepted
-    past the deadline — an identity that answers at 61 s is refused, not
-    returned."""
+    """Retry only bridge startup responses within the identity deadline."""
     deadline = clock() + _BRIDGE_IDENTITY_WAIT_SECONDS
     waited = False
     while True:
@@ -251,12 +209,7 @@ async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
 
 @dataclass(frozen=True)
 class PlatformEntry:
-    """One row of the platform table: the platform's name (its
-    `[platforms.<name>]` section and its `platform` label everywhere) and the
-    builder that turns that section into an adapter. Everything else —
-    startup, the identity wait, degrade, recovery, promotion, the inbound
-    gates, the state gauge, `/health` — is the registry's, once, for every
-    row (docs/design/platform/README.md)."""
+    """Pair each platform's configuration and metric name with its builder."""
 
     name: str
     build: Builder
@@ -290,10 +243,7 @@ def _refused(exc: BaseException) -> bool:
     return getattr(exc, "status", None) in (401, 403)
 
 
-#: Background recovery limits (platform-liveness.md «Promotion»): each
-#: attempt is bounded; the wait between attempts doubles from the first value
-#: up to the cap; attempts never stop — a logged-out bridge is re-paired by a
-#: person at a time nobody can predict.
+# Bound each recovery attempt and cap exponential backoff.
 RECOVERY_ATTEMPT_TIMEOUT_SECONDS = 10.0
 RECOVERY_FIRST_BACKOFF_SECONDS = 5.0
 RECOVERY_MAX_BACKOFF_SECONDS = 300.0
@@ -311,21 +261,7 @@ async def _resolve(
 
 @dataclass
 class AdapterRegistry:
-    """Built adapters, their resolved identities and each platform's
-    liveness state, keyed by platform name.
-
-    `adapters` holds every ENABLED platform, live or degraded; `identities`
-    holds only the live ones — a degraded platform never has an entry, and no
-    placeholder identity is ever built. `states` covers every platform in the
-    table, `disabled` included.
-
-    The one mutation after startup is `promote`, run by the background
-    recovery: identity registered → latch cleared → inbound opened, in that
-    order (R-12 depends on it).
-
-    `adapters` is typed `dict[str, PlatformAdapter]`, the port, not a concrete
-    adapter (`tests/contract/test_port_conformance.py`).
-    """
+    """Keep all enabled adapters but expose identities only after successful resolution."""
 
     adapters: dict[str, PlatformAdapter] = field(default_factory=dict)
     identities: dict[str, PlatformIdentity] = field(default_factory=dict)
@@ -371,24 +307,7 @@ class AdapterRegistry:
         clock: Callable[[], float] = time.monotonic,
         table: tuple[PlatformEntry, ...] = PLATFORMS,
     ) -> AdapterRegistry:
-        """Build and admit every enabled platform in `table`.
-
-        `platforms` is `cfg.platforms` (a `nora.config.PlatformsConfig`), read
-        structurally: `getattr(platforms, entry.name)` is the section. A
-        missing section is a disabled platform.
-
-        A builder raising `AdapterRegistryError` (a missing token, an
-        underivable Signal account) and an identity answer of 401/403 are
-        MISCONFIGURATION and refuse startup. Any other identity failure
-        degrades that platform alone (platform-liveness.md «Startup»).
-
-        `owner` is the startup's acquisition register (structural — this
-        layer does not import `nora.app`): each adapter is owned the moment
-        it exists, BEFORE the `resolve_identity` await that can strand its
-        session; a raise unwinds every adapter built so far.
-
-        `sleep`/`clock` are the time seam for the bounded bridge wait.
-        `table` is the platform table — a test passes its own row."""
+        """Construct and admit enabled platforms from structural configuration."""
         ctx = BuildContext(
             metrics=metrics, discord_token=discord_token,
             music_manager=music_manager, discord_speaker=discord_speaker,
@@ -427,9 +346,8 @@ class AdapterRegistry:
                     raise AdapterRegistryError(
                         f"{entry.name} {kind} refused Nora's credentials while "
                         f"resolving its identity: {exc}") from exc
-                # NO `identities` entry, and this is load-bearing: a
-                # placeholder identity would put its placeholder value into
-                # the very set R-12 and `MentionPolicy` test membership in.
+                # Omit unresolved identities because placeholder aliases would distort self
+                # filtering and mention admission.
                 adapter.degrade(
                     f"{entry.name} {kind} could not resolve its own identity: "
                     f"{type(exc).__name__}: {exc}")
@@ -475,10 +393,8 @@ class AdapterRegistry:
                                    platform=platform, state=state)
 
     def promote(self, platform: str, identity: PlatformIdentity) -> None:
-        """Make a degraded platform live. THE ORDER IS R-12's: the identity is
-        registered (so `identity_for` and the live `self_aliases()` view hold
-        it) BEFORE the latch clears and BEFORE inbound opens — no event from
-        this platform can be admitted while its identity is absent."""
+        """Register identity before clearing degradation and opening inbound traffic so self
+        filtering is live for the first event."""
         self.identities[platform] = identity
         self.adapters[platform].promote()  # type: ignore[attr-defined]
         self.states[platform] = "live"
@@ -491,17 +407,7 @@ class AdapterRegistry:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         wait_for: Callable[..., Awaitable[Any]] = asyncio.wait_for,
     ) -> None:
-        """Re-resolve one degraded platform until it answers, then promote it.
-
-        Each attempt is bounded by `RECOVERY_ATTEMPT_TIMEOUT_SECONDS`; the
-        wait after a failure starts at `RECOVERY_FIRST_BACKOFF_SECONDS` and
-        doubles to `RECOVERY_MAX_BACKOFF_SECONDS`. Never gives up. A 401/403
-        is logged once per occurrence and keeps retrying: at runtime the
-        process stays up, and the operator's credential fix is what clears it.
-
-        `sleep`/`wait_for` are the time seam, so a test drives the backoff and
-        the attempt bound on a fake clock.
-        """
+        """Retry with bounded attempts and capped backoff until the platform can be promoted."""
         adapter = self.adapters[platform]
         delay = RECOVERY_FIRST_BACKOFF_SECONDS
         while self.states.get(platform) == "degraded":
@@ -543,40 +449,9 @@ class AdapterRegistry:
             *(identity.aliases for identity in self.identities.values()))
 
     def self_aliases(self) -> LiveSet[str]:
-        """Every id form Nora answers to, ACROSS every LIVE platform — a LIVE
-        view, read at each membership test, never a snapshot: a platform
-        promoted after composition reaches every holder of this view with no
-        rebuild (platform-liveness.md «Promotion»). Holders keep the view;
-        a copy (`frozenset(...)`) would freeze the startup answer.
-
-        What `MentionPolicy`/`ReplyToNoraPolicy` test membership in, so that
-        "did somebody tag Nora?" is answered the same way wherever the message
-        came from.
-
-        A UNION. A Signal phone is `+…` and its ACI a hyphenated UUID, so
-        neither can collide with anything; a WhatsApp phone is `+…` on a
-        DEDICATED number. The BARE-DIGIT spaces are a different story: a Discord
-        snowflake (17-19 digits), a WhatsApp lid and an Instagram interop fbid
-        (15-17 digits measured, and Nora's own is 17) are all bare digits drawn
-        from overlapping ranges, so they are disjoint by CONVENTION and luck,
-        not by construction. The reachable consequence is narrow and is stated
-        rather than assumed: a cross-platform false positive needs somebody
-        else's id on one platform to equal one of NORA's OWN ids on another,
-        and it would make `MentionPolicy` engage a turn that did not tag her —
-        never make her miss one, and never resolve a person to the wrong
-        `person_id` (`nora.persons` indexes on `(platform, value)` and is
-        unaffected). R-12's self-tag check is per-platform and cannot be
-        reached by it at all.
-
-        Identity is matched on IMMUTABLE ids only — a renameable handle can
-        never appear here, because `username` is not a matchable kind on any
-        platform (`nora.domain.identity`) and `Identifier` refuses to carry
-        one.
-
-        R-12's self-tag check is deliberately NOT this set: it must stay
-        strictly per-platform and reads `identity_for(message.platform)`
-        (DEC-102).
-        """
+        """Keep a live union for mentions so newly promoted platforms appear immediately. Numeric
+        IDs can collide across networks, so self filtering must use the message platform's identity
+        alone."""
         return self._aliases
 
     def __contains__(self, platform: str) -> bool:
@@ -590,14 +465,8 @@ class AdapterRegistry:
 
 
 class MediaSourceRegistry:
-    """The `MediaSource` for one platform, or None — the sibling of
-    `AdapterRegistry`, and for the same reason.
-
-    One `SignalMediaSource` for every ref would fetch a Discord attachment by
-    asking signal-cli for a Discord snowflake. A
-    registry makes "this platform has no fetcher" a value the stage can count
-    rather than a wrong call it cannot see.
-    """
+    """Select media sources by platform because attachment handles belong to their originating
+    transport."""
 
     def __init__(self, sources: Iterable[MediaSource]) -> None:
         self._by_platform: dict[str, MediaSource] = {s.platform: s for s in sources}

@@ -1,21 +1,4 @@
-"""`MusicPlayerManager` — per-guild lookup, join-or-reject, and the
-idle/empty-channel teardown policies.
-
-This is the ACTUAL entry point the slash-command layer calls — `MusicPlayer`
-is an internal implementation detail this class constructs and owns one of
-per guild. `connect` (a zero-arg async factory returning a `VoiceSession`)
-is how the caller hands over "the requester's channel is joined" —
-`None` means the requester is not in any voice channel, the rejection this
-class enforces BEFORE `MusicPlayer` or a `VoiceSession` ever exists for a
-guild that doesn't have one yet.
-
-Lifecycle split: **end-music** (`/music
-stop`, the idle-expiry timer) tears down the session but STAYS in the voice
-channel — the audio-controller keeps the connection, e.g. for the wake
-path. **Leave-voice** (`/discord exit` via `leave_voice`, an emptied
-channel, a voice-death event, the dead-session eviction) additionally
-destroys the connection. The two are separate teardowns.
-"""
+"""Manage per-guild players, connection admission and distinct idle and empty-channel teardown."""
 
 from __future__ import annotations
 
@@ -54,24 +37,15 @@ log = logging.getLogger("nora.music")
 Connect = Callable[[], Awaitable[VoiceSession]]
 Spawn = Callable[[Coroutine[Any, Any, None]], "asyncio.Task[None]"]
 ClockSleep = Callable[[float], Awaitable[None]]
-# Posts a plain-text message to whatever channel a guild's session was
-# STARTED from -- captured once, at the `/music play` that actually creates
-# the `MusicPlayer` (never updated on a later reuse from a different
-# channel, matching "the channel where it started").
+# Capture the starting channel when the session is created for later notifications.
 Notify = Callable[[str], Awaitable[None]]
 # Reads the playback id nora currently expects the controller to be playing
 # for a guild (`VoiceControllerHub.expected_playback_id` in production) —
 # the staleness probe `on_track_finished` applies UNDER the guild lock.
 PlaybackProbe = Callable[[str], str | None]
-# Reads the generation nora currently believes is live for a guild
-# (`VoiceControllerHub.generation_for` in production) — the staleness
-# probe the lifecycle events (`voice-death`, `channel-emptied`) apply UNDER
-# the guild lock before they may tear anything down.
+# Read the live generation to detect stale lifecycle callbacks.
 GenerationProbe = Callable[[str], str | None]
-# Forgets a guild's cached voice session WITHOUT an exit call
-# (`VoiceControllerHub.drop` in production) — for events where the
-# connection is already gone (voice-death) or is being exited by the
-# player's own `leave` (channel-emptied). Runs INSIDE the guild lock.
+# Drop dead cached sessions without attempting another controller exit.
 DropVoiceSession = Callable[[str], None]
 # Exits a guild's voice connection through the hub
 # (`VoiceControllerHub.exit` in production) — the channel-emptied policy
@@ -82,22 +56,12 @@ ExitVoiceSession = Callable[[str], Awaitable[bool]]
 #: when no session is wired (tests, or a deployment with no voice).
 ReadPlayback = Callable[[str], Awaitable[PlaybackReading]]
 
-#: Seconds between liveness polls for a guild nora believes is playing.
-#: 30s: the controller's own start deadline is 60s, so a slot stuck at
-#: `starting` is seen by two consecutive polls before that fires, and a
-#: playing track that stops producing frames is caught within a minute.
+# Poll twice within the controller's 60 s start deadline so missing audio is detected within a
+# minute.
 _LIVENESS_POLL_SECONDS = 30.0
 
-#: How many times ONE track may be re-resolved after a `stream-failed`
-#: before the queue advances past it.
-#:
-#: Two, because the two failures this bounds are cheap to tell apart by
-#: trying: a single CDN address that expired mid-track, which one re-resolve
-#: fixes, and a source session that has gone bad, which `refresh_session` +
-#: one re-resolve fixes. Neither needs a third. The bound matters as much as
-#: the retry does — an unbounded retry on a genuinely dead track is a guild
-#: stuck on silence with no way out, and every attempt costs a resolve
-#: round-trip plus a play POST while the room hears nothing.
+# Two retries cover an expired CDN address and a refreshed source session. Bound retries so a dead
+# track cannot hold the guild in silence.
 _MAX_STREAM_RETRIES = 2
 
 
@@ -141,11 +105,8 @@ class MusicPlayerManager:
         # The previous liveness reading per guild — the position DELTA is the
         # measurement, so one sample is never enough to call a track wedged.
         self._last_reading: dict[str, PlaybackReading] = {}
-        # guild -> the playback whose `track-finished` already drove an advance.
-        # The sidecar outbox retries an unanswered delivery; the retry names the
-        # SAME playback and would otherwise pass the staleness probe while the
-        # first advance's play POST is out (lock released, expected id not yet
-        # moved) and advance a second time. One entry per live guild.
+        # Remember completed playback IDs because the outbox retries unanswered deliveries and a
+        # duplicate must not advance twice.
         self._finish_consumed: dict[str, str] = {}
         self._liveness_task: asyncio.Task[None] | None = None
         self._notify: dict[str, Notify] = {}
@@ -153,14 +114,7 @@ class MusicPlayerManager:
         # One entry per guild, replaced whenever a different track fails, so
         # it cannot grow past the number of live guilds.
         self._stream_retries: dict[str, tuple[str, int]] = {}
-        # `play()`'s whole body runs under this — "no existing player, so
-        # connect" is a check-then-act across an `await`, and enqueuing a
-        # track is another; without a lock, two `/music play` calls for the
-        # same guild can both pass the check and both connect (orphaning
-        # the loser's voice connection), or both enqueue at once. One lock
-        # per guild, created on first use --
-        # `setdefault` is a single synchronous dict operation, so creating
-        # the LOCK itself cannot race the same way.
+        # Serialize lookup, connection and enqueue across awaits so concurrent plays cannot race.
         self._guild_locks: dict[str, asyncio.Lock] = {}
 
     async def play(
@@ -175,30 +129,8 @@ class MusicPlayerManager:
         voice_channel_id: str | None = None,
         notify_channel_id: str | None = None,
     ) -> PlayOutcome | None:
-        """`None` is the rejection: no existing player for `guild_id` AND
-        `connect is None` (the requester is not in any voice channel).
-        Reuses an existing player regardless of `connect` — only STARTING a
-        session requires the requester to be present.
-
-        `notify`/`voice_channel_id`/`notify_channel_id` are captured ONLY
-        when this call actually creates the player (a fresh session) — a
-        later `/music play` reusing an existing session does not move the
-        now-playing notification channel, matching "the channel where it
-        started".
-        `voice_channel_id`/`notify_channel_id` are the raw Discord IDs, not
-        derivable from `connect`/`notify` (opaque closures) -- persisted so
-        a restart can reconnect to the right channels.
-
-        The WHOLE method's DECISION half runs under this guild's lock, not
-        just the get-or-create step — Nora is one process, so this is what
-        keeps two `/music play` calls for the same guild from ever reaching
-        `MusicQueueStore.enqueue` at the same time at all (that store's own
-        UNIQUE-constraint-plus-retry is a second, independent line of
-        defence for whatever this lock doesn't cover — a future multi-
-        process deployment, say — not the mechanism this one relies on).
-        The lock is RELEASED for the outbound play POST (see
-        `_commit_and_finish`): a hanging audio-controller must not block
-        the guild's other commands."""
+        """Reuse an existing player. None means a new session was needed but the caller supplied no
+        connection."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             is_new_session = guild_id not in self._players
@@ -209,10 +141,7 @@ class MusicPlayerManager:
                 return None
             if is_new_session and notify is not None:
                 self._notify[guild_id] = notify
-            # Cancel BEFORE the slow resolve/enqueue await below, not only
-            # in `_after_transition` at the end — an idle timer left
-            # running across that await can fire and tear the player down
-            # mid-`play()`.
+            # Cancel before slow resolution so the idle timer cannot fire while enqueue is pending.
             self._cancel_idle_disconnect(guild_id)
             queued, pending, was_idle = await player.play_prepare(
                 query_or_url=query_or_url, requested_by=requested_by, added_at=added_at,
@@ -221,12 +150,7 @@ class MusicPlayerManager:
         return player.play_outcome(queued=queued, was_idle=was_idle)
 
     async def skip(self, guild_id: str) -> QueuedTrack | None:
-        # Same per-guild lock as `play()`/`on_track_finished` — a skip can
-        # race a natural track-end's `_advance` (or the monitor's
-        # `on_voice_death`): without serialization a skip could advance a
-        # player the finish path is mid-`pop_next` on, or hold a stale
-        # reference to a player a teardown already removed. Released around the
-        # outbound POST like every transition.
+        # Use the same guild lock as play and completion to prevent concurrent advances during skip.
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             player = self._players.get(guild_id)
@@ -234,12 +158,8 @@ class MusicPlayerManager:
                 return None
             skipped, pending, stop_audio = await player.skip_prepare()
         if stop_audio:
-            # The queue ran out behind the skipped track — nothing
-            # supersedes its still-live audio, so the controller is told
-            # to go silent. Outside the lock, same reason as the play
-            # POST. (A play racing this stop can still land after it; the
-            # controller serializes the two and whichever arrives last
-            # wins — a momentary edge the next command resolves.)
+            # Without a replacement, stop the skipped audio explicitly outside the lock. The
+            # controller serializes racing requests in arrival order.
             await player.stop_audio()
         status = await self._commit_and_finish(guild_id, player, pending)
         # Skip's own reply already names what was skipped
@@ -249,27 +169,9 @@ class MusicPlayerManager:
         return skipped
 
     async def on_track_finished(self, guild_id: str, *, playback_id: str | None = None) -> bool:
-        """Advance after a track end. Returns `True` when the queue actually
-        advanced — `False` when the event was stale or there was no player.
-
-        `playback_id` is the controller's:
-        the voice-event consumer passes it from the callback, and the match
-        against the currently-expected playback is checked UNDER the guild
-        lock — never before taking it. That ordering is the whole point: a
-        `track-finished` that arrives while a skip holds the lock mid-`play()`
-        would pass an outside check against the OLD expected id and then
-        advance a second time once the lock released; checked here, the
-        skip's own advance has already moved the expected id and the event
-        is recognised as the tail of the superseded track. A `None`
-        `playback_probe` (tests, or a wiring that cannot answer) skips the
-        check rather than guessing."""
-        # Under the same per-guild lock as `play()` — a voice-death event
-        # can fire while a natural track-end is mid-`_advance`; without
-        # serialization the two transitions would interleave
-        # `stop()`/`queue.clear()`/`session.delete()` with
-        # `pop_next()`/`resolve()`/`voice.play()` on the same `MusicPlayer`. The
-        # lock is RELEASED for the advance's outbound play POST
-        # (`_commit_and_finish`).
+        """Check playback under the guild lock because a concurrent skip can invalidate a match made
+        before locking and advance twice. Skip the check only when the probe is absent."""
+        # Serialize natural endings with voice teardown so both cannot advance concurrently.
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             if (
@@ -321,10 +223,7 @@ class MusicPlayerManager:
             del self._finish_consumed[guild_id]
 
     def _take_stream_retry(self, guild_id: str, locator: str) -> bool:
-        """Spend one attempt from `locator`'s budget, or report that it is
-        exhausted. Keyed by LOCATOR: each retry starts a new playback, so a
-        playback-keyed budget would reset on every attempt and never run
-        out — the loop this exists to bound."""
+        """Charge retries by locator because every retry creates a new playback ID."""
         recorded, spent = self._stream_retries.get(guild_id, (locator, 0))
         if recorded != locator:
             spent = 0  # a different track's failure — its own budget
@@ -337,27 +236,8 @@ class MusicPlayerManager:
     async def on_stream_failed(
         self, guild_id: str, *, playback_id: str | None = None, reason: str | None = None,
     ) -> bool:
-        """ffmpeg failed on a track that had NOT finished.
-        Re-resolves the same track for a fresh
-        stream address up to `_MAX_STREAM_RETRIES` times, and only then
-        advances the way a natural end does.
-
-        **This is not `on_track_finished` with a different log line.** A
-        rejected address must not cost the whole session: advancing on each
-        failure would resolve the next track through the same broken source
-        session, fail identically, and empty the queue into silence. A failure
-        to START playing is a reason to try that track AGAIN; it is not
-        evidence the track is over.
-
-        The staleness check is the same one and for the same reason: a
-        failure belonging to a superseded playback must not move a queue the
-        skip that superseded it already moved. Checked HERE, under the lock,
-        never before taking it.
-
-        No `_notify_now_playing` on the retry path — the room is hearing
-        (or about to hear) the track it was already told about, and
-        announcing it again on every stumble is noise. The advance
-        fall-through notifies as a natural end does."""
+        """Refresh the failed track's stream before advancing. Skip it only after exhausting the
+        per-track retries."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             if (
@@ -408,20 +288,7 @@ class MusicPlayerManager:
     async def _commit_and_finish(
         self, guild_id: str, player: MusicPlayer, pending: _PendingPlay | None,
     ) -> PlayerStatus:
-        """The outbound play POST runs with the guild lock RELEASED — a hung
-        audio-controller must not block `/music skip`, `/music stop` or
-        `/discord exit` for the guild. The finish step
-        then RE-ACQUIRES the lock and verifies the session is still on the
-        track the POST started — a stop or skip may have landed meanwhile
-        — before persisting; `MusicPlayer.finish_pending` owns that
-        re-check, including killing the just-started audio when a stop
-        left nothing to supersede it.
-
-        When the transition leaves the session
-        DEAD (R-65), `_after_transition` only DETACHES the player here —
-        its `leave()` (another controller HTTP round-trip, `/voice/exit`)
-        runs below with the lock already released, same reason as the
-        play POST above."""
+        """Release the guild lock during play requests so stalled HTTP cannot block controls."""
         ok = True
         playback_id: str | None = None
         teardown_count: int | None = None
@@ -449,13 +316,7 @@ class MusicPlayerManager:
         return status
 
     async def pause(self, guild_id: str) -> bool:
-        # Same per-guild lock as `play()`/`stop()`: without it, pause's HTTP
-        # response could persist the session AFTER a
-        # concurrent stop had deleted it, resurrecting the row. Under the
-        # lock the two are serialized in arrival order — the pause's
-        # persist lands BEFORE the stop's delete (or the stop runs first
-        # and the pause finds no player), never the reverse. The player's
-        # own post-await re-check covers any caller that bypasses the lock.
+        # Serialize pause with stop so a late response cannot recreate a deleted session.
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             player = self._players.get(guild_id)
@@ -469,20 +330,14 @@ class MusicPlayerManager:
             return False if player is None else await player.resume()
 
     async def top(self, guild_id: str, position: int) -> QueuedTrack | None:
-        """`None` covers both "no player for this guild" and "`position` is
-        out of range" — same single-outcome shape `pause`/`resume` already
-        use for their one way to fail; a caller wanting the distinction has
-        `status()` to check first."""
+        """Return None for both missing players and out-of-range positions."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             player = self._players.get(guild_id)
             return None if player is None else await player.top(position)
 
     async def set_volume(self, guild_id: str, volume: float) -> bool | None:
-        """`None` — no player exists for this guild at all, distinct from
-        `False` (a player exists but `volume` was out of range) — the same
-        distinction `pause`/`resume`'s bare `False` doesn't need, because
-        those have only one way to fail."""
+        """Distinguish an absent player (None) from rejected volume (False)."""
         # Same per-guild lock as `pause`: the volume response must not
         # persist over a concurrent stop's delete.
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
@@ -495,21 +350,8 @@ class MusicPlayerManager:
         return None if player is None else await player.status()
 
     async def stop(self, guild_id: str) -> None:
-        """`/music stop` — END-MUSIC: the
-        session ends but the voice connection STAYS (the controller keeps it,
-        e.g. for the wake path). Same shape as leaving, an explicit command
-        rather than a timer/event triggering it."""
-        # Same per-guild lock as `play()` — a stop can race a natural
-        # track-end's `_advance` or the monitor's `on_voice_death`; without
-        # serialization a post-stop advance could resurrect persisted state
-        # or double-teardown.
-        #
-        # `player.stop()` itself (below, lock released) makes a controller HTTP
-        # round-trip (`/music/stop`) — holding the lock across it would block
-        # this guild's OWN next `/music play`/`/discord exit` on a hung
-        # controller. Only the
-        # dict/timer detach needs the lock; once popped, no other lock
-        # holder can reach this player through `self._players` anymore.
+        """End music while leaving the voice connection available for wake replies."""
+        # Serialize stop with completion and voice death so late advances cannot restore playback.
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             player = self._detach_for_end_music(guild_id)
@@ -532,16 +374,7 @@ class MusicPlayerManager:
         self, guild_id: str, *,
         generation: str | None = None, channel_id: str | None = None,
     ) -> None:
-        """The channel's human count dropped to zero — LEAVE-VOICE
-        immediately, no idle grace period. Fires from the controller's
-        `channel-emptied` event.
-
-        The event's `generation`/`channel_id` are validated UNDER the
-        guild lock before anything is torn down — an outbox delivery
-        delayed across an exit/rejoin must not drop the NEW session. A
-        session with NO music player (a voice-only join) still leaves: the
-        hub exits the connection directly, since there is no player whose
-        `leave` would do it."""
+        """Leave immediately when the last human leaves, without the idle grace period."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         exit_only: ExitVoiceSession | None = None
         leaving: MusicPlayer | None = None
@@ -582,23 +415,7 @@ class MusicPlayerManager:
             await leaving.leave()
 
     async def on_voice_death(self, guild_id: str, *, generation: str | None = None) -> None:
-        """The voice connection died while a track was supposedly audible —
-        a silent voice-websocket drop that discord.py's `is_connected()`
-        never reflects (R-66: after a `discord gateway resumed`, every
-        subsequent `voice.play()` raises `Not connected to voice.`). The player still
-        believes it is playing; end the session like a stop so a fresh
-        `/music play` joins a clean connection instead of streaming into a
-        dead socket. Announces the teardown — this is the one transition
-        with no command reply of its own.
-
-        The event's `generation` is compared against the live one UNDER
-        the guild lock, and the hub's cached session is dropped inside the
-        same lock — a delayed death from an OLD generation (the outbox
-        retried across an exit/rejoin) must not tear down the NEW session.
-        The teardown itself tolerates the dead connection:
-        `HttpVoiceSession.stop`/`disconnect` treat a 409
-        `generation_conflict` as the end state already reached, so local
-        cleanup completes without the controller answering."""
+        """Handle silent voice connection loss even when the SDK still reports connected."""
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             if not self._generation_matches(guild_id, generation):
@@ -609,10 +426,8 @@ class MusicPlayerManager:
                 )
                 return
             if self._drop_voice_session is not None:
-                # The connection is already gone controller-side — forget
-                # the session WITHOUT an exit call, INSIDE the same lock as
-                # the teardown (outside the lock, a delayed event could
-                # drop the NEW session).
+                # Drop the already-dead connection under the teardown lock so a delayed event cannot
+                # remove a new session.
                 self._drop_voice_session(guild_id)
             player, notify = self._detach_for_leave(guild_id)
         # `leave()` runs with the lock released,
@@ -622,11 +437,7 @@ class MusicPlayerManager:
         await self._announce_teardown(guild_id, notify, player, generation=generation)
 
     def _generation_matches(self, guild_id: str, generation: str | None) -> bool:
-        """The generation staleness probe, with the playback probe's fail-open-if-
-        unanswerable discipline: a wiring that cannot answer (tests, a
-        partial composition) or an event carrying no generation is never
-        GUESSED stale. No live session on record is likewise not provable
-        stale — the teardown it guards is idempotent anyway."""
+        """Reject only proven generation mismatches because teardown is idempotent."""
         if generation is None or self._generation_probe is None:
             return True
         current = self._generation_probe(guild_id)
@@ -635,48 +446,18 @@ class MusicPlayerManager:
         return generation == current
 
     async def persisted_sessions(self) -> Sequence[MusicSession]:
-        """Every session a PRIOR process left behind — the boot-time
-        resume scan's input. The Discord platform layer owns deciding whether
-        each one is actually resumable (channel still exists, still has
-        humans in it); this just hands back what's on record."""
+        """List prior sessions for the platform's boot-time eligibility check."""
         return await self._session_store.all()
 
     async def discard_persisted_session(self, guild_id: str) -> None:
-        """The boot-time scan's "not resumable" outcome (channel gone, or
-        emptied while Nora was down) — deletes the stale row without ever
-        constructing a `MusicPlayer` or opening a voice connection for it.
-
-        Clears the guild's queue too, not just the session row: those rows
-        belonged to the session being discarded, and leaving them behind
-        orphans them in `music_queue` forever — silently jumping the line
-        ahead of whatever a future, unrelated `play()` call asks for. This is
-        the same cleanup `MusicPlayer.stop()` does for an explicit
-        `/music stop`."""
+        """Remove nonresumable rows without creating players for missing or empty channels."""
         await self._queue_store.clear(guild_id)
         await self._session_store.delete(guild_id)
 
     async def resume_persisted_session(
         self, session: MusicSession, *, connect: Connect, notify: Notify,
     ) -> None:
-        """Boot-time resume ONLY — never called from a slash command.
-        Builds a fresh `MusicPlayer` directly from a persisted row rather
-        than through `play()`'s query-resolving flow: there is no new
-        query here, just an already-known track to restart from position
-        0 (`MusicPlayer.resume_from_persisted`'s own limitation).
-
-        The WHOLE reconciliation runs under the guild lock: a `track-finished`
-        for the pre-restart playback must wait
-        for the resume to settle, after which the staleness probe
-        recognises it as the old track's tail. Without the lock the event
-        advances the queue MID-resume and the resume then re-plays the
-        persisted track OVER the advanced one — the advanced track is
-        already popped, so it is lost outright.
-
-        Live reconcile comes first: when the adopted connection is
-        ACTUALLY playing (the controller outlived the restart), the
-        persisted track is recorded as now-playing WITHOUT a play call —
-        replaying it would cut live audio, and the controller's own
-        `track-finished` for it drives the advance from the real queue."""
+        """Rebuild directly from persisted state at boot without enqueuing another play request."""
         lock = self._guild_locks.setdefault(session.guild_id, asyncio.Lock())
         async with lock:
             if session.guild_id in self._players:
@@ -722,15 +503,8 @@ class MusicPlayerManager:
                         volume=session.volume,
                     )
                 if not resumed:
-                    # Either nothing was playing when this was persisted, or the
-                    # persisted track no longer resolves -- either way, fall
-                    # through to whatever the ACTUAL queue has next (or idle).
-                    #
-                    # R-88: if nothing is playing but a last-played track is on
-                    # record (autoplay's chain had already ended before the
-                    # restart), restore it as the re-seed seed FIRST -- the
-                    # `_advance` below then seeds the autoplay chain from it
-                    # instead of sitting silent in a live voice channel.
+                    # Fall through to the actual queue when the saved track is missing or no longer
+                    # resolves.
                     if (
                         session.last_played_source is not None
                         and session.last_played_locator is not None
@@ -756,10 +530,7 @@ class MusicPlayerManager:
         self, guild_id: str, connect: Connect | None,
         voice_channel_id: str | None, notify_channel_id: str | None,
     ) -> MusicPlayer | None:
-        """Only ever called from `play()`, already holding this guild's
-        lock (`asyncio.Lock` is not re-entrant, so this must NOT also
-        acquire it) — that lock is what makes this method's own
-        check-then-act ("no existing player, so connect") safe."""
+        """Require the caller's guild lock because asyncio locks cannot be reacquired."""
         existing = self._players.get(guild_id)
         if existing is not None:
             return existing
@@ -779,23 +550,10 @@ class MusicPlayerManager:
     async def _after_transition(
         self, guild_id: str, player: MusicPlayer,
     ) -> tuple[PlayerStatus, MusicPlayer | None]:
-        """Returns the status and, when the session died mid-transition
-        (R-65), the DETACHED player the caller must `.leave()` with the
-        guild lock RELEASED — `leave()`'s
-        `disconnect()` is a controller HTTP round-trip, and this always
-        runs from inside a caller's `async with lock:` block, so doing it
-        here would hold the lock across it."""
+        """Detach under lock and leave outside it because disconnect awaits HTTP."""
         status = await player.status()
         if getattr(player, "_session_dead", False):
-            # R-65: `_advance` already tore the session down (queue cleared,
-            # session row deleted, voice disconnected) but cannot remove
-            # itself from `_players` — drop the dead player entirely so the
-            # next `/music play` joins a clean connection and the idle timer
-            # is not armed for a zombie.
-            # `leave()` (the caller's job) re-runs the leave-voice path,
-            # which is safe on the torn state (`HttpVoiceSession.disconnect`
-            # tolerates an already-invalid generation; clear/stop on empty
-            # are no-ops).
+            # Evict the dead player here because it cannot remove itself from the manager.
             player = self._detach_for_end_music(guild_id) or player
             return status, player
         if status.now_playing is None:
@@ -835,10 +593,7 @@ class MusicPlayerManager:
             await notify(line)
 
     def _schedule_idle_disconnect(self, guild_id: str) -> None:
-        """Disconnect-timer rule 2: queue empty and nothing playing ->
-        leave after `idle_timeout_seconds`. Cancels-and-replaces any timer
-        already pending for this guild, so repeated empty transitions never
-        stack more than one."""
+        """Replace the idle timer when playback and the queue are both empty."""
         self._cancel_idle_disconnect(guild_id)
         self._idle_tasks[guild_id] = self._spawn(self._idle_disconnect_after_timeout(guild_id))
 
@@ -850,13 +605,8 @@ class MusicPlayerManager:
     # --- liveness ----------------------------------------------------------
 
     def start_liveness_watch(self) -> None:
-        """Begin asking the controller whether sound is actually moving.
-
-        Without polling, status is read only at boot and after a version
-        conflict; everything else is event-driven, so a controller that
-        stopped producing audio WITHOUT sending an event — which is precisely
-        what a wedge does — would leave her believing a track was playing
-        forever. Nothing would time out and the queue would never advance."""
+        """Poll controller progress because boot and conflict reads cannot detect a later playback
+        stall."""
         if self._read_playback is None or self._liveness_task is not None:
             return
         self._liveness_task = self._spawn(self._liveness_loop())
@@ -920,18 +670,7 @@ class MusicPlayerManager:
         return verdict
 
     def _record_liveness(self, guild_id: str, verdict: PlaybackVerdict) -> None:
-        """The two series an alert can be written against.
-
-        `expected` is nora's belief; `controller` is what the controller
-        reports. Their DIVERGENCE is the failure itself, not a proxy for it —
-        which is why both are published rather than one derived 'healthy'
-        flag that would have to decide, in code, what the alert should
-        decide.
-
-        On UNKNOWN the controller gauge is NOT set to 0. A gauge that could
-        not be measured must not assert a value: 0 would read as 'definitely
-        not playing' and is exactly the fail-open reading this whole watch
-        exists to remove."""
+        """Publish both gauges. Unknown playback must not read as zero, which means stopped."""
         metrics = self._metrics
         if metrics is None:
             return
@@ -970,11 +709,7 @@ class MusicPlayerManager:
             previous.position_ms if previous is not None else None,
             current.autopaused, current.subscribers,
         )
-        # Both ENDED and WEDGED route through the SAME handler the controller's
-        # own `stream-failed` uses, so a missed event and a wedge are repaired
-        # by the path that is already tested: bounded re-resolve, then advance.
-        # `playback_id` comes from the reading, so the staleness check inside
-        # sees the playback the controller is actually holding.
+        # Use the stream-failure handler for both missed endings and wedged playback.
         await self.on_stream_failed(
             guild_id,
             playback_id=current.playback_id,
@@ -983,12 +718,8 @@ class MusicPlayerManager:
 
     async def _idle_disconnect_after_timeout(self, guild_id: str) -> None:
         await self._clock_sleep(self._idle_timeout_seconds)
-        # Same per-guild lock: the idle timer can
-        # fire while a track-end `_advance` or a `/music play` is mid-flight.
-        #
-        # Only the dict/timer detach needs the
-        # lock; `player.stop()` below (a controller HTTP round-trip) runs
-        # with it released, same reason as `stop()`.
+        # Serialize idle detachment with playback transitions and perform slow cleanup outside the
+        # lock.
         lock = self._guild_locks.setdefault(guild_id, asyncio.Lock())
         async with lock:
             # Idle expiry is END-MUSIC —
@@ -999,22 +730,13 @@ class MusicPlayerManager:
             await player.stop()
 
     def _detach_for_end_music(self, guild_id: str) -> MusicPlayer | None:
-        """The synchronous half of END-MUSIC: pops
-        this guild's player and cancels its idle timer. Always run INSIDE
-        the caller's guild lock — `player.stop()`, the other half (an
-        HTTP round-trip to the controller), is the caller's job to run
-        with the lock RELEASED: once popped here, no other lock holder can
-        reach this player through `self._players` anymore, so there is
-        nothing left for the lock to protect."""
+        """Detach player and timer under the guild lock before awaiting stop."""
         self._cancel_idle_disconnect(guild_id)
         self._notify.pop(guild_id, None)
         return self._players.pop(guild_id, None)
 
     def _detach_for_leave(self, guild_id: str) -> tuple[MusicPlayer | None, Notify | None]:
-        """The synchronous half of LEAVE-VOICE — same split as
-        `_detach_for_end_music`, plus the notify closure for the
-        `on_voice_death` announcement (posted after the lock releases
-        too, in `_announce_teardown`)."""
+        """Capture the notifier under lock for use after voice teardown."""
         self._cancel_idle_disconnect(guild_id)
         notify = self._notify.pop(guild_id, None)
         return self._players.pop(guild_id, None), notify
@@ -1035,18 +757,13 @@ class MusicPlayerManager:
             )
 
     async def _end_music(self, guild_id: str) -> None:
-        """END-MUSIC composed for callers holding no guild lock (e.g.
-        direct test calls) — every LOCKED call site drives the split
-        phases itself (`_detach_for_end_music` under the lock,
-        `player.stop()` released)."""
+        """Compose both stop phases only when the caller holds no guild lock."""
         player = self._detach_for_end_music(guild_id)
         if player is not None:
             await player.stop()
 
     async def _leave(self, guild_id: str, *, announce: bool = False) -> None:
-        """LEAVE-VOICE composed, same no-lock-held posture as `_end_music`
-        above. `MusicPlayer.leave` tolerates a connection that is already
-        gone controller-side."""
+        """Leave outside the guild lock even if the controller already lost the connection."""
         player, notify = self._detach_for_leave(guild_id)
         if player is not None:
             await player.leave()

@@ -36,7 +36,7 @@ def _source_event_item(
     now: datetime,
     on: int | None = None,
 ) -> dict:
-    """One typed source event as a tool result item, interleaved into a"""
+    """Format a source observation for interleaving with transcript messages."""
     item: dict[str, Any] = {
         "source_event": {
             "kind": e.kind,
@@ -76,7 +76,7 @@ def _source_event_item(
 
 
 def _target_item(t: Any, *, now: datetime) -> dict:
-    """One resolved affected message as a `target` dict — the same keys a"""
+    """Represent the affected message as the source event's target."""
     item: dict[str, Any] = {"sender": t.author}
     if t.at_ms > 0:
         item["when"] = stamp(t.at_ms, now)
@@ -99,21 +99,19 @@ def _transcript_messages(
     source_events: Sequence[Any] | None = None,
     on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
 ) -> tuple[list[dict], int]:
-    """Stored rows as the model reads them in a tool result, and how many were"""
+    """Render stored rows for the tool and count threaded replies."""
     by_ts = first_by_ts(rows)
     out: list[dict] = []
     threaded = 0
     for r in rows:
         item: dict[str, Any] = {
-            # A shared file link as its handle, never the URL (R-18): this is a
-            # tool result.
+            # Expose handles in tool results to keep shared URLs private.
             "sender": _speaker(r, display_name),
             "body": _file_handles(r.body),
             "when": stamp(r.ts, now),
         }
         if with_ids:
-            # A Dreamer pass's citation handle: the same number its batch lines carry
-            # as `n`. Never on a tag turn (R-18).
+            # Match Dreamer batch numbers for citations and omit those handles from tag turns.
             item = {"n": r.id, **item}
         if r.turn_handle is not None:
             item["turn"] = r.turn_handle
@@ -164,7 +162,7 @@ _BEFORE_SHAPE = re.compile(r"(\d{4}-\d{2}-\d{2})(?: (\d{1,2}:\d{2})(?::(\d{2})(?
 
 
 def _before_bound(before: str | None, now: datetime) -> int | None:
-    """`before` as an exclusive epoch-ms bound on `ts`, or `None` to read the"""
+    """Use an exclusive epoch-millisecond bound or None for the latest rows."""
     if before is None:
         return None
     text = fold_time_text(re.sub(r"(?<=\d)T(?=\d)", " ", str(before)))
@@ -225,7 +223,7 @@ async def _read_window(
     as_of_ms: int | None = None,
     kind: TranscriptKind = "all",
 ) -> tuple[list[TranscriptRow], bool]:
-    """The newest `asked` rows (ending before `before_ts` when given), and"""
+    """Return the newest eligible rows and whether older history remains."""
     fetch = asked + 1
     bound = before_ts
     if as_of_ms is not None:
@@ -262,7 +260,7 @@ def _trim_window(
 
 
 def _older_note(rows: Sequence[TranscriptRow], *, filtered: bool = False) -> str:
-    """The paging hint, paid only when older rows exist (ADR 0015 §3). It"""
+    """Include paging guidance only when older rows exist."""
     oldest = datetime.fromtimestamp(rows[0].ts / 1000, tz=_HKT)
     label = "matching messages" if filtered else "messages"
     same_filter = " with the same filter" if filtered else ""
@@ -292,7 +290,7 @@ _INBOX_SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,8}")
 
 
 def _inbox_path(sha256: str, media_type: str, filename: str) -> str:
-    """Where `computer_import` puts a file: ALWAYS `inbox/<12 hex>[.ext]`, the"""
+    """Use a 12-hex inbox name with an optional extension for computer imports."""
     suffix = ""
     dot = filename.rfind(".")
     if dot > 0 and _INBOX_SUFFIX.fullmatch(filename[dot:]):

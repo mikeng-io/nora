@@ -9,8 +9,7 @@ _MS_DAY = 86_400_000
 
 
 def _instant(text: str) -> tuple[int, bool]:
-    """`(epoch ms, was_a_bare_date)`. A date is its Hong Kong midnight; a time
-    with no offset is Hong Kong time."""
+    """Interpret bare dates and offset-free times in Hong Kong and flag bare dates."""
     text = text.strip()
     if _BARE_DATE.fullmatch(text):
         d = date.fromisoformat(text)
@@ -22,10 +21,7 @@ def _instant(text: str) -> tuple[int, bool]:
 
 
 def parse_interval(text: str) -> tuple[int, int]:
-    """`[start_ms, end_ms)` of an ISO 8601 interval: `2026-09-01` (that day),
-    or `start/end`, each a date or a date and time. A bare END date includes
-    that whole day; a lone date-time is that instant. Raises `ValueError` on
-    anything else, so a malformed interval is never read as «everything»."""
+    """Return a half-open millisecond interval. A bare end date includes that entire local day."""
     parts = str(text).split("/")
     if len(parts) not in (1, 2) or not all(p.strip() for p in parts):
         raise ValueError(text)

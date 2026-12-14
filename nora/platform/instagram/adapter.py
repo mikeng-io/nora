@@ -1,44 +1,6 @@
-"""InstagramAdapter — a `PlatformAdapter` implementation.
-
-Mirrors `nora.platform.whatsapp.adapter.WhatsAppAdapter`'s composition
-exactly: a thin class wiring a listener, parser, sender and reactor against the
-instagram-bridge's HTTP/SSE surface (`deploy/instagram-bridge`, the Go/instameow
-daemon). This adapter holds no normalization logic of its own — that lives in
-`parser.py`/`ids.py`, tested directly against the bridge's wire contract.
-
-## The one thing it has that no sibling does: a DEGRADED state
-
-`nora.platform.registry.AdapterRegistry.from_config` is fail-fast by design,
-and that is right for Signal and Discord, where "cannot resolve my own
-identity" means a misconfiguration somebody typed. On Instagram it means **a
-captcha happened overnight**, and under the unmodified rule one checkpoint
-stops Nora starting at all — Signal and Discord included.
-
-So an enabled Instagram adapter that cannot authenticate is BUILT and
-REGISTERED in a degraded state rather than refused. Degraded means, precisely:
-
-- **no sends.** `send` and `react` refuse without an HTTP call. Not retryable:
-  a checkpoint needs a human, and retrying a challenged account is how a
-  captcha becomes a ban.
-- **no events.** `listen` blocks forever without opening the SSE stream. It
-  never RETURNS, because `nora.app.runtime.supervise_adapter` re-calls
-  `listen()` immediately on a clean return — a degraded adapter that returned
-  would become a hot loop.
-- **visible.** `degrade()` logs one ERROR line at startup naming the reason,
-  and `health()` reports `degraded=True` with that reason as `detail`, which
-  `nora.obs.health` renders per platform. A silently degraded adapter is
-  indistinguishable from a quiet room, which is the whole failure this exists
-  to prevent.
-
-`health()` also reports degradation that appears AFTER startup — a session
-checkpointed at 4am — by reading the listener's heartbeat state. Startup and
-runtime are two different ways to lose the session and only one of them is
-visible to `from_config`.
-
-**This is an Instagram-shaped exception with a stated reason, not a general
-loosening.** Signal and Discord stay fail-fast. WhatsApp carries the same
-latent exposure, but QR pairing is stable and it is not treated this way.
-"""
+"""Register a degraded adapter on authentication failure so a checkpoint cannot prevent other
+platforms starting. Refuse sends without retries because a human must clear the challenge. Keep the
+listener blocked because the supervisor restarts listeners that return."""
 
 from __future__ import annotations
 
@@ -76,10 +38,7 @@ class InstagramAdapter(DegradeLatch):
     platform = "instagram"
 
     def __init__(self, base_url: str, *, summons: SummonsSink | None = None) -> None:
-        """`summons` is where a `kind: "summons"` event goes
-        (`nora.app.summons_inbox.SummonsInbox`, which counts and drops it when
-        `[social.instagram.summons]` is off). `None` drops every one: nothing
-        in a room is ever built from a summons event either way."""
+        """Route summons separately so disabled deployments can count and drop their cards."""
         self._base_url = base_url
         self._summons = summons
         self._listener = InstagramListener(base_url)
@@ -91,15 +50,8 @@ class InstagramAdapter(DegradeLatch):
 
     @property
     def degraded(self) -> bool:
-        """True while the registry's liveness latch is set (`DegradeLatch`), or
-        while a heartbeat reports a session that cannot act.
-
-        TWO sources because there are two ways to lose the session. The latch
-        is the registry's (set when `resolve_identity` failed, cleared when its
-        background recovery promotes the platform); the runtime half tracks
-        the live heartbeat, so a session that recovers stops being reported as
-        degraded without a restart either way.
-        """
+        """Combine listener liveness with session health because a connected bridge can still be
+        unable to act."""
         return bool(self._latch.reason) or self._listener.session_degraded
 
     @property
@@ -113,15 +65,7 @@ class InstagramAdapter(DegradeLatch):
     # --- the port ---------------------------------------------------------
 
     async def resolve_identity(self) -> PlatformIdentity:
-        """Memoized after the first successful call — same rationale as
-        `WhatsAppAdapter.resolve_identity`: a stable answer to "who am I" that
-        `/health` can poll without a bridge round trip every time. Memoized on
-        SUCCESS only: the bridge answers a checkpointed session with a 200 and
-        a cached `self` block, and an identity taken from that would be an
-        adapter reporting itself fully healthy while every send 409s — so
-        `self_id.derive_identity` refuses any session that is not
-        `authenticated` and the failure is raised and retried, never cached.
-        """
+        """Cache the first successful identity for stable health reads."""
         self._identity = await resolve_cached_identity(
             self._identity, platform=self.platform, base_url=self._base_url,
             derive=derive_identity,
@@ -131,20 +75,7 @@ class InstagramAdapter(DegradeLatch):
     async def listen(
         self, *, on_message: Callable[[NormalizedMessage], Awaitable[None]]
     ) -> None:
-        """Satisfies the port's `listen(*, on_message)` — parsing happens here,
-        internally, via `nora.platform.instagram.parser.parse_event`, and a
-        `None` result (a non-message kind, `from_me`, an empty turn) is dropped
-        before `on_message` is ever called. Trap B — the parse-and-drop step
-        lives in the adapter, not the ingest pipeline — same as
-        `WhatsAppAdapter.listen`.
-
-        A DEGRADED adapter blocks here forever instead. It does not open the
-        stream (the bridge would serve it and the events would be real, but
-        Nora cannot answer any of them, so ingesting them would record a room
-        she is silently absent from), and it never returns, because
-        `supervise_adapter` treats a return as "listen finished, call it
-        again" and would spin.
-        """
+        """Dispatch only successfully normalized bridge messages."""
         if self.degraded:
             log.error(
                 "instagram listener not started: adapter is degraded (%s). No Instagram "
@@ -209,11 +140,8 @@ class InstagramAdapter(DegradeLatch):
         emoji: str,
         to_author: str,
         to_timestamp: int,
-        # Accepted and IGNORED: the bridge addresses a message by its platform
-        # message id, which is what `to_message_id` below carries — Signal's
-        # (author, timestamp) scheme cannot reconstruct one, exactly the
-        # situation `nora.domain.ports.PlatformAdapter.react` added the
-        # additive parameter for.
+        # The bridge addresses reactions by message ID alone, so Signal author and timestamp fields
+        # are unused.
         to_message_id: str = "",
         remove: bool = False,
     ) -> ReactionResult:
@@ -228,14 +156,8 @@ class InstagramAdapter(DegradeLatch):
         )
 
     async def own_handle(self) -> str | None:
-        """Her handle on Instagram, read live from the bridge, or `None`.
-
-        Read per call and never memoized, unlike `resolve_identity`: the
-        identity is ids that never change, and this is a name the operator
-        can change from a phone. Display text for
-        `<presence>` only — it never enters `PlatformIdentity`, so it can
-        never become a mention id.
-        """
+        """Read the handle live because usernames can change independently of identity. Return None
+        when unavailable."""
         return await read_username(self._base_url)
 
     async def health(self) -> AdapterHealth:

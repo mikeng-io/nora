@@ -1,20 +1,4 @@
-"""Derive Nora's own Signal account from the daemon (spec C.3, D.3).
-
-Failure is a startup failure: without the account, own-message filtering (R-12) is
-unsound and Nora could trigger herself.
-
-**On this daemon there is no discovery path — `platforms.signal.account` in
-config.toml is load-bearing.** `/api/v1/accounts` returns 404 on signal-cli
-0.14.7 and always has; `--http` serves exactly three endpoints (`/api/v1/rpc`,
-`/api/v1/events`, `/api/v1/check`) per `signal-cli-jsonrpc(5)`. The JSON-RPC
-`listAccounts` method that would answer "which accounts exist" is
-multi-account-mode only and returns `-32601 Method not implemented` here,
-because the daemon is pinned to one account with `-a`. A single-account daemon
-has no RPC that reveals which account it is pinned to, so the GET below is kept
-only for a hypothetical daemon that does serve it, and the override is the real
-path. See `nora.platform.signal.self_id` for the full endpoint survey — that
-module is the one that got a working replacement.
-"""
+"""Require a known Signal account at startup because self-message filtering depends on it."""
 
 from __future__ import annotations
 
@@ -71,7 +55,3 @@ async def derive_account(
         )
     log.info("derived Signal account from the daemon")
     return accounts[0]
-
-
-# Alias derivation speaks JSON-RPC and returns typed identifiers —
-# `nora.platform.signal.self_id.derive_identifiers` (R-17).

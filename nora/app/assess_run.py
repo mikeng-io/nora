@@ -1,30 +1,5 @@
-"""`nora assess run-nightly` (DEC-240).
-
-Runs every deterministic check `nora.app.assess_dq` names
-(`nora.domain.assess.DQ_CHECKS`, in order) against a read-only connection. No
-check writes a tier: Assess reports and records metrics only. Each check runs
-in isolation (`nora.app.assess_dq._isolated`): one check raising is recorded as
-`status="error"` and never takes the rest of the run, or the report, down.
-
-`--record` (default) writes one `assess_report` row
-(`nora.infra.sql.assess.SqlAssessReportStore.record`, the full report,
-including errored checks) and increments `nora_dq_failures_total{check}` once
-per failing check and `nora_dq_errors_total{check}` once per errored check.
-The counters are per check, never per row: the metric answers "is this check
-red", the report's `failing` count answers "how red". Fail and error are
-separate series because a check that never reached a verdict is not a check
-that found a violation. `--no-record` prints without writing, the same dry-run
-shape `nora memory rebuild --dry-run` uses.
-
-Refused: the whole run, when `[assess] mode` is `"off"` (`nora.config.
-AssessConfig`). The flag is not scoped per check; a partial run under a flag
-that gates the whole adaptor would silently widen it.
-
-The rollup rebuild diff is opt-in (`--rollup-diff`) and off by default. It
-builds a second, unswitched Rollup build (`nora.analytics.runner.RollupRunner.
-rebuild(switch=False)`), which costs real work on the deployment's history.
-Without it, `rollup_rebuild_divergence` reports `not_applicable` for the run,
-which is an honest state, not a failure."""
+"""Run the ordered nightly checks in isolation on a read-only connection. Report errors separately
+from failed checks because an exception gives no verdict."""
 
 from __future__ import annotations
 

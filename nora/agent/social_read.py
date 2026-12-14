@@ -1,32 +1,5 @@
-"""What `social_read` shows of one person's recorded social items
-(docs/design/cognition/loop.md): each item saying what it is
-and how old it is, its caption as the author's published words, what its media
-were read as, and its location only where the room may place the person.
-
-**Two lineage kinds, both the declared predicates** (docs/design/cognition/loop.md,
-`nora.agent.lineage`). The item is `social` (P): room B may be shown it
-when B lists P, so the tool resolves the person among the people B lists and
-nobody else. A location tag places P somewhere at a time, so it is `presence`
-(P): B's `location` flag AND the live DisclosureGuard. A room that may see the
-item but not place the person gets the item without its location.
-
-**R-18 and R-28.** An item whose caption or readings carry an identifier is
-withheld whole, as the memory index's packet withholds one; a location that
-carries an identifier or a coordinate is dropped alone.
-
-**Counts.** A post or reel counted by the poller carries its latest likes,
-comments and reposts and when they were read («31 likes, 4 comments, read
-3h ago»; «likes hidden by the author» where the author hid them); a count
-the read did not carry is left out, never shown as 0, and an item never
-counted carries none.
-
-**Bounded.** At most `SOCIAL_READ_MAX` items and `SOCIAL_READ_CHARS`
-characters of caption, readings, location and counts together, newest first; what
-did not fit is counted, so the tool can say the answer was cut. One item is
-bounded too, at `SOCIAL_ITEM_CHARS`: a carousel's readings past it are left
-out and counted on the item as `more_seen`, so one long carousel neither
-overruns the answer nor reads as everything it showed.
-"""
+"""Render recorded social items for one person with origin and context. Omit absent counts because
+missing evidence cannot establish zero."""
 
 from __future__ import annotations
 
@@ -101,8 +74,7 @@ def counts_line(counts: RecordedCounts | None, now: datetime) -> str:
 
 
 def _fit(readings: list[str], room: int) -> tuple[list[str], int]:
-    """The readings, in media order, that fit in `room` characters, and how
-    many were left out. In order, so what is shown is the carousel's start."""
+    """Keep carousel order and count omitted readings within the character budget."""
     kept: list[str] = []
     for r in readings:
         if len(r) > room:
@@ -117,11 +89,7 @@ def render_items(
     max_chars: int = SOCIAL_READ_CHARS,
     content_checks: bool = True,
 ) -> tuple[list[dict[str, Any]], int, int]:
-    """`(shown, withheld, cut)`: the items in order as the model reads them,
-    how many were withheld for an identifier, and how many did not fit in
-    `max_chars`. `place` is `location_shown` for the author. An item whose
-    readings did not all fit in `SOCIAL_ITEM_CHARS` carries `more_seen`, the
-    count left out."""
+    """Return ordered readings with separate counts for identifier exclusions and size cuts."""
     shown: list[dict[str, Any]] = []
     withheld = cut = 0
     spent = 0
