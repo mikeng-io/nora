@@ -783,7 +783,7 @@ async def _project_event(conn: AsyncConnection, source_id: str) -> None:
 async def _venue_chains(
     conn: AsyncConnection, venues: Iterable[str], districts: Iterable[str] = (),
 ) -> None:
-    """Rebuild venue geography from all stored evidence so write order cannot choose its district."""
+    """Use all venue records so write order cannot determine the district."""
     wanted = sorted(venues)
     present = list((await conn.execute(
         sa.select(MEMORY_NODE.c.source_id).where(

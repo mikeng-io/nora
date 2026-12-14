@@ -923,7 +923,7 @@ class FirePath:
         proactive: bool = False,
         audience: str = AUDIENCE,
     ) -> tuple[str | None, str | None, str]:
-        """Invoke under the heartbeat timeout and retain failure, stop reason and prose for outcome handling."""
+        """Apply the heartbeat timeout and return failure, stop reason and prose."""
         started = time.perf_counter()
         stop_reason: str | None = None
         # Optional prose is kept for the calling room's recovery path.
@@ -1182,7 +1182,7 @@ class FirePath:
 def _synthetic_message(
     occasion: Event, ref: PersonRef | None,
 ) -> NormalizedMessage:
-    """Falsy sender_id and timestamp suppress reactions. Leave voice false to send deferred turns as text."""
+    """Falsy sender_id and timestamp block reactions. Keep voice false for deferred text."""
     return NormalizedMessage(
         platform=occasion.platform,
         conversation_id=occasion.conversation_id,

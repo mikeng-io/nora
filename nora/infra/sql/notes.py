@@ -183,7 +183,7 @@ def _keep_open_row(
 def _repoint_stmt(
     reminder_id: Any, state: str, survivor_id: str, revision_id: str,
 ) -> Any:
-    """Move both IDs or the duplicate's revision looks stale on the survivor's chain and cancels a live reminder."""
+    """Move both IDs or an off-chain revision can falsely cancel a live reminder as stale."""
     return (
         sa.update(REMINDERS)
         .where(REMINDERS.c.id == reminder_id, REMINDERS.c.state == state)
@@ -777,7 +777,7 @@ class SqlNoteStore:
         duplicate_head: str, revision_id: str, now_ms: int,
         on_reminder_outcome: Callable[[str], None] | None,
     ) -> None:
-        """Check staleness on both chains before selecting a keeper. Never cancel an in-flight send."""
+        """Check both chains for staleness before choosing. Never cancel an in-flight send."""
         rows = (await conn.execute(
             sa.select(
                 REMINDERS.c.id, REMINDERS.c.state, REMINDERS.c.due_at,
