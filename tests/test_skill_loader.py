@@ -264,3 +264,45 @@ def test_resolve_returns_the_frozen_skill_object(skills_dir):
     assert isinstance(skill, Skill)
     with pytest.raises(FrozenInstanceError):
         skill.name = "changed"  # frozen dataclass
+
+
+def test_provider_variant_appends_only_the_selected_operator_guide(tmp_path):
+    """Adaptive skill variants load only the selected operator-authored guide
+    under `<skill>/providers/<variant>.md`, ignore path-traversal names, and
+    leave other providers out."""
+    from nora.agent.factory import _build_skills_plugin
+    from nora.skills.loader import image_gen_skill_variant, skill_variants_for
+
+    assert image_gen_skill_variant("vertex") == "vertex"
+    assert image_gen_skill_variant("openai_codex") == "openai"
+    assert image_gen_skill_variant("unknown") == ""
+    assert skill_variants_for(image_gen_provider="vertex") == {"image-generation": "vertex"}
+
+    d = tmp_path / "skills"
+    img = d / "image-generation"
+    (img / "providers").mkdir(parents=True)
+    (img / "SKILL.md").write_text(
+        SKILL.format(name="image-generation", desc="Draw images.", body="Core rules.")
+    )
+    (img / "providers" / "vertex.md").write_text("### Vertex\nUse narrative prose.")
+    (img / "providers" / "openai.md").write_text("### OpenAI\nUse change only.")
+
+    vertex_skill = SkillStore(d, variants={"image-generation": "vertex"}).resolve(
+        "image-generation"
+    )
+    assert vertex_skill is not None
+    assert "Use narrative prose." in vertex_skill.instructions
+    assert "Use change only." not in vertex_skill.instructions
+
+    # Path traversal in a variant name is refused silently; base skill stays intact.
+    bad_skill = SkillStore(d, variants={"image-generation": "../SKILL"}).resolve(
+        "image-generation"
+    )
+    assert bad_skill is not None
+    assert bad_skill.instructions == "Core rules."
+
+    # Factory plugin wires the adapted instructions onto Strands AgentSkills.
+    plugin = _build_skills_plugin(d, {"image-generation": "vertex"})
+    loaded = plugin._skills["image-generation"]
+    assert "Use narrative prose." in loaded.instructions
+    assert "Use change only." not in loaded.instructions

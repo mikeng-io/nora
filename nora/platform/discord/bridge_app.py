@@ -90,7 +90,7 @@ from .parser import (
     parse_discord_thread_update,
 )
 from .react import DiscordReactor
-from .roster import DiscordRoster
+from .roster import held_member_rows, held_roster
 from .self_id import render_handle
 from .send import DEFAULT_API_BASE, DiscordSender
 from .voice_presence import DiscordVoicePresence
@@ -314,7 +314,6 @@ class DiscordBridge:
         hub: VoiceControllerHub | None = None,
         voice_guild_ids: frozenset[str] = frozenset(),
         resolve_music_channel: ResolveMusicChannel | None = None,
-        roster: DiscordRoster | None = None,
         voice_event_sink: _VoiceEventSink | None = None,
         max_speech_bytes: int = MAX_SPEECH_BYTES,
         actions: ActionService | None = None,
@@ -345,7 +344,6 @@ class DiscordBridge:
             resolve_music_channel
             if resolve_music_channel is not None
             else self._projection_music_channel)
-        self._roster = roster
         self._voice_event_sink = voice_event_sink
         self._max_speech_bytes = max_speech_bytes
         # Fail closed without injected services instead of bypassing durable actions or capture.
@@ -363,7 +361,8 @@ class DiscordBridge:
         # Outbound sends/reacts go through the SAME REST implementations the
         # adapter used — mention resolution, allowed_mentions, rate-limit and
         # thread semantics are theirs, not reimplemented here.
-        self._sender = DiscordSender(bot_token, base_url=api_base)
+        self._sender = DiscordSender(
+            bot_token, base_url=api_base, member_rows=self._member_rows)
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
 
         self.self_id = ""
@@ -1252,18 +1251,17 @@ class DiscordBridge:
         app.router.add_get("/health", self.get_health)
         app.router.add_get("/ready", self.get_ready)
         app.router.add_get("/v1/groups", self.get_groups)
-        app.router.add_get("/v1/guilds/{guild_id}/members", self.get_members)
-        app.router.add_get("/v1/guilds/{guild_id}/members/{user_id}",
-                           self.get_member)
         app.router.add_get("/v1/channels/{channel_id}", self.get_channel)
         app.router.add_get("/v1/presence/{guild_id}/{user_id}", self.get_presence)
         app.router.add_put("/v1/attachments/{key}", self.put_attachment)
         app.router.add_get("/v1/attachments/{key}", self.get_attachment)
         # The shared read surface (common bridge client contract).
         app.router.add_post("/v1/reads", self.post_reads)
-        # Deterministic control — the app's forwarded music tool calls.
+        # Deterministic control: the app's forwarded music tool calls. They and the slash
+        # commands go through one `MusicPlayerManager` and so share its per-guild locks.
         app.router.add_post("/v1/music/{op}", self.post_music_op)
-        # Voice — through the hub only; the controller owns the connection.
+        # Voice goes through the controller hub only: the bridge holds no discord.py voice
+        # client and never opens a voice connection itself; the controller owns it.
         app.router.add_post("/v1/voice/{guild_id}/join", self.post_voice_join)
         app.router.add_post("/v1/voice/{guild_id}/leave", self.post_voice_leave)
         app.router.add_post("/v1/voice/{guild_id}/speech", self.post_voice_speech)
@@ -1368,31 +1366,6 @@ class DiscordBridge:
                             "members": [str(m.id) for m in ch.members]})
         return web.json_response(out)
 
-    async def get_members(self, req: web.Request) -> web.Response:
-        guild = self._guild(req.match_info["guild_id"])
-        if guild is None:
-            return web.json_response({"error": "unknown guild"}, status=404)
-        return web.json_response([
-            {"id": str(m.id), "name": m.name, "display": m.display_name,
-             "bot": bool(m.bot)}
-            async for m in guild.fetch_members(limit=None)])
-
-    async def get_member(self, req: web.Request) -> web.Response:
-        guild = self._guild(req.match_info["guild_id"])
-        if guild is None:
-            return web.json_response({"error": "unknown guild"}, status=404)
-        member = guild.get_member(int(req.match_info["user_id"]))
-        if member is None:
-            try:
-                member = await guild.fetch_member(int(req.match_info["user_id"]))
-            except Exception as exc:  # noqa: BLE001 — not-found is typed per-library
-                log.debug("member fetch failed: %s", type(exc).__name__)
-                return web.json_response({"error": "unknown member"}, status=404)
-        return web.json_response({
-            "id": str(member.id), "name": member.name,
-            "display": member.display_name, "bot": bool(member.bot),
-            "roles": [str(r.id) for r in member.roles]})
-
     async def get_channel(self, req: web.Request) -> web.Response:
         ch = self._channel(req.match_info["channel_id"])
         if ch is None:
@@ -1432,20 +1405,19 @@ class DiscordBridge:
 
         try:
             if op == "roster":
-                roster = await self._read_roster(
-                    conversation_id=str(params.get("conversation_id") or ""))
-                available = roster is not None and roster.available
-                value: Any = None if not available else {
+                roster = held_roster(
+                    self.current_client(), self._listener,
+                    str(params.get("conversation_id") or ""))
+                value: Any = None if not roster.available else {
                     "members": [sorted(ids) for ids in roster.members],
                     "member_names": dict(roster.member_names),
                 }
-                return reply(available, value, None if available else "cache_unavailable")
+                return reply(
+                    roster.available, value,
+                    None if roster.available else "cache_unavailable")
             if op == "members":
                 # RAW member rows — `roster` unprojected — `bot`/`system` kept.
-                if self._roster is None:
-                    return reply(False, None, "cache_unavailable")
-                rows = await self._roster.guild_members(
-                    str(params.get("guild_id") or ""))
+                rows = self._member_rows(str(params.get("guild_id") or ""))
                 return reply(rows is not None,
                              None if rows is None else {"members": rows},
                              None if rows is not None else "cache_unavailable")
@@ -1487,10 +1459,8 @@ class DiscordBridge:
             return reply(False, None, "read_failed")
         return web.json_response({"error": "unknown op"}, status=400)
 
-    async def _read_roster(self, *, conversation_id: str) -> Any:
-        if self._roster is None:
-            return None
-        return await self._roster.roster(conversation_id=conversation_id)
+    def _member_rows(self, guild_id: str) -> list[dict] | None:
+        return held_member_rows(self.current_client(), self._listener, guild_id)
 
     def _guild_threads(self, guild_id: str) -> dict[str, str]:
         """Supply thread parents for the app's channel directory snapshot."""

@@ -7,7 +7,7 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +119,7 @@ class LiveAgentRunner:
     def __init__(
         self, *, models: Any, retry: factory.RetryPolicy,
         skills_dir: Path | None = None,
+        skill_variants: Mapping[str, str] | None = None,
         agent_name: str = factory.DEFAULT_AGENT_NAME,
         max_trace_chars: int = DEFAULT_MAX_TRACE_CHARS,
         metrics: Metrics | None = None,
@@ -135,6 +136,7 @@ class LiveAgentRunner:
         self._retry = retry
         # None keeps on-demand skills disabled for offline and evaluation runners.
         self._skills_dir = skills_dir
+        self._skill_variants: dict[str, str] = dict(skill_variants or {})
         # `TagTrace` extraction — cap and metrics sink for
         # `nora.agent.tag_trace_extract.extract_tag_trace`.
         self._max_trace_chars = max_trace_chars
@@ -187,7 +189,7 @@ class LiveAgentRunner:
             tool_hooks=(*tool_hooks, recording),
             trace_attributes=trace_attributes,
             retry=self._retry,
-            skills_dir=self._skills_dir,
+            skills_dir=self._skills_dir, skill_variants=self._skill_variants,
             agent_name=self._agent_name,
         )
         baseline = len(agent.messages)

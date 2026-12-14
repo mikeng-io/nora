@@ -1,12 +1,14 @@
 """List names and activation hints each turn. Fetch bodies on demand. Operator skills may add
 procedure but never relax doctrine. Untrusted messages cannot introduce sources. Strict checks
 reject malformed files, the portal silently skips them, and the live agent uses its own Strands
-loader so these checks cannot guard runtime."""
+loader so these checks cannot guard runtime, except that `skill_sources` composes a configured
+provider variant here and passes sibling directories to Strands unchanged."""
 
 from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -85,13 +87,44 @@ def parse_skill(path: Path) -> Skill:
     )
 
 
+_IMAGE_GEN_PROVIDER_VARIANTS: dict[str, str] = {
+    "vertex": "vertex",
+    "openai": "openai",
+    "openai_codex": "openai",
+    "xai": "xai",
+}
+
+
+def image_gen_skill_variant(provider: str) -> str:
+    """Map an `[image_gen].provider` config value to its provider guide name, or `""`."""
+    return _IMAGE_GEN_PROVIDER_VARIANTS.get(provider.strip().lower(), "")
+
+
+def skill_variants_for(*, image_gen_provider: str = "") -> dict[str, str]:
+    """Build the operator skill-variant map from deployment provider choices."""
+    variants: dict[str, str] = {}
+    img_variant = image_gen_skill_variant(image_gen_provider)
+    if img_variant:
+        variants["image-generation"] = img_variant
+    return variants
+
+
 class SkillStore:
-    """Load only from the operator's directory, with each SKILL.md under its matching name. Messages
+    """Load only from the operator's directory, with each SKILL.md under its matching name, plus
+    an optional `<skill>/providers/<variant>.md` appendix selected by deployment config. Messages
     cannot select sources."""
 
-    def __init__(self, dir: Path, *, strict: bool = True) -> None:
+    def __init__(
+        self,
+        dir: Path,
+        *,
+        strict: bool = True,
+        variants: Mapping[str, str] | None = None,
+    ) -> None:
         self._dir = Path(dir)
         self._strict = strict
+        self._variants: dict[str, str] = dict(variants or {})
+        self._applied_variants: set[str] = set()
         self._skills: dict[str, Skill] = {}
         self._scan()
 
@@ -115,6 +148,25 @@ class SkillStore:
                 continue
             if skill.name in skills:
                 raise SkillError(f"duplicate skill name {skill.name!r}")
+            variant = self._variants.get(skill.name, "")
+            if variant and _NAME_RE.match(variant):
+                guide_path = child / "providers" / f"{variant}.md"
+                if guide_path.is_file():
+                    guide = guide_path.read_text(encoding="utf-8").strip()
+                    if guide:
+                        body = (
+                            f"{skill.instructions}\n\n"
+                            f"## Writing for the model that draws it\n\n{guide}"
+                        )
+                        skill = Skill(
+                            name=skill.name,
+                            description=skill.description,
+                            instructions=body,
+                            path=skill.path,
+                            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+                            metadata=skill.metadata,
+                        )
+                        self._applied_variants.add(skill.name)
             skills[skill.name] = skill
         self._skills = skills
 
@@ -150,6 +202,55 @@ class SkillStore:
         return ContextBlock(
             name="available_skills", body=compose_body(body),
         ).render()
+
+
+def _compose_variant(child: Path, variant: str) -> Skill | None:
+    if not variant or not _NAME_RE.match(variant):
+        return None
+    md = _skill_md(child)
+    guide_path = child / "providers" / f"{variant}.md"
+    if md is None or not guide_path.is_file():
+        return None
+    try:
+        skill = parse_skill(md)
+    except SkillError:
+        return None
+    if skill.name != child.name:
+        return None
+    guide = guide_path.read_text(encoding="utf-8").strip()
+    if not guide:
+        return None
+    body = f"{skill.instructions}\n\n## Writing for the model that draws it\n\n{guide}"
+    return Skill(
+        name=skill.name,
+        description=skill.description,
+        instructions=body,
+        path=skill.path,
+        sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        metadata=skill.metadata,
+    )
+
+
+def skill_sources(
+    skills_dir: str | Path,
+    variants: Mapping[str, str] | None = None,
+) -> list[tuple[Skill, Path] | Path]:
+    """Resolve `skills_dir` to raw sibling paths plus `(Skill, dir)` for variant skills."""
+    path = Path(skills_dir)
+    if not variants or not path.is_dir():
+        return [path]
+    sources: list[tuple[Skill, Path] | Path] = []
+    any_applied = False
+    for child in sorted(p for p in path.iterdir() if p.is_dir()):
+        if _skill_md(child) is None:
+            continue
+        composed = _compose_variant(child, variants.get(child.name, ""))
+        if composed is not None:
+            sources.append((composed, child))
+            any_applied = True
+        else:
+            sources.append(child)
+    return sources if any_applied else [path]
 
 
 def _skill_md(skill_dir: Path) -> Path | None:

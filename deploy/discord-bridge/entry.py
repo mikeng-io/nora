@@ -76,7 +76,6 @@ from nora.platform.discord.bridge_app import (
 )
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_manager import MusicPlayerManager
-from nora.platform.discord.roster import DiscordRoster
 from nora.platform.discord.send import DEFAULT_API_BASE
 
 log = logging.getLogger("discord-bridge")
@@ -234,7 +233,6 @@ async def main() -> None:
         custody_dir=CUSTODY_DIR,
         projection=load_projection,
         manager=manager, hub=hub, voice_guild_ids=voice_guild_ids,
-        roster=DiscordRoster(BOT_TOKEN, base_url=API_BASE),
         voice_event_sink=consumer,
         command_acts=command_acts,
     )

@@ -24,6 +24,7 @@ from strands.tools.executors import ConcurrentToolExecutor
 from strands.tools.executors._executor import ToolExecutor
 from strands.types.exceptions import MaxTokensReachedException
 from strands.vended_plugins.skills import AgentSkills
+from strands.vended_plugins.skills import Skill as StrandsSkill
 
 from ..domain.errors import PartialReplyError
 from .guards import ReplyGuard, ToolCallLog
@@ -273,28 +274,35 @@ def _background_executor_or_shared(tool_executor: ToolExecutor | None) -> ToolEx
     return tool_executor if tool_executor is not None else shared_background_executor()
 
 
+def _build_skills_plugin(
+    skills_dir: str | Path, skill_variants: Mapping[str, str] | None = None,
+) -> AgentSkills:
+    if not skill_variants:
+        return AgentSkills(str(skills_dir), strict=False)
+    from nora.skills.loader import skill_sources
+    loaded: list[str | Path | StrandsSkill] = [
+        StrandsSkill(item[0].name, item[0].description, item[0].instructions, item[1])
+        if isinstance(item, tuple) else item
+        for item in skill_sources(skills_dir, skill_variants)
+    ]
+    return AgentSkills(skills=loaded, strict=False)
+
+
 def create_agent(
-    *,
-    model: OpenAIModel,
-    system_prompt: str,
-    tools: list,
-    pre_fill: list[dict],
-    guard: ReplyGuard,
-    tool_call_log: ToolCallLog | None = None,
-    reasoning_watch: HookProvider | None = None,
-    tool_hooks: Sequence[HookProvider] = (),
-    trace_attributes: dict,
-    retry: RetryPolicy,
-    skills_dir: str | Path | None = None,
-    agent_name: str = DEFAULT_AGENT_NAME,
-    tool_executor: ToolExecutor | None = None,
+    *, model: OpenAIModel, system_prompt: str, tools: list, pre_fill: list[dict],
+    guard: ReplyGuard, tool_call_log: ToolCallLog | None = None,
+    reasoning_watch: HookProvider | None = None, tool_hooks: Sequence[HookProvider] = (),
+    trace_attributes: dict, retry: RetryPolicy,
+    skills_dir: str | Path | None = None, skill_variants: Mapping[str, str] | None = None,
+    agent_name: str = DEFAULT_AGENT_NAME, tool_executor: ToolExecutor | None = None,
 ) -> Agent:
     """Build a fresh agent and skill plugin per turn so activation state cannot cross tags. Omit the
-    plugin and discovery when no directory is configured."""
+    plugin and discovery when no directory is configured. `skill_variants` composes only the
+    configured provider variant; sibling skill directories pass to Strands unchanged."""
     # Skills resolve only from this operator directory, never a name a message supplies;
     # strict=False skips a malformed operator skill with a warning instead of failing the turn.
     plugins: list[Plugin] = (
-        [AgentSkills(str(skills_dir), strict=False)] if skills_dir is not None else []
+        [_build_skills_plugin(skills_dir, skill_variants)] if skills_dir is not None else []
     )
     # Annotated explicitly: `[guard] + ([tool_call_log] if ... else [])` infers
     # `list[ToolCallLog | ReplyGuard]`, which mypy's invariant-list check refuses
@@ -385,24 +393,17 @@ SUBAGENT_WINDOW_MESSAGES = 40
 
 
 def create_subagent(
-    *,
-    model: OpenAIModel,
-    system_prompt: str,
-    tools: list,
-    guard: HookProvider,
-    progress: HookProvider,
-    reasoning_watch: HookProvider | None = None,
-    skills_dir: str | Path,
-    trace_attributes: dict,
-    retry: RetryPolicy,
-    agent_name: str = "subagent",
-    tool_executor: ToolExecutor | None = None,
+    *, model: OpenAIModel, system_prompt: str, tools: list,
+    guard: HookProvider, progress: HookProvider,
+    reasoning_watch: HookProvider | None = None, skills_dir: str | Path,
+    skill_variants: Mapping[str, str] | None = None, trace_attributes: dict,
+    retry: RetryPolicy, agent_name: str = "subagent", tool_executor: ToolExecutor | None = None,
 ) -> Agent:
     """Build a worker with one objective. Register progress after the guard and restore the
     checkpoint after each window trim. Let the model stop without a tool call."""
     return Agent(
         model=model,
-        plugins=[AgentSkills(str(skills_dir), strict=False)],
+        plugins=[_build_skills_plugin(skills_dir, skill_variants)],
         name=agent_name,
         agent_id=agent_name,
         retry_strategy=ModelRetryStrategy(

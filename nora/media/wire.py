@@ -214,7 +214,7 @@ class ImagesWiring:
     preview_source: Any
 
 
-def images(cfg, metrics) -> ImagesWiring:
+def images(cfg, metrics, *, cloud_credentials: Any = None) -> ImagesWiring:
     # Require enablement and a refresh token. Missing either makes image creation unavailable.
     image_refs_allowed = cfg.image_gen.enabled and cfg.image_gen.allow_reference_images
     # Image custody: generated images are stored in Nora's
@@ -224,6 +224,7 @@ def images(cfg, metrics) -> ImagesWiring:
         metrics,
         cfg.credentials,
         state_dir=Path(cfg.image_gen.state_dir),
+        cloud_credentials=cloud_credentials,
     )
     # Keyless previews need only enablement. Share one stateless instance and send plain links when
     # disabled.

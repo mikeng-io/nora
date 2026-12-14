@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -176,9 +176,9 @@ def register_web_routes(
     profile: SubjectClaims | None = None,
     profile_screen: Callable[[str], str | None] = scan_reply,
     profile_scopes_of: Callable[[str], tuple[tuple[str, str], ...]] | None = None,
+    skill_variants: Mapping[str, str] | None = None,
 ) -> None:
-    app["web_store"] = store
-    app["web_artifacts"] = artifacts
+    app["web_store"], app["web_artifacts"] = store, artifacts
     app["web_workspaces_of"] = workspaces_of
     app["web_profile"] = profile
     app["web_profile_screen"] = profile_screen
@@ -192,7 +192,7 @@ def register_web_routes(
     app["web_presence"] = presence
     app["web_presence_circles"] = presence_circles
     app["web_mobility"] = mobility
-    app["web_skills_dir"] = skills_dir
+    app["web_skills_dir"], app["web_skill_variants"] = skills_dir, skill_variants
     app["web_doctrine_store"] = doctrine_store
 
     async def status(request: web.Request) -> web.Response:
@@ -363,7 +363,9 @@ def register_web_routes(
         return web.json_response(body)
 
     async def skills(request: web.Request) -> web.Response:
-        body = await build_skills_payload(skills_dir=_ctx(request)["web_skills_dir"])
+        a = _ctx(request)
+        body = await build_skills_payload(
+            skills_dir=a["web_skills_dir"], variants=a.get("web_skill_variants"))
         return web.json_response(body)
 
     async def doctrine(request: web.Request) -> web.Response:
